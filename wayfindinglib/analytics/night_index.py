@@ -52,13 +52,17 @@ class NightFrame:
     target_id : `str`
         The library target the frame belongs to.
     subject_id : `str`
-        The name the frame's stored measurements carry
-        (`Target._frame_subject_id`).
+        The frame's id (`Target._frame_subject_id`).
     exposure_s : `float`
         The exposure time, in seconds, as the capture history reads it (0
         when the frame record has none).
     is_spectral : `bool`
         Whether the frame was taken through a spectroscopy filter.
+    star_width_px : `float` or `None`
+        The width of its stars, in pixels. It says when a frame was measured
+        again; it is not compared with that of another frame.
+    focuser_temperature_c : `float` or `None`
+        The temperature of the focuser.
     """
 
     night: str
@@ -66,6 +70,8 @@ class NightFrame:
     subject_id: str
     exposure_s: float = 0.0
     is_spectral: bool = False
+    star_width_px: float | None = None
+    focuser_temperature_c: float | None = None
 
 
 def _digest(lines: Iterable[str]) -> str:
@@ -128,40 +134,22 @@ class NightIndex:
         return tuple(frame for frame in self.frames if frame.night >= self.tonight)
 
     @cached_property
-    def finished_subject_ids(self) -> frozenset[str]:
-        """The measurement names of the finished nights' frames.
-
-        Returns
-        -------
-        subject_ids : `frozenset` [`str`]
-            The subject ids.
-        """
-        return frozenset(frame.subject_id for frame in self.finished_frames)
-
-    @cached_property
-    def tonight_subject_ids(self) -> frozenset[str]:
-        """The measurement names of tonight's frames.
-
-        Returns
-        -------
-        subject_ids : `frozenset` [`str`]
-            The subject ids.
-        """
-        return frozenset(frame.subject_id for frame in self.tonight_frames)
-
-    @cached_property
     def finished_digest(self) -> str:
         """Fingerprint everything the finished nights' entries are built from.
 
         Returns
         -------
         digest : `str`
-            Changes when a finished night gains, loses or moves a frame, or
-            gains or loses an Ekos session record or a guiding run.
+            Changes when a finished night gains, loses or moves a frame, when
+            one of its frames is measured again, or when it gains or loses an
+            Ekos session record or a guiding run.
         """
         return _digest(
             chain(
-                (f"{frame.night}|{frame.target_id}|{frame.subject_id}" for frame in self.finished_frames),
+                (
+                    f"{frame.night}|{frame.subject_id}|{frame.star_width_px}|{frame.focuser_temperature_c}"
+                    for frame in self.finished_frames
+                ),
                 ("ekos", *sorted(night for night in self.ekos_nights if night < self.tonight)),
                 ("guiding", *sorted(night for night in self.guiding_nights if night < self.tonight)),
             )
@@ -169,13 +157,13 @@ class NightIndex:
 
     @cached_property
     def tonight_signature(self) -> tuple[object, ...]:
-        """Describe what tonight's entry is built from, except measurements.
+        """Describe what tonight's entry is built from.
 
         Returns
         -------
         signature : `tuple`
             Changes when tonight gains or loses a frame, an Ekos session
-            record or a guiding run.
+            record or a guiding run, or when a frame is measured again.
         """
         return (
             self.tonight_frames,
@@ -293,6 +281,8 @@ def read_night_frames(context: Any) -> list[NightFrame]:
                     subject_id=target._frame_subject_id(frame),
                     exposure_s=float(frame.capture.exposure_s or 0.0),
                     is_spectral=bool(frame.is_spectral),
+                    star_width_px=frame.quality.star_width_px,
+                    focuser_temperature_c=frame.capture.focuser_temperature_c,
                 )
             )
     except (AstrometricsError, sqlite3.Error, *FITS_READ_ERRORS) as error:

@@ -47,24 +47,22 @@ def test_an_ordinary_night_after_arecord_good_history_is_not_flagged(
 def test_the_limits_of_a_night_come_from_earlier_nights(observatory: Observatory, library: Library) -> None:
     """Verify the history behind a night's limits stops before that night.
 
-    Later soft nights would otherwise raise the limit a soft night is
+    Later poor nights would otherwise raise the limit a poor night is
     compared with, and it would pass.
     """
     record_good_history(observatory, library)
     for day in (6, 7, 8):
         record_guiding_night(observatory, day)
-    add_frames(library, 6, star_width_arcsec=12.0)
-    add_frames(library, 7, star_width_arcsec=12.0)
-    add_frames(library, 8, star_width_arcsec=12.0)
+        add_frames(library, day)
+        record_ekos_captures(observatory, day, 30)
 
     with_everything = get_performance_envelope(observatory._context)
     before = get_performance_envelope(
         observatory._context, until=datetime.fromtimestamp(FIRST_NIGHT + 6 * 86400.0, UTC)
     )
 
-    assert before.thresholds["night_star_width_high_limit"].sample_count == 6
-    assert with_everything.thresholds["night_star_width_high_limit"].sample_count == 9
-    assert with_everything.value("night_star_width_high_limit") > before.value("night_star_width_high_limit")
+    assert before.thresholds["capture_abort_fraction_high_limit"].sample_count == 6
+    assert with_everything.thresholds["capture_abort_fraction_high_limit"].sample_count == 9
 
 
 def test_exposures_ekos_finished_that_are_not_in_the_library_are_reported(

@@ -661,8 +661,6 @@ wayfindinglib/analytics/pointing_model.py,_TERM_COUNT,Number of fitted terms: st
 wayfindinglib/analytics/result_quality/capture_overheads.py,wall_clock_estimate.autofocus_runs,Count of autofocus runs; 0 means none
 wayfindinglib/analytics/result_quality/focus_drift.py,BOOTSTRAP_SEED,software plumbing
 wayfindinglib/analytics/result_quality/focus_drift.py,_insufficient.dropped,Count of dropped items; 0 means none
-wayfindinglib/analytics/result_quality/frame_observations.py,SKY_RATE_VERSION,Definition version of a metric; software plumbing
-wayfindinglib/analytics/result_quality/library_inputs.py,CAMERA_OBSERVATIONS_CACHE_MAXIMUM_ENTRIES,software plumbing
 wayfindinglib/analytics/result_quality/library_inputs.py,SKY_MODEL_CACHE_MAXIMUM_ENTRIES,Plumbing: cache size
 wayfindinglib/analytics/result_quality/sky_geometry.py,KASTEN_YOUNG_OFFSET_DEG,Literature airmass constant
 wayfindinglib/analytics/result_quality/sky_geometry.py,KASTEN_YOUNG_POWER,Literature airmass constant

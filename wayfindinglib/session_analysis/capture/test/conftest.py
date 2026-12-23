@@ -24,8 +24,6 @@ DARK_TOLERANCE_C = DEFAULT_DARK_TEMPERATURE_TOLERANCE_C.default
 """How far a dark frame's temperature may differ from a light frame's."""
 
 GOOD_CAPTURE_BASELINE = {
-    "night_star_width": [5.2, 5.6, 5.4, 5.8, 5.5, 5.3],
-    "night_star_roundness": [0.86, 0.88, 0.85, 0.87, 0.86, 0.89],
     "capture_abort_fraction": [0.0, 0.02, 0.01, 0.03, 0.0, 0.02],
 }
 """Six earlier nights of this equipment, all ordinary."""
@@ -88,24 +86,16 @@ def make_frame() -> Any:
         -------
         frame : `CaptureFrame`
             A 30 second imaging frame `index` minutes into the night, with a
-            clean star (no clipping), a 5.5 arcsec width and roundness 0.86.
+            star 5.5 arcsec wide.
         """
         fields: dict[str, Any] = {
             "path": f"/frames/Target_Light_{index:03d}.fits",
             "target_id": "Target",
             "timestamp": NIGHT_START + 60.0 * index,
             "exposure_s": 30.0,
-            "filter_name": "Luminance",
             "is_spectral": False,
             "sensor_temperature_c": -10.0,
-            "saturated_pixel_fraction": 0.0,
-            "background_adu": 100.0,
             "star_width_arcsec": 5.5,
-            "roundness": 0.86,
-            "altitude_deg": 50.0,
-            "azimuth_deg": 180.0,
-            "pier_side": "East",
-            "pixel_scale_arcsec": 2.0,
         }
         fields.update(overrides)
         return CaptureFrame(**fields)

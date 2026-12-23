@@ -186,7 +186,7 @@ class SkyRateSample(BaseModel):
         The measured sky rate, above 0.
     """
 
-    model_config = _MODEL_CONFIG
+    model_config = ConfigDict(**_MODEL_CONFIG, frozen=True)
 
     frame_id: str
     night_id: str

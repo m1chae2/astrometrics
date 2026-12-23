@@ -13,7 +13,6 @@ from datetime import UTC, datetime, timedelta
 import numpy as np
 import pytest
 
-from astrometricslib.reports import MeasurementReference
 from wayfindinglib.analytics.result_quality.focus_drift import (
     ALLOWED_WIDTH_RATIO,
     FocusDriftStatus,
@@ -74,7 +73,6 @@ def _night(
                 star_width_px=width,
                 star_width_uncertainty_px=uncertainty,
                 airmass=1.2 + 0.1 * fraction if with_airmass else None,
-                evidence=MeasurementReference(row_id=number + 1),
             )
         )
     return samples, runs
@@ -160,7 +158,7 @@ def test_small_temperature_change_is_insufficient_data() -> None:
     assert "temperature" in result.reason
 
 
-def test_statement_is_a_session_procedure_recommendation_with_evidence() -> None:
+def test_statement_is_a_session_procedure_recommendation() -> None:
     """The statement proposes the interval and cites the frames it used."""
     samples, runs = _night()
     result = fit_focus_drift(samples, runs)
@@ -168,7 +166,6 @@ def test_statement_is_a_session_procedure_recommendation_with_evidence() -> None
     assert statement.kind == StatementKind.RECOMMENDATION
     assert statement.action_class == ActionClass.SESSION_PROCEDURE
     assert statement.proposed_action.refocus_every_degc == pytest.approx(result.refocus_interval_degc)
-    assert len(statement.evidence) == 120
     assert "give or take" in statement.message
     assert_plain_message_is_sound(statement)
     assert "refocus roughly every" in statement.plain_message

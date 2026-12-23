@@ -5,8 +5,8 @@ science library in step:
 
 * every rule has its own name, a warning or a recommendation names an action
   class, and a note about missing data names none;
-* every metric of the calibration checklist and of the sky model is read at
-  its current definition version;
+* every metric of the calibration checklist and the star width is read at its
+  current definition version;
 * every context metric states why it exists, and every exploratory metric
   states its question and a review date that has not passed.
 """
@@ -15,24 +15,28 @@ from datetime import date
 
 import pytest
 
-from astrometricslib import Astrometrics
 from astrometricslib._internal.quality import MetricPurpose, MetricSpec, get_metric_registry
 from wayfindinglib.analytics.calibration_checklist import PINNED_METRIC_VERSIONS
-from wayfindinglib.analytics.result_quality.frame_observations import SKY_RATE_METRIC, SKY_RATE_VERSION
 from wayfindinglib.analytics.result_quality.session_rules import SESSION_RULES
+from wayfindinglib.analytics.star_definitions import (
+    PRESENT_STAR_DEFINITION,
+    STAR_WIDTH_ARCSEC_METRIC,
+    STAR_WIDTH_PIXELS_METRIC,
+)
 from wayfindinglib.models.quality.statements import ActionClass, StatementKind
 
 
 @pytest.fixture(scope="module")
 def registry() -> dict[str, MetricSpec]:
-    """Read the metric registry through the public API.
+    """Read the metric registry.
 
     Returns
     -------
     registry : `dict` [`str`, `MetricSpec`]
         Every registered metric, by name.
     """
-    return {spec.name: spec for spec in Astrometrics().quality.records.get_metrics()}
+    declared = get_metric_registry()
+    return {name: declared.get(name) for name in declared.names()}
 
 
 def test_rule_names_are_unique() -> None:
@@ -53,7 +57,12 @@ def test_action_classes_fit_the_statement_kind() -> None:
 def test_every_pinned_metric_is_registered_at_its_current_version() -> None:
     """A row of another version is not used, so a pin must not fall behind."""
     declared = get_metric_registry()
-    for name, version in {**PINNED_METRIC_VERSIONS, SKY_RATE_METRIC: SKY_RATE_VERSION}.items():
+    pinned = {
+        **PINNED_METRIC_VERSIONS,
+        STAR_WIDTH_ARCSEC_METRIC: PRESENT_STAR_DEFINITION,
+        STAR_WIDTH_PIXELS_METRIC: PRESENT_STAR_DEFINITION,
+    }
+    for name, version in pinned.items():
         assert name in declared.row_names(), name
         assert declared.get(name).definition_version == version, (
             f"{name}: check what changed, then move the pin."

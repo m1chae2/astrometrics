@@ -1,220 +1,72 @@
 """Purpose: Test the slow reads the night analyses keep between calls.
 
 Description: `night_analysis` keeps three reads in the context's review
-cache: the stored measurements of every frame (`kept_frame_measurements`),
-the Ekos session records and guiding runs (`recorded_sessions`), and each
+cache: the star width of every frame, the Ekos session records and guiding
+runs (`recorded_sessions`), and each
 night's guiding baseline (`_night_baseline_provider`). These tests use a
-real quality store and a real record store on temporary databases, change
+real record store on a temporary database, change
 the data the way a live night does, and check that each kept answer equals
 a fresh full read, that only the changed part is read again, and that a
-deleted or replaced record makes it read everything again. The frame
-measurements are kept with the science library's opaque data version; the
-science library itself reads only the rows written since.
+deleted or replaced record makes it read everything again.
 """
 
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, NoReturn
+from typing import Any
 
 import pytest
 
-from astrometricslib._internal.drivers import quality_store
-from astrometricslib._internal.drivers.quality_store import QualityStore
-from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject
-from astrometricslib.api.quality import QualityMeasurements
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.drivers import VersionedCache, bump_data_version
-from astrometricslib.exceptions import StorageError
-from astrometricslib.reports import MeasurementStatus, QualityMeasurement, SubjectLevel
 from wayfindinglib.analytics import capture_history, envelope_assembly
-from wayfindinglib.analytics.capture_history import STAR_ELONGATION_METRIC, STAR_WIDTH_METRIC
 from wayfindinglib.drivers.control_record_store import ControlRecordStore
 from wayfindinglib.models.session.ekos_session import EkosSessionContext, SessionEquipmentAttribution
 from wayfindinglib.models.session.guiding_run import GuidingRunSummary
 from wayfindinglib.tasks.control_tasks import night_analysis
 
-START = datetime(2026, 11, 1, 6, tzinfo=UTC)
-"""When the first made-up frame was measured."""
-
 NIGHT_START = 1790217108.0
 """2026-09-23 20:31:48 MDT, the start of the first made-up guiding night."""
 
 
-def _row(metric: str, subject: str, value: float, minutes: int) -> QualityMeasurement:
-    """Build one stored frame measurement.
-
-    Returns
-    -------
-    measurement : `QualityMeasurement`
-        A measured row of target M 13.
-    """
-    return QualityMeasurement(
-        metric=metric,
-        definition_version=1,
-        subject=QualitySubject(level=SubjectLevel.FRAME, subject_id=subject, target_id="M 13"),
-        status=MeasurementStatus.MEASURED,
-        value=value,
-        origin=MeasurementOrigin.MEASURED,
-        run_id=f"run-{minutes}",
-        measured_at=START + timedelta(minutes=minutes),
-    )
-
-
-def _measured_frame(subject: str, minutes: int) -> list[QualityMeasurement]:
-    """Build the width and elongation rows of one measured frame.
-
-    Returns
-    -------
-    rows : `list` [`QualityMeasurement`]
-        The two rows.
-    """
-    return [
-        _row(STAR_WIDTH_METRIC, subject, 2.4, minutes),
-        _row(STAR_ELONGATION_METRIC, subject, 1.2, minutes),
-    ]
-
-
-@pytest.fixture
-def measured_library(tmp_path: Path) -> tuple[Any, QualityStore]:
-    """Write a made-up quality store and a context that reads it.
-
-    Returns
-    -------
-    context, store : `tuple`
-        A stand-in control context (configuration, science library and
-        review cache) and the store to add rows to.
-    """
-    library = tmp_path / "library"
-    library.mkdir()
-    store = QualityStore(str(library / "astrometrics.db"))
-    store.write_measurements([
-        row for index in range(3) for row in _measured_frame(f"M 13/{index}.fits", index)
-    ])
-    config = SimpleNamespace(get_library_path=lambda: str(library))
-    context = SimpleNamespace(
-        config=config,
-        astrometrics=SimpleNamespace(quality=SimpleNamespace(records=QualityMeasurements(config))),
-        review_cache=VersionedCache(),
-    )
-    return context, store
-
-
-def _count_full_reads(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """Count the reads of every frame's stored measurements.
-
-    Returns
-    -------
-    reads : `list` [`int`]
-        Gets one entry per read.
-    """
+def test_the_star_widths_are_read_again_only_when_a_target_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unchanged library is not read again."""
+    database = tmp_path / "astrometrics.db"
     reads: list[int] = []
-    real = capture_history.read_frame_measurements
-
-    def counted(*arguments: Any) -> Any:
-        """Count, then read.
-
-        Returns
-        -------
-        measurements : `dict`
-            The read.
-        """
-        reads.append(1)
-        return real(*arguments)
-
-    monkeypatch.setattr(capture_history, "read_frame_measurements", counted)
-    return reads
-
-
-def _fresh(context: Any) -> dict[str, Any]:
-    """Read every frame's numbers with nothing kept by the science library.
-
-    Returns
-    -------
-    measurements : `dict`
-        A full read.
-    """
-    quality_store._LATEST_READS.clear()
-    return capture_history.read_frame_measurements(context.astrometrics)
-
-
-def test_kept_frame_measurements_are_read_again_only_when_their_rows_change(
-    measured_library: tuple[Any, QualityStore], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An unchanged library reads nothing; a measured frame is read again.
-
-    The answer after the new frame equals a full read with nothing kept.
-    """
-    context, store = measured_library
-    reads = _count_full_reads(monkeypatch)
-
-    first = night_analysis.kept_frame_measurements(context)
-    assert night_analysis.kept_frame_measurements(context) is first
-    assert len(reads) == 1
-    store.write_measurements(_measured_frame("M 13/new.fits", 60))
-    updated = night_analysis.kept_frame_measurements(context)
-
-    assert len(reads) == 2
-    assert updated == _fresh(context)
-    assert "M 13/new.fits" in updated
-
-
-def test_kept_frame_measurements_follow_a_deleted_frame(measured_library: tuple[Any, QualityStore]) -> None:
-    """Rows removed with a deleted frame are gone from the next answer."""
-    context, store = measured_library
-    night_analysis.kept_frame_measurements(context)
-
-    store.delete_frame_measurements(["M 13/1.fits"])
-    store.write_measurements(_measured_frame("M 13/new.fits", 60))
-    kept = night_analysis.kept_frame_measurements(context)
-
-    assert kept == _fresh(context)
-    assert "M 13/1.fits" not in kept
-
-
-def test_kept_frame_measurements_are_not_kept_without_a_version(
-    measured_library: tuple[Any, QualityStore], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """When the science library cannot give a version, nothing is kept."""
-    context, _ = measured_library
-    reads = _count_full_reads(monkeypatch)
-
-    def unreadable(**_arguments: Any) -> NoReturn:
-        """Fail as an unreadable library does.
-
-        Raises
-        ------
-        StorageError
-            Always.
-        """
-        raise StorageError("The quality database could not be read.")
-
-    monkeypatch.setattr(context.astrometrics.quality.records, "get_data_version", unreadable)
-    assert night_analysis.frame_measurement_version(context) is None
-    night_analysis.kept_frame_measurements(context)
-    night_analysis.kept_frame_measurements(context)
-
-    assert len(reads) == 2
-
-
-def test_the_capture_library_uses_the_kept_measurements(
-    measured_library: tuple[Any, QualityStore], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The capture frames get the kept numbers, without a second full read."""
-    context, _ = measured_library
-    seen: list[Any] = []
+    monkeypatch.setattr(
+        capture_history, "read_star_widths", lambda _library: reads.append(1) or {"M 13/a.fits": (2.4, 2)}
+    )
     monkeypatch.setattr(
         night_analysis,
         "read_capture_frames",
-        lambda astrometrics, telescope, camera, targets, read_measurements: (
-            seen.append(read_measurements()) or []
-        ),
+        lambda _library, _telescope, _camera, _targets, read_widths: [read_widths()],
+    )
+    context = SimpleNamespace(
+        astrometrics=SimpleNamespace(config=SimpleNamespace(get_library_path=lambda: str(tmp_path))),
+        review_cache=VersionedCache(),
     )
 
-    night_analysis.capture_library(context, "Scope", "Camera", {})
+    def read() -> list[Any]:
+        """Read the frames as one call of the app does.
 
-    assert seen == [night_analysis.kept_frame_measurements(context)]
+        Returns
+        -------
+        frames : `list`
+            The star widths.
+        """
+        return night_analysis.capture_library(context, "Scope", "Camera", {})
+
+    with closing(sqlite3.connect(database)) as connection, connection:
+        bump_data_version(connection, "targets")
+    assert read() == read() == [{"M 13/a.fits": (2.4, 2)}]
+    assert len(reads) == 1
+    with closing(sqlite3.connect(database)) as connection, connection:
+        bump_data_version(connection, "targets")
+    read()
+    assert len(reads) == 2
 
 
 class _Butler:

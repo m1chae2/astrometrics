@@ -55,8 +55,6 @@ REGISTER_ENTRY_BY_LIMIT = {
     "guide_snr_low_limit": "WAY-42",
     "guiding_rms_high_limit": "WAY-42",
     "guide_star_mass_low_limit": "WAY-42",
-    "night_star_width_high_limit": "WAY-42",
-    "night_star_roundness_low_limit": "WAY-42",
     "guide_lost_fraction_high_limit": "WAY-42",
     "guide_excursion_fraction_high_limit": "WAY-42",
     "capture_abort_fraction_high_limit": "WAY-42",
@@ -670,8 +668,8 @@ def _baseline_thresholds(
 ) -> list[_DerivedLimit]:
     """Derive the limits that rest on this equipment's own session history.
 
-    Every quantity (guide-star SNR, guiding error, a night's star width and
-    roundness) is positive and varies by factors, not by fixed amounts: a
+    Every quantity (guide-star SNR, guide-star brightness and guiding error)
+    is positive and varies by factors, not by fixed amounts: a
     poor night's SNR is a fraction of a good night's, not a fixed number
     lower. So the median and spread
     are taken on their logarithms, and a limit is the median times
@@ -682,9 +680,9 @@ def _baseline_thresholds(
     Returns
     -------
     thresholds : `list` [`_DerivedLimit`]
-        A lower limit for guide-star SNR and star roundness and an upper
-        limit for guiding error and star width, each marked as lacking data
-        until enough sessions exist.
+        A lower limit for guide-star SNR and brightness and an upper limit
+        for guiding error, each marked as lacking data until enough sessions
+        exist.
     """
     specifications = (
         ("guide_snr", "guide_snr_low_limit", "", -1.0, "a guide star whose signal is below"),
@@ -695,20 +693,6 @@ def _baseline_thresholds(
             "counts",
             -1.0,
             "a guide star whose brightness is below",
-        ),
-        (
-            "night_star_width",
-            "night_star_width_high_limit",
-            "arcsec",
-            1.0,
-            "a night whose median star width is above",
-        ),
-        (
-            "night_star_roundness",
-            "night_star_roundness_low_limit",
-            "",
-            -1.0,
-            "a night whose median star roundness is below",
         ),
     )
     thresholds = []
@@ -865,9 +849,8 @@ def derive_performance_envelope(
         (median guide-star SNR), ``"guiding_rms"`` (guiding error, in
         arcseconds), ``"guide_star_mass"`` (median guide-star brightness, in
         camera counts),
-        ``"guide_lost_fraction"``, ``"guide_excursion_fraction"``,
-        ``"night_star_width"`` (median star width, in arcseconds),
-        ``"night_star_roundness"`` and ``"capture_abort_fraction"``.
+        ``"guide_lost_fraction"``, ``"guide_excursion_fraction"`` and
+        ``"capture_abort_fraction"``.
     guide_cadence_seconds : `float` or `None`, optional
         The equipment's median time between guide samples.
     blur_tolerance_fraction : `float`, optional
@@ -881,7 +864,7 @@ def derive_performance_envelope(
         Fewest sessions a baseline limit must rest on.
         When omitted, `MINIMUM_BASELINE_SESSIONS` is used.
     star_definition_version : `int`, optional
-        The definition version of the star widths and roundness given.
+        The definition version of the star widths given.
 
     Returns
     -------

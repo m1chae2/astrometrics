@@ -174,9 +174,7 @@ def download_remote_targets(
     the new frames (only those, not the target's older ones) as it adds
     them. The measurement takes about 11 s per frame (real data: 61 frames of
     3008 by 3008 pixels took about 650 s), so this call returns that long
-    after the copy for a big sync. An older, never-measured frame is left to
-    an explicit run of ``astrometrics.quality.frames.record`` or the backend's
-    re-index.
+    after the copy for a big sync.
 
     Parameters
     ----------

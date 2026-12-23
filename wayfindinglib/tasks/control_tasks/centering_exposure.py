@@ -34,7 +34,7 @@ import math
 import sqlite3
 import statistics
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -49,13 +49,12 @@ from astrometricslib.parameters import (
     TunedParameter,
     resolve_parameter,
 )
-from astrometricslib.reports import QualityMeasurement
 from wayfindinglib.analytics.camera_profiles import profile_for_name
-from wayfindinglib.analytics.capture_history import equipment_spellings, normalize_name
-from wayfindinglib.analytics.result_quality.frame_observations import equipment_key
+from wayfindinglib.analytics.capture_history import equipment_spellings, normalize_name, read_star_widths
+from wayfindinglib.analytics.result_quality.frame_observations import FrameObservation, equipment_key
+from wayfindinglib.analytics.result_quality.library_inputs import LibraryInputs
 from wayfindinglib.analytics.star_definitions import (
     EARLIER_STAR_DEFINITION,
-    STAR_WIDTH_ARCSEC_METRIC,
     definition_with_enough,
     with_pixel_blur,
 )
@@ -76,12 +75,6 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
-
-ZERO_POINT_METRIC = "photometry.catalog_zero_point_gaia_g_mag"
-"""The per-frame Gaia G zero point. Its convention (the estimator text of the
-metric) is ``m + 2.5 log10(flux in ADU per second)`` for a star of magnitude
-``m``, so a star of magnitude ``m`` gives ``10**(0.4 * (zero_point - m))`` ADU
-per second. Gaia G is the band of the star catalog used for the count."""
 
 EXPOSURE_LADDER_SECONDS = TunedParameter(
     name="wayfinding.centering_exposure.exposure_ladder_seconds",
@@ -385,29 +378,22 @@ def choose_exposure(
     return ladder[-1], trials, False, lower_bound
 
 
-def _median_recent(rows: Sequence[QualityMeasurement]) -> tuple[float, int] | None:
-    """Take the median value of the newest rows that hold a number.
+def _median_recent(values: Sequence[float]) -> tuple[float, int] | None:
+    """Take the median of the newest values.
 
     Parameters
     ----------
-    rows : `Sequence` [`QualityMeasurement`]
-        Frame rows of one metric.
+    values : `~collections.abc.Sequence` [`float`]
+        One value for each frame, newest first.
 
     Returns
     -------
     median, count : `tuple` or `None`
         The median of the newest `MAXIMUM_FRAMES_USED` values and how many
-        values it used, or `None` when no row holds a number.
+        values it used, or `None` when there is none.
     """
-    maximum_frames_used = resolve_parameter(MAXIMUM_FRAMES_USED).value
-    values = [
-        row.value
-        for row in sorted(rows, key=lambda item: item.measured_at, reverse=True)
-        if row.value is not None and math.isfinite(row.value)
-    ][:maximum_frames_used]
-    if not values:
-        return None
-    return statistics.median(values), len(values)
+    newest = values[: resolve_parameter(MAXIMUM_FRAMES_USED).value]
+    return (statistics.median(newest), len(newest)) if newest else None
 
 
 class _MissingInputError(Exception):
@@ -533,14 +519,37 @@ def _active_equipment(context: ControlContext) -> _Equipment:
     )
 
 
-def _library_rows(
+@dataclass(frozen=True)
+class _RecentFrames:
+    """What the recent frames of the active equipment measured.
+
+    Attributes
+    ----------
+    setting : `CaptureSetting`
+        The capture setting they were taken with.
+    sensitivities_mag : `list` [`float`]
+        The magnitude of a star that gives one electron per second, newest
+        frame first.
+    star_widths_arcsec : `list` [`float`]
+        The star widths of one definition, newest frame first.
+    width_definition : `int`
+        That definition (see `star_definitions`).
+    """
+
+    setting: CaptureSetting
+    sensitivities_mag: list[float]
+    star_widths_arcsec: list[float]
+    width_definition: int
+
+
+def _recent_frames(
     context: ControlContext, equipment: _Equipment, now: float, filter_name: str | None
-) -> tuple[CaptureSetting, list[QualityMeasurement], list[QualityMeasurement]]:
-    """Find the recent zero point and star width rows of the active equipment.
+) -> _RecentFrames:
+    """Read the sensitivity and star width of the equipment's recent frames.
 
     Of the capture settings (filter, gain, offset, binning) of the active
-    camera and telescope, the one with the most zero point rows is used, or
-    the one of ``filter_name`` when given.
+    camera and telescope, the one with the most frames that have a
+    sensitivity is used, or the one of ``filter_name`` when given.
 
     Parameters
     ----------
@@ -555,76 +564,60 @@ def _library_rows(
 
     Returns
     -------
-    setting, zero_point_rows, width_rows : `tuple`
-        The chosen setting and its zero point and star width rows.
+    frames : `_RecentFrames`
+        The setting and its measured values.
 
     Raises
     ------
     _MissingInputError
-        If the library has no zero point for the equipment.
+        If no recent frame of the equipment has a sensitivity.
     """
-    from datetime import UTC, datetime
-
     astrometrics = context.astrometrics
-    since = datetime.fromtimestamp(now - resolve_parameter(ZERO_POINT_LOOKBACK_DAYS).value * 86400.0, UTC)
-    settings = {stored.id: stored.setting for stored in astrometrics.quality.records.get_capture_settings()}
+    since = now - resolve_parameter(ZERO_POINT_LOOKBACK_DAYS).value * 86400.0
     camera_names = equipment_spellings(astrometrics, equipment.camera_name)
     telescope_name = normalize_name(equipment.telescope_name)
-    by_key: dict[str, list[QualityMeasurement]] = {}
-    chosen: dict[str, CaptureSetting] = {}
-    zero_points = astrometrics.quality.records.query(
-        metric=ZERO_POINT_METRIC, level="frame", since=since, library_only=True
+    by_key: dict[str, list[FrameObservation]] = defaultdict(list)
+    for frame in LibraryInputs(astrometrics, context.butler, context.config).observations:
+        setting = frame.capture_setting
+        if (
+            frame.epoch_seconds is not None
+            and frame.epoch_seconds >= since
+            and normalize_name(setting.camera) in camera_names
+            and normalize_name(setting.telescope) == telescope_name
+            and filter_name in (None, setting.filter_name)
+        ):
+            by_key[equipment_key(setting)].append(frame)
+    frames = max(
+        by_key.values(),
+        key=lambda found: sum(frame.sensitivity_mag is not None for frame in found),
+        default=[],
     )
-    widths = astrometrics.quality.records.query(
-        metric=STAR_WIDTH_ARCSEC_METRIC, level="frame", since=since, library_only=True
-    )
-    # The photometry rows carry no capture setting; the frame measurements of
-    # the same frame do, so a zero point takes its frame's setting from them.
-    setting_by_frame = {
-        row.subject.subject_id: row.subject.capture_setting_id
-        for row in widths
-        if row.subject.capture_setting_id
-    }
-    for row in zero_points:
-        setting_id = row.subject.capture_setting_id or setting_by_frame.get(row.subject.subject_id)
-        setting = settings.get(setting_id) if setting_id else None
-        if setting is None or normalize_name(setting.camera) not in camera_names:
-            continue
-        if normalize_name(setting.telescope) != telescope_name:
-            continue
-        if filter_name is not None and setting.filter_name != filter_name:
-            continue
-        key = equipment_key(setting)
-        by_key.setdefault(key, []).append(row)
-        chosen.setdefault(key, setting)
-    if not by_key:
+    frames = sorted(frames, key=lambda frame: frame.epoch_seconds or 0.0, reverse=True)
+    sensitivities = [frame.sensitivity_mag for frame in frames if frame.sensitivity_mag is not None]
+    if not sensitivities:
         raise _MissingInputError(
             "the library has no recent Gaia G zero point for this telescope and camera "
             "(run photometry on a target imaged with them)"
         )
-    key = max(by_key, key=lambda name: len(by_key[name]))
-    width_rows = [
-        row
-        for row in widths
-        if (found := settings.get(row.subject.capture_setting_id) if row.subject.capture_setting_id else None)
-        is not None
-        and equipment_key(found) == key
-    ]
+    stored = read_star_widths(astrometrics)
+    widths = [stored[frame.frame_id] for frame in frames if frame.frame_id in stored]
     # The widths of one definition only: the present one, or the earlier one
     # while too few frames have been measured since.
-    version = definition_with_enough(
-        Counter(row.definition_version for row in width_rows),
-        int(resolve_parameter(MINIMUM_FRAMES_USED).value),
+    definition = definition_with_enough(
+        Counter(version for _width, version in widths), int(resolve_parameter(MINIMUM_FRAMES_USED).value)
     )
-    return chosen[key], by_key[key], [row for row in width_rows if row.definition_version == version]
+    return _RecentFrames(
+        setting=frames[0].capture_setting,
+        sensitivities_mag=sensitivities,
+        star_widths_arcsec=[width for width, version in widths if version == definition],
+        width_definition=definition,
+    )
 
 
 def _sensor_numbers(
     context: ControlContext,
     equipment: _Equipment,
-    setting: CaptureSetting,
-    zero_point_rows: Sequence[QualityMeasurement],
-    width_rows: Sequence[QualityMeasurement],
+    frames: _RecentFrames,
     position: SkyPosition,
     now: float,
 ) -> tuple[SensorAndSky, dict[str, Any]]:
@@ -636,10 +629,8 @@ def _sensor_numbers(
         Supplies the science library and the sky model.
     equipment : `_Equipment`
         The active camera and telescope.
-    setting : `CaptureSetting`
-        The capture setting the rows belong to.
-    zero_point_rows, width_rows : `Sequence` [`QualityMeasurement`]
-        The setting's recent rows.
+    frames : `_RecentFrames`
+        What the equipment's recent frames measured.
     position : `SkyPosition`
         The pointing.
     now : `float`
@@ -657,12 +648,13 @@ def _sensor_numbers(
         If a number is missing.
     """
     minimum_frames_used = resolve_parameter(MINIMUM_FRAMES_USED).value
-    zero_point = _median_recent(zero_point_rows)
-    if zero_point is None or zero_point[1] < minimum_frames_used:
+    setting = frames.setting
+    sensitivity = _median_recent(frames.sensitivities_mag)
+    if sensitivity is None or sensitivity[1] < minimum_frames_used:
         raise _MissingInputError(
             f"fewer than {minimum_frames_used} recent frames have a Gaia G zero point for this equipment"
         )
-    width = _median_recent(width_rows)
+    width = _median_recent(frames.star_widths_arcsec)
     if width is None:
         raise _MissingInputError("the library has no star width for this equipment")
     binning = setting.binning or 1
@@ -670,7 +662,7 @@ def _sensor_numbers(
         ARCSEC_PER_RADIAN * equipment.pixel_size_um * 1e-6 * binning / (equipment.focal_length_mm * 1e-3)
     )
     width_arcsec = width[0]
-    if width_rows[0].definition_version == EARLIER_STAR_DEFINITION:
+    if frames.width_definition == EARLIER_STAR_DEFINITION:
         width_arcsec = with_pixel_blur(width_arcsec, pixel_scale)
     profile = profile_for_name(context.astrometrics, setting.camera)
     if profile.is_generic_fallback:
@@ -684,15 +676,18 @@ def _sensor_numbers(
     if prediction.sky_rate_e_per_s_per_px is None:
         raise _MissingInputError(f"no sky rate prediction ({prediction.message.strip()})")
     gain = float(entry.gain_e_per_adu.value)
-    ceiling = zero_point_above_ceiling(zero_point[0], equipment.aperture_mm, gain)
+    # The model counts in ADU, so the magnitude that gives one electron per
+    # second becomes the one that gives one ADU per second.
+    zero_point_mag = sensitivity[0] - 2.5 * math.log10(gain)
+    ceiling = zero_point_above_ceiling(zero_point_mag, equipment.aperture_mm, gain)
     if ceiling is not None:
         raise _MissingInputError(
-            f"the stored Gaia G zero point, {zero_point[0]:.2f}, lies above the {ceiling:.2f} that this "
+            f"the stored Gaia G zero point, {zero_point_mag:.2f}, lies above the {ceiling:.2f} that this "
             "telescope and camera could physically give, so the frames behind it were measured wrongly "
             "(run photometry again on a target imaged with them)"
         )
     sensor = SensorAndSky(
-        zero_point_mag=zero_point[0],
+        zero_point_mag=zero_point_mag,
         gain_e_per_adu=gain,
         read_noise_e=float(entry.read_noise_e.value),
         sky_rate_e_per_s_per_px=prediction.sky_rate_e_per_s_per_px,
@@ -704,7 +699,7 @@ def _sensor_numbers(
     return sensor, {
         "pixel_scale_arcsec": pixel_scale,
         "field_radius_deg": field_radius,
-        "zero_point_frame_count": zero_point[1],
+        "zero_point_frame_count": sensitivity[1],
         "star_width_arcsec": width_arcsec,
         "setting_key": equipment_key(setting),
     }
@@ -778,8 +773,8 @@ def _gather_inputs(
     if deepest_exposure is None:
         deepest_exposure = resolve_parameter(EXPOSURE_LADDER_SECONDS).value[-1]
     equipment = _active_equipment(context)
-    setting, zero_point_rows, width_rows = _library_rows(context, equipment, now, filter_name)
-    sensor, facts = _sensor_numbers(context, equipment, setting, zero_point_rows, width_rows, position, now)
+    frames = _recent_frames(context, equipment, now, filter_name)
+    sensor, facts = _sensor_numbers(context, equipment, frames, position, now)
     status = catalog_status(context.config)
     if not status.get("installed"):
         raise _MissingInputError("the deep star catalog is not installed")

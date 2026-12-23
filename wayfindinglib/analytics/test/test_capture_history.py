@@ -1,8 +1,8 @@
 """Purpose: Unit tests for gathering the capture analysis's inputs.
 
 Description: Verifies which frames belong to the equipment in use, how a
-frame's stored quality measurements are joined to it (and that a measurement
-of another definition version is not used), how Ekos captures are classified,
+frame's stored star width is joined to it (and that a width of an unknown
+definition version is not used), how Ekos captures are classified,
 and that the per-night baseline uses only earlier nights of the same
 equipment.
 """
@@ -17,11 +17,6 @@ from astrometricslib import AppConfiguration, FrameRecord
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.models.test.frame_support import make_frame as make_record
 from wayfindinglib.analytics.capture_history import (
-    BACKGROUND_METRIC,
-    PINNED_FRAME_METRICS,
-    SATURATED_FRACTION_METRIC,
-    STAR_ELONGATION_METRIC,
-    STAR_WIDTH_METRIC,
     capture_kind,
     collect_capture_baseline_values,
     collect_capture_frames,
@@ -78,10 +73,8 @@ def make_frame() -> Any:
             "target_id": "Target",
             "timestamp": _NIGHT_ONE + 60.0 * index,
             "exposure_s": 30.0,
-            "filter_name": "Luminance",
             "is_spectral": False,
             "star_width_arcsec": 5.5,
-            "roundness": 0.86,
         }
         fields.update(overrides)
         return CaptureFrame(**fields)
@@ -115,23 +108,14 @@ def _library_frame(**overrides: Any) -> FrameRecord:
     return make_record(**fields)
 
 
-_STORED = {
-    STAR_WIDTH_METRIC: 5.0,
-    STAR_ELONGATION_METRIC: 1.25,
-    SATURATED_FRACTION_METRIC: 0.0,
-    BACKGROUND_METRIC: 120.0,
-}
-"""Stored values of an ordinary frame: a 5 arcsec star, 1.25 times long."""
-
-
 def _astrometrics(
     frames: list[SimpleNamespace],
-    stored: dict[str, float | None] | None = None,
+    width_arcsec: float | None = 5.0,
     camera_config: Any = None,
 ) -> FakeAstrometrics:
     """Build a science-library stand-in holding one target.
 
-    Every frame has the stored values in `stored` (`_STORED` when omitted).
+    Every frame has the stored star width `width_arcsec`.
 
     Returns
     -------
@@ -139,87 +123,39 @@ def _astrometrics(
         Offers ``targets.query()`` and
         ``quality.records.query``.
     """
-    values = _STORED if stored is None else stored
-    return FakeAstrometrics(frames, {frame.path: values for frame in frames}, camera_config=camera_config)
-
-
-def test_star_width_and_roundness_come_from_the_stored_measurements(camera_profile_config: Any) -> None:
-    """Verify width is the stored value and roundness is 1 / elongation."""
-    (frame,) = collect_capture_frames(
-        _astrometrics([_library_frame()], camera_config=camera_profile_config),
-        "Apertura 75Q",
-        "ZWO ASI 533MM Pro",
+    return FakeAstrometrics(
+        frames, {frame.path: width_arcsec for frame in frames}, camera_config=camera_config
     )
 
-    assert frame.star_width_arcsec == pytest.approx(5.0)
-    assert frame.roundness == pytest.approx(0.8)
+
+@pytest.mark.parametrize(
+    ("width", "version", "expected"),
+    [(5.0, 2, (5.0, 2)), (5.0, 1, (5.0, 1)), (0.0, 2, (None, None)), (None, 2, (None, None))],
+)
+def test_the_star_width_is_the_stored_one_with_its_definition(
+    camera_profile_config: Any, width: float | None, version: int, expected: tuple[float | None, int | None]
+) -> None:
+    """A width of zero, or none, is no measurement."""
+    astrometrics = _astrometrics([_library_frame()], width, camera_config=camera_profile_config)
+    for row in astrometrics.rows:
+        row.definition_version = version
+
+    (frame,) = collect_capture_frames(astrometrics, "Apertura 75Q", "ZWO ASI 533MM Pro")
+
+    assert (frame.star_width_arcsec, frame.star_definition_version) == expected
     assert frame.exposure_s == pytest.approx(60.0)
     assert frame.target_id == "Target"
     assert not frame.is_spectral
-    assert set(frame.measurement_rows) == set(_STORED)
-    assert frame.reference(STAR_WIDTH_METRIC).row_id == frame.measurement_rows[STAR_WIDTH_METRIC]
 
 
-def test_a_failed_fit_is_not_a_measurement(camera_profile_config: Any) -> None:
-    """Verify a zero width and a not-measured row stay missing."""
-    stored = {STAR_WIDTH_METRIC: 0.0, STAR_ELONGATION_METRIC: None, SATURATED_FRACTION_METRIC: None}
-
-    (frame,) = collect_capture_frames(
-        _astrometrics([_library_frame()], stored, camera_config=camera_profile_config),
-        "Apertura 75Q",
-        "ZWO ASI 533MM Pro",
-    )
-
-    assert frame.star_width_arcsec is None
-    assert frame.roundness is None
-    assert frame.saturated_pixel_fraction is None
-    assert STAR_ELONGATION_METRIC not in frame.measurement_rows
-
-
-def test_a_frame_with_no_stored_rows_has_missing_measurements(camera_profile_config: Any) -> None:
-    """Verify an unmeasured frame is collected with measurements missing."""
-    (frame,) = collect_capture_frames(
-        _astrometrics([_library_frame()], {}, camera_config=camera_profile_config),
-        "Apertura 75Q",
-        "ZWO ASI 533MM Pro",
-    )
-
-    assert frame.star_width_arcsec is None
-    assert frame.background_adu is None
-    assert frame.measurement_rows == {}
-
-
-def test_a_row_of_another_definition_version_is_not_used(camera_profile_config: Any) -> None:
-    """Verify a pinned metric ignores rows of another definition."""
+def test_a_width_of_an_unknown_definition_is_not_used(camera_profile_config: Any) -> None:
+    """A later way of measuring is not mixed with the known ones."""
     astrometrics = _astrometrics([_library_frame()], camera_config=camera_profile_config)
-    for row in astrometrics.rows:
-        if row.metric == STAR_WIDTH_METRIC:
-            row.definition_version = 99
+    astrometrics.rows[0].definition_version = 99
 
     (frame,) = collect_capture_frames(astrometrics, "Apertura 75Q", "ZWO ASI 533MM Pro")
 
     assert frame.star_width_arcsec is None
-    assert frame.saturated_pixel_fraction == pytest.approx(0.0)
-
-
-def test_the_pinned_versions_match_the_registered_metrics() -> None:
-    """Verify the registry has not moved past a pinned definition."""
-    from astrometricslib.pipelines.shared.quality.metric_registry import get_metric_registry
-
-    registry = get_metric_registry()
-    for metric, version in PINNED_FRAME_METRICS.items():
-        assert registry.get(metric).definition_version == version, metric
-
-
-def test_channel_rows_are_not_used_for_the_whole_frame(camera_profile_config: Any) -> None:
-    """Verify a per-color-plane row never stands in for the whole frame."""
-    astrometrics = _astrometrics([_library_frame()], camera_config=camera_profile_config)
-    for row in astrometrics.rows:
-        row.subject.channel = "R"
-
-    (frame,) = collect_capture_frames(astrometrics, "Apertura 75Q", "ZWO ASI 533MM Pro")
-
-    assert frame.measurement_rows == {}
 
 
 def test_frames_of_other_equipment_are_left_out(camera_profile_config: Any) -> None:
@@ -391,61 +327,27 @@ def _context(day: int, captures: int, aborted: int) -> EkosSessionContext:
     )
 
 
-def test_baseline_has_one_value_per_qualifying_earlier_night(make_frame: Any) -> None:
-    """Verify each night gives one star width, roundness and abort share."""
-    frames = []
-    contexts = []
-    for day in range(3):
-        frames += _night_of_frames(make_frame, day, star_width_arcsec=5.0 + day, roundness=0.9 - 0.01 * day)
-        contexts.append(_context(day, captures=40, aborted=day * 2))
-
-    baseline = collect_capture_baseline_values(frames, contexts, 9.6)
-
-    assert baseline["night_star_width"] == [5.0, 6.0, 7.0]
-    assert baseline["night_star_roundness"] == pytest.approx([0.9, 0.89, 0.88])
-    assert baseline["capture_abort_fraction"] == pytest.approx([0.0, 2 / 42, 4 / 44])
-
-
-def test_baseline_leaves_out_the_night_being_judged_and_later_ones(make_frame: Any) -> None:
-    """Verify a night is never part of its own baseline."""
-    frames = []
-    for day in range(4):
-        frames += _night_of_frames(make_frame, day, star_width_arcsec=5.0 + day)
-    judged = observing_night_id(_NIGHT_ONE + 2 * 86400.0)
-
-    baseline = collect_capture_baseline_values(frames, [], 9.6, before_night=judged)
-
-    assert baseline["night_star_width"] == [5.0, 6.0]
-
-
-def test_baseline_skips_nights_with_too_few_frames_or_attempts(make_frame: Any) -> None:
-    """Verify a handful of frames or exposures is not a baseline night."""
-    frames = _night_of_frames(make_frame, 0, count=9)
-    frames += _night_of_frames(make_frame, 1, count=12)
-
-    baseline = collect_capture_baseline_values(
-        frames, [_context(0, captures=5, aborted=1), _context(1, captures=5, aborted=1)], 9.6
-    )
-
-    assert baseline["night_star_width"] == [5.5]
-    assert baseline["capture_abort_fraction"] == []
-
-
-def test_baseline_needs_the_equipments_guide_cycle_for_star_quality(make_frame: Any) -> None:
-    """Verify equipment that has not guided builds no star-quality history."""
-    frames = _night_of_frames(make_frame, 0)
-
-    baseline = collect_capture_baseline_values(frames, [_context(0, captures=40, aborted=2)], None)
-
-    assert baseline["night_star_width"] == []
-    assert baseline["capture_abort_fraction"] == [pytest.approx(2 / 42)]
-
-
 def test_baseline_counts_only_nights_with_frames_from_this_equipment(make_frame: Any) -> None:
     """Verify an Ekos session of other equipment adds no history."""
     frames = _night_of_frames(make_frame, 0)
     contexts = [_context(0, captures=40, aborted=2), _context(5, captures=40, aborted=30)]
 
-    baseline = collect_capture_baseline_values(frames, contexts, 9.6)
+    baseline = collect_capture_baseline_values(frames, contexts)
 
     assert baseline["capture_abort_fraction"] == [pytest.approx(2 / 42)]
+
+
+def test_baseline_has_one_abort_share_per_qualifying_earlier_night(make_frame: Any) -> None:
+    """The judged night, later ones and small ones do not count."""
+    frames, contexts = [], []
+    for day in range(4):
+        frames += _night_of_frames(make_frame, day, count=9 if day == 1 else 12)
+        contexts.append(_context(day, captures=40, aborted=day * 2))
+    judged = observing_night_id(_NIGHT_ONE + 3 * 86400.0)
+
+    baseline = collect_capture_baseline_values(frames, contexts, before_night=judged)
+
+    assert baseline["capture_abort_fraction"] == pytest.approx([0.0, 4 / 44])
+    assert collect_capture_baseline_values(
+        _night_of_frames(make_frame, 0), [_context(0, captures=5, aborted=1)]
+    ) == {"capture_abort_fraction": []}

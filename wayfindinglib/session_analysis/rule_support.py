@@ -24,7 +24,7 @@ things are the same in both, so they live here:
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from astrometricslib.reports import LimitTier, MeasurementReference, QualityLimit
+from astrometricslib.reports import LimitTier, QualityLimit
 from wayfindinglib.analytics.result_quality.plain_text import format_plain
 from wayfindinglib.analytics.result_quality.session_rules import SESSION_RULES_BY_NAME
 from wayfindinglib.models.equipment_and_site.performance_envelope import PerformanceEnvelope
@@ -163,7 +163,6 @@ def session_statement(
     message: str,
     confidence: Confidence,
     reason: str = "",
-    evidence: Iterable[MeasurementReference] = (),
     limits: Iterable[QualityLimit] = (),
     values: dict[str, float | str | None] | None = None,
     proposed_action: ProposedAction | None = None,
@@ -186,13 +185,10 @@ def session_statement(
     reason : `str`, optional
         Why. Required for a statement about missing data: what is missing and
         how to get it.
-    evidence : `Iterable` [`MeasurementReference`], optional
-        The stored measurements the statement rests on.
     limits : `Iterable` [`QualityLimit`], optional
         The limits the evidence was compared with.
     values : `dict` [`str`, `float` or `str` or `None`], optional
-        The numbers it rests on that are not rows of the measurement store,
-        such as guide-log values and counts.
+        The numbers it rests on, such as guide-log values and counts.
     proposed_action : `ProposedAction` or `None`, optional
         The values proposed, when the statement proposes some.
     plain_values : `Mapping` [`str`, `Any`], optional
@@ -220,7 +216,6 @@ def session_statement(
         plain_message=plain_message,
         reason=reason,
         proposed_action=proposed_action,
-        evidence=list(evidence),
         limits=list(limits),
         values=values or {},
         confidence=confidence,

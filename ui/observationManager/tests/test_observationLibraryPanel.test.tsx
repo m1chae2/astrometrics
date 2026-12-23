@@ -50,8 +50,7 @@ function renderPanel(overrides: Partial<ObservationLibraryPanelProps> = {}) {
 describe('ObservationLibraryPanel', () => {
     it('shows the three tabs with counts', () => {
         renderPanel();
-        expect(screen.getByRole('tab', { name: /Suggested \(1\)/ })).toBeInTheDocument();
-        expect(screen.getByRole('tab', { name: /Planned \(1\)/ })).toBeInTheDocument();
+        expect(screen.getByRole('tab', { name: /Observations \(2\)/ })).toBeInTheDocument();
         expect(screen.getByRole('tab', { name: /Complete \(0\)/ })).toBeInTheDocument();
     });
 
@@ -70,13 +69,31 @@ describe('ObservationLibraryPanel', () => {
         expect(card).toHaveClass('card--selected');
     });
 
-    it('shows the reason of a suggestion, how much it helps and the confidence chip', async () => {
+    it('shows the total exposure time of a plan', () => {
+        const long = { ...planned, plan: { ...planned.plan, exposure_s: 5400 } } as Observation;
+        renderPanel({ lists: { suggested: [], planned: [long], complete: [] } });
+        expect(screen.getByText('1 h 30 min')).toBeInTheDocument();
+    });
+
+    it('opens and closes the reason of a suggestion', async () => {
         renderPanel();
-        await userEvent.click(screen.getByRole('tab', { name: /Suggested/ }));
-        const explanation = 'It has 25 min now. One more hour removes about 20% of the noise.';
-        expect(screen.getByText(explanation)).toBeInTheDocument();
-        expect(screen.getByText('Tentative')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: `M 13, suggested, Tentative confidence. ${explanation}` })).toBeInTheDocument();
+        await userEvent.click(screen.getByRole('tab', { name: /Observations/ }));
+        expect(screen.queryByText('It has 25 min now.')).not.toBeInTheDocument();
+
+        const arrow = screen.getByRole('button', { name: 'Why M 13 is suggested' });
+        expect(arrow).toHaveAttribute('aria-expanded', 'false');
+        await userEvent.click(arrow);
+        expect(arrow).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByText('It has 25 min now.')).toBeInTheDocument();
+        await userEvent.click(arrow);
+        await waitFor(() => expect(screen.queryByText('It has 25 min now.')).not.toBeInTheDocument());
+    });
+
+    it('opens the reason when the suggestion is chosen', async () => {
+        renderPanel();
+        await userEvent.click(screen.getByRole('tab', { name: /Observations/ }));
+        await userEvent.click(screen.getByRole('button', { name: 'M 13, suggested, It has 25 min now.' }));
+        expect(screen.getByText('It has 25 min now.')).toBeInTheDocument();
     });
 
     it('shows the empty state of a tab', async () => {
@@ -129,12 +146,14 @@ describe('ObservationLibraryPanel', () => {
 });
 
 describe('ObservationLibraryPanel suggestions and refresh', () => {
-    it('offers Dismiss on a suggestion card and not on a planned card', async () => {
+    it('labels plans and suggestions, and offers the X on suggestions only', async () => {
         const onDismissSuggestion = vi.fn();
         renderPanel({ onDismissSuggestion });
-        expect(screen.queryByRole('button', { name: /Dismiss/ })).not.toBeInTheDocument();
-        await userEvent.click(screen.getByRole('tab', { name: /Suggested/ }));
-        await userEvent.click(screen.getByRole('button', { name: 'Dismiss M 13' }));
+        expect(screen.getByText('Planned')).toBeInTheDocument();
+        expect(screen.getByText('Suggested')).toBeInTheDocument();
+        const dismissButtons = screen.getAllByRole('button', { name: /^Dismiss/ });
+        expect(dismissButtons.map((button) => button.getAttribute('aria-label'))).toEqual(['Dismiss M 13']);
+        await userEvent.click(dismissButtons[0]);
         expect(onDismissSuggestion).toHaveBeenCalledWith(suggested);
     });
 
@@ -165,15 +184,14 @@ describe('ObservationLibraryPanel suggestions and refresh', () => {
         expect(line).toHaveAttribute('aria-live', 'polite');
     });
 
-    it('calls onRefreshSuggestions from the Refresh suggestions button on the Suggested tab', async () => {
+    it('calls onRefreshSuggestions from the button on the Observations tab', async () => {
         const onRefreshSuggestions = vi.fn();
         renderPanel({ onRefreshSuggestions, refreshStartedText: 'Refresh started. Changes will appear here.' });
-        // The button sits at the top of the Suggested tab, not in the panel header.
-        expect(screen.queryByRole('button', { name: 'Refresh suggestions' })).not.toBeInTheDocument();
-        await userEvent.click(screen.getByRole('tab', { name: /Suggested/ }));
-        await userEvent.click(screen.getByRole('button', { name: 'Refresh suggestions' }));
-        expect(onRefreshSuggestions).toHaveBeenCalled();
         expect(screen.getByText('Refresh started. Changes will appear here.')).toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: 'Refresh suggestions' }));
+        expect(onRefreshSuggestions).toHaveBeenCalledTimes(1);
+        await userEvent.click(screen.getByRole('tab', { name: /Complete/ }));
+        expect(screen.queryByRole('button', { name: 'Refresh suggestions' })).not.toBeInTheDocument();
     });
 
     it('moves focus to the next card when the focused card goes away', async () => {
@@ -184,7 +202,7 @@ describe('ObservationLibraryPanel suggestions and refresh', () => {
             onSelectObservation: vi.fn(), onNewObservation: vi.fn(), onAddTarget: vi.fn(), onDismissSuggestion: vi.fn(),
         };
         const { rerender } = render(<ObservationLibraryPanel {...props} />);
-        await userEvent.click(screen.getByRole('tab', { name: /Suggested/ }));
+        await userEvent.click(screen.getByRole('tab', { name: /Observations/ }));
         await userEvent.click(screen.getByRole('button', { name: 'Dismiss M 13' }));
         rerender(<ObservationLibraryPanel {...props} lists={{ ...lists, suggested: [second] }} />);
         expect(screen.getByRole('button', { name: /^M 92, suggested/ })).toHaveFocus();

@@ -607,7 +607,7 @@ export const PlanetariumDisplay: React.FC = () => {
   );
 
   // What the card column shows. The session's alignment content shows only with a session
-  // chosen in the toolbar: with "No Session Selected" the list of alignment points is empty.
+  // chosen in the toolbar: with "No Night Selected" the list of alignment points is empty.
   // A picked object that is the session's target gets one card with both; a clicked session
   // marker joins the matching sky object when there is one, else it is a card of its own.
   let cardSource: PlanetariumSource | null = null;

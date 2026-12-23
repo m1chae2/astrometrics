@@ -22,14 +22,14 @@ from astrometricslib.reports import (
 )
 from wayfindinglib.analytics.result_quality.allowed_capture_values import filter_names_match
 from wayfindinglib.analytics.result_quality.focus_drift import (
+    FOCUSER_TEMPERATURE_METRIC,
     FocusFrameSample,
     fit_focus_drift,
     focus_drift_statement,
 )
 from wayfindinglib.analytics.result_quality.library_inputs import LibraryInputs
-from wayfindinglib.analytics.result_quality.observing_values import FrameObservingInputs, observing_values
-from wayfindinglib.analytics.result_quality.rules import FOCUSER_TEMPERATURE_METRIC, STAR_WIDTH_PIXELS_METRIC
-from wayfindinglib.analytics.star_definitions import most_used_definition
+from wayfindinglib.analytics.result_quality.sky_geometry import sky_geometry
+from wayfindinglib.analytics.star_definitions import STAR_WIDTH_PIXELS_METRIC, most_used_definition
 from wayfindinglib.models.quality.statements import TargetStatement
 from wayfindinglib.models.session.ekos_session import EkosSessionContext
 
@@ -123,24 +123,18 @@ def focus_drift_for_night(
     airmass_by_frame: dict[str, float] = {}
     if frame_ids and all(frame_id in directions for frame_id in frame_ids):
         site = inputs.site
-        values = observing_values(
-            [
-                FrameObservingInputs(
-                    frame_id=frame_id,
-                    start_epoch_seconds=epochs[frame_id],
-                    requested_ra_deg=directions[frame_id][0],
-                    requested_dec_deg=directions[frame_id][1],
-                )
-                for frame_id in frame_ids
-            ],
+        found = sky_geometry(
+            [epochs[frame_id] for frame_id in frame_ids],
+            [directions[frame_id][0] for frame_id in frame_ids],
+            [directions[frame_id][1] for frame_id in frame_ids],
             site.latitude_deg,
             site.longitude_deg,
             site.elevation_m,
         )
         airmass_by_frame = {
-            value.frame_id: value.geometry.airmass
-            for value in values
-            if value.geometry is not None and value.geometry.airmass is not None
+            frame_id: geometry.airmass
+            for frame_id, geometry in zip(frame_ids, found, strict=True)
+            if geometry.airmass is not None
         }
     samples = [
         FocusFrameSample(

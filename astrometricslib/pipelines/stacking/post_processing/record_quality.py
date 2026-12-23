@@ -53,29 +53,23 @@ from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     gate_measurement,
     record_run_measurements,
 )
-from astrometricslib.pipelines.shared.registration_record import build_registration_record
 from astrometricslib.pipelines.stacking.metrics import (
     GATE_METRIC_BY_NAME,
     STACKING_ABANDONED_AFTER_S,
     STACKING_APERTURE_SET_NUMBER,
     STACKING_CHECKS,
-    STACKING_EFFECTIVE_FRAME_COUNT,
     STACKING_EFFECTIVE_TIME_S,
     STACKING_EMPTY_APERTURE_NOISE_NORMALIZED,
     STACKING_EMPTY_APERTURE_NOISE_STACK_UNIT,
-    STACKING_EXPECTED_STACK_FWHM_PX,
     STACKING_FLAT_FRAME_COUNT,
     STACKING_FLAT_NOISE_FRACTION,
     STACKING_FRAME_WEIGHT,
     STACKING_FRAMES_SET_ASIDE,
     STACKING_FRAMES_STACKED,
     STACKING_GROUP_EXPOSURE_S,
-    STACKING_GROUP_FRAMES_STACKED,
-    STACKING_GROUP_GAIN_APPLIED,
     STACKING_MEDIAN_INPUT_FWHM_PX,
     STACKING_METRICS,
     STACKING_NEGATIVE_PIXEL_MAX_FRACTION,
-    STACKING_NOISE_REFERENCE_FLUX_STACK_UNIT,
     STACKING_NOTICE_EXPOSURE_GROUP_FLUX_DRIFT,
     STACKING_NOTICE_EXPOSURE_GROUP_LEFT_OUT,
     STACKING_NOTICE_EXPOSURE_GROUP_NOT_JUDGED,
@@ -88,9 +82,6 @@ from astrometricslib.pipelines.stacking.metrics import (
     STACKING_NOTICE_STACK_CROPPED,
     STACKING_NOTICE_STACK_TURNED,
     STACKING_POINT_SOURCE_DEPTH_5SIGMA_MAG,
-    STACKING_REJECTED_PIXEL_FRACTION,
-    STACKING_STACKED_FWHM_PX,
-    STACKING_SURFACE_BRIGHTNESS_LIMIT_3SIGMA_10ARCSEC_MAG_PER_ARCSEC2,
     STACKING_ZERO_PIXEL_FRACTION,
 )
 from astrometricslib.pipelines.stacking.notice_reasons import (
@@ -115,16 +106,11 @@ from astrometricslib.pipelines.stacking.post_processing.depth_limits import (
     DepthLimit,
     GaiaLookup,
     cached_gaia_lookup,
-    measure_depth_limits,
+    measure_point_source_depth,
 )
 from astrometricslib.pipelines.stacking.post_processing.empty_apertures import (
     StackDepth,
     aperture_identity_to_number,
-)
-from astrometricslib.pipelines.stacking.post_processing.field_rotation import (
-    MULTI_GROUP_REASON,
-    UNMATCHED_REASON,
-    field_rotation_measurements,
 )
 from astrometricslib.pipelines.stacking.post_processing.record_science import (
     StackScience,
@@ -138,7 +124,6 @@ from astrometricslib.pipelines.stacking.post_processing.stack_membership import 
     effective_frame_count,
     normalized_weights,
     reference_group_frame_paths,
-    registration_reference_from_diagnostics,
 )
 from astrometricslib.pipelines.stacking.post_processing.stack_noise import (
     NO_WCS_REASON,
@@ -151,14 +136,13 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "GATE_LIMIT_SOURCES",
     "aperture_set_measurement",
-    "depth_limit_measurements",
+    "depth_limit_measurement",
+    "effective_time_measurement",
     "exposure_group_subject",
-    "frame_geometry_measurements",
     "frame_weight_measurements",
     "gate_for_measurement",
     "group_summary_measurements",
     "measure_noise_safely",
-    "membership_count_measurements",
     "noise_measurements",
     "record_stacking_quality",
     "stack_depth_of",
@@ -239,10 +223,6 @@ GATE_LIMIT_SOURCES: dict[str, GateLimitSource] = {
 # the reason given when the field is empty.
 _METRICS_FIELDS: dict[str, tuple[str, str]] = {
     "frames_stacked": (STACKING_FRAMES_STACKED, "the stage reported no frame count"),
-    "rejected_pixel_fraction": (
-        STACKING_REJECTED_PIXEL_FRACTION,
-        "the stacker did not report how many pixels it rejected (a single-frame stack rejects none)",
-    ),
     "flat_frame_count": (STACKING_FLAT_FRAME_COUNT, "the stack used no flat frames"),
     "flat_noise_fraction": (
         STACKING_FLAT_NOISE_FRACTION,
@@ -256,16 +236,8 @@ _METRICS_FIELDS: dict[str, tuple[str, str]] = {
         STACKING_NEGATIVE_PIXEL_MAX_FRACTION,
         "Siril printed no negative-pixel warning",
     ),
-    "stacked_fwhm_px": (
-        STACKING_STACKED_FWHM_PX,
-        "the star width does not apply to this stack or could not be measured",
-    ),
     "median_input_fwhm_px": (
         STACKING_MEDIAN_INPUT_FWHM_PX,
-        "the star width does not apply to this stack or the input frames could not be measured",
-    ),
-    "expected_stack_fwhm_px": (
-        STACKING_EXPECTED_STACK_FWHM_PX,
         "the star width does not apply to this stack or the input frames could not be measured",
     ),
     "frames_set_aside": (STACKING_FRAMES_SET_ASIDE, "the input checks did not run"),
@@ -275,12 +247,6 @@ _METRICS_FIELDS: dict[str, tuple[str, str]] = {
 # given when the group has none.
 _GROUP_FIELDS: dict[str, tuple[str, str]] = {
     "exposure_s": (STACKING_GROUP_EXPOSURE_S, "the group reported no exposure"),
-    "frames_stacked": (STACKING_GROUP_FRAMES_STACKED, "the group reported no frame count"),
-    "gain_applied": (
-        STACKING_GROUP_GAIN_APPLIED,
-        "the stack is of one exposure group, or the group was left out of the combination, or the "
-        "combination could not measure its gain and applied none",
-    ),
 }
 
 
@@ -673,9 +639,9 @@ def noise_measurements(
     Returns
     -------
     measurements : `list` of `QualityMeasurement`
-        The noise, the reference flux, their ratio and the number that names
-        the aperture set; all not measured, with the reason, when there is no
-        result.
+        The noise, the noise over the brightness of the reference stars and
+        the number that names the aperture set; all not measured, with the
+        reason, when there is no result.
     """
     result = outcome.result
     reason = outcome.reason or "the noise was not measured"
@@ -684,7 +650,6 @@ def noise_measurements(
             build_measurement(_SPEC_BY_NAME[name], None, context, subject, reason=reason)
             for name in (
                 STACKING_EMPTY_APERTURE_NOISE_STACK_UNIT,
-                STACKING_NOISE_REFERENCE_FLUX_STACK_UNIT,
                 STACKING_EMPTY_APERTURE_NOISE_NORMALIZED,
             )
         ] + [aperture_set_measurement(STACKING_APERTURE_SET_NUMBER, None, context, subject, reason)]
@@ -696,14 +661,6 @@ def noise_measurements(
             subject,
             uncertainty=result.noise_uncertainty_adu,
             sample_count=result.aperture_count,
-        ),
-        build_measurement(
-            _SPEC_BY_NAME[STACKING_NOISE_REFERENCE_FLUX_STACK_UNIT],
-            result.reference_flux_adu,
-            context,
-            subject,
-            uncertainty=result.reference_uncertainty_adu,
-            sample_count=result.reference_star_count,
         ),
         build_measurement(
             _SPEC_BY_NAME[STACKING_EMPTY_APERTURE_NOISE_NORMALIZED],
@@ -740,14 +697,14 @@ def noise_measurements(
     ]
 
 
-def depth_limit_measurements(
+def depth_limit_measurement(
     noise: StackNoiseOutcome,
     stacked_fwhm_px: float | None,
     gaia_lookup: GaiaLookup | None,
     context: PipelineRunContext,
     subject: QualitySubject,
-) -> list[QualityMeasurement]:
-    """Build the point-source depth and surface-brightness limit of a stack.
+) -> QualityMeasurement:
+    """Build the point-source depth of a stack.
 
     Parameters
     ----------
@@ -764,55 +721,42 @@ def depth_limit_measurements(
 
     Returns
     -------
-    rows : `list` of `QualityMeasurement`
-        The 5 sigma point-source depth and the 3 sigma surface-brightness
-        limit, each measured (assumed when the noise exponent was replaced
-        by 0.5) or not measured with the reason. A failure while working them
-        out gives not-measured rows, never an exception.
+    row : `QualityMeasurement`
+        The 5 sigma point-source depth, measured (assumed when the noise
+        exponent was replaced by 0.5) or not measured with the reason. A
+        failure while working it out gives a not-measured row, never an
+        exception.
     """
+    spec = _SPEC_BY_NAME[STACKING_POINT_SOURCE_DEPTH_5SIGMA_MAG]
     try:
-        limits = measure_depth_limits(noise.result, stacked_fwhm_px, gaia_lookup, noise.reason)
-        pairs = (
-            (STACKING_POINT_SOURCE_DEPTH_5SIGMA_MAG, limits.point_source),
-            (STACKING_SURFACE_BRIGHTNESS_LIMIT_3SIGMA_10ARCSEC_MAG_PER_ARCSEC2, limits.surface_brightness),
-        )
+        limit = measure_point_source_depth(noise.result, stacked_fwhm_px, gaia_lookup, noise.reason)
     except Exception as error:  # a by-product: no failure here may fail the stack
-        logger.exception("The depth limits of a stack could not be worked out")
-        failed = DepthLimit(
+        logger.exception("The depth of a stack could not be worked out")
+        limit = DepthLimit(
             None, None, None, False, f"the depth could not be worked out: {type(error).__name__}"
         )
-        pairs = (
-            (STACKING_POINT_SOURCE_DEPTH_5SIGMA_MAG, failed),
-            (STACKING_SURFACE_BRIGHTNESS_LIMIT_3SIGMA_10ARCSEC_MAG_PER_ARCSEC2, failed),
-        )
-    rows = []
-    for name, limit in pairs:
-        if limit.value_mag is None:
-            rows.append(build_measurement(_SPEC_BY_NAME[name], None, context, subject, reason=limit.note))
-        else:
-            rows.append(
-                build_measurement(
-                    _SPEC_BY_NAME[name],
-                    limit.value_mag,
-                    context,
-                    subject,
-                    uncertainty=limit.uncertainty_mag,
-                    sample_count=limit.sample_count,
-                    status=MeasurementStatus.ASSUMED if limit.assumed else MeasurementStatus.MEASURED,
-                    reason=limit.note if limit.assumed else "",
-                    provenance="" if limit.assumed else limit.note,
-                )
-            )
-    return rows
+    if limit.value_mag is None:
+        return build_measurement(spec, None, context, subject, reason=limit.note)
+    return build_measurement(
+        spec,
+        limit.value_mag,
+        context,
+        subject,
+        uncertainty=limit.uncertainty_mag,
+        sample_count=limit.sample_count,
+        status=MeasurementStatus.ASSUMED if limit.assumed else MeasurementStatus.MEASURED,
+        reason=limit.note if limit.assumed else "",
+        provenance="" if limit.assumed else limit.note,
+    )
 
 
-def membership_count_measurements(
+def effective_time_measurement(
     membership: StackMembership | None,
     unavailable_reason: str,
     context: PipelineRunContext,
     stack_subject: QualitySubject,
-) -> list[QualityMeasurement]:
-    """Build the effective frame count and effective time of one stack.
+) -> QualityMeasurement:
+    """Build the effective time of one stack.
 
     Parameters
     ----------
@@ -828,44 +772,31 @@ def membership_count_measurements(
 
     Returns
     -------
-    measurements : `list` of `QualityMeasurement`
-        The effective frame count, then the effective time. A stack with no
-        members, or with weights that are unknown, gets not-measured records
-        with the reason. A member list that may include frames Siril's
-        filters dropped makes the records ``assumed``.
+    measurement : `QualityMeasurement`
+        The effective time. A stack with no members, or with weights that are
+        unknown, gets a not-measured record with the reason. A member list
+        that may include frames Siril's filters dropped makes the record
+        ``assumed``.
     """
-    effective_count_spec = _SPEC_BY_NAME[STACKING_EFFECTIVE_FRAME_COUNT]
-    effective_time_spec = _SPEC_BY_NAME[STACKING_EFFECTIVE_TIME_S]
+    spec = _SPEC_BY_NAME[STACKING_EFFECTIVE_TIME_S]
     if membership is None or not membership.members:
         reason = unavailable_reason or "the stack has no member frames"
-        return [
-            build_measurement(spec, None, context, stack_subject, reason=reason)
-            for spec in (effective_count_spec, effective_time_spec)
-        ]
-    weights = normalized_weights(membership)
+        return build_measurement(spec, None, context, stack_subject, reason=reason)
     exposures = [
         float(member.frame.capture.exposure_s) if member.frame.capture.exposure_s else None
         for member in membership.members
     ]
-    count = effective_frame_count(weights)
-    seconds = effective_exposure_seconds(weights, exposures)
+    seconds = effective_exposure_seconds(normalized_weights(membership), exposures)
     unknown_reason = membership.weights_reason or "the frames' weights are unknown"
-    status = MeasurementStatus.ASSUMED if membership.membership_reason else MeasurementStatus.MEASURED
-    return [
-        build_measurement(
-            spec,
-            value,
-            context,
-            stack_subject,
-            reason=unknown_reason if value is None else membership.membership_reason,
-            sample_count=len(membership.members),
-            status=status,
-        )
-        for spec, value in (
-            (effective_count_spec, count),
-            (effective_time_spec, seconds),
-        )
-    ]
+    return build_measurement(
+        spec,
+        seconds,
+        context,
+        stack_subject,
+        reason=unknown_reason if seconds is None else membership.membership_reason,
+        sample_count=len(membership.members),
+        status=MeasurementStatus.ASSUMED if membership.membership_reason else MeasurementStatus.MEASURED,
+    )
 
 
 def frame_weight_measurements(
@@ -939,7 +870,7 @@ def _membership_measurements(
     context: PipelineRunContext,
     stack_subject: QualitySubject,
 ) -> list[QualityMeasurement]:
-    """Build the effective counts and one weight row per member frame.
+    """Build the effective time and one weight row per member frame.
 
     Parameters
     ----------
@@ -955,17 +886,17 @@ def _membership_measurements(
     Returns
     -------
     measurements : `list` of `QualityMeasurement`
-        The effective frame count and time on the stack, and a weight for each
-        member frame (see `frame_weight_measurements`).
+        The effective time on the stack, and a weight for each member frame
+        (see `frame_weight_measurements`).
     """
-    count_rows = membership_count_measurements(membership, unavailable_reason, context, stack_subject)
-    return [*count_rows, *frame_weight_measurements(membership, unavailable_reason, context)]
+    time_row = effective_time_measurement(membership, unavailable_reason, context, stack_subject)
+    return [time_row, *frame_weight_measurements(membership, unavailable_reason, context)]
 
 
 def group_summary_measurements(
     group: ExposureGroupSummary, context: PipelineRunContext, group_subject: QualitySubject
 ) -> list[QualityMeasurement]:
-    """Build the summary rows of one exposure group.
+    """Build the summary row of one exposure group.
 
     Parameters
     ----------
@@ -979,8 +910,7 @@ def group_summary_measurements(
     Returns
     -------
     measurements : `list` of `QualityMeasurement`
-        The group's exposure, frames stacked and the brightness gain applied.
-        A number the group does not have is not measured, with a reason.
+        The group's exposure, or not measured with a reason.
     """
     return [
         _value_measurement(metric_name, getattr(group, field_name), reason, context, group_subject)
@@ -1016,20 +946,19 @@ def stacking_measurements(
     membership_reason : `str`, optional
         Why there is no membership.
     science : `StackScience`, optional
-        The expected noise, the master flat's noise, the stack's sky level and
-        the exposure groups' star peaks (see `record_science.py`). Left out,
+        The expected noise, the master flat's noise and the stack's sky level
+        (see `record_science.py`). Left out,
         those values are stored as not measured.
     gaia_lookup : `GaiaLookup`, optional
         Gives the Gaia G magnitudes of stars near a position from the local
-        cache, for the stack's zero point. Left out, the two depth rows are
-        not measured.
+        cache, for the stack's zero point. Left out, the depth is not measured.
 
     Returns
     -------
     measurements : `list` of `QualityMeasurement`
         One record for each stack-level metric, each exposure group's values,
         one record for each gate the summary holds, the expected noise, the
-        flat's noise, the star peaks and the weights. A number the summary
+        flat's noise and the weights. A number the summary
         does not have is ``not_measured`` with a reason.
     """
     stack_subject = context.stack_subject(stack_file_name)
@@ -1064,16 +993,10 @@ def stacking_measurements(
 
     measurements.extend(stacking_notice_measurements(summary, context, stack_file_name))
     measurements.extend(noise_measurements(noise, context, stack_subject))
-    measurements.extend(
-        depth_limit_measurements(noise, metrics.stacked_fwhm_px, gaia_lookup, context, stack_subject)
+    measurements.append(
+        depth_limit_measurement(noise, metrics.stacked_fwhm_px, gaia_lookup, context, stack_subject)
     )
-    group_subjects = [
-        exposure_group_subject(context, stack_file_name, group, index)
-        for index, group in enumerate(metrics.exposure_groups)
-    ]
-    measurements.extend(
-        science_measurements(science, context, stack_subject, metrics.exposure_groups, group_subjects)
-    )
+    measurements.extend(science_measurements(science, context, stack_subject))
     measurements.extend(_membership_measurements(membership, membership_reason, context, stack_subject))
     measurements.extend(quality_assumed_notice_measurements(measurements, context, stack_subject))
     return measurements
@@ -1122,59 +1045,6 @@ def quality_assumed_notice_measurements(
             ),
         )
     ]
-
-
-def frame_geometry_measurements(
-    summary: StackQualitySummary,
-    context: PipelineRunContext,
-    target_frames: Sequence[Any],
-    diagnostics: dict[str, Any],
-    stack_path: str,
-) -> list[QualityMeasurement]:
-    """Build the row that says how far each frame is turned.
-
-    Siril's registration is read into a `RegistrationRecord`, and the rows are
-    built from it.
-
-    Parameters
-    ----------
-    summary : `StackQualitySummary`
-        The finished summary (it says whether the stack is spectral).
-    context : `PipelineRunContext`
-        The run's shared facts.
-    target_frames : `Sequence`
-        The frames given to the stacking program.
-    diagnostics : `dict`
-        What the stacking run reported (Siril's registration results).
-    stack_path : `str`
-        The finished stack, whose header gives the image parity.
-
-    Returns
-    -------
-    rows : `list` of `QualityMeasurement`
-        The rotation of each frame about the registration reference. A stack
-        that joins several exposure groups has no one registration, and its
-        rows say so.
-    """
-    group_count = len(diagnostics.get("exposure_groups") or [])
-    missing_reason = MULTI_GROUP_REASON if group_count > 1 else UNMATCHED_REASON
-    record = None
-    if group_count <= 1:
-        reference = registration_reference_from_diagnostics(diagnostics)
-        record = build_registration_record(
-            diagnostics,
-            (0, 0),
-            None if reference is None else reference[0],
-            is_spectral=summary.stacking_metrics.is_spectral,
-        )
-    return field_rotation_measurements(
-        target_frames,
-        record,
-        context,
-        is_spectral=summary.stacking_metrics.is_spectral,
-        stack_path=stack_path,
-        missing_reason=missing_reason,
-    )
 
 
 def measure_noise_safely(
@@ -1401,13 +1271,6 @@ def record_stacking_quality(
     except Exception:  # quality rows must never stop a stack
         logger.exception("The quality measurements of the stack %s were not stored", stack_path)
         return 0
-    # The frames' rotation rows go in their own call, after the stack rows, so
-    # a failure while building or storing them cannot undo the rows above.
-    try:
-        rotation_rows = frame_geometry_measurements(summary, context, target_frames, diagnostics, stack_path)
-        new_count += record_run_measurements(rotation_rows, config=config)
-    except Exception:  # a by-product of the stack: no failure here may fail it
-        logger.exception("The frame rotation rows of the stack %s were not stored", stack_path)
     # The calibration files the run applied, so a later reader can tell how the
     # stack was calibrated. Its own call, so a failure keeps the rows.
     record_calibration_identities(context, stack_path, target_frames, diagnostics, config=config)

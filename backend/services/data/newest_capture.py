@@ -2,7 +2,8 @@
 
 Description: The app's last-image panel shows the newest frame, whatever it
 is. The frames folder holds every target's frames and the calibration frames,
-so this module looks through all of it.
+so this module looks through all of it. It passes over the stacks, because
+those files are made on this computer and not by a camera.
 """
 
 import logging
@@ -18,7 +19,7 @@ SPECTRUM_FOLDER_NAME = "spectra"
 
 
 def newest_capture_path(config: Any) -> str | None:
-    """Find the newest FITS file anywhere in the frames folder.
+    """Find the newest FITS file in the frames folder, the stacks left out.
 
     Each folder and file is checked on its own, so one that cannot be read
     is skipped and the search goes on.
@@ -26,7 +27,7 @@ def newest_capture_path(config: Any) -> str | None:
     Parameters
     ----------
     config : `AppConfiguration`
-        The settings that name the frames folder.
+        The settings that name the frames folder and the stacks folder.
 
     Returns
     -------
@@ -38,6 +39,7 @@ def newest_capture_path(config: Any) -> str | None:
         return None
     latest_path: str | None = None
     latest_mtime = -1.0
+    stacks_path = os.path.abspath(config.get_stacks_path())
     folders = [str(frames_path)]
     while folders:
         current = folders.pop()
@@ -46,9 +48,12 @@ def newest_capture_path(config: Any) -> str | None:
                 for entry in entries:
                     try:
                         if entry.is_dir(follow_symlinks=False):
-                            # A stack's `spectra` folder holds spectrum
-                            # tables, not pictures.
-                            if entry.name != SPECTRUM_FOLDER_NAME:
+                            # A `spectra` folder holds spectrum tables,
+                            # not pictures.
+                            if (
+                                entry.name != SPECTRUM_FOLDER_NAME
+                                and os.path.abspath(entry.path) != stacks_path
+                            ):
                                 folders.append(entry.path)
                         elif entry.is_file(follow_symlinks=False) and entry.name.lower().endswith((
                             ".fits",

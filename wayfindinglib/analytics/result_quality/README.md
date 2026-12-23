@@ -1,35 +1,27 @@
 # Result quality
 
-This folder judges the data collected for a target and says what to do next. It reads the measurements that the pipelines stored, compares them with limits, and returns statements such as "take more frames" or "retake the flats". Planning uses it for a target, and the performance of a night uses it for the focus. Statements are worked out on each request and are never stored, because a stored one would be wrong as soon as the equipment or a limit changed.
+This folder holds what the suggestions and the review of a night know about frames: how bright the sky will be, what more exposure would do for a stack, how long exposures take by the clock, and how the focus moves with temperature. Everything is worked out on each request, because a stored answer would be wrong as soon as the equipment changed.
 
 Terms are defined in the [glossary](../../../documentation/Glossary.md).
 
-## How a judgment is made
+## How it works
 
-1. **Read the inputs.** The stored measurements, the capture settings and the observing conditions are collected in one place.
-2. **Apply the rules.** Each rule has one row in a table. The row names the measurements it reads, its limits, its wording and the kind of change it asks for. Missing data gives a statement that names what is missing.
-3. **Account for lost time.** Each frame is compared with a good reference frame. The lost time is split among causes such as a wide star, a bright sky or low altitude. A cause that cannot be measured is listed as such.
-4. **Forecast the noise.** The forecast says how much more frames would reduce the noise of a stack. Noise that stays the same in every frame sets a floor that more frames cannot pass. When the floor is not known, the forecast is marked as the best case.
-5. **Write the statement.** Each statement gives its evidence, its limits and how well its rule is supported. It has a technical text and a plain text; the app shows the plain one. The advice never asks for new equipment.
+1. **Read the inputs.** The stored measurements, the capture settings and the observing site are collected in one place.
+2. **Model the sky.** The brightness of the sky is fitted to the user's own frames, with one part for the height of the target and one for the Moon. Too few nights give no model.
+3. **Forecast the noise.** The forecast says how much more frames would reduce the noise of a stack. Noise that stays the same in every frame sets a floor that more frames cannot pass. When the floor is not known, the forecast is marked as the best case.
+4. **Say what was found in a night.** Each finding about guiding, capture and focus has one row in a table, with its wording and how well it is supported. Each has a technical text and a plain text; the app shows the plain one. The advice never asks for new equipment.
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
-| `rules.py`, `session_rules.py` | Hold the rules for a target and for a night |
-| `all_rules.py` | Joins the two rule tables into one list |
-| `judge_results.py` | Applies the rules that compare one measurement with one limit |
-| `report_rules.py` | Applies the rules that need several measurements |
-| `evidence_order.py`, `plain_text.py` | Sort the evidence of a statement and help write its plain text |
-| `efficiency.py`, `aggregates.py` | Find what each frame is worth and add up the lost time |
-| `science_goal.py` | Chooses what the data is judged for, such as a faint object or a spectrum |
+| `library_inputs.py`, `frame_observations.py` | Read the site, the frames and the sky models from the library |
+| `sky_model.py`, `sky_geometry.py`, `moon_extinction_tuning.py` | Model the brightness of the sky from the user's own frames |
 | `stack_frames.py` | Reads which frames a stack holds and asks what more exposure would do |
-| `sky_model.py`, `moon_extinction_tuning.py` | Model the brightness of the sky from the user's own frames |
-| `focus_drift.py`, `guiding_exposure.py` | Find how temperature and guiding limit sharpness |
 | `capture_overheads.py` | Measures the time spent between exposures |
-| `starting_point.py` | Suggests a first exposure for a target with no frames |
 | `allowed_capture_values.py` | Says which camera settings a plan may ask for |
-| `observing_values.py`, `guiding_join.py`, `library_inputs.py` | Collect the conditions, the guiding and the stored data of the frames |
+| `focus_drift.py` | Finds how temperature moves the focus |
+| `session_rules.py`, `plain_text.py` | Hold the findings of a night and help write their plain text |
 
 ## Related pages
 

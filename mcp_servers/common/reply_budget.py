@@ -2,55 +2,32 @@
 
 Description: The MCP tools cut a reply longer than 40,000 characters, and a
 cut reply is no longer valid JSON. Many replies grow with the library: a
-target's frames, a star's light curve and spectrum, a night's guiding
-samples and the target report. The
-library itself returns them in full, to every caller (the desktop app shows
-full reports). The MCP layer calls `shape_reply` on a tool's reply before it
-sends it. This module, which belongs to the MCP servers and not to the
-library, holds what that needs, in one place:
+target's frames, a star's light curve and spectrum and a night's guiding
+samples. The library itself returns them in full, to every caller. The MCP
+layer calls `shape_reply` on a tool's reply before it sends it. This module,
+which belongs to the MCP servers and not to the library, holds what that
+needs, in one place:
 
 * the limit, and the budget a reply must meet (the limit less 10 percent
   headroom);
 * a measure of a reply made the way the MCP tool registry makes its own
   (``model_dump()`` and compact ``json.dumps`` with ``default=str``), so a
   reply that fits here is not cut there;
-* ``fit_reply``, which applies a reply's own shrinking steps until it fits;
-* the way to cut the evidence lists of statements;
-* ``fit_reply_to_budget``, which picks the shrinking steps for the two
-  quality reports;
 * `HEAVY_LISTS`, the one table of heavy lists (a model's field, a list or a
   table, and how many items or rows it keeps), and ``shape_reply``, the
-  entry point the tool registry calls: it fits the quality reports, then
-  cuts the heavy lists until the reply fits, and gives back a note for each
-  list it cut that says what was left out and how to ask for it.
-
-When cutting evidence is not enough, the last step of a target report
-empties the plain message of every statement. The technical
-message says the same thing, and a reader that finds an empty plain message
-uses it. The desktop app never meets this step, because only the MCP layer
-calls ``fit_reply_to_budget``.
-
-Each statement lists its evidence with the most extreme reference first (the
-reference furthest beyond the statement's limit; see
-``evidence_order.py``), so cutting a list from the end keeps the references
-that matter most. Cutting never removes a statement, and a statement that
-lost references says how many (``evidence_omitted_count``), so the loss is
-visible. The rows stay readable with ``quality.records.query``.
+  entry point the tool registry calls: it cuts the heavy lists until the reply
+  fits, and gives back a note for each list it cut that says what was left out
+  and how to ask for it.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any
 
 from astropy.table import Table
 from pydantic import BaseModel
-
-TARGET_REPORT_FIELDS = frozenset({"statements", "context", "context_omitted_reason"})
-"""Field names that mark a target dataset report (a `TargetDatasetReport`)."""
-
 
 MAXIMUM_REPLY_CHARACTERS = 40_000
 """The reply limit of the MCP tools (`MAXIMUM_REPLY_BYTES` in the MCP tool
@@ -59,10 +36,6 @@ registry). A test compares the two."""
 REPLY_HEADROOM_FRACTION = 0.10
 """Share of the limit kept free, because the registry may add a note and the
 two measures can differ by a few characters. Design estimate."""
-
-EVIDENCE_STEPS = (20, 5, 1)
-"""References one statement keeps, tried in turn, when a reply is too long.
-Design estimate."""
 
 
 def reply_budget(limit: int = MAXIMUM_REPLY_CHARACTERS) -> int:
@@ -129,188 +102,6 @@ def reply_characters(model: Any) -> int:
         The length of the text an MCP tool would send.
     """
     return len(json.dumps(serialize_reply(model), separators=(",", ":"), default=str))
-
-
-def fit_reply[ReplyT: BaseModel](
-    reply: ReplyT, step: Callable[[ReplyT, int], ReplyT | None], budget: int | None = None
-) -> ReplyT:
-    """Shrink a reply until it fits the budget.
-
-    Parameters
-    ----------
-    reply : `BaseModel`
-        The finished reply.
-    step : `Callable`
-        Called as ``step(current, round_number)`` with round numbers 0, 1, 2
-        and so on. It returns a smaller copy, whose notes already say what
-        was cut (so the measure includes them), or ``None`` when it has
-        nothing left to cut.
-    budget : `int`, optional
-        The most characters the reply may have. `reply_budget` when omitted.
-
-    Returns
-    -------
-    reply : `BaseModel`
-        The same reply when it fits. Otherwise the smallest copy the steps
-        could make, which fits unless the steps ran out first.
-    """
-    limit = reply_budget() if budget is None else budget
-    current = reply
-    round_number = 0
-    while reply_characters(current) > limit:
-        smaller = step(current, round_number)
-        if smaller is None:
-            break
-        current = smaller
-        round_number += 1
-    return current
-
-
-def limit_statement_evidence(statements: Sequence[BaseModel], keep: int) -> list[BaseModel]:
-    """Cut each statement's evidence list to its first ``keep`` references.
-
-    Parameters
-    ----------
-    statements : `Sequence` [`TargetStatement`]
-        The statements, in order.
-    keep : `int`
-        The most references one statement may keep.
-
-    Returns
-    -------
-    statements : `list` [`TargetStatement`]
-        Copies in the same order. A statement that lost references counts
-        them in ``evidence_omitted_count``.
-    """
-    return [
-        statement.model_copy(
-            update={
-                "evidence": statement.evidence[:keep],
-                "evidence_omitted_count": statement.evidence_omitted_count + len(statement.evidence) - keep,
-            }
-        )
-        if len(statement.evidence) > keep
-        else statement
-        for statement in statements
-    ]
-
-
-def drop_plain_messages(statements: Sequence[BaseModel]) -> list[BaseModel]:
-    """Empty each statement's plain message, the last way to shorten a reply.
-
-    Parameters
-    ----------
-    statements : `Sequence` [`TargetStatement`]
-        The statements, in order.
-
-    Returns
-    -------
-    statements : `list` [`TargetStatement`]
-        Copies in the same order whose ``plain_message`` is empty. A reader
-        then falls back to the technical ``message``.
-    """
-    return [
-        statement.model_copy(update={"plain_message": ""}) if statement.plain_message else statement
-        for statement in statements
-    ]
-
-
-def _fit_target_report(report: BaseModel, limit: int) -> BaseModel:
-    """Shrink a target report until its JSON fits the budget.
-
-    Two things can go, in this order. First the context section, which is only
-    a convenience: the statements cite the rows they used, so the report
-    says why the section is empty. Then the long evidence lists, cut to
-    ``EVIDENCE_STEPS`` references per statement in turn, each statement
-    counting what it lost. Last, the plain messages are emptied (see
-    `drop_plain_messages`). The statements, their order and the counts of the
-    warnings never change.
-
-    Parameters
-    ----------
-    report : `TargetDatasetReport`
-        The full report.
-    limit : `int`
-        The most characters its JSON may have.
-
-    Returns
-    -------
-    report : `TargetDatasetReport`
-        The same report when it fits. Otherwise a smaller copy; when even the
-        smallest step does not fit, that smallest copy.
-    """
-
-    def shrink(current: BaseModel, round_number: int) -> BaseModel | None:
-        """Make the report one step smaller.
-
-        Parameters
-        ----------
-        current : `TargetDatasetReport`
-            The report so far.
-        round_number : `int`
-            0 drops the context; later rounds cut the evidence lists, and the
-            round after them empties the plain messages.
-
-        Returns
-        -------
-        smaller : `TargetDatasetReport` or `None`
-            The smaller report, or ``None`` when nothing is left to cut.
-        """
-        if round_number == 0:
-            return current.model_copy(
-                update={
-                    "context": [],
-                    "context_omitted_reason": (
-                        "The context readings were left out so the report fits the reply budget of "
-                        f"{limit:,} characters. The statements still cite the rows they used; read "
-                        "any metric with quality.records.query."
-                    ),
-                }
-            )
-        if round_number == len(EVIDENCE_STEPS) + 1:
-            return current.model_copy(update={"statements": drop_plain_messages(current.statements)})
-        if round_number > len(EVIDENCE_STEPS) + 1:
-            return None
-        keep = EVIDENCE_STEPS[round_number - 1]
-        return current.model_copy(update={"statements": limit_statement_evidence(current.statements, keep)})
-
-    return fit_reply(report, shrink, limit)
-
-
-def fit_reply_to_budget[ReplyT](reply: ReplyT, budget: int | None = None) -> ReplyT:
-    """Shrink a quality reply to fit the MCP reply budget.
-
-    The MCP layer calls this on a tool's reply before it sends it. The
-    library never calls it, so every other caller gets the full reply.
-
-    Parameters
-    ----------
-    reply : `Any`
-        What a tool returned. A `TargetDatasetReport` is shrunk when it is
-        too long; any other value is returned as it is.
-    budget : `int`, optional
-        The most characters the reply's JSON may have, measured the way the
-        MCP tool registry measures a reply. `reply_budget` when omitted.
-
-    Returns
-    -------
-    reply : `Any`
-        The same reply when it fits or is of another kind. Otherwise a
-        smaller copy. A target report loses its context section first, then
-        evidence references from the end of each statement's list (the least
-        extreme references, because each list starts with the most extreme).
-        No statement is ever removed,
-        and each cut is counted or noted in the reply.
-    """
-    limit = reply_budget() if budget is None else budget
-    if not isinstance(reply, BaseModel):
-        return reply
-    field_names = frozenset(type(reply).model_fields)
-    # Tell the two kinds apart by their field names, because the library
-    # keeps these classes private.
-    if TARGET_REPORT_FIELDS <= field_names:
-        return cast(ReplyT, _fit_target_report(reply, limit))
-    return reply
 
 
 @dataclass(frozen=True)
@@ -526,9 +317,8 @@ def _cut_notes(cut: dict[HeavyList, list[int]], limit: int) -> tuple[str, ...]:
 def shape_reply(reply: Any, budget: int | None = None) -> ShapedReply:
     """Shrink any tool reply to fit the MCP reply budget.
 
-    The three quality reports are fitted first (`fit_reply_to_budget`).
-    When the reply is still too long, every heavy list in it
-    (`HEAVY_LISTS`, at any depth) is cut to its ``keep``, then to half of
+    When the reply is too long, every heavy list in it (`HEAVY_LISTS`, at any
+    depth) is cut to its ``keep``, then to half of
     that, and so on, until the reply fits or every list is empty.
 
     Parameters
@@ -546,18 +336,17 @@ def shape_reply(reply: Any, budget: int | None = None) -> ShapedReply:
         that was cut.
     """
     limit = reply_budget() if budget is None else budget
-    fitted = fit_reply_to_budget(reply, limit)
-    if reply_characters(fitted) <= limit:
-        return ShapedReply(fitted)
+    if reply_characters(reply) <= limit:
+        return ShapedReply(reply)
     largest_keep = max(entry.keep for entry in HEAVY_LISTS)
     halvings = 0
     while True:
         cut: dict[HeavyList, list[int]] = {}
-        smaller = _cut_heavy_lists(fitted, halvings, cut)
+        smaller = _cut_heavy_lists(reply, halvings, cut)
         notes = _cut_notes(cut, limit)
         fits = reply_characters(smaller) + sum(len(note) for note in notes) <= limit
         if cut and (fits or largest_keep >> halvings == 0):
             return ShapedReply(smaller, notes)
         if largest_keep >> halvings == 0:
-            return ShapedReply(fitted)
+            return ShapedReply(reply)
         halvings += 1

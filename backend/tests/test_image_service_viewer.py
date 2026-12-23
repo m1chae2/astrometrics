@@ -65,7 +65,9 @@ def test_the_newest_frame_is_named_after_its_folder(tmp_path: Path) -> None:
     """The last-image panel names the picture after the frame's folder."""
     real = Astrometrics()
     astrometrics = SimpleNamespace(
-        config=SimpleNamespace(get_frames_path=lambda: str(tmp_path)),
+        config=SimpleNamespace(
+            get_frames_path=lambda: str(tmp_path), get_stacks_path=lambda: tmp_path / "stacks"
+        ),
         visualization=real.visualization,
         targets=real.targets,
     )

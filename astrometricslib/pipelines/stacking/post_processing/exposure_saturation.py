@@ -107,70 +107,15 @@ MAXIMUM_RELIABLE_PEAK_TO_ROOM_RATIO = TunedParameter(
     register_entry="STK-40",
 )
 
-# What the quality rows state about an estimated peak.
-# Two exposure lengths of one field were compared, star by star: the peak of
-# the same star should grow in proportion to the exposure. The check counts a
-# pair as good when the ratio of the two estimated peaks is within this
-# fraction of the exposure ratio (the criterion of the earlier nine
-# comparisons, 2026-09-21; the same star's unclipped peaks at two exposures
-# differ by a median of 14% and a 90th percentile of 38% because of seeing,
-# pixel phase and transparency, so 66% leaves room for that and little more).
-CHECKED_ESTIMATE_ERROR_FRACTION = TunedParameter(
-    name="stacking.checked_estimate_error_fraction",
-    default=0.66,
-    unit="fraction",
-    description="Relative error the quality rows state for an estimated peak.",
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.EQUIPMENT_PROFILE,
-    equipment=frozenset({EquipmentKind.CAMERA}),
-    register_entry="STK-40",
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("M 57",),
-)
-
-# The share of cases within that fraction, over the ZWO ASI 533MM Pro cases
-# below the range that follows (1,009 star pairs from 10 targets, 2026-10-23).
-CHECKED_ESTIMATE_SHARE_WITHIN_ERROR = TunedParameter(
-    name="stacking.checked_estimate_share_within_error",
-    default=0.97,
-    unit="fraction",
-    description="Share of checked cases that lie within the stated error.",
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.EQUIPMENT_PROFILE,
-    equipment=frozenset({EquipmentKind.CAMERA}),
-    register_entry="STK-40",
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("M 57",),
-)
-
-# The same cases measured against the truth: a star unclipped at the shorter
-# exposure has a measured peak, which times the exposure ratio is what the
-# clipped star's peak should be. For the ZWO ASI 533MM Pro below 80 times the
-# room (156 star pairs, 7 targets, mostly 1 to 5 times) the estimate divided
-# by that peak had a median of 0.48 and a 10th to 90th percentile range of
-# 0.22 to 2.7: the estimate is typically half the peak, and uncertain by a
-# factor of 2 to 5 either way.
-CHECKED_ESTIMATE_AGAINST_MEASURED_RATIOS = TunedParameter(
-    name="stacking.checked_estimate_against_measured_ratios",
-    default=(0.22, 0.48, 2.7),
-    unit="ratio",
-    description="Measured ratios (low, middle, high) the estimate was checked against.",
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.EQUIPMENT_PROFILE,
-    equipment=frozenset({EquipmentKind.CAMERA}),
-    register_entry="STK-40",
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("M 57",),
-)
-
 # The largest peak-to-room ratio of an estimate that was checked, for the
-# camera in use. The rule: every bin of estimate size
-# up to the range has at least 90% of its cases (and a 90th percentile of the
-# error) within `CHECKED_ESTIMATE_ERROR_FRACTION`, with at least 4 targets in
-# the top bin. ASI533MM Pro: bins up to 63 times the room hold 90% to 100%
-# (50 to 263 cases each), 63 to 80 times holds 96% (23 cases, 4 targets), and
-# 80 to 100 times holds 83% with a 90th percentile error of 1.5, so its range
-# is 80 (set in that camera's config section). The D5300
+# camera in use. Two exposure lengths of one field were compared, star by star:
+# the peak of the same star should grow in proportion to the exposure. The
+# rule: every bin of estimate size up to the range has at least 90% of its
+# cases (and a 90th percentile of the error) within 66% of the exposure ratio,
+# with at least 4 targets in the top bin. ASI533MM Pro: bins up to 63 times the
+# room hold 90% to 100% (50 to 263 cases each), 63 to 80 times holds 96% (23
+# cases, 4 targets), and 80 to 100 times holds 83% with a 90th percentile error
+# of 1.5, so its range is 80 (set in that camera's config section). The D5300
 # fails at its first populated bin (57% at 2 to 5 times) and stays at 62% to
 # 80% in every bin from 5 to 1,000 times, so no range is stated for it, and an
 # estimate for any camera with no value is beyond the checked range. The

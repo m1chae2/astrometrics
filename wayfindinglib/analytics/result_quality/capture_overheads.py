@@ -100,8 +100,8 @@ DITHER_EVERY_FRAMES = TunedParameter(
 )
 """Frames between dithers, when a run of frames is priced and the sequence says
 nothing else. It is the cadence of the wall-clock example (60 frames of
-30 s with a dither every 3 frames). The target report and the suggestions
-both use it, so they price the same hour. Design estimate."""
+30 s with a dither every 3 frames). The suggestions
+use it. Design estimate."""
 
 AUTOFOCUS_RUNS_PER_HOUR = TunedParameter(
     name="wayfinding.autofocus_runs_per_hour",
@@ -117,8 +117,8 @@ AUTOFOCUS_RUNS_PER_HOUR = TunedParameter(
 )
 """Autofocus runs per hour of imaging, when a run of frames is priced and the
 plan says nothing else. Ekos refocuses on a filter change or a temperature
-change, about once an hour on a cooling night. The target report and tonight's
-ranking both use it. Design estimate."""
+change, about once an hour on a cooling night. The
+suggestions use it. Design estimate."""
 
 DOWNLOAD_PERCENTILE = TunedParameter(
     name="wayfinding.download_percentile",

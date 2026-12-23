@@ -17,7 +17,7 @@ def test_agreeing_comparison_is_within_tolerance() -> None:
     """Verify a comparison within tolerance is recorded as within_tolerance."""
     record = record_divergence(
         "div-1",
-        "session-1",
+        "run-1",
         "entry-1",
         ObservatoryCapability.PLATE_SOLVE_ALIGNMENT,
         "frame-1",
@@ -34,7 +34,7 @@ def test_disagreeing_comparison_is_still_recorded() -> None:
     """Verify a comparison outside tolerance is still written to the record."""
     record = record_divergence(
         "div-2",
-        "session-1",
+        "run-1",
         "entry-1",
         ObservatoryCapability.AUTOGUIDING,
         "guide-step-1",
@@ -51,7 +51,7 @@ def test_divergence_magnitude_is_signed_intended_minus_observed() -> None:
     """Verify divergence_magnitude is signed, not an absolute value."""
     positive = record_divergence(
         "div-3",
-        "session-1",
+        "run-1",
         None,
         ObservatoryCapability.AUTOFOCUS,
         "sweep-1",
@@ -62,7 +62,7 @@ def test_divergence_magnitude_is_signed_intended_minus_observed() -> None:
     )
     negative = record_divergence(
         "div-4",
-        "session-1",
+        "run-1",
         None,
         ObservatoryCapability.AUTOFOCUS,
         "sweep-2",
@@ -88,7 +88,7 @@ def test_uncomparable_capabilities_are_rejected(capability: ObservatoryCapabilit
     with pytest.raises(InvalidArgumentError, match="no shadowed counterpart"):
         record_divergence(
             "div-5",
-            "session-1",
+            "run-1",
             None,
             capability,
             "input-1",
@@ -100,10 +100,10 @@ def test_uncomparable_capabilities_are_rejected(capability: ObservatoryCapabilit
 
 
 def test_optional_queued_package_id_may_be_none() -> None:
-    """Verify queued_observation_package_id may be None at session level."""
+    """Verify observation_id may be None at run level."""
     record = record_divergence(
         "div-6",
-        "session-1",
+        "run-1",
         None,
         ObservatoryCapability.PLATE_SOLVE_ALIGNMENT,
         "frame-2",
@@ -112,14 +112,14 @@ def test_optional_queued_package_id_may_be_none() -> None:
         tolerance=0.1,
         divergence_unit="arcsec",
     )
-    assert record.queued_observation_package_id is None
+    assert record.observation_id is None
 
 
 def test_tolerance_is_stored_on_the_record() -> None:
     """Verify the tolerance a comparison was evaluated against is recorded."""
     record = record_divergence(
         "div-7",
-        "session-1",
+        "run-1",
         None,
         ObservatoryCapability.AUTOGUIDING,
         "guide-step-2",
@@ -135,7 +135,7 @@ def test_converged_defaults_to_none() -> None:
     """Verify converged defaults to None when the caller does not supply it."""
     record = record_divergence(
         "div-8",
-        "session-1",
+        "run-1",
         None,
         ObservatoryCapability.AUTOFOCUS,
         "sweep-3",
@@ -151,7 +151,7 @@ def test_converged_is_stored_when_supplied() -> None:
     """Verify a supplied converged value is recorded on the record."""
     record = record_divergence(
         "div-9",
-        "session-1",
+        "run-1",
         None,
         ObservatoryCapability.PLATE_SOLVE_ALIGNMENT,
         "frame-3",

@@ -1,7 +1,7 @@
 """Purpose: Shared helpers for the rules of the per-night analyses.
 
 Description: The guiding and capture analyses each turn measurements
-into `TargetStatement` objects, the same shape the target report uses. Every
+into `TargetStatement` objects. Every
 statement carries a confidence and the limits it was compared with. Three small
 things are the same in both, so they live here:
 

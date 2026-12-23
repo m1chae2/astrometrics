@@ -17,13 +17,7 @@ from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject,
 from astrometricslib.arguments import Page
 from astrometricslib.models.target import FrameCapture
 from astrometricslib.reports import MeasurementStatus, QualityMeasurement, SubjectLevel
-from wayfindinglib.analytics.result_quality.efficiency import (
-    PINNED_METRIC_VERSIONS,
-    READ_NOISE_METRIC,
-    SKY_NOISE_METRIC,
-    SKY_RATE_METRIC,
-    STAR_WIDTH_ARCSEC_METRIC,
-)
+from wayfindinglib.analytics.result_quality.frame_observations import SKY_RATE_METRIC, SKY_RATE_VERSION
 
 SETTING = CaptureSetting(
     camera="CamA",
@@ -98,42 +92,31 @@ def make_row(
     )
 
 
-def make_rows(
-    target: Target, bad_night: str, width: float = 3.0, elongation: float = 1.0
-) -> list[QualityMeasurement]:
-    """Build the frame rows of a target: good nights and one bad night.
+def make_rows(target: Target, bad_night: str) -> list[QualityMeasurement]:
+    """Build the sky rates of a target: good nights and one bright night.
 
     Parameters
     ----------
     target : `Target`
         The target.
     bad_night : `str`
-        The night with the wide stars and bright sky.
-    width : `float`, optional
-        The star width on the bad night.
-    elongation : `float`, optional
-        The star elongation on the bad night.
+        The night with the bright sky.
 
     Returns
     -------
     rows : `list` [`QualityMeasurement`]
-        Four metrics for each frame, and the elongation of the bad night.
+        One for each frame.
     """
-    rows = []
-    for frame in target.frames:
-        night = frame.capture.started_at.date().isoformat()
-        bad = night == bad_night
-        sky = 1.0 if bad else 0.5
-        for metric, version, value in (
-            (STAR_WIDTH_ARCSEC_METRIC, 1, width if bad else 2.0),
-            (SKY_RATE_METRIC, PINNED_METRIC_VERSIONS[SKY_RATE_METRIC], sky),
-            (SKY_NOISE_METRIC, PINNED_METRIC_VERSIONS[SKY_NOISE_METRIC], (sky * 60.0) ** 0.5),
-            (READ_NOISE_METRIC, PINNED_METRIC_VERSIONS[READ_NOISE_METRIC], 3.0),
-        ):
-            rows.append(make_row(metric, version, value, target, frame))
-        if bad:
-            rows.append(make_row("frame.star_elongation", 1, elongation, target, frame))
-    return rows
+    return [
+        make_row(
+            SKY_RATE_METRIC,
+            SKY_RATE_VERSION,
+            1.0 if frame.capture.started_at.date().isoformat() == bad_night else 0.5,
+            target,
+            frame,
+        )
+        for frame in target.frames
+    ]
 
 
 class FakeLibrary:

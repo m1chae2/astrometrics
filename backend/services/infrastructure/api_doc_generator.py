@@ -367,7 +367,8 @@ def generate_api_index() -> str:
         ),
         (
             "| **`wayfindinglib`** | `Wayfinder` | Observatory hardware control "
-            "(mount, focus, filter, camera), visibility planning, mosaic authoring, and session execution. | "
+            "(mount, focus, filter, camera), visibility planning, mosaic authoring, "
+            "and running a night's package. | "
             "[Browse `wayfindinglib` API](api/wayfindinglib.rst) |"
         ),
         "",
@@ -415,8 +416,7 @@ def generate_api_index() -> str:
         ),
         (
             "- **[Wayfinding Library (`wayfindinglib`)](api/wayfindinglib.rst)**: Detailed reference "
-            "covering `Wayfinder`, `Observatory`, `Planner`, "
-            "`ObservationReview`, and drivers."
+            "covering `Wayfinder`, `Observatory`, `Planner` and drivers."
         ),
         (
             "- **[Interactive Notebook Tutorials](notebooks/index.md)**: Practical end-to-end Jupyter "
@@ -643,7 +643,6 @@ def generate_wayfindinglib_docs() -> str:
         "- [Primary Facade: `Wayfinder`](#class-wayfinder)",
         "- [Observatory: `observatory`](#class-observatory)",
         "- [Planner: `planner`](#class-planner)",
-        "- [Observation Review: `ObservationReview`](#class-observationreview)",
         "- [Public Modules](#public-modules)",
         "",
         "---",
@@ -685,29 +684,7 @@ def generate_wayfindinglib_docs() -> str:
         sections.append(format_class_markdown(child_class, display_title=f"planner.{child_name}"))
         sections.append("\n---\n")
 
-    # 4. ObservationReview
-    sections.append('<a id="class-observationreview"></a>')
-    review_cls = getattr(wayfindinglib, "ObservationReview", None)
-    if review_cls:
-        sections.append(
-            format_class_markdown(
-                review_cls,
-                display_title="ObservationReview",
-            )
-        )
-        sections.append("\n---\n")
-        # The report lives on `review.targets`; the class annotation names
-        # its class.
-        for child_name, child_class in _class_hints(review_cls).items():
-            sections.append(
-                format_class_markdown(
-                    child_class,
-                    display_title=f"review.{child_name}",
-                )
-            )
-            sections.append("\n---\n")
-
-    # 5. Public modules
+    # 4. Public modules
     sections.append('<a id="public-modules"></a>')
     sections.append("## Public Modules\n")
     sections.append(format_public_modules_markdown("wayfindinglib"))

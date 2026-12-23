@@ -25,7 +25,6 @@ from astrometricslib.models.quality.measurement import (
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.stacking.metrics import (
     STACKING_EXPECTED_EMPTY_APERTURE_NOISE_STACK_UNIT,
-    STACKING_NORMALIZATION_SCALE,
 )
 from astrometricslib.pipelines.stacking.post_processing.aperture_storage import APERTURE_FILE_NAME
 from astrometricslib.pipelines.stacking.post_processing.expected_noise import (
@@ -42,7 +41,6 @@ from astrometricslib.pipelines.stacking.post_processing.normalization_scale impo
 )
 from astrometricslib.pipelines.stacking.post_processing.record_science import (
     expected_noise_measurements,
-    normalization_scale_measurements,
     scale_expected_noise,
 )
 from astrometricslib.pipelines.stacking.post_processing.stack_noise import (
@@ -380,9 +378,6 @@ def test_too_few_unsaturated_stars_give_not_measured_with_the_reason() -> None:
     )
     scale = measure_normalization_scale(_outcome_with_ratio(ratio))
     assert scale.result is None and "only 3 reference stars" in scale.reason
-    rows = normalization_scale_measurements(scale, CONTEXT, SUBJECT)
-    assert len(rows) == 1 and rows[0].metric == STACKING_NORMALIZATION_SCALE
-    assert rows[0].status == MeasurementStatus.NOT_MEASURED and "only 3" in rows[0].reason
 
 
 def test_a_missing_noise_step_or_ratio_gives_not_measured() -> None:
@@ -393,16 +388,14 @@ def test_a_missing_noise_step_or_ratio_gives_not_measured() -> None:
     assert measure_normalization_scale(_outcome_with_ratio(None)).result is None
 
 
-def test_the_scale_row_carries_its_uncertainty_star_count_and_note() -> None:
-    """A measured scale is stored with its error, star count and note."""
+def test_the_scale_carries_its_uncertainty_star_count_and_note() -> None:
+    """A measured scale has its error, star count and note."""
     ratio = ReferenceFrameFluxRatio(1.3 * STACK_UNITS_PER_ADU, 0.01 * STACK_UNITS_PER_ADU, 9, 1, 60.0)
     scale = measure_normalization_scale(_outcome_with_ratio(ratio))
     assert scale.result is not None
     assert scale.result.value == pytest.approx(1.3)
-    row = normalization_scale_measurements(scale, CONTEXT, SUBJECT)[0]
-    assert row.status == MeasurementStatus.MEASURED
-    assert row.value == pytest.approx(1.3) and row.uncertainty == pytest.approx(0.01)
-    assert row.sample_count == 9 and "1 saturated" in row.reason
+    assert scale.result.uncertainty == pytest.approx(0.01)
+    assert scale.result.star_count == 9 and "1 saturated" in scale.result.note
 
 
 def _expected(assumed_reason: str = "") -> ExpectedNoiseOutcome:

@@ -20,7 +20,7 @@ describe('qualityQueryKeys', () => {
     it('marks every quality query stale with one prefix call and leaves other queries alone', async () => {
         const client = new QueryClient();
         client.setQueryData(qualityQueryKeys.query({ target_id: 'M 13' }), []);
-        client.setQueryData(qualityQueryKeys.metrics('frame.read_noise_e'), []);
+        client.setQueryData(qualityQueryKeys.metrics('frame.star_elongation'), []);
         client.setQueryData(['targetDataAvailability'], {});
 
         await client.invalidateQueries({ queryKey: QUALITY_QUERY_KEY_PREFIX });
@@ -40,7 +40,7 @@ describe('qualityQueryKeys', () => {
         expect(isAffectedByMeasurement(qualityQueryKeys.query({ target_id: 'M 57' }), payload)).toBe(false);
         expect(isAffectedByMeasurement(qualityQueryKeys.query({ observing_night_id: '2026-10-13' }), payload)).toBe(true);
         expect(isAffectedByMeasurement(qualityQueryKeys.query({ observing_night_id: '2026-10-01' }), payload)).toBe(false);
-        expect(isAffectedByMeasurement(qualityQueryKeys.query({ metric: 'frame.read_noise_e' }), payload)).toBe(true);
+        expect(isAffectedByMeasurement(qualityQueryKeys.query({ metric: 'frame.star_elongation' }), payload)).toBe(true);
         expect(isAffectedByMeasurement(qualityQueryKeys.metrics(), payload)).toBe(true);
         expect(isAffectedByMeasurement(['targetDataAvailability'], payload)).toBe(false);
     });

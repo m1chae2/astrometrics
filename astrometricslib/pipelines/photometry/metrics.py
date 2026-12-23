@@ -38,10 +38,6 @@ PHOTOMETRY_CATALOG_ZERO_POINT_GAIA_G_MAG = "photometry.catalog_zero_point_gaia_g
 PHOTOMETRY_ZERO_POINT_METRIC_NAMES: frozenset[str] = frozenset({PHOTOMETRY_CATALOG_ZERO_POINT_GAIA_G_MAG})
 
 
-# The target's amplitude, from its own light curve or from the VSX catalog,
-# named for its source so that the two are never mixed.
-PHOTOMETRY_TARGET_CATALOG_AMPLITUDE_MAG = "photometry.target_catalog_amplitude_mag"
-
 PHOTOMETRY_GATE_ENSEMBLE_FRAME_REJECTION = "photometry.gate_ensemble_frame_rejection"
 PHOTOMETRY_GATE_CAPTURE_TIMESTAMPS = "photometry.gate_capture_timestamps"
 PHOTOMETRY_GATE_SESSION_CONTENT = "photometry.gate_session_content"
@@ -201,54 +197,6 @@ def _zero_point_metric(name: str, band_name: str, filter_text: str) -> MetricSpe
     )
 
 
-_AMPLITUDE_COMPUTED_BY = (
-    "pipelines.photometry.post_processing.record_target_amplitude.target_amplitude_measurements"
-)
-
-_AMPLITUDE_METRICS: tuple[MetricSpec, ...] = (
-    MetricSpec(
-        name=PHOTOMETRY_TARGET_CATALOG_AMPLITUDE_MAG,
-        definition_version=1,
-        unit="mag",
-        checkpoint=Checkpoint.PHOTOMETRY,
-        levels=_RUN_ONLY,
-        better=Direction.NONE,
-        meaning=(
-            "The size of the target's brightness range as the AAVSO Variable Star Index lists it. "
-            "Source: the VSX catalog, not this run."
-        ),
-        decisions=("when the light curve is good enough",),
-        estimator=(
-            "The faint magnitude minus the bright magnitude of the nearest typed VSX entry within 3 "
-            "arcseconds of the target star, or the amplitude itself when VSX lists the range that way. "
-            "It is a catalog value for the band VSX names (stored on the star), often from old or visual "
-            "data, and is not converted to this telescope's band."
-        ),
-        sample_definition=(
-            "The target star's saved VSX entry. Missing when the star was never asked about VSX, VSX "
-            "lists no such variable, or the entry gives no range."
-        ),
-        band="The band VSX names for the entry, as VSX writes it.",
-        computed_by=_AMPLITUDE_COMPUTED_BY,
-        uncertainty_kind=UncertaintyKind.NONE,
-        uncertainty_method="No uncertainty is reported. VSX lists none for the range.",
-        register_entry="PHO-19",
-        purpose=MetricPurpose.CONTEXT,
-        purpose_reason=(
-            "The photometry finish line is measured against the target's known amplitude. When the "
-            "light curve cannot give one, the catalog value is the only number there is, and it is "
-            "labeled by its source."
-        ),
-    ),
-)
-
-# The target's catalog amplitude has a record step of its own
-# (`record_target_amplitude`), so the main record step does not emit it.
-PHOTOMETRY_SCIENCE_OUTCOME_METRIC_NAMES: frozenset[str] = frozenset({
-    PHOTOMETRY_TARGET_CATALOG_AMPLITUDE_MAG,
-})
-
-
 PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
     _count_metric(
         PHOTOMETRY_VARIABLE_CANDIDATE_COUNT,
@@ -264,7 +212,6 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         "Gaia G magnitudes (330 to 1050 nm), against the frame's own filter. The L filter and the sensor "
         "response differ from G, so the offset is not a standard-system zero point.",
     ),
-    *_AMPLITUDE_METRICS,
 )
 
 PHOTOMETRY_CHECKS: tuple[CheckSpec, ...] = (

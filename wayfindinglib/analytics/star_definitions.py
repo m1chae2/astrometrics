@@ -8,6 +8,7 @@ analysis picks one version with the functions here, uses only frames of that
 version, and judges them by the limits made for it.
 """
 
+import math
 from collections import Counter
 from collections.abc import Iterable, Mapping
 
@@ -15,9 +16,21 @@ __all__ = [
     "EARLIER_STAR_DEFINITION",
     "PRESENT_STAR_DEFINITION",
     "STAR_DEFINITIONS",
+    "STAR_WIDTH_ARCSEC_METRIC",
+    "STAR_WIDTH_PIXELS_METRIC",
     "definition_with_enough",
     "most_used_definition",
+    "with_pixel_blur",
 ]
+
+STAR_WIDTH_PIXELS_METRIC = "frame.star_width_moffat_px"
+STAR_WIDTH_ARCSEC_METRIC = "frame.star_width_moffat_arcsec"
+"""The star width of a frame, in pixels and in arcseconds."""
+
+PIXEL_BLUR_FWHM_SQUARED_FACTOR = 2.0 * math.log(2.0) / 3.0
+"""The squared width, in pixel sides, that a square pixel adds to a star: the
+blur of a square of width 1, matched to a Gaussian of the same variance. This
+is a mathematical value, not a tuned one."""
 
 PRESENT_STAR_DEFINITION = 2
 """The definition version of the star width and elongation the science library
@@ -70,3 +83,25 @@ def most_used_definition(versions: Iterable[int | None]) -> int:
     """
     counts = Counter(version for version in versions if version is not None)
     return max(STAR_DEFINITIONS, key=lambda version: (counts[version], version))
+
+
+def with_pixel_blur(width_arcsec: float, pixel_scale_arcsec: float | None) -> float:
+    """Add the pixel's blur to a star width of the earlier definition.
+
+    That width had the blur taken out. The present width has it in.
+
+    Parameters
+    ----------
+    width_arcsec : `float`
+        The width.
+    pixel_scale_arcsec : `float` or `None`
+        The pixel scale. Without one the width is given back as it is.
+
+    Returns
+    -------
+    width_arcsec : `float`
+        The width with the blur in it.
+    """
+    if not pixel_scale_arcsec:
+        return width_arcsec
+    return math.sqrt(width_arcsec**2 + PIXEL_BLUR_FWHM_SQUARED_FACTOR * pixel_scale_arcsec**2)

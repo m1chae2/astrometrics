@@ -16,12 +16,10 @@ def test_wayfinder_initialization() -> None:
     wayfinder = Wayfinder(config)
     assert wayfinder.observatory is not None
     assert wayfinder.planner is not None
-    assert wayfinder.review is not None
 
 
-def test_wayfinder_composes_the_three_root_function_astrometrics() -> None:
-    """Verify Wayfinder holds observatory, planner and review."""
-    from wayfindinglib import ObservationReview
+def test_wayfinder_composes_its_two_sub_apis() -> None:
+    """Verify Wayfinder holds observatory and planner over one storage."""
     from wayfindinglib.api.observatory import Observatory
     from wayfindinglib.api.planner import Planner
 
@@ -30,7 +28,6 @@ def test_wayfinder_composes_the_three_root_function_astrometrics() -> None:
 
     assert isinstance(wayfinder.observatory, Observatory)
     assert isinstance(wayfinder.planner, Planner)
-    assert isinstance(wayfinder.review, ObservationReview)
     assert wayfinder.planner._context.butler is wayfinder.observatory._context.butler
 
 

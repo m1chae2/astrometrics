@@ -1,17 +1,11 @@
-"""Works out how faint a stack sees: point-source depth and surface limit.
+"""Works out how faint a stack sees: its point-source depth.
 
 Space missions state depth in magnitudes, so this module turns a stack's
-measured empty-sky noise into two such numbers:
+measured empty-sky noise into one: the magnitude of a star whose light in a
+circular aperture (radius equal to the stack's star width, FWHM) is five times
+the noise of an empty aperture of that size.
 
-* **Point-source depth, 5 sigma.** The magnitude of a star whose light in a
-  circular aperture (radius equal to the stack's star width, FWHM) is five
-  times the noise of an empty aperture of that size.
-* **Surface-brightness limit, 3 sigma, 10 arcsec by 10 arcsec.** The faintest
-  surface brightness, in magnitudes per square arcsecond, that is three times
-  the noise of an empty 10 by 10 arcsecond box (the convention of Roman et al.
-  2020, used by the Euclid mission and by deep-imaging surveys).
-
-Both need two things the noise measurement does not give by itself:
+It needs two things the noise measurement does not give by itself:
 
 1. **The noise at another area.** The stack's empty-aperture noise is measured
    at four aperture sizes (`aperture_size_noise.py`). The noise at the wanted
@@ -20,7 +14,6 @@ Both need two things the noise measurement does not give by itself:
    for independent pixels and larger when neighboring pixels are correlated.
    Without a measured exponent, beta = 0.5 is used and the result says so; it
    is then optimistic (too deep), because correlated noise adds up faster.
-   A 10 arcsec box is turned into the circle of the same area.
 2. **The stack's zero point.** A magnitude needs the offset between the
    stack's counts and a magnitude scale. The restack runs without the
    photometry pipeline, so the stack gets its own zero point from the target's
@@ -74,12 +67,11 @@ __all__ = [
     "MINIMUM_ZERO_POINT_STARS",
     "STAR_MATCH_RADIUS_ARCSEC",
     "DepthLimit",
-    "DepthLimits",
     "GaiaLookup",
     "StackZeroPoint",
     "cached_gaia_lookup",
     "gaia_zero_point",
-    "measure_depth_limits",
+    "measure_point_source_depth",
 ]
 
 # The noise exponent of independent pixels: noise grows as the square root of
@@ -97,30 +89,6 @@ POINT_SOURCE_SIGMA = TunedParameter(
     role=ParameterRole.JUDGMENT,
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
-    register_entry="STK-D34",
-)
-
-# The detection threshold of the surface-brightness limit, in sigma of the
-# noise in the box. 3 sigma over 10 arcsec boxes is the convention of Roman et
-# al. (2020) and of Euclid's surface-brightness limit.
-SURFACE_BRIGHTNESS_SIGMA = TunedParameter(
-    name="stacking.surface_brightness_sigma",
-    default=3.0,
-    unit="sigma",
-    description="Detection threshold of the surface-brightness limit, in sigma of the box noise.",
-    role=ParameterRole.JUDGMENT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
-    register_entry="STK-D34",
-)
-SURFACE_BRIGHTNESS_BOX_ARCSEC = TunedParameter(
-    name="stacking.surface_brightness_box_arcsec",
-    default=10.0,
-    unit="arcsec",
-    description="Side of the box over which the surface-brightness limit is stated.",
-    role=ParameterRole.JUDGMENT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="STK-D34",
 )
 
@@ -257,22 +225,6 @@ class DepthLimit:
     sample_count: int | None
     assumed: bool
     note: str
-
-
-@dataclass(frozen=True)
-class DepthLimits:
-    """The two depths of one stack.
-
-    Parameters
-    ----------
-    point_source : `DepthLimit`
-        The 5 sigma point-source depth in an aperture of radius one star width.
-    surface_brightness : `DepthLimit`
-        The 3 sigma surface-brightness limit over 10 by 10 arcsecond boxes.
-    """
-
-    point_source: DepthLimit
-    surface_brightness: DepthLimit
 
 
 def cached_gaia_lookup(config: object) -> GaiaLookup:
@@ -518,13 +470,13 @@ def _not_measured(reason: str) -> DepthLimit:
     return DepthLimit(None, None, None, False, reason)
 
 
-def measure_depth_limits(
+def measure_point_source_depth(
     result: StackNoiseResult | None,
     stacked_fwhm_px: float | None,
     gaia_lookup: GaiaLookup | None,
     reason: str = "",
-) -> DepthLimits:
-    """Work out the two depths of a stack.
+) -> DepthLimit:
+    """Work out the point-source depth of a stack.
 
     Parameters
     ----------
@@ -532,7 +484,7 @@ def measure_depth_limits(
         The stack's noise measurement, or `None` when there is none.
     stacked_fwhm_px : `float` or `None`
         The star width (FWHM) of the stack, in pixels. It sets the radius of
-        the point-source aperture.
+        the aperture.
     gaia_lookup : `GaiaLookup` or `None`
         Gives Gaia G magnitudes near a position, from the cache only.
     reason : `str`, optional
@@ -540,17 +492,14 @@ def measure_depth_limits(
 
     Returns
     -------
-    limits : `DepthLimits`
-        Both depths, each with its uncertainty and a note, or with the reason
-        it could not be worked out.
+    depth : `DepthLimit`
+        The depth with its uncertainty and a note, or the reason it could not
+        be worked out.
     """
-    surface_brightness_box_arcsec = resolve(SURFACE_BRIGHTNESS_BOX_ARCSEC).value
     if result is None:
-        missing = _not_measured(reason or "the stack's noise was not measured")
-        return DepthLimits(missing, missing)
+        return _not_measured(reason or "the stack's noise was not measured")
     if not (result.noise_adu > 0 and math.isfinite(result.noise_adu)):
-        missing = _not_measured("the stack's noise is not a usable number")
-        return DepthLimits(missing, missing)
+        return _not_measured("the stack's noise is not a usable number")
     zero_point, zero_point_reason = (
         (None, UNTRUSTED_SKY_POSITIONS_REASON)
         if not result.sky_positions_from_plate_solve
@@ -564,64 +513,19 @@ def measure_depth_limits(
         else (None, "the stack's pixel scale is not known")
     )
     if zero_point is None:
-        missing = _not_measured(f"no zero point for this stack: {zero_point_reason}")
-        return DepthLimits(missing, missing)
-
-    def limit(area_px: float, sigma_count: float, per_area_arcsec2: float | None, label: str) -> DepthLimit:
-        """Turn the noise at one area into a depth in magnitudes.
-
-        Parameters
-        ----------
-        area_px : `float`
-            The area of the aperture or box, in pixels.
-        sigma_count : `float`
-            How many sigma of the noise the detection needs.
-        per_area_arcsec2 : `float` or `None`
-            The area in square arcseconds to divide the flux by, or `None` for
-            a flux in the aperture.
-        label : `str`
-            What the limit is, for the note.
-
-        Returns
-        -------
-        depth : `DepthLimit`
-            The depth with its uncertainty and note.
-        """
-        sigma, relative_error, assumed, basis = _noise_at_area(result, area_px)
-        flux = sigma_count * sigma
-        if per_area_arcsec2 is not None:
-            flux /= per_area_arcsec2
-        value = zero_point.zero_point_mag - 2.5 * math.log10(flux)
-        uncertainty = math.hypot(zero_point.uncertainty_mag, 2.5 / math.log(10.0) * relative_error)
-        return DepthLimit(
-            value,
-            uncertainty,
-            zero_point.star_count,
-            assumed,
-            f"{label} {basis} {zero_point.note}",
-        )
-
-    point_source = _not_measured("the stack's star width (FWHM) is not known")
-    if stacked_fwhm_px is not None and math.isfinite(stacked_fwhm_px) and stacked_fwhm_px > 0:
-        point_source = limit(
-            math.pi * stacked_fwhm_px**2,
-            resolve(POINT_SOURCE_SIGMA).value,
-            None,
-            (
-                f"5 sigma in a circular aperture of radius {stacked_fwhm_px:.2f} px (one star width); "
-                "the aperture holds about 94% of a Gaussian star's light, which is not corrected "
-                "(0.07 mag)."
-            ),
-        )
-    box_pixels = (surface_brightness_box_arcsec / result.pixel_scale_arcsec) ** 2
-    surface = limit(
-        box_pixels,
-        resolve(SURFACE_BRIGHTNESS_SIGMA).value,
-        surface_brightness_box_arcsec**2,
+        return _not_measured(f"no zero point for this stack: {zero_point_reason}")
+    if stacked_fwhm_px is None or not math.isfinite(stacked_fwhm_px) or stacked_fwhm_px <= 0:
+        return _not_measured("the stack's star width (FWHM) is not known")
+    sigma, relative_error, assumed, basis = _noise_at_area(result, math.pi * stacked_fwhm_px**2)
+    flux = resolve(POINT_SOURCE_SIGMA).value * sigma
+    return DepthLimit(
+        zero_point.zero_point_mag - 2.5 * math.log10(flux),
+        math.hypot(zero_point.uncertainty_mag, 2.5 / math.log(10.0) * relative_error),
+        zero_point.star_count,
+        assumed,
         (
-            f"3 sigma over a {surface_brightness_box_arcsec:g} by {surface_brightness_box_arcsec:g} arcsec "
-            f"box ({box_pixels:.1f} px at {result.pixel_scale_arcsec:.2f} arcsec per pixel, treated as the "
-            "circle of the same area)."
+            f"5 sigma in a circular aperture of radius {stacked_fwhm_px:.2f} px (one star width); "
+            "the aperture holds about 94% of a Gaussian star's light, which is not corrected "
+            f"(0.07 mag). {basis} {zero_point.note}"
         ),
     )
-    return DepthLimits(point_source, surface)

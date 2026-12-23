@@ -18,10 +18,6 @@ from astrometricslib.pipelines.photometry.post_processing.record_quality import 
     photometry_run_gates,
     photometry_run_measurements,
 )
-from astrometricslib.pipelines.photometry.post_processing.record_target_amplitude import (
-    TargetAmplitudeInputs,
-    target_amplitude_measurements,
-)
 from astrometricslib.pipelines.photometry.post_processing.record_zero_point import zero_point_measurements
 from astrometricslib.pipelines.photometry.pre_processing.frame_photometry import CentroidShiftSummary
 from astrometricslib.pipelines.photometry.processing.catalog_zero_point import (
@@ -178,7 +174,7 @@ def photometry_emitted_measurements() -> list[QualityMeasurement]:
     -------
     measurements : `list` of `QualityMeasurement`
         What the record step emits for a healthy two-session run: the run's
-        rows, the zero point rows and the amplitude rows.
+        rows and the zero point rows.
     """
     context = PipelineRunContext(
         "M 99", "photometry", "1.3.0", "job-1", "job-1", datetime(2026, 10, 22, tzinfo=UTC)
@@ -189,13 +185,4 @@ def photometry_emitted_measurements() -> list[QualityMeasurement]:
             photometry_fixture_metrics(), photometry_fixture_gates(), inputs, context
         ),
         *zero_point_measurements(inputs.session_zero_points, context),
-        *target_amplitude_measurements(
-            TargetAmplitudeInputs(
-                star_id="Star_1",
-                separation_arcsec=2.0,
-                catalog_amplitude_mag=1.21,
-                catalog_band="V",
-            ),
-            context,
-        ),
     ]

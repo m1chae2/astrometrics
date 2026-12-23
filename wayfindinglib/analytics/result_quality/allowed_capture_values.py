@@ -195,6 +195,38 @@ class AllowedCaptureValues(BaseModel):
         )
 
 
+def usable_offset(allowed: AllowedCaptureValues, setting: CaptureSetting) -> int | None:
+    """Give the offset to plan new frames with, like some frames already taken.
+
+    Older frames may have an offset the camera is no longer used with. The
+    gain and binning stay, because they decide the noise of a frame.
+
+    Parameters
+    ----------
+    allowed : `AllowedCaptureValues`
+        What the camera may be asked to do.
+    setting : `CaptureSetting`
+        The setting of the frames already taken.
+
+    Returns
+    -------
+    offset : `int` or `None`
+        The setting's own offset when the camera may use it. Otherwise the
+        first measured one at the same gain and binning, or the setting's own
+        when there is none.
+    """
+    if allowed.check(setting.gain, setting.offset, setting.binning).accepted:
+        return setting.offset
+    return next(
+        (
+            measured.offset
+            for measured in allowed.measured_settings
+            if setting.gain in (None, measured.gain) and setting.binning in (None, measured.binning)
+        ),
+        setting.offset,
+    )
+
+
 def _filter_text(filter_name: str | FilterType) -> str:
     """Give a filter as plain text.
 

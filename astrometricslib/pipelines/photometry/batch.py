@@ -1335,7 +1335,7 @@ def find_target_star(
     target_star : `StarRunState` or `None`
         The nearest identified star, or `None` when the target's position is
         unknown or no star is identified. The star may lie far from the
-        target; the caller judges the distance (see `separation_arcsec`).
+        target.
     """
     if center_ra is None or center_dec is None:
         return None
@@ -1413,24 +1413,6 @@ def find_star_named(states: Sequence[StarRunState], target_names: Sequence[str])
         } & wanted:
             return state
     return None
-
-
-def separation_arcsec(state: StarRunState, center_ra: float, center_dec: float) -> float:
-    """Find how far a star lies from a position on the sky.
-
-    Parameters
-    ----------
-    state : `StarRunState`
-        A star with a position, in degrees.
-    center_ra, center_dec : `float`
-        The position, in degrees.
-
-    Returns
-    -------
-    separation : `float`
-        The angular distance, in arcseconds.
-    """
-    return 3600.0 * _separation_degrees(state.ra_deg, state.dec_deg, center_ra, center_dec)
 
 
 def select_period_search_stars(

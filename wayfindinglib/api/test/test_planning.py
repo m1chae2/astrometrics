@@ -19,10 +19,8 @@ from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.models.observatory_configuration import Camera
 from wayfindinglib.analytics.test.library_version_helpers import attach_library_versions
 from wayfindinglib.api.planner import Planner
-from wayfindinglib.api.review import ObservationReview
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.models.planning.star_values import sky_from_degrees
-from wayfindinglib.models.planning.target_report import TargetDatasetReport
 from wayfindinglib.test.camera_profile_support import NO_CAMERAS
 from wayfindinglib.test.observatory_support import equipment_of
 
@@ -190,32 +188,6 @@ def _planning(butler: DiskButler, *targets: Target) -> Planner:
     )
 
 
-def _review(butler: DiskButler, *targets: Target) -> ObservationReview:
-    """Build a review API over the butler and a fake target catalog.
-
-    Parameters
-    ----------
-    butler : `DiskButler`
-        The isolated storage.
-    *targets : `Target`
-        The library's targets.
-
-    Returns
-    -------
-    review : `ObservationReview`
-        The API under test.
-    """
-    from wayfindinglib.api.observatory import Observatory
-
-    observatory = Observatory(
-        butler.config,
-        butler=butler,
-        astrometrics=attach_library_versions(_FakeAstrometrics(list(targets)), butler.config),
-        simulated=True,
-    )
-    return ObservationReview(observatory)
-
-
 def _configuration() -> ObservatoryConfiguration:
     """Build a test observatory configuration.
 
@@ -249,16 +221,6 @@ def _point(ra_deg: float = 10.0, dec_deg: float = 20.0) -> StellarObject:
         A star named ``P`` at that position.
     """
     return StellarObject(id="P", name="P", sky=sky_from_degrees(ra_deg, dec_deg))
-
-
-def test_the_target_report_answers_for_a_target_with_no_frames(isolated_butler: DiskButler) -> None:
-    """The report of a target with no frames gives a starting point."""
-    review = _review(isolated_butler, _target("M 81"))
-    report = review.targets.get_report(_target("M 81"))
-    assert isinstance(report, TargetDatasetReport)
-    assert report.target_id == "M 81"
-    assert report.needs_attention.warning_count == 0
-    assert report.starting_point is not None
 
 
 def test_a_mosaic_center_is_read_as_degrees_not_hours(isolated_butler: DiskButler) -> None:

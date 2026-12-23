@@ -19,7 +19,7 @@ def test_recovery_stops_at_the_first_successful_attempt() -> None:
         return len(attempts_made) == 2
 
     event = attempt_guide_star_recovery(
-        "loss-1", "session-1", "frame-1", _reacquire, CorrectionConfig(guide_reacquire_attempts=5)
+        "loss-1", "run-1", "frame-1", _reacquire, CorrectionConfig(guide_reacquire_attempts=5)
     )
 
     assert event.recovered is True
@@ -30,7 +30,7 @@ def test_recovery_stops_at_the_first_successful_attempt() -> None:
 def test_recovery_reports_unrecovered_after_exhausting_attempts() -> None:
     """Verify an always-failing reacquisition exhausts the configured bound."""
     event = attempt_guide_star_recovery(
-        "loss-2", "session-1", "frame-2", lambda: False, CorrectionConfig(guide_reacquire_attempts=3)
+        "loss-2", "run-1", "frame-2", lambda: False, CorrectionConfig(guide_reacquire_attempts=3)
     )
 
     assert event.recovered is False
@@ -46,7 +46,7 @@ def test_recovery_succeeds_on_the_first_attempt() -> None:
         return True
 
     event = attempt_guide_star_recovery(
-        "loss-3", "session-1", "frame-3", _reacquire, CorrectionConfig(guide_reacquire_attempts=5)
+        "loss-3", "run-1", "frame-3", _reacquire, CorrectionConfig(guide_reacquire_attempts=5)
     )
 
     assert event.recovered is True

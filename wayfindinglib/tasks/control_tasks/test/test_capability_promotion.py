@@ -44,7 +44,7 @@ def _divergence_record(
 ) -> DivergenceRecord:
     return DivergenceRecord(
         id=f"div-{comparison_input_id}",
-        observation_session_id="session-1",
+        run_id="run-1",
         capability=capability,
         comparison_input_id=comparison_input_id,
         intended_value=1.0,

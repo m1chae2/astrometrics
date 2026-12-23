@@ -1,7 +1,7 @@
-"""Purpose: Keep advancing an observing session's queue until it is done.
+"""Purpose: Keep advancing a run's queue until it is done.
 
-Description: `advance_session` runs one cycle: at most one entry. A
-session's queue is worked through by calling it again and again.
+Description: `advance_run` runs one cycle: at most one entry. A
+run's queue is worked through by calling it again and again.
 `run_queue` does that until the queue has nothing left to run, the
 run is stopped or held back (for example, because the safety gate does
 not permit observing), or the caller pauses it. An entry whose
@@ -14,10 +14,10 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from wayfindinglib.models.session.observation_session import QueueEntryStatus, SessionStatus
+from wayfindinglib.models.session.package_run_state import QueueEntryStatus, RunStatus
 
 if TYPE_CHECKING:
-    from wayfindinglib.models.session.observation_session import ObservationSession
+    from wayfindinglib.models.session.package_run_state import PackageRunState
 
 __all__ = ["POLL_SECONDS", "has_pending", "run_queue"]
 
@@ -26,40 +26,40 @@ logger = logging.getLogger(__name__)
 POLL_SECONDS = 5.0
 """Wait between cycles while the next entry's start time is still ahead."""
 
-_STOPPING_STATUSES = (SessionStatus.COMPLETED, SessionStatus.ABORTED, SessionStatus.SUSPENDED)
+_STOPPING_STATUSES = (RunStatus.COMPLETED, RunStatus.ABORTED, RunStatus.SUSPENDED)
 
 
-def has_pending(session: ObservationSession | None) -> bool:
+def has_pending(state: PackageRunState | None) -> bool:
     """Say whether an entry still waits to run.
 
     Parameters
     ----------
-    session : `ObservationSession` or `None`
-        The session.
+    state : `PackageRunState` or `None`
+        The run.
 
     Returns
     -------
     has_pending : `bool`
         `True` when an entry with a start time has not run. Also for a
-        session that is not known yet.
+        run that is not known yet.
     """
-    return session is None or any(
+    return state is None or any(
         entry.status == QueueEntryStatus.PENDING and entry.computed_start_time is not None
-        for entry in session.queue
+        for entry in state.queue
     )
 
 
 def run_queue(
-    advance_once: Callable[[], ObservationSession],
+    advance_once: Callable[[], PackageRunState],
     is_pausing: Callable[[], bool],
     wait: Callable[[float], None],
-) -> ObservationSession | None:
-    """Advance a session cycle after cycle until there is nothing to run.
+) -> PackageRunState | None:
+    """Advance a run cycle after cycle until there is nothing to run.
 
     Parameters
     ----------
-    advance_once : `Callable` [[], `ObservationSession`]
-        Runs one cycle and returns the saved session.
+    advance_once : `Callable` [[], `PackageRunState`]
+        Runs one cycle and returns the saved run.
     is_pausing : `Callable` [[], `bool`]
         Says whether to end after the current cycle.
     wait : `Callable` [[`float`], `None`]
@@ -67,22 +67,20 @@ def run_queue(
 
     Returns
     -------
-    session : `ObservationSession` or `None`
-        The session after the last cycle, or `None` if it was paused before
+    state : `PackageRunState` or `None`
+        The run after the last cycle, or `None` if it was paused before
         the first.
     """
-    session = None
+    state = None
     while not is_pausing():
-        before = {entry.id: entry.status for entry in session.queue} if session else {}
-        session = advance_once()
-        if session.status in _STOPPING_STATUSES:
-            logger.info(
-                "Queue of session %s stopped: %s %s", session.id, session.status, session.status_detail
-            )
+        before = {entry.id: entry.status for entry in state.queue} if state else {}
+        state = advance_once()
+        if state.status in _STOPPING_STATUSES:
+            logger.info("Queue of run %s stopped: %s %s", state.id, state.status, state.status_detail)
             break
-        if not has_pending(session):
+        if not has_pending(state):
             break
-        ran = any(before.get(entry.id) != entry.status for entry in session.queue)
+        ran = any(before.get(entry.id) != entry.status for entry in state.queue)
         if not ran:
             wait(POLL_SECONDS)
-    return session
+    return state

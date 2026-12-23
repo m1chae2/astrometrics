@@ -25,7 +25,7 @@ class GuideStarLossEvent(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     id: str
-    observation_session_id: str
+    run_id: str
     comparison_input_id: str
     detected_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     reacquire_attempts: int = Field(default=0, ge=0)

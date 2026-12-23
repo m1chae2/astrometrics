@@ -1,11 +1,9 @@
 """Purpose: Work out the cheap data versions that tell a cache to rebuild.
 
-Description: Both the nights' performance (control) and the target report
-(planning) keep a built result until a cheap sign says an input changed.
-The signs they share live here, in the analytics layer, so planning does
-not have to import control: the active equipment, the configured site, the
-configuration sections a result reads, and the versions of the nights and of
-a target report.
+Description: The nights' performance and the sky models keep a built result
+until a cheap sign says an input changed. The signs live here: the active
+equipment, the configured site, the configuration sections a result reads, and
+the versions of the nights.
 
 The wayfinding records use the same write counter as the science library:
 each write adds one to a counter in the ``data_versions`` table of
@@ -21,15 +19,6 @@ watch the counters of the Ekos session records, the guiding runs and the
 guide log syncs, and the row number of the newest guide sample. The stored
 Ekos session records and guiding runs themselves are kept until their two
 counters change (`recorded_sessions_data_version`).
-
-A target report (`report_data_version`) reads a narrower set: the Ekos
-session records, the site and the guiding runs. Guiding samples are written
-every few seconds during a night, and a report reads only the samples inside
-the exposures of frames already in the library. So the report does not watch
-the live counter. It watches how many samples exist, rounded down to a
-coarse step, and the counter of bulk replacements (a guide log sync). A few
-new live samples do not change the version. A guide log sync does, and it
-also writes a guiding run, which is counted exactly.
 
 How the equipment did on each night (`night_performance_versions`) has two
 versions, so a new frame or guide sample tonight does not work out the
@@ -58,7 +47,8 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from astrometricslib.drivers import read_data_versions
 from astrometricslib.exceptions import AstrometricsError
 from wayfindinglib.analytics.capture_history import PINNED_FRAME_METRICS, frequent_exposure_lengths
-from wayfindinglib.analytics.result_quality.rules import FOCUSER_TEMPERATURE_METRIC, STAR_WIDTH_PIXELS_METRIC
+from wayfindinglib.analytics.result_quality.focus_drift import FOCUSER_TEMPERATURE_METRIC
+from wayfindinglib.analytics.star_definitions import STAR_WIDTH_PIXELS_METRIC
 from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
 from wayfindinglib.data_access.site_profile_reader import configured_observer_location
 from wayfindinglib.drivers.control_record_store import BULK_GUIDING_SAMPLES_KIND
@@ -70,39 +60,15 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-REPORT_EXACT_TABLES = (
-    "ekos_session_contexts",
-    "site_profiles",
-    "guiding_runs",
-)
-"""The ``wayfinding.db`` tables a target report reads; every write counts.
-
-The report reads the Ekos session records, the site and the guiding runs.
-It does not read the observation sessions, so they are not listed.
-"""
-
 NIGHT_LIST_TABLES = ("guiding_runs", "ekos_session_contexts")
 """The ``wayfinding.db`` tables that say which nights are recorded."""
 
-
-REPORT_COARSE_TABLE = "guiding_samples"
-"""The table written every few seconds during a night, counted coarsely."""
-
-REPORT_COARSE_STEP = 2000
-"""Rows of `REPORT_COARSE_TABLE` that must be added to change the version.
-
-Design estimate. At the
-measured guiding cadence of about 6.7 seconds a sample (the performance
-envelope's ``guide_cadence_seconds``), 2000 samples are about 3.7 hours of
-live guiding. A live night therefore changes the version about once. A
-guide log sync is seen by its own counter and by the guiding run it writes.
-"""
 
 CONFIG_SECTION_PREFIX = "Observatory"
 """Configuration sections that start with this are part of the version.
 
 They hold the camera profiles (gain, read noise), the equipment items and
-the site, which a depth forecast reads."""
+the site."""
 
 
 def library_data_version(read: Callable[[], str], what: str) -> str | None:
@@ -183,9 +149,8 @@ def whole_library_version(astrometrics: Any) -> tuple[str, str, str] | None:
 def config_signs(config: Any) -> str:
     """Make a stable fingerprint of the configuration a result reads.
 
-    A target report reads the camera's gain and read noise
-    from the ``[Observatory.Camera.*]`` sections, and other
-    ``[Observatory.*]`` items. Changing one of them changes the answer, so
+    The equipment items, the camera profiles and the site are in the
+    ``[Observatory.*]`` sections. Changing one of them changes the answer, so
     the fingerprint is part of the version.
 
     Parameters
@@ -232,78 +197,6 @@ def equipment_signs(config: Any) -> tuple[str, ...]:
         catalog.active_guide_camera(),
     )
     return (*(repr(item) for item in items), repr(configured_observer_location(config)))
-
-
-def report_context_version(config: Any, butler: Any) -> Hashable | None:
-    """Work out the version of a report's inputs that are not library data.
-
-    These are the wayfinding records, the coarse guiding count, the active
-    equipment and site, and the configuration sections (see the module
-    description). `report_data_version` adds the science library's
-    versions to them.
-
-    Parameters
-    ----------
-    config : `AppConfiguration`
-        The application settings.
-    butler : `DiskButler`
-        The record store. It gives the wayfinding records.
-
-    Returns
-    -------
-    version : `~collections.abc.Hashable` or `None`
-        A value that is equal for two calls only when none of those inputs
-        has visibly changed between them. `None` when it cannot be worked
-        out, in which case the caller must not keep a result.
-    """
-    try:
-        records = butler.control_records
-        wayfinding = records.data_versions((*REPORT_EXACT_TABLES, BULK_GUIDING_SAMPLES_KIND))
-        sample_count = records.guiding_sample_count()
-        if wayfinding is None or sample_count is None:
-            return None
-        return (
-            tuple(sorted(wayfinding.items())),
-            sample_count // REPORT_COARSE_STEP,
-            equipment_signs(config),
-            config_signs(config),
-        )
-    except Exception:
-        # A version that cannot be worked out only means no result is kept.
-        logger.warning("Could not work out the context version of the target report.", exc_info=True)
-        return None
-
-
-def report_data_version(config: Any, butler: Any, astrometrics: Any) -> Hashable | None:
-    """Work out the version of every input of a target report.
-
-    A target report reads the library, the equipment, site and configuration,
-    and a few wayfinding tables (see the module description). Live guiding
-    samples are counted in coarse steps so live guiding does not rebuild the
-    report.
-
-    Parameters
-    ----------
-    config : `AppConfiguration`
-        The application settings.
-    butler : `DiskButler`
-        The record store. It gives the wayfinding records.
-    astrometrics : `Any`
-        The science library's high-level interface, whose opaque versions
-        of all its data are read (`whole_library_version`).
-
-    Returns
-    -------
-    version : `~collections.abc.Hashable` or `None`
-        A value that is equal for two calls only when no input has visibly
-        changed between them. `None` when it cannot be worked out, in which
-        case the caller must not keep a result.
-    """
-    context = report_context_version(config, butler)
-    library = whole_library_version(astrometrics)
-    if context is None or library is None:
-        return None
-    return (context, library)
 
 
 def nights_context_signs(config: Any) -> Hashable:

@@ -1,14 +1,13 @@
-"""Purpose: Tests for the sky model and the observing values.
+"""Purpose: Tests for the sky model and the sky geometry.
 
 Description: Generates sky rates from known coefficients with the model's own
 features and checks that the fit recovers them and reports a held-out error,
-that too few nights give no model, and that the airmass, dew risk, pointing
-error and guide join values behave as derived.
+that too few nights give no model, and that the airmass behaves as derived.
 """
 
 import pytest
 
-from wayfindinglib.analytics.result_quality import observing_values as ov
+from wayfindinglib.analytics.result_quality import sky_geometry as sg
 from wayfindinglib.analytics.result_quality import sky_model as sm
 
 LATITUDE, LONGITUDE, ELEVATION = 40.0, -105.0, 1400.0
@@ -53,7 +52,7 @@ def _samples(coefficients: tuple[float, float, float]) -> list[sm.SkyRateSample]
     """
     rows = _times()
     ra, dec = [300.0] * len(rows), [40.0] * len(rows)
-    geometry = ov.sky_geometry([r[1] for r in rows], ra, dec, LATITUDE, LONGITUDE, ELEVATION)
+    geometry = sg.sky_geometry([r[1] for r in rows], ra, dec, LATITUDE, LONGITUDE, ELEVATION)
     samples = []
     for (night, epoch), geo in zip(rows, geometry, strict=True):
         features = sm.sky_features(geo)
@@ -78,24 +77,24 @@ def test_airmass_follows_kasten_young() -> None:
 
     None below the horizon.
     """
-    assert ov.airmass_from_altitude(90.0) == pytest.approx(1.0, abs=0.001)
-    assert ov.airmass_from_altitude(30.0) == pytest.approx(1.99, abs=0.01)
-    assert ov.airmass_from_altitude(0.0) is None
-    assert ov.airmass_from_altitude(-5.0) is None
+    assert sg.airmass_from_altitude(90.0) == pytest.approx(1.0, abs=0.001)
+    assert sg.airmass_from_altitude(30.0) == pytest.approx(1.99, abs=0.01)
+    assert sg.airmass_from_altitude(0.0) is None
+    assert sg.airmass_from_altitude(-5.0) is None
 
 
 def test_sky_geometry_is_sensible() -> None:
     """Values are in range and the lists match the input length."""
     rows = _times(nights=2, per_night=2)
-    geometry = ov.sky_geometry([r[1] for r in rows], [300.0] * 4, [40.0] * 4, LATITUDE, LONGITUDE, ELEVATION)
+    geometry = sg.sky_geometry([r[1] for r in rows], [300.0] * 4, [40.0] * 4, LATITUDE, LONGITUDE, ELEVATION)
     assert len(geometry) == 4
     for item in geometry:
         assert 0.0 <= item.moon_illumination_fraction <= 1.0
         assert 0.0 <= item.moon_separation_deg <= 180.0
         assert -90.0 <= item.altitude_deg <= 90.0
     with pytest.raises(ValueError, match="same length"):
-        ov.sky_geometry([1.0], [1.0, 2.0], [1.0], LATITUDE, LONGITUDE, ELEVATION)
-    assert ov.sky_geometry([], [], [], LATITUDE, LONGITUDE, ELEVATION) == []
+        sg.sky_geometry([1.0], [1.0, 2.0], [1.0], LATITUDE, LONGITUDE, ELEVATION)
+    assert sg.sky_geometry([], [], [], LATITUDE, LONGITUDE, ELEVATION) == []
 
 
 def test_sky_model_recovers_known_coefficients_and_reports_held_out_error() -> None:
@@ -129,43 +128,6 @@ def test_too_few_nights_give_no_model_and_a_reason() -> None:
     assert "nights" in (outcome.reason or "")
 
 
-def test_dew_risk_and_missing_data() -> None:
-    """The spread decides risk.
-
-    A missing value gives a reason and no number.
-    """
-    assert ov.dew_risk(10.0, 8.0).at_risk is True
-    assert ov.dew_risk(10.0, 2.0).at_risk is False
-    missing = ov.dew_risk(None, 2.0)
-    assert missing.at_risk is None and missing.spread_c is None
-    assert "ambient" in (missing.reason or "")
-
-
-def test_pointing_error_is_the_separation() -> None:
-    """One arcminute of declination is 60 arcseconds."""
-    assert ov.pointing_error_arcsec(10.0, 20.0, 10.0, 20.0 + 1 / 60) == pytest.approx(60.0, rel=1e-3)
-
-
-def test_observing_values_report_what_is_missing() -> None:
-    """A frame with a position and a time gets geometry.
-
-    The rest are reasons, not defaults.
-    """
-    frame = ov.FrameObservingInputs(
-        frame_id="f",
-        start_epoch_seconds=START + 4 * 3600,
-        exposure_s=60.0,
-        solved_ra_deg=300.0,
-        solved_dec_deg=40.0,
-    )
-    values = ov.observing_values([frame], LATITUDE, LONGITUDE, ELEVATION)[0]
-    assert values.geometry is not None
-    assert values.guide_rms_arcsec is None
-    assert set(values.insufficient) == {"pointing_error", "guide_rms", "dew_risk"}
-    bare = ov.observing_values([ov.FrameObservingInputs(frame_id="g")], LATITUDE, LONGITUDE, ELEVATION)[0]
-    assert bare.geometry is None and "geometry" in bare.insufficient
-
-
 def test_moon_phase_function_follows_krisciunas_and_schaefer() -> None:
     """The phase function is 1 at full Moon and about 0.09 at quarter phase."""
     assert sm.moon_phase_function(0.0) == pytest.approx(1.0)
@@ -186,10 +148,10 @@ def test_moon_term_uses_the_moons_own_extinction_and_phase() -> None:
         term : `float`
             The third model feature.
         """
-        geometry = ov.SkyGeometry(
+        geometry = sg.SkyGeometry(
             epoch_seconds=0.0,
             altitude_deg=60.0,
-            airmass=ov.airmass_from_altitude(60.0),
+            airmass=sg.airmass_from_altitude(60.0),
             moon_altitude_deg=altitude,
             moon_separation_deg=60.0,
             moon_illumination_fraction=illumination,

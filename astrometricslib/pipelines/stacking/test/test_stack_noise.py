@@ -1716,13 +1716,13 @@ def test_a_set_is_chosen_with_the_plate_solve_when_the_header_solution_is_off(
         assert np.min(np.hypot(*(stars - column_row).T)) < 1.0
 
 
-def test_a_failed_solve_makes_an_untrusted_set_and_the_depth_rows_say_why(
+def test_a_failed_solve_makes_an_untrusted_set_and_the_depth_says_why(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The noise is kept; the depth has no zero point and names the reason."""
     from astrometricslib.pipelines.stacking.post_processing.depth_limits import (
         UNTRUSTED_SKY_POSITIONS_REASON,
-        measure_depth_limits,
+        measure_point_source_depth,
     )
 
     _fake_stack_solver(monkeypatch, None, "plate-solving the stack itself was tried and found no solution")
@@ -1746,9 +1746,9 @@ def test_a_failed_solve_makes_an_untrusted_set_and_the_depth_rows_say_why(
         """
         raise AssertionError("an untrusted set must not be matched to Gaia")
 
-    limits = measure_depth_limits(result, 2.0, refuse)
-    assert limits.point_source.value_mag is None
-    assert UNTRUSTED_SKY_POSITIONS_REASON in limits.point_source.note
+    depth = measure_point_source_depth(result, 2.0, refuse)
+    assert depth.value_mag is None
+    assert UNTRUSTED_SKY_POSITIONS_REASON in depth.note
 
 
 def _make_untrusted_set(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scattered: list) -> tuple[str, str]:

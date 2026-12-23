@@ -23,7 +23,7 @@ Raw frames can also be checked before they enter the library. Each frame is comp
 | `record_measurements.py`, `pipeline_measurements.py`, `stored_measurements.py` | Check, store and read the numbers |
 | `notices.py`, `frame_notices.py` | Build the warnings that belong to no check |
 | `frame_measurement.py` | Measures one light frame |
-| `star_shapes.py` | Turns Siril's star list into the star width and shape of a frame or stack |
+| `star_shapes.py` | Turns Siril's star list into the star width and roundness of a frame or stack |
 | `calibration_frame_measurement.py`, `dark_defect_measurement.py` | Measure a dark or bias frame, and find particle hits and tracks in a dark |
 | `star_profile_fitting.py`, `star_width_labels.py`, `quality_metrics.py` | Fit single stars, name the method of a width and measure the basic quality of an image |
 | `star_profile.py`, `star_ring.py` | Measure one star, and the light around it |
@@ -36,4 +36,4 @@ Raw frames can also be checked before they enter the library. Each frame is comp
 
 - [Quality checks](../../../../documentation/introduction/judging_quality.md)
 - [Shared code](../README.md)
-- [Result quality](../../../../wayfindinglib/analytics/result_quality/README.md), which turns the numbers into advice
+- [Result quality](../../../../wayfindinglib/analytics/result_quality/README.md), which uses the numbers for the suggestions

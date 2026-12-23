@@ -32,7 +32,6 @@ from astrometricslib.pipelines.shared.quality.frame_measurement import frame_sub
 from astrometricslib.pipelines.shared.set_aside_path import SET_ASIDE_FOLDER_NAME
 from astrometricslib.pipelines.stacking.frame_measurement_run import set_aside_measurements_for_frame
 from astrometricslib.pipelines.stacking.metrics import (
-    FRAME_POINTING_OFFSET_FRACTION,
     FRAME_SET_ASIDE_SKY_MEDIAN,
     FRAME_SKY_UNEVENNESS,
 )
@@ -133,23 +132,19 @@ def test_both_set_aside_rows_of_a_moved_frame_carry_the_action(tmp_path: Path) -
     action = set_aside_action_text("clouded", REASON)
     kwargs = {"run_id": "r", "job_id": None, "measured_at": MEASURED_AT, "capture_setting_id": None}
     moved = set_aside_measurements_for_frame(
-        {"sky_unevenness": None, "pointing_offset_fraction": 0.3, "sky_median_adu": 7000.0},
+        {"sky_unevenness": None, "sky_median_adu": 7000.0},
         frame,
         "M 1",
         action_taken=action,
         **kwargs,
     )
     kept = set_aside_measurements_for_frame(
-        {"sky_unevenness": 0.001, "pointing_offset_fraction": 0.01, "sky_median_adu": 5000.0},
+        {"sky_unevenness": 0.001, "sky_median_adu": 5000.0},
         frame,
         "M 1",
         **kwargs,
     )
-    assert {row.metric for row in moved} == {
-        FRAME_SET_ASIDE_SKY_MEDIAN,
-        FRAME_SKY_UNEVENNESS,
-        FRAME_POINTING_OFFSET_FRACTION,
-    }
+    assert {row.metric for row in moved} == {FRAME_SET_ASIDE_SKY_MEDIAN, FRAME_SKY_UNEVENNESS}
     assert next(row for row in moved if row.metric == FRAME_SKY_UNEVENNESS).status.value == "not_measured"
     assert all(row.action_taken == action for row in moved)
     assert all(row.action_taken is None for row in kept)

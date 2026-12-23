@@ -16,8 +16,6 @@ from wayfindinglib.analytics.star_definitions import (
         "frame.star_width_moffat_px",
         "frame.star_width_moffat_arcsec",
         "frame.star_elongation",
-        "stacking.star_elongation",
-        "stacking.stacked_fwhm_px",
     ],
 )
 def test_the_present_definition_is_the_registered_one(metric: str) -> None:

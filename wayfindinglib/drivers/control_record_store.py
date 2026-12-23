@@ -65,9 +65,9 @@ RECORD_VERSION_TABLES = ("guiding_samples", "guiding_runs", "ekos_session_contex
 BULK_GUIDING_SAMPLES_KIND = "guiding_samples_bulk"
 """Counter that `replace_guiding_samples` adds one to (a guide log sync).
 
-Live guiding adds only to the ``guiding_samples`` counter. A target report
-watches this one instead, so a sync of past samples rebuilds it and live
-guiding does not.
+Live guiding adds only to the ``guiding_samples`` counter. The
+performance of a night watches this one instead, so a sync of past samples
+works it out again and live guiding does not.
 """
 
 _SETUP_LOCK = threading.Lock()
@@ -1001,25 +1001,6 @@ class ControlRecordStore:
             return result[0], result[1]
         except sqlite3.Error, StorageError:
             logger.exception("Could not read the nights of the recorded sessions.")
-            return None
-        finally:
-            if connection is not None:
-                connection.close()
-
-    def guiding_sample_count(self) -> int | None:
-        """Count the stored guiding samples.
-
-        Returns
-        -------
-        count : `int` or `None`
-            The number of rows, or `None` if the database could not be read.
-        """
-        connection = None
-        try:
-            connection = self._connect(for_write=False)
-            return int(connection.execute("SELECT COUNT(*) FROM guiding_samples").fetchone()[0])
-        except sqlite3.Error, StorageError:
-            logger.exception("Could not count the guiding samples.")
             return None
         finally:
             if connection is not None:

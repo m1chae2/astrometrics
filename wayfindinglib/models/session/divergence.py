@@ -27,8 +27,8 @@ class DivergenceRecord(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     id: str = Field(alias="id")
-    observation_session_id: str = Field(alias="observationSessionId")
-    queued_observation_package_id: str | None = Field(default=None, alias="queuedObservationPackageId")
+    run_id: str = Field(alias="runId")
+    observation_id: str | None = Field(default=None, alias="observationId")
     capability: ObservatoryCapability = Field(alias="capability")
     comparison_input_id: str = Field(alias="comparisonInputId")
     observed_at: datetime = Field(default_factory=lambda: datetime.now(UTC), alias="observedAt")

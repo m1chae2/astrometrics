@@ -24,13 +24,10 @@ def test_the_wayfinder_sub_apis_are_reflected(registry: ToolRegistry) -> None:
     assert "planner_packages_get" in names
 
 
-def test_reads_take_a_night_or_a_subject_id(registry: ToolRegistry) -> None:
-    """A night read needs the night; a target read takes an id."""
+def test_a_night_read_takes_the_night(registry: ToolRegistry) -> None:
+    """A night read needs the night."""
     night = registry.tools["observatory_performance_get"]["tool_def"].input_schema
     assert night["required"] == ["night"]
-    report = registry.tools["review_targets_get_report"]["tool_def"].input_schema
-    assert report["required"] == ["target"]
-    assert report["properties"]["target"]["type"] == "string"
 
 
 async def test_a_reflected_tool_runs(registry: ToolRegistry) -> None:

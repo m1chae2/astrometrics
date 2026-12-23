@@ -1,11 +1,8 @@
-"""Purpose: Tests for the shared library input builder and the science goal.
+"""Purpose: Tests for the shared library input reader.
 
 Description: Checks the one definition each of the frame times, the target
-direction, the set-aside reasons, the dominant setting and the science goal;
-the reviewed night being left out of its own baseline; the telescope coming
-from the capture setting; the observing site being read and never stored; and
-that the copy of the unknown-setting camera name agrees with the efficiency
-module (settled in review).
+direction and the dominant setting; the observing site being read and never
+stored; and when the sky models and the frames of a camera are read again.
 """
 
 from datetime import UTC, datetime
@@ -15,24 +12,16 @@ from typing import Any
 import pytest
 
 from astrometricslib import AppConfiguration, CaptureSetting, FrameRecord, Target
-from astrometricslib.models.target import FrameCapture, FrameExclusion
-from astrometricslib.models.test.frame_support import make_frame
+from astrometricslib.models.target import FrameCapture
 from wayfindinglib.analytics.result_quality import library_inputs
-from wayfindinglib.analytics.result_quality.efficiency import FrameObservation, baseline_key
+from wayfindinglib.analytics.result_quality.frame_observations import FrameObservation
 from wayfindinglib.analytics.result_quality.library_inputs import (
     LibraryInputs,
     dominant_setting,
     frame_times,
-    set_aside_reasons,
     stored_site,
     target_direction,
-    telescope_of,
 )
-from wayfindinglib.analytics.result_quality.science_goal import (
-    science_goal_for_setting,
-    science_goal_for_target,
-)
-from wayfindinglib.analytics.result_quality.sky_model import SkyModel
 from wayfindinglib.analytics.test.library_version_helpers import attach_library_versions
 from wayfindinglib.analytics.test.stored_night_helpers import (
     FIRST_NIGHT,
@@ -40,12 +29,10 @@ from wayfindinglib.analytics.test.stored_night_helpers import (
     SETTING,
     STAR,
     FakeLibrary,
-    make_row,
     make_rows,
     make_target,
 )
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
-from wayfindinglib.models.quality.efficiency import ScienceGoal
 
 SITE = SiteProfile(id="default", name="Home", latitude_deg=40.0, longitude_deg=-105.0, elevation_m=1400.0)
 
@@ -116,139 +103,15 @@ def test_the_target_direction_leaves_out_unverified_and_unknown_positions() -> N
     assert target_direction(Target(id="X")) is None
 
 
-def test_only_a_row_that_says_excluded_marks_a_frame_set_aside() -> None:
-    """Set-aside measurements alone do not set a frame aside."""
-    target = make_target(STAR, 1, frames_per_night=2)
-    moved, kept = target.frames
-    rows = [
-        make_row("frame.set_aside_sky_median_adu", 1, 0.9, target, moved, "frame moved to _excluded/"),
-        make_row("frame.set_aside_sky_median_adu", 1, 0.9, target, kept),
-    ]
-
-    reasons = set_aside_reasons(rows)
-
-    assert list(reasons.values()) == ["frame moved to _excluded/"]
-
-
-def test_frames_in_an_excluded_folder_are_counted_with_their_manifest_reason() -> None:
-    """A listed frame with a manifest reason and no stored row is set aside."""
-    listed = [
-        make_frame(
-            path="/f/_excluded/a.fits",
-            exclusion=FrameExclusion(kind="clouded", reason="few stars", original_path="/f/a.fits"),
-        ),
-        make_frame(path="/f/_excluded/b.fits", exclusion=FrameExclusion()),
-    ]
-
-    reasons = set_aside_reasons([], listed, Target(id="M 81"))
-
-    assert reasons == {
-        "M 81/a.fits": "clouded",
-        "/f/_excluded/b.fits": library_inputs.NO_REASON_RECORDED,
-    }
-
-
-def test_the_inputs_read_the_listing_and_note_a_listing_that_fails() -> None:
-    """The inputs use the library listing, and note one that fails."""
-    listed = [make_frame(path="/_excluded/1", exclusion=FrameExclusion(kind="trailed", original_path="/1"))]
-
-    def library(listing: Any) -> SimpleNamespace:
-        """Make a library whose set-aside listing is ``listing``.
-
-        Returns
-        -------
-        library : `SimpleNamespace`
-            A stand-in with ``targets.get`` and ``targets.frames``.
-        """
-        return SimpleNamespace(
-            targets=SimpleNamespace(
-                get=lambda target_id, required=False: Target(id=target_id),
-                frames=SimpleNamespace(query=lambda target, status: listing(target)),
-            )
-        )
-
-    good = library(lambda target: listed)
-    assert LibraryInputs(good, None, None).set_aside_reasons("T", []) == {"T/1": "trailed"}
-
-    def fail(target: Any) -> list[Any]:
-        """Raise like an unreadable folder.
-
-        Raises
-        ------
-        OSError
-            Always.
-        """
-        raise OSError("disk gone")
-
-    broken = LibraryInputs(library(fail), None, None)
-    assert broken.set_aside_reasons("T", []) == {}
-    assert any("could not be listed" in note for note in broken.notes)
-
-
 def test_the_dominant_setting_holds_the_most_exposure() -> None:
     """The setting with the most exposure time wins."""
     other = SETTING.model_copy(update={"exposure_s": 120.0})
     observations = [
-        FrameObservation(frame_id="a", capture_setting=SETTING, exposure_s=60.0),
-        FrameObservation(frame_id="b", capture_setting=other, exposure_s=120.0),
+        FrameObservation(frame_id="a", capture_setting=SETTING),
+        FrameObservation(frame_id="b", capture_setting=other),
     ]
     assert dominant_setting(observations) == other
     assert dominant_setting([]) is None
-
-
-def test_the_science_goal_follows_the_kind_of_target() -> None:
-    """Spectral frames, photometry, galaxies and stars get their own goals."""
-    assert science_goal_for_target(Target(id="M 81")) == ScienceGoal.EXTENDED_OBJECT
-    assert science_goal_for_target(Target(id="NGC 7331")) == ScienceGoal.EXTENDED_OBJECT
-    assert science_goal_for_target(Target(id="HD 1")) == ScienceGoal.FAINT_POINT_SOURCE
-    spectral = Target(
-        id="Vega", frames=[FrameRecord(path="/a.fits", capture=FrameCapture(filter="Star Analyzer 200"))]
-    )
-    assert science_goal_for_target(spectral) == ScienceGoal.SLITLESS_SPECTRAL_RESOLUTION
-
-
-def test_the_science_goal_follows_the_capture_setting() -> None:
-    """Decision U2: a grating setting is spectral; others follow the type."""
-    grating = SETTING.model_copy(update={"filter_name": "Star Analyzer 200"})
-    no_filter = SETTING.model_copy(update={"filter_name": None})
-    spectral_frames = [FrameRecord(path="/a.fits", capture=FrameCapture(filter="Star Analyzer 200"))]
-
-    assert science_goal_for_setting(Target(id="M 81"), grating) == ScienceGoal.SLITLESS_SPECTRAL_RESOLUTION
-    assert science_goal_for_setting(Target(id="M 81"), SETTING) == ScienceGoal.EXTENDED_OBJECT
-    assert science_goal_for_setting(Target(id="HD 1"), SETTING) == ScienceGoal.FAINT_POINT_SOURCE
-    assert science_goal_for_setting(Target(id="HD 1"), no_filter) == ScienceGoal.FAINT_POINT_SOURCE
-    assert (
-        science_goal_for_setting(Target(id="HD 1"), no_filter, spectral_frames)
-        == ScienceGoal.SLITLESS_SPECTRAL_RESOLUTION
-    )
-
-
-def test_a_model_gives_a_rate_without_the_moon() -> None:
-    """The no-Moon rate is the model constant when the airmass term is 0."""
-    key = baseline_key(SETTING)
-    model = SkyModel(
-        setting_key=key,
-        constant=0.4,
-        airmass_coefficient=0.0,
-        moon_coefficient=1.0,
-        moon_fitted=True,
-        nights_used=6,
-        frames_used=60,
-        in_sample_relative_error=0.05,
-        held_out_relative_error=0.1,
-    )
-    inputs = LibraryInputs(None, _butler(SITE), None)
-    inputs._models[key] = (model, None)
-    observation = FrameObservation(
-        frame_id="f1",
-        capture_setting=SETTING,
-        start_epoch_seconds=datetime(2026, 10, 10, 6, 0, tzinfo=UTC).timestamp(),
-        ra_deg=148.9,
-        dec_deg=69.0,
-    )
-    unplaced = FrameObservation(frame_id="f2", capture_setting=SETTING)
-
-    assert inputs.moonless_sky_rates([observation, unplaced]) == {"f1": pytest.approx(0.4)}
 
 
 def test_the_site_is_read_never_stored_and_its_source_is_noted(config: AppConfiguration) -> None:
@@ -262,34 +125,6 @@ def test_the_site_is_read_never_stored_and_its_source_is_noted(config: AppConfig
     assert butler.writes == []
     assert any("No observing site is stored" in note for note in inputs.notes)
     assert LibraryInputs(None, _butler(SITE), config).site == SITE
-
-
-def test_the_reviewed_night_is_left_out_of_its_own_baseline(config: AppConfiguration) -> None:
-    """Three nights make a baseline; leaving one out leaves two, so none."""
-    target = make_target(STAR, 3)
-    library = attach_library_versions(FakeLibrary([target], make_rows(target, REVIEWED)), config)
-    inputs = LibraryInputs(library, _butler(SITE), config)
-    inputs.targets()
-
-    with_all = inputs.reference_choice(SETTING)
-    without_one = inputs.reference_choice(SETTING, exclude_night_id=FIRST_NIGHT.date().isoformat())
-
-    assert with_all.baseline is not None
-    assert without_one.baseline is None
-    assert "night" in (without_one.baseline_reason or "")
-
-
-def test_the_telescope_comes_from_the_capture_setting(
-    monkeypatch: pytest.MonkeyPatch, config: AppConfiguration
-) -> None:
-    """The optic named by the setting is used, not the active one."""
-    small = SimpleNamespace(name="Small Scope", aperture_mm=80.0)
-    large = SimpleNamespace(name="Large-Scope", aperture_mm=200.0)
-    monkeypatch.setattr(library_inputs, "list_telescopes", lambda _config: [small, large])
-
-    assert telescope_of(CaptureSetting(camera="C", telescope="large scope"), config) is large
-    assert telescope_of(CaptureSetting(camera="C", telescope="Missing"), config) is None
-    assert telescope_of(CaptureSetting(camera="C"), config) is None
 
 
 def _located(latitude: float | None, longitude: float | None) -> SimpleNamespace:

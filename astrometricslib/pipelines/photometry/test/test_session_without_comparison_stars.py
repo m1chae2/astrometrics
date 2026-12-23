@@ -16,12 +16,15 @@ flux, which made many stars look variable. These tests check that:
 """
 
 import logging
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib.models.light_curve import SessionPhotometry
+from astrometricslib.models.target import Target
 from astrometricslib.pipelines.photometry import runner
 from astrometricslib.pipelines.photometry.metrics import (
     PHOTOMETRY_NOTICE_LOGGED_WARNINGS,
@@ -33,9 +36,6 @@ from astrometricslib.pipelines.photometry.run_warnings import (
     LoggedWarning,
     SessionWithoutComparisonStars,
     collect_logged_warnings,
-)
-from astrometricslib.pipelines.photometry.test.post_processing.test_runner_science_outcomes import (
-    _store_and_request,
 )
 from astrometricslib.pipelines.photometry.test.state_helpers import (
     RowWritingAccess,
@@ -50,6 +50,37 @@ from astrometricslib.pipelines.photometry.test.test_comparison_ensemble_injectio
 from astrometricslib.pipelines.pipeline_base import PipelineRequest, Result
 
 DRIVER_LOGGER = logging.getLogger("astrometricslib._internal.drivers.test_catalog_driver")
+
+MEASURED_AT = datetime(2026, 10, 23, 12, 0, tzinfo=UTC)
+
+
+def _store_and_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[QualityStore, PipelineRequest]:
+    """Point the quality store at a temporary library and build a request.
+
+    Parameters
+    ----------
+    tmp_path : `pathlib.Path`
+        The temporary library folder.
+    monkeypatch : `pytest.MonkeyPatch`
+        Replaces the library path for the test.
+
+    Returns
+    -------
+    store, request : `tuple` [`QualityStore`, `PipelineRequest`]
+        The store and a request for a target.
+    """
+    from astrometricslib.foundation.config import get_configuration
+
+    configuration = get_configuration()
+    monkeypatch.setattr(configuration, "get_library_path", lambda: tmp_path)
+    request = PipelineRequest(
+        target=Target(id="M 99"),
+        catalog_access=None,
+        options={"job_id": "job-11", "measured_at": MEASURED_AT},
+    )
+    return QualityStore(str(tmp_path / "astrometrics.db")), request
 
 
 def test_a_session_where_every_star_misses_a_frame_is_still_normalized() -> None:

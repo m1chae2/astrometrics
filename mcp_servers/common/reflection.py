@@ -5,7 +5,7 @@ docstring to build a JSON schema, and registers the method as a tool. A
 client sends only JSON, so before the call the tool turns three kinds of
 argument into what the method takes, chosen by the parameter's type hint:
 
-* a subject (`Target`, `StellarObject`, an observing session or an
+* a subject (`Target`, `StellarObject`, an observation or an
   observation package): the client sends its id, and `resolvers` looks it
   up through the public API;
 * an input model (a pydantic model, or a list of them): the tool offers

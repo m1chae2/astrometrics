@@ -568,7 +568,7 @@ def test_not_measured_carries_a_reason_and_no_value() -> None:
     """A not_measured record needs a reason and no value."""
     subject = QualitySubject(level=SubjectLevel.FRAME, subjectId="t/frame.fits")
     common = {
-        "metric": "frame.detected_region_count",
+        "metric": "frame.background_level_adu",
         "definitionVersion": 1,
         "subject": subject,
         "status": MeasurementStatus.NOT_MEASURED,
@@ -613,5 +613,5 @@ def test_checkers_go_red_on_broken_input() -> None:
     assert find_bad_names_and_units((bad_unit,))
     bad_name = good.model_copy(update={"name": "Frame-Width"})
     assert find_bad_names_and_units((bad_name,))
-    assert find_literal_metric_names('QualityMeasurement(metric="frame.detected_region_count")') == [1]
-    assert find_literal_metric_names("QualityMeasurement(metric=FRAME_DETECTED_REGION_COUNT)") == []
+    assert find_literal_metric_names('QualityMeasurement(metric="frame.background_level_adu")') == [1]
+    assert find_literal_metric_names("QualityMeasurement(metric=FRAME_BACKGROUND_LEVEL)") == []

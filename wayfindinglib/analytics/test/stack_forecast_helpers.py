@@ -1,9 +1,9 @@
-"""Purpose: Forecasts for the tests of the planning and report code.
+"""Purpose: Forecasts for the tests of the planning code.
 
 Description: The science library makes the forecasts
 (``processing.stacking.check_frames``). The tests use made-up libraries that
 only hold rows, so `forecasts_from` answers from those rows with the science
-library's own rule. `made_up_stack` builds one stack with its forecast.
+library's own rule.
 """
 
 import math
@@ -14,12 +14,13 @@ from typing import Any
 
 from astrometricslib import PlannedExposures, Target
 from astrometricslib._internal.stacking import noise_ratio_after
-from wayfindinglib.analytics.result_quality.efficiency import SKY_RATE_METRIC
+from wayfindinglib.analytics.result_quality.frame_observations import SKY_RATE_METRIC
 from wayfindinglib.analytics.result_quality.stack_frames import (
     FRAME_WEIGHT_METRIC,
-    NOISE_RATIO_METRIC,
-    StackFrames,
 )
+
+NOISE_RATIO_METRIC = "stacking.measured_to_predicted_noise_ratio"
+"""The stack's measured noise over the noise its frames predict."""
 
 
 def _helps(noise_over_predicted: float | None) -> bool | None:
@@ -33,32 +34,6 @@ def _helps(noise_over_predicted: float | None) -> bool | None:
     if noise_over_predicted is None:
         return None
     return noise_ratio_after(1.0, 1.0, noise_over_predicted=noise_over_predicted) <= 0.9
-
-
-def made_up_stack(noise_over_predicted: float | None = 1.0, **values: Any) -> StackFrames:
-    """Build a stack of one hour of 60 s frames.
-
-    Parameters
-    ----------
-    noise_over_predicted : `float` or `None`, optional
-        Its measured noise over its predicted noise.
-    **values
-        Other fields to set.
-
-    Returns
-    -------
-    stack : `StackFrames`
-        The stack.
-    """
-    usual = {
-        "stack_subject_id": "T/a.fits",
-        "exposure_s": 3600.0,
-        "usual_exposure_s": 60.0,
-        "measured_over_predicted": noise_over_predicted,
-        "noise_ratio_of_doubling": noise_ratio_after(1.0, 1.0, noise_over_predicted=noise_over_predicted),
-        "more_time_helps": _helps(noise_over_predicted),
-    }
-    return StackFrames.model_validate({**usual, **values})
 
 
 def forecasts_from(rows: Callable[[], Iterable[Any]]) -> SimpleNamespace:

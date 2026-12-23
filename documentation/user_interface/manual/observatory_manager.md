@@ -6,13 +6,13 @@ The Observatory Manager sets up and monitors the equipment: mount, camera profil
 
 ## Layout
 
-The left column holds the Session, Targets and Controls panels. The center column holds Telescope Control, Camera Profiles, Calibration Library, Guiding Trends and Alignment and Guiding. The right column holds the Devices and Device Properties panels.
+The left column holds the Night, Targets and Controls panels. The center column holds Telescope Control, Camera Profiles, Calibration Library, Guiding Trends and Alignment and Guiding. The right column holds the Devices and Device Properties panels.
 
 While Ekos is in control, controls that send a command to a device are grayed out, and a Why unavailable? button in the panel title gives the reason.
 
 ## Past night view
 
-The Night menu in the Session panel starts on Live. It also lists each night that has data. Selecting a night shows that night in the whole view, and selecting Live restores the live view. In a past night, controls that command equipment or change the library are grayed out, Guiding Trends shows the guiding summary of that night with notes on what to check, and Alignment and Guiding lists only the alignment attempts of that night. The Targets panel shows only the targets imaged that night, with the number of frames taken and how many of them were set aside.
+The menu in the Night panel starts on Live. It also lists each night that has data. Selecting a night shows that night in the whole view, and selecting Live restores the live view. In a past night, controls that command equipment or change the library are grayed out, Guiding Trends shows the guiding summary of that night with notes on what to check, and Alignment and Guiding lists only the alignment attempts of that night. The Targets panel shows only the targets imaged that night, with the number of frames taken and how many of them were set aside.
 
 ## Target and telescope controls
 

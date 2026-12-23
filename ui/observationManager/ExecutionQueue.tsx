@@ -73,7 +73,7 @@ export const ExecutionQueue: React.FC<Props> = ({
     /** Text of a refused pause or stop, shown as an alert until dismissed, or null. */
     const [stopError, setStopError] = useState<string | null>(null);
     const availability = useCommandAvailability();
-    // A session moves the mount and uses the camera, so the app needs command of both.
+    // A run moves the mount and uses the camera, so the app needs command of both.
     const canRunSession = availability.canCommand
         && availability.canCommandCapability(ObservatoryCapability.CAPTURE_ORCHESTRATION);
     const unavailableReason = availability.canCommand
@@ -151,7 +151,7 @@ export const ExecutionQueue: React.FC<Props> = ({
         onReorder(next.map((item) => item.id));
     };
 
-    /** Starts the session. Guarded as well as disabled, so a refused policy never sends the command. */
+    /** Starts the run. Guarded as well as disabled, so a refused policy never sends the command. */
     const handleStartSession = async () => {
         if (!canStart) return;
         setIsStarting(true);
@@ -159,24 +159,24 @@ export const ExecutionQueue: React.FC<Props> = ({
         try {
             await beginImagingSession();
         } catch (error) {
-            setStartError(`Could not start the imaging session: ${error instanceof Error ? error.message : String(error)}`);
+            setStartError(`Could not start imaging: ${error instanceof Error ? error.message : String(error)}`);
         } finally {
             setIsStarting(false);
         }
     };
 
-    /** Pauses the session after the observation now being taken. A refusal is shown to the user. */
+    /** Pauses the run after the observation now being taken. A refusal is shown to the user. */
     const handlePauseSession = async () => {
         setStopError(null);
         try {
             await pauseImagingSession();
         } catch (error) {
-            setStopError(`Could not pause the imaging session: ${error instanceof Error ? error.message : String(error)}`);
+            setStopError(`Could not pause imaging: ${error instanceof Error ? error.message : String(error)}`);
         }
     };
 
     /**
-     * Stops the session the way the user picked. A refusal is shown to the user.
+     * Stops the run the way the user picked. A refusal is shown to the user.
      * @param park Whether to park the telescope too.
      */
     const handleStopSession = async (park: boolean) => {
@@ -185,7 +185,7 @@ export const ExecutionQueue: React.FC<Props> = ({
         try {
             await stopImagingSession(park);
         } catch (error) {
-            setStopError(`${park ? 'Could not park the telescope' : 'Could not stop the imaging session'}: ${error instanceof Error ? error.message : String(error)}`);
+            setStopError(`${park ? 'Could not park the telescope' : 'Could not stop imaging'}: ${error instanceof Error ? error.message : String(error)}`);
         }
     };
 

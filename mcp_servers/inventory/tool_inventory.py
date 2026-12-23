@@ -101,7 +101,7 @@ TOOL_CLASSES = {
         "records, sets bad frames aside, never deletes."
     ),
     "change-data": "Writes the catalog, database, settings, frames or stacks.",
-    "actuate": "Moves or changes hardware, or starts a session that does.",
+    "actuate": "Moves or changes hardware, or starts a run that does.",
     "safe-stop": "Stops motion or puts the equipment in a safe state. Always allowed.",
     "ui-control": "Changes what the person sees in the app, not the saved data.",
     "develop": "Runs the project's own code, such as tests and builds.",

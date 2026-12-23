@@ -2,11 +2,11 @@
 
 Description: `imaging_dependencies` builds the queue-cycle steps on the
 functions behind `observatory`, `capture_entry` captures an entry's exposure
-requests, and `run_queue` keeps advancing a session until nothing is left
+requests, and `run_queue` keeps advancing a run until nothing is left
 to run. The tests put a stand-in `observatory` in place of those functions,
 which records what it is asked to do, and check: a safe, authoritative
 cycle slews to the target and captures each request with its filter and
-dithering; an unsafe assessment suspends the session before anything
+dithering; an unsafe assessment suspends the run before anything
 moves; and a failed capture is recorded on the entry. Whole runs are tested in
 ``test_package_run.py``.
 """
@@ -28,11 +28,11 @@ from wayfindinglib.models.policy.delegation import (
 )
 from wayfindinglib.models.policy.safety import SafetyAssessment, SafetyVerdict
 from wayfindinglib.models.session.capture_result import CaptureResult
-from wayfindinglib.models.session.observation_session import (
-    ObservationSession,
+from wayfindinglib.models.session.package_run_state import (
+    PackageRunState,
     QueuedObservation,
     QueueEntryStatus,
-    SessionStatus,
+    RunStatus,
 )
 from wayfindinglib.tasks.execution_tasks import imaging_queue, queue_runner
 
@@ -126,7 +126,7 @@ class _Recorder:
         """Start empty."""
         self.started: list[str] = []
         self.frames: list[int] = []
-        self.saved: list[SessionStatus] = []
+        self.saved: list[RunStatus] = []
 
     def entry_started(self, entry: QueuedObservation) -> None:
         """Keep the entry's id."""
@@ -136,9 +136,9 @@ class _Recorder:
         """Keep the request's place."""
         self.frames.append(request_index)
 
-    def checkpoint(self, session: ObservationSession) -> None:
+    def checkpoint(self, state: PackageRunState) -> None:
         """Keep the state of the run."""
-        self.saved.append(session.status)
+        self.saved.append(state.status)
 
 
 def _entry(target_id: str = "M 81", start: datetime | None = None) -> QueuedObservation:
@@ -161,15 +161,15 @@ def _entry(target_id: str = "M 81", start: datetime | None = None) -> QueuedObse
     )
 
 
-def _session(*entries: QueuedObservation) -> ObservationSession:
-    """Build a planned session holding `entries`.
+def _state(*entries: QueuedObservation) -> PackageRunState:
+    """Build a planned run holding `entries`.
 
     Returns
     -------
-    session : `ObservationSession`
-        The session.
+    state : `PackageRunState`
+        The run.
     """
-    return ObservationSession(
+    return PackageRunState(
         id="s1",
         queue=list(entries),
     )
@@ -177,15 +177,13 @@ def _session(*entries: QueuedObservation) -> ObservationSession:
 
 def test_a_safe_cycle_slews_and_captures_every_request(install: Any) -> None:
     """The target is slewed to, then each request captured with its filter."""
-    from wayfindinglib.tasks.execution_tasks.session_runner import advance_session
+    from wayfindinglib.tasks.execution_tasks.queue_step import advance_run
 
     observatory = install(_Control())
     recorder = _Recorder()
-    session = advance_session(
-        _session(_entry()), imaging_queue.imaging_dependencies(observatory._context, recorder)
-    )
+    state = advance_run(_state(_entry()), imaging_queue.imaging_dependencies(observatory._context, recorder))
 
-    entry = session.queue[0]
+    entry = state.queue[0]
     assert entry.status == QueueEntryStatus.COMPLETED
     assert entry.frames_captured == 5
     assert observatory.calls[0] == ("slew", "M 81")
@@ -197,19 +195,19 @@ def test_a_safe_cycle_slews_and_captures_every_request(install: Any) -> None:
     assert captures[0][1]["dither"].every_n_frames == 2
     assert recorder.started == ["entry-M 81"]
     assert recorder.frames == [0, 0, 0, 1, 1]
-    assert recorder.saved == [SessionStatus.COMPLETED]
+    assert recorder.saved == [RunStatus.COMPLETED]
 
 
 def test_an_unsafe_assessment_suspends_before_anything_moves(install: Any) -> None:
-    """Unsafe weather suspends the session; nothing moves."""
-    from wayfindinglib.tasks.execution_tasks.session_runner import advance_session
+    """Unsafe weather suspends the run; nothing moves."""
+    from wayfindinglib.tasks.execution_tasks.queue_step import advance_run
 
     observatory = install(_Control(verdict=SafetyVerdict.UNSAFE))
-    session = advance_session(
-        _session(_entry()), imaging_queue.imaging_dependencies(observatory._context, _Recorder())
+    state = advance_run(
+        _state(_entry()), imaging_queue.imaging_dependencies(observatory._context, _Recorder())
     )
 
-    assert session.status == SessionStatus.SUSPENDED
+    assert state.status == RunStatus.SUSPENDED
     assert observatory.calls == []
 
 
@@ -259,7 +257,7 @@ def test_no_filter_leaves_the_wheel_alone() -> None:
 
 def test_the_runner_waits_for_a_later_start_and_ends_when_paused() -> None:
     """An entry whose start is ahead is waited for until a pause."""
-    later = _session(_entry(start=datetime.now(UTC) + timedelta(hours=1)))
+    later = _state(_entry(start=datetime.now(UTC) + timedelta(hours=1)))
     paused = threading.Event()
     waits: list[float] = []
 
@@ -274,9 +272,9 @@ def test_the_runner_waits_for_a_later_start_and_ends_when_paused() -> None:
         waits.append(seconds)
         paused.set()
 
-    session = queue_runner.run_queue(lambda: later, paused.is_set, wait)
+    state = queue_runner.run_queue(lambda: later, paused.is_set, wait)
 
-    assert session is later
+    assert state is later
     assert waits == [queue_runner.POLL_SECONDS]
 
 

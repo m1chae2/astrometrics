@@ -20,13 +20,10 @@ from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject,
 from astrometricslib.arguments import Page
 from astrometricslib.models.target import FrameCapture, TargetCatalogValues
 from astrometricslib.reports import MeasurementStatus, QualityMeasurement, SubjectLevel
-from wayfindinglib.analytics.result_quality.efficiency import (
-    PINNED_METRIC_VERSIONS,
-    READ_NOISE_METRIC,
-    SKY_NOISE_METRIC,
+from wayfindinglib.analytics.result_quality.frame_observations import (
     SKY_RATE_METRIC,
-    STAR_WIDTH_ARCSEC_METRIC,
-    baseline_key,
+    SKY_RATE_VERSION,
+    equipment_key,
 )
 from wayfindinglib.analytics.result_quality.library_inputs import DEFAULT_SITE_PROFILE_ID
 from wayfindinglib.analytics.result_quality.sky_model import SkyModel
@@ -34,10 +31,9 @@ from wayfindinglib.analytics.result_quality.stack_frames import (
     BEST_CASE_TEXT,
     FRAME_WEIGHT_METRIC,
     FRAMES_STACKED_METRIC,
-    NOISE_RATIO_METRIC,
 )
 from wayfindinglib.analytics.test.library_version_helpers import attach_library_versions
-from wayfindinglib.analytics.test.stack_forecast_helpers import forecasts_from
+from wayfindinglib.analytics.test.stack_forecast_helpers import NOISE_RATIO_METRIC, forecasts_from
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.models.equipment_and_site.site_profile import AvoidanceZone, SiteProfile
 from wayfindinglib.models.planning.observation import FrameType
@@ -111,42 +107,33 @@ def _target(spec: tuple[str, str, str], frame_count: int, nights: int = 1, **ext
     )
 
 
-def _frame_rows(target: Target, sky: float = 0.5, width: float = 3.0) -> list[QualityMeasurement]:
-    """Build the four measurements of every frame of a target.
+def _frame_rows(target: Target, sky: float = 0.5) -> list[QualityMeasurement]:
+    """Build the sky rate of every frame of a target.
 
     Returns
     -------
     rows : `list` [`QualityMeasurement`]
         The rows.
     """
-    rows = []
-    for frame in target.frames:
-        subject = QualitySubject(
-            level=SubjectLevel.FRAME,
-            subject_id=frame_subject_id(frame.path, target.id),
-            target_id=target.id,
-            observing_night_id=frame.capture.started_at.date().isoformat(),
-            capture_setting_id=2 if frame_is_spectral(frame) else 1,
+    return [
+        QualityMeasurement(
+            metric=SKY_RATE_METRIC,
+            definition_version=SKY_RATE_VERSION,
+            subject=QualitySubject(
+                level=SubjectLevel.FRAME,
+                subject_id=frame_subject_id(frame.path, target.id),
+                target_id=target.id,
+                observing_night_id=frame.capture.started_at.date().isoformat(),
+                capture_setting_id=2 if frame_is_spectral(frame) else 1,
+            ),
+            status=MeasurementStatus.MEASURED,
+            value=sky,
+            origin=MeasurementOrigin.MEASURED,
+            run_id="frames",
+            measured_at=FIRST_NIGHT,
         )
-        for metric, version, value in (
-            (STAR_WIDTH_ARCSEC_METRIC, 1, width),
-            (SKY_RATE_METRIC, PINNED_METRIC_VERSIONS[SKY_RATE_METRIC], sky),
-            (SKY_NOISE_METRIC, PINNED_METRIC_VERSIONS[SKY_NOISE_METRIC], (sky * 60.0) ** 0.5),
-            (READ_NOISE_METRIC, PINNED_METRIC_VERSIONS[READ_NOISE_METRIC], 3.0),
-        ):
-            rows.append(
-                QualityMeasurement(
-                    metric=metric,
-                    definition_version=version,
-                    subject=subject,
-                    status=MeasurementStatus.MEASURED,
-                    value=value,
-                    origin=MeasurementOrigin.MEASURED,
-                    run_id="frames",
-                    measured_at=FIRST_NIGHT,
-                )
-            )
-    return rows
+        for frame in target.frames
+    ]
 
 
 def _stack_rows(target: Target, noise_over_predicted: float | None = 1.2) -> list[QualityMeasurement]:
@@ -313,6 +300,27 @@ def test_the_exposures_are_as_much_again_as_the_stack_holds(context: PlanningCon
     assert outlook.configuration_id == SETUP.id
 
 
+def test_an_offset_no_longer_in_use_is_replaced(
+    context: PlanningContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A suggestion asks for the offset the camera is measured at."""
+    library = _stacked(NGC_7331, 20)
+    profile = SimpleNamespace(
+        camera_name=SETTING.camera,
+        record_name=SETTING.camera,
+        name_aliases=[],
+        is_generic_fallback=False,
+        sensor_noise=[SimpleNamespace(gain="100", offset="25", binning="1x1")],
+    )
+    monkeypatch.setattr(
+        "wayfindinglib.analytics.result_quality.allowed_capture_values.profile_for_name",
+        lambda *_: profile,
+    )
+    row = _forecast(context, library).judge(_only(library)).exposures
+    assert row is not None
+    assert (row.gain, row.offset, row.binning) == (100, 25, 1)
+
+
 def test_the_gain_is_for_an_hour_by_the_clock(context: PlanningContext) -> None:
     """Downloads, dithers and one refocus leave 48 frames in an hour."""
     from astrometricslib._internal.stacking import noise_ratio_after
@@ -364,8 +372,8 @@ def test_a_brighter_sky_lowers_the_gain(context: PlanningContext) -> None:
         """
         forecast = _forecast(context, library)
         forecast._models = {
-            baseline_key(SETTING): SkyModel(
-                setting_key=baseline_key(SETTING),
+            equipment_key(SETTING): SkyModel(
+                setting_key=equipment_key(SETTING),
                 constant=sky_rate,
                 airmass_coefficient=0.0,
                 moon_coefficient=0.0,

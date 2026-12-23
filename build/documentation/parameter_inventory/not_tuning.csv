@@ -645,7 +645,6 @@ astrometricslib/visualization/layers/dispersion_overlay.py,DispersionOverlay.ren
 astrometricslib/visualization/layers/image_overlay.py,ImageOverlay.render.percentile,Display stretch percentile; not used in results
 astrometricslib/visualization/layers/star_overlay.py,StarOverlay.render.active_index,Index of the highlighted star; 0 means the first
 astrometricslib/visualization/sky_placement.py,GRID_POINTS_PER_SIDE,Grid points for drawing a stack picture on a sky chart; display only
-wayfindinglib/analytics/data_versions.py,REPORT_COARSE_STEP,Plumbing: report step
 wayfindinglib/analytics/envelope_assembly.py,_SAMPLE_READ_LIMIT,Read limit never cuts a night; plumbing
 wayfindinglib/analytics/guider_calibration_check.py,_SAME_CALIBRATION_SHARE,Rounding of the logged speeds; decides which runs share a calibration
 wayfindinglib/analytics/guiding_spectrum.py,_FREQUENCY_POINTS,Frequency grid resolution; algorithm structure
@@ -660,19 +659,14 @@ wayfindinglib/analytics/pointing_model.py,MINIMUM_POINTS,Fewest points a fit is 
 wayfindinglib/analytics/pointing_model.py,RANK_TOLERANCE,Numerical rank cutoff of the least-squares solve
 wayfindinglib/analytics/pointing_model.py,_TERM_COUNT,Number of fitted terms: structure of the model
 wayfindinglib/analytics/result_quality/capture_overheads.py,wall_clock_estimate.autofocus_runs,Count of autofocus runs; 0 means none
-wayfindinglib/analytics/result_quality/efficiency.py,ARCSEC_PER_RADIAN,unit or physical constant
-wayfindinglib/analytics/result_quality/efficiency.py,BASELINE_REFERENCE_VERSION,software plumbing
-wayfindinglib/analytics/result_quality/efficiency.py,PHYSICAL_REFERENCE_VERSION,software plumbing
 wayfindinglib/analytics/result_quality/focus_drift.py,BOOTSTRAP_SEED,software plumbing
 wayfindinglib/analytics/result_quality/focus_drift.py,_insufficient.dropped,Count of dropped items; 0 means none
-wayfindinglib/analytics/result_quality/guiding_exposure.py,EARLIER_STAR_WIDTH_BUDGET_FRACTION,Limit made for star values of definition version 1; kept so old results keep their warnings
-wayfindinglib/analytics/result_quality/judge_results.py,_KIND_ORDER,Display order of statements
-wayfindinglib/analytics/result_quality/judge_results.py,_SEVERITY_ORDER,Display order by severity
+wayfindinglib/analytics/result_quality/frame_observations.py,SKY_RATE_VERSION,Definition version of a metric; software plumbing
 wayfindinglib/analytics/result_quality/library_inputs.py,CAMERA_OBSERVATIONS_CACHE_MAXIMUM_ENTRIES,software plumbing
 wayfindinglib/analytics/result_quality/library_inputs.py,SKY_MODEL_CACHE_MAXIMUM_ENTRIES,Plumbing: cache size
-wayfindinglib/analytics/result_quality/observing_values.py,KASTEN_YOUNG_OFFSET_DEG,Literature airmass constant
-wayfindinglib/analytics/result_quality/observing_values.py,KASTEN_YOUNG_POWER,Literature airmass constant
-wayfindinglib/analytics/result_quality/observing_values.py,KASTEN_YOUNG_SCALE,Literature airmass constant
+wayfindinglib/analytics/result_quality/sky_geometry.py,KASTEN_YOUNG_OFFSET_DEG,Literature airmass constant
+wayfindinglib/analytics/result_quality/sky_geometry.py,KASTEN_YOUNG_POWER,Literature airmass constant
+wayfindinglib/analytics/result_quality/sky_geometry.py,KASTEN_YOUNG_SCALE,Literature airmass constant
 wayfindinglib/analytics/result_quality/sky_model.py,MIE_ANGLE_SCALE_DEG,Literature scattering constant
 wayfindinglib/analytics/result_quality/sky_model.py,MIE_EXPONENT_OFFSET,Literature scattering constant
 wayfindinglib/analytics/result_quality/sky_model.py,MOON_PHASE_LINEAR_COEFFICIENT,Krisciunas and Schaefer literature constant
@@ -890,7 +884,7 @@ wayfindinglib/tasks/control_tasks/safety_monitor.py,_NON_UNKNOWN_SEVERITY,Severi
 wayfindinglib/tasks/control_tasks/session_analysis_tasks.py,_GUIDE_FINGERPRINT_FIELDS,Fingerprint field layout
 wayfindinglib/tasks/control_tasks/session_analysis_tasks.py,_SAMPLE_READ_LIMIT,Read limit; plumbing
 wayfindinglib/tasks/execution_tasks/queue_runner.py,POLL_SECONDS,Queue poll interval
-wayfindinglib/tasks/execution_tasks/session_recorder.py,WeatherRecorder.__init__.snapshot_interval_seconds,Recording cadence; plumbing
+wayfindinglib/tasks/execution_tasks/weather_recorder.py,WeatherRecorder.__init__.snapshot_interval_seconds,Recording cadence; plumbing
 wayfindinglib/tasks/planning_tasks/catalog_answers.py,query_catalogs.offset,Paging start that callers pass; 0 is the first match
 wayfindinglib/tasks/planning_tasks/catalog_answers.py,query_sources.radius_deg,Search radius a caller passes; 1 degree is only a starting view
 wayfindinglib/tasks/planning_tasks/mosaic_tasks.py,calculate_panels.rotation_deg,0 means no rotation; the caller passes the angle
@@ -901,10 +895,6 @@ wayfindinglib/tasks/planning_tasks/sky_answers.py,get_panels.overlap_pct,0 means
 wayfindinglib/tasks/planning_tasks/sky_answers.py,get_panels.rotation_deg,0 means no rotation; the caller passes the angle
 wayfindinglib/tasks/planning_tasks/sky_answers.py,get_panels.rows,Grid size the caller chooses; 1 is a single panel
 wayfindinglib/tasks/planning_tasks/sky_answers.py,get_visibility.minimum_altitude_deg,0 is the horizon; callers pass the site limit
-wayfindinglib/tasks/planning_tasks/target_report_tasks.py,EKOS_CONTEXT_CACHE_MAXIMUM_ENTRIES,software plumbing
-wayfindinglib/tasks/planning_tasks/target_report_tasks.py,GUIDE_SAMPLE_READ_LIMIT,Read limit; plumbing
-wayfindinglib/tasks/planning_tasks/target_report_tasks.py,STARTING_POINT_SAMPLE_STEP_HOURS,Sampling step for starting-point sky; resolution only
-wayfindinglib/tasks/planning_tasks/target_report_tasks.py,TARGET_REPORT_CACHE_MAXIMUM_ENTRIES,Plumbing: cache size
 wayfindinglib/tasks/planning_tasks/visibility_report.py,ASTRONOMICAL_NIGHT_SUN_ALTITUDE_DEG,Standard astronomical night definition
 wayfindinglib/tasks/planning_tasks/visibility_report.py,DEFAULT_STEP_MINUTES,Display step default
 wayfindinglib/tasks/planning_tasks/visibility_report.py,MAXIMUM_SPAN_OBJECTS,Table size cap

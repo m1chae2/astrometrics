@@ -12,7 +12,7 @@
 Astrometrics documentation
 ==========================
 
-Astrometrics is a desktop application and a pair of Python libraries for astrophotography. It plans observing sessions, controls the telescope, and processes frames into stacked images, plate solutions, brightness measurements and spectra.
+Astrometrics is a desktop application and a pair of Python libraries for astrophotography. It plans observing nights, controls the telescope, and processes frames into stacked images, plate solutions, brightness measurements and spectra.
 
 .. grid:: 1
     :gutter: 3

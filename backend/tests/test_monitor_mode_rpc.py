@@ -88,7 +88,6 @@ BACKGROUND_COMMANDS_STARTED_BY_QUEUE = frozenset({"sequencer:begin"})
 test below, because a package has to be stored first."""
 
 READ_ONLY_METHODS = frozenset({
-    "advisory:target_report",
     "analysis:get_results",
     "analysis:get_stack_identification",
     "astronomy:analyze_periodicity",

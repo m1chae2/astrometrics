@@ -379,7 +379,7 @@ export interface ActionRegistry {
     // Running tonight's package
     "sequencer:begin": { payload: Record<string, never>; response: void };
     "sequencer:pause": { payload: Record<string, never>; response: void };
-    "sequencer:abort": { payload: Record<string, never>; response: void };
+    "sequencer:stop": { payload: { park: boolean }; response: void };
 
     // A script's call of a public library method, run in the backend (the app's window never sends it).
     "library:call": { payload: { library: 'astrometrics' | 'wayfinder'; path: string; args?: unknown[]; kwargs?: Record<string, unknown> }; response: unknown };

@@ -5337,7 +5337,7 @@ export const RPC_METHODS = [
   "calibration:query",
   "sequencer:begin",
   "sequencer:pause",
-  "sequencer:abort",
+  "sequencer:stop",
 ] as const;
 
 /** The name of one RPC method the backend serves. */

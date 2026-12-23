@@ -352,7 +352,7 @@ RPC_METHODS: tuple[str, ...] = (
     # Running tonight's package
     "sequencer:begin",
     "sequencer:pause",
-    "sequencer:abort",
+    "sequencer:stop",
 )
 
 

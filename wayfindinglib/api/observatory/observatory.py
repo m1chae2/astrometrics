@@ -1,8 +1,9 @@
 """Purpose: `Observatory`, the telescope and everything around it.
 
 Description: `Wayfinder.observatory` is an `Observatory`. `get_status` says
-what is happening now. Seven groups, built once with it, do the rest, each on
-one topic:
+what is happening now. `run` takes the observations of a night, and `pause`
+and `stop` end it. Seven groups, built once with it, do the rest, each on one
+topic:
 
 - `mount`: pointing and tracking;
 - `imaging`: the main camera, filter wheel and focuser;
@@ -24,6 +25,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
+from astrometricslib.jobs import background_job
 from wayfindinglib.api.observatory.context import ControlContext
 from wayfindinglib.api.observatory.equipment import EquipmentControl
 from wayfindinglib.api.observatory.guiding import GuidingControl
@@ -33,6 +35,12 @@ from wayfindinglib.api.observatory.performance import EquipmentPerformance
 from wayfindinglib.api.observatory.remote import RemoteControl
 from wayfindinglib.api.observatory.safety import SafetyControl
 from wayfindinglib.models.control_status import ObservatoryStatus
+
+# The backend reads the type hints of `run` to turn a script's JSON into these
+# models, so they are imported at run time.
+from wayfindinglib.models.planning.observation import Observation
+from wayfindinglib.models.planning.observation_package import ObservationPackage
+from wayfindinglib.models.session.observation_run_result import ObservationRunResult
 
 if TYPE_CHECKING:
     from astrometricslib import AppConfiguration, Astrometrics, FrameRecord
@@ -53,7 +61,7 @@ __all__ = ["Observatory"]
 
 
 class Observatory:
-    """Read the observatory's status and command it through seven groups.
+    """Read the observatory's status, run a night and command the devices.
 
     Parameters
     ----------
@@ -199,6 +207,92 @@ class Observatory:
         from wayfindinglib.tasks.control_tasks.control_status import read_observatory_status
 
         return read_observatory_status(self._context, parts)
+
+    @background_job("observation_run", grace_period_seconds=5.0)
+    def run(self, plan: ObservationPackage | Observation) -> ObservationRunResult:
+        """Take tonight's observations, one after another.
+
+        For each observation with exposures missing: check that the weather
+        is safe, slew to the target, take the missing exposures and save what
+        was taken. An observation that cannot be taken, such as one below the
+        lowest altitude or one whose target has no position, is left
+        incomplete with the reason, and the next one starts.
+
+        The call returns when the run has ended, and is recorded as a job. Use
+        `pause` or `stop` from another thread to end it early. A park, a slew
+        or a stop of the mount or the camera by hand ends it too. What was
+        not taken stays planned, so running the same plan again takes only
+        what is missing.
+
+        Owner:
+            wayfindinglib.tasks.execution_tasks.package_run.run_observations
+
+        Parameters
+        ----------
+        plan : `ObservationPackage` or `Observation`
+            Tonight's package, or one observation to take alone.
+
+        Returns
+        -------
+        result : `ObservationRunResult`
+            The job, the outcome, and the package and the observations as
+            they are after the run.
+
+        Notes
+        -----
+        Raises, before anything is sent, `PermissionDeniedError` in monitor
+        mode, when another program such as Ekos controls the equipment;
+        `ConflictError` if the app already takes observations;
+        `InvalidArgumentError` if the plan is for another night; and
+        `NotFoundError` if it is not stored.
+        """
+        from wayfindinglib.tasks.execution_tasks.package_run import run_observations
+
+        return run_observations(self._context, plan)
+
+    def pause(self) -> None:
+        """Finish the observation being taken, then end the run.
+
+        The mount and the guider go on. With no run going it does nothing.
+
+        Owner:
+            wayfindinglib.tasks.control_tasks.observing_run.pause_run
+
+        Notes
+        -----
+        Raises `PermissionDeniedError` in monitor mode.
+        """
+        from wayfindinglib.tasks.control_tasks.observing_run import pause_run
+
+        pause_run(self._context)
+
+    def stop(self, *, park: bool = False) -> None:
+        """End the exposure and the run now, and park the mount if asked.
+
+        Guiding and tracking go on, unless `park` is given. A slew that the
+        run has started is stopped where it is; some mounts then do not track
+        until the next slew. With no run going, a capture of this app is
+        ended. What was not taken stays planned.
+
+        Owner:
+            wayfindinglib.tasks.control_tasks.observing_run.stop_run
+
+        Parameters
+        ----------
+        park : `bool`, optional
+            Also stop this app's guide loop and park the mount.
+
+        Notes
+        -----
+        Raises `PermissionDeniedError` in monitor mode, before anything is
+        sent; `UnsafeMotionError`, with the reason in ``details``, if the
+        park position is below the horizon or cannot be checked (the mount is
+        then stopped where it is); and `HardwareError` if the mount refuses a
+        command.
+        """
+        from wayfindinglib.tasks.control_tasks.observing_run import stop_run
+
+        stop_run(self._context, park)
 
     def _measure_observation(
         self,

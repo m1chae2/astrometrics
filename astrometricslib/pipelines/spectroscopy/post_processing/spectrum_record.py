@@ -7,8 +7,8 @@ classification, the line table, the calibration, the extraction facts and the
 quality group. It reshapes and maps names; it measures nothing.
 
 It also holds `SpectrumRunRecord`, the private in-run summary of one spectrum
-that the run-level checks read (the quality checkpoints, the zero point, the
-Gaia XP comparison and the classification candidates). The star record keeps
+that the run-level checks read (the quality checkpoints, the types and the
+absorption features). The star record keeps
 only the registered quality metrics, so the run's own roll-ups and gates read
 these private records instead.
 """
@@ -22,7 +22,6 @@ import numpy as np
 from astropy.table import QTable
 
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.quality.gaia_xp_comparison import GaiaXpComparison
 from astrometricslib.models.quality.gate_result import GateStatus
 from astrometricslib.models.quality.limit import LimitTier, QualityLimit
 from astrometricslib.models.quality.measurement import MeasurementStatus
@@ -30,16 +29,12 @@ from astrometricslib.models.quality.quality_entry import QualityEntry
 from astrometricslib.models.quality.spectroscopy_quality import (
     CatalogComparison,
     DetectionLabelLimits,
-    InputQualityAssessment,
     StageQualityCheckpoint,
     StageQualityMetric,
 )
-from astrometricslib.models.spectral_cross_checks import ReddeningRecord
 from astrometricslib.models.stellar_source import (
     POOR_FIT_FACTOR,
     is_rms_gap_ambiguous,
-    rms_gap_to_next_class,
-    rms_gap_to_second_best,
 )
 from astrometricslib.models.stellar_spectrum import (
     _P_VALUE_METHOD,
@@ -50,7 +45,6 @@ from astrometricslib.models.stellar_spectrum import (
     _emission_row,
     _features_table,
 )
-from astrometricslib.models.wavelength_scale import WavelengthZeroPointRecord
 from astrometricslib.pipelines.spectroscopy.processing.emission_redshift import (
     DETECTION_SIGNIFICANCE,
     EmissionRedshift,
@@ -97,80 +91,18 @@ class SpectrumRunRecord:
     self_determined_spectral_type : `str`
         The type found from the star's own spectrum, or an empty string or
         ``"Unknown"`` when none was found.
-    self_determined_spectral_type_rms : `float` or `None`
-        How far the winning reference is from the spectrum (relative RMS).
-    self_determined_spectral_type_candidates : `list` [`dict`]
-        Every reference type compared, closest first.
     probable_spectral_features : `list` [`dict`]
         The results of the absorption-feature test.
-    emission_lines : `list` [`dict`]
-        The results of the emission-line test.
-    resolution_element_angstrom : `float` or `None`
-        The spectrum's measured resolution element, or `None` when a fixed
-        fallback was used.
     stage_quality : `list` [`StageQualityCheckpoint`]
         The four quality checkpoints.
-    wavelength_zero_point : `WavelengthZeroPointRecord` or `None`
-        The wavelength zero-point measurement.
-    gaia_xp_comparison : `GaiaXpComparison` or `None`
-        The comparison with the star's Gaia XP spectrum.
-    catalog_comparison : `CatalogComparison` or `None`
-        Our type and color next to the catalog's.
-    input_quality : `InputQualityAssessment` or `None`
-        The data-quality numbers of the spectrum (resolution, saturation,
-        valid share and signal-to-noise).
-    reddening : `ReddeningRecord` or `None`
-        The catalog's reddening of the star, set beside our type for the
-        later comparison.
     """
 
     star_id: str
     name: str = ""
     catalog_spectral_type: str | None = None
     self_determined_spectral_type: str = ""
-    self_determined_spectral_type_rms: float | None = None
-    self_determined_spectral_type_candidates: list[dict[str, Any]] = field(default_factory=list)
     probable_spectral_features: list[dict[str, Any]] = field(default_factory=list)
-    emission_lines: list[dict[str, Any]] = field(default_factory=list)
-    resolution_element_angstrom: float | None = None
     stage_quality: list[StageQualityCheckpoint] = field(default_factory=list)
-    wavelength_zero_point: WavelengthZeroPointRecord | None = None
-    gaia_xp_comparison: GaiaXpComparison | None = None
-    catalog_comparison: CatalogComparison | None = None
-    input_quality: InputQualityAssessment | None = None
-    reddening: ReddeningRecord | None = None
-
-    @property
-    def rms_gap_to_second_best(self) -> float | None:
-        """Measure how much closer the best reference is than the runner-up.
-
-        Returns
-        -------
-        gap : `float` or `None`
-            The second-smallest RMS minus the smallest, in relative RMS
-            units. `None` when fewer than two candidates have an RMS.
-        """
-        return rms_gap_to_second_best(
-            float(candidate["rms"])
-            for candidate in self.self_determined_spectral_type_candidates
-            if isinstance(candidate.get("rms"), int | float)
-        )
-
-    @property
-    def rms_gap_to_next_class(self) -> float | None:
-        """Measure how much closer the best reference is than the next class.
-
-        Returns
-        -------
-        gap : `float` or `None`
-            The RMS difference in relative RMS units. `None` when no
-            candidate of another class has an RMS.
-        """
-        return rms_gap_to_next_class(
-            (str(candidate.get("spectral_type", "")), float(candidate["rms"]))
-            for candidate in self.self_determined_spectral_type_candidates
-            if isinstance(candidate.get("rms"), int | float)
-        )
 
 
 def _redshift_note(emission_redshift: EmissionRedshift) -> str:
@@ -626,7 +558,6 @@ def build_spectrum_quality(
     signal_to_noise: float | None,
     signal_to_noise_assumptions: str = "",
     catalog_comparison: CatalogComparison | None = None,
-    gaia_xp_comparison: GaiaXpComparison | None = None,
 ) -> StellarSpectrumQuality:
     """Make the quality group of one spectrum.
 
@@ -637,9 +568,8 @@ def build_spectrum_quality(
     `MINIMUM_PROPAGATED_SIGNAL_TO_NOISE`, a limit on the same scale, so it
     describes the headline value. The pipeline's
     gates (no classification below the limit, no feature analysis below the
-    feature cut) and the ``low_signal_to_noise`` flag read the other number,
-    the post-hoc estimate from the spectrum's own scatter, which stays in
-    the checkpoints. The
+    feature cut) read the other number,
+    the post-hoc estimate from the spectrum's own scatter. The
     headline is ``assumed`` when the gain or the read noise behind the error
     bars was assumed.
 
@@ -656,8 +586,6 @@ def build_spectrum_quality(
         noise), in words. A non-empty text makes the entry ``assumed``.
     catalog_comparison : `CatalogComparison`, optional
         Our type and color next to the catalog's.
-    gaia_xp_comparison : `GaiaXpComparison`, optional
-        The comparison with the Gaia XP spectrum.
 
     Returns
     -------
@@ -699,9 +627,7 @@ def build_spectrum_quality(
             limit=limit,
             job_id=job_id,
         )
-    return StellarSpectrumQuality(
-        catalog_comparison=catalog_comparison, gaia_xp_comparison=gaia_xp_comparison, **fields
-    )
+    return StellarSpectrumQuality(catalog_comparison=catalog_comparison, **fields)
 
 
 def extra_trail_arrays(
@@ -709,8 +635,6 @@ def extra_trail_arrays(
     *,
     trail_centerline_px: Sequence[float] | None,
     trail_width_px: Sequence[float] | None,
-    second_order_blue_to_red_ratio: Sequence[float] | None,
-    neighbor_wing_fraction: Sequence[float] | None,
     extracted_flux: Sequence[float] | None = None,
     quantum_efficiency_corrected_flux: Sequence[float] | None = None,
     extracted_flux_err: Sequence[float] | None = None,
@@ -722,12 +646,8 @@ def extra_trail_arrays(
     count : `int`
         The number of samples of the spectrum.
     trail_centerline_px, trail_width_px : `~collections.abc.Sequence`, optional
-        The trail's center line and width along it, one value per sample.
-    second_order_blue_to_red_ratio : `~collections.abc.Sequence`, optional
-        The second-order warning ratio, one value per sample.
-    neighbor_wing_fraction : `~collections.abc.Sequence`, optional
-        The share of light taken out as a neighbor's wing, one value per
-        sample. An array that is missing or has another length is left out.
+        The trail's center line and width along it, one value per sample. An
+        array that is missing or has another length is left out.
     extracted_flux : `~collections.abc.Sequence`, optional
         The brightness as extracted from the image, before any correction.
     quantum_efficiency_corrected_flux : `~collections.abc.Sequence`, optional
@@ -745,15 +665,13 @@ def extra_trail_arrays(
     -------
     arrays : `dict` [`str`, `numpy.ndarray`]
         The arrays by their FITS column name (``TRAIL_Y``, ``TRAIL_WIDTH``,
-        ``ORDER2_RATIO``, ``WING_FRACTION``, ``RAW_FLUX``, ``QE_FLUX`` and
+        ``RAW_FLUX``, ``QE_FLUX`` and
         ``RAW_FLUX_ERR``).
         All are private to the library.
     """
     named = (
         ("TRAIL_Y", trail_centerline_px),
         ("TRAIL_WIDTH", trail_width_px),
-        ("ORDER2_RATIO", second_order_blue_to_red_ratio),
-        ("WING_FRACTION", neighbor_wing_fraction),
         ("RAW_FLUX", extracted_flux),
         ("QE_FLUX", quantum_efficiency_corrected_flux),
         ("RAW_FLUX_ERR", extracted_flux_err),

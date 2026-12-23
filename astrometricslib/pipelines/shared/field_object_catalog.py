@@ -1,9 +1,7 @@
 """Purpose: Read the galaxies, nebulae and groups OpenNGC and SIMBAD list.
 
-Description: Two readers need the same catalog facts about a field: the
-preview's list of nebulae and galaxies (the "menu",
-`bright_object_choices.py`, stacking) and the object labels of the
-Astrometry overlay. This module is their shared owner of
+Description: The object labels of the Astrometry overlay need the catalog facts
+about a field. This module owns
 
 1. the SIMBAD question for the objects inside a circle
    (`build_footprint_query`, with `footprint_circle` to round the circle so
@@ -12,14 +10,12 @@ Astrometry overlay. This module is their shared owner of
    axis, magnitude and, from SIMBAD's ``galdim_*`` columns, minor axis,
    position angle, size band and size quality),
 3. the common-name rules (`common_name_rank`, `best_common_names`), and
-4. the cleaning (`clean_field_objects`): it keeps the optical types and, for
-   labels, the named groups of galaxies; drops candidates ("?" types),
-   unnamed survey objects and the parts of a larger object; and sets no cap
-   and no size limit. The menu adds its own cap and limits on top of it.
-   For labels, a part is a non-galaxy object (an HII region, a knot) inside a
-   larger galaxy; a galaxy inside a galaxy is kept, and the seen test decides
-   whether it is drawn. For the menu, any small object inside a larger one is
-   a part.
+4. the cleaning (`clean_field_objects`): it keeps the optical types and the
+   named groups of galaxies; drops candidates ("?" types), unnamed survey
+   objects and the parts of a larger object; and sets no cap and no size
+   limit. A part is a non-galaxy object (an HII region, a knot) inside a
+   larger galaxy or nebula; a galaxy inside a galaxy is kept, and the seen
+   test decides whether it is drawn.
 
 It also reads the members of galaxy groups from SIMBAD's hierarchy table
 (`query_group_members`).
@@ -93,10 +89,10 @@ KEEP_INSIDE_OTHER_ARCMIN = 3.0
 
 # An object with no common name stays in the list only when its major axis is
 # at least this many arcminutes. Design choice: a smaller unnamed object is a
-# survey component too small to protect in a preview.
+# survey component too small to label.
 MINIMUM_UNNAMED_ARCMIN = 1.0
 
-# The only SIMBAD types the preview's menu lists: nebulae seen as bright
+# The SIMBAD types of single objects the labels list: nebulae seen as bright
 # optical objects (HII regions, reflection, emission-line, planetary and
 # general bright nebulae, supernova remnants) and single galaxies. Dark
 # nebulae, molecular clouds, cores, globules, shells, bubbles, neutral
@@ -106,8 +102,8 @@ OPTICAL_TYPES = frozenset({"HII", "RNe", "PN", "SNR", "EmO", "GNe", "BNe"}) | (
     GALAXY_CODES - {"GrG", "CGG", "ClG", "SCG", "SCl", "Gr?", "ClG?"}
 )
 
-# The SIMBAD codes of groups and clusters of galaxies. Only the labels list
-# them (a group is drawn as one object with its members inside).
+# The SIMBAD codes of groups and clusters of galaxies (a group is drawn as one
+# object with its members inside).
 GROUP_TYPES = frozenset({"GrG", "CGG", "ClG", "SCG", "SCl", "Gr?", "ClG?"})
 
 # The "?" types that are still certainly galaxies: SIMBAD's "AG?" is a galaxy
@@ -124,7 +120,7 @@ MEMBER_TYPES = (
     - {code for code in GALAXY_CODES if code.endswith("?") and code not in CERTAIN_GALAXY_QUESTION_TYPES}
 )
 
-# The types the labels list: the menu's types and the groups of galaxies.
+# The types the labels list: the single objects and the groups of galaxies.
 FIELD_OBJECT_TYPES = OPTICAL_TYPES | GROUP_TYPES
 
 # The single galaxies: in the labels, only these hide the parts inside them,
@@ -140,10 +136,12 @@ INFRARED_NAME_PATTERN = re.compile(r"WISE|\[ABB2014\]|^RX J|^MCXC|^1RXS|^XMMU|^G
 # first), to keep the second SIMBAD question short. Design choice.
 MAXIMUM_IDENTIFIER_LOOKUPS = 300
 
-# Catalog names that count as common in the preview's menu, best first.
+# Catalog names that count as common, best first. The last two are Hickson
+# compact groups (a group and its members, for example "HCG 92B") and Arp's
+# peculiar galaxies.
 # Pattern: the name with its spaces tidied, as the identifier table writes it
 # (for example "NGC  7635").
-MENU_COMMON_NAME_PATTERNS = (
+FIELD_COMMON_NAME_PATTERNS = (
     re.compile(r"^M \d+$"),
     re.compile(r"^NGC \d+[A-Z]?$"),
     re.compile(r"^IC \d+[A-Z]?$"),
@@ -155,13 +153,6 @@ MENU_COMMON_NAME_PATTERNS = (
     re.compile(r"^PGC \d+$"),
     re.compile(r"^Ced \d+[A-Z]?$"),
     re.compile(r"^RCW \d+$"),
-)
-
-# The names the labels count as common: the menu's, then Hickson compact groups
-# (a group and its members, for example "HCG 92B") and Arp's peculiar
-# galaxies. The menu does not take these two, so its list stays as it was.
-FIELD_COMMON_NAME_PATTERNS = (
-    *MENU_COMMON_NAME_PATTERNS,
     re.compile(r"^HCG \d+[A-Z]?$"),
     re.compile(r"^Arp \d+$"),
 )
@@ -320,38 +311,29 @@ def _integer(value: object) -> int | None:
         return None
 
 
-def common_name_rank(
-    identifier: str, name_patterns: Sequence[re.Pattern[str]] = MENU_COMMON_NAME_PATTERNS
-) -> int | None:
+def common_name_rank(identifier: str) -> int | None:
     """Rank an identifier as a common catalog name.
 
     Parameters
     ----------
     identifier : `str`
         One of an object's SIMBAD identifiers, for example ``"NGC  7635"``.
-    name_patterns : `Sequence` [`re.Pattern`], optional
-        The catalog patterns that count as common, best first. The default is
-        the menu's.
 
     Returns
     -------
     rank : `int` or `None`
-        0 for a Messier name, then NGC, IC, Sh2, LBN, vdB, Abell, UGC and PGC
-        (and, with `FIELD_COMMON_NAME_PATTERNS`, HCG and Arp); `None` when the
-        identifier is none of these.
+        0 for a Messier name, then the others in the order of
+        `FIELD_COMMON_NAME_PATTERNS`; `None` when the identifier is none of
+        these.
     """
     tidy = without_name_prefix(identifier)
-    for rank, pattern in enumerate(name_patterns):
+    for rank, pattern in enumerate(FIELD_COMMON_NAME_PATTERNS):
         if pattern.match(tidy):
             return rank
     return None
 
 
-def best_common_names(
-    simbad: SimbadDriver,
-    candidates: Sequence[FieldObjectCandidate],
-    name_patterns: Sequence[re.Pattern[str]] = FIELD_COMMON_NAME_PATTERNS,
-) -> dict[int, str]:
+def best_common_names(simbad: SimbadDriver, candidates: Sequence[FieldObjectCandidate]) -> dict[int, str]:
     """Pick a common name for each of the nearest candidates.
 
     A failed question is logged and gives no names: the list is then shown by
@@ -363,8 +345,6 @@ def best_common_names(
         The SIMBAD driver to ask.
     candidates : `Sequence` [`FieldObjectCandidate`]
         The candidates, nearest the center first.
-    name_patterns : `Sequence` [`re.Pattern`], optional
-        The catalog patterns that count as common, best first.
 
     Returns
     -------
@@ -384,7 +364,7 @@ def best_common_names(
     best: dict[int, tuple[int, str]] = {}
     for row in table if table is not None else []:
         number, identifier = _integer(row["oidref"]), _text(row["id"])
-        rank = common_name_rank(identifier, name_patterns) if number is not None else None
+        rank = common_name_rank(identifier) if number is not None else None
         if number is None or rank is None:
             continue
         if number not in best or rank < best[number][0]:
@@ -412,35 +392,27 @@ def separation_arcmin(first: BrightObjectChoice, second: BrightObjectChoice) -> 
 
 
 def clean_field_objects(
-    candidates: Iterable[FieldObjectCandidate],
-    common_names: dict[int, str],
-    *,
-    object_types: frozenset[str] = FIELD_OBJECT_TYPES,
-    name_patterns: Sequence[re.Pattern[str]] = FIELD_COMMON_NAME_PATTERNS,
-    container_limit_arcmin: float | None = None,
-    for_labels: bool = True,
+    candidates: Iterable[FieldObjectCandidate], common_names: dict[int, str]
 ) -> list[FieldObjectCandidate]:
     """Keep the objects of a field that are worth a name, with no cap.
 
-    An object is dropped when its type is not in ``object_types``, when it is
-    a candidate ("?" type, except `CERTAIN_GALAXY_QUESTION_TYPES`), when it
+    An object is dropped when its type is not in `FIELD_OBJECT_TYPES`, when it
+    is a candidate ("?" type, except `CERTAIN_GALAXY_QUESTION_TYPES`), when it
     has no common name and no size, is under `MINIMUM_UNNAMED_ARCMIN` or
     comes from an infrared or X-ray survey, or when
     it is a part of a larger object: it lies inside it (its separation from
     that object's position is at most half that object's major axis) and its
     own major axis is under `KEEP_INSIDE_OTHER_ARCMIN`. A group of galaxies is
     never the larger object, so it never hides its members. There is no cap
-    on the number kept and no size limit: the preview's menu adds its own.
+    on the number kept and no size limit.
 
-    For labels (``for_labels``), only a non-galaxy object (an HII region, a
+    Only a non-galaxy object (an HII region, a
     knot, a small nebula, any other non-galaxy type) inside a larger single
     galaxy or nebula is a part; a galaxy is never a part, so a galaxy inside
     a galaxy is kept (NGC 7335 in NGC 7331's outline, M 32 and M 110 by
     M 31). A large nebula's catalogued sub-regions are bright and would pass
     the seen test, so they are dropped like a galaxy's HII regions. A group
-    is kept only when it is named (`_is_named_group`). The menu
-    (``for_labels=False``) keeps the rule that any small object inside any
-    larger one is a part.
+    is kept only when it is named (`_is_named_group`).
 
     Parameters
     ----------
@@ -448,18 +420,6 @@ def clean_field_objects(
         The candidates, nearest the center first.
     common_names : `dict` [`int`, `str`]
         The best common name by SIMBAD's object number (`best_common_names`).
-    object_types : `frozenset` [`str`], optional
-        The SIMBAD type codes kept. The default is the labels' (the optical
-        types and the groups of galaxies).
-    name_patterns : `Sequence` [`re.Pattern`], optional
-        The catalog patterns that count as a common name.
-    container_limit_arcmin : `float`, optional
-        An object with a larger major axis is not a container of a named
-        object (it still is of an unnamed one). `None` limits nothing.
-    for_labels : `bool`, optional
-        True (the default) for the label rules: only galaxies contain parts,
-        only non-galaxies are parts, and only named groups are kept. False for
-        the menu's rules.
 
     Returns
     -------
@@ -468,33 +428,21 @@ def clean_field_objects(
         and its ``choice`` shown by it, with SIMBAD's main identifier in
         ``main_identifier``.
     """
-    typed = [c for c in candidates if c.choice.object_type in object_types]
-    # A group is evaluated like any object but is never a container. For
-    # labels a single galaxy or a nebula is a container (galaxies are never
-    # parts; see ``can_be_part`` below).
-    container_types = (
-        SINGLE_GALAXY_TYPES | (frozenset(object_types) & NEBULA_CODES)
-        if for_labels
-        else frozenset(object_types) - GROUP_TYPES
-    )
-    unlimited_containers = [c for c in typed if c.choice.object_type in container_types]
-    containers = [
-        c
-        for c in unlimited_containers
-        if container_limit_arcmin is None
-        or c.choice.major_axis_arcmin is None
-        or c.choice.major_axis_arcmin <= container_limit_arcmin
-    ]
+    typed = [c for c in candidates if c.choice.object_type in FIELD_OBJECT_TYPES]
+    # A single galaxy or a nebula is a container. A group never is, and
+    # galaxies are never parts (see ``can_be_part`` below).
+    container_types = SINGLE_GALAXY_TYPES | (FIELD_OBJECT_TYPES & NEBULA_CODES)
+    containers = [c for c in typed if c.choice.object_type in container_types]
     kept: list[FieldObjectCandidate] = []
     for candidate in typed:
         choice = candidate.choice
         axis = choice.major_axis_arcmin
         common_name = common_names.get(candidate.object_id) if candidate.object_id is not None else None
-        if common_name is None and common_name_rank(choice.simbad_id, name_patterns) is not None:
+        if common_name is None and common_name_rank(choice.simbad_id) is not None:
             common_name = re.sub(r"\s+", " ", choice.simbad_id).strip()
         if choice.object_type.endswith("?") and choice.object_type not in CERTAIN_GALAXY_QUESTION_TYPES:
             continue
-        if for_labels and choice.object_type in GROUP_TYPES:
+        if choice.object_type in GROUP_TYPES:
             if not _is_named_group(choice.simbad_id, common_name):
                 continue
             kept.append(_replace_name(candidate, common_name))
@@ -503,18 +451,12 @@ def clean_field_objects(
             axis is None or axis < MINIMUM_UNNAMED_ARCMIN or INFRARED_NAME_PATTERN.search(choice.simbad_id)
         ):
             continue
-        # For labels a galaxy is never a part: a galaxy inside a galaxy is a
-        # separate object (in front, behind or merging), not a piece of it.
-        can_be_part = not (for_labels and choice.object_type in SINGLE_GALAXY_TYPES)
-        if (
-            can_be_part
-            and (axis is None or axis < KEEP_INSIDE_OTHER_ARCMIN)
-            and _inside_larger(candidate, containers)
-        ):
-            continue
-        # An object over the limit still contains an unnamed object: an
-        # unnamed region inside a huge galaxy is part of it, not separate.
-        if can_be_part and common_name is None and _inside_larger(candidate, unlimited_containers):
+        # A galaxy is never a part: a galaxy inside a galaxy is a separate
+        # object (in front, behind or merging), not a piece of it. An unnamed
+        # region is a part at any size.
+        can_be_part = choice.object_type not in SINGLE_GALAXY_TYPES
+        is_small_or_unnamed = common_name is None or axis is None or axis < KEEP_INSIDE_OTHER_ARCMIN
+        if can_be_part and is_small_or_unnamed and _inside_larger(candidate, containers):
             continue
         kept.append(_replace_name(candidate, common_name))
     return kept
@@ -951,7 +893,6 @@ def find_field_candidates(
     rows: int,
     circle: tuple[float, float, float],
     *,
-    name_patterns: Sequence[re.Pattern[str]] = FIELD_COMMON_NAME_PATTERNS,
     ask_simbad: bool = True,
     catalogs_folder: str | Path | None = None,
 ) -> FieldCandidates:
@@ -970,8 +911,6 @@ def find_field_candidates(
     circle : `tuple` [`float`, `float`, `float`]
         The circle that holds the stack, from `footprint_circle`: right
         ascension, declination and radius, in degrees.
-    name_patterns : `Sequence` [`re.Pattern`], optional
-        The catalog patterns that count as a common name.
     ask_simbad : `bool`, optional
         False to leave SIMBAD out (the network is off).
     catalogs_folder : `str` or `pathlib.Path`, optional
@@ -1015,5 +954,5 @@ def find_field_candidates(
             candidates = sorted(
                 [*candidates, *kept], key=lambda candidate: (candidate.distance, candidate.choice.simbad_id)
             )
-            common_names = best_common_names(simbad, kept, name_patterns)
+            common_names = best_common_names(simbad, kept)
     return FieldCandidates(candidates, common_names, simbad_reached, openngc is not None)

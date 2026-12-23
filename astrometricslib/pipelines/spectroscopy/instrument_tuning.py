@@ -30,9 +30,6 @@ from astrometricslib.models.tuned_parameter import (
 from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_catalog import (
     COLOUR_DISAGREEMENT_MAGNITUDES,
 )
-from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp import (
-    COMPARISON_RANGE_ANGSTROM,
-)
 from astrometricslib.pipelines.spectroscopy.pre_processing.differential_refraction import (
     BLUE_REPORT_WAVELENGTH_ANGSTROM,
     RED_REPORT_WAVELENGTH_ANGSTROM,
@@ -276,7 +273,6 @@ def tune_usable_range(inputs: TuningInputs) -> TuningResult:
     spectra = load_stored_star_spectra(inputs.service("astrometrics"))
     (low, high), star_count = measure_usable_range(spectra)
     values = {
-        COMPARISON_RANGE_ANGSTROM.name: (low, high),
         DEFAULT_RESPONSE_WAVELENGTH_RANGE_ANGSTROM.name: (low, high),
         SIGNAL_TO_NOISE_MINIMUM_WAVELENGTH_ANGSTROM.name: low,
         SIGNAL_TO_NOISE_MAXIMUM_WAVELENGTH_ANGSTROM.name: high,
@@ -299,7 +295,6 @@ def tune_usable_range(inputs: TuningInputs) -> TuningResult:
 USABLE_RANGE_TUNER = Tuner(
     name="spectroscopy.usable_range",
     parameters=(
-        COMPARISON_RANGE_ANGSTROM,
         DEFAULT_RESPONSE_WAVELENGTH_RANGE_ANGSTROM,
         SIGNAL_TO_NOISE_MINIMUM_WAVELENGTH_ANGSTROM,
         SIGNAL_TO_NOISE_MAXIMUM_WAVELENGTH_ANGSTROM,
@@ -906,7 +901,7 @@ RESPONSE_FIT_TUNER = Tuner(
 # --- Colour disagreement -------------------------------------------
 
 # How many robust standard deviations the colour limit sits beyond the
-# ordinary spread, as for the Gaia XP limits.
+# ordinary spread.
 COLOUR_LIMIT_SIGMA_MULTIPLE = declare_method_choice(
     "spectroscopy.tuning_colour_limit_sigma_multiple",
     3.0,

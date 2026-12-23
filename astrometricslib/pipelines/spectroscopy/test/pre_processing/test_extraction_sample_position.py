@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor import SpectrumExtractor
+from astrometricslib.pipelines.spectroscopy.test.straight_box import read_straight_box
 
 
 class _Image:
@@ -67,8 +68,8 @@ def test_the_bump_is_read_at_its_true_distance(start_row: float) -> None:
     """The bump is 120 - start samples from the start, for any fraction."""
     extractor = SpectrumExtractor(radius=6, subtract_sky_background=False)
 
-    profile = extractor.extract_line(
-        _Image(_trail_with_a_bump()), (float(TRAIL_COLUMN), start_row), np.array([0.0, 1.0]), 50
+    profile = read_straight_box(
+        extractor, _Image(_trail_with_a_bump()), (float(TRAIL_COLUMN), start_row), np.array([0.0, 1.0]), 50
     )
 
     assert _bump_position(profile) == pytest.approx(BUMP_ROW - start_row, abs=0.12)
@@ -95,7 +96,9 @@ def test_a_position_on_a_pixel_centre_reads_that_pixel_alone() -> None:
     extractor = SpectrumExtractor(radius=6, subtract_sky_background=False)
     data = _trail_with_a_bump()
 
-    profile = extractor.extract_line(_Image(data), (float(TRAIL_COLUMN), 100.0), np.array([0.0, 1.0]), 30)
+    profile = read_straight_box(
+        extractor, _Image(data), (float(TRAIL_COLUMN), 100.0), np.array([0.0, 1.0]), 30
+    )
 
     assert profile[0] == pytest.approx(float(data[100, TRAIL_COLUMN - 6 : TRAIL_COLUMN + 7].sum()))
 
@@ -104,8 +107,8 @@ def test_a_position_past_the_last_row_still_reads_the_last_row() -> None:
     """The last sample, whose upper neighbour is off the image, is not lost."""
     extractor = SpectrumExtractor(radius=6, subtract_sky_background=False)
 
-    profile = extractor.extract_line(
-        _Image(_trail_with_a_bump()), (float(TRAIL_COLUMN), 180.4), np.array([0.0, 1.0]), 19
+    profile = read_straight_box(
+        extractor, _Image(_trail_with_a_bump()), (float(TRAIL_COLUMN), 180.4), np.array([0.0, 1.0]), 19
     )
 
     assert np.isfinite(profile[-1])

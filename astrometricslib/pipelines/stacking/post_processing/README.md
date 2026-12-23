@@ -34,7 +34,8 @@ A sharp monochrome stack can also take its color from a color stack of the same 
 | `expected_noise.py`, `normalization_scale.py`, `flat_noise_contribution.py` | Work out the noise to expect |
 | `depth_limits.py` | Says how faint a stack reaches |
 | `difference_noise.py`, `odd_even_apertures.py`, `half_pattern.py` | Compare two halves of the frames |
-| `stack_membership.py`, `field_rotation.py`, `registration_shifts.py` | Record the weight, turn and shift of each frame |
+| `stack_membership.py`, `field_rotation.py` | Record the weight and turn of each frame |
+| `registration_shifts.py` | Finds the direction in which the telescope drifted, for the half stacks |
 | `stack_star_shape.py`, `background_gradient.py` | Measure the star shapes and the sky |
 | `stack_crop.py`, `quarter_turn.py` | Trim and turn the stack |
 | `previous_stack.py`, `interrupted_jobs.py` | Keep the last stack and restore it after a failure |
@@ -42,10 +43,10 @@ A sharp monochrome stack can also take its color from a color stack of the same 
 | `stack_preview.py`, `preview_remake.py`, `preview_settings.py`, `preview_steps.py`, `preview_notices.py`, `viewer_copy_check.py` | Make the picture, record how it was made and check it |
 | `sky_plane.py`, `preview_graxpert.py` | Remove the sky gradient |
 | `preview_color.py`, `star_width_match.py`, `sun_like_balance.py`, `sky_levelling.py` | Balance the colors |
-| `sky_level.py`, `stretch_sky.py`, `starnet_stretch.py`, `star_tone.py`, `preview_cosmic_clarity.py` | Stretch the picture, tone the stars and remove noise |
-| `bright_object.py`, `masked_stretch.py`, `cluster_nebula.py`, `bright_object_choices.py` | Protect bright objects |
+| `sky_level.py`, `stretch_sky.py`, `star_tone.py`, `preview_cosmic_clarity.py` | Stretch the picture, tone the stars and remove noise |
+| `bright_object.py`, `masked_stretch.py` | Protect bright objects |
 | `color_from_other_stack.py`, `solution_alignment.py`, `star_color_measurement.py` | Take the color from another stack |
-| `registration_step_tuning.py`, `stack_blank_tuning.py` | Work out limits from stored measurements |
+| `stack_blank_tuning.py` | Works out limits from stored measurements |
 
 ## Related pages
 

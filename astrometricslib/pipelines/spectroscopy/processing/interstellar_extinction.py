@@ -1,4 +1,4 @@
-"""Purpose: Remove (or add) interstellar reddening from a spectrum.
+"""Purpose: Add interstellar reddening to a spectrum.
 
 Description: Dust between us and a star absorbs blue light more than red
 light. The star then looks redder than it is, and its spectrum is tilted
@@ -8,10 +8,10 @@ colour excess E(B-V): how many magnitudes redder the star's B-V colour is
 than the colour it would have without dust.
 
 This module turns a colour excess into a dimming at each wavelength with the
-Cardelli, Clayton and Mathis (1989) law, and uses that to undo the reddening
-of a spectrum. The law describes the average dust in our galaxy with one
-number, R_V = A(V) / E(B-V), the ratio of the dimming in the visual (V) band
-to the colour excess. The common value is R_V = 3.1.
+Cardelli, Clayton and Mathis (1989) law, and uses that to redden a reference
+spectrum the way dust would. The law describes the average dust in our galaxy
+with one number, R_V = A(V) / E(B-V), the ratio of the dimming in the visual
+(V) band to the colour excess. The common value is R_V = 3.1.
 
 Formula (Cardelli, Clayton and Mathis 1989, ApJ 345, 245, equations 1 to 3).
 With x = 1 / (wavelength in micrometres), the dimming in magnitudes at any
@@ -37,8 +37,7 @@ formula above is what it computes. The law holds from 1250 Angstroms
 first part of the ultraviolet piece are used.
 
 This is an average law. Real dust differs from line of sight to line of
-sight, so a dereddened spectrum is a better estimate of the star's own
-colour, not an exact one.
+sight, so the result is an estimate, not an exact answer.
 """
 
 import astropy.units as u
@@ -59,7 +58,6 @@ __all__ = [
     "CCM89_MINIMUM_WAVELENGTH_ANGSTROM",
     "STANDARD_R_V",
     "ccm89_extinction_ratio",
-    "deredden_spectrum",
     "extinction_magnitudes",
     "redden_spectrum",
 ]
@@ -214,32 +212,3 @@ def redden_spectrum(
     wavelengths = _check_wavelengths(wavelength_angstrom, r_v)
     transmission = _ccm89_law(r_v).extinguish(wavelengths * u.AA, Ebv=ebv)
     return np.asarray(flux, dtype=float) * np.asarray(transmission, dtype=float)
-
-
-def deredden_spectrum(
-    wavelength_angstrom: np.ndarray, flux: np.ndarray, ebv: float, r_v: float | None = None
-) -> np.ndarray:
-    """Remove interstellar dimming from a spectrum.
-
-    Parameters
-    ----------
-    wavelength_angstrom : `numpy.ndarray`
-        Wavelengths in Angstroms.
-    flux : `numpy.ndarray`
-        The observed brightness at each wavelength.
-    ebv : `float`
-        The colour excess E(B-V), in magnitudes.
-    r_v : `float`, optional
-        The ratio A(V) / E(B-V). Defaults to `STANDARD_R_V`.
-
-    Returns
-    -------
-    intrinsic_flux : `numpy.ndarray`
-        `flux` times 10 to the power of +0.4 A(wavelength): the brightness
-        the star would show without the dust.
-    """
-    if r_v is None:
-        r_v = resolve(STANDARD_R_V).value
-    wavelengths = _check_wavelengths(wavelength_angstrom, r_v)
-    transmission = _ccm89_law(r_v).extinguish(wavelengths * u.AA, Ebv=ebv)
-    return np.asarray(flux, dtype=float) / np.asarray(transmission, dtype=float)

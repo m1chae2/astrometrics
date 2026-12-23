@@ -132,28 +132,43 @@ def test_equal_exposures_ask_for_no_weighting(stacks_folder: Path) -> None:
     assert seen["stack_weight"] is None
 
 
-def test_a_stack_with_noisy_edges_is_trimmed_before_it_is_recorded(stacks_folder: Path) -> None:
-    """The finished stack and its rejection map lose the noisy strip."""
-    scale = np.full((SIZE, SIZE), 0.01)
-    scale[:, :100] *= 1.5
-    data = (1000.0 * (1.0 + scale * np.random.default_rng(0).standard_normal((SIZE, SIZE)))).astype(
-        np.float32
-    )
+def _thin_edge_diagnostics() -> dict[str, object]:
+    """Give the shifts of ten frames, six of them 100 pixels to the right.
+
+    Returns
+    -------
+    diagnostics : `dict`
+        Siril's transform of each frame. Only four of the ten frames cover
+        the first 100 columns.
+    """
+    shifts = [0.0] * 4 + [100.0] * 6
+    return {
+        "registration_frames": [
+            {"homography": [1.0, 0.0, dx, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]} for dx in shifts
+        ],
+        "registration_included": [True] * len(shifts),
+    }
+
+
+def test_a_stack_with_thin_edges_is_trimmed_before_it_is_recorded(stacks_folder: Path) -> None:
+    """The finished stack and its rejection map lose the thin strip."""
+    data = (1000.0 + 10.0 * np.random.default_rng(0).standard_normal((SIZE, SIZE))).astype(np.float32)
 
     def fake_run_stack(
         engine: object, frames: object, target_id: str, output_file: str, *args: object, **kwargs: object
     ) -> tuple[str, dict[str, object]]:
-        """Write a stack with a noisy left edge, and its rejection map.
+        """Write a stack with a thin left edge, and its rejection map.
 
         Returns
         -------
         result : `tuple`
-            The path of the stack and empty diagnostics.
+            The path of the stack and the frames' shifts: six of the ten
+            frames lie 100 pixels to the right.
         """
         stack = stacks_folder / output_file
         fits.writeto(stack, data)
         fits.writeto(str(stack).replace(".fits", "_RejMap.fits"), np.zeros_like(data))
-        return str(stack), {}
+        return str(stack), _thin_edge_diagnostics()
 
     path = run_stage(make_target([120.0] * 10), fake_run_stack)
 
@@ -167,24 +182,20 @@ def test_a_stack_with_noisy_edges_is_trimmed_before_it_is_recorded(stacks_folder
 def test_the_trim_can_be_turned_off(stacks_folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """With the setting off, the stack keeps every edge."""
     monkeypatch.setattr(get_configuration(), "get_trim_noisy_stack_edges_enabled", lambda: False)
-    scale = np.full((SIZE, SIZE), 0.01)
-    scale[:, :100] *= 1.5
-    data = (1000.0 * (1.0 + scale * np.random.default_rng(0).standard_normal((SIZE, SIZE)))).astype(
-        np.float32
-    )
+    data = (1000.0 + 10.0 * np.random.default_rng(0).standard_normal((SIZE, SIZE))).astype(np.float32)
 
     def fake_run_stack(
         engine: object, frames: object, target_id: str, output_file: str, *args: object, **kwargs: object
     ) -> tuple[str, dict[str, object]]:
-        """Write a stack with a noisy left edge.
+        """Write a stack with a thin left edge.
 
         Returns
         -------
         result : `tuple`
-            The path of the stack and empty diagnostics.
+            The path of the stack and the frames' shifts.
         """
         fits.writeto(stacks_folder / output_file, data)
-        return str(stacks_folder / output_file), {}
+        return str(stacks_folder / output_file), _thin_edge_diagnostics()
 
     path = run_stage(make_target([120.0] * 10), fake_run_stack)
 

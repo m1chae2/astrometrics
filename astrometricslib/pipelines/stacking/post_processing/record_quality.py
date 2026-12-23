@@ -27,7 +27,7 @@ import logging
 import os
 import time
 from collections.abc import Callable, Sequence
-from typing import Any, NamedTuple
+from typing import Any
 
 import numpy as np
 
@@ -133,7 +133,6 @@ from astrometricslib.pipelines.stacking.post_processing.record_science import (
     compute_stack_science,
     science_measurements,
 )
-from astrometricslib.pipelines.stacking.post_processing.registration_shifts import pointing_measurements
 from astrometricslib.pipelines.stacking.post_processing.stack_membership import (
     StackMembership,
     determine_stack_members,
@@ -153,7 +152,6 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "GATE_LIMIT_SOURCES",
-    "FrameGeometryRows",
     "aperture_set_measurement",
     "depth_limit_measurements",
     "exposure_group_subject",
@@ -1079,33 +1077,17 @@ def stacking_measurements(
     return measurements
 
 
-class FrameGeometryRows(NamedTuple):
-    """The geometry rows of a stack, in the two groups that are stored apart.
-
-    Attributes
-    ----------
-    rotation : `list` of `QualityMeasurement`
-        The rotation of each frame about the registration reference.
-    pointing : `list` of `QualityMeasurement`
-        The two step rows of the stack.
-    """
-
-    rotation: list[QualityMeasurement]
-    pointing: list[QualityMeasurement]
-
-
 def frame_geometry_measurements(
     summary: StackQualitySummary,
     context: PipelineRunContext,
     target_frames: Sequence[Any],
     diagnostics: dict[str, Any],
     stack_path: str,
-) -> FrameGeometryRows:
-    """Build the geometry rows of a stack (rotation and pointing).
+) -> list[QualityMeasurement]:
+    """Build the row that says how far each frame is turned.
 
-    Siril's registration is read once into a `RegistrationRecord`, and both
-    groups of rows are built from it. A failure while building one group is
-    logged and leaves that group empty, so it cannot take the other with it.
+    Siril's registration is read into a `RegistrationRecord`, and the rows are
+    built from it.
 
     Parameters
     ----------
@@ -1122,10 +1104,10 @@ def frame_geometry_measurements(
 
     Returns
     -------
-    rows : `FrameGeometryRows`
-        The rotation of each frame about the registration reference, and the
-        two step rows of the stack. A stack that joins several
-        exposure groups has no one registration, and its rows say so.
+    rows : `list` of `QualityMeasurement`
+        The rotation of each frame about the registration reference. A stack
+        that joins several exposure groups has no one registration, and its
+        rows say so.
     """
     group_count = len(diagnostics.get("exposure_groups") or [])
     missing_reason = MULTI_GROUP_REASON if group_count > 1 else UNMATCHED_REASON
@@ -1138,26 +1120,14 @@ def frame_geometry_measurements(
             None if reference is None else reference[0],
             is_spectral=summary.stacking_metrics.is_spectral,
         )
-    rotation: list[QualityMeasurement] = []
-    pointing: list[QualityMeasurement] = []
-    try:
-        rotation = field_rotation_measurements(
-            target_frames,
-            record,
-            context,
-            is_spectral=summary.stacking_metrics.is_spectral,
-            stack_path=stack_path,
-            missing_reason=missing_reason,
-        )
-    except Exception:  # a by-product of the stack: the pointing rows still go in
-        logger.exception("The frame rotation rows of the stack %s could not be built", stack_path)
-    try:
-        pointing = pointing_measurements(
-            target_frames, record, context, os.path.basename(stack_path), missing_reason=missing_reason
-        )
-    except Exception:  # a by-product of the stack: the rotation rows still go in
-        logger.exception("The pointing rows of the stack %s could not be built", stack_path)
-    return FrameGeometryRows(rotation, pointing)
+    return field_rotation_measurements(
+        target_frames,
+        record,
+        context,
+        is_spectral=summary.stacking_metrics.is_spectral,
+        stack_path=stack_path,
+        missing_reason=missing_reason,
+    )
 
 
 def measure_noise_safely(
@@ -1393,20 +1363,13 @@ def record_stacking_quality(
     except Exception:  # quality rows must never stop a stack
         logger.exception("The quality measurements of the stack %s were not stored", stack_path)
         return 0
-    # The frames' rotation rows and the stack's pointing rows each go in their
-    # own call, after the stack rows, so a failure while building or storing
-    # one group cannot undo the rows above or the other group.
+    # The frames' rotation rows go in their own call, after the stack rows, so
+    # a failure while building or storing them cannot undo the rows above.
     try:
-        geometry = frame_geometry_measurements(summary, context, target_frames, diagnostics, stack_path)
+        rotation_rows = frame_geometry_measurements(summary, context, target_frames, diagnostics, stack_path)
+        new_count += record_run_measurements(rotation_rows, config=config)
     except Exception:  # a by-product of the stack: no failure here may fail it
-        logger.exception("The frame geometry rows of the stack %s were not built", stack_path)
-        geometry = None
-    if geometry is not None:
-        for name, rows in (("rotation", geometry.rotation), ("pointing", geometry.pointing)):
-            try:
-                new_count += record_run_measurements(rows, config=config)
-            except Exception:  # a by-product of the stack: no failure here may fail it
-                logger.exception("The frame %s rows of the stack %s were not stored", name, stack_path)
+        logger.exception("The frame rotation rows of the stack %s were not stored", stack_path)
     # The calibration files the run applied, for the forecast's check that two
     # stacks were calibrated alike. Its own call, so a failure keeps the rows.
     record_calibration_identities(context, stack_path, target_frames, diagnostics, config=config)

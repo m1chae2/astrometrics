@@ -106,19 +106,16 @@ def _image_with_crossing_trail() -> np.ndarray:
 def test_the_extractor_removes_the_spike_only_when_asked() -> None:
     """The switch is off by default, so ordinary stars are not affected."""
     image = _image_with_crossing_trail()
-    box_kwargs = {
-        "line_index": 100,
-        "aperture_center": 100,
-        "aperture_half_width": 60,
-        "is_horizontal": False,
-    }
+    # The reading at row 100, with a box of 60 pixels to each side of column
+    # 100.
+    box = (100, 100, 60, False)
 
     plain = SpectrumExtractor(radius=60, subtract_sky_background=False)
     rejecting = SpectrumExtractor(radius=60, subtract_sky_background=False, reject_narrow_contaminants=True)
 
-    assert plain._sum_aperture_minus_sky(image, **box_kwargs) == pytest.approx(
+    assert plain._measure_aperture_at_position(image, *box)[0] == pytest.approx(
         NEBULA_LEVEL * BOX_WIDTH_PX + 3 * SPIKE_HEIGHT
     )
-    assert rejecting._sum_aperture_minus_sky(image, **box_kwargs) == pytest.approx(
+    assert rejecting._measure_aperture_at_position(image, *box)[0] == pytest.approx(
         NEBULA_LEVEL * BOX_WIDTH_PX, rel=1e-6
     )

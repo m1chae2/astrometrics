@@ -213,9 +213,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
     monkeypatch.setattr(zero_order_placement, "find_zero_order_seeds", lambda *_args: [])
     monkeypatch.setattr(zero_order_placement, "place_zero_orders", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(zero_order_placement, "solution_rotated_onto_spectral_image", lambda *_args: None)
-    monkeypatch.setattr(
-        runner, "record_and_flag_spectroscopy_stars", lambda *_args, **_kwargs: ([], None, [])
-    )
+    monkeypatch.setattr(runner, "record_spectroscopy_stars", lambda *_args, **_kwargs: ([], []))
     return recorded
 
 

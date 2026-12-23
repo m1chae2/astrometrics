@@ -508,18 +508,11 @@ def recompute_spectrum(
     checkpoints = [
         assess_processing_quality(
             classification=analysis.classification,
-            features=analysis.features,
             synthetic_b_minus_v=analysis.synthetic_b_minus_v,
-            emission_lines=analysis.emission_lines,
-            is_emission_line_source=analysis.is_emission_line_source,
-            second_order_blue_to_red_ratio=trimmed_extras.get("ORDER2_RATIO"),
         ),
         output_quality_checkpoint(
             analysis.classification,
             own_spectral_type=str(analysis.classification["spectral_type"]),
-            catalog_spectral_type=catalog_spectral_type,
-            catalog_comparison=catalog_comparison,
-            gaia_xp_comparison=spectrum.quality.gaia_xp_comparison,
         ),
     ]
     # Only the entries made again replace the stored ones. The headline
@@ -529,7 +522,6 @@ def recompute_spectrum(
         job_id=RECOMPUTE_JOB_ID,
         signal_to_noise=None,
         catalog_comparison=catalog_comparison,
-        gaia_xp_comparison=spectrum.quality.gaia_xp_comparison,
     )
     updates = {
         name: getattr(measured_again, name)

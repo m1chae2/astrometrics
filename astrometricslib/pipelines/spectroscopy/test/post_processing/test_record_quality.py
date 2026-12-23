@@ -31,7 +31,6 @@ def make_star(
     spectral_type: str = "G2V",
     agrees: bool | None = True,
     methods: tuple[str, ...] = ("control_calibrated",),
-    resolution: float | None = 12.0,
     processing_failed: bool = False,
     inconclusive_features: int = 0,
 ) -> SpectrumRunRecord:
@@ -46,8 +45,6 @@ def make_star(
         or `None` for a star with no catalog type.
     methods : `tuple` [`str`], optional
         The p-value method of each tested feature.
-    resolution : `float`, optional
-        The measured resolution element, or `None`.
     processing_failed : `bool`, optional
         Whether the star's processing checkpoint has a failed metric.
     inconclusive_features : `int`, optional
@@ -70,7 +67,6 @@ def make_star(
         + [
             {"verdict": "not_measurable", "flags": ["too_few_controls"]} for _ in range(inconclusive_features)
         ],
-        resolution_element_angstrom=resolution,
         stage_quality=[
             StageQualityCheckpoint(
                 stage="processing",
@@ -83,7 +79,6 @@ def make_star(
 def run_gates(
     stars: list[Any],
     zero_order: list[float] | None = None,
-    concerns: list[dict] | None = None,
     wavelength_scale: WavelengthScaleSummary | None = None,
 ) -> dict:
     """Build the gates for a set of stand-in stars.
@@ -94,8 +89,6 @@ def run_gates(
         The stand-in stars.
     zero_order : `list` [`float`], optional
         The saturated share of each star's zero-order image.
-    concerns : `list` [`dict`], optional
-        The classification concerns.
     wavelength_scale : `WavelengthScaleSummary`, optional
         The run's wavelength-scale summary.
 
@@ -104,14 +97,12 @@ def run_gates(
     gates : `dict` [`str`, `GateResult`]
         The gates keyed by name.
     """
-    gates = rg.spectroscopy_run_gates(
-        rg.spectrum_facts(stars), zero_order or [], concerns or [], wavelength_scale
-    )
+    gates = rg.spectroscopy_run_gates(rg.spectrum_facts(stars), zero_order or [], wavelength_scale)
     return {gate.name: gate for gate in gates}
 
 
 def test_a_healthy_run_passes_every_gate() -> None:
-    """Good spectra give eight passes and no failure."""
+    """Good spectra give six passes and no failure."""
     steady_scale = WavelengthScaleSummary(
         spectrum_count=3,
         applied_count=3,
@@ -120,7 +111,7 @@ def test_a_healthy_run_passes_every_gate() -> None:
     )
     gates = run_gates([make_star(), make_star("K0V")], zero_order=[0.0, 0.0], wavelength_scale=steady_scale)
 
-    assert len(gates) == 8
+    assert len(gates) == 6
     assert {gate.status for gate in gates.values()} == {GateStatus.PASSED}
 
 
@@ -140,75 +131,6 @@ def test_zero_order_gate_goes_red_when_the_zero_order_is_saturated() -> None:
 
     assert run_gates([make_star()], zero_order=[0.0])[rg.ZERO_ORDER_GATE_NAME].status is GateStatus.PASSED
     assert run_gates([make_star()], zero_order=[])[rg.ZERO_ORDER_GATE_NAME].status is GateStatus.NOT_CHECKED
-
-
-def test_classification_gate_goes_red_for_shaky_types_and_is_unchecked_without_any() -> None:
-    """A concern fails; no classified star is not checked."""
-    concern = {"star_id": "A", "reason": "poor_match"}
-    failed = run_gates([make_star()], concerns=[concern])[rg.CLASSIFICATION_GATE_NAME]
-    assert failed.status is GateStatus.FAILED
-    assert failed.detail.startswith("spectral classification uncertain for 1 star(s)")
-
-    unchecked = run_gates([make_star("Unknown"), make_star("")])[rg.CLASSIFICATION_GATE_NAME]
-    assert unchecked.status is GateStatus.NOT_CHECKED
-
-
-def test_classification_gate_fails_for_each_reason_the_limits_define() -> None:
-    """A poor match or class tie fails the gate; a subtype-only tie does not.
-
-    The stars go through `build_spectral_classification_concerns`, so the
-    gate reads the same limits (`FIT_RMS_FLOOR`, `POOR_FIT_FACTOR` and
-    `AMBIGUOUS_RMS_GAP`) as the star's own fields. A subtype-only tie is
-    reported in the gate's detail but leaves it passed, and a clear match
-    passes too.
-    """
-    from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP, poor_fit_limit
-    from astrometricslib.pipelines.spectroscopy.post_processing.assess_output_quality import (
-        build_spectral_classification_concerns,
-    )
-
-    def star(best: float, second: float, second_type: str = "M0V") -> SpectrumRunRecord:
-        """Build a classified K5V record with the given best and second RMS.
-
-        Returns
-        -------
-        record : `SpectrumRunRecord`
-            The record.
-        """
-        return SpectrumRunRecord(
-            star_id="S",
-            self_determined_spectral_type="K5V",
-            self_determined_spectral_type_rms=best,
-            self_determined_spectral_type_candidates=[
-                {"spectral_type": "K5V", "rms": best},
-                {"spectral_type": second_type, "rms": second},
-            ],
-            stage_quality=[
-                StageQualityCheckpoint(
-                    stage="processing",
-                    metrics=[metric("classification_rms", best, "relative RMS", poor_fit_limit(0.01), False)],
-                )
-            ],
-        )
-
-    poor_star = star((poor_fit_limit(0.01) or 0.0) + 0.05, 0.5)
-    class_tie = star(0.05, 0.05 + AMBIGUOUS_RMS_GAP.default / 2)
-    subtype_tie = star(0.05, 0.05 + AMBIGUOUS_RMS_GAP.default / 2, second_type="K7V")
-    clear = star(0.05, 0.05 + 2 * AMBIGUOUS_RMS_GAP.default)
-
-    for failing in (poor_star, class_tie):
-        concerns = build_spectral_classification_concerns([failing])
-        gate = run_gates([failing], concerns=concerns)[rg.CLASSIFICATION_GATE_NAME]
-        assert gate.status is GateStatus.FAILED
-    for passing in (subtype_tie, clear):
-        concerns = build_spectral_classification_concerns([passing])
-        assert concerns == []
-        gate = run_gates([passing], concerns=concerns)[rg.CLASSIFICATION_GATE_NAME]
-        assert gate.status is GateStatus.PASSED
-    subtype_gate = run_gates([subtype_tie])[rg.CLASSIFICATION_GATE_NAME]
-    assert "1 of 1 classifications ambiguous at subtype level" in subtype_gate.detail
-    clear_gate = run_gates([clear])[rg.CLASSIFICATION_GATE_NAME]
-    assert "0 of 1 classifications ambiguous at subtype level" in clear_gate.detail
 
 
 def test_catalog_gate_goes_red_on_disagreement_and_is_unchecked_without_a_catalog_type() -> None:
@@ -282,21 +204,6 @@ def test_a_thin_spectrum_skipped_for_feature_tests_does_not_turn_the_feature_gat
     assert alone.status is GateStatus.NOT_CHECKED
 
 
-def test_resolution_gate_is_not_checked_when_it_was_assumed_for_every_spectrum() -> None:
-    """An assumed resolution is on record as not measured, not as a pass."""
-    gate = run_gates([make_star(resolution=None), make_star(resolution=None)])[rg.RESOLUTION_GATE_NAME]
-
-    assert gate.status is GateStatus.NOT_CHECKED
-
-
-def test_resolution_gate_names_how_many_spectra_were_measured() -> None:
-    """A partly measured run passes and says how many."""
-    gate = run_gates([make_star(resolution=10.0), make_star(resolution=None)])[rg.RESOLUTION_GATE_NAME]
-
-    assert gate.status is GateStatus.PASSED
-    assert "1 of 2" in gate.detail
-
-
 def test_each_finished_spectrum_is_counted_once() -> None:
     """Each finished spectrum adds one to the count."""
     facts = rg.spectrum_facts([make_star()])
@@ -313,7 +220,6 @@ def test_the_real_validate_output_records_the_gates() -> None:
         last_run_skipped_no_trail_count=0,
         last_run_skipped_unidentified_count=0,
         last_run_below_feature_limit_count=0,
-        last_run_gaia_xp_download_failed_count=0,
         last_run_reddening_lookup_failed_count=0,
         last_run_a_star_drift_reason=None,
         last_run_equipment_rejection_reasons=[],
@@ -326,7 +232,6 @@ def test_the_real_validate_output_records_the_gates() -> None:
                 catalog_matched=1, position_only=0, unresolved=0
             ),
             "spectroscopy": spectroscopy,
-            "flagged_spectral_classifications": [],
         },
     )
     request = PipelineRequest(target=Target(id="Test Target"), catalog_access=None)
@@ -343,22 +248,10 @@ def test_the_real_validate_output_records_the_gates() -> None:
 
 def test_gates_are_distinct_results() -> None:
     """Every gate returned is a `GateResult` with its own name."""
-    gates = rg.spectroscopy_run_gates(rg.spectrum_facts([make_star()]), [0.0], [])
+    gates = rg.spectroscopy_run_gates(rg.spectrum_facts([make_star()]), [0.0])
 
     assert all(isinstance(gate, GateResult) for gate in gates)
     assert len({gate.name for gate in gates}) == len(gates)
-
-
-def test_a_classification_concern_fails_the_gate_even_without_a_classified_count() -> None:
-    """A concern proves classification ran, so it fails rather than skips."""
-    facts = rg.spectrum_facts([])
-    facts["spectra"] = 1
-    gates = {
-        gate.name: gate
-        for gate in rg.spectroscopy_run_gates(facts, [0.0], [{"star_id": "A", "reason": "ambiguous"}])
-    }
-
-    assert gates[rg.CLASSIFICATION_GATE_NAME].status is GateStatus.FAILED
 
 
 def test_processing_quality_gate_goes_red_when_most_classified_spectra_fail_a_metric() -> None:
@@ -400,41 +293,3 @@ def test_processing_quality_gate_is_not_checked_without_a_classified_spectrum() 
 def test_the_designed_share_is_half() -> None:
     """The processing-quality limit is the documented 50 percent."""
     assert rg.PROCESSING_QUALITY_MAXIMUM_FAILED_FRACTION.default == pytest.approx(0.5)
-
-
-def test_the_real_validate_output_records_the_stage_quality_summary() -> None:
-    """The runner puts the per-stage roll-up on the summary's metrics."""
-    stars = [make_star(processing_failed=True), make_star()]
-    spectroscopy = SimpleNamespace(
-        last_run_records=stars,
-        last_run_zero_order_saturation_fractions=[0.0],
-        last_run_skipped_no_trail_count=0,
-        last_run_skipped_unidentified_count=0,
-        last_run_below_feature_limit_count=0,
-        last_run_gaia_xp_download_failed_count=0,
-        last_run_reddening_lookup_failed_count=0,
-        last_run_a_star_drift_reason=None,
-        last_run_equipment_rejection_reasons=[],
-        config=SimpleNamespace(camera=SimpleNamespace(name="ZWO ASI 533MM Pro")),
-    )
-    result = Result(
-        stellar_objects=[],
-        payload={
-            "star_id_breakdown": StarIdentificationBreakdown(
-                catalog_matched=2, position_only=0, unresolved=0
-            ),
-            "spectroscopy": spectroscopy,
-            "flagged_spectral_classifications": [],
-        },
-    )
-    request = PipelineRequest(target=Target(id="Test Target"), catalog_access=None)
-
-    summary = runner.SpectroscopyPipelineAdapter().validate_output(request, result)
-
-    rollups = summary.spectroscopy_metrics.stage_quality_summary
-    assert rollups is not None
-    assert [rollup.stage for rollup in rollups] == ["processing"]
-    assert rollups[0].spectrum_count == 2
-    assert rollups[0].failed_spectrum_count == 1
-    assert rollups[0].metric_medians["classification_rms"] == pytest.approx(0.175)
-    assert summary.gate(rg.PROCESSING_QUALITY_GATE_NAME).status is GateStatus.PASSED

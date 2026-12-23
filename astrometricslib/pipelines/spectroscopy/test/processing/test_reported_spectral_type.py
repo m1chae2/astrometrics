@@ -10,9 +10,6 @@ agreement by class letter.
 import pytest
 
 from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP, class_letter_steps_between
-from astrometricslib.pipelines.spectroscopy.post_processing.assess_output_quality import (
-    output_quality_checkpoint,
-)
 from astrometricslib.pipelines.spectroscopy.post_processing.record_quality import spectrum_facts
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import (
     reported_spectral_type,
@@ -92,20 +89,6 @@ def test_the_agreement_gate_compares_letters() -> None:
     assert facts("Be", "B2Ve")["catalog_disagree"] == 0
     assert facts("M", "A0V")["catalog_disagree"] == 1
     assert facts("M", "A0V")["catalog_compared"] == 1
-
-
-def test_the_checkpoint_distance_uses_the_letter() -> None:
-    """The post-processing checkpoint shows 0 steps for a letter-only match."""
-    checkpoint = output_quality_checkpoint(
-        _classification("A0V", TIED) | {"classification_rms": 0.05},
-        own_spectral_type="A",
-        catalog_spectral_type="A7V",
-        catalog_comparison=None,
-    )
-    steps = next(entry for entry in checkpoint.metrics if entry.name == "catalog_type_steps_apart")
-
-    assert steps.value == pytest.approx(0.0)
-    assert steps.passed is True
 
 
 @pytest.mark.parametrize(

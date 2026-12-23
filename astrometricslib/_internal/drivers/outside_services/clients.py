@@ -38,7 +38,6 @@ from astrometricslib._internal.drivers.outside_services.services import (
     ASTROMETRY_NET,
     DOWNLOADS,
     ESA_GAIA,
-    GAIA_XP,
     SIMBAD,
     SIMBAD_REGION_TIMEOUT_SECONDS,
     SIRIL_GAIA_CATALOG,
@@ -502,47 +501,6 @@ def get_gaia_archive() -> GaiaArchive:
         ``get_results()`` on the result gives the rows.
     """
     return GaiaArchive()
-
-
-def gaia_archive_load_data(**arguments: Any) -> Any:
-    """Download Gaia data products (such as XP spectra) from the archive.
-
-    Parameters
-    ----------
-    **arguments
-        Passed to ``Gaia.load_data``. ``ids`` may list many sources: they
-        are one request.
-
-    Returns
-    -------
-    files : `dict`
-        The reply of ``Gaia.load_data``.
-
-    Notes
-    -----
-    A `ServiceTimeoutError` is raised if the archive does not answer within
-    the service's time limit. The gateway then pauses the archive, so the next
-    call fails at once.
-    """
-
-    def ask(host: str) -> Any:
-        """Send the download request to the archive.
-
-        Returns
-        -------
-        files : `dict`
-            The reply.
-        """
-        from astroquery.gaia import Gaia
-
-        # astroquery's download has no timeout of its own, so the deadline is
-        # kept here, inside the gateway call: the gateway then sees a timeout
-        # as trouble with the host and pauses it at once. A deadline kept
-        # outside the call would leave every later request to wait for it.
-        return run_with_deadline(lambda: Gaia.load_data(**arguments), GAIA_XP.timeout_seconds)
-
-    # A 404 here means this source has no such product.
-    return call_service(GAIA_XP, ask, not_found_is_answer=True)
 
 
 def skybot_cone_search(

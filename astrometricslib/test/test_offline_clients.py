@@ -108,20 +108,6 @@ def test_gaia_reddening_refuses_as_an_external_service_error() -> None:
     assert driver._consecutive_failures == 0
 
 
-def test_gaia_xp_download_refuses_without_pausing_downloads(tmp_path: Path) -> None:
-    """An uncached XP spectrum is not downloaded, and no pause starts."""
-    from astrometricslib._internal.drivers.gaia_xp_driver import AstroqueryGaiaXpDriver
-    from astrometricslib._internal.drivers.interfaces.gaia_xp_driver import GaiaXpDownloadError
-
-    driver = AstroqueryGaiaXpDriver(cache_directory=tmp_path)
-
-    with pytest.raises(GaiaXpDownloadError, match="Gaia archive"):
-        driver.sampled_spectrum(4472832130942575872)
-    from astrometricslib._internal.drivers.outside_services import GAIA_XP, host_state
-
-    assert all(host_state.pause_remaining(host) == 0 for host in GAIA_XP.hosts)  # no pause: nothing was tried
-
-
 def test_the_online_plate_solver_is_not_asked() -> None:
     """With an API key the online solves return nothing, unasked."""
     from astrometricslib._internal.drivers.astrometry_net_client import AstrometryNetOnlineClient

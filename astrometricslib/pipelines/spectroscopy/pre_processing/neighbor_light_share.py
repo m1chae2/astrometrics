@@ -1,39 +1,26 @@
 """Finds each star's close neighbors and estimates their share of its light.
 
-The pipeline no longer takes a neighbor's blurred light out of a star's
-spectrum (`NEIGHBOR_WING_CORRECTION_IS_ON` is `False`). The correction code
-stays in this file and in `neighbor_trail_deblending`, so it is easy to switch
-back on. What the pipeline uses now is `estimate_neighbor_shares`, which
-reports for every star with a neighbor a rough estimate of the neighbor's
-share of the star's box light (`neighbor_share_estimate`).
+`estimate_neighbor_shares` reports, for every star with a neighbor, a rough
+estimate of the neighbors' share of the star's box light
+(`neighbor_share_estimate`). A large share means the spectrum is partly
+another star's, so no spectral type is given. No spectrum is changed.
 
-This is the part of the neighbour-wing stage that knows about the pipeline. The
-maths of the blur is in `neighbor_trail_deblending`, which works on plain
-arrays. This file does what is left:
+This is the part of the neighbor stage that knows about the pipeline. The
+maths of the blur is in `neighbor_wing_light`, which works on plain arrays.
+This file does what is left:
 
-* It keeps the camera's stored blur profile, measured once from an isolated
-  bright star (`load_cross_trail_blur`), so a pair of stars in a crowded image
-  does not have to supply its own.
+* It reads the camera's stored blur profile, measured once from an isolated
+  bright star (`load_cross_trail_blur`).
 * It puts every star's streak into one frame where the spectrum always runs
   down the rows in the direction of increasing wavelength, however the camera
   is turned (`WorkingFrame`).
-* It finds which stars have a neighbour close enough to matter, fits the
-  stored blur to their band profiles, and removes each neighbour's light from
-  the box flux (`correct_neighbor_wings`).
+* It finds which stars have a neighbor close enough to matter.
 
-When the correction is run, the result for every star says what was done
-("applied", or "skipped" and why) and, sample by sample, what share of the box
-light was taken out, so a reader can see how large the correction was at each
-wavelength.
-
-What it does NOT do:
-
-* It leaves a star alone when it has no neighbour within
-  `MAXIMUM_NEIGHBOR_DISTANCE_PX` across the streak, when the fit is not
-  trustworthy (see `neighbor_trail_deblending`), or when the extraction did not
-  record the geometry it needs (the flare-mask extraction).
-* Where a streak runs past the wavelengths the stored blur was measured over,
-  the blur at the nearest measured wavelength is used.
+A star gets no estimate when it has no neighbor within
+`MAXIMUM_NEIGHBOR_DISTANCE_PX` across the streak, or when the extraction did
+not record the geometry it needs. Where a streak runs past the wavelengths the
+stored blur was measured over, the blur at the nearest measured wavelength is
+used.
 """
 
 import json
@@ -49,21 +36,15 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
-    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
     RunBasis,
     TunedParameter,
 )
-from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_trail_deblending import (
+from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_wing_light import (
     EmpiricalBlur,
-    NeighborFit,
-    build_band_profiles,
-    fit_neighbor_amplitudes,
-    neighbor_wing_flux,
     sky_aware_neighbor_wing_flux,
-    subtract_neighbor_wings,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor import (
     traced_aperture_half_widths_px,
@@ -72,21 +53,10 @@ from astrometricslib.utilities.robust_statistics import robust_sigma
 
 _DATA_DIR = Path(__file__).parent.parent / "data"
 
-# Whether the pipeline takes a neighbor's blurred light out of a star's
-# spectrum. It is `False`: the correction is turned off. Derivation: model
-# neighbors were injected beside real stars of M 13 and Albireo and the
-# spectra were extracted again. Stars whose fit passed the 2% residual limit
-# (`MAXIMUM_TRUSTED_RELATIVE_RESIDUAL`) had a median flux error of 0.725 with
-# the correction and 0.694 without it on M 13 (0.518 and 0.462 on the held-out
-# set), and the correction was better than none for only about a third of the
-# injections. Setting this to `True` (and the configuration option
-# `subtract_neighbor_wings` to `True`) brings the correction back.
-NEIGHBOR_WING_CORRECTION_IS_ON = False
-
-# A neighbour this far or nearer across the streak, in pixels, is fitted
-# together with the star. The stored blur reaches 75 px either side, so a
-# neighbour farther than 60 px would put its centre near the edge of what can
-# be fitted, and its wing at the star is already tiny.
+# A star this far or nearer across the streak, in pixels, counts as a
+# neighbour. The stored blur reaches 75 px either side, so a neighbour farther
+# than 60 px is near the edge of what the blur describes, and its wing at the
+# star is already tiny.
 # It stands for a distance across the streak of many trail widths (60 on the
 # reference setup, 15 × the trail width), so it follows the trail width the
 # run measures.
@@ -94,35 +64,13 @@ MAXIMUM_NEIGHBOR_DISTANCE_PX = TunedParameter(
     name="spectroscopy.maximum_neighbor_distance_px",
     default=factor_for(60.0, RunBasis.TRAIL_WIDTH_PX),
     unit="× trail width",
-    description="A neighbour this far or nearer across the streak is fitted together with the star.",
+    description="A star this far or nearer across the streak counts as a neighbour.",
     role=ParameterRole.MEASUREMENT,
     source=ParameterSource.DETERMINED_EACH_RUN,
     equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
     register_entry="SPE-D48",
     basis=RunBasis.TRAIL_WIDTH_PX,
     reference_value=60.0,
-)
-
-# At most this many neighbors per star get their own position shift and are
-# modeled in the stretch fit; the others are left out of the fit. Every
-# neighbor's wing is still subtracted afterward, so the correction itself
-# covers all of them. The fit's cost grows steeply with the number of fitted
-# positions, and a faint neighbor adds almost nothing to the fit. Derivation:
-# the neighbors are ranked by median box flux and the 8 brightest kept (the
-# `cap8` run). On M 13 and Albireo (two images
-# only), the set of stars with a reliable fit did not change, and no feature
-# verdict flipped. Design estimate until more targets are measured.
-MAXIMUM_FITTED_NEIGHBORS = TunedParameter(
-    name="spectroscopy.maximum_fitted_neighbors",
-    default=8,
-    unit="count",
-    description="The most neighbors per star that get their own shift in the stretch fit.",
-    role=ParameterRole.MEASUREMENT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.METHOD_CHOICE,
-    register_entry="SPE-D27",
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("M 13", "Albireo"),
 )
 
 # Two streaks are treated as the same star (for example a star listed twice),
@@ -164,15 +112,6 @@ MINIMUM_OVERLAP_FRACTION = TunedParameter(
     kind=HardcodedKind.RELATIVE,
     register_entry="SPE-D48",
 )
-
-# What the status of a star that has no neighbour, and so was not corrected,
-# is called. The pipeline records nothing for these stars.
-STATUS_NOT_NEEDED = "not needed"
-STATUS_APPLIED = "applied"
-
-# What the status of a star that has a neighbor is called while the correction
-# is turned off. The spectrum is left as it was read.
-STATUS_NOT_APPLIED_TURNED_OFF = "not applied: the correction is turned off"
 
 # How far along and across the image, in pixels, the scatter of the sky is
 # measured around a star for the neighbor-share estimate. The window is wide
@@ -242,7 +181,7 @@ class StoredCrossTrailBlur:
 
 @dataclass(frozen=True)
 class StarTrace:
-    """What the correction needs to know about one extracted star.
+    """What the estimate needs to know about one extracted star.
 
     Attributes
     ----------
@@ -265,28 +204,6 @@ class StarTrace:
     box_half_width_px: np.ndarray
     zero_order_x_px: float
     zero_order_y_px: float
-
-
-@dataclass(frozen=True)
-class NeighborWingOutcome:
-    """What the correction did for one star.
-
-    Attributes
-    ----------
-    status : `str`
-        `STATUS_NOT_NEEDED`, `STATUS_APPLIED`, or "skipped: " and the reason.
-    corrected_flux : `numpy.ndarray` or `None`
-        The box flux with the neighbours' light removed, only when applied.
-    wing_fraction : `numpy.ndarray` or `None`
-        The share of the box light taken out at each sample, only when applied.
-    fit : `NeighborFit` or `None`
-        The fit, when one was made.
-    """
-
-    status: str
-    corrected_flux: np.ndarray | None = None
-    wing_fraction: np.ndarray | None = None
-    fit: NeighborFit | None = None
 
 
 @dataclass(frozen=True)
@@ -423,43 +340,6 @@ def load_cross_trail_blur(camera_name: str) -> StoredCrossTrailBlur | None:
     return None
 
 
-def cross_trail_blur_record(
-    blur: EmpiricalBlur,
-    band_edges_px: np.ndarray,
-    camera_name: str,
-    source: str,
-    focuser_temperature_c: float | None,
-) -> dict[str, object]:
-    """Put a measured blur into the form that is stored on disk.
-
-    Parameters
-    ----------
-    blur : `EmpiricalBlur`
-        The blur measured on an isolated star.
-    band_edges_px : `numpy.ndarray`
-        Where its bands begin and end, along the streak from the zero order.
-    camera_name : `str`
-        The camera the blur was measured with.
-    source : `str`
-        A sentence saying what star, night and frames it was measured from.
-    focuser_temperature_c : `float` or `None`
-        The focuser temperature at the time, in degrees Celsius.
-
-    Returns
-    -------
-    record : `dict`
-        A record that `json.dumps` can write and `load_cross_trail_blur` reads.
-    """
-    return {
-        "camera_name": camera_name,
-        "source": source,
-        "focuser_temperature_c": focuser_temperature_c,
-        "band_edges_px": [float(edge) for edge in band_edges_px],
-        "offsets_px": [float(offset) for offset in blur.offsets_px],
-        "profiles": [[round(float(value), 8) for value in row] for row in blur.profiles],
-    }
-
-
 def box_half_widths_px(
     trail_width_px: list[float] | None, extraction_radius: int, sample_count: int
 ) -> np.ndarray:
@@ -469,15 +349,15 @@ def box_half_widths_px(
     the trail's centre pixel, where `h` is 2.5 times the trail width smoothed
     over many steps (at least 1; see `traced_aperture_half_widths_px`), and
     falls back to the configured radius where the trail was not found (a
-    width of 0). The untraced extraction always reads the configured radius.
+    width of 0). With no widths, every sample gets the configured radius.
     A box of `h` pixels either side of the centre pixel has its edges
     `h + 0.5` from its centre.
 
     Parameters
     ----------
     trail_width_px : `list` [`float`] or `None`
-        The fitted trail width at each sample, in pixels, or `None` for an
-        untraced extraction.
+        The fitted trail width at each sample, in pixels, or `None` when
+        there are none.
     extraction_radius : `int`
         The configured box radius, in pixels.
     sample_count : `int`
@@ -505,7 +385,7 @@ def star_trace_from_result(result: dict[str, Any]) -> StarTrace | None:
     -------
     trace : `StarTrace` or `None`
         The trace, or `None` when the result does not carry the geometry the
-        extraction used (for example the flare-mask extraction).
+        extraction used.
     """
     required = ("distances_from_zero_order_px", "base_position_px", "dispersion_vector", "intensities")
     if any(result.get(key) is None for key in required):
@@ -539,58 +419,6 @@ def star_trace_from_result(result: dict[str, Any]) -> StarTrace | None:
         zero_order_x_px=base_x,
         zero_order_y_px=base_y,
     )
-
-
-def correct_neighbor_wings(
-    plane: np.ndarray,
-    traces: list[StarTrace | None],
-    stored: StoredCrossTrailBlur | None,
-    dispersion_vector: tuple[float, float],
-    neighbor_only: Sequence[bool] | None = None,
-) -> list[NeighborWingOutcome]:
-    """Take each star's neighbours' blurred light out of its box flux.
-
-    Parameters
-    ----------
-    plane : `numpy.ndarray`
-        The image the spectra were extracted from.
-    traces : `list` [`StarTrace` or `None`]
-        One trace per extracted star, in a fixed order; `None` for a star
-        whose geometry is not known.
-    stored : `StoredCrossTrailBlur` or `None`
-        The camera's stored blur, or `None` when there is none.
-    dispersion_vector : `tuple` [`float`, `float`]
-        The direction the spectra run on the image, as (x, y). Used to lay
-        the image out with wavelength rising down the rows.
-    neighbor_only : `Sequence` [`bool`], optional
-        One flag per trace. A star flagged `True` is used as a neighbor of
-        the other stars but is not corrected itself, and gets the outcome
-        `STATUS_NOT_NEEDED`. Left out, every star is corrected.
-
-    Returns
-    -------
-    outcomes : `list` [`NeighborWingOutcome`]
-        One outcome per trace, in the same order.
-    """
-    frame = working_frame_for(dispersion_vector, plane.shape)
-    working_image = frame.image(plane)
-    placed = [_place_trace(frame, working_image, trace) for trace in traces]
-    outcomes = []
-    for target_index, target in enumerate(placed):
-        if neighbor_only is not None and neighbor_only[target_index]:
-            outcomes.append(NeighborWingOutcome(STATUS_NOT_NEEDED))
-            continue
-        if target is None:
-            outcomes.append(NeighborWingOutcome("skipped: the extraction did not record its geometry"))
-            continue
-        neighbors = _find_neighbors(placed, target_index)
-        if not neighbors:
-            outcomes.append(NeighborWingOutcome(STATUS_NOT_NEEDED))
-        elif stored is None:
-            outcomes.append(NeighborWingOutcome("skipped: no blur profile is stored for this camera"))
-        else:
-            outcomes.append(_correct_one_star(working_image, target, neighbors, stored))
-    return outcomes
 
 
 def _find_neighbors(
@@ -890,114 +718,3 @@ def _place_trace(
     )
     flux = zero_order_flux(working_image, float(zero_along[0]), float(zero_cross[0]))
     return _PlacedTrace(trace, along, cross, float(zero_along[0]), flux)
-
-
-def brightest_neighbor_indices(
-    neighbor_box_fluxes: Sequence[np.ndarray], maximum: int | None = None
-) -> list[int]:
-    """Pick which neighbors get their own position shift in the fit.
-
-    Parameters
-    ----------
-    neighbor_box_fluxes : `Sequence` [`numpy.ndarray`]
-        The box flux of each neighbor along its streak.
-    maximum : `int`, optional
-        How many neighbors to keep.
-
-    Returns
-    -------
-    indices : `list` [`int`]
-        The positions of the brightest neighbors (by median absolute box
-        flux), in their original order. All of them when there are no more
-        than `maximum`.
-    """
-    if maximum is None:
-        maximum = resolve(MAXIMUM_FITTED_NEIGHBORS).value
-    count = len(neighbor_box_fluxes)
-    if count <= maximum:
-        return list(range(count))
-    brightness = np.array([float(np.nanmedian(np.abs(flux))) for flux in neighbor_box_fluxes])
-    brightness = np.nan_to_num(brightness, nan=-np.inf)
-    return sorted(np.argsort(-brightness, kind="stable")[:maximum].tolist())
-
-
-def _correct_one_star(
-    working_image: np.ndarray,
-    target: _PlacedTrace,
-    neighbors: list[tuple[_PlacedTrace, np.ndarray]],
-    stored: StoredCrossTrailBlur,
-) -> NeighborWingOutcome:
-    """Fit the stored blur to one star and its neighbours; subtract them.
-
-    Parameters
-    ----------
-    working_image : `numpy.ndarray`
-        The image laid out with the spectra running down the rows.
-    target : `_PlacedTrace`
-        The star to correct.
-    neighbors : `list` [`tuple` [`_PlacedTrace`, `numpy.ndarray`]]
-        The neighbouring stars, each with its cross-streak offset from the
-        star at every sample.
-    stored : `StoredCrossTrailBlur`
-        The stored blur.
-
-    Returns
-    -------
-    outcome : `NeighborWingOutcome`
-        What was done.
-    """
-    edges = np.round(target.zero_order_along_px + stored.band_edges_px).astype(int)
-    half_width = int(stored.blur.offsets_px[-1])
-    if edges[0] < 0 or edges[-1] > working_image.shape[0]:
-        return NeighborWingOutcome("skipped: the blur's bands fall off the image")
-
-    rows = np.arange(working_image.shape[0], dtype=float)
-    reference_cross = np.interp(rows, target.along_px, target.cross_px)
-    band_cross = reference_cross[edges[0] : edges[-1]]
-    if band_cross.min() - half_width < 0 or band_cross.max() + half_width >= working_image.shape[1]:
-        return NeighborWingOutcome("skipped: too close to the edge of the image to fit the blur")
-
-    offsets, profiles, band_positions = build_band_profiles(
-        working_image, True, reference_cross, edges, target.zero_order_along_px, half_width_px=half_width
-    )
-    outer = np.concatenate([profiles[:, :10], profiles[:, -10:]], axis=1)
-    noise_floor = max(robust_sigma(outer), 1e-9)
-    fitted = brightest_neighbor_indices([other.trace.box_flux for other, _ in neighbors])
-    star_offsets = np.array([0.0, *[float(np.nanmedian(neighbors[index][1])) for index in fitted]])
-    fit = fit_neighbor_amplitudes(stored.blur, offsets, profiles, band_positions, star_offsets, noise_floor)
-    if not fit.is_reliable:
-        return NeighborWingOutcome(
-            f"skipped: the blur did not fit well enough ({100 * fit.relative_residual:.1f}% of the peak "
-            f"left over, stretch {fit.dilation:.2f})",
-            fit=fit,
-        )
-
-    wing_fluxes = []
-    cumulative_light_cache: dict = {}
-    for other, offset in neighbors:
-        neighbor_trace = other.trace
-        neighbor_flux = np.interp(
-            target.along_px, other.along_px, neighbor_trace.box_flux, left=0.0, right=0.0
-        )
-        neighbor_half_width = np.interp(
-            target.along_px,
-            other.along_px,
-            neighbor_trace.box_half_width_px,
-            left=neighbor_trace.box_half_width_px[0],
-            right=neighbor_trace.box_half_width_px[-1],
-        )
-        wing_fluxes.append(
-            neighbor_wing_flux(
-                stored.blur,
-                fit.dilation,
-                target.trace.distance_px,
-                np.nan_to_num(neighbor_flux),
-                neighbor_half_width,
-                np.where(np.isfinite(offset), offset, 0.0),
-                target.trace.box_half_width_px,
-                np.zeros(target.trace.distance_px.size),
-                cumulative_light_cache,
-            )
-        )
-    corrected, fraction = subtract_neighbor_wings(target.trace.box_flux, wing_fluxes)
-    return NeighborWingOutcome(STATUS_APPLIED, corrected_flux=corrected, wing_fraction=fraction, fit=fit)

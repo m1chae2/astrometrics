@@ -502,74 +502,6 @@ export interface MeasuredLineSpread {
 }
 
 /**
- * How one wavelength band of a spectrum compares with the XP spectrum.
- *
- * Both spectra are scaled to match at 5400-5600 Angstroms first, so the
- * numbers show the change of shape across the spectrum, not its brightness.
- */
-export interface GaiaXpBandResidual {
-  startAngstrom: number;
-  endAngstrom: number;
-  medianRatio?: number | null;
-  rmsFraction?: number | null;
-  sampleCount?: number;
-}
-
-/**
- * The result of checking one spectrum against its Gaia XP spectrum.
- *
- * ``status`` is ``"compared"`` when the check ran, and ``"not_checked"``
- * when it could not (no Gaia id, no XP spectrum, no response-corrected
- * spectrum). A not-checked record keeps its reason and has no numbers.
- */
-export interface GaiaXpComparison {
-  status: any;
-  notCheckedReason?: string;
-  gaiaSourceId?: number | null;
-  sampleCount?: number;
-  residualRmsFraction?: number | null;
-  slopePctPer1000Angstrom?: number | null;
-  slopeErrorPctPer1000Angstrom?: number | null;
-  wavelengthShiftAngstrom?: number | null;
-  wavelengthShiftCorrelation?: number | null;
-  bands?: GaiaXpBandResidual[];
-  normalizationWindowAngstrom?: number[];
-  observedNormalization?: number | null;
-  xpNormalization?: number | null;
-  xpWasBlurred?: boolean;
-  observedWasBlurred?: boolean;
-  usedObservedErrors?: boolean;
-}
-
-/**
- * The run's comparison with XP in one wavelength band, over all stars.
- *
- * The median ratio of observed to XP is the measured residual instrument
- * response in this band: dividing the response-corrected spectra by it would
- * make them agree with Gaia.
- */
-export interface GaiaXpBandSummary {
-  startAngstrom: number;
-  endAngstrom: number;
-  medianRatio?: number | null;
-  scatter?: number | null;
-  starCount?: number;
-}
-
-/**
- * How a run's spectra compare with Gaia XP, summed over its stars.
- *
- * Each star counts once, however many spectra (frames) it has: its numbers
- * are the median over its own spectra.
- */
-export interface GaiaXpRunSummary {
-  comparedStarCount?: number;
-  bands?: GaiaXpBandSummary[];
-  medianSlopePctPer1000Angstrom?: number | null;
-  medianAbsoluteSlopePctPer1000Angstrom?: number | null;
-}
-
-/**
  * Whether the airmass correction was applied to a spectrum, and with what.
  *
  * Mirrors `ExtinctionCorrection` in the spectroscopy pipeline. Airmass is
@@ -653,24 +585,6 @@ export interface CatalogComparison {
 }
 
 /**
- * How good the raw data behind a spectrum was, before anything was found.
- *
- * Answers "was this spectrum even worth analyzing?" using only signals
- * that come from the extraction itself -- the instrument's resolution,
- * how much of the frame was saturated, how much of the requested
- * spectrum actually landed on the image, and how far the signal stood
- * out from noise. None of this depends on what the classifier or the
- * feature tests concluded.
- */
-export interface InputQualityAssessment {
-  resolutionElementAngstrom: number;
-  isResolutionMeasured: boolean;
-  zeroOrderSaturatedPixelFraction?: number | null;
-  validFraction?: number | null;
-  signalToNoise?: number | null;
-}
-
-/**
  * How much to trust a star's variability verdict, given its own CV.
  *
  * A star is flagged as variable when its coefficient of variation (CV)
@@ -683,49 +597,6 @@ export interface OutputQualityAssessment {
   coefficientOfVariation: number;
   adaptiveCutoff: number;
   marginInMadUnits: number;
-}
-
-/**
- * One measured number at a quality checkpoint, with its limit and verdict.
- *
- * Every checkpoint reports its numbers in this one shape. A reader can
- * compare a metric with its limit without knowing which stage made it. Build
- * one with `metric`, which fills in `passed`.
- */
-export interface StageQualityMetric {
-  name: string;
-  value?: number | null;
-  unit?: string;
-  limit?: number | null;
-  passed?: boolean | null;
-  note?: string;
-}
-
-/**
- * All the quality numbers measured at one point of the pipeline.
- *
- * A spectrum passes four checkpoints, in order: ``raw_frame``,
- * ``pre_processing``, ``processing`` and ``post_processing``. The
- * checkpoints let a reader see where in the pipeline quality was lost.
- */
-export interface StageQualityCheckpoint {
-  stage: any;
-  metrics?: StageQualityMetric[];
-  flags?: string[];
-}
-
-/**
- * How one checkpoint went across all the spectra of a run.
- *
- * Built from every spectrum's `StageQualityCheckpoint` for the same stage.
- * It tells a reader how many spectra had a problem at this stage and what a
- * typical spectrum measured.
- */
-export interface StageQualityRollup {
-  stage: any;
-  spectrumCount?: number;
-  failedSpectrumCount?: number;
-  metricMedians?: Record<string, number>;
 }
 
 /**
@@ -742,22 +613,6 @@ export interface WavelengthZeroPointLine {
   uncertaintyAngstrom: number;
   depth: number;
   significance: number;
-}
-
-/**
- * Two checks of one single line against the spectrum's zero point.
- *
- * Both are measurements, recorded for the later validation. Neither one
- * changes the spectrum.
- */
-export interface WavelengthZeroPointLineCheck {
-  name: string;
-  restWavelengthAngstrom: number;
-  offsetAngstrom: number;
-  offsetAngstromErr: number;
-  leftOutOffsetAngstrom?: number | null;
-  leftOutResidualAngstrom?: number | null;
-  scaleResidualAngstrom?: number | null;
 }
 
 /**
@@ -797,10 +652,6 @@ export interface WavelengthZeroPointRecord {
   linesAreSufficient?: boolean;
   templateMinusLineOffsetAngstrom?: number | null;
   methodsAgree?: boolean | null;
-  lineChecks?: WavelengthZeroPointLineCheck[];
-  leftOutScatterAngstrom?: number | null;
-  scaleSlope?: number | null;
-  scaleSlopeErr?: number | null;
   neighborStarCount?: number | null;
   neighborModel?: string | null;
   neighborScatterAngstrom?: number | null;
@@ -2032,17 +1883,12 @@ export interface SpectroscopyPipelineQualityMetrics {
   dispersionAngleDeg?: number | null;
   trailWidthProfileAvailable?: boolean;
   medianTrailWidthPx?: number | null;
-  poorMatchClassificationCount?: number;
-  ambiguousClassificationCount?: number;
   skippedNoTrailStarCount?: number;
   skippedUnidentifiedStarCount?: number;
   belowFeatureLimitStarCount?: number;
-  gaiaXpDownloadFailedStarCount?: number;
   reddeningLookupFailedStarCount?: number;
   equipmentAStarDriftReason?: string | null;
   equipmentRejectionReasons?: string[];
-  stageQualitySummary?: StageQualityRollup[] | null;
-  gaiaXpSummary?: GaiaXpRunSummary | null;
   wavelengthScaleSummary?: WavelengthScaleSummary | null;
 }
 
@@ -4389,12 +4235,9 @@ export interface StarSpectroscopyTransfer {
   dispersionAngle?: number | null;
   trailCenterlinePx?: number[] | null;
   trailWidthPx?: number[] | null;
-  secondOrderBlueToRedRatio?: number[] | null;
   resolutionElementAngstrom?: number | null;
   measuredLineSpread?: Record<string, any> | null;
   extractionRadius?: number | null;
-  neighborWingFraction?: number[] | null;
-  neighborWingStatus?: string | null;
   neighborShareEstimate?: number | null;
   neighborOverlapCount?: number;
   possibleNeighborContamination?: Record<string, number | null>[] | null;
@@ -4404,7 +4247,6 @@ export interface StarSpectroscopyTransfer {
   extractionDiagnostics?: Record<string, any> | null;
   extinctionCorrection?: Record<string, any> | null;
   differentialRefraction?: Record<string, any> | null;
-  gaiaXpComparison?: Record<string, any> | null;
   generatedByJobId?: string | null;
 }
 

@@ -107,21 +107,6 @@ disagree point to a wrong scale rather than a shifted one. One hydrogen line
 that passes alone is recorded only when a line of another kind was also found
 to compare it with. Alone, it looks the same as a noise bump.
 
-Two checks are recorded and never applied:
-
-* Leave one line out. For each line that reaches
-  `CHECK_MINIMUM_LINE_SIGNIFICANCE` alone, the template fit is
-  made again with that line's range left out, and its offset predicts where
-  the line should sit. The line's own offset minus the prediction is the
-  residual; their root mean square is the scatter. When the lines set the
-  offset, the prediction is the mean of the other independent lines. The
-  line's recorded error has `LINE_CHECK_ERROR_FLOOR_ANGSTROM` added in
-  quadrature: on real spectra the lines scatter about the prediction by
-  more than their fit errors allow.
-* The scale check. With three or more of those lines, a straight
-  line of offset against wavelength gives the stretch of the scale of this
-  spectrum, in Angstroms at each line. The scale stays one value per camera.
-
 Order in the pipeline: this runs first in `_apply_result_to_stellar_object`,
 before the quantum-efficiency, instrument-response and airmass-extinction
 corrections. All three of those depend on wavelength, so each needs the
@@ -133,8 +118,7 @@ Limits of the method:
 * The correction is a constant shift. The zero-order error moves the anchor,
   and the physical model turns that into a nearly constant shift, so the
   model is a good fit. A wrong ``L`` instead stretches the scale. The template
-  fit then returns about the offset at the middle of the spectrum, and the
-  scale check shows the stretch.
+  fit then returns about the offset at the middle of the spectrum.
 * A line cannot be measured when the true offset is larger than about one
   line spread, because the search range ends there.
 * The A band of oxygen (Earth's air, 7605 A) is not an anchor. Its blurred
@@ -147,27 +131,22 @@ Limits of the method:
 
 import logging
 import math
-from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
 from scipy.stats import chi2
 
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.quality.spectroscopy_quality import StageQualityMetric, metric
 from astrometricslib.models.tuned_parameter import (
-    EquipmentKind,
     EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
-    RunBasis,
     TunedParameter,
 )
 from astrometricslib.models.wavelength_scale import (
     WavelengthZeroPointLine,
-    WavelengthZeroPointLineCheck,
     WavelengthZeroPointRecord,
 )
 from astrometricslib.pipelines.shared.quality.saturation import is_saturation_significant
@@ -361,98 +340,6 @@ METHOD_AGREEMENT_MAXIMUM_SIGMAS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     status=EvidenceStatus.DESIGN_ESTIMATE,
-)
-
-# How deep, in noise widths, a dip must be to take part in the two checks
-# (leave one line out, and the scale check). Lower than
-# `MINIMUM_LINE_SIGNIFICANCE`, because the checks only report and set nothing,
-# and because the scale check needs three lines, which a spectrum of one
-# hydrogen series seldom gives at 6. On the noise-only spectra behind
-# `MINIMUM_LINE_SIGNIFICANCE`, 5.0 was reached 4 times in 9000 trials; 4.0 is
-# reached more often, so the checks count a line only with its error, which
-# includes the rest uncertainty of the line.
-CHECK_MINIMUM_LINE_SIGNIFICANCE = TunedParameter(
-    name="spectroscopy.zero_point_check_minimum_line_significance",
-    default=4.0,
-    unit="noise sigma",
-    description="How deep a dip must be to take part in the leave-one-out and scale checks.",
-    role=ParameterRole.EXCLUSION_CRITERIA,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
-    status=EvidenceStatus.DESIGN_ESTIMATE,
-)
-
-# How far each side of a line is left out of the template fit for the
-# leave-one-line-out check, in line widths (FWHM). A blurred line's wing
-# reaches 3.5 sigma, which is 1.5 widths (the same figure as
-# `SIDE_BAND_GAP_WIDTHS`).
-LEFT_OUT_HALF_WIDTH_WIDTHS = 1.5
-
-# An error added in quadrature (the square root of the sum of squares) to
-# each line's error in the leave-one-line-out check. A line's fit error and
-# rest uncertainty leave out what moves one line against the others: a small
-# stretch of the scale that one offset cannot remove, and line centers pulled
-# by blends. Measured on 2026-12-16 (issue #239, step 8): 154 left-out lines
-# in 65 typed spectra with an applied zero point, on 13 targets. The
-# residuals had an RMS of 9.9 A (robust spread 7.9 A), and divided by the
-# stated errors (the line's error combined with the zero point's, median
-# 4.2 A) their RMS was 2.10, so the stated errors were about two times too
-# small. This floor brings that RMS to 1.00 (8.37 A); with each target held
-# out the floor came out at 7.7 to 8.7 A. With it, 95% of the residuals lie
-# within 2 errors and 99% within 3. The pixel is about 11 A, so the floor is
-# under one pixel.
-LINE_CHECK_ERROR_FLOOR_ANGSTROM = TunedParameter(
-    name="spectroscopy.zero_point_line_check_error_floor_angstrom",
-    default=8.4,
-    unit="Å",
-    description="An error added in quadrature to each line's error in the leave-one-line-out check.",
-    role=ParameterRole.MEASUREMENT,
-    source=ParameterSource.TUNED_PARAMETER,
-    equipment=frozenset({EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
-    status=EvidenceStatus.MEASURED,
-    measured_on=(
-        "154 left-out lines in 65 spectra on 13 targets, measured 2026-12-16: residual RMS 9.9 A, "
-        "RMS of residual over stated error 2.10 without the floor, 1.00 with it",
-        "Albireo",
-        "Alcor",
-        "Aldebaran",
-        "Alhena",
-        "Deneb",
-        "M 13",
-        "M 27",
-        "M 57",
-        "Mirach",
-        "Mirfak",
-        "Navi",
-        "Schedar",
-        "Vega",
-    ),
-    allowed_range=(0.0, 30.0),
-    # A sample is a left-out line. Below about 50 the RMS of the scaled
-    # residuals is known only to about +-10%.
-    minimum_sample=50,
-)
-
-# The limit on the size of a spectrum's offset: half a resolution element at
-# 5000 A. Designed, not measured. The resolution element is about 40 A there
-# (Vega: 38 to 43 A, see `spectral_resolution`), so the limit is about 20 A.
-# An offset this large moves a line by half its own blur. That blur is the
-# trail-width figure; the stored line-spread profile is about 105 A there, so
-# the limit is stricter than half of the stored profile.
-# It stands for about half a resolution element (20 on the reference setup,
-# 0.46 × the spectral resolution), so it follows the spectral resolution the
-# run measures.
-ZERO_POINT_OFFSET_LIMIT_ANGSTROM = TunedParameter(
-    name="spectroscopy.zero_point_offset_limit_angstrom",
-    default=factor_for(20.0, RunBasis.SPECTRAL_RESOLUTION_ANGSTROM),
-    unit="× spectral resolution",
-    description="The limit on the size of a spectrum's wavelength zero-point offset.",
-    role=ParameterRole.JUDGMENT,
-    source=ParameterSource.DETERMINED_EACH_RUN,
-    equipment=frozenset({EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
-    register_entry="SPE-D07",
-    basis=RunBasis.SPECTRAL_RESOLUTION_ANGSTROM,
-    reference_value=20.0,
 )
 
 # Step of the search for a line's centre, in Angstroms. Far below the fit
@@ -790,9 +677,7 @@ def _scan_line(
     )
 
 
-def _line_from_scan(
-    scan: _LineScan, line: ZeroPointLine, minimum_significance: float | None = None
-) -> WavelengthZeroPointLine | None:
+def _line_from_scan(scan: _LineScan, line: ZeroPointLine) -> WavelengthZeroPointLine | None:
     """Turn the strongest dip of a scan into a line measurement.
 
     Parameters
@@ -801,9 +686,6 @@ def _line_from_scan(
         The line's fits at each trial centre.
     line : `ZeroPointLine`
         The line that was scanned.
-    minimum_significance : `float`, optional
-        How many noise widths deep the dip must be. `MINIMUM_LINE_SIGNIFICANCE`
-        when omitted.
 
     Returns
     -------
@@ -814,7 +696,7 @@ def _line_from_scan(
     """
     best = int(np.argmax(scan.significance))
     if best in (0, scan.shifts.size - 1) or scan.significance[best] < (
-        resolve(MINIMUM_LINE_SIGNIFICANCE).value if minimum_significance is None else minimum_significance
+        resolve(MINIMUM_LINE_SIGNIFICANCE).value
     ):
         return None
 
@@ -848,7 +730,6 @@ def measure_line(
     intensity: np.ndarray,
     line: ZeroPointLine,
     spread_angstrom: float,
-    minimum_significance: float | None = None,
 ) -> WavelengthZeroPointLine | None:
     """Look for one known line and measure where its dip is centred.
 
@@ -865,9 +746,6 @@ def measure_line(
         The instrument blur (FWHM) at the line's wavelength, in Angstroms.
         The search covers plus or minus this much around the known
         wavelength.
-    minimum_significance : `float`, optional
-        How many noise widths deep the dip must be.
-        `MINIMUM_LINE_SIGNIFICANCE` when omitted.
 
     Returns
     -------
@@ -878,7 +756,7 @@ def measure_line(
     """
     shifts = np.arange(-spread_angstrom, spread_angstrom + 1e-9, SEARCH_STEP_ANGSTROM)
     scan = _scan_line(wavelength_angstrom, intensity, line, spread_angstrom, shifts)
-    return None if scan is None else _line_from_scan(scan, line, minimum_significance)
+    return None if scan is None else _line_from_scan(scan, line)
 
 
 def fit_balmer_lines(
@@ -1059,115 +937,6 @@ def combine_line_offsets(
     return mean, uncertainty, chi_square, float(chi2.sf(chi_square, len(lines) - 1))
 
 
-def _scale_check(check_lines: list[WavelengthZeroPointLine]) -> tuple[float, float, list[float]] | None:
-    """Fit a stretch of the wavelength scale from the single lines' offsets.
-
-    A straight line of offset against wavelength is fitted with each line
-    weighted by one over its squared error. A zero-point error is the same at
-    every wavelength (a slope of 0). A stretched scale gives a slope.
-
-    Parameters
-    ----------
-    check_lines : `list` [`WavelengthZeroPointLine`]
-        The lines that reached `CHECK_MINIMUM_LINE_SIGNIFICANCE`.
-
-    Returns
-    -------
-    result : `tuple` or `None`
-        The slope (Angstroms of offset per Angstrom of wavelength), its
-        1-sigma error, and each line's distance from the weighted mean offset
-        along that fitted line, in Angstroms (the stretch at that line).
-        `None` with fewer than three lines, or when they all sit at one
-        wavelength.
-    """
-    if len(check_lines) < 3:
-        return None
-    wavelengths = np.array([line.rest_wavelength_angstrom for line in check_lines])
-    offsets = np.array([line.offset_angstrom for line in check_lines])
-    weights = 1.0 / np.array([line.uncertainty_angstrom for line in check_lines]) ** 2
-    centre = float(np.sum(weights * wavelengths) / np.sum(weights))
-    spread = float(np.sum(weights * (wavelengths - centre) ** 2))
-    if spread <= 0:
-        return None
-    slope = float(np.sum(weights * (wavelengths - centre) * offsets) / spread)
-    return (
-        slope,
-        1.0 / math.sqrt(spread),
-        [float(slope * (wavelength - centre)) for wavelength in wavelengths],
-    )
-
-
-def _line_checks(
-    check_lines: list[WavelengthZeroPointLine],
-    independent: list[WavelengthZeroPointLine],
-    method: str | None,
-    line_widths_angstrom: dict[str, float],
-    refit: Callable[[list[tuple[float, float]]], TemplateShiftFit | None],
-    scale: tuple[float, float, list[float]] | None,
-) -> list[WavelengthZeroPointLineCheck]:
-    """Leave each single line out and predict where it should sit.
-
-    Parameters
-    ----------
-    check_lines : `list` [`WavelengthZeroPointLine`]
-        The lines that reached `CHECK_MINIMUM_LINE_SIGNIFICANCE`, in order
-        of rest wavelength.
-    independent : `list` [`WavelengthZeroPointLine`]
-        The independent measurements, used when the lines set the offset.
-    method : `str` or `None`
-        The method that set the spectrum's offset: "template_shift", "lines"
-        or `None`.
-    line_widths_angstrom : `dict` [`str`, `float`]
-        Each line's width (FWHM) in Angstroms, by name. A line's range for the
-        template fit is `LEFT_OUT_HALF_WIDTH_WIDTHS` of these on each side.
-    refit : `callable`
-        Makes the template fit again with the given wavelength ranges left out.
-    scale : `tuple` or `None`
-        The result of `_scale_check`, in the same order as `check_lines`.
-
-    Returns
-    -------
-    checks : `list` [`WavelengthZeroPointLineCheck`]
-        One per single line. Each line's error is its own error with
-        `LINE_CHECK_ERROR_FLOOR_ANGSTROM` added in quadrature.
-    """
-    error_floor = resolve(LINE_CHECK_ERROR_FLOOR_ANGSTROM).value
-    checks = []
-    for index, line in enumerate(check_lines):
-        predicted: float | None = None
-        if method == "template_shift":
-            half_width = LEFT_OUT_HALF_WIDTH_WIDTHS * line_widths_angstrom[line.name]
-            left_out_fit = refit([
-                (
-                    line.measured_wavelength_angstrom - half_width,
-                    line.measured_wavelength_angstrom + half_width,
-                )
-            ])
-            if left_out_fit is not None and left_out_fit.offset_error_angstrom is not None:
-                predicted = left_out_fit.offset_angstrom
-        elif method == "lines":
-            others = [
-                measurement
-                for measurement in independent
-                if measurement.name != line.name
-                and not (line.name.startswith("H-") and "together" in measurement.name)
-            ]
-            if others:
-                predicted = combine_line_offsets(others)[0]
-        checks.append(
-            WavelengthZeroPointLineCheck(
-                name=line.name,
-                rest_wavelength_angstrom=line.rest_wavelength_angstrom,
-                offset_angstrom=line.offset_angstrom,
-                offset_angstrom_err=math.hypot(line.uncertainty_angstrom, error_floor),
-                left_out_offset_angstrom=predicted,
-                left_out_residual_angstrom=None if predicted is None else line.offset_angstrom - predicted,
-                scale_residual_angstrom=None if scale is None else scale[2][index],
-            )
-        )
-    return checks
-
-
 def measure_wavelength_zero_point(
     wavelength_angstrom: np.ndarray,
     intensity: np.ndarray,
@@ -1221,10 +990,7 @@ def measure_wavelength_zero_point(
 
     entries: list[WavelengthZeroPointLine] = []
     independent: list[WavelengthZeroPointLine] = []
-    check_lines: list[WavelengthZeroPointLine] = []
-    line_widths: dict[str, float] = {}
     template_fit: TemplateShiftFit | None = None
-    refit = None
     if wavelengths.size >= 2 * resolve(MINIMUM_SIDE_BAND_SAMPLES).value + resolve(MINIMUM_CORE_SAMPLES).value:
         metals: list[WavelengthZeroPointLine] = []
         single_balmer: list[WavelengthZeroPointLine] = []
@@ -1233,20 +999,10 @@ def measure_wavelength_zero_point(
             spread = _line_spread_angstrom(
                 line.rest_wavelength_angstrom, line_spread_profile, resolution_element_angstrom
             )
-            line_widths[line.name] = math.hypot(spread, line.intrinsic_fwhm_angstrom)
             if line.is_balmer:
                 balmer_with_spread.append((line, spread))
             try:
-                measured = measure_line(
-                    wavelengths,
-                    brightness,
-                    line,
-                    spread,
-                    min(
-                        resolve(CHECK_MINIMUM_LINE_SIGNIFICANCE).value,
-                        resolve(MINIMUM_LINE_SIGNIFICANCE).value,
-                    ),
-                )
+                measured = measure_line(wavelengths, brightness, line, spread)
             except DATA_ERRORS as error:
                 # A line that cannot be fitted is a line not found. It must
                 # not stop the spectrum's other processing.
@@ -1254,9 +1010,7 @@ def measure_wavelength_zero_point(
                 continue
             if measured is None:
                 continue
-            check_lines.append(measured)
-            if measured.significance >= resolve(MINIMUM_LINE_SIGNIFICANCE).value:
-                (single_balmer if line.is_balmer else metals).append(measured)
+            (single_balmer if line.is_balmer else metals).append(measured)
         balmer_fit = None
         for is_emission in (False, True):
             try:
@@ -1275,7 +1029,6 @@ def measure_wavelength_zero_point(
         hydrogen_entries, hydrogen_groups = _choose_hydrogen(single_balmer, balmer_fit, len(metals))
         entries = sorted(hydrogen_entries + metals, key=lambda entry: entry.rest_wavelength_angstrom)
         independent = hydrogen_groups + metals
-        check_lines.sort(key=lambda entry: entry.rest_wavelength_angstrom)
 
         try:
             templates = prepare_templates(
@@ -1283,30 +1036,9 @@ def measure_wavelength_zero_point(
                 line_spread_profile,
                 (float(wavelengths.min()), float(wavelengths.max())),
             )
-
-            def refit(excluded: list[tuple[float, float]]) -> TemplateShiftFit | None:
-                """Make the template shift fit with some ranges left out.
-
-                Parameters
-                ----------
-                excluded : `list` [`tuple` [`float`, `float`]]
-                    The ranges to leave out, in Angstroms.
-
-                Returns
-                -------
-                fit : `TemplateShiftFit` or `None`
-                    The fit, or `None` when it cannot be made.
-                """
-                return fit_template_shift(
-                    wavelengths,
-                    brightness,
-                    templates,
-                    resolution_element_angstrom,
-                    errors,
-                    excluded,
-                )
-
-            template_fit = refit([])
+            template_fit = fit_template_shift(
+                wavelengths, brightness, templates, resolution_element_angstrom, errors
+            )
         except DATA_ERRORS as error:
             # A fit that cannot be made is a fit not found.
             logger.debug("The template shift fit could not be made: %s", error)
@@ -1367,13 +1099,6 @@ def measure_wavelength_zero_point(
     else:
         method, offset, uncertainty, is_applied = None, None, None, False
 
-    scale = _scale_check(check_lines)
-    checks = (
-        _line_checks(check_lines, independent, method, line_widths, refit, scale) if refit is not None else []
-    )
-    residuals = [
-        check.left_out_residual_angstrom for check in checks if check.left_out_residual_angstrom is not None
-    ]
     return WavelengthZeroPointRecord(
         offset_angstrom=offset,
         uncertainty_angstrom=uncertainty,
@@ -1408,12 +1133,6 @@ def measure_wavelength_zero_point(
         lines_are_sufficient=lines_are_sufficient,
         template_minus_line_offset_angstrom=difference,
         methods_agree=methods_agree,
-        line_checks=checks,
-        left_out_scatter_angstrom=(
-            float(math.sqrt(np.mean(np.square(residuals)))) if len(residuals) >= 2 else None
-        ),
-        scale_slope=None if scale is None else scale[0],
-        scale_slope_err=None if scale is None else scale[1],
     )
 
 
@@ -1484,8 +1203,11 @@ def shift_wavelengths(wavelength_angstrom: np.ndarray, record: WavelengthZeroPoi
     return wavelengths
 
 
-def zero_point_metrics(record: WavelengthZeroPointRecord) -> tuple[list[StageQualityMetric], list[str]]:
-    """Build the checkpoint 1 metrics and flags for a zero-point record.
+def zero_point_metrics(record: WavelengthZeroPointRecord) -> list[StageQualityMetric]:
+    """Build the checkpoint 1 metrics for a zero-point record.
+
+    The run-level check (`summarize_wavelength_scale`) reads them. None has a
+    limit.
 
     Parameters
     ----------
@@ -1495,93 +1217,25 @@ def zero_point_metrics(record: WavelengthZeroPointRecord) -> tuple[list[StageQua
     Returns
     -------
     metrics : `list` [`StageQualityMetric`]
-        Five metrics:
-
-        * ``wavelength_zero_point_offset_angstrom``: the size of the offset
-          before correction, in Angstroms (absolute value; the sign is in the
-          record). Its limit is `ZERO_POINT_OFFSET_LIMIT_ANGSTROM`, a designed
-          value. `None` when no line was found.
-        * ``wavelength_zero_point_signed_offset_angstrom``: the offset with its
-          sign (positive means the wavelengths read too high). No limit. The
-          run-level check needs the sign to compare spectra.
-        * ``wavelength_zero_point_uncertainty_angstrom``: the error of the
-          offset. No limit.
-        * ``wavelength_zero_point_line_count``: the independent lines behind
-          the offset (the whole hydrogen fit counts as one).
-        * ``wavelength_zero_point_applied``: 1 when the offset was removed
-          from the wavelengths, 0 when it was only measured.
-
-        A sixth, ``wavelength_zero_point_from_neighbors`` (1), is added when
-        the offset was borrowed from the stack's other stars
+        The size of the offset before correction, the offset with its sign
+        (positive means the wavelengths read too high), its error, and
+        whether it was removed from the wavelengths (1 or 0). One more,
+        ``wavelength_zero_point_from_neighbors`` (1), is added when the offset
+        was borrowed from the stack's other stars
         (`pre_processing.neighbor_zero_point`).
-    flags : `list` [`str`]
-        ``wavelength_zero_point_unconstrained`` when no offset was measured,
-        or only one independent line gave it;
-        ``wavelength_zero_point_lines_disagree`` when an offset was measured
-        but not applied (lines that disagree, or the template fit and the
-        lines disagreeing); ``wavelength_zero_point_large`` when the offset is
-        over its limit.
     """
-    offset = metric(
-        "wavelength_zero_point_offset_angstrom",
-        None if record.offset_angstrom is None else abs(record.offset_angstrom),
-        "angstrom",
-        limit=resolve(ZERO_POINT_OFFSET_LIMIT_ANGSTROM).value,
-        higher_is_better=False,
-        note=(
-            "absolute offset of the wavelength scale, measured from known lines; the limit is designed "
-            "as half a resolution element at 5000 A (about 20 A), not measured"
-        ),
-    )
     metrics = [
-        offset,
         metric(
-            "wavelength_zero_point_signed_offset_angstrom",
-            record.offset_angstrom,
+            "wavelength_zero_point_offset_angstrom",
+            None if record.offset_angstrom is None else abs(record.offset_angstrom),
             "angstrom",
-            note="the same offset with its sign: positive means the wavelengths read too high",
         ),
-        metric(
-            "wavelength_zero_point_uncertainty_angstrom",
-            record.uncertainty_angstrom,
-            "angstrom",
-            note="error of the offset: the fit errors and the uncertainty of the lines' rest positions",
-        ),
-        metric(
-            "wavelength_zero_point_line_count",
-            float(record.independent_line_count),
-            "",
-            note=(
-                "independent line measurements: the hydrogen lines fitted together count as one, "
-                "each other line that passed the significance test as one"
-            ),
-        ),
-        metric(
-            "wavelength_zero_point_applied",
-            1.0 if record.is_applied else 0.0,
-            "flag",
-            note="1 when the offset was removed from the wavelengths, 0 when it was only measured",
-        ),
+        metric("wavelength_zero_point_signed_offset_angstrom", record.offset_angstrom, "angstrom"),
+        metric("wavelength_zero_point_uncertainty_angstrom", record.uncertainty_angstrom, "angstrom"),
+        metric("wavelength_zero_point_applied", 1.0 if record.is_applied else 0.0, "flag"),
     ]
     if record.method == "neighbors":
         # Borrowed from the other stars of the stack, so the run-level scatter
-        # check (`summarize_wavelength_scale`) must not count it as a
-        # measurement of this star.
-        metrics.append(
-            metric(
-                "wavelength_zero_point_from_neighbors",
-                1.0,
-                "flag",
-                note="1 when the offset is the shift of the stack's other stars, not this star's own",
-            )
-        )
-    flags = []
-    if record.offset_angstrom is None or (
-        record.method == "lines" and record.independent_line_count < resolve(MINIMUM_LINES_TO_APPLY).value
-    ):
-        flags.append("wavelength_zero_point_unconstrained")
-    elif not record.is_applied:
-        flags.append("wavelength_zero_point_lines_disagree")
-    if offset.passed is False:
-        flags.append("wavelength_zero_point_large")
-    return metrics, flags
+        # check must not count it as a measurement of this star.
+        metrics.append(metric("wavelength_zero_point_from_neighbors", 1.0, "flag"))
+    return metrics

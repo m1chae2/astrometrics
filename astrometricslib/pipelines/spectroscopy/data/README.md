@@ -13,7 +13,6 @@ Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 | `instrument_response_<camera>.json` | How much light the equipment passes at each color |
 | `line_spread_<camera>.json` | How much the equipment blurs a spectrum at each color |
 | `cross_trail_blur_<camera>.json` | The shape of a spectrum trail from side to side, used to estimate a neighbor's light |
-| `class_gap_against_snr_<camera>.json` | How much signal is needed to tell two spectral classes apart |
 
 ## Reference spectra
 
@@ -36,7 +35,6 @@ Each file has a note that says which frames it was made from. They fit one camer
 - **Response.** Made from Vega frames of 2026-09-25 with `derive_instrument_response.py`. Two weaknesses are known: the fit still holds a trace of Vega's own lines, and the bending of light by the air was not corrected first. The pipeline uses this file only until the library has its own, better measurement.
 - **Blur.** Fitted to the line depths of three stars. Nothing was measured beyond the red hydrogen line, so the last value is repeated there.
 - **Trail shape.** The average of 40 short Vega frames.
-- **Class gap.** Made from the library's own spectra with `calibrate_class_gap_against_snr.py`. Make it again after a change to the classifier, the references or the response.
 
 ## Related pages
 

@@ -1,13 +1,12 @@
 """Purpose: Give a star the Skiff catalog's type when the library has none.
 
-Description: The scripts that calibrate the classifier against catalog types
-(`calibrate_type_probability_temperature.py` and
-`calibrate_class_gap_against_snr.py`) compare the measured type with the
-star's catalog type. A library whose stars were matched through Gaia only has
-no catalog type for most stars. The app reads the offline Skiff list of
-published MK types before it asks an outside service, so these scripts may do
-the same through `skiff_type_for_star`. It reads the local file only, never
-the network, and never changes a star.
+Description: The script that calibrates the classifier against catalog types
+(`calibrate_type_probability_temperature.py`) compares the measured type with
+the star's catalog type. A library whose stars were matched through Gaia only
+has no catalog type for most stars. The app reads the offline Skiff list of
+published MK types before it asks an outside service, so the script may do the
+same through `skiff_type_for_star`. It reads the local file only, never the
+network, and never changes a star.
 """
 
 import math

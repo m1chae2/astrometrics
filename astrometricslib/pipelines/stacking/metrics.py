@@ -256,12 +256,6 @@ STACKING_GROUP_PEAK_FRACTION = "stacking.group_brightest_star_peak_fraction"
 # the stacking run).
 STACKING_FRAME_REGISTRATION_ROTATION_DEG = "stacking.frame_registration_rotation_deg"
 
-# Whether the flats' dust shadows still match the dust in the raw lights.
-# How far the pointing stepped between exposures and how it drifted (per stack,
-# from Siril's registration of the run).
-STACKING_REGISTRATION_STEP_MEDIAN_PX = "stacking.registration_step_median_px"
-STACKING_REGISTRATION_STEP_MAD_PX = "stacking.registration_step_mad_px"
-
 # What the two half stacks share at the scale of a few pixels, and how that
 # differs along and across the drift (per library stack, from the half-stack
 # difference job).
@@ -1323,74 +1317,6 @@ _FRAME_SHAPE_METRICS: tuple[MetricSpec, ...] = (
 )
 
 
-_SHIFT_SAMPLE = (
-    "The frames Siril registered, put in order of capture time (the frame header's DATE-OBS, DATE when "
-    "there is none). Each frame's pointing is where Siril's transform puts the middle of the image, "
-    "compared with the registration reference frame, in pixels; a frame without a capture time, and a "
-    "frame Siril dropped, are left out. A stack whose frames were already registered (every transform is "
-    "the identity) is not measured, and neither is a stack that joins several exposure groups (each "
-    "group has its own reference). Siril registers a spectral stack by shift only; its shifts are "
-    "used the same way."
-)
-_SHIFT_PURPOSE_REASON = (
-    "It tells a reader whether the run was dithered, which decides how far a pattern fixed on the "
-    "sensor averages out in the stack. No decision uses it directly."
-)
-_SHIFT_SUSPECT = (
-    "The step rows are not measured when more than 10% of the pairs of one night have a step longer than "
-    "50 px, or when more than half of the frames have exactly the identity transform: the transforms "
-    "of such a run (some DSLR groups) are not pointings."
-)
-_DITHER_CAVEAT = (
-    "A median step of 0.3 to 0.6 pixel is a slow drift plus the noise of the fit and does not show that "
-    "the run was dithered. "
-    "The measurement is a distance moved, whatever moved it. The number of pairs is the sample count "
-    "of the row."
-)
-
-_SHIFT_METRICS: tuple[MetricSpec, ...] = (
-    _context_metric(
-        STACKING_REGISTRATION_STEP_MEDIAN_PX,
-        "px",
-        "The median distance the pointing moved between two exposures taken one after the other.",
-        (
-            "For each pair of neighboring exposures of one observing night, the distance between their "
-            "pointings, sqrt(dx^2 + dy^2) in pixels; the median over the pairs used. A pair across two "
-            "observing nights is left out. A pair whose step is longer than 50 px is left out and counted "
-            "(as degenerate): the stored shifts of some DSLR groups are "
-            "thousands of pixels and are not pointing. At least 5 pairs are needed. "
-            + _SHIFT_SUSPECT
-            + " "
-            + _DITHER_CAVEAT
-        ),
-        _SHIFT_SAMPLE,
-        "pipelines.stacking.post_processing.registration_shifts.step_summary",
-        register_entry="STK-44",
-        purpose_reason=_SHIFT_PURPOSE_REASON,
-        uncertainty_kind=UncertaintyKind.NONE,
-        uncertainty_method=(
-            "No uncertainty is reported. The spread of the steps is stored beside it "
-            "(`stacking.registration_step_mad_px`)."
-        ),
-    ),
-    _context_metric(
-        STACKING_REGISTRATION_STEP_MAD_PX,
-        "px",
-        "How much the steps between neighboring exposures vary: the median absolute deviation.",
-        (
-            "The median of the absolute differences between each used step and the median step "
-            "(`stacking.registration_step_median_px`). It is not scaled to a standard deviation. A random "
-            "dither has a wide spread and a pure drift has a narrow one. A dither that happens every few "
-            "exposures changes fewer than half of the steps and leaves this value small."
-        ),
-        _SHIFT_SAMPLE,
-        "pipelines.stacking.post_processing.registration_shifts.step_summary",
-        register_entry="STK-44",
-        purpose_reason=_SHIFT_PURPOSE_REASON,
-    ),
-)
-
-
 _FIXED_PATTERN_NOTE = (
     "It is the same in every frame, so it is fixed-pattern noise: more frames do not average it down."
 )
@@ -1775,7 +1701,6 @@ STACKING_METRICS: tuple[MetricSpec, ...] = (
     *_SCIENCE_METRICS,
     *_NOISE_BREAKDOWN_METRICS,
     *_FRAME_SHAPE_METRICS,
-    *_SHIFT_METRICS,
 )
 
 # The gate name (as in the stack summary) mapped to the metric that stores it.

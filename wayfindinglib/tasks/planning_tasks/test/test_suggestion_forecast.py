@@ -300,6 +300,27 @@ def test_the_exposures_are_as_much_again_as_the_stack_holds(context: PlanningCon
     assert outlook.configuration_id == SETUP.id
 
 
+def test_an_offset_no_longer_in_use_is_replaced(
+    context: PlanningContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A suggestion asks for the offset the camera is measured at."""
+    library = _stacked(NGC_7331, 20)
+    profile = SimpleNamespace(
+        camera_name=SETTING.camera,
+        record_name=SETTING.camera,
+        name_aliases=[],
+        is_generic_fallback=False,
+        sensor_noise=[SimpleNamespace(gain="100", offset="25", binning="1x1")],
+    )
+    monkeypatch.setattr(
+        "wayfindinglib.analytics.result_quality.allowed_capture_values.profile_for_name",
+        lambda *_: profile,
+    )
+    row = _forecast(context, library).judge(_only(library)).exposures
+    assert row is not None
+    assert (row.gain, row.offset, row.binning) == (100, 25, 1)
+
+
 def test_the_gain_is_for_an_hour_by_the_clock(context: PlanningContext) -> None:
     """Downloads, dithers and one refocus leave 48 frames in an hour."""
     from astrometricslib._internal.stacking import noise_ratio_after

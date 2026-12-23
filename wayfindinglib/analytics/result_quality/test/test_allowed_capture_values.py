@@ -9,10 +9,13 @@ them, noted when only library frames show them).
 
 from types import SimpleNamespace
 
-from astrometricslib import FilterType
+import pytest
+
+from astrometricslib import CaptureSetting, FilterType
 from wayfindinglib.analytics.result_quality.allowed_capture_values import (
     NOT_MEASURED_NOTE,
     allowed_capture_values,
+    usable_offset,
 )
 from wayfindinglib.test.camera_profile_support import NO_CAMERAS
 
@@ -47,6 +50,24 @@ def test_a_measured_setting_is_accepted_and_text_becomes_numbers() -> None:
     assert allowed.settings_measured
     assert allowed.check(100, 10, 1).accepted
     assert allowed.check(200, None, 2).setting_measured is True
+
+
+@pytest.mark.parametrize(
+    ("measured", "offset", "expected"),
+    [
+        ([("0", "10", "1x1")], 0, 10),
+        ([("0", "10", "1x1")], 10, 10),
+        ([("0", "0", "1x1"), ("0", "10", "1x1")], 0, 0),
+        ([("100", "10", "1x1")], 0, 0),
+        ([], 0, 0),
+    ],
+)
+def test_new_frames_use_an_offset_the_camera_may_use(
+    measured: list[tuple[str, str, str]], offset: int, expected: int
+) -> None:
+    """An offset no longer in use is replaced at the same gain only."""
+    setting = CaptureSetting(camera="Test Cam", gain=0, offset=offset, binning=1)
+    assert usable_offset(allowed_capture_values(_profile(*measured)), setting) == expected
 
 
 def test_an_unmeasured_setting_is_refused_with_the_measured_list() -> None:

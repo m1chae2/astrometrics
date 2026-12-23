@@ -40,6 +40,11 @@ from astropy.time import Time
 
 from astrometricslib import CaptureSetting, FilterType, Target, Telescope
 from astrometricslib.parameters import resolve_parameter
+from wayfindinglib.analytics.result_quality.allowed_capture_values import (
+    AllowedCaptureValues,
+    allowed_capture_values_for_camera,
+    usable_offset,
+)
 from wayfindinglib.analytics.result_quality.capture_overheads import (
     AUTOFOCUS_RUNS_PER_HOUR,
     DITHER_EVERY_FRAMES,
@@ -334,6 +339,7 @@ class SuggestionForecast:
         self.inputs = LibraryInputs(context.astrometrics, context.butler, context.config)
         self.sky: NightSky | None = None
         self._models: dict[str, SkyModel] = {}
+        self._allowed: dict[str, AllowedCaptureValues] = {}
         if night is not None:
             from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
 
@@ -365,6 +371,26 @@ class SuggestionForecast:
         """
         direction = target_direction(target)
         return None if self.sky is None or direction is None else self.sky.clear_span(*direction)
+
+    def _offset_for(self, setting: CaptureSetting) -> int | None:
+        """Give the offset to take more frames of a setting with.
+
+        Parameters
+        ----------
+        setting : `CaptureSetting`
+            The setting of the frames already taken.
+
+        Returns
+        -------
+        offset : `int` or `None`
+            An offset the camera may use (see `usable_offset`).
+        """
+        allowed = self._allowed.get(setting.camera)
+        if allowed is None:
+            allowed = self._allowed[setting.camera] = allowed_capture_values_for_camera(
+                self._astrometrics, setting.camera, self._settings.values()
+            )
+        return usable_offset(allowed, setting)
 
     def overheads(self, exposure_s: float | None, filter_name: str | None = None) -> CaptureOverheads:
         """Give the time lost between exposures, reading the records once.
@@ -620,7 +646,7 @@ class SuggestionForecast:
                 exposure_s=length,
                 count=count,
                 gain=setting.gain,
-                offset=setting.offset,
+                offset=self._offset_for(setting),
                 binning=setting.binning,
             ),
             suggestion=SuggestionRecord(

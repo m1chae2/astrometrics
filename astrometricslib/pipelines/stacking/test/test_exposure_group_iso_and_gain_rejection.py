@@ -18,6 +18,7 @@ from astrometricslib.models.target import FrameRecord
 from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.stacking import stack_runner
 from astrometricslib.pipelines.stacking.processing.exposure_groups import (
+    find_frames_left_out_of_exposure_groups,
     plan_exposure_folding,
     split_frames_by_exposure,
     split_groups_by_night,
@@ -76,6 +77,46 @@ def test_a_short_list_is_never_folded_across_iso() -> None:
     same_iso = _frames(360.0, "200", 20) + _frames(300.0, "200", 3)
     folded = split_frames_by_exposure(same_iso)
     assert [len(group.frames) for group in folded] == [23]
+
+
+def _frames_at_offset(offset: int | None, count: int) -> list[FrameRecord]:
+    """Build 300 s frame records of one camera offset, all at gain 0.
+
+    Returns
+    -------
+    frames : `list`
+        `count` frames.
+    """
+    frames = _frames(300.0, "0", count)
+    for frame in frames:
+        frame.capture.offset = offset
+    return frames
+
+
+def test_frames_at_different_offsets_get_their_own_group() -> None:
+    """Each offset is stacked alone, so each gets the darks that match it."""
+    groups = split_frames_by_exposure(_frames_at_offset(0, 5) + _frames_at_offset(10, 6))
+    assert [{frame.capture.offset for frame in group.frames} for group in groups] == [{0}, {10}]
+    assert [len(group.frames) for group in groups] == [5, 6]
+
+
+def test_a_frame_with_no_offset_counts_as_offset_zero() -> None:
+    """A missing offset is filed as 0, so it does not split the group."""
+    assert len(split_frames_by_exposure(_frames_at_offset(0, 5) + _frames_at_offset(None, 5))) == 1
+
+
+def test_a_few_frames_at_another_offset_are_left_out_with_the_reason() -> None:
+    """Three frames are too few for a group and may not join the other."""
+    left_out = find_frames_left_out_of_exposure_groups(_frames_at_offset(10, 10) + _frames_at_offset(0, 3))
+    assert [frame.capture.offset for frame, _reason in left_out] == [0, 0, 0]
+    assert "at offset 0" in left_out[0][1]
+    assert "no group of that ISO and offset" in left_out[0][1]
+
+
+def test_small_sets_at_different_offsets_are_not_mixed() -> None:
+    """With too few frames for any group, the offsets still stay apart."""
+    groups = split_frames_by_exposure(_frames_at_offset(0, 3) + _frames_at_offset(10, 3))
+    assert [len(group.frames) for group in groups] == [3, 3]
 
 
 def test_frames_with_no_iso_are_grouped_by_exposure_alone() -> None:

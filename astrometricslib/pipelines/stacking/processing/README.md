@@ -6,7 +6,7 @@ Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 
 ## Steps
 
-1. **Sort the frames.** Frames are sorted into groups by exposure length. A length with too few frames joins the nearest similar length, or is left out with the reason.
+1. **Sort the frames.** Frames are sorted into groups by exposure length, ISO and camera offset. A length with too few frames joins the nearest similar length, or is left out with the reason.
 2. **Check each group stack.** Very short exposures are mostly black, and matching their frames in the usual way can lose light. They are matched more simply. The light in each group stack is then compared with that in its frames, and a group that lost much is left out.
 3. **Line up the groups.** Siril matches the stars of each group to a star catalog and moves the group onto the reference. Two cases need another way. A spectral group with few stars is placed by its *zero order*, the plain image of the star beside its spectrum. The Moon has no stars, so its images are compared directly.
 4. **Match the brightness.** The same isolated stars are measured in both groups. The typical ratio is the scale of the group. When faint and bright stars disagree, one scale cannot be right, and the group is left out.

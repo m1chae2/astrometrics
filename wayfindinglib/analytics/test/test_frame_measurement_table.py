@@ -23,6 +23,7 @@ from astrometricslib._internal.drivers import quality_store
 from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject
 from astrometricslib.api.quality import QualityMeasurements
+from astrometricslib.pipelines.shared.quality.metric_registry import get_metric_registry
 from astrometricslib.reports import MeasurementStatus, QualityMeasurement, SubjectLevel
 from wayfindinglib.analytics.capture_history import (
     BACKGROUND_METRIC,
@@ -45,7 +46,7 @@ def _measurement(
     minutes: int,
     *,
     target_id: str = "M 13",
-    version: int = 1,
+    version: int | None = None,
     channel: str | None = None,
     level: SubjectLevel = SubjectLevel.FRAME,
 ) -> QualityMeasurement:
@@ -71,7 +72,7 @@ def _measurement(
     """
     return QualityMeasurement(
         metric=metric,
-        definition_version=version,
+        definition_version=version or get_metric_registry().get(metric).definition_version,
         subject=QualitySubject(level=level, subject_id=subject, target_id=target_id, channel=channel),
         status=MeasurementStatus.MEASURED if value is not None else MeasurementStatus.NOT_MEASURED,
         value=value,

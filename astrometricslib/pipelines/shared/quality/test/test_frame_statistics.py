@@ -67,13 +67,6 @@ def test_detects_saturated_pixels(tmp_path: Path) -> None:
     assert metrics["saturated_pixel_fraction"] == pytest.approx(64 / (64 * 64))
 
 
-def test_fwhm_is_off_by_default(tmp_path: Path) -> None:
-    """FWHM costs ~50x the other metrics, so it must be opt-in."""
-    path = _write_frame(tmp_path / "frame.fits")
-
-    assert measure_frame_input_quality(path, saturation_threshold_adu=65000.0)["fwhm_px"] is None
-
-
 def test_unreadable_frame_yields_all_none(tmp_path: Path) -> None:
     """One bad frame must not abort a sweep across a whole target."""
     broken = tmp_path / "broken.fits"
@@ -84,7 +77,6 @@ def test_unreadable_frame_yields_all_none(tmp_path: Path) -> None:
     assert metrics == {
         "background_level": None,
         "saturated_pixel_fraction": None,
-        "fwhm_px": None,
     }
 
 

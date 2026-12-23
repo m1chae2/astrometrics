@@ -29,7 +29,7 @@ from wayfindinglib.analytics.result_quality.efficiency import (
     READ_NOISE_METRIC,
     SKY_NOISE_METRIC,
     SKY_RATE_METRIC,
-    STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC,
+    STAR_WIDTH_ARCSEC_METRIC,
     baseline_key,
     frame_observations_from_measurements,
 )
@@ -135,7 +135,7 @@ def _frame_rows(target: Target, sky: float = 0.5, width: float = 3.0) -> list[Qu
             capture_setting_id=2 if frame_is_spectral(frame) else 1,
         )
         for metric, version, value in (
-            (STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC, 1, width),
+            (STAR_WIDTH_ARCSEC_METRIC, 1, width),
             (SKY_RATE_METRIC, PINNED_METRIC_VERSIONS[SKY_RATE_METRIC], sky),
             (SKY_NOISE_METRIC, PINNED_METRIC_VERSIONS[SKY_NOISE_METRIC], (sky * 60.0) ** 0.5),
             (READ_NOISE_METRIC, PINNED_METRIC_VERSIONS[READ_NOISE_METRIC], 3.0),

@@ -44,11 +44,12 @@ ANGSTROM_PER_MILLIMETER = 1.0e7
 # The typical star width of a setup, used as the star-width basis before a
 # run has measured its own (for example inside the star-width estimator,
 # which cannot use the width it is about to measure). "Star width" means one
-# scale: the FWHM of the brightest stars of one raw frame, fitted with a
-# Gaussian (the stored metric `frame.star_width_gaussian_brightest_px`).
-# The default is its median over the 1,008 stored frames of the reference
-# setup (2.33 px); the tuner `foundation.typical_star_width` derives it for
-# each setup from the same stored frames.
+# scale: the FWHM of the middle star of one raw frame, as Siril measures it
+# (the stored metric `frame.star_width_moffat_px`). The default (2.33 px) is
+# the median over the 1,008 frames of the reference setup of the Gaussian
+# width of their brightest stars, the scale before Siril; the two scales
+# agree (ratio 1.00 on 127 frames). The tuner `foundation.typical_star_width`
+# derives it for each setup from its stored frames.
 TYPICAL_STAR_WIDTH_PX = TunedParameter(
     name="foundation.typical_star_width_px",
     default=2.33,
@@ -113,12 +114,15 @@ REFERENCE_SETUP_BASES: dict[RunBasis, float] = {
 class StarWidthEstimator(StrEnum):
     """Which measurement of star width a run recorded.
 
-    Each converts to the one star-width scale (the per-frame Gaussian of the
-    brightest stars) with a fixed ratio, so a typical run gets today's values
-    back whichever estimator it used.
+    Each converts to the one star-width scale (the width Siril measures on a
+    raw frame) with a fixed ratio, so a typical run gets today's values back
+    whichever estimator it used. The two Siril members are the star width of a
+    whole frame and of a whole stack. The others are for one clicked star and
+    for sizing the noise measurement's circles on a stack.
     """
 
-    FRAME_GAUSSIAN_BRIGHTEST = "frame Gaussian, brightest stars"
+    FRAME_SIRIL = "Siril, frame"
+    STACK_SIRIL = "Siril, stack"
     FRAME_GAUSSIAN = "frame Gaussian"
     FRAME_MOFFAT = "frame Moffat"
     STACK_GAUSSIAN = "stack Gaussian"
@@ -144,11 +148,17 @@ def _ratio(name: str, value: float, description: str) -> TunedParameter:
     )
 
 
-# Each estimator's width times its ratio gives the star-width scale. The
-# ratios are the median, over the reference setup's targets, of the target's
-# median per-frame Gaussian width (brightest stars) divided by the same
-# target's median width from the other estimator (copy of the library
-# database, 2026-11-16). Middle half of targets in brackets.
+# Each estimator's width times its ratio gives the star-width scale. Siril's
+# frame width is the scale itself. The other ratios are the median, over the
+# reference setup's targets, of the target's median per-frame width divided by
+# the same target's median width from the other estimator (copies of the
+# library database, 2026-11-16, and 2026-12-22 for Siril's stack width). Middle
+# half of targets in brackets.
+STAR_WIDTH_RATIO_STACK_SIRIL = _ratio(
+    "stack_siril",
+    1.03,
+    "The scale over the width Siril measures on a stack.",
+)
 STAR_WIDTH_RATIO_FRAME_GAUSSIAN = _ratio(
     "frame_gaussian",
     0.997,
@@ -168,6 +178,7 @@ _RATIO_BY_ESTIMATOR = {
     StarWidthEstimator.FRAME_GAUSSIAN: STAR_WIDTH_RATIO_FRAME_GAUSSIAN,
     StarWidthEstimator.FRAME_MOFFAT: STAR_WIDTH_RATIO_FRAME_MOFFAT,
     StarWidthEstimator.STACK_GAUSSIAN: STAR_WIDTH_RATIO_STACK_GAUSSIAN,
+    StarWidthEstimator.STACK_SIRIL: STAR_WIDTH_RATIO_STACK_SIRIL,
 }
 
 
@@ -184,8 +195,7 @@ def star_width_on_scale(width_px: float, estimator: StarWidthEstimator) -> float
     Returns
     -------
     width : `float`
-        The width on the scale of the per-frame Gaussian of the brightest
-        stars.
+        The width on the scale of Siril's frame width.
     """
     from astrometricslib.foundation.parameters import resolve
 
@@ -495,6 +505,7 @@ __all__ = [
     "STAR_WIDTH_RATIO_FRAME_GAUSSIAN",
     "STAR_WIDTH_RATIO_FRAME_MOFFAT",
     "STAR_WIDTH_RATIO_STACK_GAUSSIAN",
+    "STAR_WIDTH_RATIO_STACK_SIRIL",
     "TYPICAL_GUIDE_CYCLE_SECONDS",
     "TYPICAL_STAR_WIDTH_PX",
     "TYPICAL_TRAIL_WIDTH_PX",

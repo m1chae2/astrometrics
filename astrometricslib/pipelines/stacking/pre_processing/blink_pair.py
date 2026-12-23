@@ -50,6 +50,7 @@ from astrometricslib.pipelines.stacking.metrics import FRAME_SKY_UNEVENNESS
 from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import (
     split_into_batches,
     stored_frame_values,
+    stored_star_elongations,
 )
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 from astrometricslib.utilities.frame_identity import frame_subject_id
@@ -118,7 +119,7 @@ def choose_reference_stars(
         return []
     if top_level_adu is None:
         top_level_adu = plateau_saturation_level_adu(plane)
-    cells, _refusals = grid_candidates(sources, plane.shape, plane, top_level_adu)
+    cells = grid_candidates(sources, plane.shape, plane, top_level_adu)
     accepted = {(x, y) for cell in cells for x, y in cell}
     flux_of = {(float(s["x_centroid"]), float(s["y_centroid"])): float(s["flux"]) for s in sources}
     candidates = [(position, flux_of.get(position, 0.0)) for position in accepted]
@@ -337,7 +338,11 @@ def choose_blink_pair(
     others = [frame for frame in session if frame.path != path]
     if not others:
         return BlinkPair(found=False, path=path, reason="No other frame of this session is in the stack.")
-    elongations = stored_frame_values(target_id, FRAME_STAR_ELONGATION)
+    # Values of one definition only: the present one, or the earlier one for a
+    # target whose frames were never measured again.
+    elongations = stored_star_elongations(target_id) or stored_frame_values(
+        target_id, FRAME_STAR_ELONGATION, 1
+    )
     unevenness = stored_frame_values(target_id, FRAME_SKY_UNEVENNESS)
     numbers = {
         frame.path: (

@@ -3,35 +3,32 @@
 Description: A good stack is at least as sharp as the width its input frames
 predict. This module measures the star width (FWHM, full width at half
 maximum) of every frame in the stack, reusing the widths the frame quality
-step already stored and measuring the rest in parallel when it is safe to do
-so. It predicts the stack's width from them, with each frame weighted as the
-stacking program weighted it, and measures the star width of the stacked
-image. It sets the FWHM fields on the stack's quality summary.
+step already stored and measuring the rest with Siril. It predicts the stack's
+width from them, with each frame weighted as the stacking program weighted it,
+and measures the star width of the stacked image. It sets the FWHM fields on
+the stack's quality summary.
 """
 
 import logging
-import multiprocessing
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS
 from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.foundation.run_bases import StarWidthEstimator, record_star_width
 from astrometricslib.models.tuned_parameter import (
     HardcodedKind,
     ParameterRole,
     ParameterSource,
     TunedParameter,
 )
-from astrometricslib.utilities.exceptions import DATA_ERRORS
 
 logger = logging.getLogger(__name__)
 
 # The share of the stack's weight whose frames must have a measured star width
-# before the stack's expected width is given. A colour (CFA) frame with no
-# stored width cannot be measured here, so a night whose frames were never
-# measured drops out of the prediction; on NGC 6888 (Nikon D5300) 67 of 156
-# frames had no width, nearly all from the wider second night, and the
+# before the stack's expected width is given. A night whose frames could not be
+# measured drops out of the prediction. On NGC 6888 (Nikon D5300) 67 of 156
+# frames once had no width, nearly all from the wider second night, and the
 # prediction fell to 2.9 px against inputs of 4.7 px, so the sharpness gate
 # failed a stack that was not blurred. Below this share the expected width is
 # not given and the gate is not checked. Design estimate.
@@ -49,116 +46,13 @@ EXPECTED_FWHM_MINIMUM_WEIGHT_SHARE = TunedParameter(
 __all__ = ["measure_fwhm_degradation", "stored_frame_widths"]
 
 
-def _measure_one_frame_fwhm(path: str) -> float | None:
-    """Measure one frame's star width, or give `None`.
-
-    A module-level function so a worker process can run it. A frame that
-    cannot be read or measured is logged and skipped, not raised.
-
-    Parameters
-    ----------
-    path : `str`
-        Path of the frame to measure.
-
-    Returns
-    -------
-    fwhm : `float` or `None`
-        The median star width in pixels, or `None` if there is no width.
-    """
-    from astrometricslib.pipelines.astrometry.pre_processing.fwhm import measure_image_fwhm
-
-    try:
-        return measure_image_fwhm(path)
-    except (AstrometricsError, *FITS_READ_ERRORS, *DATA_ERRORS) as exc:
-        logger.debug("Skipping FWHM measurement for '%s': %s", path, exc)
-        return None
-
-
-def _fwhm_worker_count(frame_count: int) -> int:
-    """Choose how many processes measure the frames at once.
-
-    Uses the configured workers per job (``workers_per_job``, the
-    same setting the other parallel steps use), kept within the
-    available memory by `resolve_worker_counts`. One measurement of a 24
-    megapixel frame was measured to use about 1 GB; the helper's default
-    budget of 1.5 GB per worker covers that with margin. The count never
-    exceeds the number of frames. A process that is itself a daemon (such as a
-    `multiprocessing.Pool` worker) may not have child processes, so it
-    measures serially.
-
-    Parameters
-    ----------
-    frame_count : `int`
-        Number of frames to measure.
-
-    Returns
-    -------
-    worker_count : `int`
-        Number of worker processes; 1 means measure in this process.
-    """
-    import multiprocessing
-
-    if frame_count < 2 or multiprocessing.current_process().daemon:
-        return 1
-    try:
-        from astrometricslib.foundation.config import get_configuration
-        from astrometricslib.utilities.concurrency import resolve_worker_counts
-
-        counts = resolve_worker_counts("1", get_configuration().get_workers_per_job())
-    except (AstrometricsError, OSError, ValueError) as configuration_error:
-        logger.debug("Measuring FWHM serially; worker count unavailable: %s", configuration_error)
-        return 1
-    return max(1, min(counts.inner_worker_count, frame_count))
-
-
-def _measure_frame_fwhms(paths: list[str], worker_count: int) -> list[float | None]:
-    """Measure the star width of each frame, keeping the order of `paths`.
-
-    Parameters
-    ----------
-    paths : `list` [`str`]
-        Frame paths to measure.
-    worker_count : `int`
-        Number of worker processes; 1 measures in this process.
-
-    Returns
-    -------
-    fwhms : `list` [`float` or `None`]
-        One width per path, in the same order; `None` where a frame was
-        skipped.
-    """
-    if worker_count > 1 and len(paths) > 1:
-        from concurrent.futures import ProcessPoolExecutor
-        from concurrent.futures.process import BrokenProcessPool
-
-        try:
-            # "spawn", never "fork": the backend runs many threads, and
-            # Python's documentation warns that forking a program with
-            # threads is unsafe (the child can inherit a lock that another
-            # thread held). The worker function is at module level and its
-            # argument is a path string, so it can be sent to a fresh
-            # process. A script that reaches this pool needs an
-            # ``if __name__ == "__main__":`` guard, because "spawn" imports
-            # the script again in each worker.
-            with ProcessPoolExecutor(
-                max_workers=worker_count, mp_context=multiprocessing.get_context("spawn")
-            ) as executor:
-                return list(executor.map(_measure_one_frame_fwhm, paths))
-        except (BrokenProcessPool, OSError) as pool_error:
-            logger.warning("Parallel FWHM measurement failed (%s); measuring serially.", pool_error)
-    return [_measure_one_frame_fwhm(path) for path in paths]
-
-
 def stored_frame_widths(target_id: str, frames: Sequence[Any], configuration: Any = None) -> dict[str, float]:
     """Read the star widths the frame quality step already stored.
 
-    The frame quality step stores each raw frame's
-    ``frame.star_width_gaussian_brightest_px``, the value of
-    `measure_fwhm_from_data` on the frame. That is the same estimator, on the
-    same pixels, as `measure_image_fwhm` on the frame's file, so the stack
-    check can use it instead of measuring the frame again. Only measured rows
-    of the metric's current definition, for the whole frame (not one color
-    plane), are used.
+    The stored width (``frame.star_width_moffat_px``) and the width of the
+    stack are both the middle star of Siril's list (`star_shapes`), so they can
+    be compared. Only measured rows of the metric's present definition are
+    used, so a width measured in an earlier way is never mixed in.
 
     Parameters
     ----------
@@ -178,16 +72,12 @@ def stored_frame_widths(target_id: str, frames: Sequence[Any], configuration: An
     from astrometricslib._internal.drivers.quality_store import MAXIMUM_SUBJECT_IDS_PER_QUERY, QualityStore
     from astrometricslib.models.quality.measurement import MeasurementStatus
     from astrometricslib.pipelines.shared.quality.metrics import (
-        FRAME_METRICS,
-        FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX,
+        FRAME_STAR_WIDTH_MOFFAT_PX,
+        definition_version_of,
     )
     from astrometricslib.utilities.frame_identity import frame_subject_id
 
-    version = next(
-        spec.definition_version
-        for spec in FRAME_METRICS
-        if spec.name == FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX
-    )
+    version = definition_version_of(FRAME_STAR_WIDTH_MOFFAT_PX)
     path_by_subject = {frame_subject_id(frame.path, target_id): frame.path for frame in frames}
     subjects = list(path_by_subject)
     widths: dict[str, float] = {}
@@ -195,7 +85,7 @@ def stored_frame_widths(target_id: str, frames: Sequence[Any], configuration: An
         store = QualityStore.from_configuration(configuration)
         for start in range(0, len(subjects), MAXIMUM_SUBJECT_IDS_PER_QUERY):
             for row in store.query(
-                metric=FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX,
+                metric=FRAME_STAR_WIDTH_MOFFAT_PX,
                 target_id=target_id,
                 library_only=True,
                 subject_ids=subjects[start : start + MAXIMUM_SUBJECT_IDS_PER_QUERY],
@@ -257,7 +147,6 @@ def measure_fwhm_degradation(
     summary: Any,
     stacked_path: str,
     target_frames: list[Any],
-    stacked_fwhm: float | None = None,
     *,
     diagnostics: dict | None = None,
     stack_weight: str | None = None,
@@ -265,19 +154,13 @@ def measure_fwhm_degradation(
 ) -> None:
     """Compare the stacked image's sharpness against its input frames.
 
-    Measured with the same `measure_image_fwhm` function on both sides. Every
+    Both sides are measured with Siril (`star_shapes`). Every
     frame in the stack counts, so a stack of several nights is judged against
     all of them, and adding or removing one frame changes the numbers. A
     frame whose width the frame quality step already stored (`stored_widths`)
     is not measured again. The stack is compared with the width its inputs
     predict (see `expected_stack_fwhm`), with each frame weighted as the
     stacking program weighted it, not with their median.
-
-    A stack combined from exposure groups arrives with its width already
-    measured, away from the cores that the combine patched (see
-    `stack_runner._measure_combined_fwhm`); that value is used instead of
-    measuring the file, which would pick those patched cores as its
-    brightest stars.
 
     Sets `summary.stacking_metrics`' FWHM fields in place.
 
@@ -289,8 +172,6 @@ def measure_fwhm_degradation(
         The stacked image.
     target_frames : `list`
         The frames given to the stage.
-    stacked_fwhm : `float`, optional
-        The stack's width, when it was already measured.
     diagnostics : `dict`, optional
         What the stacking run reported. It says which frames are in the stack
         and their weights (see `determine_stack_members`). Without it every
@@ -301,7 +182,7 @@ def measure_fwhm_degradation(
         Widths already measured with the same estimator, by frame path (see
         `stored_frame_widths`).
     """
-    from astrometricslib.pipelines.astrometry.pre_processing.fwhm import measure_image_fwhm
+    from astrometricslib.pipelines.shared.quality.star_shapes import measure_star_shapes
     from astrometricslib.pipelines.stacking.post_processing.stack_quality import (
         expected_stack_fwhm,
     )
@@ -309,11 +190,8 @@ def measure_fwhm_degradation(
     frames, weights = _stack_frames_and_weights(target_frames, diagnostics, stack_weight)
     known = dict(stored_widths or {})
     missing_paths = list(dict.fromkeys(frame.path for frame in frames if frame.path not in known))
-    if missing_paths:
-        measured = _measure_frame_fwhms(missing_paths, _fwhm_worker_count(len(missing_paths)))
-        known.update({
-            path: width for path, width in zip(missing_paths, measured, strict=True) if width is not None
-        })
+    shapes = measure_star_shapes([*missing_paths, stacked_path])
+    known.update({path: shapes[path].width_px for path in missing_paths if shapes[path].width_px is not None})
 
     input_fwhms: list[float] = []
     input_weights: list[float] = []
@@ -345,7 +223,5 @@ def measure_fwhm_degradation(
                 100.0 * minimum_share,
             )
 
-    if stacked_fwhm is None:
-        stacked_fwhm = measure_image_fwhm(stacked_path)
-    if stacked_fwhm is not None:
-        summary.stacking_metrics.stacked_fwhm_px = stacked_fwhm
+    summary.stacking_metrics.stacked_fwhm_px = shapes[stacked_path].width_px
+    record_star_width(shapes[stacked_path].width_px, StarWidthEstimator.STACK_SIRIL)

@@ -126,13 +126,14 @@ class QualityBlocks:
             cut. ``peak_over_sky_noise``, ``edge_distance_px``,
             ``coverage_fraction``, the photometry circle and sky ring radii
             and the neighbor counts say whether the star is measurable. The
-            core shape is ``star_elongation`` (from the same second-moment
-            estimator as the frame's ``frame.star_elongation``),
+            core shape is ``star_elongation`` (from the light inside a fitted
+            ellipse; a whole frame's elongation comes from Siril and reads
+            higher for stretched stars),
             ``star_elongation_angle_deg``,
             ``star_elongation_position_angle_deg`` (on the sky, when the
             image is plate solved), ``star_shape_judgeable`` with
             ``star_shape_note``, and ``trailing_elongation_limit`` (the
-            stacking limit for a trailed frame).
+            limit for one trailed star).
 
         Notes
         -----

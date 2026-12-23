@@ -55,6 +55,7 @@ def camera_rows(
     *,
     level: SubjectLevel | None = None,
     subject_id_prefix: str | None = None,
+    definition_version: int | None = None,
 ) -> list[tuple[QualityMeasurement, CaptureSetting]]:
     """Read the newest stored rows of one metric that a camera took.
 
@@ -70,6 +71,8 @@ def camera_rows(
         Only subjects of this level.
     subject_id_prefix : `str`, optional
         Only subjects whose id starts with this text.
+    definition_version : `int`, optional
+        Only rows measured with this definition of the metric.
 
     Returns
     -------
@@ -94,6 +97,7 @@ def camera_rows(
         (row, settings[row.subject.capture_setting_id])
         for row in found
         if row.value is not None
+        and (definition_version is None or row.definition_version == definition_version)
         and row.subject.capture_setting_id is not None
         and row.subject.capture_setting_id in settings
     ]

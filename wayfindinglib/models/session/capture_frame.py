@@ -48,12 +48,16 @@ class CaptureFrame(BaseModel):
     background_adu : `float` or `None`
         Median pixel value of the frame, in ADU (the camera's counts).
     star_width_arcsec : `float` or `None`
-        Star width (FWHM of a Moffat fit) from the stored measurement
+        Star width (FWHM) from the stored measurement
         ``frame.star_width_moffat_arcsec``, in arcseconds.
     roundness : `float` or `None`
         Star roundness: the narrow axis divided by the wide one, so 1.0 is a
         circle and lower is more elongated. It is the inverse of the stored
         measurement ``frame.star_elongation``.
+    star_definition_version : `int` or `None`
+        How the star width and roundness were measured (the definition version
+        of their stored rows). Frames of two versions are not comparable.
+        `None` when the frame has neither.
     altitude_deg : `float` or `None`
         Altitude of the pointing, in degrees.
     azimuth_deg : `float` or `None`
@@ -82,6 +86,7 @@ class CaptureFrame(BaseModel):
     background_adu: float | None = Field(default=None, alias="backgroundAdu")
     star_width_arcsec: float | None = Field(default=None, alias="starWidthArcsec")
     roundness: float | None = None
+    star_definition_version: int | None = Field(default=None, alias="starDefinitionVersion")
     altitude_deg: float | None = Field(default=None, alias="altitudeDeg")
     azimuth_deg: float | None = Field(default=None, alias="azimuthDeg")
     pier_side: str | None = Field(default=None, alias="pierSide")

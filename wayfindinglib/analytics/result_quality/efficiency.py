@@ -15,12 +15,13 @@ How a frame's efficiency is found
 ---------------------------------
 Each frame has up to three factors, each from 0 to 1:
 
-* Seeing. The reference star width over the frame's effective star width,
-  raised to a power that depends on the science goal. The width is the
-  registered effective width (`frame.star_width_effective_arcsec`), which
-  already includes the pixel blur. No new constant is fitted. That width
-  reads about 3 to 6 percent low for stars with wings, so the seeing factor
-  reads slightly high.
+* Seeing. The reference star width over the frame's star width, raised to a
+  power that depends on the science goal. The width is the registered star
+  width (`frame.star_width_moffat_arcsec`), which includes the pixel blur. No
+  new constant is fitted. A frame that was last measured with the earlier
+  definition of that metric is compared only with a reference made from such
+  frames (`star_width_key`); that width had the pixel blur taken out, so it is
+  added back here.
 * Sky brightness. The reference sky rate over the frame's sky rate. Only
   where the reference has a sky rate.
 * Read noise. The share of the frame's noise that is sky photon noise.
@@ -62,6 +63,12 @@ from astrometricslib.parameters import (
     resolve_parameter,
 )
 from astrometricslib.reports import MeasurementStatus, QualityMeasurement
+from wayfindinglib.analytics.star_definitions import (
+    EARLIER_STAR_DEFINITION,
+    PRESENT_STAR_DEFINITION,
+    STAR_DEFINITIONS,
+    most_used_definition,
+)
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
 from wayfindinglib.models.quality.efficiency import (
     EfficiencyFactor,
@@ -82,16 +89,15 @@ PIXEL_BLUR_FWHM_SQUARED_FACTOR = 2.0 * math.log(2.0) / 3.0
 A pixel is a square of width 1 in these units. The blur of a square pixel,
 matched to a Gaussian of the same variance, widens a star's full width at half
 maximum by ``2 ln 2 / 3`` in squared pixels. This is a mathematical value, not
-a tuned one. It is a copy of the science library's constant of the same name;
-a test checks that the two agree.
+a tuned one.
 """
 
-STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC = "frame.star_width_effective_arcsec"
+STAR_WIDTH_ARCSEC_METRIC = "frame.star_width_moffat_arcsec"
 SKY_RATE_METRIC = "frame.sky_rate_e_per_s_per_px"
 SKY_NOISE_METRIC = "frame.sky_noise_e"
 READ_NOISE_METRIC = "frame.read_noise_e"
 PINNED_METRIC_VERSIONS: dict[str, int] = {
-    STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC: 1,
+    STAR_WIDTH_ARCSEC_METRIC: PRESENT_STAR_DEFINITION,
     SKY_RATE_METRIC: 3,
     SKY_NOISE_METRIC: 3,
     READ_NOISE_METRIC: 2,
@@ -253,8 +259,44 @@ SOURCE_LIMITED_VARIANCE_RATIO = TunedParameter(
 electrons) is at least this multiple of the sky variance. At a ratio of 1 the
 source's own noise is as large as the sky's. Design estimate."""
 
+
 # --- Baseline
-STAR_WIDTH_NIGHTLY_SPREAD_KEY = "frame.star_width_effective_arcsec.nightly_spread"
+def star_width_key(version: int) -> str:
+    """Name a reference's star width for one definition of the metric.
+
+    Parameters
+    ----------
+    version : `int`
+        The definition version of the frames' star widths.
+
+    Returns
+    -------
+    key : `str`
+        The key in `EfficiencyReference.factors`. Each version has its own, so
+        a frame is never compared with a width measured in another way.
+    """
+    if version == PRESENT_STAR_DEFINITION:
+        return STAR_WIDTH_ARCSEC_METRIC
+    return f"{STAR_WIDTH_ARCSEC_METRIC}@{version}"
+
+
+def nightly_spread_key(version: int) -> str:
+    """Name the night-to-night spread of a baseline's star width.
+
+    Parameters
+    ----------
+    version : `int`
+        The definition version of the star widths.
+
+    Returns
+    -------
+    key : `str`
+        For the present version `STAR_WIDTH_NIGHTLY_SPREAD_KEY`.
+    """
+    return f"{star_width_key(version)}.nightly_spread"
+
+
+STAR_WIDTH_NIGHTLY_SPREAD_KEY = "frame.star_width_moffat_arcsec.nightly_spread"
 """Key, in a baseline reference's factors, of the one-standard-deviation spread
 of the nightly median star widths (sample standard deviation, in arcseconds).
 It is not a factor of eta. It tells a reader how far a night's width may sit
@@ -352,8 +394,12 @@ class FrameObservation(BaseModel):
         The exposure time of the frame, in seconds. Falls back on the
         capture setting's exposure.
     star_width_effective_arcsec : `float` or `None`
-        The effective star width (`frame.star_width_effective_arcsec`), in
-        arcseconds.
+        The star width with the blur of the pixel in it, in arcseconds
+        (`frame.star_width_moffat_arcsec`; for the earlier definition of that
+        metric, which leaves the pixel's blur out, with the blur added).
+    star_definition_version : `int`
+        The definition version of the star width. Widths of two versions are
+        not comparable.
     sky_rate_e_per_s_per_px : `float` or `None`
         The sky background (`frame.sky_rate_e_per_s_per_px`), in electrons
         per second per pixel.
@@ -384,6 +430,7 @@ class FrameObservation(BaseModel):
     target_id: str | None = None
     exposure_s: float | None = Field(default=None, gt=0.0)
     star_width_effective_arcsec: float | None = Field(default=None, gt=0.0)
+    star_definition_version: int = PRESENT_STAR_DEFINITION
     sky_rate_e_per_s_per_px: float | None = Field(default=None, ge=0.0)
     sky_noise_e: float | None = Field(default=None, ge=0.0)
     read_noise_e: float | None = Field(default=None, ge=0.0)
@@ -433,7 +480,10 @@ class BaselineNight(BaseModel):
     night_id : `str`
         The observing night.
     median_star_width_effective_arcsec : `float` or `None`
-        The median effective star width of the night's kept frames.
+        The median star width of the night's kept frames.
+    star_definition_version : `int`
+        How those widths were measured. A night whose frames were measured in
+        two ways gives the median of the more numerous ones.
     median_sky_rate_e_per_s_per_px : `float` or `None`
         The median sky rate of the night's kept frames.
     frame_count : `int`
@@ -444,6 +494,7 @@ class BaselineNight(BaseModel):
 
     night_id: str
     median_star_width_effective_arcsec: float | None = None
+    star_definition_version: int = PRESENT_STAR_DEFINITION
     median_sky_rate_e_per_s_per_px: float | None = None
     frame_count: int = Field(default=0, ge=0)
 
@@ -637,11 +688,10 @@ def physical_reference(
     factors: dict[str, float] = {}
     if typical_seeing_fwhm_arcsec and typical_seeing_fwhm_arcsec > 0.0:
         pixel_term_squared = PIXEL_BLUR_FWHM_SQUARED_FACTOR * pixel_scale_arcsec**2
-        factors[STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC] = math.sqrt(
-            diffraction**2 + typical_seeing_fwhm_arcsec**2 + pixel_term_squared
-        )
+        width = math.sqrt(diffraction**2 + typical_seeing_fwhm_arcsec**2 + pixel_term_squared)
+        factors.update({star_width_key(version): width for version in STAR_DEFINITIONS})
     else:
-        not_included[STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC] = (
+        not_included[STAR_WIDTH_ARCSEC_METRIC] = (
             "The site's typical seeing is not set, so there is no best star width to compare against."
         )
     return ReferenceOutcome(
@@ -738,7 +788,7 @@ def build_baseline_nights(observations: Iterable[FrameObservation]) -> list[Base
     nights : `list` [`BaselineNight`]
         One entry per night, in night order.
     """
-    widths: dict[str, list[float]] = {}
+    widths: dict[str, list[tuple[int, float]]] = {}
     rates: dict[str, list[float]] = {}
     counts: dict[str, int] = {}
     for observation in observations:
@@ -747,13 +797,24 @@ def build_baseline_nights(observations: Iterable[FrameObservation]) -> list[Base
         night = observation.night_id
         counts[night] = counts.get(night, 0) + 1
         if observation.star_width_effective_arcsec is not None:
-            widths.setdefault(night, []).append(observation.star_width_effective_arcsec)
+            widths.setdefault(night, []).append((
+                observation.star_definition_version,
+                observation.star_width_effective_arcsec,
+            ))
         if observation.sky_rate_e_per_s_per_px is not None:
             rates.setdefault(night, []).append(observation.sky_rate_e_per_s_per_px)
+    versions = {
+        night: most_used_definition(version for version, _ in widths.get(night, ())) for night in counts
+    }
     return [
         BaselineNight(
             night_id=night,
-            median_star_width_effective_arcsec=float(np.median(widths[night])) if night in widths else None,
+            median_star_width_effective_arcsec=(
+                float(np.median([width for version, width in widths[night] if version == versions[night]]))
+                if night in widths
+                else None
+            ),
+            star_definition_version=versions[night],
             median_sky_rate_e_per_s_per_px=float(np.median(rates[night])) if night in rates else None,
             frame_count=counts[night],
         )
@@ -782,22 +843,31 @@ def baseline_reference(nights: Sequence[BaselineNight], key: str) -> ReferenceOu
     outcome : `ReferenceOutcome`
         The reference named ``baseline:<key>``, or ``None`` with a reason.
     """
-    width_values = [
-        n.median_star_width_effective_arcsec for n in nights if n.median_star_width_effective_arcsec
-    ]
     rate_values = [n.median_sky_rate_e_per_s_per_px for n in nights if n.median_sky_rate_e_per_s_per_px]
     factors: dict[str, float] = {}
     not_included: dict[str, str] = {
         CAUSE_TRANSPARENCY: TRANSPARENCY_NOT_INCLUDED_REASON,
     }
-    for name, values, label in (
-        (STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC, width_values, "star width"),
-        (SKY_RATE_METRIC, rate_values, "sky rate"),
+    for name, spread_key, values, label in (
+        *(
+            (
+                star_width_key(version),
+                nightly_spread_key(version),
+                [
+                    n.median_star_width_effective_arcsec
+                    for n in nights
+                    if n.median_star_width_effective_arcsec and n.star_definition_version == version
+                ],
+                "star width measured this way",
+            )
+            for version in STAR_DEFINITIONS
+        ),
+        (SKY_RATE_METRIC, None, rate_values, "sky rate"),
     ):
         if len(values) >= resolve_parameter(MINIMUM_NIGHTS_FOR_BASELINE).value:
             factors[name] = float(np.percentile(values, resolve_parameter(BASELINE_PERCENTILE).value))
-            if name == STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC:
-                factors[STAR_WIDTH_NIGHTLY_SPREAD_KEY] = float(np.std(values, ddof=1))
+            if spread_key is not None:
+                factors[spread_key] = float(np.std(values, ddof=1))
         else:
             not_included[name] = (
                 f"Only {len(values)} night(s) with a {label}; a baseline needs "
@@ -1054,7 +1124,8 @@ def frame_efficiency(
 
     # Seeing.
     exponent = seeing_exponent(goal, regime.regime)
-    reference_width = reference.factors.get(STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC)
+    width_key = star_width_key(observation.star_definition_version)
+    reference_width = reference.factors.get(width_key)
     if exponent is None:
         factors.append(
             _left_out_factor(CAUSE_SEEING, _SEEING_NOT_A_TIME_LOSS[goal], recoverable_with_time=False)
@@ -1063,9 +1134,7 @@ def frame_efficiency(
         factors.append(
             _left_out_factor(
                 CAUSE_SEEING,
-                reference.not_included.get(
-                    STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC, "The reference has no star width."
-                ),
+                reference.not_included.get(width_key, "The reference has no star width."),
             )
         )
     elif observation.star_width_effective_arcsec is None:
@@ -1389,11 +1458,34 @@ def split_kept_frame_deficit(
 # -----------------------------------------------------------------------------
 
 _FIELD_BY_METRIC = {
-    STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC: "star_width_effective_arcsec",
+    STAR_WIDTH_ARCSEC_METRIC: "star_width_effective_arcsec",
     SKY_RATE_METRIC: "sky_rate_e_per_s_per_px",
     SKY_NOISE_METRIC: "sky_noise_e",
     READ_NOISE_METRIC: "read_noise_e",
 }
+
+
+def with_pixel_blur(width_arcsec: float, pixel_scale_arcsec: float | None) -> float:
+    """Add the pixel's blur to a star width of the earlier definition.
+
+    That width had the blur taken out. The present width has it in, and so
+    have the reference widths.
+
+    Parameters
+    ----------
+    width_arcsec : `float`
+        The width.
+    pixel_scale_arcsec : `float` or `None`
+        The pixel scale. Without one the width is given back as it is.
+
+    Returns
+    -------
+    width_arcsec : `float`
+        The width with the blur in it.
+    """
+    if not pixel_scale_arcsec:
+        return width_arcsec
+    return math.sqrt(width_arcsec**2 + PIXEL_BLUR_FWHM_SQUARED_FACTOR * pixel_scale_arcsec**2)
 
 
 def frame_observations_from_measurements(
@@ -1406,13 +1498,15 @@ def frame_observations_from_measurements(
 ) -> list[FrameObservation]:
     """Turn stored frame measurements into `FrameObservation` values.
 
-    Only frame-level rows of the four metrics in `PINNED_METRIC_VERSIONS`
-    are read. For each frame and metric the newest row is used. A row of
-    another definition version is not used; the field is then missing with
-    the reason "remeasure" (issue #95). A ``not_measured`` row leaves the
-    field missing with the row's reason. An ``assumed`` row is used, and the
-    field is listed in `assumed_fields`, except for the read noise: an
-    assumed read noise is not a measurement, so the field stays missing.
+    Only frame-level rows of the four metrics in `PINNED_METRIC_VERSIONS` are
+    read. For each frame and metric the newest row is used. A row of another
+    definition version is not used; the field is then missing with the reason
+    "remeasure" (issue #95). A star width of the earlier definition is used,
+    marked as such, so it is only compared with its own kind. A
+    ``not_measured`` row leaves the field missing with the row's reason. An
+    ``assumed`` row is used, and the field is listed in `assumed_fields`,
+    except for the read noise: an assumed read noise is not a measurement, so
+    the field stays missing.
     A color frame measured plane by plane gives one value, the median over
     its planes.
 
@@ -1450,9 +1544,13 @@ def frame_observations_from_measurements(
     per_frame: dict[str, dict[str, list[float]]] = {}
     assumed: dict[str, set[str]] = {}
     missing: dict[str, dict[str, str]] = {}
+    earlier_width_frames: set[str] = set()
     for (frame_id, metric, _channel), row in newest.items():
         field = _FIELD_BY_METRIC[metric]
         pinned = PINNED_METRIC_VERSIONS[metric]
+        if metric == STAR_WIDTH_ARCSEC_METRIC and row.definition_version == EARLIER_STAR_DEFINITION:
+            earlier_width_frames.add(frame_id)
+            pinned = EARLIER_STAR_DEFINITION
         if row.definition_version != pinned:
             missing.setdefault(frame_id, {})[field] = (
                 f"{metric} is definition version {row.definition_version}; this code needs version "
@@ -1477,6 +1575,14 @@ def frame_observations_from_measurements(
         values = {field: float(np.median(numbers)) for field, numbers in per_frame.get(frame_id, {}).items()}
         for field in values:
             missing.get(frame_id, {}).pop(field, None)
+        version = PRESENT_STAR_DEFINITION
+        if frame_id in earlier_width_frames:
+            version = EARLIER_STAR_DEFINITION
+            field = _FIELD_BY_METRIC[STAR_WIDTH_ARCSEC_METRIC]
+            if field in values:
+                values[field] = with_pixel_blur(
+                    values[field], setting.pixel_scale_arcsec if setting else None
+                )
         direction = (direction_by_frame or {}).get(frame_id)
         observations.append(
             FrameObservation(
@@ -1488,6 +1594,7 @@ def frame_observations_from_measurements(
                 ra_deg=direction[0] if direction else None,
                 dec_deg=direction[1] if direction else None,
                 set_aside_reason=(set_aside_reason_by_frame or {}).get(frame_id),
+                star_definition_version=version,
                 assumed_fields=tuple(sorted(assumed.get(frame_id, set()))),
                 missing_reasons=missing.get(frame_id, {}),
                 **values,

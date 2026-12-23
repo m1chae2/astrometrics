@@ -83,7 +83,6 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE,
-    MINIMUM_PROPAGATED_SIGNAL_TO_NOISE,
 )
 
 SPECTRA_GATE_NAME = "spectra_extracted"
@@ -569,7 +568,7 @@ def spectrum_notice_measurements(
         uncertain. The value counts the spectra and the reason names them. A
         notice that applies to none has no row.
     """
-    minimum = float(resolve(MINIMUM_PROPAGATED_SIGNAL_TO_NOISE).value)
+    minimum = float(resolve(MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE).value)
     assumptions = sorted({record.noise_assumptions for record in records if record.noise_assumptions})
     noticed = (
         (

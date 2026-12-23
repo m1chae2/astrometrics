@@ -111,6 +111,11 @@ from astropy.coordinates import Angle, SkyCoord
 from astropy.time import Time
 from pydantic import Field
 
+from astrometricslib._internal.drivers.stored_quality import (
+    SIGNAL_TO_NOISE_SOURCE,
+    SIGNAL_TO_NOISE_SOURCE_KEY,
+    SPECTRUM_SIGNAL_TO_NOISE_SQL,
+)
 from astrometricslib.foundation.errors import InvalidArgumentError, StorageError
 from astrometricslib.foundation.storage import library_files
 from astrometricslib.foundation.storage.data_versions import STARS_KIND, TARGETS_KIND, bump_data_version
@@ -537,7 +542,7 @@ They are the values of `VERDICT_DETECTED` and `VERDICT_POSSIBLE` in
 `astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector`.
 The drivers do not import the pipelines, so the words are repeated here."""
 
-_BEST_SPECTRUM_ORDER = "ORDER BY signal_to_noise IS NULL, signal_to_noise DESC, spectrum_key LIMIT 1"
+_BEST_SPECTRUM_ORDER = f"ORDER BY {SPECTRUM_SIGNAL_TO_NOISE_SQL} DESC NULLS LAST, spectrum_key LIMIT 1"
 """Puts a star's best spectrum first: the highest signal-to-noise ratio; a
 spectrum with no ratio ranks last, and the oldest of equals wins (the one
 `StellarObject.spectrum` gives)."""
@@ -965,6 +970,7 @@ FRAME_QUALITY_KEYS = (
     ("starRoundness", "star_roundness"),
     ("skyLevelAdu", "sky_level_adu"),
     ("saturatedFraction", "saturated_fraction"),
+    ("starWidthMethod", "_star_width_method"),
     ("skyLevelMethod", "_sky_level_method"),
     ("saturatedFractionLimitAdu", "_saturated_fraction_limit_adu"),
     ("registrationDxPx", "_registration_dx_px"),
@@ -3405,6 +3411,7 @@ def _spectrum_result_json(spectrum: Any) -> str:
 
     record = spectrum.model_dump(mode="json", exclude={"data"})
     record["quality"]["classification_rms_limit"] = spectrum.quality._classification_rms_limit
+    record["quality"][SIGNAL_TO_NOISE_SOURCE_KEY] = SIGNAL_TO_NOISE_SOURCE
     record["data_meta"] = {
         key: value for key, value in _plain_meta(spectrum.data.meta).items() if key != EXTRA_ARRAYS_KEY
     }

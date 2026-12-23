@@ -18,8 +18,8 @@ time and the finder's settings. It is used only while all of them still match,
 so a changed file or a changed setting always finds the stars again. Nothing
 is ever written next to a raw frame.
 
-The photometry circle is sized from this image's own star width, measured
-first the way a run measures it, so it fits the stars on screen whichever
+The photometry circle is sized from this image's own star width, which Siril
+measures, so it fits the stars on screen whichever
 setup is active. Only when no star can be measured does it fall back to the
 active setup's typical width. The finder itself is built exactly as the run
 builds it: for a mono image it sizes its kernel from the image's measured
@@ -42,7 +42,6 @@ from astrometricslib.foundation.paths import scratch_directory
 from astrometricslib.foundation.run_bases import StarWidthEstimator, record_star_width, star_width_on_scale
 from astrometricslib.models.quality.detections import PointSourceScore, StarDetection
 from astrometricslib.models.quality.image_measurements import FoundStars
-from astrometricslib.pipelines.astrometry.pre_processing.fwhm import measure_fwhm_from_data
 from astrometricslib.pipelines.astrometry.pre_processing.source_detection import (
     SOURCE_DETECTOR_KERNEL_FWHM_PX,
     SOURCE_DETECTOR_ROUNDNESS_RANGE,
@@ -59,6 +58,7 @@ from astrometricslib.pipelines.astrometry.processing.star_detection import (
     find_unique_stars,
 )
 from astrometricslib.pipelines.shared.quality.star_profile_fitting import STAR_FINDER_THRESHOLD_SIGMA
+from astrometricslib.pipelines.shared.quality.star_shapes import measure_star_shapes
 from astrometricslib.pipelines.shared.stack_sidecar import (
     read_stamped_record,
     sidecar_path,
@@ -123,27 +123,6 @@ def find_star_centers(data: np.ndarray) -> list[tuple[float, float]]:
         )
         for source in unique_sources
     ]
-
-
-def _star_width_estimator(stack_frame_count: int) -> StarWidthEstimator:
-    """Choose how the measured width converts to the one star-width scale.
-
-    Parameters
-    ----------
-    stack_frame_count : `int`
-        The ``STACKCNT`` card of the image, 0 when it has none.
-
-    Returns
-    -------
-    estimator : `StarWidthEstimator`
-        The stack estimator for a stack of two or more frames, else the frame
-        estimator of the brightest stars, which is the scale itself.
-    """
-    return (
-        StarWidthEstimator.STACK_GAUSSIAN
-        if stack_frame_count > 1
-        else StarWidthEstimator.FRAME_GAUSSIAN_BRIGHTEST
-    )
 
 
 def measure_detections_in_file(path: str) -> FoundStars:
@@ -212,8 +191,7 @@ def save_run_detections(path: str, viewing: ViewingStars | None = None) -> bool:
         if viewing is None:
             measurement, dropped = _find_detections(path)
         else:
-            data, _is_color_frame = _plane_of(image)
-            measurement = _build_measurement(data, image.header, viewing)
+            measurement = _build_measurement(path, image.header, viewing)
             dropped = (
                 _dropped_records(viewing.report) if isinstance(viewing.report, PointSourceReport) else []
             )
@@ -261,7 +239,7 @@ def _find_detections(path: str) -> tuple[FoundStars, list[dict[str, Any]]]:
         threshold_sigma=float(detector.threshold_sigma),
         binned_on_color=is_color_frame,
     )
-    measurement = _build_measurement(data, image.header, viewing)
+    measurement = _build_measurement(path, image.header, viewing)
     dropped = _dropped_records(viewing.report) if viewing.report is not None else []
     return measurement, dropped
 
@@ -325,7 +303,7 @@ def _dropped_records(report: PointSourceReport) -> list[dict[str, Any]]:
     ]
 
 
-def _build_measurement(data: np.ndarray, header: Any, viewing: ViewingStars) -> FoundStars:
+def _build_measurement(path: str, header: Any, viewing: ViewingStars) -> FoundStars:
     """Turn the finder's stars into the result, with the circle size.
 
     The image's own star width is recorded in a context of its own, so it
@@ -333,8 +311,8 @@ def _build_measurement(data: np.ndarray, header: Any, viewing: ViewingStars) -> 
 
     Parameters
     ----------
-    data : `numpy.ndarray`
-        Its two-dimensional pixels.
+    path : `str`
+        The image.
     header : `astropy.io.fits.Header`
         Its header.
     viewing : `ViewingStars`
@@ -350,17 +328,16 @@ def _build_measurement(data: np.ndarray, header: Any, viewing: ViewingStars) -> 
         stack_frame_count = int(header.get("STACKCNT", 0) or 0)
     except TypeError, ValueError:
         stack_frame_count = 0
-    estimator = _star_width_estimator(stack_frame_count)
+    estimator = StarWidthEstimator.STACK_SIRIL if stack_frame_count > 1 else StarWidthEstimator.FRAME_SIRIL
+    # A person is waiting, so this does not queue behind a stack being made.
+    measured_width_px = measure_star_shapes([path], wait_for_slot=False)[path].width_px
 
     with setup_parameter_context():
-        measured_width_px = measure_fwhm_from_data(data)
         record_star_width(measured_width_px, estimator)
         aperture_radius_px = _photometry_aperture_radius_px()
 
     star_width_px = (
-        star_width_on_scale(float(measured_width_px), estimator)
-        if measured_width_px is not None and np.isfinite(measured_width_px) and measured_width_px > 0
-        else None
+        star_width_on_scale(float(measured_width_px), estimator) if measured_width_px is not None else None
     )
 
     detections = []

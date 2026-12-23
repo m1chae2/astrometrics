@@ -477,7 +477,7 @@ def build_features_table(
 
 # The fields of a spectrum's ``quality`` that a quality checkpoint measured,
 # with the checkpoint and the name of the number inside it. The headline
-# (`signal_to_noise`) comes from the spectrum's error bars instead.
+# (`signal_to_noise`) comes from the analysis instead.
 _CHECKPOINT_FIELDS: tuple[tuple[str, str, str], ...] = (
     ("sky_contaminated_fraction", "raw_frame", "contaminated_sky_fraction"),
     ("saturated_fraction", "pre_processing", "zero_order_saturated_fraction"),
@@ -502,9 +502,9 @@ def build_spectrum_quality(
     checkpoints : `~collections.abc.Sequence` [`StageQualityCheckpoint`]
         The four quality checkpoints of the spectrum.
     signal_to_noise : `float` or `None`
-        The headline: the median over one resolution element of the
-        brightness divided by its error bar. `None` when the spectrum has no
-        error bars.
+        The headline: how far the spectrum stands above its own scatter, for
+        one resolution element (`estimate_usable_range_signal_to_noise`).
+        `None` when too little of the spectrum is usable.
     catalog_comparison : `CatalogComparison`, optional
         Our type and color next to the catalog's.
 

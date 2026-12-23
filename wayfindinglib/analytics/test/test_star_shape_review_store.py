@@ -30,6 +30,7 @@ from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject
 from astrometricslib.api.quality import QualityMeasurements
 from astrometricslib.models.target import FrameExclusion
 from astrometricslib.models.test.frame_support import make_frame
+from astrometricslib.pipelines.shared.quality.metric_registry import get_metric_registry
 from astrometricslib.reports import MeasurementStatus, QualityMeasurement, SubjectLevel
 from wayfindinglib.analytics.star_shape_review import (
     StoredShapeRows,
@@ -54,7 +55,7 @@ def _measurement(
     *,
     level: SubjectLevel = SubjectLevel.FRAME,
     target_id: str = TARGET_ID,
-    version: int = 1,
+    version: int | None = None,
     channel: str | None = None,
     variant: str | None = None,
     status: MeasurementStatus = MeasurementStatus.MEASURED,
@@ -82,7 +83,7 @@ def _measurement(
     """
     return QualityMeasurement(
         metric=metric,
-        definition_version=version,
+        definition_version=version or get_metric_registry().get(metric).definition_version,
         subject=QualitySubject(
             level=level,
             subject_id=subject,
@@ -111,7 +112,7 @@ def _frame_rows(setting_id: int) -> list[QualityMeasurement]:
     a_subject, b_subject, c_subject = (f"{TARGET_ID}/{name}.fits" for name in ("a", "b", "c"))
     rows = [
         _measurement("frame.star_elongation", a_subject, 1.40, 1),
-        _measurement("frame.star_elongation_angle_deg", a_subject, 40.0, 1, version=2),
+        _measurement("frame.star_elongation_angle_deg", a_subject, 40.0, 1),
         _measurement("frame.star_elongation_coherence", a_subject, 0.83, 1),
         _measurement("frame.star_width_center_px", a_subject, 2.5, 1),
         _measurement("frame.star_width_corner_xlow_ylow_px", a_subject, 2.7, 1),
@@ -122,7 +123,7 @@ def _frame_rows(setting_id: int) -> list[QualityMeasurement]:
         # a version the reader is not pinned to, and a color-channel row.
         _measurement("frame.star_elongation", b_subject, 1.90, 2),
         _measurement("frame.star_elongation", b_subject, 1.20, 3),
-        _measurement("frame.star_elongation_angle_deg", b_subject, 75.0, 3, version=1),
+        _measurement("frame.star_elongation_angle_deg", b_subject, 75.0, 3, version=99),
         _measurement("frame.star_elongation_coherence", b_subject, 0.20, 3),
         _measurement("frame.star_elongation", b_subject, 5.0, 3, channel="R"),
         _measurement("frame.star_width_corner_xhigh_yhigh_px", b_subject, 3.3, 3),
@@ -423,7 +424,7 @@ def test_a_read_after_added_rows_equals_a_fresh_read(tmp_path: Path) -> None:
         _measurement(
             "frame.star_elongation_coherence", b_subject, None, 61, status=MeasurementStatus.NOT_MEASURED
         ),
-        _measurement("frame.star_elongation_angle_deg", a_subject, 41.0, 61, version=3),
+        _measurement("frame.star_elongation_angle_deg", a_subject, 41.0, 61, version=99),
         _measurement("frame.star_elongation", e_subject, 4.0, 61, channel="G"),
         _measurement("frame.star_elongation", "Other/e.fits", 3.0, 61, target_id="Other"),
         _measurement(
@@ -475,3 +476,27 @@ def test_a_removed_frame_and_a_late_row_still_equal_a_fresh_read(tmp_path: Path)
 
     store.write_measurements([_measurement("frame.star_elongation", f"{TARGET_ID}/a.fits", 1.6, 0)])
     assert read_stored_shape_rows(astrometrics, TARGET_ID) == _fresh(astrometrics)
+
+
+def test_a_target_never_measured_again_is_read_in_its_own_definition(tmp_path: Path) -> None:
+    """Old rows are read alone until one frame has a present row."""
+    library = tmp_path / "library"
+    library.mkdir()
+    store = QualityStore(str(library / "astrometrics.db"))
+    config = SimpleNamespace(get_library_path=lambda: str(library))
+    astrometrics = SimpleNamespace(quality=SimpleNamespace(records=QualityMeasurements(config)))
+    metric = "frame.star_elongation"
+    store.write_measurements([
+        _measurement(metric, f"{TARGET_ID}/a.fits", 1.3, 1, version=1),
+        _measurement(metric, f"{TARGET_ID}/b.fits", 1.2, 1, version=1),
+    ])
+
+    old = read_stored_shape_rows(astrometrics, TARGET_ID)
+    store.write_measurements([_measurement(metric, f"{TARGET_ID}/b.fits", 1.25, 2)])
+    mixed = read_stored_shape_rows(astrometrics, TARGET_ID)
+
+    assert old.definition_version == 1
+    assert old.frames[f"{TARGET_ID}/a.fits"][metric][0] == pytest.approx(1.3)
+    assert mixed.definition_version == 2
+    assert mixed.frames[f"{TARGET_ID}/b.fits"][metric][0] == pytest.approx(1.25)
+    assert not mixed.frames[f"{TARGET_ID}/a.fits"]

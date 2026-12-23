@@ -23,6 +23,7 @@ import numpy as np
 
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.models.target import STAR_WIDTH_METHOD
 from astrometricslib.models.tuned_parameter import (
     HardcodedKind,
     ParameterRole,
@@ -73,9 +74,11 @@ def _collect_focus_samples(target: Any) -> dict[str, np.ndarray]:
         ``"timestamp"``: seconds since 1970 (UTC), `NaN` where the frame has
         none. ``"temperature_c"``: focuser temperature in degrees Celsius.
         ``"position"``: focuser position in steps, `NaN` where missing.
-        ``"star_width_px"``: the frame's star-image width in pixels (the
-        FWHM from alignment), `NaN` where missing.
+        ``"star_width_px"``: the frame's star width in pixels, `NaN` where
+        missing. Widths measured in two ways cannot be compared, so when some
+        frames were measured the present way, the others count as missing.
     """
+    measured_now = any(frame.quality._star_width_method == STAR_WIDTH_METHOD for frame in target.frames)
     timestamps = []
     temperatures = []
     positions = []
@@ -85,6 +88,8 @@ def _collect_focus_samples(target: Any) -> dict[str, np.ndarray]:
         if temperature is None:
             continue
         width_x = frame.quality.star_width_px
+        if measured_now and frame.quality._star_width_method != STAR_WIDTH_METHOD:
+            width_x = None
         started = frame.capture._started_unix
         timestamps.append(np.nan if started is None else started)
         temperatures.append(float(temperature))

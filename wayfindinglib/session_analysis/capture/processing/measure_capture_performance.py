@@ -28,10 +28,12 @@ from wayfindinglib.analytics.capture_history import (
     SATURATED_FRACTION_METRIC,
     STAR_ELONGATION_METRIC,
     STAR_WIDTH_METRIC,
+    frames_of_definition,
     usable_star_frames,
 )
 from wayfindinglib.analytics.performance_envelope import MINIMUM_FRAMES_PER_NIGHT
 from wayfindinglib.analytics.result_quality.evidence_order import distance_beyond_limit
+from wayfindinglib.analytics.star_definitions import most_used_definition
 from wayfindinglib.models.equipment_and_site.performance_envelope import PerformanceEnvelope
 from wayfindinglib.models.session.capture_frame import CaptureFrame
 from wayfindinglib.models.session.capture_quality import (
@@ -197,7 +199,8 @@ def measure_star_quality(
         The equipment-derived limits. They give the shortest exposure long
         enough for guiding error to show in it (a few guide cycles of this
         equipment's guider). Until the equipment has guided, no frame
-        qualifies.
+        qualifies. Limits made from stars measured in another way than this
+        night's are not used.
     limits_equipment_match : `str`
         How well the night's equipment matches the one the limits are for.
 
@@ -216,6 +219,12 @@ def measure_star_quality(
     if minimum_exposure_s is None:
         return quality
     usable = usable_star_frames(frames, minimum_exposure_s)
+    definition = most_used_definition(frame.star_definition_version for frame in usable)
+    if envelope is not None and definition != envelope._star_definition_version:
+        # The limits rest on stars measured in another way, so the night has
+        # numbers and nothing to compare them with.
+        quality.star_width_limit_arcsec = quality.roundness_limit = None
+    usable = usable_star_frames(frames_of_definition(usable, definition), minimum_exposure_s)
     quality.frames = len(usable)
     if len(usable) < resolve_parameter(MINIMUM_FRAMES_PER_NIGHT).value:
         return quality

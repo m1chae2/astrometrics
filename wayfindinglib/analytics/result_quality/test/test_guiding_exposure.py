@@ -24,7 +24,7 @@ from wayfindinglib.models.quality.statements import ActionClass, StatementKind
 from wayfindinglib.test.plain_wording_support import assert_plain_message_is_sound
 
 SETTING = CaptureSetting(camera="Cam", telescope="Scope", filter_name="L", exposure_s=120.0)
-STAR_WIDTH_ARCSEC = 3.0
+STAR_WIDTH_ARCSEC = 3.46
 NIGHT_SECONDS = 3000.0
 
 

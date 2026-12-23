@@ -41,14 +41,18 @@ from astrometricslib.models.quality.measurement import (
     QualitySubject,
     SubjectLevel,
 )
-from astrometricslib.models.target import FrameCapture, FrameRecord, Target
+from astrometricslib.models.target import STAR_WIDTH_METHOD, FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.shared.quality.frame_measurement import frame_metric_set_fingerprint
-from astrometricslib.pipelines.shared.quality.frame_measurement import measure_frame as real_measure_frame
 from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_BACKGROUND_LEVEL,
     FRAME_READ_NOISE_E,
     FRAME_SKY_RATE_E_PER_S_PER_PX,
-    FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX,
+    FRAME_STAR_WIDTH_MOFFAT_PX,
+)
+from astrometricslib.pipelines.shared.quality.star_shapes import STAR_LIST_FAILED_REASON_PREFIX, StarShapes
+from astrometricslib.pipelines.shared.quality.test.star_shape_support import (
+    even_star_shapes,
+    stand_in_measurer,
 )
 from astrometricslib.pipelines.shared.target_records import save_quality_stamps
 from astrometricslib.pipelines.stacking import frame_measurement_run
@@ -215,6 +219,12 @@ def store(tmp_path: Path) -> QualityStore:
 
 
 @pytest.fixture(autouse=True)
+def star_shapes_without_siril(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give every frame a star width of 3 pixels."""
+    monkeypatch.setattr(frame_measurement_run, "measure_star_shapes", stand_in_measurer(lambda path: 3.0))
+
+
+@pytest.fixture(autouse=True)
 def known_camera_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make every camera name resolve to the test profile."""
     monkeypatch.setattr(frame_measurement_run, "resolve_camera_profile", lambda name: _profile())
@@ -262,6 +272,40 @@ def test_every_light_frame_is_measured_once_and_a_second_run_measures_nothing(
     assert second.rows_written == 0
     assert saved.call_count == 0
     assert len(store.query(target_id="M 99", latest_only=False)) == first.rows_written
+
+
+def test_the_frame_record_gets_the_star_width_and_roundness(
+    target: Target, store: QualityStore, biases: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The record holds what the rows hold, marked with the way it was made."""
+    target.frames[0].quality.star_width_px = 9.9
+    monkeypatch.setattr(
+        frame_measurement_run, "measure_star_shapes", stand_in_measurer(lambda path: 3.0, elongation=1.25)
+    )
+
+    record_frame_measurements_for_target(target, _session(store, biases))
+
+    for frame in target.frames:
+        assert frame.quality.star_width_px == pytest.approx(3.0)
+        assert frame.quality.star_roundness == pytest.approx(0.8)
+        assert frame.quality._star_width_method == STAR_WIDTH_METHOD
+
+
+def test_shapes_the_set_aside_step_measured_are_not_measured_again(
+    target: Target, store: QualityStore, biases: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run asks Siril only for the frames nobody measured yet."""
+    asked: list[str] = []
+    monkeypatch.setattr(
+        frame_measurement_run, "measure_star_shapes", stand_in_measurer(lambda path: 3.0, asked)
+    )
+    session = _session(store, biases)
+    session.star_shapes = {target.frames[0].path: even_star_shapes(4.0)}
+
+    record_frame_measurements_for_target(target, session)
+
+    assert sorted(asked) == sorted(frame.path for frame in target.frames[1:])
+    assert target.frames[0].quality.star_width_px == pytest.approx(4.0)
 
 
 def test_a_changed_file_is_measured_again(target: Target, store: QualityStore, biases: list[str]) -> None:
@@ -634,7 +678,9 @@ def test_an_unexpected_error_on_one_frame_does_not_stop_the_run(
     real_measure = session.measure
     failing_name = os.path.basename(target.frames[1].path)
 
-    def measure_or_fail(frame: FrameRecord, target_id: str, capture_setting_id: int) -> list:
+    def measure_or_fail(
+        frame: FrameRecord, target_id: str, capture_setting_id: int, star_shapes: StarShapes
+    ) -> list:
         """Raise for one frame and measure the others.
 
         Returns
@@ -649,7 +695,7 @@ def test_an_unexpected_error_on_one_frame_does_not_stop_the_run(
         """
         if os.path.basename(frame.path) == failing_name:
             raise RuntimeError("photutils broke")
-        return real_measure(frame, target_id, capture_setting_id)
+        return real_measure(frame, target_id, capture_setting_id, star_shapes)
 
     monkeypatch.setattr(session, "measure", measure_or_fail)
     saved = MagicMock()
@@ -672,7 +718,9 @@ def test_a_second_run_for_the_same_target_returns_at_once_and_says_so(
     session = _session(store, biases)
     real_measure = session.measure
 
-    def slow_measure(frame: FrameRecord, target_id: str, capture_setting_id: int) -> list:
+    def slow_measure(
+        frame: FrameRecord, target_id: str, capture_setting_id: int, star_shapes: StarShapes
+    ) -> list:
         """Hold the first run until the test has made its second call.
 
         Returns
@@ -682,7 +730,7 @@ def test_a_second_run_for_the_same_target_returns_at_once_and_says_so(
         """
         started.set()
         release.wait(30)
-        return real_measure(frame, target_id, capture_setting_id)
+        return real_measure(frame, target_id, capture_setting_id, star_shapes)
 
     session.measure = slow_measure
     results: list = []
@@ -718,7 +766,9 @@ def test_a_run_for_another_target_waits_its_turn_unless_told_not_to(
     session = _session(store, biases)
     real_measure = session.measure
 
-    def slow_measure(frame: FrameRecord, target_id: str, capture_setting_id: int) -> list:
+    def slow_measure(
+        frame: FrameRecord, target_id: str, capture_setting_id: int, star_shapes: StarShapes
+    ) -> list:
         """Hold the first run until the test is done.
 
         Returns
@@ -728,7 +778,7 @@ def test_a_run_for_another_target_waits_its_turn_unless_told_not_to(
         """
         started.set()
         release.wait(30)
-        return real_measure(frame, target_id, capture_setting_id)
+        return real_measure(frame, target_id, capture_setting_id, star_shapes)
 
     session.measure = slow_measure
     worker = threading.Thread(target=lambda: record_frame_measurements_for_target(target, session))
@@ -831,38 +881,32 @@ def test_the_bias_level_ignores_hot_pixels(tmp_path: Path, target: Target) -> No
     assert level == pytest.approx(BIAS_LEVEL_ADU, abs=0.5)
 
 
-def _spend_budget_of_one_frame(monkeypatch: pytest.MonkeyPatch, frame_name: str) -> None:
-    """Give one named frame a CPU time budget of zero.
+def _fail_siril_for_one_frame(monkeypatch: pytest.MonkeyPatch, frame_name: str) -> None:
+    """Make Siril fail for one named frame.
 
     Parameters
     ----------
     monkeypatch : `pytest.MonkeyPatch`
         The fixture that undoes the change after the test.
     frame_name : `str`
-        The file name of the frame whose budget runs out at once.
+        The file name of the frame.
     """
-
-    def measure_with_tiny_budget(path: str, *args: object, **kwargs: object) -> list:
-        """Measure, with no CPU time to spare for the chosen frame.
-
-        Returns
-        -------
-        measurements : `list` [`QualityMeasurement`]
-            The frame's rows.
-        """
-        if os.path.basename(path) == frame_name:
-            kwargs["time_budget_seconds"] = 0.0
-        return real_measure_frame(path, *args, **kwargs)
-
-    monkeypatch.setattr(frame_measurement_run, "measure_frame", measure_with_tiny_budget)
+    failed = StarShapes(reason=f"{STAR_LIST_FAILED_REASON_PREFIX}: it took too long")
+    monkeypatch.setattr(
+        frame_measurement_run,
+        "measure_star_shapes",
+        lambda paths: {
+            path: failed if os.path.basename(path) == frame_name else even_star_shapes() for path in paths
+        },
+    )
 
 
-def test_a_frame_cut_short_by_the_cpu_budget_is_not_stamped_and_the_next_run_measures_it(
+def test_a_frame_siril_failed_on_is_not_stamped_and_the_next_run_measures_it(
     target: Target, store: QualityStore, biases: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A spent budget leaves the frame unstamped; a second run retries it."""
+    """A failed Siril leaves the frame unstamped; a second run retries it."""
     slow = target.frames[1]
-    _spend_budget_of_one_frame(monkeypatch, os.path.basename(slow.path))
+    _fail_siril_for_one_frame(monkeypatch, os.path.basename(slow.path))
 
     first = record_frame_measurements_for_target(target, _session(store, biases))
 
@@ -870,18 +914,17 @@ def test_a_frame_cut_short_by_the_cpu_budget_is_not_stamped_and_the_next_run_mea
     assert first.frames_cut_short == 1
     assert first.frames_failed == 0
     assert slow._quality_measured_file_size is None
-    assert any("ran out of CPU time" in note for note in first.notes)
+    assert any("Siril could not run" in note for note in first.notes)
     slow_rows = [
         row
         for row in store.query(target_id="M 99", latest_only=False)
         if os.path.basename(slow.path) in row.subject.subject_id
     ]
-    # The quick metrics are stored; the skipped metrics leave no row.
+    # The other metrics are stored; the star metrics leave no row.
     assert slow_rows
-    assert all(not row.reason.startswith("CPU time budget") for row in slow_rows)
-    assert FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX not in {row.metric for row in slow_rows}
+    assert FRAME_STAR_WIDTH_MOFFAT_PX not in {row.metric for row in slow_rows}
 
-    monkeypatch.setattr(frame_measurement_run, "measure_frame", real_measure_frame)
+    monkeypatch.setattr(frame_measurement_run, "measure_star_shapes", stand_in_measurer(lambda path: 3.0))
     second = record_frame_measurements_for_target(target, _session(store, biases))
 
     assert second.frames_measured == 1
@@ -895,9 +938,9 @@ def test_a_retry_adds_a_second_row_for_each_quick_metric_under_a_new_run_id(
 ) -> None:
     """A retry writes the measured metrics again; a latest read sees one."""
     slow = target.frames[0]
-    _spend_budget_of_one_frame(monkeypatch, os.path.basename(slow.path))
+    _fail_siril_for_one_frame(monkeypatch, os.path.basename(slow.path))
     record_frame_measurements_for_target(target, _session(store, biases))
-    monkeypatch.setattr(frame_measurement_run, "measure_frame", real_measure_frame)
+    monkeypatch.setattr(frame_measurement_run, "measure_star_shapes", stand_in_measurer(lambda path: 3.0))
     retry_session = FrameMeasurementSession(
         store,
         _Library(biases),
@@ -919,9 +962,7 @@ def test_a_retry_adds_a_second_row_for_each_quick_metric_under_a_new_run_id(
         row for row in store.query(target_id="M 99") if os.path.basename(slow.path) in row.subject.subject_id
     ]
     assert len([row for row in latest if row.metric == FRAME_BACKGROUND_LEVEL]) == 1
-    assert all(
-        row.run_id == "run-retry" for row in latest if row.metric == FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX
-    )
+    assert all(row.run_id == "run-retry" for row in latest if row.metric == FRAME_STAR_WIDTH_MOFFAT_PX)
 
 
 def test_a_frame_not_measured_for_a_permanent_reason_is_stamped(target: Target, store: QualityStore) -> None:
@@ -936,8 +977,8 @@ def test_a_frame_not_measured_for_a_permanent_reason_is_stamped(target: Target, 
     assert all(row.status == MeasurementStatus.NOT_MEASURED for row in sky)
 
 
-def test_only_a_budget_reason_counts_as_cut_short() -> None:
-    """The helpers tell a budget skip from any other not-measured reason."""
+def test_only_a_siril_failure_counts_as_cut_short() -> None:
+    """The helpers tell a failed Siril from any other not-measured reason."""
     base = {
         "metric": FRAME_BACKGROUND_LEVEL,
         "definition_version": 1,
@@ -947,12 +988,12 @@ def test_only_a_budget_reason_counts_as_cut_short() -> None:
         "measured_at": datetime(2026, 10, 22, tzinfo=UTC),
         "status": MeasurementStatus.NOT_MEASURED,
     }
-    budget = QualityMeasurement(reason="CPU time budget of 60 s exceeded after 61.0 s", **base)
+    failed = QualityMeasurement(reason=f"{STAR_LIST_FAILED_REASON_PREFIX}: not found", **base)
     permanent = QualityMeasurement(reason="no gain for this setting", **base)
 
-    assert frame_was_cut_short([budget, permanent])
+    assert frame_was_cut_short([failed, permanent])
     assert not frame_was_cut_short([permanent])
-    assert measurements_to_store([budget, permanent]) == [permanent]
+    assert measurements_to_store([failed, permanent]) == [permanent]
     assert measurements_to_store([permanent]) == [permanent]
 
 

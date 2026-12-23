@@ -198,6 +198,15 @@ class FrameExclusion(_FramePart):
     original_path: str | None = None
 
 
+STAR_WIDTH_METHOD = 2
+"""The version of the way a frame's star width and roundness are measured.
+
+Version 1, which has no number in the library, was the average Siril stores
+when it lines the frames of a stack up. Version 2 is the middle star of Siril's
+own star list (`pipelines/shared/quality/star_shapes.py`).
+"""
+
+
 class FrameQuality(_FramePart, ProductQuality):
     """How good one frame is, as plain numbers measured from its pixels.
 
@@ -214,9 +223,11 @@ class FrameQuality(_FramePart, ProductQuality):
         QualityLine("saturated_fraction", "Saturated pixels", "input", digits=3, unit="%", scale=100.0),
     )
 
-    # How wide the stars look: Siril's plain full width at half maximum.
+    # How wide the stars look (full width at half maximum): the middle star of
+    # the 400 brightest that are not saturated, as Siril measures them.
     star_width_px: float | None = None
-    # How round the stars look (1 is a perfect circle). A lower number can
+    # How round the stars look (1 is a perfect circle), the short axis divided
+    # by the long one, from the same stars. A lower number can
     # mean that the telescope drifted during the exposure.
     star_roundness: float | None = None
     # The typical level of the empty sky, in camera counts.
@@ -224,6 +235,11 @@ class FrameQuality(_FramePart, ProductQuality):
     # The part of the pixels that are saturated, from 0 to 1.
     saturated_fraction: float | None = None
 
+    # The version of the method that gave `star_width_px` and
+    # `star_roundness` (`STAR_WIDTH_METHOD`). A value stored with no version is
+    # of version 1. It is kept and shown, but code that compares frames uses
+    # frames of one version only.
+    _star_width_method: int | None = PrivateAttr(default=None)
     # The version of the method that gave `sky_level_adu`
     # (`BACKGROUND_LEVEL_METHOD` in `background_measurement.py`). A level
     # stored with no version, or with an older one, was measured another way

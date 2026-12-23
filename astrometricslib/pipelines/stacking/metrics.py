@@ -893,7 +893,7 @@ _GATE_CHECKS: tuple[CheckSpec, ...] = (
     CheckSpec(
         STACKING_GATE_BRIGHTEST_STAR_CLIPPING,
         "fraction",
-        "Whether the brightest star is too bright for the exposure of the frames.",
+        "Whether a large share of the stars is too bright for the exposure of the frames.",
         (SubjectLevel.STACK,),
     ),
     CheckSpec(

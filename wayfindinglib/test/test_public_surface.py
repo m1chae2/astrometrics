@@ -325,7 +325,7 @@ def test_public_methods_follow_the_design_rules_or_are_in_the_baseline(
         )
     finally:
         wayfinder.close()
-    assert len(methods) > 50, "the walk from the root object found too few public methods"
+    assert len(methods) > 40, "the walk from the root object found too few public methods"
     # `review` keeps the calls that judge pictures under their present names
     # until they move to astrometricslib, so its small groups are not folded.
     # `planner.sky` keeps its two calls: one topic, as the owner approved.

@@ -11,28 +11,9 @@ from wayfindinglib.analytics.result_quality.plain_text import (
     exposure_phrases,
     format_plain,
     plain_missing_data,
-    spectral_type_phrase,
 )
 from wayfindinglib.models.quality.statements import Confidence, StatementKind, TargetStatement
 from wayfindinglib.test.plain_wording_support import assert_plain_message_is_sound
-
-
-@pytest.mark.parametrize(
-    ("spectral_type", "phrase"),
-    [
-        ("K3V", "an orange K-type star"),
-        ("G2V", "a yellow G-type star"),
-        ("A0", "a white A-type star"),
-        ("M5", "a red M-type star"),
-        ("B8", "a blue-white B-type star"),
-        ("O9", "a blue O-type star"),
-        ("F6", "a yellow-white F-type star"),
-        ("DA", "a star of type DA"),
-    ],
-)
-def test_a_spectral_type_is_named_by_color_and_class(spectral_type: str, phrase: str) -> None:
-    """The phrase names the class letter and the color a reader can picture."""
-    assert spectral_type_phrase(spectral_type) == phrase
 
 
 def test_exposure_phrases_read_well_with_and_without_an_exposure() -> None:

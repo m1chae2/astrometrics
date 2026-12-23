@@ -61,9 +61,6 @@ tools:
   - mcp__wayfindinglib-core__planner_packages_query
   - mcp__wayfindinglib-core__planner_sky_get_panels
   - mcp__wayfindinglib-core__planner_sky_get_visibility
-  - mcp__wayfindinglib-core__review_nights_get
-  - mcp__wayfindinglib-core__review_nights_get_capture
-  - mcp__wayfindinglib-core__review_targets_get_frame_guiding
   - mcp__wayfindinglib-core__review_targets_get_report
   - mcp__astrometrics-backend__app_controls
   - mcp__astrometrics-backend__app_status

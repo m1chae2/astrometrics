@@ -296,27 +296,6 @@
       "interim_block": "",
       "note": "The AI is read-only, so a tool that writes is not offered."
     },
-    "review_nights_get": {
-      "tool_class": "compute",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "review_nights_get_capture": {
-      "tool_class": "compute",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "review_targets_get_frame_guiding": {
-      "tool_class": "compute",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
     "review_targets_get_report": {
       "tool_class": "compute",
       "category": "observatory-status",

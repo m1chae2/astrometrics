@@ -9,6 +9,7 @@ import os
 import sqlite3
 from collections.abc import Callable
 from datetime import datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib._internal.drivers.driver_set import Drivers
@@ -1689,6 +1690,41 @@ def _check_stack_filter(target_id: str, configuration_id: str | None, filter_nam
         )
 
 
+def _saturated_star_share(frames: list[Any], exposure_s: float) -> float | None:
+    """Count which share of the stars is clipped in one frame.
+
+    The middle frame of the exposure length stands for the others, because
+    they show the same field.
+
+    Parameters
+    ----------
+    frames : `list` [`FrameRecord`]
+        The frames that went into the stack.
+    exposure_s : `float`
+        The exposure length, in seconds.
+
+    Returns
+    -------
+    share : `float` or `None`
+        The clipped stars of Siril's list as a share of the list. `None` when
+        no frame has this exposure length, or it shows too few stars.
+    """
+    from astrometricslib.foundation.parameters import resolve
+    from astrometricslib.pipelines.shared.quality.star_shapes import (
+        STAR_SHAPE_MINIMUM_STAR_COUNT,
+        measure_star_shapes,
+    )
+
+    paths = [frame.path for frame in frames if frame.capture.exposure_s == exposure_s]
+    if not paths:
+        return None
+    path = paths[len(paths) // 2]
+    shapes = measure_star_shapes([path])[path]
+    if shapes.listed_star_count < resolve(STAR_SHAPE_MINIMUM_STAR_COUNT).value:
+        return None
+    return shapes.saturated_star_count / shapes.listed_star_count
+
+
 def _frames_in_combined_groups(target_frames: list[Any], diagnostics: dict) -> list[Any]:
     """Pick the frames that went into the final stack.
 
@@ -1966,14 +2002,18 @@ def _build_stack_quality_summary(
         diagnostics.get("exposure_group_summaries", []),
         get_configuration().get_exposure_group_gain_tolerance(),
     )
+    combined_frames = _frames_in_combined_groups(target_frames, diagnostics)
     for gate_result in [
         *(gate_results or []),
         *calibration_gates(diagnostics),
         linearity_gate,
         exposure_groups_combined_gate(diagnostics.get("exposure_group_summaries", [])),
         raw_frame_clipping_gate(diagnostics),
-        brightest_star_clipping_gate(summary.stacking_metrics.exposure_groups),
-        stretched_stars_gate(_frames_in_combined_groups(target_frames, diagnostics), is_spectral=is_spectral),
+        brightest_star_clipping_gate(
+            summary.stacking_metrics.exposure_groups,
+            partial(_saturated_star_share, [] if is_spectral else combined_frames),
+        ),
+        stretched_stars_gate(combined_frames, is_spectral=is_spectral),
     ]:
         summary.record_gate(gate_result)
 

@@ -501,36 +501,43 @@ def _peak_group(exposure_s: float, peak: float | None, **values: Any) -> Exposur
     )
 
 
-def test_a_too_bright_star_fails_and_a_shorter_exposure_is_named() -> None:
-    """At the ceiling the star is clipped; the advice aims for 80% of it."""
-    gate = brightest_star_clipping_gate([_peak_group(10.0, 0.4), _peak_group(60.0, 2.0)])
-    assert gate.name == BRIGHTEST_STAR_CLIPPING_GATE_NAME
-    assert gate.status is GateStatus.FAILED
-    assert (gate.measured_value, gate.limit) == (2.0, 1.0)
-    assert "In the 60 s frames" in gate.detail
-    assert "Use 24 s or less." in gate.detail
+def test_many_too_bright_stars_fail_and_the_exposure_is_named() -> None:
+    """Only a group whose brightest star clips is counted."""
+    asked: list[float] = []
+
+    def share(exposure_s: float) -> float:
+        """Give 38% of the stars.
+
+        Returns
+        -------
+        share : `float`
+            The share of clipped stars.
+        """
+        asked.append(exposure_s)
+        return 0.38
+
+    gate = brightest_star_clipping_gate([_peak_group(10.0, 0.4), _peak_group(60.0, 2.0)], share)
+    assert asked == [60.0]
+    assert (gate.name, gate.status) == (BRIGHTEST_STAR_CLIPPING_GATE_NAME, GateStatus.FAILED)
+    assert (gate.measured_value, gate.limit) == (0.38, 0.2)
+    assert "In the 60 s frames, 38% of the stars are too bright" in gate.detail
     assert "10 s frames" not in gate.detail
 
-    assert brightest_star_clipping_gate([_peak_group(60.0, 1.0)]).status is GateStatus.FAILED
-    assert brightest_star_clipping_gate([_peak_group(60.0, 0.99)]).status is GateStatus.PASSED
+
+def test_a_few_too_bright_stars_are_normal() -> None:
+    """Nearly every field has some, so no warning."""
+    assert brightest_star_clipping_gate([_peak_group(60.0, 9.0)], lambda _: 0.19).status is GateStatus.PASSED
+    assert brightest_star_clipping_gate([_peak_group(60.0, 0.9)], lambda _: 0.99).status is GateStatus.PASSED
 
 
-def test_a_rough_estimate_of_a_too_bright_star_fails_without_a_number() -> None:
-    """Beyond the range that was checked, the peak itself is not quoted."""
-    group = _peak_group(
-        60.0, 200.0, peak_largest_estimate_to_room_ratio=200.0, peak_checked_range_room_multiples=75.0
-    )
-    gate = brightest_star_clipping_gate([group])
-    assert gate.status is GateStatus.FAILED
-    assert gate.measured_value is None
-    assert "Use a shorter exposure." in gate.detail
-
-
-def test_the_brightest_star_is_not_checked_without_a_peak_in_the_stack() -> None:
+def test_the_brightest_star_is_not_checked_without_a_peak_or_a_count() -> None:
     """A group that was left out does not count."""
     groups = [_peak_group(60.0, None), _peak_group(300.0, 5.0, left_out_reason="was left out")]
-    gate = brightest_star_clipping_gate(groups)
-    assert (gate.name, gate.status) == (BRIGHTEST_STAR_CLIPPING_GATE_NAME, GateStatus.NOT_CHECKED)
+    assert brightest_star_clipping_gate(groups, lambda _: 0.9).status is GateStatus.NOT_CHECKED
+    assert (
+        brightest_star_clipping_gate([_peak_group(60.0, 5.0)], lambda _: None).status
+        is GateStatus.NOT_CHECKED
+    )
 
 
 def _shaped_frames(*elongations: float, exposure_s: float = 120.0, method: int | None = None) -> list[Any]:

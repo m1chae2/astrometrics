@@ -192,21 +192,6 @@ class AlignmentTargetSession(BaseModel):
     attempts: list[AlignmentAttempt] = Field(default_factory=list, alias="attempts")
 
 
-class ExternalAlignmentPoll(BaseModel):
-    """What `review.alignment.record_external` stored.
-
-    Attributes
-    ----------
-    sync_count : `int`
-        How many plate-solve syncs by other programs were stored.
-    polar_alignment_recorded : `bool`
-        Whether a new polar alignment measurement was stored.
-    """
-
-    sync_count: int = 0
-    polar_alignment_recorded: bool = False
-
-
 class AlignmentSessionsResult(BaseModel):
     """The alignment attempts, and the same attempts grouped by target.
 

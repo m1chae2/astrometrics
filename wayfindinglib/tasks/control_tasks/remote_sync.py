@@ -1,8 +1,8 @@
-"""Purpose: The work behind `control.remote`: list, check and copy.
+"""Purpose: The work behind `observatory.remote`: list, check and copy.
 
-Description: These functions are the owners of the `control.remote`
+Description: These functions are the owners of the `observatory.remote`
 methods. They choose what to list or copy and hand the work to
-`remote_transfer_tasks`, `frame_locations` and `ekos_log_ingestion`.
+`remote_transfer_tasks` and `ekos_log_ingestion`.
 Progress goes to the job the call runs in: a copy run outside any job
 records a ``remote_sync`` job of its own, and a caller that wants the
 progress in its own job row runs the call inside
@@ -17,26 +17,25 @@ from typing import TYPE_CHECKING, Any
 from astrometricslib.arguments import Page
 from astrometricslib.exceptions import ExternalServiceError, InvalidArgumentError, NotFoundError
 from astrometricslib.jobs import get_current_job, registered_job
+from wayfindinglib.models.control_status import RemoteStatus
 from wayfindinglib.models.session.control_results import (
-    FrameLocationReport,
-    FrameSyncResult,
-    LogSyncResult,
+    FrameDownloadResult,
+    LogDownloadResult,
     RemoteFile,
 )
 from wayfindinglib.tasks.control_tasks import remote_transfer_tasks as tasks
 
 if TYPE_CHECKING:
     from astrometricslib import Target
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
 
 __all__ = [
     "FOLDER_KINDS",
-    "get_frame_locations",
+    "download_frames",
+    "download_logs",
     "query_files",
     "query_folders",
-    "require_connection",
-    "sync_frames",
-    "sync_logs",
+    "read_remote_status",
 ]
 
 UNREACHABLE = "The observatory computer is not reachable."
@@ -47,21 +46,21 @@ FOLDER_KINDS = ("imaging", "calibration", "unassociated", "all")
 Flat folders, folders that match no library target, and every folder."""
 
 
-def require_connection(context: ControlContext) -> None:
-    """Check that the observatory computer can be reached.
+def read_remote_status(context: ControlContext) -> RemoteStatus:
+    """Say whether the observatory computer can be reached.
 
     Parameters
     ----------
     context : `ControlContext`
         Supplies the remote transfer driver.
 
-    Raises
-    ------
-    ExternalServiceError
-        If the computer does not answer. Its ``report`` is ``"status"``.
+    Returns
+    -------
+    status : `RemoteStatus`
+        A computer that is switched off is a status, so nothing is raised.
     """
-    if not tasks.check_remote_connection(context):
-        raise ExternalServiceError(UNREACHABLE, report="status", log_level="INFO")
+    reachable = bool(tasks.check_remote_connection(context))
+    return RemoteStatus(reachable=reachable, reason="" if reachable else UNREACHABLE)
 
 
 def query_folders(context: ControlContext, kind: str = "imaging", text: str | None = None) -> Page[str]:
@@ -135,26 +134,6 @@ def query_files(context: ControlContext, folder: str) -> Page[RemoteFile]:
     return Page.of([RemoteFile(path=path, size_bytes=size) for path, size in files])
 
 
-def get_frame_locations(context: ControlContext, target: Target) -> FrameLocationReport:
-    """Show where a target's frames are: telescope, drive, library.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the remote listing and the library.
-    target : `Target`
-        The target.
-
-    Returns
-    -------
-    locations : `FrameLocationReport`
-        The counts and the differences, with a few file names each.
-    """
-    from wayfindinglib.tasks.control_tasks import frame_locations
-
-    return FrameLocationReport.model_validate(frame_locations.build_frame_locations(context, target.id))
-
-
 def _sync_folder(
     context: ControlContext, folder: str, files: list[str] | None, dry_run: bool, force: bool
 ) -> dict[str, Any]:
@@ -176,7 +155,7 @@ def _sync_folder(
     Returns
     -------
     result : `dict` [`str`, `Any`]
-        See `sync_frames`.
+        See `download_frames`.
 
     Raises
     ------
@@ -242,14 +221,14 @@ def _calibration_folder(context: ControlContext, kind: str) -> str:
     raise NotFoundError(f"No {kind} folder on the observatory computer.")
 
 
-def sync_frames(
+def download_frames(
     context: ControlContext,
     target: Target | None = None,
     kind: str | None = None,
     files: list[str] | None = None,
     dry_run: bool = False,
     force: bool = False,
-) -> FrameSyncResult:
+) -> FrameDownloadResult:
     """Bring new frames from the observatory computer into the library.
 
     Parameters
@@ -271,8 +250,8 @@ def sync_frames(
 
     Returns
     -------
-    result : `FrameSyncResult`
-        See `control.remote.sync_frames`.
+    result : `FrameDownloadResult`
+        See `observatory.remote.download_frames`.
 
     Raises
     ------
@@ -287,17 +266,17 @@ def sync_frames(
         if files is not None or dry_run or force:
             raise InvalidArgumentError("Copying every folder does not use files, dry_run or force.")
         job = get_current_job()
-        return FrameSyncResult.model_validate(
+        return FrameDownloadResult.model_validate(
             tasks.sync_all_remote_folders(context, job.info if job is not None else None)
         )
     folder = target.id if target is not None else _calibration_folder(context, kind or "")
     if dry_run:
-        return FrameSyncResult.model_validate(_sync_folder(context, folder, files, dry_run, force))
+        return FrameDownloadResult.model_validate(_sync_folder(context, folder, files, dry_run, force))
     with registered_job(job_type="remote_sync", target_id=folder):
-        return FrameSyncResult.model_validate(_sync_folder(context, folder, files, dry_run, force))
+        return FrameDownloadResult.model_validate(_sync_folder(context, folder, files, dry_run, force))
 
 
-def sync_logs(context: ControlContext, dry_run: bool = False) -> LogSyncResult:
+def download_logs(context: ControlContext, dry_run: bool = False) -> LogDownloadResult:
     """Bring the guide and Ekos logs into the library's database.
 
     Parameters
@@ -309,7 +288,7 @@ def sync_logs(context: ControlContext, dry_run: bool = False) -> LogSyncResult:
 
     Returns
     -------
-    result : `LogSyncResult`
+    result : `LogDownloadResult`
         The plan and, for a real run, ``ingested``.
 
     Notes
@@ -318,6 +297,6 @@ def sync_logs(context: ControlContext, dry_run: bool = False) -> LogSyncResult:
     cannot be reached.
     """
     if dry_run:
-        return LogSyncResult.model_validate(tasks.sync_remote_logs(context, True))
+        return LogDownloadResult.model_validate(tasks.sync_remote_logs(context, True))
     with registered_job(job_type="remote_sync", target_id="logs"):
-        return LogSyncResult.model_validate(tasks.sync_remote_logs(context, False))
+        return LogDownloadResult.model_validate(tasks.sync_remote_logs(context, False))

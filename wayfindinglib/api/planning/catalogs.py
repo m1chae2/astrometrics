@@ -5,10 +5,11 @@ Reached as ``wayfinder.planning.catalogs``.
 Description: `query` lists the online catalog drivers and `query_sources` the
 targets and stars near a point, from the library, SIMBAD and those drivers,
 in the shape the Planetarium draws. The deep-star catalog is a local copy of
-Gaia stars the Planetarium draws faint stars from: `get_deep_status` says how
-much is installed, `predict_deep_catalog` guesses its finished size from a
-sample and `record_deep_catalog` downloads it. Each method is a thin wrapper
-of one owner function in `wayfindinglib.tasks.planning_tasks.catalog_answers`.
+Gaia stars the Planetarium draws faint stars from: the ``deep_catalog`` of an
+answer says how much is installed, `predict_deep_catalog` guesses its finished
+size from a sample and `record_deep_catalog` downloads it. Each method is a
+thin wrapper of one owner function in
+`wayfindinglib.tasks.planning_tasks.catalog_answers`.
 """
 
 from astrometricslib.arguments import Page
@@ -16,7 +17,6 @@ from astrometricslib.jobs import background_job
 from wayfindinglib.models.planning.deep_catalog import (
     DeepCatalogBuildReport,
     DeepCatalogEstimate,
-    DeepCatalogStatus,
 )
 from wayfindinglib.models.planning.sky_catalogs import CatalogDriverInfo
 from wayfindinglib.models.planning.sky_source import SourceQueryResult
@@ -115,8 +115,9 @@ class PlanningCatalogs:
         -------
         result : `SourceQueryResult`
             The sources, the number of stars found before the cut, whether a
-            cut dropped any (a catalog driver's own cap counts), and the
-            catalog drivers that failed.
+            cut dropped any (a catalog driver's own cap counts), the
+            catalog drivers that failed, and ``deep_catalog``: how much of
+            the downloaded deep-star catalog is on this computer.
 
         Notes
         -----
@@ -138,24 +139,6 @@ class PlanningCatalogs:
             catalog_drivers or (),
             limit,
         )
-
-    def get_deep_status(self) -> DeepCatalogStatus:
-        """Report how much of the deep-star catalog is installed.
-
-        Reads the disk only.
-
-        Owner:
-            wayfindinglib.tasks.planning_tasks.catalog_answers.get_deep_status
-
-        Returns
-        -------
-        status : `DeepCatalogStatus`
-            Whether it is installed and complete, its star count, chunks and
-            size.
-        """
-        from wayfindinglib.tasks.planning_tasks.catalog_answers import get_deep_status
-
-        return get_deep_status(self._context)
 
     @background_job("planning", grace_period_seconds=20.0)
     def predict_deep_catalog(

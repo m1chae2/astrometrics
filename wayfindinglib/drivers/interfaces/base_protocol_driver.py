@@ -6,7 +6,7 @@ Alpaca uses (`ITelescopeV4`, `ICameraV4`, ...). INDI is the first
 implementation of each; a future protocol implements the same
 interfaces so devices in one equipment set can mix protocols.
 
-All methods are `async def`: `ObservatoryControl` and the router above
+All methods are `async def`: `Observatory` and the router above
 it are already async, and INDI's own adapters bridge their underlying
 synchronous `PyIndi` calls with `asyncio.to_thread`.
 """

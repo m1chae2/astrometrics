@@ -54,7 +54,7 @@ _SUB_API_CLASSES = {
         ("astrometricslib.jobs", "Jobs"),
     ),
     "wayfindinglib": (
-        ("wayfindinglib", "ObservatoryControl"),
+        ("wayfindinglib.api.observatory", "Observatory"),
         ("wayfindinglib", "ObservationPlanning"),
         ("wayfindinglib", "ObservationExecution"),
         ("wayfindinglib", "ObservationReview"),
@@ -63,12 +63,12 @@ _SUB_API_CLASSES = {
         ("wayfindinglib.api.review", "ReviewGuiding"),
         ("wayfindinglib.api.review", "ReviewPerformance"),
         ("wayfindinglib.api.review", "ReviewAlignment"),
-        ("wayfindinglib.api.control.mount", "MountControl"),
-        ("wayfindinglib.api.control.imaging", "ImagingControl"),
-        ("wayfindinglib.api.control.guiding", "GuidingControl"),
-        ("wayfindinglib.api.control.safety", "SafetyControl"),
-        ("wayfindinglib.api.control.equipment", "EquipmentControl"),
-        ("wayfindinglib.api.control.remote", "RemoteControl"),
+        ("wayfindinglib.api.observatory.mount", "MountControl"),
+        ("wayfindinglib.api.observatory.imaging", "ImagingControl"),
+        ("wayfindinglib.api.observatory.guiding", "GuidingControl"),
+        ("wayfindinglib.api.observatory.safety", "SafetyControl"),
+        ("wayfindinglib.api.observatory.equipment", "EquipmentControl"),
+        ("wayfindinglib.api.observatory.remote", "RemoteControl"),
     ),
 }
 """For each library, the sub-API classes whose calls return the results."""

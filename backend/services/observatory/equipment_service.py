@@ -1,32 +1,28 @@
 """Purpose: Serve the equipment set-up and the control-mode calls over RPC.
 
-Description: The wayfinding library's `control.equipment` knows the camera
-profiles and the active observatory configuration (the stored record of the
-telescope, camera and other equipment used together). Its `control.safety`
-moves every observatory capability between "monitoring" (the app only
-watches) and "controller" (the app drives the hardware). This service passes
-the RPC calls on to those two and turns their replies into plain data. It
-also turns the fields the screens send for a guider calibration or a focus
-model into the record the library stores.
-
-The default configuration is the active one (`list_configurations`,
-`set_default_configuration`): one choice for the equipment on the telescope
-and for the processing defaults, made in Settings.
+Description: Which set of equipment is in use is one choice, kept by the
+science library (``astrometrics.equipment``): it is the equipment on the
+telescope and the default for processing. The wayfinding library's
+`observatory.equipment` knows how that equipment is operated, and its
+`observatory.safety` says whether the app only watches or drives the
+hardware. This service passes the RPC calls on and turns the replies into
+plain data.
 
 The screens still choose a camera or a telescope on its own
 (``observatory:set_active_camera``, ``observatory:set_active_telescope``).
 The library chooses a whole configuration, so this service finds the stored
 configuration that pairs the chosen camera or telescope with the other half
-of the active one, and makes it active.
+of the one in use, and puts that in use.
 """
 
-from datetime import date, datetime
+from datetime import date
 from typing import Any
 
-from pydantic import ValidationError
-
+from astrometricslib import Telescope
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
-from wayfindinglib import FocusModel, GuiderCalibration, ObservatoryControl
+
+CORRECTIONS = ("PLATE_SOLVE_ALIGNMENT", "AUTOGUIDING", "AUTOFOCUS")
+"""The capabilities the library lets the app command only after shadowing."""
 
 
 def _name_key(name: str) -> str:
@@ -69,13 +65,13 @@ def _has_camera(configuration: Any, camera_name: str) -> bool:
 class EquipmentService:
     """Pass equipment and control-mode calls to the observatory control."""
 
-    def __init__(self, observatory_api: ObservatoryControl, configurations: Any) -> None:
-        """Keep the observatory control and the stored configurations.
+    def __init__(self, observatory_api: Any, configurations: Any) -> None:
+        """Keep the observatory and the stored configurations.
 
         Parameters
         ----------
-        observatory_api : `ObservatoryControl`
-            The Wayfinder's `control`.
+        observatory_api : `Any`
+            The Wayfinder's `observatory`.
         configurations : `Equipment`
             ``astrometrics.equipment``, every stored set
             of equipment.
@@ -102,7 +98,7 @@ class EquipmentService:
         configuration : `ObservatoryConfiguration` or `None`
             The configuration, or `None` when no stored one has the choice.
         """
-        active = self._observatory.equipment.get_active()
+        active = self._configurations.get_default()
         candidates = [
             configuration
             for configuration in self._configurations.query(night=date.today())
@@ -134,7 +130,7 @@ class EquipmentService:
             ``id``, ``name``, ``camera``, ``telescope`` and
             ``focalLengthMm``, oldest start date first.
         """
-        default = self._observatory.equipment.get_active()
+        default = self._configurations.get_default()
         return {
             "defaultId": default.id if default is not None else None,
             "configurations": [
@@ -152,9 +148,9 @@ class EquipmentService:
     def set_default_configuration(self, configuration_id: str) -> bool:
         """Make a stored configuration the default one.
 
-        The configuration becomes the active one, so its equipment is the
-        telescope's too. When the settings do not list its equipment (a
-        configuration made from old frames), only the default is saved.
+        Its equipment is then in use on the telescope too. When the
+        settings do not list its equipment (a configuration made from old
+        frames), only the default is saved.
 
         Parameters
         ----------
@@ -170,10 +166,7 @@ class EquipmentService:
         configuration = self._configurations.get(configuration_id)
         if configuration is None:
             return False
-        try:
-            self._observatory.equipment.set_active(configuration)
-        except InvalidArgumentError:
-            self._configurations.set_default(configuration)
+        self._configurations.set_default(configuration)
         return True
 
     def list_camera_profiles(self) -> Any:
@@ -184,7 +177,7 @@ class EquipmentService:
         profiles : `list`
             One profile per camera, with its pixel size and sensor size.
         """
-        return self._observatory.equipment.get_status(include=["camera_profiles"]).camera_profiles
+        return self._observatory.get_status(parts=["equipment"]).equipment.camera_profiles
 
     def get_equipment_configuration(self) -> Any:
         """Report the active telescope and camera and what they can see.
@@ -195,7 +188,7 @@ class EquipmentService:
             The telescope, the camera, the plate scale and the field of
             view, or `None` when no equipment is set up.
         """
-        return self._observatory.equipment.get_status(include=["configuration"]).configuration
+        return self._observatory.get_status(parts=["equipment"]).equipment.configuration
 
     def set_active_camera(self, camera_name: str) -> bool:
         """Make a camera the active one.
@@ -208,16 +201,13 @@ class EquipmentService:
         Returns
         -------
         changed : `bool`
-            `True` if the camera is now active; `False` when no stored
-            configuration has it or the settings do not list it.
+            `True` if the camera is now in use; `False` when no stored
+            configuration has it.
         """
         configuration = self._choose(camera_name=camera_name)
         if configuration is None:
             return False
-        try:
-            self._observatory.equipment.set_active(configuration)
-        except InvalidArgumentError:
-            return False
+        self._configurations.set_default(configuration)
         return True
 
     def get_active_telescope(self) -> Any:
@@ -226,10 +216,20 @@ class EquipmentService:
         Returns
         -------
         telescope : `Telescope` or `None`
-            The active telescope (its altitude and hour angle limits and
+            The telescope in use (its altitude and hour angle limits and
             flip threshold are fields of it), or `None` when none is set up.
         """
-        return self._observatory.equipment.get_status(include=["telescope"]).telescope
+        # The screens ask for this on a timer, so it reads no device unless
+        # no equipment was chosen yet.
+        configuration = self._configurations.get_default()
+        if configuration is not None:
+            telescope = configuration.telescope
+        else:
+            telescope = self._observatory.get_status(parts=["equipment"]).equipment.telescope
+            if telescope is None:
+                return None
+        settings = self._observatory.equipment.get_settings(configuration)
+        return telescope.model_copy(update=settings.model_dump(include=set(Telescope.model_fields)))
 
     def set_active_telescope(self, telescope_id: str, limits: dict[str, float | bool] | None = None) -> bool:
         """Choose the active telescope, and optionally save its safety limits.
@@ -256,18 +256,16 @@ class EquipmentService:
             If the limits are not valid (not a limit, a minimum above the
             maximum, a value out of range) or have no section to go to.
         """
-        active = self._observatory.equipment.get_active()
+        active = self._configurations.get_default()
         if active is None or active.telescope.id != telescope_id:
-            configuration = self._choose(telescope_id=telescope_id)
-            if configuration is None:
+            active = self._choose(telescope_id=telescope_id)
+            if active is None:
                 return False
-            try:
-                self._observatory.equipment.set_active(configuration)
-            except InvalidArgumentError:
-                return False
+            self._configurations.set_default(active)
         if limits:
             try:
-                self._observatory.equipment.set_pointing_limits(**limits)
+                equipment = self._observatory.equipment
+                equipment.update_settings(equipment.get_settings(active), **limits)
             except (InvalidArgumentError, NotFoundError, TypeError) as problem:
                 raise ValueError(str(problem)) from None
         return True
@@ -286,7 +284,7 @@ class EquipmentService:
             ``{"applied": {capability: state}, "rejected": {capability:
             reason}}``.
         """
-        return _outcome_as_dict(self._observatory.safety.set_mode("monitor", note=evidence_note))
+        return _outcome_as_dict(self._observatory.safety.set_mode("monitor", reason=evidence_note))
 
     def enter_controller_mode(
         self, evidence_note: str = "", shadow_first: bool = False
@@ -308,139 +306,23 @@ class EquipmentService:
             ``{"applied": {capability: state}, "rejected": {capability:
             reason}}``.
         """
-        return _outcome_as_dict(
-            self._observatory.safety.set_mode("controller", note=evidence_note, shadow_first=shadow_first)
-        )
-
-    def record_guider_calibration(
-        self,
-        *,
-        calibration_id: str,
-        camera_id: str,
-        telescope_id: str,
-        arcsec_per_pixel: float,
-        camera_angle_deg: float,
-        ra_rate_arcsec_per_s: float,
-        dec_rate_arcsec_per_s: float,
-        source_note: str,
-        calibrated_at: datetime | None = None,
-        replace: bool = False,
-    ) -> Any:
-        """Save a guider calibration measured elsewhere, from the RPC's fields.
-
-        Parameters
-        ----------
-        calibration_id : `str`
-            Id of the record.
-        camera_id, telescope_id : `str`
-            The equipment pairing the calibration belongs to.
-        arcsec_per_pixel : `float`
-            Guide camera plate scale.
-        camera_angle_deg : `float`
-            Angle of the camera against the mount axes.
-        ra_rate_arcsec_per_s, dec_rate_arcsec_per_s : `float`
-            Speed of the mount along each axis for a guide pulse.
-        source_note : `str`
-            Where the numbers came from.
-        calibrated_at : `datetime`, optional
-            When the calibration was made. Now when omitted.
-        replace : `bool`, optional
-            Replace a saved record with the same id.
-
-        Returns
-        -------
-        calibration : `GuiderCalibration`
-            The saved record.
-
-        Raises
-        ------
-        InvalidArgumentError
-            If the fields do not make a valid record.
-        """
-        fields: dict[str, Any] = {
-            "id": calibration_id,
-            "camera_id": camera_id,
-            "telescope_id": telescope_id,
-            "arcsec_per_pixel": arcsec_per_pixel,
-            "camera_angle_deg": camera_angle_deg,
-            "ra_rate_arcsec_per_s": ra_rate_arcsec_per_s,
-            "dec_rate_arcsec_per_s": dec_rate_arcsec_per_s,
-            "source_note": source_note,
+        safety = self._observatory.safety
+        shadow_problems: dict[str, str] = {}
+        if shadow_first:
+            policy = self._observatory.get_status(parts=["safety"]).safety.delegation_policy
+            states = {entry.capability: str(entry.state) for entry in policy.capability_delegations}
+            watched = [name for name in CORRECTIONS if states.get(name, "DELEGATED") == "DELEGATED"]
+            if watched:
+                shadowed = _outcome_as_dict(
+                    safety.set_mode("shadow", capabilities=watched, reason=evidence_note)
+                )
+                shadow_problems = shadowed["rejected"]
+        outcome = _outcome_as_dict(safety.set_mode("control", reason=evidence_note))
+        # Why a correction could not be shadowed says more than "not shadowed".
+        outcome["rejected"] = {
+            name: shadow_problems.get(name, problem) for name, problem in outcome["rejected"].items()
         }
-        if calibrated_at is not None:
-            fields["calibrated_at"] = calibrated_at
-        try:
-            calibration = GuiderCalibration(**fields)
-        except ValidationError as error:
-            raise InvalidArgumentError(f"The guider calibration is not valid: {error}") from error
-        return self._observatory.guiding.create_guider_calibration(calibration, force=replace)
-
-    def record_focus_model(
-        self,
-        *,
-        focus_model_id: str,
-        camera_id: str,
-        telescope_id: str,
-        backlash_steps: int,
-        approach_direction: str,
-        source_note: str,
-        thermal_coefficient_steps_per_c: float = 0.0,
-        filter_offsets: dict[str, int] | None = None,
-        calibrated_at: datetime | None = None,
-        replace: bool = False,
-    ) -> Any:
-        """Save a focus model measured elsewhere, from the RPC's fields.
-
-        Parameters
-        ----------
-        focus_model_id : `str`
-            Id of the record.
-        camera_id, telescope_id : `str`
-            The equipment pairing the model belongs to.
-        backlash_steps : `int`
-            Focuser backlash in steps.
-        approach_direction : `str`
-            ``"inward"`` or ``"outward"``.
-        source_note : `str`
-            Where the numbers came from.
-        thermal_coefficient_steps_per_c : `float`, optional
-            Focus shift in steps for each degree Celsius.
-        filter_offsets : `dict` [`str`, `int`], optional
-            Focus offset in steps for each filter name.
-        calibrated_at : `datetime`, optional
-            When the model was made. Now when omitted.
-        replace : `bool`, optional
-            Replace a saved record with the same id.
-
-        Returns
-        -------
-        focus_model : `FocusModel`
-            The saved record.
-
-        Raises
-        ------
-        InvalidArgumentError
-            If the fields do not make a valid record.
-        """
-        fields: dict[str, Any] = {
-            "id": focus_model_id,
-            "camera_id": camera_id,
-            "telescope_id": telescope_id,
-            "backlash_steps": backlash_steps,
-            "approach_direction": approach_direction,
-            "thermal_coefficient_steps_per_c": thermal_coefficient_steps_per_c,
-            "filter_offsets": [
-                {"filter": name, "offset_steps": offset} for name, offset in (filter_offsets or {}).items()
-            ],
-            "source_note": source_note,
-        }
-        if calibrated_at is not None:
-            fields["calibrated_at"] = calibrated_at
-        try:
-            focus_model = FocusModel(**fields)
-        except ValidationError as error:
-            raise InvalidArgumentError(f"The focus model is not valid: {error}") from error
-        return self._observatory.imaging.create_focus_model(focus_model, force=replace)
+        return outcome
 
 
 def _outcome_as_dict(outcome: Any) -> dict[str, dict[str, str]]:
@@ -452,8 +334,9 @@ def _outcome_as_dict(outcome: Any) -> dict[str, dict[str, str]]:
 
     Parameters
     ----------
-    outcome : `BulkDelegationOutcome`
-        The library's record of what changed and what was refused.
+    outcome : `Any`
+        A `SafetyModeResult`, the library's record of what changed and what was
+        refused.
 
     Returns
     -------

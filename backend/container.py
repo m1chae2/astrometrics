@@ -139,8 +139,7 @@ class Container:
 
         Stops the maintenance thread, the background re-reads of the target
         reviews, the library backup schedule (after one
-        last backup when ``backup_path`` is set), the observatory control's
-        background
+        last backup when ``backup_path`` is set), the Wayfinder's background
         readers (such as the PHD2 event reader) and INDI worker process, and
         every Siril process the library started. Siril runs in a session of
         its own and the backend's exit runs no `atexit` handlers, so without
@@ -169,7 +168,7 @@ class Container:
             except Exception:  # shutdown must go on to stop the rest
                 logger.exception("Could not stop the stacking programs at shutdown")
         if self.wayfinder is not None:
-            self.wayfinder.control.close()
+            self.wayfinder.close()
         self.initialized = False
 
     def _build_resources(self) -> None:
@@ -209,7 +208,7 @@ class Container:
         # so running it in this process would freeze the whole backend
         # (every concurrent request, the event loop, everything) for
         # however long that call takes. The Wayfinder starts that process
-        # on the first call that needs INDI, and `control.close()` (see
+        # on the first call that needs INDI, and `Wayfinder.close()` (see
         # `shutdown_resources`) stops it. Tests (ASTROMETRICS_TESTING) use
         # the simulator in this process.
         testing = bool(os.getenv("ASTROMETRICS_TESTING"))
@@ -285,16 +284,15 @@ class Container:
 
         from backend.services.observatory.guiding_service import GuidingService
 
-        self.guiding_service = GuidingService(observatory_api=self.wayfinder.control)
+        self.guiding_service = GuidingService(observatory_api=self.wayfinder.observatory)
 
         # 5. Initialize Domain Services with proper DI
         from backend.services.observatory.alignment_service import AlignmentService
 
-        # The service reads the stored attempts, the polar alignment and the
-        # external-alignment polling through `review.alignment`, and runs
-        # centering through `control.mount`.
+        # The service reads the stored attempts through `review.alignment`, and
+        # runs centering through `observatory.mount`.
         self.alignment_service = AlignmentService(
-            observatory_api=self.wayfinder.control,
+            observatory_api=self.wayfinder.observatory,
             review=self.wayfinder.review,
             targets=self.astrometrics.targets,
         )
@@ -309,7 +307,7 @@ class Container:
         from backend.services.observatory.equipment_service import EquipmentService
 
         self.equipment_service = EquipmentService(
-            observatory_api=self.wayfinder.control,
+            observatory_api=self.wayfinder.observatory,
             configurations=self.astrometrics.equipment,
         )
 
@@ -359,7 +357,7 @@ class Container:
             review_trigger=self.target_review_rewarmer.request,
         )
         self.sync_service = SyncService(
-            observatory_api=self.wayfinder.control,
+            observatory_api=self.wayfinder.observatory,
             measurement_announcer=self.quality_measurement_service,
             suggestion_trigger=self.suggestion_refresh_worker.request,
             socket_manager=self.socket_manager,
@@ -389,13 +387,11 @@ class Container:
 
         from backend.services.observatory.imaging_service import ImagingService
 
-        self.imaging_service = ImagingService(
-            observatory_api=self.wayfinder.control, job_service=self.job_service
-        )
+        self.imaging_service = ImagingService(observatory_api=self.wayfinder.observatory)
 
         from backend.services.observatory.indi_diagnostics_service import IndiDiagnosticsService
 
-        self.indi_diagnostics_service = IndiDiagnosticsService(observatory_api=self.wayfinder.control)
+        self.indi_diagnostics_service = IndiDiagnosticsService(observatory_api=self.wayfinder.observatory)
 
         from backend.services.observatory.mosaic_service import MosaicService
 

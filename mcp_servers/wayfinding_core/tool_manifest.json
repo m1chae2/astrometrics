@@ -37,19 +37,12 @@
       "interim_block": "",
       "note": "Switches the devices on, which is a command. The AI is read-only."
     },
-    "observatory_equipment_get_active": {
+    "observatory_equipment_get_settings": {
       "tool_class": "observe",
       "category": "observatory-status",
-      "disposition": "keep",
+      "disposition": "drop",
       "interim_block": "",
-      "note": ""
-    },
-    "observatory_equipment_set_active": {
-      "tool_class": "unclassified",
-      "category": "observatory-status",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Writes the active telescope and camera into the configuration file."
+      "note": "The limits an AI needs are with the telescope in observatory_get_status."
     },
     "observatory_equipment_set_device_property": {
       "tool_class": "actuate",
@@ -58,12 +51,12 @@
       "interim_block": "",
       "note": "Sets a raw INDI property, which commands a device. Belongs to the dropped control side."
     },
-    "observatory_equipment_set_pointing_limits": {
+    "observatory_equipment_update_settings": {
       "tool_class": "unclassified",
       "category": "observatory-status",
       "disposition": "withhold",
       "interim_block": "",
-      "note": "Writes the telescope's safety limits into the configuration file."
+      "note": "Writes the pointing limits and the device protocols into the configuration file."
     },
     "observatory_guiding_capture": {
       "tool_class": "actuate",
@@ -71,20 +64,6 @@
       "disposition": "drop",
       "interim_block": "",
       "note": "Commanding a device (mount, cameras, focuser, filter wheel, enclosure) is out of scope."
-    },
-    "observatory_guiding_create_guider_calibration": {
-      "tool_class": "change-data",
-      "category": "observatory-status",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Saves a guider calibration record that the delegation rules trust, and the AI is read-only; it reads the saved one with observatory_guiding_status."
-    },
-    "observatory_guiding_query_guider_calibrations": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
     },
     "observatory_guiding_start": {
       "tool_class": "actuate",
@@ -107,33 +86,12 @@
       "interim_block": "",
       "note": "Commanding a device (mount, cameras, focuser, filter wheel, enclosure) is out of scope."
     },
-    "observatory_imaging_check_capture": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "observatory_imaging_create_focus_model": {
-      "tool_class": "change-data",
-      "category": "observatory-status",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Saves a focus model record that the delegation rules trust, and the AI is read-only; it reads the saved one with observatory_imaging_status."
-    },
     "observatory_imaging_move_focuser": {
       "tool_class": "actuate",
       "category": "observatory-control",
       "disposition": "drop",
       "interim_block": "",
       "note": "Commanding a device (mount, cameras, focuser, filter wheel, enclosure) is out of scope."
-    },
-    "observatory_imaging_query_focus_models": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
     },
     "observatory_imaging_set_filter": {
       "tool_class": "actuate",
@@ -148,13 +106,6 @@
       "disposition": "drop",
       "interim_block": "",
       "note": "Commanding a device (mount, cameras, focuser, filter wheel, enclosure) is out of scope."
-    },
-    "observatory_mount_get_centering_exposure": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
     },
     "observatory_mount_move": {
       "tool_class": "actuate",
@@ -205,20 +156,6 @@
       "interim_block": "",
       "note": "Commanding a device (mount, cameras, focuser, filter wheel, enclosure) is out of scope."
     },
-    "observatory_remote_check_connection": {
-      "tool_class": "observe",
-      "category": "observatory-sync",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "observatory_remote_get_frame_locations": {
-      "tool_class": "observe",
-      "category": "observatory-sync",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
     "observatory_remote_query_files": {
       "tool_class": "observe",
       "category": "observatory-sync",
@@ -239,20 +176,6 @@
       "disposition": "withhold",
       "interim_block": "",
       "note": "Writes the Safe Mode toggle to the database, and an AI may not change configuration."
-    },
-    "observatory_safety_update": {
-      "tool_class": "change-data",
-      "category": "observatory-config",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Applies an operator's decision. Needs the operator."
-    },
-    "planning_catalogs_get_deep_status": {
-      "tool_class": "observe",
-      "category": "planning-sessions",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
     },
     "planning_catalogs_predict_deep_catalog": {
       "tool_class": "compute",
@@ -401,13 +324,6 @@
       "interim_block": "",
       "note": "The AI is read-only, so a tool that writes is not offered."
     },
-    "planning_sky_get_constellation_lines": {
-      "tool_class": "observe",
-      "category": "planning-sessions",
-      "disposition": "drop",
-      "interim_block": "",
-      "note": "Draws the Planetarium with about 750 fixed line segments, which is of no use to an AI."
-    },
     "planning_sky_get_panels": {
       "tool_class": "observe",
       "category": "planning-sessions",
@@ -456,13 +372,6 @@
       "disposition": "keep",
       "interim_block": "",
       "note": ""
-    },
-    "review_alignment_record_external": {
-      "tool_class": "ingest",
-      "category": "observatory-status",
-      "disposition": "drop",
-      "interim_block": "",
-      "note": "Stores the syncs other programs queued, and the AI is read-only."
     },
     "review_guiding_get_night": {
       "tool_class": "compute",

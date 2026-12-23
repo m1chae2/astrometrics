@@ -39,7 +39,7 @@ from wayfindinglib.models.session.night_list import NightListEntry
 from wayfindinglib.tasks.control_tasks import night_analysis
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
     from wayfindinglib.models.session.capture_quality import CaptureSessionAnalysis
     from wayfindinglib.models.session.ekos_session import EkosSessionContext
     from wayfindinglib.models.session.guiding_run import GuidingRunSummary

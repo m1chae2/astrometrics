@@ -4,8 +4,8 @@ Description: A guider calibration says how far a guide pulse moves the
 guide star; a focus model says how the focuser behaves (backlash, the
 direction every move ends in, the shift per degree and per filter). Both
 are records kept per telescope and camera pairing. These functions are
-the work behind `control.guiding.query_guider_calibrations`,
-`create_guider_calibration`, `control.imaging.query_focus_models` and
+the work behind the simulator's calls `query_guider_calibrations`,
+`create_guider_calibration`, `query_focus_models` and
 `create_focus_model`. Creating a record checks its sizes, so a typing slip
 or a pasted value from another tool never becomes a saved record.
 """
@@ -18,7 +18,7 @@ from astrometricslib.arguments import Page
 from astrometricslib.exceptions import InvalidArgumentError
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
     from wayfindinglib.models.equipment_and_site.focus_model import FocusModel
     from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCalibration
 

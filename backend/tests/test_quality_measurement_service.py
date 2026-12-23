@@ -259,14 +259,14 @@ def test_announcing_nothing_sends_nothing() -> None:
 
 
 class _Remote:
-    """A stand-in `control.remote` whose frame sync can fail."""
+    """A stand-in `observatory.remote` whose frame sync can fail."""
 
     def __init__(self, fail: bool = False, measurements: list | None = None) -> None:
         """Choose whether the sync raises, and what it returns."""
         self.fail = fail
         self.measurements = measurements if measurements is not None else []
 
-    def sync_frames(
+    def download_frames(
         self, target: object = None, kind: str | None = None, dry_run: bool = False
     ) -> SimpleNamespace:
         """Finish, or fail.

@@ -1,17 +1,17 @@
 """Purpose: Commands and reads for the observatory hardware.
 
 Description: The mount, filter wheel, focuser, cameras and enclosure
-operations behind `control.mount`, `control.imaging`, `control.guiding`,
-`control.safety` and `control.equipment`. Each function takes the shared
-`ControlContext`, which supplies the device drivers, the configuration
-and the delegation policy.
+operations behind `observatory.mount`, `observatory.imaging`,
+`observatory.guiding`, `observatory.safety` and `observatory.equipment`. Each
+function takes the shared `ControlContext`, which supplies the device drivers,
+the configuration and the delegation policy.
 
 A command first checks that the capability it belongs to is
 `AUTHORITATIVE` in the delegation policy, so this app never moves
 hardware it has not been given. A read makes no such check.
 
 The device drivers are `async`. These functions run each driver call to
-completion with `asyncio.run`, because the `control` methods are plain
+completion with `asyncio.run`, because the `observatory` methods are plain
 synchronous calls.
 """
 
@@ -27,6 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from astropy.coordinates import SkyCoord
 from astropy.time import Time
 from pydantic import ValidationError
 
@@ -53,7 +54,7 @@ from wayfindinglib.models.policy.delegation import ObservatoryCapability
 
 if TYPE_CHECKING:
     from astrometricslib import StellarObject, Target
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
     from wayfindinglib.models.equipment_and_site.enclosure import EnclosureState
     from wayfindinglib.models.policy.safety import SafetyAssessment, SensorReadings
 
@@ -117,7 +118,7 @@ def require_authoritative(context: ControlContext, capability: ObservatoryCapabi
     if not context.delegation_policy().is_authoritative(capability):
         raise PermissionDeniedError(
             f"Command requires {capability.value} to be AUTHORITATIVE, but it is not. "
-            "Promote this capability (or call control.safety.set_mode('controller')) before "
+            "Promote this capability (or call observatory.safety.set_mode('control')) before "
             "commanding hardware."
         )
 
@@ -309,34 +310,6 @@ def _parse_mount_coordinate(text: str | None) -> float | None:
     return _parse_dms_degrees(stripped)
 
 
-def check_sections(include: list[str] | None, known: tuple[str, ...]) -> list[str]:
-    """Check a status `include` list against the known sections.
-
-    Parameters
-    ----------
-    include : `list` [`str`] or `None`
-        The sections asked for. `None` means all of them.
-    known : `tuple` [`str`, ...]
-        The sections the status read offers.
-
-    Returns
-    -------
-    sections : `list` [`str`]
-        The sections to read.
-
-    Raises
-    ------
-    InvalidArgumentError
-        If `include` names a section that is not in `known`.
-    """
-    if include is None:
-        return list(known)
-    unknown = [name for name in include if name not in known]
-    if unknown:
-        raise InvalidArgumentError(f"Unknown section(s) {unknown}. Choose from: {', '.join(known)}.")
-    return list(include)
-
-
 def sky_position_from(value: SkyPosition | dict[str, Any]) -> SkyPosition:
     """Turn ``{"ra_deg": ..., "dec_deg": ...}`` into a `SkyPosition`.
 
@@ -366,7 +339,8 @@ def sky_position_from(value: SkyPosition | dict[str, Any]) -> SkyPosition:
 
 
 def resolve_destination(
-    context: ControlContext, destination: str | Target | StellarObject | SkyPosition | dict[str, Any]
+    context: ControlContext,
+    destination: str | Target | StellarObject | SkyCoord | SkyPosition | dict[str, Any],
 ) -> SkyPosition:
     """Turn a slew destination into a sky position.
 
@@ -374,9 +348,9 @@ def resolve_destination(
     ----------
     context : `ControlContext`
         Supplies the target catalog.
-    destination : `Target`, `StellarObject`, `SkyPosition`, `str` or `dict`
-        A library target, a star, a position, a target id (library code
-        only) or ``{"ra_deg": ..., "dec_deg": ...}``.
+    destination : `Any`
+        A library target, a star, a `SkyCoord` or `SkyPosition`, a target id
+        (library code only) or ``{"ra_deg": ..., "dec_deg": ...}``.
 
     Returns
     -------
@@ -394,6 +368,9 @@ def resolve_destination(
 
     if isinstance(destination, SkyPosition):
         return destination
+    if isinstance(destination, SkyCoord):
+        sky = destination.icrs
+        return SkyPosition(ra_deg=float(sky.ra.deg) % 360.0, dec_deg=float(sky.dec.deg))
     if isinstance(destination, dict):
         return sky_position_from(destination)
     if isinstance(destination, StellarObject):
@@ -477,7 +454,7 @@ def wait_for_slew_end(
     -------
     arrived : `bool`
         `True` when the mount reported the slew done. `False` on a timeout or
-        when `control.mount.stop` was called.
+        when `observatory.mount.stop` was called.
     """
     deadline = time.monotonic() + timeout_s
     still_looks = 0
@@ -605,7 +582,7 @@ def manual_move(context: ControlContext, direction: str, start: bool = True) -> 
 def stop_mount(context: ControlContext) -> None:
     """Stop all mount motion and any centering run. Needs `MOUNT_CONTROL`.
 
-    The centering loop (``control.mount.slew(center=True)``) stops before
+    The centering loop (``observatory.mount.slew(center=True)``) stops before
     its next step. Monitor mode refuses a stop too (user decision of
     2026-10-24, issue #95, decision U4), so the check comes before anything
     else, and a refused stop changes nothing.

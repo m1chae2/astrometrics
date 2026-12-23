@@ -26,8 +26,7 @@ from backend.services.observatory.telescope_service import TelescopeService
 from simulator.test import indi_server_support as support
 from wayfindinglib import Wayfinder
 from wayfindinglib.drivers.indi.pyindi_compatibility import PyIndi
-from wayfindinglib.models.policy.delegation import ObservatoryCapability
-from wayfindinglib.tasks.control_tasks import control_status
+from wayfindinglib.tasks.control_tasks.control_status import STATUS_PARTS
 
 pytestmark = support.needs_indi_simulators
 
@@ -94,15 +93,7 @@ class World:
 
     def read_everything(self) -> None:
         """Read every status there is, as the app, a script or an AI does."""
-        control = self.wayfinder.control
-        control.mount.get_status()
-        control.imaging.get_status(include=list(control_status.IMAGING_SECTIONS))
-        control.guiding.get_status(include=list(control_status.GUIDING_SECTIONS))
-        control.safety.get_status(
-            include=list(control_status.SAFETY_SECTIONS), capability=ObservatoryCapability.AUTOFOCUS
-        )
-        for name in DEVICES:
-            control.equipment.get_status(include=list(control_status.EQUIPMENT_SECTIONS), device_name=name)
+        self.wayfinder.observatory.get_status(parts=[part for part in STATUS_PARTS if part != "remote"])
         self.telescope.get_status()
         self.telescope.get_recent_status()
 
@@ -114,7 +105,7 @@ class World:
         lines : `list` [`str`]
             The database written out as SQL.
         """
-        path = self.wayfinder.control._context.butler.library_path / "wayfinding.db"
+        path = self.wayfinder.observatory._context.butler.library_path / "wayfinding.db"
         with closing(sqlite3.connect(path)) as connection:
             return list(connection.iterdump())
 
@@ -155,10 +146,10 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
             patch.setattr(AppConfiguration, "_find_config_file", lambda self: config_path)
             wayfinder = Wayfinder(AppConfiguration(), simulated=False, separate_process=True)
             telescope = TelescopeService(
-                guiding_service=GuidingService(wayfinder.control),
+                guiding_service=GuidingService(wayfinder.observatory),
                 wayfinder=wayfinder,
                 alignment_service=AlignmentService(
-                    observatory_api=wayfinder.control, review=wayfinder.review
+                    observatory_api=wayfinder.observatory, review=wayfinder.review
                 ),
             )
             listener = Listener()
@@ -173,7 +164,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
                 )
                 yield World(wayfinder, telescope, listener, port)
             finally:
-                wayfinder.control.close()
+                wayfinder.close()
                 listener.disconnectServer()
                 time.sleep(0.3)
 
@@ -190,14 +181,26 @@ def test_status_reads_leave_the_devices_and_the_database_alone(
     caplog : `pytest.LogCaptureFixture`
         Keeps the log.
     """
-    control = world.wayfinder.control
-    equipment = control.equipment
+    observatory = world.wayfinder.observatory
+    equipment = observatory.equipment
     assert world.switched_on() == set()
 
-    for mode in ("monitor", "controller"):
-        control.safety.set_mode(mode, note="live test", shadow_first=True)
+    def connected() -> set[str]:
+        """Return the devices the app knows of.
+
+        Returns
+        -------
+        names : `set` [`str`]
+            Their names.
+        """
+        return set(observatory.get_status(parts=["equipment"]).equipment.indi_devices)
+
+    for mode in ("monitor", "control"):
+        if mode == "control":
+            observatory.safety.set_mode("shadow", reason="live test")
+        observatory.safety.set_mode(mode, reason="live test")
         world.read_everything()
-        wait_until(lambda: set(equipment.get_status(include=["indi_devices"]).indi_devices) == set(DEVICES))
+        wait_until(lambda: connected() == set(DEVICES))
         before = world.database()
         caplog.clear()
         for _ in range(3):
@@ -206,7 +209,7 @@ def test_status_reads_leave_the_devices_and_the_database_alone(
         assert world.switched_on() == set()
         assert world.listener.changes == []
         assert world.database() == before
-        assert control.mount.get_status().connection_status == "Disconnected"
+        assert observatory.get_status(parts=["mount"]).mount.connection_status == "Disconnected"
         assert [record.message for record in caplog.records if record.levelname in {"WARNING", "ERROR"}] == []
 
         if mode == "monitor":
@@ -217,7 +220,7 @@ def test_status_reads_leave_the_devices_and_the_database_alone(
 
     equipment.connect()
     wait_until(lambda: world.switched_on() == set(DEVICES))
-    wait_until(lambda: control.mount.get_status().connection_status == "Connected")
+    wait_until(lambda: observatory.get_status(parts=["mount"]).mount.connection_status == "Connected")
     # The connection exists already, and the command still answers.
     equipment.connect()
 
@@ -240,8 +243,9 @@ def test_the_first_connect_switches_the_devices_on(world: World) -> None:
     world : `World`
         The simulators and the app.
     """
-    world.wayfinder.control.safety.set_mode("controller", note="live test", shadow_first=True)
-    world.wayfinder.control.equipment.connect()
+    world.wayfinder.observatory.safety.set_mode("shadow", reason="live test")
+    world.wayfinder.observatory.safety.set_mode("control", reason="live test")
+    world.wayfinder.observatory.equipment.connect()
     wait_until(lambda: world.switched_on() == set(DEVICES))
 
 
@@ -256,9 +260,10 @@ def test_in_monitor_mode_no_setting_reaches_a_device(world: World) -> None:
     world : `World`
         The simulators and the app.
     """
-    control = world.wayfinder.control
-    control.safety.set_mode("controller", note="live test", shadow_first=True)
-    control.equipment.connect()
+    observatory = world.wayfinder.observatory
+    observatory.safety.set_mode("shadow", reason="live test")
+    observatory.safety.set_mode("control", reason="live test")
+    observatory.equipment.connect()
     wait_until(lambda: world.switched_on() == set(DEVICES))
     mount = world.listener.getDevice(support.MOUNT_DEVICE)
     wait_until(lambda: bool(mount.getSwitch("TELESCOPE_SLEW_RATE")))
@@ -278,15 +283,17 @@ def test_in_monitor_mode_no_setting_reaches_a_device(world: World) -> None:
     allowed, refused = [name for name in names if name != rate()][:2]
     setting = (support.MOUNT_DEVICE, "TELESCOPE_SLEW_RATE", "On")
     # The same write arrives while the app is in command.
-    control.equipment.set_device_property(*setting, allowed)
+    observatory.equipment.set_device_property(*setting, element=allowed)
     wait_until(lambda: rate() == allowed)
 
-    control.safety.set_mode("monitor", note="live test")
-    session = control._context.driver
+    observatory.safety.set_mode("monitor", reason="live test")
+    session = observatory._context.driver
     changes = len(world.listener.changes)
     for write in (
-        lambda: control.equipment.set_device_property(*setting, refused),
-        lambda: control.equipment.set_device_property(support.MOUNT_DEVICE, "CONNECTION", "On", "DISCONNECT"),
+        lambda: observatory.equipment.set_device_property(*setting, element=refused),
+        lambda: observatory.equipment.set_device_property(
+            support.MOUNT_DEVICE, "CONNECTION", element="DISCONNECT"
+        ),
         lambda: session.set_property(support.MOUNT_DEVICE, "TELESCOPE_SLEW_RATE", refused, "On"),
         lambda: session.set_property(support.MOUNT_DEVICE, "CONNECTION", "DISCONNECT", "On"),
         lambda: session.abort_motion(),

@@ -757,7 +757,7 @@ def _make_executor(
 
         # A plain synchronous method still needs its own thread, not a
         # direct call on this coroutine: some (e.g. wayfindinglib's
-        # `ObservatoryControl`, which bridges into async INDI drivers via
+        # `Observatory`, which bridges into async INDI drivers via
         # `hardware_operations._run_sync`'s own `asyncio.run(...)`) start a
         # second event loop internally, which Python refuses whenever the
         # calling thread already has one running -- exactly this server's

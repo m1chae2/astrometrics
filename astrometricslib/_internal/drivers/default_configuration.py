@@ -7,6 +7,11 @@ camera or focal length, a header with no camera, a plate-solve scale) and
 says which stack the screens open on. It never chooses the stack of an
 analysis run.
 
+It is also the equipment that is on the telescope. The settings file names
+the setup in use (or, without setups, the telescope and cameras in use), and
+telescope control reads that. Saving a default therefore changes both, so
+they cannot disagree.
+
 This module also holds the camera-identity helpers the matching rules in
 `astrometricslib.pipelines.shared.equipment` share, so that the settings
 layer can read the default without importing the pipelines.
@@ -134,6 +139,87 @@ def get_default_configuration(
     return store.get(stored_id) if stored_id else None
 
 
+def get_configuration_in_use(
+    store: ObservatoryConfigurationStore, config: Any
+) -> ObservatoryConfiguration | None:
+    """Read the default configuration, or the one with the equipment in use.
+
+    A settings file names the setup in use from the start, but no default
+    until one is chosen. Until then the stored configuration of that setup
+    stands in for it, when exactly one fits.
+
+    Parameters
+    ----------
+    store : `ObservatoryConfigurationStore`
+        The store.
+    config : `AppConfiguration`
+        The settings.
+
+    Returns
+    -------
+    configuration : `ObservatoryConfiguration` or `None`
+        The configuration, or `None` when none is set and none, or more
+        than one, fits.
+    """
+    if _setting_text(config, DEFAULT_CONFIGURATION_SECTION, DEFAULT_CONFIGURATION_KEY):
+        return get_default_configuration(store, config)
+    setup = config.get_observatory_setups().active_setup()
+    if setup is not None:
+        camera_name, telescope_name = setup.camera_name, setup.optic_name
+    else:
+        camera_name = _setting_text(config, "Observatory.Camera", "default_primary_camera")
+        telescope_name = _setting_text(config, "Observatory.Telescope", "active_telescope")
+    wanted = normalize_camera_name(camera_name)
+    fitting = [
+        configuration
+        for configuration in store.all()
+        if configuration.telescope.name == telescope_name
+        and wanted in camera_identities(configuration, normalize_camera_name)
+    ]
+    return fitting[0] if len(fitting) == 1 else None
+
+
+def _equipment_in_use(config: Any, configuration: ObservatoryConfiguration) -> dict[str, dict[str, str]]:
+    """Give the settings that put a configuration's equipment in use.
+
+    Parameters
+    ----------
+    config : `AppConfiguration`
+        The settings.
+    configuration : `ObservatoryConfiguration`
+        The configuration.
+
+    Returns
+    -------
+    update : `dict` [`str`, `dict` [`str`, `str`]]
+        Settings by section. Empty when the settings file does not list the
+        equipment, such as a configuration made from old frames: the
+        equipment in use then stays as it is.
+    """
+    known_cameras = {normalize_camera_name(camera.name): camera.id for camera in config.get_cameras()}
+    camera_id = known_cameras.get(normalize_camera_name(configuration.camera.name))
+    telescope = configuration.telescope
+    if camera_id is None or telescope.id not in {known.id for known in config.get_telescopes()}:
+        return {}
+    guide_camera, guide_scope = configuration.guide_camera, configuration.guide_scope
+    update = {
+        "Observatory.Camera": {
+            "default_primary_camera": camera_id,
+            "default_guide_camera": (
+                known_cameras.get(normalize_camera_name(guide_camera.name), guide_camera.name)
+                if guide_camera is not None
+                else ""
+            ),
+        },
+        "Observatory.GuideScope": {"active_guide_scope": guide_scope.id if guide_scope is not None else ""},
+    }
+    setups = config.get_observatory_setups()
+    if not setups.setups:
+        return {**update, "Observatory.Telescope": {"active_telescope": telescope.id}}
+    setup = setups.setup_for(configuration.camera.name, telescope.name, normalize_camera_name)
+    return {**update, "Observatory.Setups": {"active": setup.name}} if setup is not None else {}
+
+
 def set_default_configuration(
     store: ObservatoryConfigurationStore, config: Any, configuration: ObservatoryConfiguration
 ) -> None:
@@ -158,7 +244,10 @@ def set_default_configuration(
             "Store the observatory configuration before making it the default.",
             details={"configuration_id": configuration.id},
         )
-    config.update_config({DEFAULT_CONFIGURATION_SECTION: {DEFAULT_CONFIGURATION_KEY: configuration.id}})
+    config.update_config({
+        DEFAULT_CONFIGURATION_SECTION: {DEFAULT_CONFIGURATION_KEY: configuration.id},
+        **_equipment_in_use(config, configuration),
+    })
     logger.info("Default observatory configuration set to %r (%s).", configuration.name, configuration.id)
 
 

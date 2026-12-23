@@ -13,6 +13,7 @@ recording.
 import logging
 import threading
 from collections import deque
+from collections.abc import Callable
 from typing import Any
 
 from wayfindinglib.drivers.phd2.phd2_client import PHD2Client
@@ -35,11 +36,16 @@ class PHD2GuidingService:
     history_limit : `int`, optional
         Maximum number of GuidingSample entries retained in memory
         (default 500); oldest entries are dropped once exceeded.
+    on_sample : `~collections.abc.Callable`, optional
+        Called on the reader thread after each new sample.
     """
 
-    def __init__(self, client: PHD2Client, history_limit: int = 500) -> None:
+    def __init__(
+        self, client: PHD2Client, history_limit: int = 500, on_sample: Callable[[], None] | None = None
+    ) -> None:
         """Initialize the service without starting the background thread."""
         self._client = client
+        self._on_sample = on_sample
         self._samples: deque[GuidingSample] = deque(maxlen=history_limit)
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -56,6 +62,8 @@ class PHD2GuidingService:
             if guiding_sample is not None:
                 with self._lock:
                     self._samples.append(guiding_sample)
+                if self._on_sample is not None:
+                    self._on_sample()
 
     def poll_external_telemetry(self) -> None:
         """Ensure the background PHD2 event-reading thread is running.

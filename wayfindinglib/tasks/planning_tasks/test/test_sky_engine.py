@@ -416,6 +416,7 @@ def _sky_with(monkeypatch: pytest.MonkeyPatch, config: SimpleNamespace) -> SkyEn
     monkeypatch.setattr(astrometricslib, "Astrometrics", lambda *a, **k: SimpleNamespace())
     monkeypatch.setattr(catalog_module, "LocalDeepStarStore", lambda *a, **k: SimpleNamespace())
     monkeypatch.setattr(sky_engine_module, "build_catalog_driver_registry", lambda **k: SimpleNamespace())
+    monkeypatch.setattr(sky_engine_module, "get_meridian_flip_delay_min", lambda config: 4.0)
     return SkyEngine(config=config)
 
 

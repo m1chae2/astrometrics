@@ -15,9 +15,9 @@ settings by itself::
 
 `Wayfinder` has one attribute for each sub-API:
 
-- `control` (`ObservatoryControl`): operate the observatory through six
-  children named by topic: `mount`, `imaging`, `guiding`, `safety`,
-  `equipment` and `remote`.
+- `observatory`: the telescope and everything around it. `get_status` says
+  what is happening now, and six groups named by topic do the rest: `mount`,
+  `imaging`, `guiding`, `safety`, `equipment` and `remote`.
 - `planning` (`ObservationPlanning`): decide what to observe, through four
   objects: `sessions` (the night plans), `packages` (the imaging requests),
   `sky` (visibility, tonight's ranking, mosaic panels) and `catalogs`.
@@ -28,22 +28,18 @@ settings by itself::
 
 What to import from where
 -------------------------
-The package root holds `Wayfinder`, the four sub-API classes
-(`ObservatoryControl`, `ObservationPlanning`, `ObservationExecution` and
-`ObservationReview`), the two records a script builds or reads most
-(`ObservationSession` and `ObservationPackage`), and the models the public
-methods take as input: for planning `ExposureRequest`, `DitherConfig`,
-`Framing`, `ChecklistItem`, `QueueRequest`, `MosaicPanel` and `HorizonZone`,
-and for control `FocusModel` and `GuiderCalibration`.
-Four public modules hold the rest:
+The package root holds `Wayfinder`, three sub-API classes
+(`ObservationPlanning`, `ObservationExecution` and `ObservationReview`), the
+two records a script builds or reads most (`ObservationSession` and
+`ObservationPackage`), and the models the public methods take as input:
+`ExposureRequest`, `DitherConfig`, `Framing`, `ChecklistItem`, `QueueRequest`,
+`MosaicPanel` and `HorizonZone`. Four public modules hold the rest:
 
 - `wayfindinglib.exceptions`: the errors that belong to this library. The
   shared categories (`NotFoundError`, `InvalidArgumentError` and the rest)
   come from `astrometricslib.exceptions`.
 - `wayfindinglib.reports`: the states and levels that results report
-  (`RunState`, `PackageStatus`, `DepthGoalState` and `DepthLevel`), and the
-  observatory's capabilities with their delegation states
-  (`ObservatoryCapability` and `DelegationState`).
+  (`RunState`, `PackageStatus`, `DepthGoalState` and `DepthLevel`).
 - `wayfindinglib.logs`: readers for the Ekos analyze log (`read_ekos_captures`,
   `ekos_utc_offset_hours` and the `SavedCapture` record they return), and
   `FrameEndDetector`, which says when a camera frame has ended from the
@@ -63,6 +59,7 @@ load hardware code. The `TYPE_CHECKING` imports never run; they only let
 type checkers see each name in `__all__`.
 """
 
+import functools
 import importlib
 import logging
 from importlib.metadata import PackageNotFoundError
@@ -81,12 +78,10 @@ register_tuner_package("wayfindinglib")
 
 if TYPE_CHECKING:
     from astrometricslib import AppConfiguration, Astrometrics
-    from wayfindinglib.api.control import ObservatoryControl
     from wayfindinglib.api.execution import ObservationExecution
+    from wayfindinglib.api.observatory.internal_calls import InternalCalls
     from wayfindinglib.api.planning import ObservationPlanning
     from wayfindinglib.api.review import ObservationReview
-    from wayfindinglib.models.equipment_and_site.focus_model import FocusModel
-    from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCalibration
     from wayfindinglib.models.planning.framing import Framing
     from wayfindinglib.models.planning.mosaic import MosaicPanel
     from wayfindinglib.models.planning.observation_package import (
@@ -109,19 +104,16 @@ except PackageNotFoundError:  # running from a source tree without an install
     __version__ = "0.0.0+unknown"
 
 _LAZY_EXPORTS = {
-    "ObservatoryControl": "wayfindinglib.api.control",
     "ObservationPlanning": "wayfindinglib.api.planning",
     "ObservationExecution": "wayfindinglib.api.execution",
     "ObservationReview": "wayfindinglib.api.review",
     "ObservationPackage": "wayfindinglib.models.planning.observation_package",
     "ObservationSession": "wayfindinglib.models.session.observation_session",
-    # The input models of the planning and control methods.
+    # The input models of the planning methods.
     "ChecklistItem": "wayfindinglib.models.session.observation_session",
     "DitherConfig": "wayfindinglib.models.planning.observation_package",
     "ExposureRequest": "wayfindinglib.models.planning.observation_package",
-    "FocusModel": "wayfindinglib.models.equipment_and_site.focus_model",
     "Framing": "wayfindinglib.models.planning.framing",
-    "GuiderCalibration": "wayfindinglib.models.equipment_and_site.guider_calibration",
     "HorizonZone": "wayfindinglib.models.planning.visibility",
     "MosaicPanel": "wayfindinglib.models.planning.mosaic",
     "QueueRequest": "wayfindinglib.models.session.observation_session",
@@ -157,10 +149,10 @@ def __getattr__(name: str) -> object:
 class Wayfinder:
     """The entry point to the wayfinding library.
 
-    Builds and holds the four sub-APIs, `control`, `planning`,
+    Builds and holds the four sub-APIs, `observatory`, `planning`,
     `execution` and `review`, over one configuration, one `DiskButler` and
-    one `Astrometrics` handle, so all four see the same records. It has no
-    methods of its own.
+    one `Astrometrics` handle, so all four see the same records. `close`
+    stops the background work they started.
 
     The watchdog (`wayfindinglib/watchdog/`) is not built here on
     purpose: it must not be importable by the code it watches.
@@ -193,7 +185,7 @@ class Wayfinder:
             An option for programs, such as the backend, rather than for a
             script. Run the INDI session in a process of its own. The library
             starts it on the first call that needs INDI, and
-            ``control.close()`` stops it. A program with a busy event loop,
+            ``close()`` stops it. A program with a busy event loop,
             such as the backend, should ask for it: the INDI client
             library holds Python's global lock during its blocking calls
             and would freeze everything else. `False` by default.
@@ -206,9 +198,9 @@ class Wayfinder:
 
         Attributes
         ----------
-        control : `ObservatoryControl`
-            Direct hardware commanding across mount, imaging, guiding,
-            remote, safety, and equipment.
+        observatory : `Observatory`
+            The status of the telescope and everything around it, and the
+            commands to the mount, camera, guider and the rest.
         planning : `ObservationPlanning`
             The night plans, observation packages, sky answers and sky
             catalogs.
@@ -220,8 +212,8 @@ class Wayfinder:
             equipment's performance limits.
         """
         from astrometricslib import Astrometrics, get_configuration
-        from wayfindinglib.api.control import ObservatoryControl
         from wayfindinglib.api.execution import ObservationExecution
+        from wayfindinglib.api.observatory import Observatory
         from wayfindinglib.api.planning import ObservationPlanning
         from wayfindinglib.api.review import ObservationReview
         from wayfindinglib.drivers.butler import DiskButler
@@ -233,7 +225,7 @@ class Wayfinder:
         self.astrometrics = astrometrics or Astrometrics(self.config)
 
         butler = DiskButler(app_config=self.config)
-        self.control = ObservatoryControl(
+        self.observatory = Observatory(
             config=self.config,
             butler=butler,
             astrometrics=self.astrometrics,
@@ -242,7 +234,27 @@ class Wayfinder:
             open_port_forwards=open_port_forwards,
         )
         self.planning = ObservationPlanning(self.config, butler, astrometrics=self.astrometrics)
-        self.review = ObservationReview(self.control)
+        self.review = ObservationReview(self.observatory)
         self.execution = ObservationExecution(
-            self.config, butler, astrometrics=self.astrometrics, control=self.control
+            self.config, butler, astrometrics=self.astrometrics, observatory=self.observatory
         )
+
+    @functools.cached_property
+    def _internal(self) -> InternalCalls:
+        """The calls only the simulator uses, built when it first asks."""
+        from wayfindinglib.api.observatory.internal_calls import InternalCalls
+
+        return InternalCalls(self.observatory._context)
+
+    def close(self) -> None:
+        """Stop the background work this object started, for good.
+
+        Call it once when the program ends. It stops the guide loop, the
+        reader of the guiding program and the process that talks to the
+        devices, if they run. It starts nothing, sends no command to the
+        mount, and is safe to call more than once.
+
+        Owner:
+            wayfindinglib.api.observatory.context.ControlContext.close
+        """
+        self.observatory._context.close()

@@ -2,7 +2,7 @@
 
 Description: Every plate solve that checks the mount's pointing is
 recorded as an alignment attempt: the centering loop of
-``control.mount.slew(center=True)``, the syncs another program sends to
+``observatory.mount.slew(center=True)``, the syncs another program sends to
 the mount, and the solves read back from downloaded frames. This module
 holds the owners of `review.alignment.query` (the attempts, grouped into
 one `AlignmentTargetSession` per target, with the latest polar alignment)
@@ -37,7 +37,7 @@ from wayfindinglib.models.session.telemetry import (
 )
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
 
 __all__ = [
     "ALIGNMENT_PARTS",

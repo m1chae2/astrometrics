@@ -1,7 +1,7 @@
 """Purpose: Helpers that record synthetic nights for the facade tests.
 
 Description: Fills the log database, the Butler and the guiding-run store of
-an isolated `ObservatoryControl` with nights of guiding on the rig its
+an isolated `Observatory` with nights of guiding on the rig its
 fixture configures, so the session-analysis tests can state only what makes
 a night different.
 """
@@ -9,7 +9,7 @@ a night different.
 import numpy as np
 
 from astrometricslib.arguments import observing_night_id
-from wayfindinglib import ObservatoryControl
+from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.models.equipment_and_site.equipment_fingerprint import build_equipment_fingerprint
 from wayfindinglib.models.session.ekos_session import EkosSessionContext, SessionEquipmentAttribution
 from wayfindinglib.models.session.guiding_run import GuidingRunSummary
@@ -19,7 +19,7 @@ FIRST_NIGHT = 1790217108.0
 
 
 def active_fingerprint() -> str:
-    """Build the fingerprint of the rig `control` configures.
+    """Build the fingerprint of the rig `observatory` configures.
 
     Returns
     -------
@@ -30,7 +30,7 @@ def active_fingerprint() -> str:
 
 
 def record_guiding_night(
-    control: ObservatoryControl,
+    observatory: Observatory,
     day: int,
     snr: float = 300.0,
     sigma: float = 1.0,
@@ -47,7 +47,7 @@ def record_guiding_night(
     start = FIRST_NIGHT + day * 86400.0
     night = observing_night_id(start)
     generator = np.random.default_rng(day)
-    control._context.records.replace_guiding_samples([
+    observatory._context.records.replace_guiding_samples([
         {
             "timestamp": start + 60.0 + 3.2 * index,
             "dra": float(generator.normal(0.0, sigma)),
@@ -59,7 +59,7 @@ def record_guiding_night(
         }
         for index in range(400)
     ])
-    control._context.butler.put(
+    observatory._context.butler.put(
         EkosSessionContext(
             id=f"session-{night}",
             session_id=night,
@@ -73,7 +73,7 @@ def record_guiding_night(
         "ekos_session_context",
         {"id": f"session-{night}"},
     )
-    control.guiding._save_run(
+    observatory.guiding._save_run(
         GuidingRunSummary(
             id=f"guide_log-{night}.txt#0",
             session_id=night,
@@ -93,7 +93,7 @@ def record_guiding_night(
     return night
 
 
-def record_good_history(control: ObservatoryControl, nights: int = 6) -> list[str]:
+def record_good_history(observatory: Observatory, nights: int = 6) -> list[str]:
     """Record several good nights with slightly varied quality.
 
     Returns
@@ -102,6 +102,6 @@ def record_good_history(control: ObservatoryControl, nights: int = 6) -> list[st
         The night ids, oldest first.
     """
     return [
-        record_guiding_night(control, day, snr=280.0 + 10.0 * day, sigma=1.0 + 0.05 * day, lost=day % 2)
+        record_guiding_night(observatory, day, snr=280.0 + 10.0 * day, sigma=1.0 + 0.05 * day, lost=day % 2)
         for day in range(nights)
     ]

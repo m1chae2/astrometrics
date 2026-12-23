@@ -95,10 +95,8 @@ def test_processed_picture_is_searched_on_its_linear_stack(tmp_path: Path) -> No
     fits.PrimaryHDU(np.zeros((150, 150), dtype=np.float32)).writeto(picture)
     seen: list[str] = []
     real = Astrometrics()
-    original = real.quality.blocks.measure_stars
-    real.quality.blocks.measure_stars = lambda path, **kwargs: (seen.append(path), original(path, **kwargs))[
-        1
-    ]  # type: ignore[method-assign]
+    original = real.visualization.find_stars
+    real.visualization.find_stars = lambda path, **kwargs: (seen.append(path), original(path, **kwargs))[1]  # type: ignore[method-assign]
     result = _service(library, real).measure_detections(str(picture))
     assert os.path.realpath(seen[0]) == os.path.realpath(stack)
     assert result["star_count"] >= 3
@@ -114,9 +112,7 @@ def test_processed_picture_of_another_size_is_searched_itself(tmp_path: Path) ->
     _write_stars(picture)
     seen: list[str] = []
     real = Astrometrics()
-    original = real.quality.blocks.measure_stars
-    real.quality.blocks.measure_stars = lambda path, **kwargs: (seen.append(path), original(path, **kwargs))[
-        1
-    ]  # type: ignore[method-assign]
+    original = real.visualization.find_stars
+    real.visualization.find_stars = lambda path, **kwargs: (seen.append(path), original(path, **kwargs))[1]  # type: ignore[method-assign]
     _service(library, real).measure_detections(str(picture))
     assert os.path.realpath(seen[0]) == os.path.realpath(picture)

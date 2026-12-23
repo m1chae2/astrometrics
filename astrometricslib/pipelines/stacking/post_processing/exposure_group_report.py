@@ -15,6 +15,7 @@ stage can put them straight into the quality summary.
 import json
 import logging
 import os
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -25,6 +26,13 @@ from astrometricslib._internal.drivers.fits_access import read_data
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.storage import library_files
 from astrometricslib.models.quality.gate_result import GateResult, failed_gate, passed_gate, unchecked_gate
+from astrometricslib.models.quality.quality_summary import ExposureGroupSummary
+from astrometricslib.models.tuned_parameter import (
+    HardcodedKind,
+    ParameterRole,
+    ParameterSource,
+    TunedParameter,
+)
 from astrometricslib.pipelines.shared.quality.clipped_frames import CLIPPED_FRAME_ZERO_FRACTION
 from astrometricslib.pipelines.stacking.post_processing.exposure_saturation import (
     DEFAULT_STAR_FWHM_PIXELS,
@@ -51,6 +59,35 @@ RAW_FRAME_CLIPPING_GATE_NAME = "raw_frame_clipping"
 # The name of the gate that fails when a whole exposure group is missing from
 # the combined stack (see `exposure_groups_combined_gate`).
 EXPOSURE_GROUPS_COMBINED_GATE_NAME = "exposure_groups_combined"
+BRIGHTEST_STAR_CLIPPING_GATE_NAME = "brightest_star_clipping"
+
+CLIPPING_PEAK_FRACTION = TunedParameter(
+    name="stacking.clipping_peak_fraction",
+    default=1.0,
+    unit="fraction",
+    description=(
+        "The brightest star's peak, as a fraction of the room between the sky and the ceiling, at which "
+        "the star clips."
+    ),
+    role=ParameterRole.RECOMMENDATION,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.RELATIVE,
+    register_entry="WAY-D05",
+)
+"""The peak at which a star clips. 1 is the ceiling by definition."""
+
+TARGET_PEAK_FRACTION = TunedParameter(
+    name="stacking.target_peak_fraction",
+    default=0.8,
+    unit="fraction",
+    description="The fraction of the room that a clipped exposure is scaled back to.",
+    role=ParameterRole.RECOMMENDATION,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.RELATIVE,
+    register_entry="WAY-D05",
+)
+"""The peak a shorter exposure should aim for: bright enough for a good signal,
+with a margin of 20% for a change in seeing or sky. Design estimate."""
 
 
 def measure_group_saturation(frames: list[Any], sample_count: int | None = None) -> list[FrameSaturation]:
@@ -570,6 +607,69 @@ def raw_frame_clipping_gate(diagnostics: dict[str, Any]) -> GateResult:
         detail,
         measured_value=largest,
         limit=clipped_frame_zero_fraction,
+        limit_source=limit_source,
+    )
+
+
+def brightest_star_clipping_gate(groups: Sequence[ExposureGroupSummary]) -> GateResult:
+    """Judge whether the brightest star is too bright for the exposure.
+
+    A clipped star loses the top of its light, so its brightness and color are
+    wrong. Each exposure group that went into the stack is judged by the
+    median peak of its sampled frames.
+
+    Parameters
+    ----------
+    groups : `Sequence` [`ExposureGroupSummary`]
+        The stack's exposure groups.
+
+    Returns
+    -------
+    result : `GateResult`
+        Failed when a group's peak reaches the camera's ceiling. The sentence
+        names each such exposure and a shorter one; the measured value is the
+        highest peak, as a fraction of the room between the sky and the
+        ceiling. A clipped peak far above the ceiling is only a rough estimate
+        (`GroupPeak.peak_checked_range_room_multiples`), so no number is given
+        for it. Not checked when no group has a peak.
+    """
+    limit = float(resolve(CLIPPING_PEAK_FRACTION).value)  # type: ignore[arg-type]
+    target = float(resolve(TARGET_PEAK_FRACTION).value)  # type: ignore[arg-type]
+    limit_source = "a peak at the camera's ceiling is clipped, by definition"
+    peaks = [
+        (group, group.brightest_star_peak_fraction)
+        for group in groups
+        if group.brightest_star_peak_fraction is not None and not group.left_out_reason
+    ]
+    if not peaks:
+        return unchecked_gate(
+            BRIGHTEST_STAR_CLIPPING_GATE_NAME, "no star's peak could be measured in the frames", limit_source
+        )
+    worst: float | None = max(peak for _, peak in peaks)
+    sentences = []
+    for group, peak in peaks:
+        if peak < limit:
+            continue
+        start = f"In the {group.exposure_s:g} s frames, the brightest star is"
+        estimate = group.peak_largest_estimate_to_room_ratio
+        if estimate is not None and estimate > group.peak_checked_range_room_multiples:
+            worst = None
+            sentences.append(
+                f"{start} much brighter than the camera can record, so it is washed out. "
+                "Use a shorter exposure."
+            )
+        else:
+            sentences.append(
+                f"{start} about {peak:.1f} times as bright as the camera can record, so it is washed out. "
+                f"Use {group.exposure_s * target / peak:.3g} s or less."
+            )
+    if not sentences:
+        return passed_gate(BRIGHTEST_STAR_CLIPPING_GATE_NAME, worst, limit, limit_source)
+    return failed_gate(
+        BRIGHTEST_STAR_CLIPPING_GATE_NAME,
+        " ".join(sentences),
+        measured_value=worst,
+        limit=limit,
         limit_source=limit_source,
     )
 

@@ -269,6 +269,8 @@ In a frame, the headline is `star_width_px`:
 | `star_width_px` | How wide the stars are, in pixels. A frame well above the others is blurred, so check the focus. |
 | `star_roundness` | 1 is a round star. A low value means trailed stars, so check the guiding and the wind. |
 | `sky_level_adu` | How bright the background is. More than usual means the Moon, twilight or cloud. Compare only frames with the same equipment and exposure. |
+| `sky_glow` | The light the sky adds to each pixel, in electrons per second. A higher number is a brighter sky, for example near the Moon. The length of the exposure does not change it. |
+| `sensitivity_mag` | The magnitude of a star that gives one electron per second. A higher number means the frame catches fainter stars. Haze or cloud makes it drop. Photometry finds it. |
 | `saturated_fraction` | The share of the pixels that are too bright to measure, from 0 to 1. If it is high, use a shorter exposure. |
 
 The app measures star width and roundness with Siril. A frame last measured by an older version of the app keeps its old values, which are smaller, until its target is stacked or its frames are measured again. Do not compare the two kinds.

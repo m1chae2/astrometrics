@@ -84,7 +84,7 @@ Open the Image Processing view and click Analyze Target. The arrow menu of Analy
 
 ## Quality checks
 
-The pipeline checks that the comparison stars scatter as little as predicted, that enough of them were found, that every frame has a usable time and position, and that the run can detect variables of useful size. A failed check appears as a warning in the run summary. If a list of known variable stars cannot be reached, the run carries on without it, and the job notes which catalog was missing. A star of the target that lies in the field but gets no light curve is listed in the job's warnings with the reason (for example, too bright and saturated, too faint, or never found in the stack).
+The pipeline checks that the comparison stars scatter as little as predicted, that enough of them were found, that every frame has a usable time and position, that the run can detect variables of useful size, and that each period it found repeats often enough. A failed check appears as a warning in the run summary. If a list of known variable stars cannot be reached, the run carries on without it, and the job notes which catalog was missing. A star of the target that lies in the field but gets no light curve is listed in the job's warnings with the reason (for example, too bright and saturated, too faint, or never found in the stack).
 
 ## Summary
 

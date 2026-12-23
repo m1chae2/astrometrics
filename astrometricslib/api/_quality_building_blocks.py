@@ -3,10 +3,8 @@
 Description: A script or notebook reaches the library through the public
 `astrometrics` and `wayfinder` objects. `QualityBlocks`
 (``astrometrics.quality.blocks``) gives a script the measurements the
-pipelines make on one image: `measure_sky`, `measure_stars`
-(the stars the astrometry run's finder detects, each with its point-source
-score), `measure_profile` (one star's radial profile), `measure_widths` (the
-star width of each color channel), `measure_sky_gradient`,
+pipelines make on one image: `measure_sky`, `measure_widths` (the star
+width of each color channel), `measure_sky_gradient`,
 `measure_aperture`, `measure_sky_corners`, `measure_robust_sigma` and
 `measure_clipped_values`.
 
@@ -18,7 +16,6 @@ most are in `astrometricslib.pipelines.stacking.building_blocks`.
 
 import os
 from collections.abc import Sequence
-from typing import Literal
 
 import numpy as np
 
@@ -26,12 +23,10 @@ from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.quality.image_measurements import (
     ApertureFluxes,
     ChannelStarWidths,
-    FoundStars,
     SkyBackground,
     SkyCorners,
     SkyGradient,
 )
-from astrometricslib.models.quality.star_profile import StarProfileMeasurement
 from astrometricslib.models.target import FrameRecord
 from astrometricslib.pipelines.stacking.building_blocks import FINDERS, ImageInput
 
@@ -59,99 +54,6 @@ class QualityBlocks:
     def __init__(self, config: AppConfiguration | None = None) -> None:
         self._config = config
 
-    def measure_profile(
-        self,
-        path: str,
-        position: Sequence[float],
-        *,
-        radius_px: float | None = None,
-        cut_angle_deg: float = 0.0,
-        cut_half_length_px: float | None = None,
-        search_radius_px: float | None = None,
-    ) -> StarProfileMeasurement:
-        """Measure one star's radial profile and a straight cut through it.
-
-        Owner:
-            astrometricslib.pipelines.photometry.star_inspection.measure_star_profile
-
-        Nothing is stored. The clicked position is refined to the
-        brightness-weighted centroid in a small box. The sky is the
-        sigma-clipped median of a ring just outside the radius. The radial
-        profile lists every pixel within the radius with its distance from
-        the center and its value above the sky, and fits a round Moffat curve
-        and a round Gaussian curve. The cut reads values along a straight
-        line through the center (bilinear interpolation), which shows a
-        one-sided flare or a close pair. A color image is averaged over its
-        channels, and the result says so.
-
-        Parameters
-        ----------
-        path : `str`
-            A FITS image.
-        position : `Sequence` [`float`]
-            The star's ``(x, y)`` in 1-based pixels (as in FITS and DS9):
-            the center of the first pixel is (1, 1).
-        radius_px : `float`, optional
-            The radius of the profile, at least 3 pixels. Taken from the
-            star width when left out.
-        cut_angle_deg : `float`, optional
-            The cut's direction, measured from +y (increasing row) toward
-            +x (increasing column), in image pixel axes. 0 runs along a
-            column, 90 along a row. Defaults to 0.
-        cut_half_length_px : `float`, optional
-            How far the cut reaches each way from the center. Taken from
-            the star width when left out.
-        search_radius_px : `float`, optional
-            When given, the position first moves to the brightest peak of
-            the lightly smoothed image within this many pixels (capped at
-            50), so a click that lands beside a star still finds it. Left
-            out, only the small centroid box refines the click.
-
-        Returns
-        -------
-        profile : `StarProfileMeasurement`
-            Fields: ``clicked_x``, ``clicked_y``, ``center_x``, ``center_y``,
-            ``sky``, ``sky_noise``, ``profile_radius_px`` and
-            ``profile_values``, ``peak``, ``clipped`` with ``clipped_reason``,
-            ``moffat`` and ``gaussian`` (each with ``fwhm_px``, its
-            ``estimator`` and ``fwhm_on_scale_px``, ``fwhm_arcsec``,
-            ``peak``, ``beta``, curve points and ``r_squared``),
-            ``cut_distance_px`` and ``cut_values``, then ``cutout`` (with
-            ``cutout_origin_x`` and ``cutout_origin_y``), ``snapped``,
-            ``snap_distance_px``, ``star_found`` and ``not_a_star_reason``.
-            The ring around the star is in the ``ring_*`` fields: its radii,
-            the 5 degree direction bins, the Fourier terms
-            ``ring_harmonics`` (orders 1 to 8), the neighbor stars left out
-            and ``ring_note``. Every angle runs from +y toward +x, like the
-            cut. ``peak_over_sky_noise``, ``edge_distance_px``,
-            ``coverage_fraction``, the photometry circle and sky ring radii
-            and the neighbor counts say whether the star is measurable. The
-            core shape is ``star_elongation`` (from the light inside a fitted
-            ellipse; a whole frame's elongation comes from Siril and reads
-            higher for stretched stars),
-            ``star_elongation_angle_deg``,
-            ``star_elongation_position_angle_deg`` (on the sky, when the
-            image is plate solved), ``star_shape_judgeable`` with
-            ``star_shape_note``, and ``trailing_elongation_limit`` (the
-            limit for one trailed star).
-
-        Notes
-        -----
-        A position outside the image, a radius under 3 pixels or a number
-        that is not finite raises `InvalidArgumentError`; a missing file
-        raises `NotFoundError`.
-        """
-        from astrometricslib.pipelines.photometry.star_inspection import measure_star_profile
-
-        return measure_star_profile(
-            path,
-            position,
-            radius_px=radius_px,
-            cut_angle_deg=cut_angle_deg,
-            cut_half_length_px=cut_half_length_px,
-            search_radius_px=search_radius_px,
-        )
-
     def measure_widths(
         self,
         image: ImageInput,
@@ -170,7 +72,7 @@ class QualityBlocks:
         Gaussian star of that spread. A channel's width is the median over
         the stars. The widths are for comparing the color channels of one
         image with each other (the preview's channel matching), not one image
-        with another; `quality.blocks.measure_profile` gives widths on
+        with another; `visualization.measure_star` gives widths on
         the library's one star-width scale. Nothing is stored.
 
         Parameters
@@ -180,9 +82,9 @@ class QualityBlocks:
             first).
         positions : `list` [`tuple` [`float`, `float`]], optional
             The stars to measure, as ``(x, y)`` in 1-based pixels, such as
-            the ``stars`` of `measure_stars`. By default the preview's own
-            choice is used: bright, unsaturated, isolated stars found on the
-            green channel (the only channel of a 2-D image).
+            the ``stars`` of `visualization.find_stars`. By default the
+            preview's own choice is used: bright, unsaturated, isolated stars
+            found on the green channel (the only channel of a 2-D image).
         debayer : `bool`, optional
             Measure a raw color mosaic as 2 by 2 color super-pixels. The
             widths are given in the raw frame's pixels.
@@ -254,92 +156,6 @@ class QualityBlocks:
 
         return measure_image_sky(image, bias_adu=bias_adu, gain=gain, debayer=debayer)
 
-    def measure_stars(
-        self,
-        image: ImageInput,
-        *,
-        finder: Literal["astrometry", "daofind"] = "astrometry",
-        fwhm_px: float | None = None,
-        threshold_sigma: float | None = None,
-        isolation_px: float | None = None,
-        debayer: bool = False,
-    ) -> FoundStars | None:
-        """Find the stars in an image with one of the library's star finders.
-
-        Owner:
-            astrometricslib.pipelines.stacking.building_blocks.find_image_stars
-
-        ``"astrometry"`` (the default) is the finder the astrometry run
-        uses: it subtracts a sky map that follows the image, merges a star
-        reported twice, searches a color image on an averaged smaller copy,
-        and sizes its template from the image's own star width unless
-        ``fwhm_px`` is given. Its roundness limits leave out stretched
-        shapes such as nebula filaments, and its point-source test drops
-        galaxy cores and knots (each star keeps its ``point_source`` score).
-        ``"daofind"`` is the plain shared finder (DAOStarFinder) the frame
-        measurement uses: one sky level as `measure_sky` measures it, every
-        roundness kept (so a trailed star is found), a color image searched
-        on the mean of its channels.
-        ``measure_stars(path)`` with no other argument is the run's own
-        search of one file: a saved list is reused while it still matches the
-        file's size and modified time (first the ``<stack>_detections.json``
-        the run saves beside a stack, then a copy in the cache folder), else
-        the image is searched now and the list is saved to the cache folder.
-        It keeps close star pairs, which the plate-solving list drops
-        (Measured), and also gives ``star_width_px`` and
-        ``aperture_radius_px``. Nothing is written to the database or the
-        image.
-
-        Parameters
-        ----------
-        image : `str` or `numpy.ndarray`
-            A FITS path, or a pixel array (2-D, or color channels first).
-        finder : {``"astrometry"``, ``"daofind"``}, optional
-            The finder.
-        fwhm_px : `float`, optional
-            The expected star width across its middle, in pixels. It sizes
-            the template. The finder's own width when left out (for
-            ``"astrometry"`` on a one-channel image, the image's measured
-            star width).
-        threshold_sigma : `float`, optional
-            How many noise levels above the sky a star must stand. The
-            finder's registered threshold (5) when left out.
-        isolation_px : `float`, optional
-            When given, a star with another found star within this many
-            pixels is left out, so its light is not mixed with a neighbor's.
-        debayer : `bool`, optional
-            Search a raw color mosaic as 2 by 2 color super-pixels.
-
-        Returns
-        -------
-        stars : `FoundStars` or `None`
-            Fields: ``finder``, ``sky_level``, ``noise``,
-            ``kernel_fwhm_px``, ``threshold_sigma``, ``binned_on_color``,
-            ``debayered``, ``star_width_px`` (this image's star width, with
-            its ``star_width_estimator``) and ``aperture_radius_px`` (the
-            radius of the circle photometry measures each star in; both only
-            for the run's own search of a file), ``stars`` (brightest first,
-            each with ``x`` and ``y`` in 1-based pixels, ``flux``, ``merged``
-            and ``point_source``: ``probability``, ``qfit``, ``cfit``, ``snr``
-            and ``status``) and ``star_count``. The model says what ``flux``
-            is. `None` when a ``"daofind"`` search cannot measure the sky.
-
-        Notes
-        -----
-        Raises `InvalidArgumentError` if the finder is unknown, or a
-        width, threshold or isolation distance is not above zero.
-        """
-        from astrometricslib.pipelines.stacking.building_blocks import find_image_stars
-
-        return find_image_stars(
-            image,
-            finder=finder,
-            fwhm_px=fwhm_px,
-            threshold_sigma=threshold_sigma,
-            isolation_px=isolation_px,
-            debayer=debayer,
-        )
-
     def measure_sky_gradient(self, image: ImageInput, *, debayer: bool = False) -> SkyGradient:
         """Measure how much the sky tilts across a frame, as the preview does.
 
@@ -407,7 +223,7 @@ class QualityBlocks:
             A FITS path, or a pixel array.
         positions : `Sequence` [`tuple` [`float`, `float`]]
             The circle centers, as ``(x, y)`` in 1-based pixels, such as the
-            ``stars`` of `measure_stars`.
+            ``stars`` of `visualization.find_stars`.
         radius_px : `float`, optional
             The circle's radius in pixels. The photometry pipeline's radius
             when left out.

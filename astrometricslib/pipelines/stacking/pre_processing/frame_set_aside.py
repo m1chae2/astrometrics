@@ -67,7 +67,7 @@ from typing import Any
 
 import numpy as np
 
-from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS
+from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, frame_uses_color_filter_array
 from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.errors import AstrometricsError
@@ -82,6 +82,7 @@ from astrometricslib.foundation.storage import library_files
 from astrometricslib.models.quality.excluded_frames import SetAsideFrame
 from astrometricslib.models.quality.gate_result import GateResult, failed_gate, passed_gate, unchecked_gate
 from astrometricslib.models.quality.measurement import SubjectLevel
+from astrometricslib.models.target import STAR_WIDTH_METHOD
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
     EvidenceStatus,
@@ -133,6 +134,7 @@ MANIFEST_FILE_NAME = "excluded_frames.json"
 
 # The name the set-aside step goes by in a stack's gate record.
 GATE_NAME = "frame_set_aside"
+STRETCHED_STARS_GATE_NAME = "stretched_stars"
 """The record, inside each `_excluded` folder, of the frames moved there."""
 
 MINIMUM_FRAMES_TO_JUDGE = TunedParameter(
@@ -367,6 +369,71 @@ def stretched_star_warning(colour_camera: bool, *, earlier: bool = False) -> flo
         return EARLIER_STRETCHED_STAR_WARNING_ELONGATION
     one_color, color = resolve(STRETCHED_STAR_WARNING_ELONGATION).value
     return float(color if colour_camera else one_color)
+
+
+def stretched_stars_gate(
+    frames: Sequence[Any],
+    *,
+    is_spectral: bool,
+    colour_camera: Callable[[str], bool | None] = frame_uses_color_filter_array,
+) -> GateResult:
+    """Judge whether the stars of the stacked frames are stretched.
+
+    The set-aside check moves a trailed frame out of the stack. This check
+    looks at the frames that stayed: their stars can be stretched a little
+    in every frame, which that check does not see. Each exposure length is
+    judged by the median elongation of its frames.
+
+    Parameters
+    ----------
+    frames : `Sequence` [`FrameRecord`]
+        The frames that went into the stack. Only star shapes measured the
+        present way are used (`STAR_WIDTH_METHOD`).
+    is_spectral : `bool`
+        Whether the stack is spectral. Its streaks are no stretched stars.
+    colour_camera : `Callable`, optional
+        Tells from a frame's file whether a color camera took it. The first
+        frame is asked.
+
+    Returns
+    -------
+    result : `GateResult`
+        Failed when the stars of an exposure length are stretched more than
+        the warning level (`stretched_star_warning`). The measured value is
+        the largest median: how many times longer than wide the stars are.
+        Not checked for a spectral stack, and when no frame has a star shape.
+    """
+    limit_source = "the elongation at which a star is plainly oval to the eye (design estimate)"
+    if is_spectral:
+        return unchecked_gate(
+            STRETCHED_STARS_GATE_NAME, "the star shape does not apply to a spectral stack", limit_source
+        )
+    by_exposure: dict[float | None, list[float]] = defaultdict(list)
+    for frame in frames:
+        if frame.quality.star_roundness and frame.quality._star_width_method == STAR_WIDTH_METHOD:
+            by_exposure[frame.capture.exposure_s].append(1.0 / frame.quality.star_roundness)
+    if not by_exposure:
+        return unchecked_gate(
+            STRETCHED_STARS_GATE_NAME, "the stars of the frames were not measured", limit_source
+        )
+    limit = stretched_star_warning(bool(colour_camera(frames[0].path)))
+    medians = {exposure_s: statistics.median(values) for exposure_s, values in by_exposure.items()}
+    worst = max(medians.values())
+    if worst <= limit:
+        return passed_gate(STRETCHED_STARS_GATE_NAME, worst, limit, limit_source)
+    found = "; ".join(
+        f"{median:.2f} times longer than wide in "
+        + ("these frames" if exposure_s is None else f"the {exposure_s:g} s frames")
+        for exposure_s, median in medians.items()
+        if median > limit
+    )
+    return failed_gate(
+        STRETCHED_STARS_GATE_NAME,
+        f"The stars look stretched: {found}. Check the guiding and tracking.",
+        measured_value=worst,
+        limit=limit,
+        limit_source=limit_source,
+    )
 
 
 UNEVEN_SKY_SIGMAS = TunedParameter(

@@ -2,10 +2,11 @@
 
 Description: `StackingPipeline` is ``Astrometrics.processing.stacking``. It
 stacks a target's frames (`run`), says what a stack would do without stacking
-and what more exposure would do (`check_frames`), and measures and saves a
-camera's noise (`record_sensor_noise`). Each method is a thin wrapper of one
-owner function, which it names. A stacking run makes only the stack; the
-enhancement pipeline (`processing.enhancement.run`) makes its picture.
+and what more exposure would do (`check_frames`), compares a stack with the
+one before (`compare`), and measures and saves a camera's noise
+(`record_sensor_noise`). Each method is a thin wrapper of one owner function,
+which it names. A stacking run makes only the stack; the enhancement pipeline
+(`processing.enhancement.run`) makes its picture.
 """
 
 import logging
@@ -14,8 +15,10 @@ from typing import TYPE_CHECKING
 
 from astrometricslib.api._target_frames import _check_target
 from astrometricslib.foundation.errors import InvalidArgumentError
+from astrometricslib.foundation.jobs.runner import background_job
 from astrometricslib.models.observatory_configuration import ObservatoryConfiguration
 from astrometricslib.models.processing_results import FrameCheck, PlannedExposures, RunResult
+from astrometricslib.models.quality.quality_reports import StackQualityReport
 from astrometricslib.models.sensor_noise_measurement import SensorNoiseMeasurement
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.shared.frame_choice import FrameChoice
@@ -162,6 +165,51 @@ class StackingPipeline:
             calibration=lambda: pipelines._calibration._calibration_library,
             config=pipelines._config,
             planned=planned,
+        )
+
+    @background_job("diagnostics", grace_period_seconds=20.0)
+    def compare(self, target: Target, *, stack: str | None = None) -> StackQualityReport:
+        """Compare a target's stack with the one it replaced.
+
+        Owner:
+            astrometricslib.pipelines.stacking.post_processing.stack_measurement.measure_stack
+
+        A restack keeps the stack it replaced in the ``_previous`` folder.
+        Both stacks are measured the same way: the sky level, the noise in
+        empty sky, how flat the sky is across the frame, and the star width.
+        The noise is measured in the same patches of empty sky. A number that
+        cannot be measured is reported as not measured, with the reason. The
+        result does not pick a winner, because that depends on what the
+        change was for: new flats should lower the flatness number and leave
+        the noise alone, and more frames should do the opposite. A stack with
+        no sky coordinates is plate solved first, which can take about ten
+        minutes when it fails.
+
+        Parameters
+        ----------
+        target : `Target`
+            The target.
+        stack : `str`, optional
+            The path of one of its stacks, such as its spectral stack (whose
+            noise is then not measured). The newest image stack when left out.
+
+        Returns
+        -------
+        report : `StackQualityReport`
+            ``comparison`` holds the numbers of both stacks (``before`` is
+            the previous one), the change in each, and one plain sentence for
+            each. It is `None` when no previous stack is kept, and ``notes``
+            says so.
+
+        Notes
+        -----
+        Raises `NotFoundError` if the stack file does not exist or the target
+        has no stack.
+        """
+        from astrometricslib.pipelines.stacking.post_processing.stack_measurement import measure_stack
+
+        return measure_stack(
+            _check_target(target), stack=stack, compare_to="previous", drivers=self._pipelines._drivers
         )
 
     def record_sensor_noise(

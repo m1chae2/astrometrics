@@ -220,6 +220,10 @@ class FrameQuality(_FramePart, ProductQuality):
         QualityLine("star_width_px", "Star width", "input", unit="px"),
         QualityLine("star_roundness", "Star roundness", "input", unit="(1 is round)"),
         QualityLine("sky_level_adu", "Sky level", "input", digits=0, unit="ADU"),
+        QualityLine("sky_glow", "Sky glow", "input", unit="electrons per second in each pixel"),
+        QualityLine(
+            "sensitivity_mag", "Sensitivity", "input", unit="mag (such a star gives 1 electron per second)"
+        ),
         QualityLine("saturated_fraction", "Saturated pixels", "input", digits=3, unit="%", scale=100.0),
     )
 
@@ -232,6 +236,15 @@ class FrameQuality(_FramePart, ProductQuality):
     star_roundness: float | None = None
     # The typical level of the empty sky, in camera counts.
     sky_level_adu: float | None = None
+    # The light the sky adds to each pixel, in electrons per second. A higher
+    # number is a brighter sky, for example near the Moon. The camera's own
+    # dark current is in it. For a color camera it is the middle value of the
+    # colors.
+    sky_glow: float | None = None
+    # The magnitude (Gaia G) of a star that gives one electron per second. A
+    # higher number means that fainter stars are caught; haze and clouds make
+    # it drop. Photometry finds it, so a frame has none before that run.
+    sensitivity_mag: float | None = None
     # The part of the pixels that are saturated, from 0 to 1.
     saturated_fraction: float | None = None
 

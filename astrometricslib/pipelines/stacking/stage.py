@@ -1954,11 +1954,13 @@ def _build_stack_quality_summary(
     _record_output_gates(summary)
     from astrometricslib.foundation.config import get_configuration
     from astrometricslib.pipelines.stacking.post_processing.exposure_group_report import (
+        brightest_star_clipping_gate,
         exposure_group_linearity_gate,
         exposure_groups_combined_gate,
         raw_frame_clipping_gate,
     )
     from astrometricslib.pipelines.stacking.pre_processing.assess_input_quality import calibration_gates
+    from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import stretched_stars_gate
 
     linearity_gate = exposure_group_linearity_gate(
         diagnostics.get("exposure_group_summaries", []),
@@ -1970,6 +1972,8 @@ def _build_stack_quality_summary(
         linearity_gate,
         exposure_groups_combined_gate(diagnostics.get("exposure_group_summaries", [])),
         raw_frame_clipping_gate(diagnostics),
+        brightest_star_clipping_gate(summary.stacking_metrics.exposure_groups),
+        stretched_stars_gate(_frames_in_combined_groups(target_frames, diagnostics), is_spectral=is_spectral),
     ]:
         summary.record_gate(gate_result)
 

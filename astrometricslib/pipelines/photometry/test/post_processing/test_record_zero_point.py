@@ -9,6 +9,7 @@ real `validate_output` is run with two sessions in the payload to show that
 each frame of both sessions is stored once.
 """
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -16,7 +17,7 @@ import pytest
 
 from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib.models.quality.measurement import MeasurementStatus, QualityMeasurement, SubjectLevel
-from astrometricslib.models.target import Target
+from astrometricslib.models.target import FrameRecord, Target
 from astrometricslib.pipelines.photometry import runner
 from astrometricslib.pipelines.photometry.metrics import (
     PHOTOMETRY_CATALOG_ZERO_POINT_GAIA_G_MAG,
@@ -25,7 +26,10 @@ from astrometricslib.pipelines.photometry.metrics import (
     PHOTOMETRY_ZERO_POINT_METRIC_NAMES,
 )
 from astrometricslib.pipelines.photometry.post_processing import record_quality as rq
-from astrometricslib.pipelines.photometry.post_processing.record_zero_point import zero_point_measurements
+from astrometricslib.pipelines.photometry.post_processing.record_zero_point import (
+    keep_sensitivities,
+    zero_point_measurements,
+)
 from astrometricslib.pipelines.photometry.processing.catalog_zero_point import (
     CatalogBand,
     FrameZeroPoint,
@@ -179,6 +183,27 @@ def test_no_session_gives_no_measurement() -> None:
     """A run with no zero points stores nothing for them."""
     assert zero_point_measurements([], CONTEXT) == []
     assert zero_point_measurements([SessionZeroPoints("night-1", None, "x", ())], CONTEXT) == []
+
+
+def test_the_frame_record_gets_the_sensitivity_counted_in_electrons() -> None:
+    """The zero point is in ADU; the gain turns it into electrons."""
+    session = replace(_fixture_session_zero_points(CatalogBand.GAIA_G, "night-1"), gain_e_per_adu=0.25)
+    path, zero_point = session.frames[0].frame_path, session.frames[0].estimate.zero_point_mag
+    assert path is not None and zero_point is not None
+    measured, other = FrameRecord(path=path), FrameRecord(path="/not/measured.fits")
+    other.quality.sensitivity_mag = 20.0
+
+    keep_sensitivities([session], [measured, other])
+
+    assert measured.quality.sensitivity_mag == pytest.approx(zero_point - 1.50515, abs=1e-5)
+    assert other.quality.sensitivity_mag == pytest.approx(20.0)
+
+    # Without the gain it cannot be said in electrons. A session in V has no
+    # row, so it changes nothing.
+    keep_sensitivities([_fixture_session_zero_points(CatalogBand.SIMBAD_V, "night-1")], [measured])
+    assert measured.quality.sensitivity_mag is not None
+    keep_sensitivities([replace(session, gain_e_per_adu=None)], [measured])
+    assert measured.quality.sensitivity_mag is None
 
 
 def test_every_declared_metric_and_check_is_emitted_by_the_fixture_run() -> None:

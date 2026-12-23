@@ -215,6 +215,10 @@ _GATE_TIERS: dict[str, tuple[LimitTier, str | None]] = {
     "exposure_groups_combined": (LimitTier.GEOMETRY, None),
     # The 20% zero share was placed between two groups of one session.
     "raw_frame_clipping": (LimitTier.DESIGN_ESTIMATE, "STK-22"),
+    # A peak at the ceiling is clipped by definition.
+    "brightest_star_clipping": (LimitTier.GEOMETRY, "WAY-D05"),
+    # Set where a star is plainly oval to the eye.
+    "stretched_stars": (LimitTier.DESIGN_ESTIMATE, "WAY-D07"),
     # The normal range is measured, the detection side is not.
     "rejected_pixel_fraction": (LimitTier.DESIGN_ESTIMATE, "STK-24"),
     # The false-positive side is measured, the detection side is not.

@@ -1,7 +1,7 @@
 """Purpose: Prove that the Blink button's RPC method is public and routed.
 
 Description: `quality:choose_blink_pair` goes through the quality
-measurement service to ``quality.frames.get_blink_partner``, and the answer
+measurement service to ``visualization.get_blink_partner``, and the answer
 reaches the screen with the camel-case names the generated TypeScript type
 uses.
 """
@@ -42,7 +42,7 @@ def test_the_answer_reaches_the_screen_with_camel_case_names(monkeypatch: pytest
         calls.append((target.id, path))
         return BlinkPair(found=True, path=path, typical_path="/f/typical.fits", star_x=10.0, star_y=20.0)
 
-    monkeypatch.setattr(container.astrometrics.quality.frames, "get_blink_partner", get_blink_partner)
+    monkeypatch.setattr(container.astrometrics.visualization, "get_blink_partner", get_blink_partner)
     monkeypatch.setattr(
         container.astrometrics.targets, "get", lambda target_id, *args, **kwargs: Target(id=target_id)
     )

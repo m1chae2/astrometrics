@@ -24,6 +24,7 @@ from astrometricslib import Astrometrics, configure_logging
 from astrometricslib._internal.errors import DATA_ERRORS
 from astrometricslib._internal.processing_scripts import SirilOptions, stack_with_options
 from astrometricslib.exceptions import AstrometricsError
+from astrometricslib.pipelines.stacking.post_processing.stack_measurement import measure_stack
 
 SIGMA_GRID: list[tuple[float, float]] = [(2.0, 2.0), (2.5, 2.5), (3.0, 3.0), (3.5, 3.5), (4.0, 4.0)]
 FILTER_WFWHM_GRID: list[str | None] = [None, "90%", "80%"]
@@ -189,7 +190,7 @@ def run_analysis() -> None:
                 results.append(row)
                 continue
 
-            quality = astrometrics.quality.stacks.measure(stacked_path, include=["fwhm", "rejected_fraction"])
+            quality = measure_stack(stacked_path, include=["fwhm", "rejected_fraction"])
             row["stacked_fwhm"] = quality.fwhm_px
             row["rejected_fraction"] = quality.rejected_fraction
             print(

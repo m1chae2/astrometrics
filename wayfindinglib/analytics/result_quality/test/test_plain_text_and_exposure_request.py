@@ -1,7 +1,7 @@
 """Purpose: Tests for the plain-wording helpers and the package exposure row.
 
-Description: Checks the hedged spectral-type phrase, the exposure phrases, the
-plain message of a rule that could not be checked, and
+Description: Checks the exposure phrases, the plain message of a rule that
+could not be checked, and
 `exposure_request_from_statement`: which statements make a package row, how a
 free-text filter is normalized, and where each field of the row comes from.
 """
@@ -18,7 +18,6 @@ from wayfindinglib.analytics.result_quality.plain_text import (
     exposure_phrases,
     format_plain,
     plain_missing_data,
-    spectral_type_phrase,
 )
 from wayfindinglib.models.planning.observation import FrameType
 from wayfindinglib.models.quality.statements import (
@@ -72,24 +71,6 @@ def _statement(
         proposed_action=action if action is not None else ProposedAction(frame_count=20, exposure_s=90.0),
         confidence=Confidence.DESIGN_ESTIMATE,
     )
-
-
-@pytest.mark.parametrize(
-    ("spectral_type", "phrase"),
-    [
-        ("K3V", "an orange K-type star"),
-        ("G2V", "a yellow G-type star"),
-        ("A0", "a white A-type star"),
-        ("M5", "a red M-type star"),
-        ("B8", "a blue-white B-type star"),
-        ("O9", "a blue O-type star"),
-        ("F6", "a yellow-white F-type star"),
-        ("DA", "a star of type DA"),
-    ],
-)
-def test_a_spectral_type_is_named_by_color_and_class(spectral_type: str, phrase: str) -> None:
-    """The phrase names the class letter and the color a reader can picture."""
-    assert spectral_type_phrase(spectral_type) == phrase
 
 
 def test_exposure_phrases_read_well_with_and_without_an_exposure() -> None:

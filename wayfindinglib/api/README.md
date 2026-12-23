@@ -20,7 +20,7 @@ One object, `Wayfinder`, opens the library and holds the three parts. All three 
 | --- | --- |
 | `observatory/` | Observatory, with one file for each of its seven groups |
 | `planner/` | Planner, with one file for each of its four topics |
-| `review/` | Review, with one file for each of its two topics |
+| `review/` | Review, which reports on the data of a target |
 
 ## What a program may import
 

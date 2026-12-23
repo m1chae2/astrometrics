@@ -14,7 +14,7 @@ and shapes it:
 What the whole library knows (the site, the efficiency references, the sky
 models, the frame observations and which frames were set aside) is read by
 the shared builder, ``analytics/result_quality/library_inputs.py``, which the
-target report, tonight's ranking and the night review all use.
+target report and tonight's ranking both use.
 
 Only Planning-legal sources are read: the science library through its public
 root, the Foundation analytics and models, and the butler. Nothing here

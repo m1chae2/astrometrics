@@ -1,11 +1,11 @@
 """Purpose: Work out the cheap data versions that tell a cache to rebuild.
 
-Description: Both the night review (control) and the target report
+Description: Both the nights' performance (control) and the target report
 (planning) keep a built result until a cheap sign says an input changed.
 The signs they share live here, in the analytics layer, so planning does
 not have to import control: the active equipment, the configured site, the
-configuration sections a result reads, and the versions of a night review
-and of a target report.
+configuration sections a result reads, and the versions of the nights and of
+a target report.
 
 The wayfinding records use the same write counter as the science library:
 each write adds one to a counter in the ``data_versions`` table of
@@ -14,11 +14,6 @@ each write adds one to a counter in the ``data_versions`` table of
 delete, and a row number used again all change the counter, which row
 counts could miss. The science library's own counters are read only as
 opaque texts (`whole_library_version`).
-
-A night review (`review_data_version`) watches the counters of the guiding
-samples, the guiding runs, the Ekos sessions and the site, plus the science
-library's versions of all its data, the equipment and the configuration
-sections.
 
 The guiding baselines of the nights (`guiding_baseline_data_version`) read
 only wayfinding records, so they do not watch the science library. They
@@ -71,7 +66,7 @@ from wayfindinglib.analytics.capture_history import PINNED_FRAME_METRICS, freque
 from wayfindinglib.analytics.result_quality.rules import FOCUSER_TEMPERATURE_METRIC, STAR_WIDTH_PIXELS_METRIC
 from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
 from wayfindinglib.data_access.site_profile_reader import configured_observer_location
-from wayfindinglib.drivers.control_record_store import BULK_GUIDING_SAMPLES_KIND, RECORD_VERSION_TABLES
+from wayfindinglib.drivers.control_record_store import BULK_GUIDING_SAMPLES_KIND
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Hashable
@@ -473,12 +468,12 @@ def guiding_baseline_data_version(context: Any) -> GuidingBaselineVersion | None
     """Work out the version of the inputs of the nights' guiding baselines.
 
     The baselines (`collect_night_baselines`) read only wayfinding records:
-    the Ekos session records, the guiding runs and the guide samples. Unlike
-    `review_data_version`, this does not watch the science library, so a new
-    frame does not change it. It watches the counters of the session records,
-    the guiding runs and the guide log syncs exactly, and the newest guide
-    sample, so every new live sample changes it. A cache that keeps the
-    baselines can then work out again only the nights that changed
+    the Ekos session records, the guiding runs and the guide samples. This
+    does not watch the science library, so a new frame does not change it. It
+    watches the counters of the session records, the guiding runs and the
+    guide log syncs exactly, and the newest guide sample, so every new live
+    sample changes it. A cache that keeps the baselines can then work out
+    again only the nights that changed
     (`update_night_baseline_table`).
 
     Parameters
@@ -534,38 +529,3 @@ def recorded_sessions_data_version(context: Any) -> Hashable | None:
         logger.warning("Could not work out the data version of the recorded sessions.", exc_info=True)
         return None
     return None if versions is None else tuple(sorted(versions.items()))
-
-
-def review_data_version(context: Any) -> Hashable | None:
-    """Work out the version of every input of a night review.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the configuration (``config``) and the record store
-        (``records``).
-
-    Returns
-    -------
-    version : `~collections.abc.Hashable` or `None`
-        A value that is equal for two calls only when no input has visibly
-        changed between them. `None` when it cannot be worked out, in which
-        case the caller must not keep a result.
-    """
-    try:
-        wayfinding = context.records.data_versions(RECORD_VERSION_TABLES)
-        if wayfinding is None:
-            return None
-        library = whole_library_version(context.astrometrics)
-        if library is None:
-            return None
-        return (
-            tuple(sorted(wayfinding.items())),
-            library,
-            equipment_signs(context.config),
-            config_signs(context.config),
-        )
-    except Exception:
-        # A version that cannot be worked out only means no result is kept.
-        logger.warning("Could not work out the data version of the night review.", exc_info=True)
-        return None

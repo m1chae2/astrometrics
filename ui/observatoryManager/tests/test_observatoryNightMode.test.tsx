@@ -111,17 +111,15 @@ async function chooseNight(user: ReturnType<typeof userEvent.setup>, entryText: 
 
 beforeEach(() => {
     callBackendMock.mockReset();
-    callBackendMock.mockImplementation(async (method: string, params?: { detail?: string; session_id?: string; night?: string }) => {
+    callBackendMock.mockImplementation(async (method: string, params?: { detail?: string; night?: string }) => {
         if (method === 'performance:query') return nights;
-        if (method === 'history:night_quality') {
-            return {
-                nightId: params?.session_id,
-                needsAttention: { warningCount: 1 },
-                targets: [
-                    { targetId: 'M_13', framesTaken: 12, needsAttention: { warningCount: 2 } },
-                    { targetId: 'M_57', framesTaken: 1, needsAttention: { warningCount: 0 } },
-                ],
-            };
+        if (method === 'plan:list_observations') {
+            return [
+                { id: 'a', target_id: 'M 13', captured: { frame_count: 30, frames_excluded: 4 } },
+                { id: 'b', target_id: 'M 13', captured: { frame_count: 6, frames_excluded: 0 } },
+                { id: 'c', target_id: 'M 57', captured: { frame_count: 1, frames_excluded: 0 } },
+                { id: 'd', target_id: 'M 57', captured: null },
+            ];
         }
         if (method === 'performance:get') {
             if (params?.night !== '2026-11-04') return { night: params?.night };
@@ -201,7 +199,7 @@ describe('Observatory Manager night mode', () => {
         // Guiding Trends shows the night's summary.
         expect(await screen.findByText('0.85 arcsec')).toBeTruthy();
         expect(screen.queryByText('live plot')).toBeNull();
-        expect(callBackendMock).toHaveBeenCalledWith('history:night_quality', { session_id: '2026-11-04' });
+        expect(callBackendMock).toHaveBeenCalledWith('plan:list_observations', { night: '2026-11-04' }, { silent: true });
 
         // Alignment shows only that night's attempts.
         expect(await screen.findByText('Night Target')).toBeTruthy();
@@ -210,12 +208,12 @@ describe('Observatory Manager night mode', () => {
         // The guiding summary and the Alignment tab share one read.
         expect(countCalls('performance:get')).toBe(1);
 
-        // The Target List shows that night's targets, with the review's counts.
+        // The Target List shows that night's targets, with the frame counts of its observations.
         expect(screen.getByText('M 13')).toBeTruthy();
         expect(screen.getByText('M 57')).toBeTruthy();
         expect(screen.queryByText('NGC 7331')).toBeNull();
         expect(screen.queryByRole('checkbox', { name: /Show all targets/ })).toBeNull();
-        expect(await screen.findByText('12 frames, 2 warnings')).toBeTruthy();
+        expect(await screen.findByText('36 frames, 4 set aside')).toBeTruthy();
         expect(screen.getByText('1 frame')).toBeTruthy();
 
         // Back to Live restores everything.

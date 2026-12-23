@@ -5,9 +5,6 @@ for scripts and the AI companion) and a plain message (for the observer).
 The plain message is one or two short sentences in everyday words. This
 module holds the few helpers the rules share when they write it:
 
-* `spectral_type_phrase` names a star's spectral type as a hedged phrase,
-  such as "an orange K-type star", because a type from a spectrum is a best
-  match and not a certainty.
 * `exposure_phrases` writes the exposure of a capture setting as a phrase
   that reads well mid-sentence ("the 90 s frames", or "these frames" when the
   exposure is not known).
@@ -26,50 +23,10 @@ from typing import Any
 from wayfindinglib.models.quality.rule import QualityRule
 
 __all__ = [
-    "SPECTRAL_CLASS_COLORS",
     "exposure_phrases",
     "format_plain",
     "plain_missing_data",
-    "spectral_type_phrase",
 ]
-
-SPECTRAL_CLASS_COLORS: dict[str, str] = {
-    "O": "blue",
-    "B": "blue-white",
-    "A": "white",
-    "F": "yellow-white",
-    "G": "yellow",
-    "K": "orange",
-    "M": "red",
-}
-"""The color a star of each spectral class shows to the eye.
-
-These are the usual textbook colors of the Harvard classes. They only help
-the reader picture the star; the class letter is always given too.
-"""
-
-
-def spectral_type_phrase(spectral_type: str) -> str:
-    """Name a spectral type in words, as a hedged description of a star.
-
-    Parameters
-    ----------
-    spectral_type : `str`
-        The type the classifier gave, such as ``"K3V"`` or ``"A0"``.
-
-    Returns
-    -------
-    phrase : `str`
-        For example ``"an orange K-type star"``. A type whose first letter is
-        not a known class gives ``"a star of type X"``.
-    """
-    letter = spectral_type.strip()[:1].upper()
-    color = SPECTRAL_CLASS_COLORS.get(letter)
-    if color is None:
-        return f"a star of type {spectral_type.strip() or 'unknown'}"
-    first_word = color.split("-")[0]
-    article = "an" if first_word[0] in "aeiou" else "a"
-    return f"{article} {color} {letter}-type star"
 
 
 def exposure_phrases(exposure_s: float | None) -> dict[str, str]:

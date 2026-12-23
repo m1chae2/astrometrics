@@ -108,12 +108,4 @@ export const qualityQueryKeys = {
      */
     nightPerformance: (observingNightId: string) =>
         [...QUALITY_QUERY_KEY_PREFIX, 'performance-night', { observing_night_id: observingNightId }] as const,
-
-    /**
-     * The key of a `history:night_quality` call.
-     * @param observingNightId The night, which is also the call's `session_id`.
-     * @return The key, with `observing_night_id`.
-     */
-    nightQuality: (observingNightId: string) =>
-        [...QUALITY_QUERY_KEY_PREFIX, 'history-night-quality', { observing_night_id: observingNightId }] as const,
 };

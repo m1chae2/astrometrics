@@ -24,8 +24,7 @@ settings by itself::
   observations of each night), `observations` (one target, planned and
   captured), `sky` (visibility, tonight's ranking, mosaic panels) and
   `catalogs`.
-- `review` (`ObservationReview`): how good the pictures of past nights and
-  the results of each target are.
+- `review` (`ObservationReview`): what the data of a target are worth.
 
 What to import from where
 -------------------------
@@ -194,8 +193,7 @@ class Wayfinder:
             The packages of each night, the observations, sky answers and
             sky catalogs.
         review : `ObservationReview`
-            How good the pictures of past nights and the results of each
-            target are.
+            What the data of a target are worth.
         """
         from astrometricslib import Astrometrics, get_configuration
         from wayfindinglib.api.observatory import Observatory

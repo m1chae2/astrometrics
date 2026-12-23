@@ -251,16 +251,14 @@ def _point(ra_deg: float = 10.0, dec_deg: float = 20.0) -> StellarObject:
     return StellarObject(id="P", name="P", sky=sky_from_degrees(ra_deg, dec_deg))
 
 
-def test_a_quality_advisory_answers_and_refuses_the_wrong_arguments(isolated_butler: DiskButler) -> None:
-    """The quality report takes a target; a wrong kind or object is refused."""
+def test_the_target_report_answers_for_a_target_with_no_frames(isolated_butler: DiskButler) -> None:
+    """The report of a target with no frames gives a starting point."""
     review = _review(isolated_butler, _target("M 81"))
     report = review.targets.get_report(_target("M 81"))
     assert isinstance(report, TargetDatasetReport)
     assert report.target_id == "M 81"
     assert report.needs_attention.warning_count == 0
     assert report.starting_point is not None
-    with pytest.raises(NotFoundError):
-        review.targets.get_result(StellarObject(id="no-such-star"), target=_target("M 81"))
 
 
 def test_tonight_advice_reads_a_time_and_refuses_bad_text(isolated_butler: DiskButler) -> None:

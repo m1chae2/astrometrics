@@ -34,7 +34,7 @@ from wayfindinglib.analytics.result_quality.science_goal import (
 )
 from wayfindinglib.analytics.result_quality.sky_model import SkyModel
 from wayfindinglib.analytics.test.library_version_helpers import attach_library_versions
-from wayfindinglib.analytics.test.night_quality_helpers import (
+from wayfindinglib.analytics.test.stored_night_helpers import (
     FIRST_NIGHT,
     REVIEWED,
     SETTING,

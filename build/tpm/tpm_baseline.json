@@ -328,13 +328,6 @@
           "breach_ratio": 1.5,
           "slack": 3.0
         },
-        "rpc_p95[history:night_quality]": {
-          "unit": "ms",
-          "baseline": 130.76500000078232,
-          "watch_ratio": 1.25,
-          "breach_ratio": 1.5,
-          "slack": 150.0
-        },
         "rpc_p95[target:get]": {
           "unit": "ms",
           "baseline": 224.44999999925494,
@@ -725,13 +718,6 @@
           "watch_ratio": 1.25,
           "breach_ratio": 1.5,
           "slack": 3.0
-        },
-        "rpc_p95[history:night_quality]": {
-          "unit": "ms",
-          "baseline": 124.41999999997206,
-          "watch_ratio": 1.25,
-          "breach_ratio": 1.5,
-          "slack": 50.0
         },
         "rpc_p95[target:get]": {
           "unit": "ms",
@@ -1124,13 +1110,6 @@
           "breach_ratio": 1.5,
           "slack": 3.0
         },
-        "rpc_p95[history:night_quality]": {
-          "unit": "ms",
-          "baseline": 125.23000000001338,
-          "watch_ratio": 1.25,
-          "breach_ratio": 1.5,
-          "slack": 50.0
-        },
         "rpc_p95[target:get]": {
           "unit": "ms",
           "baseline": 315.5499999999738,
@@ -1293,13 +1272,6 @@
         "first_display_open[Observatory Manager]": {
           "unit": "ms",
           "baseline": 242.10000000149012,
-          "watch_ratio": 1.25,
-          "breach_ratio": 1.5,
-          "slack": 50.0
-        },
-        "first_rpc[history:night_quality]": {
-          "unit": "ms",
-          "baseline": null,
           "watch_ratio": 1.25,
           "breach_ratio": 1.5,
           "slack": 50.0
@@ -1591,13 +1563,6 @@
           "watch_ratio": 1.25,
           "breach_ratio": 1.5,
           "slack": 3.0
-        },
-        "rpc_p95[history:night_quality]": {
-          "unit": "ms",
-          "baseline": null,
-          "watch_ratio": 1.25,
-          "breach_ratio": 1.5,
-          "slack": 50.0
         },
         "rpc_p95[target:get]": {
           "unit": "ms",
@@ -2067,13 +2032,6 @@
           "breach_ratio": 1.5,
           "slack": 50.0
         },
-        "first_rpc[history:night_quality]": {
-          "unit": "ms",
-          "baseline": null,
-          "watch_ratio": 1.25,
-          "breach_ratio": 1.5,
-          "slack": 50.0
-        },
         "first_rpc[target:get]": {
           "unit": "ms",
           "baseline": 138.20000000298023,
@@ -2361,13 +2319,6 @@
           "watch_ratio": 1.25,
           "breach_ratio": 1.5,
           "slack": 3.0
-        },
-        "rpc_p95[history:night_quality]": {
-          "unit": "ms",
-          "baseline": null,
-          "watch_ratio": 1.25,
-          "breach_ratio": 1.5,
-          "slack": 50.0
         },
         "rpc_p95[target:get]": {
           "unit": "ms",

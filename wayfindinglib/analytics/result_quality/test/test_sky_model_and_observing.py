@@ -3,10 +3,8 @@
 Description: Generates sky rates from known coefficients with the model's own
 features and checks that the fit recovers them and reports a held-out error,
 that too few nights give no model, and that the airmass, dew risk, pointing
-error, guide join values and the polar-alignment fit behave as derived.
+error and guide join values behave as derived.
 """
-
-import math
 
 import pytest
 
@@ -166,93 +164,6 @@ def test_observing_values_report_what_is_missing() -> None:
     assert set(values.insufficient) == {"pointing_error", "guide_rms", "dew_risk"}
     bare = ov.observing_values([ov.FrameObservingInputs(frame_id="g")], LATITUDE, LONGITUDE, ELEVATION)[0]
     assert bare.geometry is None and "geometry" in bare.insufficient
-
-
-def _rotation_samples(
-    altitude_error: float,
-    east_west_error: float,
-    span_hours: float,
-    run: str = "r1",
-    count: int = 12,
-    dec: float = 40.0,
-) -> list[ov.RotationSample]:
-    """Make rotation samples from the forward model of a polar error.
-
-    Parameters
-    ----------
-    altitude_error, east_west_error : `float`
-        The two parts, in radians.
-    span_hours : `float`
-        Hours of tracking.
-    run : `str`
-        Guiding run id.
-    count : `int`
-        Number of samples.
-    dec : `float`
-        Declination.
-
-    Returns
-    -------
-    samples : `list` [`RotationSample`]
-        Samples with a run-specific zero point of 0.3 degrees.
-    """
-    from astropy.time import Time
-
-    from wayfindinglib.astronomy.coordinate_transforms import earth_location, hour_angle_deg
-
-    location = earth_location(LATITUDE, LONGITUDE, ELEVATION)
-    out = []
-    for index in range(count):
-        epoch = START + 3 * 3600 + index * span_hours * 3600 / (count - 1)
-        hour = math.radians(hour_angle_deg(300.0, location, Time(epoch, format="unix", scale="utc")))
-        rotation = 0.3 + math.degrees(
-            (altitude_error * math.sin(hour) - east_west_error * math.cos(hour)) / math.cos(math.radians(dec))
-        )
-        out.append(
-            ov.RotationSample(
-                guiding_run_id=run, epoch_seconds=epoch, rotation_deg=rotation, ra_deg=300.0, dec_deg=dec
-            )
-        )
-    return out
-
-
-@pytest.mark.parametrize("dec", [33.0, 60.0])
-def test_polar_alignment_fit_recovers_the_error_over_a_long_span(dec: float) -> None:
-    """Over 5 hours both parts are separated, at declination 33 and 60 degrees.
-
-    The rotation rate goes as 1/cos(dec), so a model with cos(dec) in the
-    numerator recovers the wrong size at these declinations. The total
-    matches (exploratory).
-    """
-    altitude, east_west = math.radians(20 / 60), math.radians(30 / 60)
-    samples = _rotation_samples(altitude, east_west, 5.0, dec=dec) + _rotation_samples(
-        altitude, east_west, 4.0, run="r2", dec=dec
-    )
-    estimate = ov.polar_alignment_from_rotation(samples, LATITUDE, LONGITUDE, ELEVATION)
-    assert estimate.exploratory
-    assert estimate.kind == "fit"
-    assert estimate.total_error_arcmin == pytest.approx(math.hypot(20, 30), rel=0.02)
-    assert estimate.altitude_error_arcmin == pytest.approx(20, rel=0.05)
-    assert estimate.azimuth_error_arcmin == pytest.approx(30 / math.cos(math.radians(LATITUDE)), rel=0.05)
-
-
-@pytest.mark.parametrize("dec", [33.0, 60.0])
-def test_polar_alignment_over_a_short_span_is_only_a_lower_bound(dec: float) -> None:
-    """A one-hour run gives a lower bound that does not exceed the truth."""
-    altitude, east_west = math.radians(20 / 60), math.radians(30 / 60)
-    estimate = ov.polar_alignment_from_rotation(
-        _rotation_samples(altitude, east_west, 1.0, dec=dec), LATITUDE, LONGITUDE, ELEVATION
-    )
-    assert estimate.kind == "lower_bound"
-    assert 0.0 < estimate.total_error_arcmin <= math.hypot(20, 30) * 1.02
-
-
-def test_polar_alignment_with_too_few_samples_says_insufficient() -> None:
-    """Fewer than five samples in a run gives insufficient data."""
-    estimate = ov.polar_alignment_from_rotation(
-        _rotation_samples(0.01, 0.01, 3.0, count=4), LATITUDE, LONGITUDE, ELEVATION
-    )
-    assert estimate.kind == "insufficient_data"
 
 
 def test_moon_phase_function_follows_krisciunas_and_schaefer() -> None:

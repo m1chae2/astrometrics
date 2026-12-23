@@ -110,10 +110,12 @@ def test_loss_account_adds_up_and_keeps_set_aside_apart() -> None:
     account = result.account
     assert account.set_aside_s == pytest.approx(60.0)
     assert [share.cause for share in account.set_aside] == ["clouded"]
-    summary = agg.target_summary("T", _frames(), ScienceGoal.FAINT_POINT_SOURCE, _reference_for)
-    kept_captured = summary.captured_s - 60.0
+    settings = agg.capture_setting_summaries(_frames(), ScienceGoal.FAINT_POINT_SOURCE, _reference_for)
+    kept_captured = sum(setting.captured_s for setting in settings) - 60.0
     deficit = sum(share.seconds for share in account.kept_frame_deficit)
-    assert deficit == pytest.approx(kept_captured - summary.efficiency_effective_s)
+    assert deficit == pytest.approx(
+        kept_captured - sum(setting.efficiency_effective_s for setting in settings)
+    )
     assert account.transparency_included is False
     assert account.cause_unknown_s is None
     assert "Not measured" in account.cause_unknown_reason
@@ -124,9 +126,8 @@ def test_the_unknown_cause_follows_the_noise_over_the_prediction(
     noise_over_predicted: float, lost_share: float
 ) -> None:
     """Twice the predicted noise is worth a quarter of the effective time."""
-    effective = agg.target_summary(
-        "T", _frames(), ScienceGoal.FAINT_POINT_SOURCE, _reference_for
-    ).efficiency_effective_s
+    settings = agg.capture_setting_summaries(_frames(), ScienceGoal.FAINT_POINT_SOURCE, _reference_for)
+    effective = sum(setting.efficiency_effective_s for setting in settings)
     result = agg.loss_account(
         _frames(),
         [],
@@ -146,16 +147,9 @@ def test_loss_account_passed_set_aside_frames_are_added() -> None:
     assert result.account.set_aside_s == pytest.approx(90.0)
 
 
-def test_no_reference_gives_no_account_and_a_note() -> None:
-    """When no setting has a reference there is no account.
-
-    The summary says so.
-    """
+def test_no_reference_gives_no_account() -> None:
+    """When no setting has a reference there is no account."""
     assert agg.loss_account(_frames(), [], ScienceGoal.FAINT_POINT_SOURCE, lambda setting: None) is None
-    summary = agg.target_summary("T", _frames(), ScienceGoal.FAINT_POINT_SOURCE, lambda setting: None)
-    assert summary.loss_account is None
-    assert summary.efficiency_effective_s is None
-    assert any("No reference" in note for note in summary.notes)
 
 
 def test_capture_setting_summaries_count_frames_nights_and_set_aside() -> None:
@@ -178,16 +172,6 @@ def test_capture_setting_summaries_count_frames_nights_and_set_aside() -> None:
     assert by_filter["Ha"].weight_effective_s is None
     assert by_filter["L"].efficiency_effective_s < 180.0
     assert by_filter["L"].loss_account is not None
-
-
-def test_night_summary_uses_only_that_night() -> None:
-    """A night's summary counts its own frames; a target summary counts all."""
-    night = agg.night_summary("n1", _frames(), ScienceGoal.FAINT_POINT_SOURCE, _reference_for)
-    assert night.scope == "night" and night.frames_taken == 2
-    assert night.nights == ["n1"]
-    target = agg.target_summary("T", _frames(), ScienceGoal.FAINT_POINT_SOURCE, _reference_for)
-    assert target.frames_taken == 5 and target.nights == ["n1", "n2"]
-    assert target.frames_set_aside == 1
 
 
 def test_moon_share_appears_when_moonless_rates_are_given() -> None:

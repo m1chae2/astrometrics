@@ -288,7 +288,7 @@ export interface ActionRegistry {
     "plan:current_package": { payload: Record<string, never>; response: import('../types/backendTypes').ObservationPackage | null };
     "plan:edit_package": { payload: { package_id: string; observation_ids: string[]; expected_revision?: number }; response: import('../types/backendTypes').ObservationPackage };
     "plan:add_to_tonight": { payload: { observation_id: string }; response: import('../types/backendTypes').ObservationPackage };
-    "plan:list_observations": { payload: { status?: string | string[]; target?: string; order_by?: 'newest' | 'time' | 'gain'; limit?: number }; response: import('../types/backendTypes').Observation[] };
+    "plan:list_observations": { payload: { status?: string | string[]; target?: string; night?: string; order_by?: 'newest' | 'time' | 'gain'; limit?: number }; response: import('../types/backendTypes').Observation[] };
     "plan:create_observation": { payload: { target: string; exposures?: import('../types/backendTypes').ExposureRequest[]; dither?: import('../types/backendTypes').DitherConfig; minimum_altitude_deg?: number; start_at?: string; framing?: import('../types/backendTypes').Framing; notes?: string }; response: import('../types/backendTypes').Observation };
     "plan:plan_again": { payload: { observation_id: string }; response: import('../types/backendTypes').Observation };
     "plan:edit_observation": { payload: { observation_id: string; exposures?: import('../types/backendTypes').ExposureRequest[]; dither?: import('../types/backendTypes').DitherConfig; minimum_altitude_deg?: number; start_at?: string; framing?: import('../types/backendTypes').Framing; notes?: string; status?: 'planned' | 'dismissed' | 'suggested'; delete?: boolean; expected_revision?: number }; response: import('../types/backendTypes').Observation };
@@ -433,7 +433,6 @@ export interface ActionRegistry {
     "advisory:tonight": { payload: { at?: string }; response: import('../types/backendTypes').TonightRanking };
     "advisory:depth_goal": { payload: { target: string }; response: import('../types/backendTypes').DepthGoalStatus };
     "advisory:set_depth_goal": { payload: { target: string; level: 'quick_look' | 'good' | 'deep' }; response: import('../types/backendTypes').DepthGoalStatus };
-    "history:night_quality": { payload: { session_id: string }; response: import('../types/backendTypes').NightQuality };
     "observatory:safety_status": { payload: Record<string, never>; response: import('../types/backendTypes').SafetyStatus };
     "calibration:query": { payload: { kind?: 'dark' | 'bias' | 'flat'; detail?: 'counts' | 'target_match' | 'target_frames'; target?: string; camera_id?: string }; response: import('../types/backendTypes').CalibrationQueryResult };
 
@@ -606,7 +605,6 @@ const IDEMPOTENT_READ_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
     'processing:stack_summary',
     'quality:set_aside_frames',
     'quality:choose_blink_pair',
-    'history:night_quality',
     'observatory:safety_status',
     'calibration:query',
     'planetarium:get_constellation_lines',

@@ -28,7 +28,7 @@ from backend.services.observatory.mosaic_service import MosaicService
 from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.planner.packages import PlannerPackages
 from wayfindinglib.api.planner.sky import PlannerSky
-from wayfindinglib.api.review import ReviewNights, ReviewTargets
+from wayfindinglib.api.review import ReviewTargets
 
 
 def _wayfinder() -> SimpleNamespace:
@@ -37,15 +37,12 @@ def _wayfinder() -> SimpleNamespace:
     Returns
     -------
     wayfinder : `types.SimpleNamespace`
-        With ``planning``, ``review`` (its ``nights`` and ``targets``),
+        With ``planning``, ``review`` (its ``targets``),
         ``observatory``, and ``astrometrics``, whose target
         and star lookups give the `TARGET` and `STAR` stand-ins.
     """
     observatory = create_autospec(Observatory, instance=True)
-    review = SimpleNamespace(
-        nights=create_autospec(ReviewNights, instance=True),
-        targets=create_autospec(ReviewTargets, instance=True),
-    )
+    review = SimpleNamespace(targets=create_autospec(ReviewTargets, instance=True))
     planning = SimpleNamespace(
         packages=create_autospec(PlannerPackages, instance=True),
         sky=create_autospec(PlannerSky, instance=True),
@@ -94,7 +91,6 @@ NEW_READS = {
     "advisory:tonight": "get_tonight_ranking",
     "advisory:depth_goal": "get_depth_goal",
     "advisory:set_depth_goal": "set_depth_goal",
-    "history:night_quality": "get_night_quality",
     "observatory:safety_status": "get_safety_status",
 }
 """The new reads served by the advisory service, with their methods."""
@@ -134,13 +130,6 @@ def test_depth_goal_methods_pass_the_target_and_the_level() -> None:
     service.set_depth_goal("NGC 7331", "deep")
     target, level = wayfinder.planner.packages.set_depth_goal.call_args.args
     assert (target.id, level) == ("NGC 7331", "deep")
-
-
-def test_the_night_review_is_required() -> None:
-    """A night with no pictures is an error the screen can show."""
-    wayfinder = _wayfinder()
-    AdvisoryService(wayfinder).get_night_quality("2026-10-23")
-    wayfinder.review.nights.get.assert_called_once_with("2026-10-23", required=True)
 
 
 def test_safety_status_reads_the_safety_part() -> None:

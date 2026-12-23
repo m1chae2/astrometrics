@@ -1,13 +1,13 @@
 """Purpose: Read what the quality analyses need from the library, in one place.
 
-Description: The target dataset report (Planning), tonight's ranking (Planning)
-and the night review (Control) all work on the same kind of input: the stored
-measurements of frames, the capture setting each frame used, the time and
-direction of each frame, the observing site, an efficiency reference for each
-setting and a sky model for each piece of equipment. Before this module each
-of them read these in its own way, and the copies drifted apart. This module is
-the one builder. It is Foundation code, so Planning and Control can both call
-it without importing each other.
+Description: The target dataset report and tonight's ranking (Planning), and
+the focus drift of a night (Control), work on the same kind of input: the
+stored measurements of frames, the capture setting each frame used, the time
+and direction of each frame, the observing site, an efficiency reference for
+each setting and a sky model for each piece of equipment. Before this module
+each of them read these in its own way, and the copies drifted apart. This
+module is the one builder. It is Foundation code, so Planning and Control can
+both call it without importing each other.
 
 What is here:
 
@@ -31,8 +31,7 @@ nights with the same equipment (needs at least three nights). The physical
 reference is the diffraction limit and the site seeing of the telescope named
 by the capture setting (not the telescope that is active now).
 ``reference_for`` gives the baseline when there is one, else the physical
-reference. ``reference_choice`` gives both, so a report can state both. When
-a night is reviewed, that night is left out of its own baseline.
+reference. ``reference_choice`` gives both, so a report can state both.
 """
 
 from __future__ import annotations
@@ -497,7 +496,7 @@ class LibraryInputs:
     The equipment baseline and the sky model need the frames of every target
     taken with a camera, not only the target being reported on. They are read
     the first time they are asked for, and kept for the life of this object
-    (one report, one ranking or one night review).
+    (one report or one ranking).
 
     Parameters
     ----------
@@ -891,37 +890,6 @@ class LibraryInputs:
             reason is added to `notes`).
         """
         return self.reference_choice(setting, exclude_night_id).used
-
-    def reference_provider(self, exclude_night_id: str | None = None) -> ReferenceProvider:
-        """Give a function that finds the reference of a setting.
-
-        Parameters
-        ----------
-        exclude_night_id : `str`, optional
-            A night left out of every baseline.
-
-        Returns
-        -------
-        reference_for : `Callable`
-            The function the summaries in ``aggregates`` expect.
-        """
-
-        def reference_for(setting: CaptureSetting) -> EfficiencyReference | None:
-            """Give the reference for a capture setting.
-
-            Parameters
-            ----------
-            setting : `CaptureSetting`
-                The setting.
-
-            Returns
-            -------
-            reference : `EfficiencyReference` or `None`
-                The reference, or ``None``.
-            """
-            return self.reference_for(setting, exclude_night_id)
-
-        return reference_for
 
     def reference_notes(
         self,

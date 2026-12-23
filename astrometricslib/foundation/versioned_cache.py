@@ -1,11 +1,11 @@
 """Purpose: Keep slow results until the data behind them change.
 
-Description: A night review or a target report reads many records and fits
-models, which takes seconds. `VersionedCache` remembers each result together
-with a cheap "data version" (a small value that changes whenever any input of
-the result changes). A later request with the same version gets the remembered
-result. A request with a different version builds the result again and
-replaces the old one. Nothing is stored on disk and nothing survives a
+Description: The performance of a night or a target report reads many records
+and fits models, which takes seconds. `VersionedCache` remembers each result
+together with a cheap "data version" (a small value that changes whenever any
+input of the result changes). A later request with the same version gets the
+remembered result. A request with a different version builds the result again
+and replaces the old one. Nothing is stored on disk and nothing survives a
 restart.
 
 The cache is safe to use from several threads. When two threads ask for the
@@ -39,7 +39,7 @@ VERSIONED_CACHE_MAXIMUM_ENTRIES = 64
 Design estimate: the 30 most recent
 nights, a few lists of nights, and the shared per-night guiding baselines.
 Each night's result is a few tens of kilobytes, so 64 results stay well
-under a few megabytes. Every user of the cache (night reviews, target
+under a few megabytes. Every user of the cache (recorded nights, target
 reports, the star overlay) holds its own cache object with this size.
 """
 
@@ -76,7 +76,7 @@ class VersionedCache:
         ----------
         key : `~collections.abc.Hashable`
             What the result is about, such as
-            ``("night_quality", "2026-10-03")``.
+            ``("capture", "2026-10-03")``.
         version : `Hashable`, `Callable` or `None`
             The version of the data the result is built from. A remembered
             result is used only when its version equals this one. `None`

@@ -7,10 +7,8 @@ measurement every few seconds. This module cuts the guiding samples to each
 frame's window and summarizes the error inside it.
 
 The join is pure: the caller reads the frames and the guiding samples and
-passes them in, and nothing is read or stored here. The Control task
-`frame_guiding.link_frames_to_guiding` reads the data and calls this
-module, and the target report calls it with frames and samples it reads
-itself.
+passes them in, and nothing is read or stored here. The target report calls it
+with the frames and samples it reads.
 """
 
 from __future__ import annotations
@@ -23,35 +21,6 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
-
-from astrometricslib.parameters import (
-    ParameterRole,
-    ParameterSource,
-    RunBasis,
-    TunedParameter,
-    factor_for,
-    resolve_parameter,
-)
-
-_EDGE_MARGIN_SECONDS = TunedParameter(
-    name="wayfinding.edge_margin_seconds",
-    default=factor_for(5.0, RunBasis.GUIDE_CYCLE_SECONDS),
-    unit="× guide cycle",
-    description=(
-        "How far before the first frame and after the last frame the caller should read guiding samples,"
-        " in seconds."
-    ),
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.DETERMINED_EACH_RUN,
-    register_entry="WAY-D126",
-    basis=RunBasis.GUIDE_CYCLE_SECONDS,
-    reference_value=5.0,
-)
-"""How far before the first frame and after the last frame the caller should
-read
-guiding samples, in seconds. A sample just outside a window can still be the
-nearest one to its edge. Design choice of the original frame-guiding tool, kept
-as it was."""
 
 
 class FrameWindow(BaseModel):
@@ -167,7 +136,7 @@ def join_frames_to_guiding(
     samples : `Sequence` [`Mapping`]
         Guiding rows with ``timestamp``, ``dra`` and ``ddec`` (arcseconds).
         They need not be sorted. Read them from a few seconds before the
-        first window to a few seconds after the last (`guiding_read_range`).
+        first window to a few seconds after the last.
 
     Returns
     -------
@@ -182,25 +151,3 @@ def join_frames_to_guiding(
         window_statistics(samples_inside_window(ordered, timestamps, window), window.exposure_s)
         for window in windows
     ]
-
-
-def guiding_read_range(windows: Sequence[FrameWindow]) -> tuple[float, float] | None:
-    """Give the time range of guiding samples worth reading for some frames.
-
-    Parameters
-    ----------
-    windows : `Sequence` [`FrameWindow`]
-        The frames' windows.
-
-    Returns
-    -------
-    start_end : `tuple` [`float`, `float`] or `None`
-        The first window start minus 5 seconds and the last window end plus
-        5 seconds, in seconds since the Unix epoch. ``None`` for no windows.
-    """
-    if not windows:
-        return None
-    return (
-        min(window.start_epoch_seconds for window in windows) - resolve_parameter(_EDGE_MARGIN_SECONDS).value,
-        max(window.end_epoch_seconds for window in windows) + resolve_parameter(_EDGE_MARGIN_SECONDS).value,
-    )

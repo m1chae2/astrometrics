@@ -12,28 +12,16 @@ from typing import Any
 import pytest
 
 from astrometricslib import Camera, GuideScope, ObservatoryConfiguration, Telescope
-from astrometricslib._internal.stacking import (
-    DEFAULT_DARK_TEMPERATURE_TOLERANCE_C,
-    SATURATED_BLOB_MINIMUM_PIXELS,
-    SATURATED_FRAME_FRACTION,
-)
+from astrometricslib.parameters import DEFAULT_DARK_TEMPERATURE_TOLERANCE_C
 from wayfindinglib.analytics.performance_envelope import MeasuredImageQuality, derive_performance_envelope
 from wayfindinglib.models.session.capture_frame import CaptureFrame
-from wayfindinglib.models.session.capture_quality import CaptureLimits
 from wayfindinglib.models.session.ekos_session import EkosCapture
 
 NIGHT_START = 1790217108.0
 """2026-09-23 20:31:48 MDT, as seconds since the epoch."""
 
-SENSOR_PIXELS = 3008 * 3008
-"""Pixels on the ASI533 sensor."""
-
-CAPTURE_LIMITS = CaptureLimits(
-    saturated_star_minimum_pixels=SATURATED_BLOB_MINIMUM_PIXELS.default,
-    clipped_frame_fraction=SATURATED_FRAME_FRACTION.default,
-    dark_temperature_tolerance_c=DEFAULT_DARK_TEMPERATURE_TOLERANCE_C.default,
-)
-"""The science library's limits, as the capture analysis reads them."""
+DARK_TOLERANCE_C = DEFAULT_DARK_TEMPERATURE_TOLERANCE_C.default
+"""How far a dark frame's temperature may differ from a light frame's."""
 
 GOOD_CAPTURE_BASELINE = {
     "night_star_width": [5.2, 5.6, 5.4, 5.8, 5.5, 5.3],

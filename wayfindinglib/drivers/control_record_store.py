@@ -60,7 +60,7 @@ __all__ = ["ControlRecordStore"]
 logger = logging.getLogger(__name__)
 
 RECORD_VERSION_TABLES = ("guiding_samples", "guiding_runs", "ekos_session_contexts", "site_profiles")
-"""The tables a night review reads, whose versions `data_versions` gives."""
+"""The tables a night is read from, whose versions `data_versions` gives."""
 
 BULK_GUIDING_SAMPLES_KIND = "guiding_samples_bulk"
 """Counter that `replace_guiding_samples` adds one to (a guide log sync).

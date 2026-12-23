@@ -64,19 +64,19 @@ In the desktop app, click New Observation in the Observations panel of the Obser
 
 ## Night review
 
-Review judges the night from the stored data, in two parts. The first part is how the equipment did: how well the mount was guided and pointed, how far the focus temperature changed, and how much time passed without an exposure. Each value covers a whole night, or only the exposures of one observation. A value that was not measured is left empty. The second part is how good the pictures are: the library measures how much light each frame lost to clouds, a bright sky or low altitude. Each finding is a statement, such as a warning about frames already taken or a recommendation for the next action. Findings are calculated on request and are not stored. A night is judged only against earlier nights, and missing data is reported as not enough data, never as a pass. The desktop app shows the guiding of a past night, with notes, in the [Observatory Manager](../user_interface/manual/observatory_manager.md#layout). The rest is read from Python.
+Review says how the equipment did: how well the mount was guided and pointed, how far the focus temperature changed, and how much time passed without an exposure. Each value covers a whole night, or only the exposures of one observation. A value that was not measured is left empty. Notes name what stood out, such as many cancelled exposures. They are calculated on request and are not stored. A night is judged only against earlier nights, and missing data is reported as not enough data, never as a pass. How good the pictures are is measured for each frame and stack, as [Quality checks](../introduction/judging_quality.md) explains. The desktop app shows the guiding of a past night, with notes, and how many frames of each target were set aside, in the [Observatory Manager](../user_interface/manual/observatory_manager.md#layout). The rest is read from Python.
 
 :::{admonition} In Python
 :class: python-call
 
 - {py:meth}`wayfinder.observatory.performance.query() <wayfindinglib.api.observatory.performance.EquipmentPerformance.query>` says how the equipment did on each night, and `observation.performance` during one observation.
 - {py:meth}`wayfinder.observatory.performance.get_limits() <wayfindinglib.api.observatory.performance.EquipmentPerformance.get_limits>` says what the equipment normally manages.
-- {py:class}`wayfinder.review <wayfindinglib.ObservationReview>` reads the quality statements for the pictures of past nights.
+- {py:class}`wayfinder.review <wayfindinglib.ObservationReview>` reports on the data of one target.
 :::
 
 ## Results
 
-Control produces status for the mount, camera, guiding and safety, and the frames of each capture run. Planning produces observations, packages, visibility reports and the ranking for tonight. Review produces the performance of the equipment for each night and observation, and quality statements for the pictures.
+Control produces status for the mount, camera, guiding and safety, and the frames of each capture run. Planning produces observations, packages, visibility reports and the ranking for tonight. Review produces the performance of the equipment for each night and observation.
 
 ## Summary
 

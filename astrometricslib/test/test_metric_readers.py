@@ -37,10 +37,15 @@ WITHOUT_READER = frozenset({
     "stacking.group_reference_exposure_s",
     "stacking.noise_reference_flux_stack_unit",
     "stacking.normalization_scale",
+    "stacking.surface_brightness_limit_3sigma_10arcsec_mag_per_arcsec2",
 })
 
 # The file that reads each other metric.
 READERS: dict[str, tuple[str, ...]] = {
+    "astrometricslib/_internal/drivers/stored_quality.py": (
+        "stacking.empty_aperture_noise_normalized",
+        "stacking.point_source_depth_5sigma_mag",
+    ),
     "astrometricslib/pipelines/stacking/post_processing/stack_blank_tuning.py": (
         "stacking.negative_pixel_max_fraction",
         "stacking.zero_pixel_fraction",
@@ -68,11 +73,8 @@ READERS: dict[str, tuple[str, ...]] = {
         "frame.saturated_pixel_fraction",
     ),
     "wayfindinglib/analytics/result_quality/stack_frames.py": (
-        "stacking.empty_aperture_noise_normalized",
         "stacking.frame_weight",
         "stacking.frames_stacked_count",
-        "stacking.point_source_depth_5sigma_mag",
-        "stacking.surface_brightness_limit_3sigma_10arcsec_mag_per_arcsec2",
     ),
     "wayfindinglib/analytics/result_quality/observing_values.py": (
         "stacking.frame_registration_rotation_deg",

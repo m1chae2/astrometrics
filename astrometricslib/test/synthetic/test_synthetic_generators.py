@@ -16,6 +16,7 @@ import pytest
 from astropy.io import fits
 
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor import SpectrumExtractor
+from astrometricslib.pipelines.spectroscopy.test.straight_box import read_straight_box
 from astrometricslib.test.synthetic import (
     SyntheticSpectralFrame,
     SyntheticStar,
@@ -248,18 +249,13 @@ def test_spectral_zero_order_and_trail_geometry() -> None:
 
 
 def test_extractor_follows_the_generated_trail() -> None:
-    """The real extractor's tilt rule tracks the trail only for this sign."""
+    """A box along the stated tilt holds the trail; the other sign loses it."""
     truth = make_spectral_frame(sky_adu=0.0, add_noise=False)
     fake_image = SimpleNamespace(data=truth.image)
     extractor = SpectrumExtractor(radius=8, subtract_sky_background=False)
-    kwargs = {
-        "flare_offset_pixels": 40.0,
-        "max_offset_pixels": 600.0,
-        "radius": 8,
-        "orientation": "horizontal",
-    }
-    right, _, _ = extractor.extract_with_flare_mask(fake_image, (60.0, 128.0), angle_deg=2.0, **kwargs)
-    wrong, _, _ = extractor.extract_with_flare_mask(fake_image, (60.0, 128.0), angle_deg=-2.0, **kwargs)
+    slope = np.tan(np.radians(2.0))
+    right = read_straight_box(extractor, fake_image, (100.0, 128.0 - 40.0 * slope), (1.0, -slope), 560)
+    wrong = read_straight_box(extractor, fake_image, (100.0, 128.0 + 40.0 * slope), (1.0, slope), 560)
     assert right.sum() > 0.9 * 560 * 3000.0
     assert wrong.sum() < 0.5 * right.sum()
 

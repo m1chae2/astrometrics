@@ -20,7 +20,6 @@ from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record impo
     build_features_table,
 )
 from astrometricslib.pipelines.spectroscopy.processing import titanium_oxide_band
-from astrometricslib.pipelines.spectroscopy.processing.assess_processing_quality import _feature_metrics
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import (
     _get_reference_templates,
     blurred_reference_spectrum,
@@ -202,16 +201,3 @@ def test_no_other_type_is_ever_doubted_for_a_missing_band(spectral_type: str) ->
     analysis = _analyze(spectral_type)
 
     assert analysis.classification["is_titanium_oxide_band_missing"] is False
-
-
-def test_a_found_band_counts_as_a_found_feature_without_a_p_value() -> None:
-    """The run's count of found features holds the band."""
-    features = [
-        {"feature": "Sodium D doublet", "verdict": "not_detected", "p_value": 0.4},
-        {"feature": TITANIUM_OXIDE_BAND_NAME, "verdict": "detected"},
-    ]
-
-    by_name = {entry.name: entry.value for entry in _feature_metrics(features)}
-
-    assert by_name["significant_feature_count"] == pytest.approx(1.0)
-    assert by_name["best_feature_p_value"] == pytest.approx(0.4)

@@ -271,7 +271,6 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("_internal/drivers/camera_profile_store.py", "backup_config_file"): "backups of the settings file",
     ("_internal/drivers/fits_access.py", "write_image"): "scratch pictures; library uses the other writer",
     ("_internal/drivers/fits_access.py", "write_table_file"): "writes into a handle the caller opened",
-    ("_internal/drivers/gaia_xp_driver.py", "*"): "Gaia download cache",
     ("_internal/drivers/local_catalogs/catalog_files.py", "*"): "catalog downloads",
     ("_internal/drivers/local_catalogs/column_cache.py", "*"): "catalog column cache",
     ("_internal/drivers/local_database.py", "*"): "database snapshots and backups",
@@ -318,7 +317,6 @@ ALLOWED: dict[tuple[str, str], str] = {
         "tone_stars_in_file",
     ): "scratch picture",
     ("pipelines/stacking/post_processing/star_width_match.py", "match_star_widths_in_file"): "scratch",
-    ("pipelines/stacking/post_processing/starnet_stretch.py", "*"): "StarNet scratch picture",
     ("pipelines/stacking/post_processing/sun_like_balance.py", "balance_sun_like_stars_in_file"): "scratch",
 }
 

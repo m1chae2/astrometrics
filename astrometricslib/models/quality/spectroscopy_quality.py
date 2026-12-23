@@ -26,7 +26,6 @@ from pydantic import BaseModel, ConfigDict, Field
 # calibrated spectrum after pre-processing (1), the result of core processing
 # (2) and the final result after post-processing (3).
 StageName = Literal["raw_frame", "pre_processing", "processing", "post_processing"]
-STAGE_ORDER: tuple[StageName, ...] = ("raw_frame", "pre_processing", "processing", "post_processing")
 
 
 class StageQualityMetric(BaseModel):
@@ -87,26 +86,6 @@ class StageQualityCheckpoint(BaseModel):
             A metric with no limit or no value never counts.
         """
         return any(entry.passed is False for entry in self.metrics)
-
-
-class StageQualityRollup(BaseModel):
-    """How one checkpoint went across all the spectra of a run.
-
-    Built from every spectrum's `StageQualityCheckpoint` for the same stage.
-    It tells a reader how many spectra had a problem at this stage and what a
-    typical spectrum measured.
-    """
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    stage: StageName = Field(alias="stage")
-    # How many spectra have a checkpoint for this stage.
-    spectrum_count: int = Field(default=0, alias="spectrumCount")
-    # How many of those spectra have at least one failed metric.
-    failed_spectrum_count: int = Field(default=0, alias="failedSpectrumCount")
-    # The median of each numeric metric across the spectra, keyed by metric
-    # name. A metric no spectrum could measure is left out.
-    metric_medians: dict[str, float] = Field(default_factory=dict, alias="metricMedians")
 
 
 def metric(
@@ -308,43 +287,3 @@ class DetectionLabelLimits(BaseModel):
 
     absorption_features: AbsorptionFeatureLimits = Field(alias="absorptionFeatures")
     emission_lines: EmissionLineLimits = Field(alias="emissionLines")
-
-
-class InputQualityAssessment(BaseModel):
-    """How good the raw data behind a spectrum was, before anything was found.
-
-    Answers "was this spectrum even worth analyzing?" using only signals
-    that come from the extraction itself -- the instrument's resolution,
-    how much of the frame was saturated, how much of the requested
-    spectrum actually landed on the image, and how far the signal stood
-    out from noise. None of this depends on what the classifier or the
-    feature tests concluded.
-    """
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    # How much the instrument blurred this spectrum, in Angstroms (see
-    # `spectral_resolution`). A finer resolution means the classification
-    # and feature tests can trust smaller differences between spectral
-    # types; a coarser one means two nearby types are hard to tell apart
-    # no matter how good the rest of the data is.
-    resolution_element_angstrom: float = Field(alias="resolutionElementAngstrom")
-    # `True` when the resolution above came from this spectrum's own
-    # measured trail width, `False` when a fixed fallback was used instead
-    # (a weaker basis for judging how sharp the data is).
-    is_resolution_measured: bool = Field(alias="isResolutionMeasured")
-    # The fraction of pixels at the star's zero-order position that were
-    # saturated (pinned at the sensor's maximum), 0 to 1. `None` when not
-    # measured. A high fraction means the brightest part of the trail may
-    # be unreliable.
-    zero_order_saturated_pixel_fraction: float | None = Field(
-        default=None, alias="zeroOrderSaturatedPixelFraction"
-    )
-    # The fraction (0 to 1) of the requested spectrum that actually landed
-    # on the image and inside the camera's sensitive range. Below 1.0,
-    # part of the trail ran off the edge of the picture.
-    valid_fraction: float | None = Field(default=None, alias="validFraction")
-    # How strongly the spectrum stands out from its own noise (see
-    # `estimate_spectrum_signal_to_noise`). `None` when it could not be
-    # judged (for example too few usable samples).
-    signal_to_noise: float | None = Field(default=None, alias="signalToNoise")

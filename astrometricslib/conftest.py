@@ -275,11 +275,10 @@ def no_siril_stack_preview(monkeypatch: pytest.MonkeyPatch) -> None:
     programs, and the white-balance check must not ask the Gaia archive.
     Tests of the preview code replace these stand-ins with their own.
     """
-    for module in ("stack_preview", "starnet_stretch"):
-        monkeypatch.setattr(
-            f"astrometricslib.pipelines.stacking.post_processing.{module}.run_siril_script",
-            lambda directory, commands, siril_executable: False,
-        )
+    monkeypatch.setattr(
+        "astrometricslib.pipelines.stacking.post_processing.stack_preview.run_siril_script",
+        lambda directory, commands, siril_executable: False,
+    )
     monkeypatch.setattr(
         "astrometricslib.pipelines.stacking.post_processing.sun_like_balance.gaia_star_colors_in_footprint",
         lambda corners, margin_degrees, **options: None,

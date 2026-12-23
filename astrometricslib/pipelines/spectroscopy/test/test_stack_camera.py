@@ -89,9 +89,7 @@ def built_pipelines(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     monkeypatch.setattr(zero_order_placement, "find_zero_order_seeds", lambda *_args: [])
     monkeypatch.setattr(zero_order_placement, "place_zero_orders", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(runner, "_reference_stars", lambda *_args, **_kwargs: [])
-    monkeypatch.setattr(
-        runner, "record_and_flag_spectroscopy_stars", lambda *_args, **_kwargs: ([], None, [])
-    )
+    monkeypatch.setattr(runner, "record_spectroscopy_stars", lambda *_args, **_kwargs: ([], []))
     return built
 
 

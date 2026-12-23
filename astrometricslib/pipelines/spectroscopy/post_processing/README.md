@@ -17,7 +17,6 @@ Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 | File | Purpose |
 | --- | --- |
 | `compare_to_catalog.py` | Compares the type and color with the catalog, and records the effect of dust |
-| `compare_to_gaia_xp.py` | Compares the spectrum with Gaia's |
 | `assess_output_quality.py` | Records the quality of the final result and lists the types a person should look at |
 | `spectrum_record.py` | Builds the record that is saved with the star, and says why a star got no type |
 | `wavelength_scale.py` | Checks how well the wavelengths of a run agree |

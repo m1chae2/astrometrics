@@ -28,7 +28,7 @@ from pathlib import Path
 #: The largest total the script copies, in bytes.
 MAXIMUM_COPY_BYTES = 5 * 1024**3
 #: Items under the cache folder ``catalogs`` that the Planetarium reads.
-CACHE_ITEMS = ("catalog_cache.db", "gaia_xp")
+CACHE_ITEMS = ("catalog_cache.db",)
 #: Items under the data folder ``catalogs`` (the deep-star catalog).
 DATA_ITEMS = ("deep_star_catalog.db",)
 

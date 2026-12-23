@@ -396,9 +396,7 @@ def describe_outside_requests(log: CatalogUseLog) -> str:
 
     simbad = log.requests_sent(outside_services.SIMBAD.name)
     vizier = log.requests_sent(outside_services.VIZIER.name)
-    gaia = log.requests_sent(outside_services.ESA_GAIA.name) + log.requests_sent(
-        outside_services.GAIA_XP.name
-    )
+    gaia = log.requests_sent(outside_services.ESA_GAIA.name)
     return f"SIMBAD {simbad}, VizieR {vizier}, Gaia archive {gaia} requests"
 
 

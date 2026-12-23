@@ -1,8 +1,8 @@
-"""Tests for the dither step and the pointing drift of a stacking run.
+"""Tests for the pointing drift of a stacking run.
 
 Siril's registration results are given as plain dictionaries with a 3 x 3
-transform for each frame. The tests make series with a known drift, a known
-dither and known bad transforms, and check the numbers and the rows.
+transform for each frame. The tests make series with a known drift and
+known bad transforms, and check the numbers.
 """
 
 import math
@@ -13,22 +13,17 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from astrometricslib.models.quality.measurement import MeasurementStatus, QualityMeasurement
 from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.registration_record import RegistrationRecord, build_registration_record
-from astrometricslib.pipelines.stacking import metrics as stacking_metrics
 from astrometricslib.pipelines.stacking.post_processing import registration_shifts
 from astrometricslib.pipelines.stacking.post_processing.registration_shifts import (
-    MAXIMUM_PLAUSIBLE_STEP_PX,
     MAXIMUM_SLOPE_PAIRS,
     FrameShift,
     ShiftSeries,
     drift_of_runs,
     drift_summary,
-    pointing_measurements,
     shifts_from_registration,
-    step_summary,
 )
 
 CONTEXT = PipelineRunContext(
@@ -167,84 +162,6 @@ def test_frames_siril_dropped_or_without_a_time_are_left_out() -> None:
     series = shifts_from_registration(paths, homographies, [True, True, False, True], timestamps, SIZE)
     assert [shift.path for shift in series.shifts] == [paths[0], paths[3]]
     assert series.frames_without_time == 1
-
-
-def test_a_steady_drift_is_a_step_and_not_a_dither() -> None:
-    """A pure drift is the step, and nothing is left after removing it."""
-    summary = step_summary(_series(_drift_line(30, 0.3, 0.4)))
-    assert summary.median_px == pytest.approx(0.5)
-    assert summary.mad_px == pytest.approx(0.0, abs=1e-9)
-    assert summary.used_count == 29
-    assert summary.degenerate_count == 0
-
-
-def test_a_dither_shows_in_the_step() -> None:
-    """Random offsets of a pixel or more stay after the drift line goes."""
-    generator = np.random.default_rng(3)
-    jitter = generator.normal(0.0, 1.5, size=(40, 2))
-    shifts = [(0.3 * i + jitter[i, 0], 0.4 * i + jitter[i, 1]) for i in range(40)]
-    summary = step_summary(_series(shifts))
-    assert summary.median_px is not None
-    assert summary.median_px > 1.5
-
-
-def test_a_step_longer_than_the_limit_is_counted_and_left_out() -> None:
-    """A transform of thousands of pixels is degenerate, not a dither."""
-    shifts = _drift_line(40, 0.2, 0.0)
-    shifts[20] = (5000.0, 0.0)
-    summary = step_summary(_series(shifts))
-    assert summary.unusable_reason == ""
-    assert summary.degenerate_count == 2
-    assert summary.used_count == 39 - 2
-    assert summary.median_px == pytest.approx(0.2)
-    assert MAXIMUM_PLAUSIBLE_STEP_PX.default == pytest.approx(50.0)
-
-
-def test_a_step_across_two_nights_is_not_a_dither() -> None:
-    """Only pairs inside one observing night are steps."""
-    first = _series(_drift_line(10, 0.2, 0.0))
-    second = _series(_drift_line(10, 0.2, 0.0), start=NIGHT_TWO_START)
-    second_shifts = tuple(
-        FrameShift(
-            shift.path.replace("/f", "/g"),
-            shift.timestamp,
-            shift.night,
-            shift.column_px + 300.0,
-            shift.row_px,
-        )
-        for shift in second.shifts
-    )
-    both = ShiftSeries(first.shifts + second_shifts, True)
-    summary = step_summary(both)
-    assert summary.other_night_count == 1
-    assert summary.degenerate_count == 0
-    assert summary.used_count == 18
-
-
-def test_too_few_pairs_give_no_step() -> None:
-    """Four pairs are not enough for a median."""
-    summary = step_summary(_series(_drift_line(5, 0.2, 0.0)))
-    assert summary.median_px is None
-    assert "fewer than 5" in summary.unusable_reason
-
-
-def test_a_run_with_many_degenerate_pairs_is_refused_and_counted() -> None:
-    """More than a tenth of the pairs above 50 px: not pointings."""
-    shifts = _drift_line(40, 0.2, 0.0)
-    for index in range(2, 40, 5):
-        shifts[index] = (4000.0 + index, 0.0)
-    summary = step_summary(_series(shifts))
-    assert summary.median_px is None
-    assert summary.degenerate_count > 0.1 * (summary.degenerate_count + summary.used_count)
-    assert "longer than 50 px" in summary.unusable_reason
-
-
-def test_a_run_of_mostly_identity_transforms_is_refused() -> None:
-    """Most frames with the identity transform were not registered."""
-    shifts = [(0.0, 0.0)] * 30 + _drift_line(10, 0.3, 0.0)
-    summary = step_summary(_series(shifts))
-    assert summary.median_px is None
-    assert "identity" in summary.unusable_reason
 
 
 def test_a_long_night_uses_a_bounded_sample_of_pairs_and_the_same_line() -> None:
@@ -396,64 +313,6 @@ def _record(
     return build_registration_record(diagnostics, (0, 0), reference, is_spectral=is_spectral)
 
 
-def _by_metric(rows: list[QualityMeasurement]) -> dict[str, QualityMeasurement]:
-    """Index rows by metric name.
-
-    Parameters
-    ----------
-    rows : `list` of `QualityMeasurement`
-        The rows.
-
-    Returns
-    -------
-    index : `dict` [`str`, `QualityMeasurement`]
-        The rows by name.
-    """
-    return {row.metric: row for row in rows}
-
-
-def test_the_rows_are_the_step_median_and_its_spread() -> None:
-    """A drifting, undithered run gives all eight values."""
-    paths, homographies, timestamps = _run(_drift_line(30, 0.3, 0.4))
-    rows = pointing_measurements(
-        _frames(paths, timestamps), _record(paths, homographies), CONTEXT, "M99_Stacked.fits"
-    )
-    by_metric = _by_metric(rows)
-    assert len(rows) == 2
-    assert all(row.subject.subject_id == "M 99/M99_Stacked.fits" for row in rows)
-    assert all(row.status == MeasurementStatus.MEASURED for row in rows)
-    median = by_metric[stacking_metrics.STACKING_REGISTRATION_STEP_MEDIAN_PX]
-    assert median.value == pytest.approx(0.5)
-    assert median.sample_count == 29
-    assert "corner" in (median.reason or "")
-
-
-def test_a_run_already_registered_is_not_measured() -> None:
-    """When every transform is the identity, the pointings say nothing."""
-    paths, _, timestamps = _run(_drift_line(10, 0.0, 0.0))
-    identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
-    rows = pointing_measurements(
-        _frames(paths, timestamps), _record(paths, [identity] * 10), CONTEXT, "M99_Stacked.fits"
-    )
-    assert len(rows) == 2
-    assert all(row.status == MeasurementStatus.NOT_MEASURED for row in rows)
-    assert all("registered before" in (row.reason or "") for row in rows)
-
-
-def test_registration_results_that_do_not_match_the_frames_are_not_measured() -> None:
-    """No record means every row says why."""
-    paths, homographies, timestamps = _run(_drift_line(10, 0.3, 0.0))
-    assert _record(paths, homographies[:-1]) is None
-    rows = pointing_measurements(_frames(paths, timestamps), None, CONTEXT, "M99_Stacked.fits")
-    assert len(rows) == 2
-    assert all(row.status == MeasurementStatus.NOT_MEASURED for row in rows)
-    assert all("could not be matched" in (row.reason or "") for row in rows)
-    rows = pointing_measurements(
-        _frames(paths, timestamps), None, CONTEXT, "M99_Stacked.fits", missing_reason="several groups"
-    )
-    assert all(row.reason == "several groups" for row in rows)
-
-
 def test_a_missing_transform_gives_no_record() -> None:
     """A frame without its transform gives no record."""
     paths, homographies, _ = _run(_drift_line(10, 0.3, 0.0))
@@ -464,59 +323,3 @@ def test_a_missing_transform_gives_no_record() -> None:
     }
     del diagnostics["registration_frames"][3]["homography"]
     assert build_registration_record(diagnostics, (0, 0), None) is None
-
-
-def test_too_few_steps_give_reasons() -> None:
-    """Four frames give no step and no fit; every row says so."""
-    paths, homographies, timestamps = _run(_drift_line(4, 0.3, 0.0))
-    rows = pointing_measurements(
-        _frames(paths, timestamps), _record(paths, homographies), CONTEXT, "M99_Stacked.fits"
-    )
-    by_metric = _by_metric(rows)
-    median = by_metric[stacking_metrics.STACKING_REGISTRATION_STEP_MEDIAN_PX]
-    assert median.status == MeasurementStatus.NOT_MEASURED
-    assert "fewer than 5" in (median.reason or "")
-    assert all(row.reason for row in rows)
-
-
-def test_a_dithered_run_has_a_step() -> None:
-    """Random offsets give a step and a rate but no drift axis."""
-    generator = np.random.default_rng(11)
-    offsets = generator.normal(0.0, 2.0, size=(40, 2))
-    paths, homographies, timestamps = _run([(float(a), float(b)) for a, b in offsets])
-    rows = pointing_measurements(
-        _frames(paths, timestamps), _record(paths, homographies), CONTEXT, "M99_Stacked.fits"
-    )
-    by_metric = _by_metric(rows)
-    assert by_metric[stacking_metrics.STACKING_REGISTRATION_STEP_MEDIAN_PX].value > 1.5
-
-
-def test_a_run_whose_transforms_are_not_pointings_has_no_step() -> None:
-    """Many pairs above 50 px: step rows refused, count kept."""
-    shifts = _drift_line(40, 0.2, 0.0)
-    for index in range(2, 40, 5):
-        shifts[index] = (4000.0 + index, 0.0)
-    paths, homographies, timestamps = _run(shifts)
-    rows = pointing_measurements(
-        _frames(paths, timestamps), _record(paths, homographies), CONTEXT, "M99_Stacked.fits"
-    )
-    by_metric = _by_metric(rows)
-    for name in (
-        stacking_metrics.STACKING_REGISTRATION_STEP_MEDIAN_PX,
-        stacking_metrics.STACKING_REGISTRATION_STEP_MAD_PX,
-    ):
-        assert by_metric[name].status == MeasurementStatus.NOT_MEASURED
-        assert "not pointings" in (by_metric[name].reason or "")
-
-
-def test_a_spectral_stack_registered_by_shift_has_pointing_rows() -> None:
-    """A spectral stack, registered by shift only, has pointing rows."""
-    paths, homographies, timestamps = _run(_drift_line(30, 0.3, 0.4))
-    record = _record(paths, homographies, is_spectral=True)
-    assert record is not None and record.is_spectral
-    rows = pointing_measurements(_frames(paths, timestamps), record, CONTEXT, "M99_Stacked.fits")
-    assert len(rows) == 2
-    assert all(row.status == MeasurementStatus.MEASURED for row in rows)
-    median = _by_metric(rows)[stacking_metrics.STACKING_REGISTRATION_STEP_MEDIAN_PX]
-    assert median.value == pytest.approx(0.5)
-    assert "spectral stack, registered by shift only" in (median.reason or "")

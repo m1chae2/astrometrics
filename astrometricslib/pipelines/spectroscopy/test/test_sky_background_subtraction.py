@@ -6,7 +6,7 @@ stages only see the star's light. These tests build synthetic frames where
 the true star light and the sky are known separately, then check that the
 subtracted result matches the star alone. They cover a flat sky pedestal, a
 sky emission line, a neighbouring streak inside the sky band, the effect on
-a measured absorption-line depth, every extraction method in the extractor,
+a measured absorption-line depth, both dispersion directions,
 and the edge-of-image and on/off-switch behaviour.
 """
 
@@ -24,6 +24,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor im
     SpectrumExtractor,
     measure_sky_level_per_pixel,
 )
+from astrometricslib.pipelines.spectroscopy.test.straight_box import read_straight_box
 from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
 
 IMAGE_HEIGHT_PX = 100
@@ -272,18 +273,26 @@ def test_sky_subtraction_restores_the_true_absorption_line_depth() -> None:
     assert subtracted_depth == pytest.approx(true_depth, abs=1e-3)
 
 
-def test_fixed_box_extraction_removes_the_sky() -> None:
-    """The untraced `extract_line` also has the sky taken out."""
+def test_a_fixed_box_has_the_sky_taken_out() -> None:
+    """The box reading alone matches the star without sky."""
     star_only = _build_star_only_image()
     star_plus_sky = star_only + SKY_PEDESTAL
     start = (float(FIRST_TRAIL_COLUMN), float(TRAIL_CENTER_Y_PX))
     length = LAST_TRAIL_COLUMN - FIRST_TRAIL_COLUMN
 
-    star_alone_profile = SpectrumExtractor(
-        radius=EXTRACTION_RADIUS_PX, subtract_sky_background=False
-    ).extract_line(MockAstrometricsImage(star_only), start, np.array([1.0, 0.0]), length)
-    subtracted_profile = SpectrumExtractor(radius=EXTRACTION_RADIUS_PX).extract_line(
-        MockAstrometricsImage(star_plus_sky), start, np.array([1.0, 0.0]), length
+    star_alone_profile = read_straight_box(
+        SpectrumExtractor(radius=EXTRACTION_RADIUS_PX, subtract_sky_background=False),
+        MockAstrometricsImage(star_only),
+        start,
+        np.array([1.0, 0.0]),
+        length,
+    )
+    subtracted_profile = read_straight_box(
+        SpectrumExtractor(radius=EXTRACTION_RADIUS_PX),
+        MockAstrometricsImage(star_plus_sky),
+        start,
+        np.array([1.0, 0.0]),
+        length,
     )
 
     np.testing.assert_allclose(subtracted_profile, star_alone_profile, rtol=1e-9)
@@ -296,66 +305,22 @@ def test_vertical_spectrum_gets_the_same_sky_subtraction() -> None:
     start = (float(TRAIL_CENTER_Y_PX), float(FIRST_TRAIL_COLUMN))
     length = LAST_TRAIL_COLUMN - FIRST_TRAIL_COLUMN
 
-    star_alone_profile = SpectrumExtractor(
-        radius=EXTRACTION_RADIUS_PX, subtract_sky_background=False
-    ).extract_line(MockAstrometricsImage(star_only.T.copy()), start, np.array([0.0, 1.0]), length)
-    subtracted_profile = SpectrumExtractor(radius=EXTRACTION_RADIUS_PX).extract_line(
-        MockAstrometricsImage(star_plus_sky.T.copy()), start, np.array([0.0, 1.0]), length
+    star_alone_profile = read_straight_box(
+        SpectrumExtractor(radius=EXTRACTION_RADIUS_PX, subtract_sky_background=False),
+        MockAstrometricsImage(star_only.T.copy()),
+        start,
+        np.array([0.0, 1.0]),
+        length,
+    )
+    subtracted_profile = read_straight_box(
+        SpectrumExtractor(radius=EXTRACTION_RADIUS_PX),
+        MockAstrometricsImage(star_plus_sky.T.copy()),
+        start,
+        np.array([0.0, 1.0]),
+        length,
     )
 
     np.testing.assert_allclose(subtracted_profile, star_alone_profile, rtol=1e-9)
-
-
-@pytest.mark.parametrize("orientation", ["horizontal", "vertical"])
-def test_flare_mask_extraction_removes_the_sky(orientation: str) -> None:
-    """The flare-masked fixed-box method also has the sky taken out."""
-    star_only = _build_star_only_image()
-    star_plus_sky = star_only + SKY_PEDESTAL
-    start_position = (float(ZERO_ORDER_X_PX), float(TRAIL_CENTER_Y_PX))
-    if orientation == "vertical":
-        star_only, star_plus_sky = star_only.T.copy(), star_plus_sky.T.copy()
-        start_position = start_position[::-1]
-
-    star_alone_profile, _, _ = SpectrumExtractor(
-        radius=10, subtract_sky_background=False
-    ).extract_with_flare_mask(
-        MockAstrometricsImage(star_only), start_position, 15.0, 150.0, EXTRACTION_RADIUS_PX, orientation
-    )
-    subtracted_profile, _, _ = SpectrumExtractor(radius=10).extract_with_flare_mask(
-        MockAstrometricsImage(star_plus_sky), start_position, 15.0, 150.0, EXTRACTION_RADIUS_PX, orientation
-    )
-
-    np.testing.assert_allclose(subtracted_profile, star_alone_profile, rtol=1e-6)
-
-
-def test_traced_flare_mask_extraction_removes_the_sky() -> None:
-    """The flare-masked traced method also has the sky taken out."""
-    star_only = _build_star_only_image()
-    star_plus_sky = star_only + SKY_PEDESTAL
-    start_position = (float(ZERO_ORDER_X_PX), float(TRAIL_CENTER_Y_PX))
-
-    star_alone_profile, *_ = SpectrumExtractor(
-        radius=10, subtract_sky_background=False
-    ).extract_with_flare_mask_traced(
-        MockAstrometricsImage(star_only),
-        start_position,
-        15.0,
-        150.0,
-        10,
-        "horizontal",
-        centerline_polynomial_degree=2,
-    )
-    subtracted_profile, *_ = SpectrumExtractor(radius=10).extract_with_flare_mask_traced(
-        MockAstrometricsImage(star_plus_sky),
-        start_position,
-        15.0,
-        150.0,
-        10,
-        "horizontal",
-        centerline_polynomial_degree=2,
-    )
-
-    np.testing.assert_allclose(subtracted_profile, star_alone_profile, rtol=1e-4)
 
 
 def test_trail_near_the_image_edge_still_gives_finite_readings() -> None:
@@ -460,30 +425,23 @@ def test_keeping_the_bands_does_not_change_the_star_spectrum() -> None:
     assert readings[step, 2] == pytest.approx(SKY_PEDESTAL + 3000.0)
 
 
-def test_band_readings_line_up_with_the_profile_in_every_extraction_method() -> None:
-    """Each extraction method keeps one reading per step."""
+def test_band_readings_line_up_with_the_profile() -> None:
+    """The extractor keeps one reading per step, on and off the image."""
     star_plus_sky = _build_star_only_image() + SKY_PEDESTAL
-    start = (float(FIRST_TRAIL_COLUMN), float(TRAIL_CENTER_Y_PX))
+    extractor = SpectrumExtractor(radius=EXTRACTION_RADIUS_PX)
 
-    fixed = SpectrumExtractor(radius=EXTRACTION_RADIUS_PX)
-    fixed_profile = fixed.extract_line(
-        MockAstrometricsImage(star_plus_sky), start, np.array([1.0, 0.0]), IMAGE_WIDTH_PX
+    profile, _, _ = extractor.extract_line_traced(
+        MockAstrometricsImage(star_plus_sky),
+        (float(FIRST_TRAIL_COLUMN), float(TRAIL_CENTER_Y_PX)),
+        np.array([1.0, 0.0]),
+        IMAGE_WIDTH_PX,
+        centerline_polynomial_degree=2,
     )
-    assert len(fixed.last_diagnostics._sky_band_readings) == fixed_profile.size
-    off_image = np.array(fixed.last_diagnostics._sky_band_readings)[np.isnan(fixed_profile)]
+
+    assert len(extractor.last_diagnostics._sky_band_readings) == profile.size
+    off_image = np.array(extractor.last_diagnostics._sky_band_readings)[np.isnan(profile)]
     assert off_image.size > 0
     assert np.all(np.isnan(off_image))
-
-    flare = SpectrumExtractor(radius=EXTRACTION_RADIUS_PX)
-    flare_profile, _, _ = flare.extract_with_flare_mask(
-        MockAstrometricsImage(star_plus_sky),
-        (float(ZERO_ORDER_X_PX), float(TRAIL_CENTER_Y_PX)),
-        20.0,
-        140.0,
-        EXTRACTION_RADIUS_PX,
-        orientation="horizontal",
-    )
-    assert len(flare.last_diagnostics._sky_band_readings) == flare_profile.size
 
 
 def test_without_sky_subtraction_no_band_is_measured() -> None:

@@ -1,8 +1,7 @@
-"""Purpose: Unit tests for the two-layer equipment correction (issue #269).
+"""Purpose: Unit tests for the equipment correction (issue #269).
 
-Description: Checks the fixed shape (layer 1) against a known injected
-response, the stack tilt (layer 2) with its leave-one-out and minimum-star
-rules, the rule that decides when the
+Description: Checks the shape against a known injected response, the screen
+that leaves out a star far from the rest, the rule that decides when the
 shape is built again, the "at least as good" rejection of a worse version, the
 A-star drift notice, the setup identity (camera, grating, focal length), the
 detection limits measured again on the same triggers and kept only when they
@@ -33,12 +32,10 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_correction 
     REFERENCE_AIRMASS,
     EquipmentSetup,
     ShapeFit,
-    StackSpectrum,
     TypedSpectrum,
     _agreeing,
     _grid,
     _reference_on,
-    _tilt_decision,
     a_star_drift,
     a_star_drift_with_reason,
     build_shape,
@@ -46,7 +43,6 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_correction 
     is_a_star_check_star,
     is_calibration_star,
     measure_tilt_and_ripple,
-    plan_stack_corrections,
     should_rebuild,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_correction_store import (
@@ -124,30 +120,6 @@ def _typed(
         wavelength_angstrom=_WAVELENGTH,
         flux=flux,
     )
-
-
-def _stack(
-    labels: tuple[str, ...], log_response: Callable[[np.ndarray], np.ndarray], *, snr: float = 300.0
-) -> list[StackSpectrum]:
-    """Make the stars of one stack, with the same response on every star.
-
-    Returns
-    -------
-    stars : `list` [`StackSpectrum`]
-        One star for each label, with index 0, 1, 2 and so on.
-    """
-    return [
-        StackSpectrum(
-            index=index,
-            catalog_type=label,
-            signal_to_noise=snr,
-            reddening_ebv=None,
-            name=f"Star {index}",
-            wavelength_angstrom=_WAVELENGTH,
-            flux=_reference_on(_WAVELENGTH, label, None, None) * np.exp(log_response(_WAVELENGTH)),
-        )
-        for index, label in enumerate(labels)
-    ]
 
 
 @pytest.mark.parametrize(
@@ -293,100 +265,6 @@ def test_rebuild_triggers(
         assert expected in reason
 
 
-def _corrected(star: StackSpectrum, correction: Any) -> np.ndarray:
-    """Apply a stack correction to a star's flux.
-
-    Returns
-    -------
-    flux : `numpy.ndarray`
-        The star's brightness after layer 2.
-    """
-    return star.flux * correction.factor_at(star.wavelength_angstrom)
-
-
-def test_stack_tilt_is_removed_from_every_star() -> None:
-    """Layer 2 takes the stack's tilt out of each star, from other stars."""
-    labels = ("A0V", "A2V", "A5V", "F0V", "F5V", "G2V")
-    stars = _stack(labels, lambda w: _tilt(w, 0.12))
-    corrections, notes = plan_stack_corrections(stars, None)
-    assert notes == []
-    for star in stars:
-        assert corrections[star.index].is_tilt_applied
-        scores = measure_tilt_and_ripple(
-            star.wavelength_angstrom, _corrected(star, corrections[star.index]), star.catalog_type, None, None
-        )
-        before = measure_tilt_and_ripple(star.wavelength_angstrom, star.flux, star.catalog_type, None, None)
-        assert before is not None
-        assert scores is not None
-        assert abs(scores[0]) < 0.03 < abs(before[0])
-
-
-def test_a_stars_own_spectrum_never_sets_its_own_correction() -> None:
-    """One star's spectrum changes the others' corrections, not its own."""
-    labels = ("A0V", "A2V", "A5V", "F0V", "F5V", "G2V")
-    # Each star leans a little differently, so the median of the others moves
-    # when one of them changes.
-    stars = [
-        StackSpectrum(**{
-            **star.__dict__,
-            "flux": star.flux * np.exp(_tilt(_WAVELENGTH, 0.02 + 0.02 * star.index)),
-        })
-        for star in _stack(labels, lambda w: np.zeros_like(w))
-    ]
-    corrections, _ = plan_stack_corrections(stars, None)
-    changed = list(stars)
-    changed[0] = StackSpectrum(**{
-        **stars[0].__dict__,
-        "flux": stars[0].flux * np.exp(_tilt(_WAVELENGTH, 0.3)),
-    })
-    after, _ = plan_stack_corrections(changed, None)
-    assert np.array_equal(corrections[0].log_divisor, after[0].log_divisor)
-    assert not np.allclose(corrections[1].log_divisor, after[1].log_divisor)
-
-
-@pytest.mark.parametrize("count", [1, 2])
-def test_a_stack_with_too_few_typed_stars_is_left_alone(count: int) -> None:
-    """Under five typed stars the stack keeps layer 1 and says why."""
-    stars = _stack(("A0V", "F5V")[:count], lambda w: _tilt(w, 0.1))
-    corrections, notes = plan_stack_corrections(stars, None)
-    assert corrections == {}
-    assert any("stack tilt not applied" in note for note in notes)
-
-
-@pytest.mark.parametrize("count", [3, 4])
-def test_three_or_four_calibrators_give_no_tilt_and_say_why(count: int) -> None:
-    """Three or four calibrators are too few to screen, so no tilt."""
-    stars = _stack(("A0V", "A2V", "A5V", "F0V")[:count], lambda w: _tilt(w, 0.1))
-    corrections, notes = plan_stack_corrections(stars, None)
-    assert not any(correction.is_tilt_applied for correction in corrections.values())
-    assert (
-        f"stack tilt not applied: {count} calibrator(s), 5 needed to screen them against each other" in notes
-    )
-
-
-def test_five_calibrators_leave_each_calibrator_four_others_and_no_tilt() -> None:
-    """In a stack of exactly five, each calibrator has four others: no tilt."""
-    stars = _stack(("A0V", "A2V", "A5V", "F0V", "F5V"), lambda w: _tilt(w, 0.1))
-    corrections, _ = plan_stack_corrections(stars, None)
-    assert not any(correction.is_tilt_applied for correction in corrections.values())
-
-
-def _stack_with_tilts(tilts: tuple[float, ...]) -> list[StackSpectrum]:
-    """Make a stack of typed stars, each with its own tilt per 1000 A.
-
-    Returns
-    -------
-    stars : `list` [`StackSpectrum`]
-        One star for each tilt, of types A0V, A2V, A5V and so on.
-    """
-    types = ("A0V", "A2V", "A5V", "F0V", "F5V", "G2V", "A3V", "F2V")
-    stars = []
-    for index, tilt in enumerate(tilts):
-        star = _stack((types[index],), lambda w, tilt=tilt: _tilt(w, tilt))[0]
-        stars.append(StackSpectrum(**{**star.__dict__, "index": index, "name": f"Star {index}"}))
-    return stars
-
-
 def _rows_with_tilts(tilts: tuple[float, ...]) -> np.ndarray:
     """Give the calibrators' log ratios for stars of the given tilts.
 
@@ -418,77 +296,6 @@ def test_the_tilt_screen_keeps_four_stars_even_with_a_wild_one() -> None:
     masked = np.zeros(_grid().size, dtype=bool)
     keep = _agreeing(_rows_with_tilts((0.10, 0.12, 0.14, 1.2)), masked)
     assert keep.all()
-
-
-def test_a_tilt_within_its_noise_is_not_applied_and_says_why() -> None:
-    """Five calibrators that scatter around zero give no tilt."""
-    masked = np.zeros(_grid().size, dtype=bool)
-    curve, keep, reason = _tilt_decision(_rows_with_tilts((-0.04, 0.03, 0.05, -0.02, 0.0)), masked)
-    assert curve is None
-    assert keep.all()
-    assert reason is not None
-    assert "within its noise allowance" in reason
-
-
-def test_a_clearly_nonzero_tilt_is_applied() -> None:
-    """Five calibrators that agree on a tilt well above scatter give it."""
-    masked = np.zeros(_grid().size, dtype=bool)
-    curve, _keep, reason = _tilt_decision(_rows_with_tilts((0.11, 0.12, 0.13, 0.12, 0.11)), masked)
-    assert reason is None
-    assert curve is not None
-    assert curve[-1] > curve[0]
-
-
-def test_five_calibrators_with_one_outlier_give_the_tilt_of_the_other_four() -> None:
-    """The outlier is screened out and the four that agree give the tilt."""
-    masked = np.zeros(_grid().size, dtype=bool)
-    curve, keep, reason = _tilt_decision(_rows_with_tilts((0.11, 0.12, 0.13, 0.12, 1.5)), masked)
-    assert keep.tolist() == [True, True, True, True, False]
-    assert reason is None
-    assert curve is not None
-
-
-def test_four_calibrators_give_no_tilt_and_say_why() -> None:
-    """Under five calibrators the reason names the count."""
-    masked = np.zeros(_grid().size, dtype=bool)
-    curve, keep, reason = _tilt_decision(_rows_with_tilts((0.1, 0.11, 0.12, 1.5)), masked)
-    assert curve is None
-    assert keep.all()
-    assert reason == "4 calibrator(s), 5 needed to screen them against each other"
-
-
-def test_a_stack_names_the_wild_calibrator_and_applies_the_tilt_of_the_rest() -> None:
-    """The plan leaves a disagreeing star out, says so, and tilts the rest."""
-    stars = _stack_with_tilts((0.10, 0.12, 0.14, 0.11, 0.13, 0.12, 1.2))
-    corrections, notes = plan_stack_corrections(stars, None)
-    assert any("Star 6" in note and "disagree" in note for note in notes)
-    assert corrections[0].is_tilt_applied
-
-
-def test_a_stack_with_a_tilt_inside_its_noise_records_no_tilt() -> None:
-    """The per-star flag is false and the log says the tilt is within noise."""
-    stars = _stack_with_tilts((-0.02, 0.03, 0.0, -0.03, 0.02))
-    corrections, notes = plan_stack_corrections(stars, None)
-    assert not any(correction.is_tilt_applied for correction in corrections.values())
-    assert any("stack tilt not applied" in note for note in notes)
-
-
-def test_untyped_stars_get_the_stacks_tilt() -> None:
-    """A field star with no catalog type is corrected by the typed stars."""
-    typed = _stack(("A0V", "A2V", "A5V", "F0V", "G2V"), lambda w: _tilt(w, 0.1))
-    untyped = StackSpectrum(
-        index=10,
-        catalog_type=None,
-        signal_to_noise=None,
-        reddening_ebv=None,
-        name="",
-        wavelength_angstrom=_WAVELENGTH,
-        flux=_reference_on(_WAVELENGTH, "F5V", None, None) * np.exp(_tilt(_WAVELENGTH, 0.1)),
-    )
-    corrections, _ = plan_stack_corrections([*typed, untyped], None)
-    scores = measure_tilt_and_ripple(_WAVELENGTH, _corrected(untyped, corrections[10]), "F5V", None, None)
-    assert scores is not None
-    assert abs(scores[0]) < 0.03
 
 
 def test_one_odd_a_star_gives_no_drift_notice() -> None:
@@ -564,18 +371,17 @@ def test_a_response_built_from_the_library_table_is_applied_like_the_json_one() 
 
 
 def test_a_spectrum_record_made_before_the_versions_reads_with_no_version() -> None:
-    """An older stored record has no version or stack flags and still reads."""
+    """An older stored record has no version and still reads."""
     record = InstrumentResponseRecord.model_validate({"is_applied": True, "camera_name": "Cam"})
     assert record.version is None
-    assert record.is_stack_tilt_applied is None
 
 
-def test_a_stored_record_with_the_removed_air_band_field_still_reads() -> None:
-    """A record stored with the old air-band field reads and drops it."""
+def test_a_stored_record_with_the_removed_stack_fields_still_reads() -> None:
+    """A record stored with the old stack-correction fields drops them."""
     stored = {"is_applied": True, "is_stack_tilt_applied": True, "is_stack_telluric_applied": True}
     record = InstrumentResponseRecord.model_validate(stored)
-    assert record.is_stack_tilt_applied is True
-    assert "is_stack_telluric_applied" not in record.model_dump()
+    assert record.is_applied is True
+    assert not {"is_stack_tilt_applied", "is_stack_telluric_applied"} & set(record.model_dump())
 
 
 @pytest.fixture

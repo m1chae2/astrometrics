@@ -1029,7 +1029,7 @@ def _run_starnet(scratch: str, name: str, data: np.ndarray, siril_executable: st
     """Take the stars out of a stretched picture with StarNet.
 
     The picture is already stretched, so StarNet runs without its own
-    stretch (see `starnet_stretch` for the linear case).
+    stretch.
 
     Parameters
     ----------
@@ -1051,7 +1051,7 @@ def _run_starnet(scratch: str, name: str, data: np.ndarray, siril_executable: st
     folder = os.path.join(scratch, name)
     os.makedirs(folder, exist_ok=True)
     write_image(os.path.join(folder, "picture.fits"), np.asarray(data, dtype=np.float32))
-    commands = build_starnet_script("picture.fits", stretch=False)
+    commands = build_starnet_script("picture.fits")
     if not run_siril_script(folder, commands, siril_executable) or not collect_starnet_outputs(folder):
         return None
     starless = read_data(os.path.join(folder, STARLESS_NAME))

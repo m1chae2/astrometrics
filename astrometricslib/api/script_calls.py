@@ -261,6 +261,5 @@ def tune_spectroscopy_calibration(
             )
             for line in summary["detailed_calibration"]
         ],
-        use_flare_mask_extraction=bool(summary["use_flare_mask_extraction"]),
         max_extraction_length_px=None if maximum_length is None else float(maximum_length),
     )

@@ -90,9 +90,9 @@ def test_apply_result_to_stellar_object_sets_a_self_determined_spectral_type() -
     applied = apply_result(pipeline, result, _FAKE_IMAGE, star.id, stars={star.id: star})
 
     assert applied.self_determined_spectral_type == "G"
-    assert applied.self_determined_spectral_type_rms < 0.05
-    assert applied.self_determined_spectral_type_candidates
-    assert applied.self_determined_spectral_type_candidates[0]["spectral_type"] == "G0V"
+    assert applied.quality.classification_rms.value < 0.05
+    (best_match,) = [entry for entry in applied.spectrum.reference_spectra if entry.role == "best_match"]
+    assert best_match.reference_type == "G0V"
     assert isinstance(applied.probable_spectral_features, list)
 
 
@@ -113,7 +113,7 @@ def test_a_camera_with_no_instrument_response_gets_no_spectral_type() -> None:
     applied = apply_result(pipeline, result, _FAKE_IMAGE, star.id, stars={star.id: star})
 
     assert applied.self_determined_spectral_type == "Unknown"
-    assert applied.self_determined_spectral_type_rms is None
+    assert applied.quality.classification_rms.value is None
     assert "instrument response" in applied.self_determined_spectral_type_note
 
 
@@ -133,8 +133,8 @@ def test_apply_result_to_stellar_object_handles_unclassifiable_data() -> None:
     applied = apply_result(pipeline, result, _FAKE_IMAGE, star.id, stars={star.id: star})
 
     assert applied.self_determined_spectral_type == "Unknown"
-    assert applied.self_determined_spectral_type_rms is None
-    assert applied.self_determined_spectral_type_candidates == []
+    assert applied.quality.classification_rms.value is None
+    assert applied.spectrum.reference_spectra == []
     assert applied.probable_spectral_features == []
 
 

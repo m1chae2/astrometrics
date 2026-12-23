@@ -28,9 +28,8 @@ Dust makes a star look cooler. At this resolution a dusty star and a slightly co
 | `side_band_continuum.py`, `equivalent_width.py` | Measure the light beside a line and the strength of the line |
 | `detection_limit_measurement.py`, `detection_label_limits.py` | Measure the limits of the verdicts and record which were used |
 | `spectral_classifier.py` | Finds the type, its range and its probability |
-| `class_gap_calibration.py` | Says how much signal is needed to tell two classes apart |
 | `synthetic_colour.py` | Measures the color |
-| `second_order_risk.py` | Marks where second-order light could matter |
+| `second_order_risk.py` | How much light the other orders of the grating can add |
 | `star_reddening.py`, `interstellar_extinction.py` | Look up the dust in front of a star and model its effect, for the later comparison |
 | `skiff_comparison_type.py` | Gives calibration scripts a catalog type to compare with |
 | `feature_detection_tuning.py`, `detector_tuning_statistics.py` | Work out tuned values from stored spectra |

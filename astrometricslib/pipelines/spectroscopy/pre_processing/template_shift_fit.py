@@ -620,7 +620,6 @@ def fit_template_shift(
     templates: Sequence[PreparedTemplate],
     resolution_element_angstrom: float,
     intensity_error: np.ndarray | None = None,
-    excluded_windows_angstrom: Sequence[tuple[float, float]] = (),
 ) -> TemplateShiftFit | None:
     """Measure a spectrum's additive wavelength offset against the references.
 
@@ -656,9 +655,6 @@ def fit_template_shift(
         The 1-sigma error of each brightness. Samples without a positive
         finite error are left out. When omitted, one error for every sample
         is estimated from the sample-to-sample scatter.
-    excluded_windows_angstrom : `list` [`tuple` [`float`, `float`]], optional
-        Wavelength ranges to leave out of the comparison (used to leave one
-        line out). Taken in the spectrum's own wavelengths, before the shift.
 
     Returns
     -------
@@ -712,10 +708,7 @@ def fit_template_shift(
     # Beyond a reference's ends it would stay flat and match nothing.
     covered_low = max(template.wavelength_angstrom[0] for template in templates) + reach
     covered_high = min(template.wavelength_angstrom[-1] for template in templates) - reach
-    in_window = (observed_wavelengths < covered_low) | (observed_wavelengths > covered_high)
-    for window_low, window_high in excluded_windows_angstrom:
-        in_window |= (observed_wavelengths >= window_low) & (observed_wavelengths <= window_high)
-    compared = ~in_window
+    compared = (observed_wavelengths >= covered_low) & (observed_wavelengths <= covered_high)
     sample_count = int(compared.sum())
     if sample_count < resolve(MINIMUM_FIT_SAMPLES).value:
         return None

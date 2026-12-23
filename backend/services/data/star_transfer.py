@@ -309,15 +309,9 @@ class StarSpectroscopyTransfer(BaseModel):
     dispersion_angle: float | None = Field(default=None, alias="dispersionAngle")
     trail_centerline_px: list[float] | None = Field(default=None, alias="trailCenterlinePx")
     trail_width_px: list[float] | None = Field(default=None, alias="trailWidthPx")
-    second_order_blue_to_red_ratio: list[float] | None = Field(
-        default=None,
-        alias="secondOrderBlueToRedRatio",
-    )
     resolution_element_angstrom: float | None = Field(default=None, alias="resolutionElementAngstrom")
     measured_line_spread: dict[str, Any] | None = Field(default=None, alias="measuredLineSpread")
     extraction_radius: int | None = Field(default=None, alias="extractionRadius")
-    neighbor_wing_fraction: list[float] | None = Field(default=None, alias="neighborWingFraction")
-    neighbor_wing_status: str | None = Field(default=None, alias="neighborWingStatus")
     neighbor_share_estimate: float | None = Field(default=None, alias="neighborShareEstimate")
     neighbor_overlap_count: int = Field(default=0, alias="neighborOverlapCount")
     possible_neighbor_contamination: list[dict[str, float | None]] | None = Field(
@@ -330,7 +324,6 @@ class StarSpectroscopyTransfer(BaseModel):
     extraction_diagnostics: dict[str, Any] | None = Field(default=None, alias="extractionDiagnostics")
     extinction_correction: dict[str, Any] | None = Field(default=None, alias="extinctionCorrection")
     differential_refraction: dict[str, Any] | None = Field(default=None, alias="differentialRefraction")
-    gaia_xp_comparison: dict[str, Any] | None = Field(default=None, alias="gaiaXpComparison")
     generated_by_job_id: str | None = Field(default=None, alias="generatedByJobId")
 
 
@@ -941,7 +934,6 @@ def _spectrum_records(spectrum: Any) -> dict[str, Any]:
         "resolution_element_angstrom": extraction.resolution_element_angstrom,
         "measured_line_spread": _dump(extraction.measured_line_spread),
         "extraction_radius": extraction.extraction_radius_px,
-        "neighbor_wing_status": extraction.neighbor_wing_status,
         "neighbor_share_estimate": extraction.neighbor_share_estimate,
         "neighbor_overlap_count": extraction.neighbor_overlap_count,
         "possible_neighbor_contamination": extraction.possible_neighbor_contamination,
@@ -951,7 +943,6 @@ def _spectrum_records(spectrum: Any) -> dict[str, Any]:
         "extinction_correction": _dump(calibration.extinction_correction),
         "differential_refraction": _dump(calibration.differential_refraction),
         "catalog_comparison": _dump(spectrum.quality.catalog_comparison),
-        "gaia_xp_comparison": _dump(spectrum.quality.gaia_xp_comparison),
         "generated_by_job_id": spectrum.job_id or None,
     }
 

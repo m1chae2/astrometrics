@@ -26,7 +26,6 @@ from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.wavelength_scale import WavelengthZeroPointRecord
 from astrometricslib.pipelines.spectroscopy import pipeline as pipeline_module
 from astrometricslib.pipelines.spectroscopy.pre_processing.assess_input_quality import (
-    assess_input_quality,
     input_quality_checkpoint,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import (
@@ -36,7 +35,6 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution i
 from astrometricslib.pipelines.spectroscopy.pre_processing.wavelength_zero_point import (
     AGREEMENT_MINIMUM_P_VALUE,
     ZERO_POINT_LINES,
-    ZERO_POINT_OFFSET_LIMIT_ANGSTROM,
     measure_line,
     measure_wavelength_zero_point,
     shift_wavelengths,
@@ -132,13 +130,7 @@ def metrics_by_name(record: WavelengthZeroPointRecord) -> dict[str, StageQuality
         The checkpoint's metrics by name.
     """
     checkpoint = input_quality_checkpoint(
-        assess_input_quality(
-            resolution_element_angstrom=40.0,
-            is_resolution_measured=True,
-            zero_order_saturated_pixel_fraction=0.0,
-            valid_fraction=1.0,
-            signal_to_noise=12.0,
-        ),
+        0.0,
         record,
     )
     return {entry.name: entry for entry in checkpoint.metrics}
@@ -187,7 +179,7 @@ def test_a_correct_anchor_measures_a_near_zero_offset() -> None:
     assert record.uncertainty_angstrom > 0.0
 
 
-def test_a_single_line_is_measured_but_not_applied_and_is_flagged() -> None:
+def test_a_single_line_is_measured_but_not_applied() -> None:
     """One metal line gives an offset that is measured but not applied."""
     frame = frame_with_lines((NA_D,))
     read_wavelengths, _, brightness = read_spectrum(frame, ZERO_POINT_ERROR_ANGSTROM)
@@ -200,7 +192,6 @@ def test_a_single_line_is_measured_but_not_applied_and_is_flagged() -> None:
     assert record.offset_angstrom == pytest.approx(ZERO_POINT_ERROR_ANGSTROM, abs=2.0)
     assert record.is_applied is False
     assert np.array_equal(corrected, read_wavelengths)
-    assert checkpoint_metrics["wavelength_zero_point_line_count"].value == pytest.approx(1.0)
     assert checkpoint_metrics["wavelength_zero_point_applied"].value == pytest.approx(0.0)
     assert checkpoint_metrics["wavelength_zero_point_offset_angstrom"].value == pytest.approx(
         ZERO_POINT_ERROR_ANGSTROM, abs=2.0
@@ -222,30 +213,6 @@ def test_a_lone_balmer_line_is_dropped_like_a_noise_bump() -> None:
     assert record.is_applied is False
 
 
-def test_the_checkpoint_flags_a_spectrum_with_fewer_than_two_lines() -> None:
-    """One line or none raises ``wavelength_zero_point_unconstrained``."""
-    one_line = frame_with_lines((NA_D,))
-    no_line = frame_with_lines(())
-    flags = {}
-    for name, frame in (("one", one_line), ("none", no_line)):
-        read_wavelengths, _, brightness = read_spectrum(frame, ZERO_POINT_ERROR_ANGSTROM)
-        record = measure_wavelength_zero_point(read_wavelengths, brightness, BLUR_ANGSTROM)
-        checkpoint = input_quality_checkpoint(
-            assess_input_quality(
-                resolution_element_angstrom=40.0,
-                is_resolution_measured=True,
-                zero_order_saturated_pixel_fraction=0.0,
-                valid_fraction=1.0,
-                signal_to_noise=12.0,
-            ),
-            record,
-        )
-        flags[name] = checkpoint.flags
-
-    assert "wavelength_zero_point_unconstrained" in flags["one"]
-    assert "wavelength_zero_point_unconstrained" in flags["none"]
-
-
 def test_two_lines_that_are_enough_clear_the_unconstrained_flag() -> None:
     """Two independent, agreeing lines constrain the spectrum.
 
@@ -256,21 +223,10 @@ def test_two_lines_that_are_enough_clear_the_unconstrained_flag() -> None:
     read_wavelengths, _, brightness = read_spectrum(frame, ZERO_POINT_ERROR_ANGSTROM)
 
     record = measure_wavelength_zero_point(read_wavelengths, brightness, BLUR_ANGSTROM)
-    checkpoint = input_quality_checkpoint(
-        assess_input_quality(
-            resolution_element_angstrom=40.0,
-            is_resolution_measured=True,
-            zero_order_saturated_pixel_fraction=0.0,
-            valid_fraction=1.0,
-            signal_to_noise=12.0,
-        ),
-        record,
-    )
 
     assert record.line_count == 2
     assert record.independent_line_count == 2
     assert record.is_applied is True
-    assert "wavelength_zero_point_unconstrained" not in checkpoint.flags
 
 
 @pytest.mark.parametrize("seed", range(6))
@@ -354,57 +310,22 @@ def test_the_zero_order_saturation_is_recorded_with_the_offset() -> None:
     assert unmeasured.zero_order_saturated_pixel_fraction is None
 
 
-def test_the_offset_metric_has_a_designed_limit_and_fails_above_it() -> None:
-    """A 25 A offset is over the 20 A limit; the metric fails."""
-    frame = frame_with_lines((H_BETA, NA_D, H_ALPHA))
-    read_wavelengths, _, brightness = read_spectrum(frame, ZERO_POINT_ERROR_ANGSTROM)
-    record = measure_wavelength_zero_point(read_wavelengths, brightness, BLUR_ANGSTROM)
-    checkpoint = input_quality_checkpoint(
-        assess_input_quality(
-            resolution_element_angstrom=40.0,
-            is_resolution_measured=True,
-            zero_order_saturated_pixel_fraction=0.0,
-            valid_fraction=1.0,
-            signal_to_noise=12.0,
-        ),
-        record,
-    )
-    offset_metric = {entry.name: entry for entry in checkpoint.metrics}[
-        "wavelength_zero_point_offset_angstrom"
-    ]
-
-    assert ZERO_POINT_OFFSET_LIMIT_ANGSTROM.reference_value == pytest.approx(20.0)
-    assert offset_metric.limit == pytest.approx(20.0)
-    assert "designed" in offset_metric.note
-    assert offset_metric.passed is False
-    assert "wavelength_zero_point_large" in checkpoint.flags
-    assert checkpoint.has_failed_metric is True
-
-
-def test_a_small_offset_passes_the_limit_and_raises_no_flag() -> None:
-    """A 5 A offset is inside the limit."""
+def test_a_small_offset_is_applied() -> None:
+    """A 5 A offset is removed from the wavelengths."""
     frame = frame_with_lines((H_BETA, NA_D, H_ALPHA))
     read_wavelengths, _, brightness = read_spectrum(frame, 5.0)
     record = measure_wavelength_zero_point(read_wavelengths, brightness, BLUR_ANGSTROM)
     checkpoint_metrics = metrics_by_name(record)
 
-    assert checkpoint_metrics["wavelength_zero_point_offset_angstrom"].passed is True
+    assert checkpoint_metrics["wavelength_zero_point_offset_angstrom"].value == pytest.approx(5.0, abs=6.0)
     assert checkpoint_metrics["wavelength_zero_point_applied"].value == pytest.approx(1.0)
     # H-beta and H-alpha are fitted together and count as one measurement.
-    assert checkpoint_metrics["wavelength_zero_point_line_count"].value == pytest.approx(2.0)
+    assert record.independent_line_count == 2
 
 
 def test_a_checkpoint_without_a_measurement_keeps_its_old_metrics() -> None:
     """Leaving the record out adds no ``wavelength_zero_point`` metric."""
-    checkpoint = input_quality_checkpoint(
-        assess_input_quality(
-            resolution_element_angstrom=40.0,
-            is_resolution_measured=True,
-            zero_order_saturated_pixel_fraction=0.0,
-            valid_fraction=1.0,
-            signal_to_noise=12.0,
-        )
-    )
+    checkpoint = input_quality_checkpoint(0.0)
 
     assert not [entry for entry in checkpoint.metrics if entry.name.startswith("wavelength_zero_point")]
 
@@ -507,7 +428,7 @@ def test_the_pipeline_corrects_the_zero_point_before_the_wavelength_dependent_st
     These are the quantum-efficiency, response and extinction steps. The test
     wraps those three steps to record the wavelengths each receives.
     """
-    pipeline = _build_pipeline("fixed")
+    pipeline = _build_pipeline()
     rest = (H_BETA, NA_D, H_ALPHA)
     image = build_pipeline_frame(pipeline, rest, ZERO_POINT_ERROR_ANGSTROM)
     seen: dict[str, np.ndarray] = {}
@@ -572,26 +493,25 @@ def test_the_pipeline_corrects_the_zero_point_before_the_wavelength_dependent_st
 
 def test_the_pipeline_records_the_zero_point_metrics_in_checkpoint_one() -> None:
     """The saved result carries the record and the four checkpoint metrics."""
-    pipeline = _build_pipeline("fixed")
+    pipeline = _build_pipeline()
     image = build_pipeline_frame(pipeline, (H_BETA, NA_D, H_ALPHA), ZERO_POINT_ERROR_ANGSTROM)
 
     result, _ = process_star(pipeline, image)
     checkpoint = next(entry for entry in result.stage_quality if entry.stage == "pre_processing")
     metrics = {entry.name: entry for entry in checkpoint.metrics}
 
-    assert metrics["wavelength_zero_point_line_count"].value >= 2.0
+    assert result.wavelength_zero_point.independent_line_count >= 2
     assert metrics["wavelength_zero_point_applied"].value == pytest.approx(1.0)
     assert metrics["wavelength_zero_point_offset_angstrom"].value == pytest.approx(
         ZERO_POINT_ERROR_ANGSTROM, abs=6.0
     )
-    assert "wavelength_zero_point_unconstrained" not in checkpoint.flags
     assert result.wavelength_zero_point is not None
     assert result.wavelength_zero_point.zero_order_saturated_pixel_fraction is not None
 
 
 def test_the_pipeline_leaves_the_wavelengths_alone_when_no_line_is_found() -> None:
     """A spectrum with no lines keeps the extractor's wavelengths exactly."""
-    pipeline = _build_pipeline("fixed")
+    pipeline = _build_pipeline()
     image = build_pipeline_frame(pipeline, (), 0.0)
 
     result, extraction = process_star(pipeline, image)
@@ -600,8 +520,6 @@ def test_the_pipeline_leaves_the_wavelengths_alone_when_no_line_is_found() -> No
     assert result.wavelength_zero_point.line_count == 0
     assert result.wavelength_zero_point.is_applied is False
     assert result.wavelengths_angstrom == [float(w) * 10.0 for w in extraction["wavelengths"]]
-    checkpoint = next(entry for entry in result.stage_quality if entry.stage == "pre_processing")
-    assert "wavelength_zero_point_unconstrained" in checkpoint.flags
 
 
 def test_the_zero_point_is_measured_after_the_refraction_correction(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -611,7 +529,7 @@ def test_the_zero_point_is_measured_after_the_refraction_correction(monkeypatch:
     by a known amount. The zero point must then measure only what is left of
     the error, so the two corrections together remove it once and not twice.
     """
-    pipeline = _build_pipeline("fixed")
+    pipeline = _build_pipeline()
     image = build_pipeline_frame(pipeline, (H_BETA, NA_D, H_ALPHA), ZERO_POINT_ERROR_ANGSTROM)
     refraction_shift_angstrom = 8.0
     original_refraction = pipeline._correct_differential_refraction
@@ -720,7 +638,7 @@ def test_the_run_s_own_blur_removes_the_bias_of_the_camera_profile_width() -> No
 
 def test_the_pipeline_fits_the_zero_point_at_the_spectrum_s_own_blur(monkeypatch: pytest.MonkeyPatch) -> None:
     """The zero point gets the measured blur; the stored one is a fallback."""
-    pipeline = _build_pipeline("fixed")
+    pipeline = _build_pipeline()
     stored = ResolutionProfile(np.array([3800.0, 10000.0]), np.array([100.0, 150.0]))
     pipeline.line_spread_profile = stored
     image = build_pipeline_frame(pipeline, (H_BETA, NA_D, H_ALPHA), ZERO_POINT_ERROR_ANGSTROM)

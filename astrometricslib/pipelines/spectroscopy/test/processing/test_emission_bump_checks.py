@@ -16,9 +16,6 @@ import numpy as np
 import pytest
 
 from astrometricslib.pipelines.spectroscopy.processing import spectral_feature_detector
-from astrometricslib.pipelines.spectroscopy.processing.assess_processing_quality import (
-    assess_processing_quality,
-)
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
     EMISSION_ONLY_FEATURES,
     FLAG_EMISSION_AT_SEARCH_EDGE,
@@ -323,25 +320,6 @@ def test_the_trail_width_jump_is_the_size_of_the_change() -> None:
     assert trail_width_jump(GRID, np.full_like(GRID, np.nan), 6563.0, 25.0) is None
 
 
-def test_a_flagged_emission_line_reaches_the_stars_warnings() -> None:
-    """The processing checkpoint raises ``emission_trail_width_jump``."""
-    features = [
-        {"feature": "Hydrogen Balmer series (H-alpha)", "kind": "emission", "verdict": "detected"},
-    ]
-    flagged = [{**features[0], "flags": [FLAG_TRAIL_WIDTH_JUMP]}]
-    classification = {"spectral_type": "Unknown"}
-    common = {
-        "classification": classification,
-        "synthetic_b_minus_v": None,
-        "emission_lines": [],
-        "is_emission_line_source": False,
-        "second_order_blue_to_red_ratio": None,
-    }
-
-    assert "emission_trail_width_jump" in assess_processing_quality(features=flagged, **common).flags
-    assert "emission_trail_width_jump" not in assess_processing_quality(features=features, **common).flags
-
-
 def test_a_bump_only_the_feature_test_found_is_compared_with_the_sky_bands() -> None:
     """Nebula light in a line the emission-line detector missed is refused."""
     from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector import (
@@ -477,27 +455,6 @@ def test_emission_on_a_star_with_a_small_or_unknown_neighbor_share_is_kept() -> 
         features = _bump_entries()
         hold_back_emission_on_neighbor_light(features, share)
         assert [entry["verdict"] for entry in features] == ["detected", VERDICT_POSSIBLE, "detected"]
-
-
-def test_a_held_back_emission_reaches_the_stars_warnings() -> None:
-    """The checkpoint raises ``emission_on_neighbor_light``."""
-    features = [
-        {
-            "feature": "Hydrogen Balmer series (H-alpha)",
-            "kind": "emission",
-            "verdict": VERDICT_INCONCLUSIVE,
-            "flags": [FLAG_EMISSION_ON_NEIGHBOR_LIGHT],
-        },
-    ]
-    common = {
-        "classification": {"spectral_type": "Unknown"},
-        "synthetic_b_minus_v": None,
-        "emission_lines": [],
-        "is_emission_line_source": False,
-        "second_order_blue_to_red_ratio": None,
-    }
-
-    assert "emission_on_neighbor_light" in assess_processing_quality(features=features, **common).flags
 
 
 def test_a_star_lists_only_the_emission_lines_the_feature_test_ran() -> None:

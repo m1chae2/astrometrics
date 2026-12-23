@@ -48,25 +48,11 @@ class PreviewSettings:
         Cosmic Clarity's denoise strength for this run.
     star_toning : `bool` or `None`
         Turn the star toning on or off for this run.
-    starnet : `bool`
-        Stretch the stars and the rest of the picture on their own, using
-        StarNet through Siril (see `starnet_stretch`). Off by default. It is
-        slow, and a failed run falls back to the normal preview. The star
-        toning is not used with it.
-    star_strength : `float` or `None`
-        With StarNet, how much of the stars layer is blended, from 0 to 1.
-        `None` uses `DEFAULT_STAR_STRENGTH`.
-    star_stretch : `float` or `None`
-        With StarNet, the arcsinh strength of the stars' own stretch. `None`
-        uses `DEFAULT_STAR_STRETCH`.
     """
 
     denoise: bool | None = None
     denoise_strength: float | None = None
     star_toning: bool | None = None
-    starnet: bool = False
-    star_strength: float | None = None
-    star_stretch: float | None = None
 
 
 def preview_configuration() -> dict[str, Any]:

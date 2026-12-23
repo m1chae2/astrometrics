@@ -66,7 +66,7 @@ describe('SessionPicker', () => {
 
     /** The live text can be changed, and an id that is not listed reads as the live choice. */
     it('uses the given live text and treats an unknown id as live', () => {
-        render(<SessionPicker label="Session" liveLabel="No Session Selected" options={options} selectedId="gone" onSelect={() => undefined} />);
-        expect(screen.getByRole('button', { name: 'Session: No Session Selected' })).toBeTruthy();
+        render(<SessionPicker label="Night" liveLabel="No Night Selected" options={options} selectedId="gone" onSelect={() => undefined} />);
+        expect(screen.getByRole('button', { name: 'Night: No Night Selected' })).toBeTruthy();
     });
 });

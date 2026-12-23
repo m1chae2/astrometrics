@@ -2,7 +2,7 @@
 
 Description: A statement is one sentence the library says about the data of a
 night: a warning about frames already taken, a recommendation for the next
-session, a limit of the equipment, or a note that data is missing. This
+night, a limit of the equipment, or a note that data is missing. This
 module defines the words used to classify a statement (`ActionClass`,
 `StatementKind`, `Confidence`, `Severity`), the typed values a statement may
 propose (`ProposedAction`) or promise (`ExpectedEffect`), and the statement
@@ -52,7 +52,7 @@ class StatementKind(StrEnum):
     """What a statement is.
 
     `WARNING` is about data already taken. `RECOMMENDATION` is about the
-    next session. `CONSTRAINT` states a limit of the equipment and gives no
+    next night. `CONSTRAINT` states a limit of the equipment and gives no
     advice. `INSUFFICIENT_DATA` says what is missing and how to get it.
     """
 

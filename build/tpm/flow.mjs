@@ -461,7 +461,7 @@ function loadCatalog() {
  *
  * Actions: `select_target` (click a seeded target other than the selected one, from the catalog's `pool`),
  * `change_tab` (click the tab named `tab`), `pan`, `zoom` and `change_time` (the Planetarium; they run together in
- * the order of the first of them), `open_night` and `back_to_live` (the Observatory Manager's session menu).
+ * the order of the first of them), `open_night` and `back_to_live` (the Observatory Manager's night menu).
  *
  * @return {Array<{display: string, actions: object[], modeIs: object}>} The steps.
  */
@@ -871,7 +871,7 @@ async function main() {
                     const result = await exercisePlanetarium(page, zoomSeconds, wanted);
                     measurements.planetarium.push({ lap, ...result });
                 } else if (action.action === 'open_night') {
-                    // Open the session menu, then pick the seeded night.
+                    // Open the night menu, then pick the seeded night.
                     await timedClick(page, { selector: '.popover-select__button', text: 'Live', done: { kind: 'always' } });
                     await sleep(250);
                     const openNight = await timedClick(page, {

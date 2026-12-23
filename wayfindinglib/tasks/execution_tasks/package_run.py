@@ -1,7 +1,7 @@
 """Purpose: The work behind `observatory.run`: take a night's observations.
 
 Description: `PackageRun` connects what is stored to the step-by-step runner
-(`session_runner`). Before each step it reads the package again, so
+(`queue_step`). Before each step it reads the package again, so
 observations that were added or reordered meanwhile are seen, and lists the
 ones that still miss exposures. While the step goes on it stores, for each
 observation, when the app took it and how many frames the camera gave. The
@@ -26,17 +26,17 @@ from wayfindinglib.analytics.observation_reading import ObservationReader, curre
 from wayfindinglib.models.planning.observation import Observation
 from wayfindinglib.models.planning.stored_plan import ObservationRun, StoredObservation
 from wayfindinglib.models.session.observation_run_result import ObservationRunResult
-from wayfindinglib.models.session.observation_session import (
-    ObservationSession,
+from wayfindinglib.models.session.package_run_state import (
+    PackageRunState,
     QueuedObservation,
     QueueEntryStatus,
-    SessionStatus,
+    RunStatus,
 )
 from wayfindinglib.tasks.control_tasks.hardware_operations import require_authoritative
 from wayfindinglib.tasks.control_tasks.observing_run import RUN_CAPABILITIES
 from wayfindinglib.tasks.execution_tasks.imaging_queue import imaging_dependencies
 from wayfindinglib.tasks.execution_tasks.queue_runner import has_pending, run_queue
-from wayfindinglib.tasks.execution_tasks.session_runner import advance_session
+from wayfindinglib.tasks.execution_tasks.queue_step import advance_run
 
 if TYPE_CHECKING:
     from astrometricslib import Astrometrics
@@ -49,7 +49,7 @@ __all__ = ["JOB_TYPE", "PackageRun", "run_observations"]
 _ENDED = (QueueEntryStatus.COMPLETED, QueueEntryStatus.FAILED)
 """The states of an entry that the run has finished with."""
 
-_ENDED_EARLY = (SessionStatus.SUSPENDED, SessionStatus.ABORTED)
+_ENDED_EARLY = (RunStatus.SUSPENDED, RunStatus.ABORTED)
 """The states of a run that was held back or stopped."""
 
 JOB_TYPE = "observation_run"
@@ -168,12 +168,12 @@ class PackageRun:
                 details={"night": night, "tonight": self._night},
             )
 
-    def session(self) -> ObservationSession:
+    def state(self) -> PackageRunState:
         """List what is left to take, from the plan as stored now.
 
         Returns
         -------
-        session : `ObservationSession`
+        state : `PackageRunState`
             One waiting entry for each observation with exposures missing,
             in the package's order, and the entries this run has finished.
 
@@ -183,15 +183,15 @@ class PackageRun:
         """
         now = datetime.now(UTC)
         reader = self._reader()
-        session = ObservationSession(id=self._package_id or self._observation_id or "")
+        state = PackageRunState(id=self._package_id or self._observation_id or "")
         for observation in self._planned(reader):
             if observation.id in self._finished:
-                session.queue.append(self._finished[observation.id])
+                state.queue.append(self._finished[observation.id])
                 continue
             missing = missing_exposures(observation, reader.share_of(observation))
             if not missing:
                 continue
-            session.queue.append(
+            state.queue.append(
                 QueuedObservation(
                     id=observation.id,
                     target_id=observation.target_id,
@@ -204,7 +204,7 @@ class PackageRun:
                     computed_start_time=observation.plan.start_at or now,
                 )
             )
-        return session
+        return state
 
     def entry_started(self, entry: QueuedObservation) -> None:
         """Store that the app begins to take an observation.
@@ -268,22 +268,20 @@ class PackageRun:
             done, asked = entry.frames_captured, sum(request.count for request in entry.exposure_requests)
             self.job.report_count(done, asked, f"{entry.target_id}: {done} of {asked} frames")
 
-    def checkpoint(self, session: ObservationSession) -> None:
+    def checkpoint(self, state: PackageRunState) -> None:
         """Store how each entry ended.
 
         Parameters
         ----------
-        session : `ObservationSession`
+        state : `PackageRunState`
             The run's state at the end of a step.
         """
-        ended = [
-            entry for entry in session.queue if entry.status in _ENDED and entry.id not in self._finished
-        ]
+        ended = [entry for entry in state.queue if entry.status in _ENDED and entry.id not in self._finished]
         for entry in ended:
             self._finished[entry.id] = entry
         if not ended:
             return
-        was_stopped = session.status == SessionStatus.ABORTED
+        was_stopped = state.status == RunStatus.ABORTED
 
         def store(records: PlanRecords) -> None:
             """Close the runs that ended."""
@@ -411,7 +409,7 @@ def run_observations(context: ControlContext, plan: ObservationPackage | Observa
         run.check()
         dependencies = imaging_dependencies(context, run)
 
-        def step() -> ObservationSession:
+        def step() -> PackageRunState:
             """Take one observation, then list what is left.
 
             The list is made again after the step, so an observation that was
@@ -419,12 +417,12 @@ def run_observations(context: ControlContext, plan: ObservationPackage | Observa
 
             Returns
             -------
-            session : `ObservationSession`
+            state : `PackageRunState`
                 What is left, and whether the run was held back or stopped.
             """
-            done = advance_session(run.session(), dependencies)
-            left = run.session()
-            left.status = done.status if done.status in _ENDED_EARLY else SessionStatus.RUNNING
+            done = advance_run(run.state(), dependencies)
+            left = run.state()
+            left.status = done.status if done.status in _ENDED_EARLY else RunStatus.RUNNING
             left.status_detail = done.status_detail
             return left
 
@@ -433,10 +431,10 @@ def run_observations(context: ControlContext, plan: ObservationPackage | Observa
             run.job = job
             reason = ""
             try:
-                session = run_queue(step, lambda: observing.is_pausing, observing.wait)
-                if session is not None and session.status in _ENDED_EARLY:
-                    reason = session.status_detail
-                elif observing.is_pausing and has_pending(session):
+                state = run_queue(step, lambda: observing.is_pausing, observing.wait)
+                if state is not None and state.status in _ENDED_EARLY:
+                    reason = state.status_detail
+                elif observing.is_pausing and has_pending(state):
                     reason = "Paused by you."
             finally:
                 run.end(reason)

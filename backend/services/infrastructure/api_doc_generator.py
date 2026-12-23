@@ -367,7 +367,8 @@ def generate_api_index() -> str:
         ),
         (
             "| **`wayfindinglib`** | `Wayfinder` | Observatory hardware control "
-            "(mount, focus, filter, camera), visibility planning, mosaic authoring, and session execution. | "
+            "(mount, focus, filter, camera), visibility planning, mosaic authoring, "
+            "and running a night's package. | "
             "[Browse `wayfindinglib` API](api/wayfindinglib.rst) |"
         ),
         "",

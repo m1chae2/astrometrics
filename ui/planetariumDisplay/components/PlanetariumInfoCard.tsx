@@ -7,7 +7,7 @@
  * Also renders a button that hands a star off to the Astronomy Manager for
  * its spectroscopy/photometry plots, rather than rendering them inline here.
  * When the object is also the chosen session's alignment target, the alignment content
- * shows below the rows as a "Session alignment" section of the same card.
+ * shows below the rows as a "Alignment" section of the same card.
  */
 
 import React from 'react';
@@ -52,7 +52,7 @@ interface Props {
   visibilityPending?: boolean;
   /**
    * The chosen session's alignment point for this same target. When given, its content shows
-   * as a "Session alignment" section below the object's rows, in this one card.
+   * as a "Alignment" section below the object's rows, in this one card.
    */
   alignment?: { session: PlacedAlignment; attempt?: AlignmentAttempt } | null;
 }

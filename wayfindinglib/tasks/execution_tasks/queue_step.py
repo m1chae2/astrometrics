@@ -1,7 +1,7 @@
 """Purpose: Queue Advancement — The Eight-Step Execution Cycle.
 
-Description: `advance_session` runs one queue-advancement cycle against
-an `ObservationSession`, per `Wayfinding_Library_Architecture.md`
+Description: `advance_run` runs one queue-advancement cycle against
+an `PackageRunState`, per `Wayfinding_Library_Architecture.md`
 Section 5.3 and Table 4: safety gate, entry selection, readiness check,
 meridian check, disposition, outcome capture, status transition,
 checkpoint. The readiness check comes after entry selection because a
@@ -19,7 +19,7 @@ records is exactly the action an authoritative one would issue.
 Every hardware-facing and domain-specific operation -- reading safety
 state, checking device readiness, detecting a meridian crossing,
 running a flip, computing/issuing/observing an action, capturing
-outcomes, checkpointing -- is injected via `SessionRunnerDependencies`,
+outcomes, checkpointing -- is injected via `RunDependencies`,
 so this module carries no hardware import and no capture-orchestration
 logic of its own; it is the state machine that Table 4 of
 `Wayfinding_Library_Architecture.md` specifies, not the astronomy or
@@ -37,11 +37,11 @@ from wayfindinglib.models.policy.device_state import DeviceState, DeviceSummaryS
 from wayfindinglib.models.policy.safety import SafetyAssessment
 from wayfindinglib.models.session.divergence import DivergenceRecord
 from wayfindinglib.models.session.meridian_flip import MeridianFlipOutcome
-from wayfindinglib.models.session.observation_session import (
-    ObservationSession,
+from wayfindinglib.models.session.package_run_state import (
+    PackageRunState,
     QueuedObservation,
     QueueEntryStatus,
-    SessionStatus,
+    RunStatus,
 )
 from wayfindinglib.tasks.execution_tasks.divergence_recording import (
     UNCOMPARABLE_CAPABILITIES,
@@ -75,8 +75,8 @@ class ActionDisposition:
 def dispose_action(
     disposition: ActionDisposition,
     delegation_policy: DelegationPolicy,
-    observation_session_id: str,
-    queued_observation_package_id: str,
+    run_id: str,
+    observation_id: str,
     record_id: str,
 ) -> DivergenceRecord | None:
     """Dispose one computed action per its capability's delegation state.
@@ -103,8 +103,8 @@ def dispose_action(
         observed_value = disposition.observe()
         return record_divergence(
             record_id,
-            observation_session_id,
-            queued_observation_package_id,
+            run_id,
+            observation_id,
             disposition.capability,
             disposition.comparison_input_id,
             intended_value,
@@ -117,7 +117,7 @@ def dispose_action(
 
 
 @dataclass
-class SessionRunnerDependencies:
+class RunDependencies:
     """Every hardware-facing and domain-specific operation this cycle needs.
 
     Injected so the state machine itself stays free of hardware and
@@ -131,7 +131,7 @@ class SessionRunnerDependencies:
     perform_meridian_flip: Callable[[QueuedObservation], MeridianFlipOutcome]
     compute_actions: Callable[[QueuedObservation], list[ActionDisposition]]
     capture_outcome: Callable[[QueuedObservation], tuple[int, str]]
-    checkpoint: Callable[[ObservationSession], None]
+    checkpoint: Callable[[PackageRunState], None]
     now: Callable[[], datetime]
     record_id_factory: Callable[[], str] = lambda: ""
     end_reason: Callable[[], str] = lambda: ""
@@ -139,18 +139,18 @@ class SessionRunnerDependencies:
 
 
 def _end_run(
-    session: ObservationSession,
-    deps: SessionRunnerDependencies,
+    state: PackageRunState,
+    deps: RunDependencies,
     reason: str,
     entry: QueuedObservation | None = None,
-) -> ObservationSession:
-    """Mark a session as stopped, with the entry it was working on.
+) -> PackageRunState:
+    """Mark a run as stopped, with the entry it was working on.
 
     Parameters
     ----------
-    session : `ObservationSession`
-        The session. Changed in place.
-    deps : `SessionRunnerDependencies`
+    state : `PackageRunState`
+        The run. Changed in place.
+    deps : `RunDependencies`
         Supplies the clock and the checkpoint.
     reason : `str`
         Why, as a sentence.
@@ -159,57 +159,57 @@ def _end_run(
 
     Returns
     -------
-    session : `ObservationSession`
-        The same session.
+    state : `PackageRunState`
+        The same run.
     """
     if entry is not None:
         entry.status = QueueEntryStatus.FAILED
         entry.status_detail = reason
         entry.actual_end_time = deps.now()
-    session.status = SessionStatus.ABORTED
-    session.status_detail = reason
-    deps.checkpoint(session)
-    return session
+    state.status = RunStatus.ABORTED
+    state.status_detail = reason
+    deps.checkpoint(state)
+    return state
 
 
-def advance_session(session: ObservationSession, deps: SessionRunnerDependencies) -> ObservationSession:
-    """Run one queue-advancement cycle on `session`, in place.
+def advance_run(state: PackageRunState, deps: RunDependencies) -> PackageRunState:
+    """Run one queue-advancement cycle on `state`, in place.
 
     The cycle follows Table 4 of `Wayfinding_Library_Architecture.md`.
 
     Parameters
     ----------
-    session : `ObservationSession`
-        The session to advance. Mutated and returned.
-    deps : `SessionRunnerDependencies`
+    state : `PackageRunState`
+        The run to advance. Mutated and returned.
+    deps : `RunDependencies`
         Every injected operation the cycle needs.
 
     Returns
     -------
-    session : `ObservationSession`
-        The same session, advanced by at most one entry and always
+    state : `PackageRunState`
+        The same run, advanced by at most one entry and always
         checkpointed before returning.
     """
     if reason := deps.end_reason():
-        return _end_run(session, deps, reason)
+        return _end_run(state, deps, reason)
 
     safety = deps.get_safety_assessment()
     if not safety.permits_observing():
-        if session.status in (SessionStatus.RUNNING, SessionStatus.PLANNED):
-            session.status = SessionStatus.SUSPENDED
-            session.status_detail = "The weather is not safe for observing."
-        deps.checkpoint(session)
-        return session
+        if state.status in (RunStatus.RUNNING, RunStatus.PLANNED):
+            state.status = RunStatus.SUSPENDED
+            state.status_detail = "The weather is not safe for observing."
+        deps.checkpoint(state)
+        return state
 
-    if session.status in (SessionStatus.PLANNED, SessionStatus.SUSPENDED):
-        session.status = SessionStatus.RUNNING
-        session.status_detail = ""
+    if state.status in (RunStatus.PLANNED, RunStatus.SUSPENDED):
+        state.status = RunStatus.RUNNING
+        state.status_detail = ""
 
     now = deps.now()
     entry = next(
         (
             candidate
-            for candidate in session.queue
+            for candidate in state.queue
             if candidate.status == QueueEntryStatus.PENDING
             and candidate.computed_start_time is not None
             and candidate.computed_start_time <= now
@@ -217,36 +217,36 @@ def advance_session(session: ObservationSession, deps: SessionRunnerDependencies
         None,
     )
     if entry is None:
-        deps.checkpoint(session)
-        return session
+        deps.checkpoint(state)
+        return state
 
     required_states = deps.required_device_states(entry)
-    if any(state.summary_state == DeviceSummaryState.FAULT for state in required_states):
+    if any(device.summary_state == DeviceSummaryState.FAULT for device in required_states):
         entry.status_detail = "A device required by this entry is in the FAULT state"
-        deps.checkpoint(session)
-        return session
+        deps.checkpoint(state)
+        return state
 
     entry.status = QueueEntryStatus.RUNNING
     entry.actual_start_time = now
 
     if deps.check_meridian_crossing(entry, now):
         flip_outcome = deps.perform_meridian_flip(entry)
-        session.meridian_flips.append(flip_outcome)
+        state.meridian_flips.append(flip_outcome)
         if not flip_outcome.resumed:
             entry.status = QueueEntryStatus.FAILED
             entry.status_detail = flip_outcome.failure_detail or "Meridian flip did not resume"
             entry.actual_end_time = deps.now()
-            deps.checkpoint(session)
-            return session
+            deps.checkpoint(state)
+            return state
 
     for disposition in deps.compute_actions(entry):
         try:
             record = dispose_action(
-                disposition, deps.delegation_policy, session.id, entry.id, deps.record_id_factory()
+                disposition, deps.delegation_policy, state.id, entry.id, deps.record_id_factory()
             )
         except AstrometricsError as refusal:
             if reason := deps.end_reason():
-                return _end_run(session, deps, reason, entry)
+                return _end_run(state, deps, reason, entry)
             # The telescope does not point at the target, so there is nothing
             # to photograph. The reason stays on the entry, and the queue goes
             # on with the next.
@@ -254,10 +254,10 @@ def advance_session(session: ObservationSession, deps: SessionRunnerDependencies
             entry.status = QueueEntryStatus.FAILED
             entry.status_detail = refusal.message
             entry.actual_end_time = deps.now()
-            deps.checkpoint(session)
-            return session
+            deps.checkpoint(state)
+            return state
         if record is not None:
-            session.divergence_records.append(record)
+            state.divergence_records.append(record)
 
     frames_captured, status_detail = deps.capture_outcome(entry)
     entry.frames_captured = frames_captured
@@ -267,11 +267,11 @@ def advance_session(session: ObservationSession, deps: SessionRunnerDependencies
     # A capture that broke off is not a completed entry.
     entry.status = QueueEntryStatus.COMPLETED if frames_captured >= asked else QueueEntryStatus.FAILED
     if entry.status == QueueEntryStatus.FAILED and (reason := deps.end_reason()):
-        return _end_run(session, deps, reason, entry)
+        return _end_run(state, deps, reason, entry)
 
-    if session.queue and all(candidate.status in _TERMINAL_ENTRY_STATUSES for candidate in session.queue):
-        session.status = SessionStatus.COMPLETED
-        session.closed_at = deps.now()
+    if state.queue and all(candidate.status in _TERMINAL_ENTRY_STATUSES for candidate in state.queue):
+        state.status = RunStatus.COMPLETED
+        state.closed_at = deps.now()
 
-    deps.checkpoint(session)
-    return session
+    deps.checkpoint(state)
+    return state

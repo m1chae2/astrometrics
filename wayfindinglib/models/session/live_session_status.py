@@ -173,7 +173,7 @@ class DitherSettings(BaseModel):
 
 
 class LiveSessionStatus(BaseModel):
-    """The state of the current observing session.
+    """The state of the night in progress.
 
     Attributes
     ----------

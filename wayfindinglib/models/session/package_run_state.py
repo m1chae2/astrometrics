@@ -1,7 +1,7 @@
 """Purpose: The working state of a run of the night's package.
 
 Description: While the app runs a package, the run keeps an
-`ObservationSession` in memory: one queue entry for each observation that
+`PackageRunState` in memory: one queue entry for each observation that
 still has exposures to take, and the state of each. It is built from the
 stored package before every step and is never stored. What the run did is
 written to the observations (`package_run`).
@@ -17,7 +17,7 @@ from wayfindinglib.models.session.divergence import DivergenceRecord
 from wayfindinglib.models.session.meridian_flip import MeridianFlipOutcome
 
 
-class SessionStatus(StrEnum):
+class RunStatus(StrEnum):
     """The state of a run.
 
     `SUSPENDED` means an unsafe verdict halted the run without ending the
@@ -59,11 +59,11 @@ class QueuedObservation(BaseModel):
     status_detail: str = ""
 
 
-class ObservationSession(BaseModel):
+class PackageRunState(BaseModel):
     """The queue and the state of one run."""
 
     id: str = Field(description="The package's id.")
-    status: SessionStatus = SessionStatus.PLANNED
+    status: RunStatus = RunStatus.PLANNED
     status_detail: str = ""
     queue: list[QueuedObservation] = Field(default_factory=list)
     divergence_records: list[DivergenceRecord] = Field(default_factory=list)

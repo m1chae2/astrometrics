@@ -60,7 +60,7 @@ const TARGET_PANEL_TABS_ID_PREFIX = 'observatory-targets';
  *
  * The main container for the Observatory/Telescope management interface.
  * Orchestrates target selection, telescope control, and status monitoring.
- * A Session panel at the top of the left column chooses what the whole view shows: "Live" (today's
+ * A Night panel at the top of the left column chooses what the whole view shows: "Live" (today's
  * behavior) or one past observing night. For a past night, a banner says so, the controls that
  * command equipment or change the library are greyed with the reason, the panels show that
  * night's data, and the Targets panel shows the targets imaged that night (with a way to see all).
@@ -202,10 +202,10 @@ export const ObservatoryManager: React.FC = () => {
         return decoratedItems.filter((item) => nightTargetKeys.has(normalizeTargetId(item.id)));
     }, [isLive, items, nightTargetKeys, nightFrameCounts]);
 
-    // The left column: Session, Targets (filters, search and list in one panel) and Controls.
+    // The left column: Night, Targets (filters, search and list in one panel) and Controls.
     const leftColumn = (
         <div className="manager panel-group observatory-left-column">
-            <SectionPanel title="Session" className="flex-auto observatory-session-panel">
+            <SectionPanel title="Night" className="flex-auto observatory-session-panel">
                 <div className="observatory-session">
                     <SessionPicker
                         label="Night"

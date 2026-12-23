@@ -96,11 +96,11 @@ describe('ObservatoryManager layout', () => {
     });
 
     /** The left column holds Session, Targets and Controls, top to bottom, and no slim bar is left above the columns. */
-    it('has Session, Targets and Controls panels in the left column and no night bar', () => {
+    it('has Night, Targets and Controls panels in the left column and no night bar', () => {
         renderDisplay();
         const column = document.querySelector('.observatory-left-column') as HTMLElement;
         const titles = Array.from(column.querySelectorAll(':scope > .panel > .panel__header')).map((header) => header.querySelector(':scope > span')?.textContent);
-        expect(titles).toEqual(['Session', 'Targets', 'Controls']);
+        expect(titles).toEqual(['Night', 'Targets', 'Controls']);
         expect(document.querySelector('.observatory-night-bar')).toBeNull();
         expect(screen.queryByText('Filter Targets')).toBeNull();
         expect(screen.queryByText('Target List')).toBeNull();

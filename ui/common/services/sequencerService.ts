@@ -13,26 +13,26 @@ export async function beginImagingSession(): Promise<void> {
     try {
         await callBackend("sequencer:begin", {});
     } catch (err: unknown) {
-        console.error('Failed to begin imaging session', err);
+        console.error('Failed to begin imaging', err);
         throw err;
     }
 }
 
 /**
- * Pauses the running imaging session after the observation now being taken.
+ * Pauses the run after the observation now being taken.
  * Rejects when the backend refuses, so the caller can show the reason.
  */
 export async function pauseImagingSession(): Promise<void> {
     try {
         await callBackend("sequencer:pause", {});
     } catch (err: unknown) {
-        console.error('Failed to pause imaging session', err);
+        console.error('Failed to pause imaging', err);
         throw err;
     }
 }
 
 /**
- * Ends the exposure and the imaging session now. What was not taken stays planned.
+ * Ends the exposure and the run now. What was not taken stays planned.
  * Rejects when the backend refuses, so the caller can show the reason.
  * @param park Whether to stop guiding and park the telescope too.
  */
@@ -40,7 +40,7 @@ export async function stopImagingSession(park: boolean): Promise<void> {
     try {
         await callBackend("sequencer:stop", { park });
     } catch (err: unknown) {
-        console.error('Failed to stop imaging session', err);
+        console.error('Failed to stop imaging', err);
         throw err;
     }
 }

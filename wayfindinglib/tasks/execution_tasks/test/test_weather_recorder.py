@@ -16,7 +16,7 @@ from astrometricslib import AppConfiguration
 from astrometricslib.exceptions import NotFoundError
 from wayfindinglib.drivers.butler import DiskButler, PlanRecords
 from wayfindinglib.models.planning.stored_plan import StoredPackage
-from wayfindinglib.tasks.execution_tasks.session_recorder import WeatherRecorder
+from wayfindinglib.tasks.execution_tasks.weather_recorder import WeatherRecorder
 
 
 def _driver(temperature: str = "12.3°C", humidity: str = "45.0%") -> SimpleNamespace:

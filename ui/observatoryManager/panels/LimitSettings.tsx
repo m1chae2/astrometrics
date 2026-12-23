@@ -25,9 +25,9 @@ import { Button } from '../../common/components/Button';
 /** The React Query key of the active telescope read. */
 export const ACTIVE_TELESCOPE_QUERY_KEY = ['observatory', 'activeTelescope'] as const;
 
-/** Said in the success message, because Ekos keeps its own copy of the session. */
+/** Said in the success message, because Ekos keeps its own copy of the night's package. */
 export const EKOS_COPY_WARNING =
-    "Ekos's copy of the session may be out of date. Copy the session into Ekos again to use the new limits there.";
+    "Ekos's copy of the night's package may be out of date. Copy the package into Ekos again to use the new limits there.";
 
 /** The form fields, kept as text so a half-typed number is not lost. */
 export interface LimitFormValues {

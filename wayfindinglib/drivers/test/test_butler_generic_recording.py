@@ -86,9 +86,7 @@ def test_enclosure_round_trips_enum_fields(isolated_butler: DiskButler) -> None:
 
 def test_guide_star_loss_event_round_trips(isolated_butler: DiskButler) -> None:
     """Verify a GuideStarLossEvent round-trips with identical fields."""
-    event = GuideStarLossEvent(
-        id="loss1", observation_session_id="session1", comparison_input_id="frame1", reacquire_attempts=2
-    )
+    event = GuideStarLossEvent(id="loss1", run_id="run1", comparison_input_id="frame1", reacquire_attempts=2)
     isolated_butler.put(event, "guide_star_loss_event", {"id": "loss1"})
 
     loaded = isolated_butler.get("guide_star_loss_event", {"id": "loss1"})

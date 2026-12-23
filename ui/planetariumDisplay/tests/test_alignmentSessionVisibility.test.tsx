@@ -1,7 +1,7 @@
 /**
  * @file test_alignmentSessionVisibility.test.tsx
  * @description Tests that the Planetarium draws no session overlays (pointing path, session
- * boxes, sync markers, error arrows, polar alignment) with "No Session Selected", even when
+ * boxes, sync markers, error arrows, polar alignment) with "No Night Selected", even when
  * live telemetry has pointings, and draws the selected session's as before.
  */
 
@@ -48,7 +48,7 @@ describe('useAlignmentSessionData session overlays', () => {
     });
 
     /** No session picked: nothing is handed to the sky map, though live telemetry has a polar alignment. */
-    it('gives no session overlays with No Session Selected', async () => {
+    it('gives no session overlays with No Night Selected', async () => {
         const { result } = renderHook(() => useAlignmentSessionData({ polarAlignment: polar }));
         await waitFor(() => expect(result.current.availableSessions).toHaveLength(2));
         expect(result.current.selectedSessionId).toBeNull();
@@ -73,7 +73,7 @@ describe('useAlignmentSessionData session overlays', () => {
         expect(result.current.activePolarAlignment).toBeNull();
     });
 
-    /** Going back to No Session Selected clears the overlays again. */
+    /** Going back to No Night Selected clears the overlays again. */
     it('clears the overlays when the session is unselected', async () => {
         const { result } = renderHook(() => useAlignmentSessionData({ polarAlignment: polar }));
         act(() => result.current.setSelectedSessionId('all'));

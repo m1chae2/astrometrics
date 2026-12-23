@@ -33,7 +33,7 @@ interface SectionProps {
   azimuth?: number;
   /** Show the coordinate and altitude rows. Off when the object's own rows above already show them. */
   showPosition: boolean;
-  /** Show the "Session alignment" heading with its badge (used when the section sits below the object info). */
+  /** Show the "Alignment" heading with its badge (used when the section sits below the object info). */
   heading: boolean;
 }
 
@@ -205,7 +205,7 @@ export const AlignmentSection: React.FC<SectionProps> = ({
     <>
       {heading && (
         <div className="planetarium-info-card__section-heading">
-          <span>Session alignment</span>
+          <span>Alignment</span>
           <span className={statusBadge}>{totalError <= 30 ? 'ALIGNED' : 'TRACKING'}</span>
         </div>
       )}
@@ -424,7 +424,7 @@ export const AlignmentPointCard: React.FC<Props> = ({ source, onClose }) => {
           <div className="planetarium-info-card__title-group">
             <h3 className="planetarium-info-card__title planetarium-info-card__title--compact">{titleText}</h3>
             <div className="planetarium-info-card__subtitle">
-              <span>{isMultiFrame ? `${session.frameCount} Frames Session` : 'Plate Solve Sync'}</span>
+              <span>{isMultiFrame ? `${session.frameCount} Frames` : 'Plate Solve Sync'}</span>
               <span className="planetarium-info-card__divider">&bull;</span>
               <span className={statusBadge}>{totalError <= 30 ? 'ALIGNED' : 'TRACKING'}</span>
             </div>

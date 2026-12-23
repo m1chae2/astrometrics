@@ -1,7 +1,7 @@
 """Purpose: What `observatory.get_status` answers.
 
 Description: `ObservatoryStatus` has one field for each part of the
-observatory: the session in progress, the mount, the imaging camera, the
+observatory: the night in progress, the mount, the imaging camera, the
 guider, the safety rules, the equipment and the observatory computer, and
 the raw values of every device. A part that was not asked for is `None`.
 """
@@ -44,8 +44,8 @@ class MountControlStatus(BaseModel):
         default=None, alias="altitudeDeg", description="Altitude above the horizon in degrees."
     )
     azimuth_deg: float | None = Field(default=None, alias="azimuthDeg", description="Azimuth in degrees.")
-    temperature: str = Field(default="-", description="Ambient temperature the session reports, or a dash.")
-    humidity: str = Field(default="-", description="Ambient humidity the session reports, or a dash.")
+    temperature: str = Field(default="-", description="Ambient temperature the equipment reports, or a dash.")
+    humidity: str = Field(default="-", description="Ambient humidity the equipment reports, or a dash.")
     tracking_status: str = Field(
         alias="trackingStatus", description='Such as "Tracking", "Idle" or "Parked".'
     )
@@ -169,7 +169,7 @@ class ObservatoryStatus(BaseModel):
 
     run: LiveSessionStatus | None = Field(
         default=None,
-        description="The session in progress, from the newest log copied here. `None` without a log.",
+        description="The night in progress, from the newest log copied here. `None` without a log.",
     )
     mount: MountControlStatus | None = Field(default=None, description="Position, tracking and alignment.")
     imaging: ImagingStatus | None = Field(default=None, description="Main camera, filter wheel and focuser.")

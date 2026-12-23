@@ -46,7 +46,7 @@ class MeridianFlipSteps:
 
 def execute_meridian_flip(
     outcome_id: str,
-    queued_observation_package_id: str,
+    observation_id: str,
     hour_angle_at_trigger_deg: float,
     steps: MeridianFlipSteps,
     config: CorrectionConfig,
@@ -57,7 +57,7 @@ def execute_meridian_flip(
     ----------
     outcome_id : `str`
         Identifier for the resulting `MeridianFlipOutcome`.
-    queued_observation_package_id : `str`
+    observation_id : `str`
         The queue entry being flipped mid-exposure.
     hour_angle_at_trigger_deg : `float`
         The target's hour angle at the moment the flip was triggered.
@@ -77,7 +77,7 @@ def execute_meridian_flip(
     """
     outcome = MeridianFlipOutcome(
         id=outcome_id,
-        queued_observation_package_id=queued_observation_package_id,
+        observation_id=observation_id,
         hour_angle_at_trigger_deg=hour_angle_at_trigger_deg,
     )
 

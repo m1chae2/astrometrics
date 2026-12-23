@@ -1,7 +1,7 @@
 /**
  * @file test_planetariumToolbarSessions.test.tsx
  * @description Tests that the Planetarium toolbar still offers its session picker (now the shared
- * SessionPicker): "No Session Selected" first, "All Nights (Newest of Each Target)" and each past
+ * SessionPicker): "No Night Selected" first, "All Nights (Newest of Each Target)" and each past
  * night with its counts, the picked entry on the button, and the pick reported to the caller.
  */
 
@@ -56,14 +56,14 @@ function renderToolbar(selectedSessionId: string | null, onSelectSession = vi.fn
 }
 
 describe('PlanetariumToolbar session picker', () => {
-    /** With nothing picked the button reads "No Session Selected" and the menu lists the choices. */
+    /** With nothing picked the button reads "No Night Selected" and the menu lists the choices. */
     it('offers no session, all nights and each night', async () => {
         const user = userEvent.setup();
         renderToolbar(null);
-        await user.click(screen.getByRole('button', { name: 'Session: No Session Selected' }));
-        const menu = screen.getByRole('group', { name: 'Session' });
+        await user.click(screen.getByRole('button', { name: 'Night: No Night Selected' }));
+        const menu = screen.getByRole('group', { name: 'Night' });
         expect(within(menu).getAllByRole('button').map((entry) => entry.textContent)).toEqual([
-            'No Session Selected',
+            'No Night Selected',
             'All Nights (Newest of Each Target)',
             "2026-09-24 (8 targets, 1 sync • PA: 2.0')",
             '2026-09-23 (2 syncs)',
@@ -75,12 +75,12 @@ describe('PlanetariumToolbar session picker', () => {
         const user = userEvent.setup();
         const onSelectSession = vi.fn();
         renderToolbar('all', onSelectSession);
-        expect(screen.getByRole('button', { name: 'Session: All Nights (Newest of Each Target)' })).toBeTruthy();
-        await user.click(screen.getByRole('button', { name: /^Session:/ }));
+        expect(screen.getByRole('button', { name: 'Night: All Nights (Newest of Each Target)' })).toBeTruthy();
+        await user.click(screen.getByRole('button', { name: /^Night:/ }));
         await user.click(screen.getByRole('button', { name: '2026-09-23 (2 syncs)' }));
         expect(onSelectSession).toHaveBeenLastCalledWith('2026-09-23');
-        await user.click(screen.getByRole('button', { name: /^Session:/ }));
-        await user.click(screen.getByRole('button', { name: 'No Session Selected' }));
+        await user.click(screen.getByRole('button', { name: /^Night:/ }));
+        await user.click(screen.getByRole('button', { name: 'No Night Selected' }));
         expect(onSelectSession).toHaveBeenLastCalledWith(null);
     });
 });

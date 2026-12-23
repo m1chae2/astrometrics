@@ -180,7 +180,7 @@ class Observatory:
         parts : `~collections.abc.Sequence` [`str`], optional
             The parts to read:
 
-            - ``"run"``: the session in progress (recent guiding, the latest
+            - ``"run"``: the night in progress (recent guiding, the latest
               exposures), from the newest log copied from the observatory
               computer;
             - ``"mount"``: position, tracking and polar alignment;

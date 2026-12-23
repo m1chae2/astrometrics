@@ -305,7 +305,7 @@
   padding-top: 10px;
 }
 
-/* The "Session alignment" heading that starts the alignment section inside the object card. */
+/* The "Alignment" heading that starts the alignment section inside the object card. */
 .planetarium-info-card__section-heading {
   display: flex;
   justify-content: space-between;

@@ -15,7 +15,7 @@ Commands stay off until the library says that the app may send them. If the answ
 1. **Choose live or a past night.** The choice at the top applies to every panel. For a past night, the controls are off and the panels show what was recorded.
 2. **Choose a target.** The buttons that slew, align or download frames use the selected target.
 3. **Control and watch.** The center panels command the mount, the camera and the focuser, and show guiding, alignment and the calibration frames.
-4. **Set the limits.** The display shows and saves the safety limits. The library checks and applies them. Ekos keeps its own copy of a session, so the user must copy the session into Ekos again after a change.
+4. **Set the limits.** The display shows and saves the safety limits. The library checks and applies them. Ekos keeps its own copy of a night's package, so the user must copy the package into Ekos again after a change.
 
 A frame download continues when the display is hidden, because another part of the app follows it.
 

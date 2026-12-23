@@ -101,12 +101,12 @@ describe('PopoverSelect compact menu', () => {
         const user = userEvent.setup();
         render(
             <PopoverSelect
-                label="Session"
+                label="Night"
                 size="compact"
-                emptyLabel="No Session Selected"
+                emptyLabel="No Night Selected"
                 emptyGroup="Selection"
                 options={[
-                    { id: 'all', label: 'All Sessions', group: 'Selection' },
+                    { id: 'all', label: 'All Nights', group: 'Selection' },
                     { id: 'n1', label: '2026-11-04', group: 'Nights' },
                     { id: 'n2', label: '2026-11-03', group: 'Nights' },
                 ]}
@@ -114,11 +114,11 @@ describe('PopoverSelect compact menu', () => {
                 onSelect={() => undefined}
             />,
         );
-        await user.click(screen.getByRole('button', { name: 'Session: No Session Selected' }));
-        const menu = screen.getByRole('group', { name: 'Session' });
+        await user.click(screen.getByRole('button', { name: 'Night: No Night Selected' }));
+        const menu = screen.getByRole('group', { name: 'Night' });
         expect(menu.className).not.toContain('popover__menu--roomy');
         expect(Array.from(menu.children).map((child) => child.textContent)).toEqual([
-            'Selection', 'No Session Selected', 'All Sessions', 'Nights', '2026-11-04', '2026-11-03',
+            'Selection', 'No Night Selected', 'All Nights', 'Nights', '2026-11-04', '2026-11-03',
         ]);
     });
 

@@ -202,7 +202,7 @@ describe('ExecutionQueue monitor mode and keyboard', () => {
         vi.mocked(beginImagingSession).mockRejectedValue(new Error('Ekos is busy'));
         renderQueue();
         await userEvent.click(screen.getByRole('button', { name: 'Start Imaging Session' }));
-        expect(await screen.findByRole('alert')).toHaveTextContent('Could not start the imaging session: Ekos is busy');
+        expect(await screen.findByRole('alert')).toHaveTextContent('Could not start imaging: Ekos is busy');
     });
 
     it('moves an observation later and earlier with buttons', async () => {

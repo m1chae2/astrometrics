@@ -7,11 +7,8 @@ every number is filled, with two exposure groups, all sixteen gates, a noise
 measurement and two member frames, and runs the stacking record step on it.
 The set-aside check metrics are frame metrics that the frame measurement run
 (`frame_measurement_run.py`) stores, so the fixture adds the rows it would add.
-The stack star-shape rows come from `stack_star_shape_measurements`, as in the
-stage.
 """
 
-import math
 from datetime import UTC, datetime
 
 from astrometricslib.models.quality.gate_result import passed_gate
@@ -44,7 +41,6 @@ from astrometricslib.pipelines.stacking.post_processing.preview_notices import (
 from astrometricslib.pipelines.stacking.post_processing.preview_steps import SkippedPreviewStep
 from astrometricslib.pipelines.stacking.post_processing.record_quality import (
     abandoned_stack_measurements,
-    frame_geometry_measurements,
     stacking_measurements,
 )
 from astrometricslib.pipelines.stacking.post_processing.record_science import StackScience
@@ -55,9 +51,6 @@ from astrometricslib.pipelines.stacking.post_processing.stack_membership import 
 from astrometricslib.pipelines.stacking.post_processing.stack_noise import (
     StackNoiseOutcome,
     StackNoiseResult,
-)
-from astrometricslib.pipelines.stacking.post_processing.stack_star_shape import (
-    stack_star_shape_measurements,
 )
 
 FIXTURE_TIME = datetime(2026, 10, 22, tzinfo=UTC)
@@ -218,60 +211,6 @@ def fixture_membership() -> StackMembership:
     return StackMembership((StackMember(frames[0], 1.0), StackMember(frames[1], 2.0)))
 
 
-def fixture_frame_geometry_rows(context: PipelineRunContext) -> list[QualityMeasurement]:
-    """Run the rotation step on eight small frame records.
-
-    Parameters
-    ----------
-    context : `PipelineRunContext`
-        The run's shared facts.
-
-    Returns
-    -------
-    measurements : `list` of `QualityMeasurement`
-        The rotation row of each of eight frames.
-        Siril's transform for the first frame is the identity and the others
-        are turned by 0.004 degrees and move by 0.4 px along the columns and
-        0.2 px along the rows from one frame to the next, with a 0.1 px jitter,
-        in exposures 120 s apart.
-    """
-    names = [f"{letter}.fits" for letter in "abcdefgh"]
-    frames = [
-        make_frame(
-            path=f"/frames/lights/M 99/Scope/Cam/{name}",
-            camera="Cam",
-            exposure_s=60.0,
-            started_at=1_792_000_000.0 + 120.0 * index,
-        )
-        for index, name in enumerate(names)
-    ]
-    turn = math.radians(0.004)
-    identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
-    homographies = [identity]
-    for index in range(1, len(frames)):
-        jitter = 0.1 if index % 2 else -0.1
-        homographies.append([
-            math.cos(turn),
-            -math.sin(turn),
-            0.4 * index + jitter,
-            math.sin(turn),
-            math.cos(turn),
-            0.2 * index - jitter,
-            0.0,
-            0.0,
-            1.0,
-        ])
-    diagnostics = {
-        "symlinked_light_paths": [frame.path for frame in frames],
-        "registration_included": [True] * len(frames),
-        "registration_frames": [
-            {"dx": homography[2], "dy": homography[5], "star_count": 120, "homography": homography}
-            for homography in homographies
-        ],
-    }
-    return frame_geometry_measurements(fixture_summary(), context, frames, diagnostics, "M99_Stacked.fits")
-
-
 def stacking_emitted_measurements() -> list[QualityMeasurement]:
     """Run the stacking record step on a fixed, fully measured stack.
 
@@ -293,7 +232,6 @@ def stacking_emitted_measurements() -> list[QualityMeasurement]:
     frame = FrameRecord(
         path="/frames/lights/M 99/Scope/Cam/a.fits", capture=FrameCapture(camera="Cam", exposure_s=60)
     )
-    measurements.extend(fixture_frame_geometry_rows(context))
     measurements.extend(abandoned_stack_measurements(context, 3600.5, 3600))
     measurements.extend(
         preview_step_skipped_measurements(
@@ -302,7 +240,7 @@ def stacking_emitted_measurements() -> list[QualityMeasurement]:
     )
     measurements.extend(
         set_aside_measurements_for_frame(
-            {"sky_median_adu": 500.0, "sky_unevenness": 0.02, "pointing_offset_fraction": 0.01},
+            {"sky_median_adu": 500.0, "sky_unevenness": 0.02},
             frame,
             "M 99",
             run_id="job-1",
@@ -310,11 +248,5 @@ def stacking_emitted_measurements() -> list[QualityMeasurement]:
             measured_at=FIXTURE_TIME,
             capture_setting_id=None,
         )
-    )
-    measurements.extend(
-        # A stack file that is not there gives the not-measured row of every
-        # star-shape metric, which is what the stage records when the stars
-        # cannot be measured.
-        stack_star_shape_measurements(context, "/nonexistent/M99_Stacked.fits", is_spectral=False)
     )
     return measurements

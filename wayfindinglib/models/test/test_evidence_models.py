@@ -17,7 +17,7 @@ def test_divergence_record_signed_magnitude() -> None:
     """Verify divergence_magnitude is signed, intended-minus-observed."""
     record = DivergenceRecord(
         id="d1",
-        observation_session_id="s1",
+        run_id="s1",
         capability=ObservatoryCapability.AUTOGUIDING,
         comparison_input_id="guide-step-123",
         intended_value=500.0,
@@ -31,10 +31,10 @@ def test_divergence_record_signed_magnitude() -> None:
 
 
 def test_divergence_record_defaults_no_queue_entry() -> None:
-    """Verify queued_observation_package_id defaults to None."""
+    """Verify observation_id defaults to None."""
     record = DivergenceRecord(
         id="d1",
-        observation_session_id="s1",
+        run_id="s1",
         capability=ObservatoryCapability.PLATE_SOLVE_ALIGNMENT,
         comparison_input_id="solve-456",
         intended_value=1.0,
@@ -44,14 +44,12 @@ def test_divergence_record_defaults_no_queue_entry() -> None:
         tolerance=5.0,
         within_tolerance=True,
     )
-    assert record.queued_observation_package_id is None
+    assert record.observation_id is None
 
 
 def test_meridian_flip_outcome_defaults_unresumed() -> None:
     """Verify a fresh MeridianFlipOutcome defaults to not resumed."""
-    outcome = MeridianFlipOutcome(
-        id="flip1", queued_observation_package_id="qp1", hour_angle_at_trigger_deg=1.0
-    )
+    outcome = MeridianFlipOutcome(id="flip1", observation_id="qp1", hour_angle_at_trigger_deg=1.0)
     assert outcome.resumed is False
     assert outcome.flip_completed is False
     assert outcome.failure_detail is None

@@ -295,13 +295,6 @@
       "disposition": "withhold",
       "interim_block": "",
       "note": "The AI is read-only, so a tool that writes is not offered."
-    },
-    "review_targets_get_report": {
-      "tool_class": "compute",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
     }
   }
 }

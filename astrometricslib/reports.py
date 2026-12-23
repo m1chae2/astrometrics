@@ -16,7 +16,6 @@ from astrometricslib.models.quality.measurement import (
     MeasurementReference,
     MeasurementStatus,
     QualityMeasurement,
-    StarResultReference,
     SubjectLevel,
 )
 from astrometricslib.models.quality.quality_reports import (
@@ -40,6 +39,5 @@ __all__ = [
     "SpectralFrameCheckReport",
     "StackQualityReport",
     "StackSummary",
-    "StarResultReference",
     "SubjectLevel",
 ]

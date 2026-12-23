@@ -10,7 +10,8 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 2. **Suggest observations.** The library suggests more exposures when they would make a target's image clearly less noisy. This folder forecasts the gain. A dismissed suggestion stays away until the stack changes.
 3. **Measure the mount.** Guide logs and plate solves show how the mount moves without guiding, how it points across the sky and where it is likely to trail.
 4. **Set the limits.** The performance envelope holds the limits that separate a normal night from an unusual one. They come from the equipment and its earlier nights, so they follow a change of equipment.
-5. **Judge the data.** The [result quality](result_quality/README.md) folder turns measurements into advice.
+5. **Check the calibration.** Each target is checked for missing or poor darks, flats and bias frames. What is wrong goes on tonight's checklist.
+6. **Model the sky and the stacks.** The [result quality](result_quality/README.md) folder predicts the sky and what more exposure would do.
 
 ## Files
 
@@ -30,7 +31,9 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 | `tracking_risk.py` | Scores how risky each part of the sky is for tracking |
 | `night_index.py`, `data_versions.py` | List the recorded nights and tell when a kept result is out of date |
 | `alignment_tuning.py`, `basis_tuning.py`, `tuning_support.py` | Work out tuned values from the observatory's own records |
-| `result_quality/` | Judges the data of a target |
+| `calibration_checklist.py` | Finds the darks, flats and bias frames to take |
+| `star_definitions.py` | Keeps star widths measured in two ways apart |
+| `result_quality/` | Predicts the sky and the gain of more exposure, and holds the findings of a night |
 
 ## Related pages
 

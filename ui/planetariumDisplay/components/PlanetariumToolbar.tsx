@@ -207,14 +207,14 @@ export const PlanetariumToolbar: React.FC<Props> = ({
         )}
       </Popover>
 
-      {/* Session Selector — alignment is always active, so this is always shown. */}
+      {/* Night menu — alignment is always active, so this is always shown. */}
       <ToolbarDivider />
       <ToolbarGroup>
-        <ToolbarLabel>Session</ToolbarLabel>
+        <ToolbarLabel>Night</ToolbarLabel>
         <SessionPicker
-          label="Session"
+          label="Night"
           size="compact"
-          liveLabel="No Session Selected"
+          liveLabel="No Night Selected"
           liveGroup="Selection"
           options={sessionOptions}
           selectedId={selectedSessionId}

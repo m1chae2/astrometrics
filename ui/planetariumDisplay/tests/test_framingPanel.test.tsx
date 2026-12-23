@@ -16,7 +16,8 @@ vi.mock('../../common/services/backendApi', () => ({
 }));
 
 import { ToastContext } from '../../common/hooks/useToast';
-import { FramingPanel, FRAMING_REVEAL_MS } from '../components/FramingPanel';
+import { FramingPanel } from '../components/FramingPanel';
+import { REVEAL_MS } from '../../common/components/Reveal';
 
 const CONVENTION = 'Degrees east of north, as the library states it.';
 
@@ -133,7 +134,7 @@ describe('FramingPanel', () => {
     view.rerender(tree(true));
     expect(['opening', 'open']).toContain(screen.getByTestId('framing-reveal').getAttribute('data-phase'));
     await waitFor(() => expect(screen.getByTestId('framing-reveal').getAttribute('data-phase')).toBe('open'));
-    expect(screen.getByTestId('framing-reveal').className).toContain('framing-reveal--open');
+    expect(screen.getByTestId('framing-reveal').className).toContain('reveal--open');
 
     view.rerender(tree(false));
     // Still on screen while it folds, with its content kept, so nothing jumps or flashes.
@@ -163,7 +164,7 @@ describe('FramingPanel', () => {
       const view = render(tree(true));
       view.rerender(tree(false));
       expect(screen.getByTestId('framing-reveal').getAttribute('data-phase')).toBe('closing');
-      act(() => { vi.advanceTimersByTime(FRAMING_REVEAL_MS + 100); });
+      act(() => { vi.advanceTimersByTime(REVEAL_MS + 100); });
       expect(screen.queryByTestId('framing-reveal')).toBeNull();
     } finally {
       vi.useRealTimers();

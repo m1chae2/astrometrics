@@ -2,16 +2,17 @@
 
 Description: The guiding and capture analyses of one observing night
 (`wayfindinglib.session_analysis`) used to have a shape of their own for the
-things they say. They now make `TargetStatement` objects, the same shape the
-target report uses, so there is one advice shape in the library. This module
-holds one `QualityRule` row for each thing they can say. A row gives the
+things they say. They now make `TargetStatement` objects, so there is one
+advice shape in the library. This module holds one `QualityRule` row for each
+thing they, and the focus drift of a night, can say. A row gives the
 statement kind, the severity of a warning, the action class, the register
 entry ID behind it and the confidence it gives.
 
-The evidence status of the two analyses is:
+The evidence status of the analyses is:
 
 * Guiding rules: partly measured.
 * Capture rules: partly measured.
+* The focus drift: a design estimate.
 
 A statement built from a row can have a lower confidence than the row when
 its evidence is weaker than the rule assumes (a poor guide signal, limits from
@@ -25,8 +26,6 @@ reason, as everywhere else.
 This module imports only models, so Control and Planning code can both read
 the table. The statements are built in `wayfindinglib.session_analysis`.
 """
-
-from typing import Literal
 
 from wayfindinglib.models.quality.rule import QualityRule
 from wayfindinglib.models.quality.statements import ActionClass, Confidence, Severity, StatementKind
@@ -46,7 +45,6 @@ def _guiding_rule(
     purpose: str,
     *,
     plain_wording: str,
-    produces: Literal["checklist_item", "none"] = "none",
 ) -> QualityRule:
     """Build one row of the guiding analysis.
 
@@ -64,9 +62,7 @@ def _guiding_rule(
         confidence=Confidence.PARTLY_MEASURED,
         wording=wording,
         plain_wording=plain_wording,
-        produces=produces,
         purpose=purpose,
-        computed_by="recommend_for_guiding",
     )
 
 
@@ -79,7 +75,6 @@ def _capture_rule(
     purpose: str,
     *,
     plain_wording: str,
-    produces: Literal["checklist_item", "none"] = "none",
 ) -> QualityRule:
     """Build one row of the capture analysis.
 
@@ -97,9 +92,7 @@ def _capture_rule(
         confidence=Confidence.PARTLY_MEASURED,
         wording=wording,
         plain_wording=plain_wording,
-        produces=produces,
         purpose=purpose,
-        computed_by="recommend_for_capture",
     )
 
 
@@ -216,7 +209,26 @@ SESSION_RULES: tuple[QualityRule, ...] = (
             "{frames_outside_tolerance:.0f} frames were taken at a different camera temperature than the "
             "rest. One set of darks may not fit them all, so take darks at several temperatures."
         ),
-        produces="checklist_item",
+    ),
+    QualityRule(
+        name="focus_drift",
+        statement_kind=StatementKind.RECOMMENDATION,
+        action_class=ActionClass.SESSION_PROCEDURE,
+        register_entry="WAY-D09",
+        confidence=Confidence.DESIGN_ESTIMATE,
+        wording=(
+            "Stars widen by {slope:.2f} px per degree C. To keep the width within {allowed_percent:.0f}% of "
+            "best focus, refocus every {interval:.1f} degrees C (give or take {tolerance:.1f})."
+        ),
+        plain_wording=(
+            "Stars get wider as the temperature changes, so refocus roughly every "
+            "{interval:.1f} "
+            "degrees C "
+            "(give or take {tolerance:.1f})."
+        ),
+        purpose=(
+            "Focus moves with temperature, so a refocus interval keeps the stars sharp through the night."
+        ),
     ),
 )
 """One row for each thing the per-night analyses can say.

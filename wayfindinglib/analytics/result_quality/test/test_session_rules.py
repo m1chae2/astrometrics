@@ -8,7 +8,6 @@ takes its kind, severity and action class from it.
 import pytest
 from pydantic import ValidationError
 
-from wayfindinglib.analytics.result_quality.all_rules import ALL_RULES
 from wayfindinglib.analytics.result_quality.session_rules import SESSION_RULES, SESSION_RULES_BY_NAME
 from wayfindinglib.models.quality.statements import ActionClass, Confidence, Severity, StatementKind
 from wayfindinglib.session_analysis.rule_support import session_statement, sort_by_severity
@@ -23,6 +22,7 @@ EXPECTED_RULE_NAMES = {
     "captures_not_in_library",
     "frequent_aborted_captures",
     "sensor_temperature_drift",
+    "focus_drift",
 }
 
 
@@ -33,10 +33,9 @@ def test_a_good_night_has_no_within_limits_statement() -> None:
 
 
 def test_the_table_has_one_row_for_each_thing_the_analyses_say() -> None:
-    """Every former kind has a row, and all of them are in the one list."""
+    """Every former kind has a row, and so has the focus drift."""
     assert {rule.name for rule in SESSION_RULES} == EXPECTED_RULE_NAMES
     assert len(SESSION_RULES) == len(EXPECTED_RULE_NAMES)
-    assert all(rule in ALL_RULES for rule in SESSION_RULES)
 
 
 def test_a_statement_takes_its_shape_from_its_row() -> None:

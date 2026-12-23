@@ -52,12 +52,13 @@ from astrometricslib.parameters import (
 from astrometricslib.reports import QualityMeasurement
 from wayfindinglib.analytics.camera_profiles import profile_for_name
 from wayfindinglib.analytics.capture_history import equipment_spellings, normalize_name
-from wayfindinglib.analytics.result_quality.efficiency import (
+from wayfindinglib.analytics.result_quality.frame_observations import equipment_key
+from wayfindinglib.analytics.star_definitions import (
+    EARLIER_STAR_DEFINITION,
     STAR_WIDTH_ARCSEC_METRIC,
-    baseline_key,
+    definition_with_enough,
     with_pixel_blur,
 )
-from wayfindinglib.analytics.star_definitions import EARLIER_STAR_DEFINITION, definition_with_enough
 from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
 from wayfindinglib.models.session.centering_exposure import CenteringExposure, CenteringExposureTrial
 from wayfindinglib.tasks.control_tasks import sky_rate_tasks
@@ -593,7 +594,7 @@ def _library_rows(
             continue
         if filter_name is not None and setting.filter_name != filter_name:
             continue
-        key = baseline_key(setting)
+        key = equipment_key(setting)
         by_key.setdefault(key, []).append(row)
         chosen.setdefault(key, setting)
     if not by_key:
@@ -607,7 +608,7 @@ def _library_rows(
         for row in widths
         if (found := settings.get(row.subject.capture_setting_id) if row.subject.capture_setting_id else None)
         is not None
-        and baseline_key(found) == key
+        and equipment_key(found) == key
     ]
     # The widths of one definition only: the present one, or the earlier one
     # while too few frames have been measured since.
@@ -705,7 +706,7 @@ def _sensor_numbers(
         "field_radius_deg": field_radius,
         "zero_point_frame_count": zero_point[1],
         "star_width_arcsec": width_arcsec,
-        "setting_key": baseline_key(setting),
+        "setting_key": equipment_key(setting),
     }
 
 

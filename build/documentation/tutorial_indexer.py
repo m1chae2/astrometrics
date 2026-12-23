@@ -35,7 +35,7 @@ def generate_tutorials_index(app: Sphinx) -> None:
         "Wayfinding library tutorials": {
             "planning": ("Observation Planning & Mosaics", []),
             "control": ("Hardware Control & Remote Ingestion", []),
-            "execution": ("Session Execution & Automation", []),
+            "execution": ("Running a Night", []),
         },
     }
 

@@ -1,22 +1,15 @@
-"""Builds measurements of the expected noise, the flat and the star peaks.
+"""Builds measurements of the expected noise and of the flat's noise.
 
-Three families of stack values are made here, next to the ones in
-`record_quality.py`. None of them judges anything. Each is stored as parts.
-The one ratio stored is the measured noise over the predicted noise
-(`noise_ratio_measurements`), with both parts beside it. The noise the master
-dark adds (`master_dark_noise_measurements`) is stored here too.
+Two families of stack values are made here, next to the ones in
+`record_quality.py`. None of them judges anything.
 
-- The noise the stack's frames predict in an empty aperture: the sky (photon)
-  part, the read part, their sum, and the two numbers that turn a pixel's
-  variance into an aperture's noise in the stack's units (see
-  `expected_noise.py`). They are stored on every stack, next to the noise that
-  was measured (see `stack_noise.py`), so the two are read side by side.
-- The noise the master flat adds to the same apertures, with the stack's sky
-  level it is multiplied by (see `flat_noise_contribution.py`).
-- The brightest star's peak against the ceiling for each exposure group (see
-  `exposure_group_report.summarize_group_peak`). The values sit on the
-  group's own entry in the summary (`ExposureGroupSummary`), and the rows are
-  built from that entry. The planner reads them to choose an exposure.
+- The noise the stack's frames predict in an empty aperture, the sky (photon)
+  and read parts together (see `expected_noise.py`), and the measured noise
+  over it (`noise_ratio_measurements`). They are stored on every stack, next to
+  the noise that was measured (see `stack_noise.py`), so the two are read side
+  by side.
+- The noise the master flat adds to the same apertures (see
+  `flat_noise_contribution.py`).
 
 A value that cannot be worked out is stored as not measured, with the reason.
 Nothing here reads the clock, and a failure never fails the stack.
@@ -26,29 +19,25 @@ the stack. A stack combined from several exposure lengths divides each group
 by its exposure and rescales it, and the group formula in `expected_noise.py`
 describes that. A group that holds folded frames of another length is
 described too, with each frame's scale to the group's registration reference
-frame; the exposure of that reference frame is stored for each group
-(`group_reference_exposure_measurements`). A stack that is clipped at zero, or
-a group whose reference frame cannot be identified, gets no expected noise.
-A stack whose member list is uncertain gets an assumed one. A spectral stack
-gets none, because its measured noise is not stored either.
+frame. A stack that is clipped at zero, or a group whose reference frame cannot
+be identified, gets no expected noise. A stack whose member list is uncertain
+gets an assumed one. A spectral stack gets none, because its measured noise is
+not stored either.
 """
 
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import Any
 
-from astrometricslib._internal.drivers.calibration_library import DARK_FRAME_PATHS_KEY
 from astrometricslib._internal.drivers.camera_profile_store import resolve_camera_profile
 from astrometricslib._internal.drivers.quality_store import QualityStore
-from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.measurement import (
     MeasurementStatus,
     QualityMeasurement,
     QualitySubject,
     SubjectLevel,
 )
-from astrometricslib.models.quality.quality_summary import ExposureGroupSummary
 from astrometricslib.pipelines.shared.quality.frame_measurement import frame_subject_id
 from astrometricslib.pipelines.shared.quality.metrics import FRAME_SKY_RATE_E_PER_S_PER_PX
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
@@ -58,29 +47,18 @@ from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
 from astrometricslib.pipelines.shared.quality.sky_electrons import look_up_frame_sensor_noise
 from astrometricslib.pipelines.stacking.metrics import (
     STACKING_EXPECTED_EMPTY_APERTURE_NOISE_STACK_UNIT,
-    STACKING_EXPECTED_MASTER_DARK_NOISE_STACK_UNIT,
     STACKING_FLAT_NOISE_IN_APERTURE_STACK_UNIT,
-    STACKING_GROUP_PEAK_FRACTION,
-    STACKING_GROUP_REFERENCE_EXPOSURE_S,
     STACKING_MEASURED_TO_PREDICTED_NOISE_RATIO,
     STACKING_METRICS,
-    STACKING_NORMALIZATION_SCALE,
 )
 from astrometricslib.pipelines.stacking.post_processing.expected_noise import (
     ExpectedNoiseOutcome,
     ExposureGroupNoiseFacts,
     FrameNoiseInput,
-    MasterDarkNoiseOutcome,
     expected_exposure_group_noise,
-    expected_master_dark_noise,
     expected_stack_noise,
     gather_frame_noise_inputs,
     measure_stack_sky_level,
-)
-from astrometricslib.pipelines.stacking.post_processing.exposure_saturation import (
-    CHECKED_ESTIMATE_AGAINST_MEASURED_RATIOS,
-    CHECKED_ESTIMATE_ERROR_FRACTION,
-    CHECKED_ESTIMATE_SHARE_WITHIN_ERROR,
 )
 from astrometricslib.pipelines.stacking.post_processing.flat_noise_contribution import (
     FlatNoiseOutcome,
@@ -92,7 +70,6 @@ from astrometricslib.pipelines.stacking.post_processing.normalization_scale impo
     measure_normalization_scale,
 )
 from astrometricslib.pipelines.stacking.post_processing.stack_membership import (
-    GroupReference,
     StackMembership,
     normalized_weights,
 )
@@ -108,11 +85,7 @@ __all__ = [
     "expected_noise_row_sequence",
     "flat_noise_measurements",
     "frame_noise_inputs_from_store",
-    "group_peak_measurements",
-    "group_reference_exposure_measurements",
-    "master_dark_noise_measurements",
     "noise_ratio_measurements",
-    "normalization_scale_measurements",
     "resolve_stack_sky_level",
     "scale_expected_noise",
     "science_measurements",
@@ -120,7 +93,6 @@ __all__ = [
 
 _SPEC_BY_NAME = {spec.name: spec for spec in STACKING_METRICS}
 
-_NO_PEAK_REASON = "no sampled frame of the group gave a star peak above the sky"
 SPECTRAL_STACK_REASON = (
     "a spectral stack's measured empty-aperture noise is not stored, so no expected noise is stored beside it"
 )
@@ -136,10 +108,7 @@ _SCALE_NOT_MEASURED = NormalizationScaleOutcome(None, "the caller did not measur
 
 @dataclass(frozen=True)
 class StackScience:
-    """What the record step needs for expected noise, flat noise and sky level.
-
-    The star peaks are not here: they sit on each exposure group's entry in
-    the summary (see `ExposureGroupSummary`).
+    """What the record step needs for the expected noise and the flat's noise.
 
     Parameters
     ----------
@@ -150,27 +119,15 @@ class StackScience:
     normalization_scale : `NormalizationScaleOutcome`
         The scale Siril gave the stack, or the reason there is none. The
         expected noise in `expected_noise` has already been multiplied by it.
-    group_references : `tuple` of `GroupReference`
-        For a stack of exposure groups, the exposure of each combined group's
-        registration reference frame (see `stack_membership.group_references`).
-        Empty for a stack that is not made of groups.
     measured_noise : `StackNoiseOutcome` or `None`
         The stack's measured empty-aperture noise, for the
         measured-to-predicted ratio. `None` when the caller gave none.
-    master_dark_noise : `MasterDarkNoiseOutcome`
-        The noise the master dark adds, or the reason there is none.
     """
 
     expected_noise: ExpectedNoiseOutcome
     flat_noise: FlatNoiseOutcome
     normalization_scale: NormalizationScaleOutcome = _SCALE_NOT_MEASURED
-    group_references: tuple[GroupReference, ...] = ()
     measured_noise: StackNoiseOutcome | None = None
-    master_dark_noise: MasterDarkNoiseOutcome = field(
-        default_factory=lambda: MasterDarkNoiseOutcome(
-            None, "the caller did not work out the master dark's noise"
-        )
-    )
 
 
 def resolve_stack_sky_level(noise: StackNoiseOutcome | None, stack_path: str) -> float | None:
@@ -526,7 +483,7 @@ def compute_stack_science(
     noise: StackNoiseOutcome | None = None,
     is_spectral: bool = False,
 ) -> StackScience:
-    """Gather the expected noise, flat noise and dark noise of a stack.
+    """Gather the expected noise and the flat noise of a stack.
 
     Parameters
     ----------
@@ -558,7 +515,7 @@ def compute_stack_science(
     Returns
     -------
     science : `StackScience`
-        The three values. Any failure becomes a reason, never a raised error,
+        The values. Any failure becomes a reason, never a raised error,
         and one failure does not drop the others.
     """
     expected, scale = scale_expected_noise(
@@ -579,21 +536,11 @@ def compute_stack_science(
     except Exception as error:  # a by-product again
         logger.exception("The flat noise of the stack %s could not be worked out", stack_path)
         flat = FlatNoiseOutcome(None, f"the flat's noise failed: {type(error).__name__}")
-    try:
-        dark_paths = diagnostics.get(DARK_FRAME_PATHS_KEY) or []
-        dark = expected_master_dark_noise(
-            expected.result, len(dark_paths), bool(diagnostics.get("exposure_group_weights"))
-        )
-    except Exception as error:  # a by-product again
-        logger.exception("The master dark's noise for the stack %s could not be worked out", stack_path)
-        dark = MasterDarkNoiseOutcome(None, f"the master dark's noise failed: {type(error).__name__}")
     return StackScience(
         expected,
         flat,
         scale,
-        membership.group_references if membership is not None else (),
         measured_noise=noise,
-        master_dark_noise=dark,
     )
 
 
@@ -657,58 +604,6 @@ def noise_ratio_measurements(
     ]
 
 
-def master_dark_noise_measurements(
-    outcome: MasterDarkNoiseOutcome, context: PipelineRunContext, subject: QualitySubject
-) -> list[QualityMeasurement]:
-    """Build the row of the noise the master dark adds to an aperture sum.
-
-    Parameters
-    ----------
-    outcome : `MasterDarkNoiseOutcome`
-        The value or the reason there is none.
-    context : `PipelineRunContext`
-        The run's shared facts.
-    subject : `QualitySubject`
-        The stack.
-
-    Returns
-    -------
-    rows : `list` of `QualityMeasurement`
-        One row; assumed when the read noise or gain behind it is not measured.
-    """
-    spec = _SPEC_BY_NAME[STACKING_EXPECTED_MASTER_DARK_NOISE_STACK_UNIT]
-    if outcome.value is None:
-        return [
-            build_measurement(
-                spec,
-                None,
-                context,
-                subject,
-                reason=outcome.reason or "the master dark's noise was not worked out",
-            )
-        ]
-    return [
-        build_measurement(
-            spec,
-            outcome.value,
-            context,
-            subject,
-            sample_count=outcome.dark_frame_count,
-            status=MeasurementStatus.ASSUMED if outcome.assumed_reason else MeasurementStatus.MEASURED,
-            reason=outcome.assumed_reason,
-            provenance=" ".join(
-                part
-                for part in (
-                    f"Made from {outcome.dark_frame_count} dark frame(s); the dark current's shot noise "
-                    "is not included.",
-                    outcome.scale_note,
-                )
-                if part
-            ),
-        )
-    ]
-
-
 def expected_noise_measurements(
     outcome: ExpectedNoiseOutcome, context: PipelineRunContext, subject: QualitySubject
 ) -> list[QualityMeasurement]:
@@ -754,50 +649,6 @@ def expected_noise_measurements(
     ]
 
 
-def normalization_scale_measurements(
-    outcome: NormalizationScaleOutcome, context: PipelineRunContext, subject: QualitySubject
-) -> list[QualityMeasurement]:
-    """Build the stack's normalization scale measurement.
-
-    Parameters
-    ----------
-    outcome : `NormalizationScaleOutcome`
-        The scale or the reason there is none.
-    context : `PipelineRunContext`
-        The run's shared facts.
-    subject : `QualitySubject`
-        The stack (a subset stack too).
-
-    Returns
-    -------
-    measurements : `list` of `QualityMeasurement`
-        One row: the scale with its uncertainty, the number of stars and a
-        note on how it was measured, or not measured with the reason.
-    """
-    result = outcome.result
-    if result is None:
-        return [
-            build_measurement(
-                _SPEC_BY_NAME[STACKING_NORMALIZATION_SCALE],
-                None,
-                context,
-                subject,
-                reason=outcome.reason or "the normalization scale was not measured",
-            )
-        ]
-    return [
-        build_measurement(
-            _SPEC_BY_NAME[STACKING_NORMALIZATION_SCALE],
-            result.value,
-            context,
-            subject,
-            uncertainty=result.uncertainty,
-            sample_count=result.star_count,
-            provenance=result.note,
-        )
-    ]
-
-
 def flat_noise_measurements(
     outcome: FlatNoiseOutcome, context: PipelineRunContext, subject: QualitySubject
 ) -> list[QualityMeasurement]:
@@ -826,135 +677,18 @@ def flat_noise_measurements(
     return [build_measurement(spec, result.aperture_noise, context, subject)]
 
 
-def group_peak_measurements(
-    group: ExposureGroupSummary, context: PipelineRunContext, subject: QualitySubject
-) -> list[QualityMeasurement]:
-    """Build the brightest-star peak measurement of one exposure group.
-
-    Parameters
-    ----------
-    group : `ExposureGroupSummary`
-        The group's entry, which holds the peak values (see
-        `exposure_group_report.GroupPeak`).
-    context : `PipelineRunContext`
-        The run's shared facts.
-    subject : `QualitySubject`
-        The group's stack.
-
-    Returns
-    -------
-    measurements : `list` of `QualityMeasurement`
-        One row: the peak as a fraction of the ceiling.
-
-        A peak estimated from the wings of a clipped star is ``assumed``, with
-        the error of the check that backs the estimate in the reason, when the
-        estimate lies within the range the check covered
-        (`checked_estimate_range`, kept on the group). Beyond that range the
-        fraction is not measured, and the reason gives the size of the
-        estimate.
-    """
-    with_peak = group.peak_frames_with_peak
-    estimated = group.peak_frames_estimated
-    largest_ratio = group.peak_largest_estimate_to_room_ratio
-    checked_range = group.peak_checked_range_room_multiples
-    beyond_range = estimated > 0 and largest_ratio is not None and largest_ratio > checked_range
-    low, middle, high = resolve(CHECKED_ESTIMATE_AGAINST_MEASURED_RATIOS).value
-    estimate_note = (
-        f"{estimated} of {with_peak} sampled frame(s) have a clipped star, whose peak is estimated from the "
-        "pixels around its core with a Moffat profile (beta 3), not measured; estimates up to "
-        f"{checked_range:.0f} times the room were checked: they grew within "
-        f"{resolve(CHECKED_ESTIMATE_ERROR_FRACTION).value:.0%} of the exposure ratio in "
-        f"{resolve(CHECKED_ESTIMATE_SHARE_WITHIN_ERROR).value:.0%} of cases, but against an unclipped "
-        f"star at a shorter exposure they were a median {middle:.2f} ({low:.2f} to {high:.1f}) "
-        "of its measured peak "
-        "(register entry STK-41)"
-    )
-    beyond_note = (
-        f"estimate beyond the checked range ({0.0 if largest_ratio is None else largest_ratio:.0f} x); "
-        + (
-            f"estimates up to {checked_range:.0f} x were checked for this camera"
-            if checked_range > 0
-            else "no range was checked for this camera"
-        )
-    )
-
-    spec = _SPEC_BY_NAME[STACKING_GROUP_PEAK_FRACTION]
-    value: float | None = group.brightest_star_peak_fraction
-    reason = _NO_PEAK_REASON
-    status = MeasurementStatus.MEASURED
-    if beyond_range:
-        value, reason = None, beyond_note
-    elif estimated > 0:
-        reason, status = estimate_note, MeasurementStatus.ASSUMED
-    return [
-        build_measurement(
-            spec, value, context, subject, reason=reason, sample_count=with_peak or None, status=status
-        )
-    ]
-
-
-def group_reference_exposure_measurements(
-    references: Sequence[GroupReference],
-    summary_index: int,
-    context: PipelineRunContext,
-    subject: QualitySubject,
-) -> list[QualityMeasurement]:
-    """Build the registration reference frame's exposure row of one group.
-
-    Parameters
-    ----------
-    references : `Sequence` [`GroupReference`]
-        The stack's combined groups' references (see
-        `stack_membership.group_references`).
-    summary_index : `int`
-        The group's place in the summary's list of exposure groups.
-    context : `PipelineRunContext`
-        The run's shared facts.
-    subject : `QualitySubject`
-        The group's stack.
-
-    Returns
-    -------
-    measurements : `list` of `QualityMeasurement`
-        One row: the exposure of the group's registration reference frame, or
-        not measured with the reason (the reference frame cannot be identified,
-        or the group was not combined, or the stack is of one group).
-    """
-    spec = _SPEC_BY_NAME[STACKING_GROUP_REFERENCE_EXPOSURE_S]
-    reference = next((item for item in references if item.summary_index == summary_index), None)
-    if reference is None:
-        reason = (
-            "the group was left out of the combination, or the stack's member frames could not be worked out"
-        )
-        return [build_measurement(spec, None, context, subject, reason=reason)]
-    if reference.exposure_s is None:
-        return [
-            build_measurement(
-                spec,
-                None,
-                context,
-                subject,
-                reason=reference.reason or "the registration reference frame's exposure is not known",
-            )
-        ]
-    return [build_measurement(spec, reference.exposure_s, context, subject)]
-
-
 def expected_noise_row_sequence(
     expected: ExpectedNoiseOutcome,
     measured_noise: StackNoiseOutcome | None,
-    normalization_scale: NormalizationScaleOutcome,
     context: PipelineRunContext,
     subject: QualitySubject,
     *,
-    master_dark_noise: MasterDarkNoiseOutcome | None = None,
     flat_noise: FlatNoiseOutcome | None = None,
 ) -> list[QualityMeasurement]:
     """Build the expected-noise rows of one stack, in their stored order.
 
     Both the library stack and a subset stack store this sequence, so it is
-    written once here. The two paths differ only in the optional parts,
-    which are parameters.
+    written once here.
 
     Parameters
     ----------
@@ -962,42 +696,30 @@ def expected_noise_row_sequence(
         The noise the frames predict, already multiplied by the scale.
     measured_noise : `StackNoiseOutcome` or `None`
         The measured empty-aperture noise, for the measured-to-predicted ratio.
-    normalization_scale : `NormalizationScaleOutcome`
-        The scale Siril gave the stack, or the reason there is none.
     context : `PipelineRunContext`
         The run's shared facts.
     subject : `QualitySubject`
         The stack.
-    master_dark_noise : `MasterDarkNoiseOutcome`, optional
-        When given, its rows go between the ratio and the scale (the library
-        path). A subset stack leaves it out.
     flat_noise : `FlatNoiseOutcome`, optional
-        When given, the flat's row closes the sequence (the library path).
+        When given, the flat's row closes the sequence (the library path). A
+        subset stack leaves it out.
 
     Returns
     -------
     rows : `list` of `QualityMeasurement`
-        Expected noise, ratio, master dark (if asked), scale, then the flat's
-        noise (if asked).
+        Expected noise, ratio, then the flat's noise (if asked).
     """
     rows = expected_noise_measurements(expected, context, subject)
     rows.extend(noise_ratio_measurements(measured_noise, expected, context, subject))
-    if master_dark_noise is not None:
-        rows.extend(master_dark_noise_measurements(master_dark_noise, context, subject))
-    rows.extend(normalization_scale_measurements(normalization_scale, context, subject))
     if flat_noise is not None:
         rows.extend(flat_noise_measurements(flat_noise, context, subject))
     return rows
 
 
 def science_measurements(
-    science: StackScience | None,
-    context: PipelineRunContext,
-    stack_subject: QualitySubject,
-    groups: Sequence[ExposureGroupSummary],
-    group_subjects: Sequence[QualitySubject],
+    science: StackScience | None, context: PipelineRunContext, stack_subject: QualitySubject
 ) -> list[QualityMeasurement]:
-    """Build every value of the three families for one stack.
+    """Build the noise values of one stack.
 
     Parameters
     ----------
@@ -1008,35 +730,21 @@ def science_measurements(
         The run's shared facts.
     stack_subject : `QualitySubject`
         The combined stack.
-    groups : `Sequence` [`ExposureGroupSummary`]
-        The summary's exposure groups, which hold the peak values.
-    group_subjects : `Sequence` [`QualitySubject`]
-        The subject of each exposure group, in the same order as `groups`.
 
     Returns
     -------
     measurements : `list` of `QualityMeasurement`
-        The expected noise, the flat and dark noise, and each group's
-        peak and reference exposure.
+        The expected noise, the measured noise over it, and the flat's noise.
     """
     if science is None:
         science = StackScience(
             ExpectedNoiseOutcome(None, "the caller did not work out the expected noise"),
             FlatNoiseOutcome(None, "the caller did not work out the flat's noise"),
         )
-    rows = expected_noise_row_sequence(
+    return expected_noise_row_sequence(
         science.expected_noise,
         science.measured_noise,
-        science.normalization_scale,
         context,
         stack_subject,
-        master_dark_noise=science.master_dark_noise,
         flat_noise=science.flat_noise,
     )
-    # `group_subjects` is built from `groups` in the same order (see
-    # `record_quality.stacking_measurements`); a strict zip makes any drift
-    # fail loudly.
-    for index, (group, subject) in enumerate(zip(groups, group_subjects, strict=True)):
-        rows.extend(group_peak_measurements(group, context, subject))
-        rows.extend(group_reference_exposure_measurements(science.group_references, index, context, subject))
-    return rows

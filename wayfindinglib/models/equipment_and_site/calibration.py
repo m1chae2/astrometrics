@@ -4,7 +4,7 @@ Description: Counts of previously captured calibration frames, grouped
 by camera, exposure, filter, gain setting, offset, binning and sensor
 temperature (the last four are optional, so older records still load).
 Foundation-level reference data: they describe what exists and are
-consulted by Observation Planning, never written by a running session
+consulted by Observation Planning, never written by a run
 (`Wayfinding_Library_Architecture.md` Section 3.3, "Configuration, not
 telemetry").
 `CalibrationAdvisory` is the computed-on-demand view surfaced
@@ -12,7 +12,7 @@ during package authoring -- informational only, never adjusting
 placement or priority.
 
 `post_session_reconciliation` is the writer that updates
-`CalibrationEntry`/`CalibrationStats` after a session
+`CalibrationEntry`/`CalibrationStats` after a night
 (`Wayfinding_Library_Architecture.md` Section 5.7).
 """
 

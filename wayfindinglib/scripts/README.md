@@ -25,13 +25,11 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 | Script | What it checks |
 | --- | --- |
 | `check_centering_exposure.py` | Whether the exposure chosen for centering shows as many stars as predicted |
-| `shadow_compare_verdicts.py` | Whether the quality rules agree with the results of the pipelines' own checks, and whether any warning was lost. It writes a report in which a person marks each difference |
 
-Both only read data. Run them on a copy of the library, never on the real one. Copy the script into the scratch folder and start it with the agent tools, which explain the [setup of the copy](../../build/agent_tools/README.md):
+It only reads data. Run it on a copy of the library, never on the real one. Copy the script into the scratch folder and start it with the agent tools, which explain the [setup of the copy](../../build/agent_tools/README.md):
 
 ```bash
 build/agent_tools/realrun.sh astrometrics "$ASTROMETRICS_SCRATCH/check_centering_exposure.py" "M 13"
-build/agent_tools/realrun.sh astrometrics "$ASTROMETRICS_SCRATCH/shadow_compare_verdicts.py" --report "$ASTROMETRICS_SCRATCH/report.md"
 ```
 
 ## Related pages

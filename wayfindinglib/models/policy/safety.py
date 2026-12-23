@@ -12,7 +12,7 @@ Three properties are architectural rather than incidental
 - Reopening is not the inverse of closing -- enforced by the safety
   monitor's asymmetric-hysteresis logic, not by this schema.
 - Safety authority is not observing authority -- `SafetyAssessment` is
-  published continuously, whether or not a session exists.
+  published continuously, whether or not a run is going on.
 
 `SensorReadings` is the shape of the readings the safety monitor
 evaluates. It lives here, in the Foundation, so the weather drivers that

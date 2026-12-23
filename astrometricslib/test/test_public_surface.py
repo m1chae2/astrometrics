@@ -143,7 +143,6 @@ EXPECTED_MODULE_NAMES = {
         "SpectralFrameCheckReport",
         "StackQualityReport",
         "StackSummary",
-        "StarResultReference",
         "SubjectLevel",
     }),
     "astrometricslib.jobs": frozenset({

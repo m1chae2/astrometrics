@@ -32,8 +32,8 @@ UNCOMPARABLE_CAPABILITIES = (
 
 def record_divergence(
     record_id: str,
-    observation_session_id: str,
-    queued_observation_package_id: str | None,
+    run_id: str,
+    observation_id: str | None,
     capability: ObservatoryCapability,
     comparison_input_id: str,
     intended_value: float,
@@ -49,9 +49,9 @@ def record_divergence(
     ----------
     record_id : `str`
         Identifier for the resulting record.
-    observation_session_id : `str`
-        The session this comparison occurred during.
-    queued_observation_package_id : `str` or `None`
+    run_id : `str`
+        The run this comparison occurred during.
+    observation_id : `str` or `None`
         The queue entry in progress when this comparison occurred, if
         any.
     capability : `ObservatoryCapability`
@@ -100,8 +100,8 @@ def record_divergence(
     divergence_magnitude = intended_value - observed_value
     return DivergenceRecord(
         id=record_id,
-        observation_session_id=observation_session_id,
-        queued_observation_package_id=queued_observation_package_id,
+        run_id=run_id,
+        observation_id=observation_id,
         capability=capability,
         comparison_input_id=comparison_input_id,
         intended_value=intended_value,

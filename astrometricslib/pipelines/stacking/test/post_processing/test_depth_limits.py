@@ -1,4 +1,4 @@
-"""Tests for the point-source depth and surface-brightness limit of a stack."""
+"""Tests for the point-source depth of a stack."""
 
 import math
 from datetime import UTC, datetime
@@ -9,7 +9,6 @@ from astrometricslib.models.quality.measurement import MeasurementStatus
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.stacking.metrics import (
     STACKING_POINT_SOURCE_DEPTH_5SIGMA_MAG,
-    STACKING_SURFACE_BRIGHTNESS_LIMIT_3SIGMA_10ARCSEC_MAG_PER_ARCSEC2,
 )
 from astrometricslib.pipelines.stacking.post_processing.aperture_size_noise import (
     ApertureSizeNoise,
@@ -17,9 +16,9 @@ from astrometricslib.pipelines.stacking.post_processing.aperture_size_noise impo
 )
 from astrometricslib.pipelines.stacking.post_processing.depth_limits import (
     gaia_zero_point,
-    measure_depth_limits,
+    measure_point_source_depth,
 )
-from astrometricslib.pipelines.stacking.post_processing.record_quality import depth_limit_measurements
+from astrometricslib.pipelines.stacking.post_processing.record_quality import depth_limit_measurement
 from astrometricslib.pipelines.stacking.post_processing.stack_noise import (
     StackNoiseOutcome,
     StackNoiseResult,
@@ -206,67 +205,52 @@ def test_a_crowded_star_is_left_out_of_the_zero_point() -> None:
     assert zero_point is not None and zero_point.star_count == 3
 
 
-def test_the_depths_follow_the_formulas_with_a_measured_exponent() -> None:
-    """The point-source and surface depths equal the hand-worked values."""
+def test_the_depth_follows_the_formula_with_a_measured_exponent() -> None:
+    """The point-source depth equals the hand-worked value."""
     exponent = 0.7
     fwhm = 3.0
-    limits = measure_depth_limits(_result(_sizes(exponent)), fwhm, _gaia_lookup)
+    depth = measure_point_source_depth(_result(_sizes(exponent)), fwhm, _gaia_lookup)
 
     point_area = math.pi * fwhm**2
     point_sigma = NOISE * (point_area / (math.pi * 16.0)) ** exponent
-    assert limits.point_source.value_mag == pytest.approx(TRUE_ZERO_POINT - 2.5 * math.log10(5 * point_sigma))
-    box_area = (10.0 / PIXEL_SCALE) ** 2
-    box_sigma = NOISE * (box_area / (math.pi * 16.0)) ** exponent
-    assert limits.surface_brightness.value_mag == pytest.approx(
-        TRUE_ZERO_POINT - 2.5 * math.log10(3 * box_sigma / 100.0)
-    )
-    assert not limits.point_source.assumed
-    assert "between the measured apertures" in limits.point_source.note
-    assert limits.surface_brightness.sample_count == 4
+    assert depth.value_mag == pytest.approx(TRUE_ZERO_POINT - 2.5 * math.log10(5 * point_sigma))
+    assert not depth.assumed
+    assert depth.sample_count == 4
+    assert "between the measured apertures" in depth.note
 
 
 def test_an_unmeasured_exponent_uses_one_half_and_says_so() -> None:
     """Without a size measurement, independent pixels are assumed."""
-    limits = measure_depth_limits(_result(None), 3.0, _gaia_lookup)
+    depth = measure_point_source_depth(_result(None), 3.0, _gaia_lookup)
 
     point_sigma = NOISE * math.sqrt(math.pi * 9.0 / (math.pi * 16.0))
-    assert limits.point_source.value_mag == pytest.approx(TRUE_ZERO_POINT - 2.5 * math.log10(5 * point_sigma))
-    assert limits.point_source.assumed
-    assert "assumes independent pixels" in limits.point_source.note
-    assert limits.surface_brightness.assumed
+    assert depth.value_mag == pytest.approx(TRUE_ZERO_POINT - 2.5 * math.log10(5 * point_sigma))
+    assert depth.assumed
+    assert "assumes independent pixels" in depth.note
 
 
-def test_a_box_beyond_the_measured_apertures_is_called_an_extrapolation() -> None:
-    """A coarse pixel scale makes the box larger than the 8 px aperture."""
-    limits = measure_depth_limits(_result(_sizes(0.6), scale=0.5), 3.0, _gaia_lookup)
-
-    assert "extrapolation" in limits.surface_brightness.note
-    assert "between the measured apertures" in limits.point_source.note
+def test_an_aperture_beyond_the_measured_ones_is_called_an_extrapolation() -> None:
+    """Wide stars need an aperture larger than the widest measured one."""
+    assert "extrapolation" in measure_point_source_depth(_result(_sizes(0.6)), 30.0, _gaia_lookup).note
 
 
-def test_missing_inputs_give_not_measured_rows_with_reasons() -> None:
+def test_missing_inputs_give_a_reason() -> None:
     """No Gaia stars, no noise or no star width each say why."""
-    no_gaia = measure_depth_limits(_result(None), 3.0, None)
-    no_noise = measure_depth_limits(None, 3.0, _gaia_lookup, "the stack has no solution")
-    no_width = measure_depth_limits(_result(None), None, _gaia_lookup)
+    no_gaia = measure_point_source_depth(_result(None), 3.0, None)
+    no_noise = measure_point_source_depth(None, 3.0, _gaia_lookup, "the stack has no solution")
+    no_width = measure_point_source_depth(_result(None), None, _gaia_lookup)
 
-    assert no_gaia.point_source.value_mag is None and "no zero point" in no_gaia.point_source.note
-    assert no_noise.surface_brightness.value_mag is None
-    assert "no solution" in no_noise.surface_brightness.note
-    assert no_width.point_source.value_mag is None and "star width" in no_width.point_source.note
-    assert no_width.surface_brightness.value_mag is not None
+    assert no_gaia.value_mag is None and "no zero point" in no_gaia.note
+    assert no_noise.value_mag is None and "no solution" in no_noise.note
+    assert no_width.value_mag is None and "star width" in no_width.note
 
 
-def test_the_rows_carry_the_value_the_uncertainty_and_the_assumed_status() -> None:
-    """Stored rows have the right metric, status and reasons."""
-    rows = depth_limit_measurements(StackNoiseOutcome(_result(None)), 3.0, _gaia_lookup, CONTEXT, SUBJECT)
-    names = [row.metric for row in rows]
-    assert names == [
-        STACKING_POINT_SOURCE_DEPTH_5SIGMA_MAG,
-        STACKING_SURFACE_BRIGHTNESS_LIMIT_3SIGMA_10ARCSEC_MAG_PER_ARCSEC2,
-    ]
-    assert all(row.status == MeasurementStatus.ASSUMED for row in rows)
-    assert all(row.uncertainty is not None and row.sample_count == 4 for row in rows)
+def test_the_row_carries_the_value_the_uncertainty_and_the_assumed_status() -> None:
+    """The stored row has the right metric, status and reason."""
+    row = depth_limit_measurement(StackNoiseOutcome(_result(None)), 3.0, _gaia_lookup, CONTEXT, SUBJECT)
+    assert row.metric == STACKING_POINT_SOURCE_DEPTH_5SIGMA_MAG
+    assert row.status == MeasurementStatus.ASSUMED
+    assert row.uncertainty is not None and row.sample_count == 4
 
-    missing = depth_limit_measurements(StackNoiseOutcome(None, "no noise"), 3.0, None, CONTEXT, SUBJECT)
-    assert all(row.status == MeasurementStatus.NOT_MEASURED and "no noise" in row.reason for row in missing)
+    missing = depth_limit_measurement(StackNoiseOutcome(None, "no noise"), 3.0, None, CONTEXT, SUBJECT)
+    assert missing.status == MeasurementStatus.NOT_MEASURED and "no noise" in missing.reason

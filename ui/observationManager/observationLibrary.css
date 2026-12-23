@@ -35,6 +35,11 @@
     border-bottom: none;
 }
 
+/* The row is as tall as its title bar; a suggestion's reason opens below it. */
+.observation-row .card__body {
+    padding: 0;
+}
+
 .observation-row .card__title {
     min-width: 0;
     overflow: hidden;
@@ -95,7 +100,7 @@
     white-space: nowrap;
 }
 
-/* Refresh suggestions sits at the top of the Suggested tab, above the cards it refreshes. */
+/* Refresh suggestions sits at the top of the Observations tab, above the cards it refreshes. */
 .observation-library__tab-actions {
     display: flex;
     justify-content: flex-end;
@@ -136,8 +141,51 @@
     min-width: 0;
 }
 
+/* The arrow and the X of a suggestion lie over the right end of the card's title bar. */
+.observation-row-wrap {
+    position: relative;
+}
+
+.observation-row--suggestion .card__header {
+    padding-right: calc(2 * var(--button-height-small) + var(--space-2));
+}
+
+.observation-row__actions {
+    position: absolute;
+    top: 3px;
+    right: var(--space-1);
+    display: flex;
+}
+
+.observation-row__meta {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.observation-row__time {
+    color: var(--text-muted);
+    font-size: var(--compact-font-size);
+}
+
+.observation-row__arrow {
+    display: inline-block;
+    transition: transform var(--motion-duration-panel) var(--motion-ease-panel);
+}
+
+.observation-row__arrow--open {
+    transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .observation-row__arrow {
+        transition: none;
+    }
+}
+
 .observation-row__explanation {
-    padding: 0 var(--space-2) var(--space-2);
+    padding: var(--space-1) var(--space-2) var(--space-2);
     color: var(--text-muted);
     font-size: var(--compact-font-size);
 }

@@ -3,7 +3,7 @@
  * @fileoverview Reads how the mount was pointed on past nights for the Planetarium
  * display: the list of nights, the chosen night's alignments, and the view the sky
  * map draws: the chosen night, the newest alignment of each target, or nothing at
- * all with "No Session Selected". The alignments come with their tracking
+ * all with "No Night Selected". The alignments come with their tracking
  * statistics from the library.
  *
  * Extracted from PlanetariumDisplay to keep the root component focused on
@@ -96,7 +96,7 @@ export const useAlignmentSessionData = (
       }
     } catch (err) {
       if (!(err instanceof Error && err.name === 'AbortError')) {
-        console.error('Failed to list alignment sessions:', err);
+        console.error('Failed to list the nights with alignments:', err);
       }
     }
   }, []);
@@ -121,7 +121,7 @@ export const useAlignmentSessionData = (
         if (active) setSessionAlignmentTargets(placedAlignments(alignments ?? []));
       } catch (err) {
         if (!(err instanceof Error && err.name === 'AbortError')) {
-          console.error(`Failed to fetch alignment for session ${selectedSessionId}:`, err);
+          console.error(`Failed to fetch alignment for night ${selectedSessionId}:`, err);
         }
       }
     };
@@ -132,7 +132,7 @@ export const useAlignmentSessionData = (
     };
   }, [selectedSessionId]);
 
-  // With "No Session Selected" the sky shows no session at all: no pointings,
+  // With "No Night Selected" the sky shows no night at all: no pointings,
   // sync markers, error arrows or polar alignment. The user picks a session
   // in the toolbar to see one.
   const activeAlignmentTargets = selectedSessionId

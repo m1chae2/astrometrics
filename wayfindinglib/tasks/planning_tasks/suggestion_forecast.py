@@ -27,6 +27,7 @@ it is.
 import hashlib
 import json
 import math
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -39,6 +40,11 @@ from astropy.time import Time
 
 from astrometricslib import CaptureSetting, FilterType, Target, Telescope
 from astrometricslib.parameters import resolve_parameter
+from wayfindinglib.analytics.result_quality.allowed_capture_values import (
+    AllowedCaptureValues,
+    allowed_capture_values_for_camera,
+    usable_offset,
+)
 from wayfindinglib.analytics.result_quality.capture_overheads import (
     AUTOFOCUS_RUNS_PER_HOUR,
     DITHER_EVERY_FRAMES,
@@ -46,17 +52,12 @@ from wayfindinglib.analytics.result_quality.capture_overheads import (
     estimate_capture_overheads,
     imaging_clock_seconds,
 )
-from wayfindinglib.analytics.result_quality.efficiency import FrameObservation, baseline_key
+from wayfindinglib.analytics.result_quality.frame_observations import FrameObservation, equipment_key
 from wayfindinglib.analytics.result_quality.library_inputs import (
     LibraryInputs,
     build_target_observations,
     dominant_setting,
     target_direction,
-)
-from wayfindinglib.analytics.result_quality.report_rules import duration_text
-from wayfindinglib.analytics.result_quality.science_goal import (
-    science_goal_for_setting,
-    science_goal_for_target,
 )
 from wayfindinglib.analytics.result_quality.sky_model import SkyModel, predict_sky_rate_at
 from wayfindinglib.analytics.result_quality.stack_frames import (
@@ -71,10 +72,8 @@ from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
 from wayfindinglib.models.planning.observation import ExposureRequest, FrameType
 from wayfindinglib.models.planning.planning_config import PlanningConfig
 from wayfindinglib.models.planning.stored_plan import SuggestionRecord
-from wayfindinglib.models.quality.efficiency import ScienceGoal
 from wayfindinglib.tasks.planning_tasks.night_window import resolve_night_window
 from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
-from wayfindinglib.tasks.planning_tasks.target_report_inputs import is_star_target, setup_in_use
 from wayfindinglib.tasks.planning_tasks.visibility_tasks import effective_altitude_floor
 
 __all__ = ["ClearSpan", "NightSky", "Outlook", "SuggestionForecast", "Verdict", "why_never_suggested"]
@@ -170,27 +169,77 @@ def why_never_suggested(target: Target) -> str:
         return cause
     if any(stack.asteroids for stack in target.stacks):
         return "It is an asteroid search."
-    return "It is a star." if is_star_target(target) else ""
+    return "It is a star." if _is_star(target) else ""
 
 
-def _use_of(goal: ScienceGoal) -> str:
-    """Name what a science goal uses the pictures for.
+_DEEP_SKY_NAME = re.compile(r"^(NGC|IC)[\s_]*\d", re.IGNORECASE)
+"""An NGC or IC number at the start of a target id, such as "NGC 6888"."""
+
+
+def _is_star(target: Target) -> bool:
+    """Say whether a target is a star or a body of the solar system.
+
+    An NGC or IC object is never one: SIMBAD lists NGC 6888, the Crescent
+    Nebula, as the star inside it. A target whose kind no catalog gave counts
+    as a star when its name is not that of a cataloged deep-sky object.
 
     Parameters
     ----------
-    goal : `ScienceGoal`
-        The goal.
+    target : `Target`
+        The target.
+
+    Returns
+    -------
+    is_star : `bool`
+        `True` for a star, a planet, the Moon, the Sun or a comet.
+    """
+    category = target._category
+    if category == "star":
+        return not _DEEP_SKY_NAME.match(target.id.strip())
+    return category == "solar_system" or (category is None and target._designation.value == "star")
+
+
+def _use_of(target: Target, setting: CaptureSetting | None, has_photometry: bool) -> str:
+    """Name what a stack is used for.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    setting : `CaptureSetting` or `None`
+        The setting most of the stack's frames were taken with. With `None`
+        the frames of the target decide.
+    has_photometry : `bool`
+        Whether photometry has been run on the target.
 
     Returns
     -------
     use : `str`
         ``"imaging"``, ``"photometry"`` or ``"spectroscopy"``.
     """
-    if goal == ScienceGoal.SLITLESS_SPECTRAL_RESOLUTION:
+    if setting is None:
+        is_spectral = 2 * sum(frame.is_spectral for frame in target.frames) > len(target.frames)
+    else:
+        is_spectral = setting.filter_name is not None and setting.is_spectral
+    if is_spectral:
         return "spectroscopy"
-    if goal in (ScienceGoal.BRIGHT_STAR_PHOTOMETRY, ScienceGoal.PERIOD_DETECTION):
-        return "photometry"
-    return "imaging"
+    return "photometry" if has_photometry else "imaging"
+
+
+def _duration_text(seconds: float) -> str:
+    """Write a duration for the reason of a suggestion.
+
+    Parameters
+    ----------
+    seconds : `float`
+        The duration, in seconds.
+
+    Returns
+    -------
+    text : `str`
+        Minutes below two hours (``"35 min"``), else hours (``"3.5 h"``).
+    """
+    return f"{seconds / 60.0:.0f} min" if seconds < 7200.0 else f"{seconds / 3600.0:.1f} h"
 
 
 class NightSky:
@@ -284,10 +333,13 @@ class SuggestionForecast:
 
     def __init__(self, context: PlanningContext, night: str | None) -> None:
         self._astrometrics = context.astrometrics
-        self.setup = setup_in_use(context.astrometrics)
+        # New frames are taken with the default setup, which follows the
+        # equipment chosen in the app.
+        self.setup = context.astrometrics.equipment.get_default()
         self.inputs = LibraryInputs(context.astrometrics, context.butler, context.config)
         self.sky: NightSky | None = None
         self._models: dict[str, SkyModel] = {}
+        self._allowed: dict[str, AllowedCaptureValues] = {}
         if night is not None:
             from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
 
@@ -319,6 +371,26 @@ class SuggestionForecast:
         """
         direction = target_direction(target)
         return None if self.sky is None or direction is None else self.sky.clear_span(*direction)
+
+    def _offset_for(self, setting: CaptureSetting) -> int | None:
+        """Give the offset to take more frames of a setting with.
+
+        Parameters
+        ----------
+        setting : `CaptureSetting`
+            The setting of the frames already taken.
+
+        Returns
+        -------
+        offset : `int` or `None`
+            An offset the camera may use (see `usable_offset`).
+        """
+        allowed = self._allowed.get(setting.camera)
+        if allowed is None:
+            allowed = self._allowed[setting.camera] = allowed_capture_values_for_camera(
+                self._astrometrics, setting.camera, self._settings.values()
+            )
+        return usable_offset(allowed, setting)
 
     def overheads(self, exposure_s: float | None, filter_name: str | None = None) -> CaptureOverheads:
         """Give the time lost between exposures, reading the records once.
@@ -437,13 +509,7 @@ class SuggestionForecast:
         for stack in stacks:
             members = set(stack.frame_ids)
             own = [observation for observation in observations if observation.frame_id in members]
-            setting = dominant_setting(own)
-            goal = (
-                science_goal_for_target(target, has_photometry=has_photometry)
-                if setting is None
-                else science_goal_for_setting(target, setting, has_photometry=has_photometry)
-            )
-            use = _use_of(goal)
+            use = _use_of(target, dominant_setting(own), has_photometry)
             if use not in by_use or by_use[use][0].exposure_s < stack.exposure_s:
                 by_use[use] = (stack, own)
         return [(use, stack, own) for use, (stack, own) in by_use.items()]
@@ -466,7 +532,7 @@ class SuggestionForecast:
             Electrons per second per pixel, or `None` for the sky of the past
             frames.
         """
-        model = self._models.get(baseline_key(setting))
+        model = self._models.get(equipment_key(setting))
         direction = target_direction(target)
         if model is None or span is None or direction is None:
             return None
@@ -554,7 +620,7 @@ class SuggestionForecast:
             return Outlook(target.id, Verdict.UNKNOWN, "They have no stack made with the setup in use.")
         thing = "stacked spectrum" if use == "spectroscopy" else "image"
         more, now = (
-            duration_text(round(seconds / 60.0) * 60.0) for seconds in (count * length, stack.exposure_s)
+            _duration_text(round(seconds / 60.0) * 60.0) for seconds in (count * length, stack.exposure_s)
         )
         reason = (
             f"Another {more} of exposure would make the {thing} about "
@@ -580,7 +646,7 @@ class SuggestionForecast:
                 exposure_s=length,
                 count=count,
                 gain=setting.gain,
-                offset=setting.offset,
+                offset=self._offset_for(setting),
                 binning=setting.binning,
             ),
             suggestion=SuggestionRecord(

@@ -71,7 +71,7 @@ This notebook shows how to check how high a target stands in the sky tonight and
 :link: /notebooks/wayfinding/control/telescope_control
 :link-type: doc
 
-This notebook shows how to read the state of the mount, how to record guiding and weather samples for one session and how to copy frames from the observatory computer.
+This notebook shows how to read the state of the mount and how to copy frames from the observatory computer.
 :::
 
 ::::

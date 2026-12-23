@@ -1,10 +1,10 @@
 """Purpose: The steps an imaging queue entry takes, built on the control work.
 
-Description: `advance_session` runs one cycle of an observing session's
-queue, but every step that touches hardware is handed to it as
-`SessionRunnerDependencies`. `imaging_dependencies` builds those steps
-for an imaging queue from the shared `ControlContext` and the functions
-behind `observatory` (library code does not call the public objects):
+Description: `advance_run` runs one cycle of a run's queue, but every step
+that touches hardware is handed to it as `RunDependencies`.
+`imaging_dependencies` builds those steps for an imaging queue from the shared
+`ControlContext` and the functions behind `observatory` (library code does not
+call the public objects):
 
 - the safety gate reads a fresh safety assessment
   (`hardware_operations.refresh_safety_assessment`); "unknown" counts as
@@ -40,7 +40,7 @@ from wayfindinglib.models.policy.delegation import ObservatoryCapability
 from wayfindinglib.tasks.control_tasks import hardware_operations
 from wayfindinglib.tasks.control_tasks.centering import SETTLE_SECONDS, slew_to
 from wayfindinglib.tasks.control_tasks.imaging_capture import capture_frames
-from wayfindinglib.tasks.execution_tasks.session_runner import ActionDisposition, SessionRunnerDependencies
+from wayfindinglib.tasks.execution_tasks.queue_step import ActionDisposition, RunDependencies
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -48,7 +48,7 @@ if TYPE_CHECKING:
     from astrometricslib import FilterType
     from wayfindinglib.api.observatory.context import ControlContext
     from wayfindinglib.models.session.meridian_flip import MeridianFlipOutcome
-    from wayfindinglib.models.session.observation_session import ObservationSession, QueuedObservation
+    from wayfindinglib.models.session.package_run_state import PackageRunState, QueuedObservation
 
 __all__ = ["RunRecorder", "capture_entry", "filter_name", "imaging_dependencies"]
 
@@ -80,7 +80,7 @@ class RunRecorder(Protocol):
     def frame_taken(self, entry: QueuedObservation, request_index: int) -> None:
         """Store that an exposure request gave one more frame."""
 
-    def checkpoint(self, session: ObservationSession) -> None:
+    def checkpoint(self, state: PackageRunState) -> None:
         """Store the state at the end of a cycle."""
 
 
@@ -194,7 +194,7 @@ def _no_flip(entry: QueuedObservation) -> MeridianFlipOutcome:
     raise ConflictError(f"Meridian flips are not run for the imaging queue (entry {entry.id}).")
 
 
-def imaging_dependencies(context: ControlContext, recorder: RunRecorder) -> SessionRunnerDependencies:
+def imaging_dependencies(context: ControlContext, recorder: RunRecorder) -> RunDependencies:
     """Build the queue-cycle steps for an imaging queue.
 
     Parameters
@@ -206,8 +206,8 @@ def imaging_dependencies(context: ControlContext, recorder: RunRecorder) -> Sess
 
     Returns
     -------
-    dependencies : `SessionRunnerDependencies`
-        The steps `advance_session` needs.
+    dependencies : `RunDependencies`
+        The steps `advance_run` needs.
     """
 
     def actions(entry: QueuedObservation) -> list[ActionDisposition]:
@@ -235,7 +235,7 @@ def imaging_dependencies(context: ControlContext, recorder: RunRecorder) -> Sess
         """
         return hardware_operations.refresh_safety_assessment(context)
 
-    return SessionRunnerDependencies(
+    return RunDependencies(
         delegation_policy=context.delegation_policy(),
         get_safety_assessment=assessment,
         required_device_states=lambda entry: [],

@@ -28,14 +28,12 @@ from astrometricslib.pipelines.stacking import stage
 from astrometricslib.pipelines.stacking.metrics import (
     GATE_METRIC_BY_NAME,
     STACKING_APERTURE_SET_NUMBER,
-    STACKING_EFFECTIVE_FRAME_COUNT,
     STACKING_EFFECTIVE_TIME_S,
     STACKING_EMPTY_APERTURE_NOISE_NORMALIZED,
     STACKING_EMPTY_APERTURE_NOISE_STACK_UNIT,
     STACKING_FRAME_WEIGHT,
     STACKING_GATE_NEGATIVE_PIXELS,
     STACKING_NEGATIVE_PIXEL_MAX_FRACTION,
-    STACKING_NOISE_REFERENCE_FLUX_STACK_UNIT,
     STACKING_NOTICE_QUALITY_ASSUMED,
 )
 from astrometricslib.pipelines.stacking.post_processing import record_quality
@@ -166,23 +164,21 @@ def test_every_gate_is_stored_with_its_outcome_and_a_negative_pixel_limit_in_fra
 
 
 def test_noise_rows_carry_their_uncertainty_and_sample_count() -> None:
-    """Noise, reference flux and ratio carry their errors."""
+    """The noise and its ratio to the reference stars carry their errors."""
     measurements = _measurements()
     noise = _by_metric(measurements, STACKING_EMPTY_APERTURE_NOISE_STACK_UNIT)[0]
-    reference = _by_metric(measurements, STACKING_NOISE_REFERENCE_FLUX_STACK_UNIT)[0]
     ratio = _by_metric(measurements, STACKING_EMPTY_APERTURE_NOISE_NORMALIZED)[0]
-    assert (noise.sample_count, reference.sample_count, ratio.sample_count) == (100, 10, 100)
+    assert (noise.sample_count, ratio.sample_count) == (100, 100)
     assert noise.uncertainty == pytest.approx(0.00014)
-    assert ratio.value == pytest.approx(noise.value / reference.value)
+    assert ratio.value == pytest.approx(fixture_noise_outcome().result.normalized_noise)
 
 
-def test_no_solution_gives_three_not_measured_noise_rows_with_the_reason() -> None:
+def test_no_solution_gives_not_measured_noise_rows_with_the_reason() -> None:
     """Noise rows say why they are missing; the rest is stored."""
     outcome = StackNoiseOutcome(None, NO_WCS_REASON)
     measurements = _measurements(noise=outcome)
     for metric in (
         STACKING_EMPTY_APERTURE_NOISE_STACK_UNIT,
-        STACKING_NOISE_REFERENCE_FLUX_STACK_UNIT,
         STACKING_EMPTY_APERTURE_NOISE_NORMALIZED,
     ):
         row = _by_metric(measurements, metric)[0]
@@ -212,7 +208,6 @@ def test_measured_noise_rows_name_the_apertures_and_the_depth_that_defined_them(
     measurements = _measurements(noise=outcome)
     for metric in (
         STACKING_EMPTY_APERTURE_NOISE_STACK_UNIT,
-        STACKING_NOISE_REFERENCE_FLUX_STACK_UNIT,
         STACKING_EMPTY_APERTURE_NOISE_NORMALIZED,
     ):
         assert note in _by_metric(measurements, metric)[0].reason
@@ -292,11 +287,9 @@ def test_one_weight_row_per_member_frame_and_the_weights_have_mean_one() -> None
     assert all(row.subject.level is SubjectLevel.FRAME for row in rows)
     assert sum(row.value for row in rows) / len(rows) == pytest.approx(1.0)
     assert {row.subject.observing_night_id is not None for row in rows} == {True}
-    count = _by_metric(_measurements(), STACKING_EFFECTIVE_FRAME_COUNT)[0]
-    assert count.value == pytest.approx(9.0 / 5.0)
-    assert count.sample_count == 2
     seconds = _by_metric(_measurements(), STACKING_EFFECTIVE_TIME_S)[0]
     assert seconds.value == pytest.approx(9.0 / (1 / 60 + 4 / 120))
+    assert seconds.sample_count == 2
 
 
 def test_unknown_weights_still_record_membership() -> None:
@@ -310,9 +303,7 @@ def test_unknown_weights_still_record_membership() -> None:
     rows = _by_metric(measurements, STACKING_FRAME_WEIGHT)
     assert len(rows) == 2
     assert all(row.status is MeasurementStatus.NOT_MEASURED and "-weight=noise" in row.reason for row in rows)
-    assert (
-        _by_metric(measurements, STACKING_EFFECTIVE_FRAME_COUNT)[0].status is MeasurementStatus.NOT_MEASURED
-    )
+    assert _by_metric(measurements, STACKING_EFFECTIVE_TIME_S)[0].status is MeasurementStatus.NOT_MEASURED
 
 
 def test_an_uncertain_member_list_marks_the_rows_assumed() -> None:

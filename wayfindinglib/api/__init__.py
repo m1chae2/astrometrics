@@ -1,10 +1,9 @@
-"""Purpose: The three sub-APIs of the Wayfinder.
+"""Purpose: The two sub-APIs of the Wayfinder.
 
 Description: `Observatory` (the telescope and everything around it, and the
-run of a night), `Planner` (decide what to observe) and `ObservationReview`
-(what a target's data are worth) live here, in `observatory/`, `planner/` and
-`review/`. `Wayfinder` builds them; never import `wayfindinglib.tasks` or
-`wayfindinglib.drivers` directly.
+run of a night) and `Planner` (decide what to observe) live here, in
+`observatory/` and `planner/`. `Wayfinder` builds them; never import
+`wayfindinglib.tasks` or `wayfindinglib.drivers` directly.
 
 Each name is loaded on first use (module `__getattr__`, PEP 562) from the
 lookup table below. Loading `observatory` eagerly would make importing
@@ -18,10 +17,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from wayfindinglib.api.observatory import Observatory
     from wayfindinglib.api.planner import Planner
-    from wayfindinglib.api.review import ObservationReview
 
 __all__ = [
-    "ObservationReview",
     "Observatory",
     "Planner",
 ]
@@ -48,7 +45,6 @@ def __getattr__(name: str) -> type:
     lazy_exports = {
         "Observatory": "wayfindinglib.api.observatory",
         "Planner": "wayfindinglib.api.planner",
-        "ObservationReview": "wayfindinglib.api.review",
     }
     if name not in lazy_exports:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

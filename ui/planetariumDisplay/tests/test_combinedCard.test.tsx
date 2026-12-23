@@ -51,7 +51,7 @@ describe('combined card for the same target', () => {
     const card = screen.getByRole('dialog');
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(within(card).getAllByRole('button', { name: 'Close panel' })).toHaveLength(1);
-    expect(within(card).getByText('Session alignment')).toBeTruthy();
+    expect(within(card).getByText('Alignment')).toBeTruthy();
     expect(within(card).getByText('ALIGNED')).toBeTruthy();
     expect(within(card).getByText('Tracking Dispersion (RMS)')).toBeTruthy();
     await userEvent.setup().click(within(card).getByRole('button', { name: 'Close panel' }));
@@ -72,7 +72,7 @@ describe('single-content cards', () => {
   /** An object with no alignment shows no section. */
   it('shows only the object when there is no alignment', () => {
     wrap(<PlanetariumInfoCard source={object as any} observerLocation={null} onClose={vi.fn()} />);
-    expect(screen.queryByText('Session alignment')).toBeNull();
+    expect(screen.queryByText('Alignment')).toBeNull();
     expect(screen.getByText('Alt/Az')).toBeTruthy();
   });
 
@@ -80,9 +80,9 @@ describe('single-content cards', () => {
   it('shows only the alignment when no object matches', () => {
     const source = { ...object, id: 'sess-m31', name: 'Sync: M 31', type: 'alignment', alignmentSession: session };
     wrap(<AlignmentPointCard source={source as any} observerLocation={null} onClose={vi.fn()} />);
-    expect(screen.getByText('1103 Frames Session')).toBeTruthy();
+    expect(screen.getByText('1103 Frames')).toBeTruthy();
     expect(screen.getByText('Altitude / Azimuth')).toBeTruthy();
-    expect(screen.queryByText('Session alignment')).toBeNull();
+    expect(screen.queryByText('Alignment')).toBeNull();
   });
 });
 

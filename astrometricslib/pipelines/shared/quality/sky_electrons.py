@@ -1,9 +1,9 @@
-"""Measuring the sky brightness and the noise it brings, in electrons.
+"""Measuring the sky brightness in electrons.
 
 The sky level is a sigma-clipped mean, found with the same estimator as the
-bias level. With the camera's gain it gives the sky in electrons, and the
-expected photon noise follows. The read noise of the camera at the frame's
-setting comes from the camera profile. The sky includes dark current and amp
+bias level. With the camera's gain it gives the sky in electrons. The read
+noise of the camera at the frame's setting comes from the camera profile, for
+the noise a stack is expected to have. The sky includes dark current and amp
 glow; for a camera with no recorded sensor temperature it is stored as
 ``assumed``.
 
@@ -11,7 +11,6 @@ glow; for a camera with no recorded sensor temperature it is stored as
 results as measurements.
 """
 
-import math
 from dataclasses import dataclass
 
 from astrometricslib.models.camera_profile import CameraProfile, ProvenancedValue, ProvenanceKind
@@ -26,11 +25,6 @@ class SkyElectrons:
     ----------
     rate_e_per_s_per_px : `float` or `None`
         Sky electrons per second per pixel.
-    noise_e : `float` or `None`
-        The expected photon (Poisson) noise of the sky in one exposure, per
-        pixel: the square root of the sky electrons. It is not the measured
-        scatter of the pixels, which also holds read noise, dark current and
-        the faint stars.
     background_adu : `float` or `None`
         The sigma-clipped mean of the plane, in ADU.
     reason : `str`
@@ -40,7 +34,6 @@ class SkyElectrons:
     """
 
     rate_e_per_s_per_px: float | None = None
-    noise_e: float | None = None
     background_adu: float | None = None
     reason: str = ""
     gain_is_measured: bool = False
@@ -128,9 +121,8 @@ def measure_sky_electrons(
     The sky signal in ADU is the background minus the bias level (the constant
     the camera adds to every pixel, which the raw frame carries in its pixel
     values; the header's ``OFFSET`` card is a camera setting, not that level in
-    ADU). The signal times the gain is the sky in electrons for one exposure,
-    and its square root is the expected photon counting (Poisson) noise of that
-    sky per pixel. Dark current and amp glow (light from the sensor's own
+    ADU). The signal times the gain is the sky in electrons for one exposure.
+    Dark current and amp glow (light from the sensor's own
     electronics) are inside the signal, because no dark frame is subtracted.
 
     Parameters
@@ -154,7 +146,7 @@ def measure_sky_electrons(
     Returns
     -------
     sky : `SkyElectrons`
-        The rate and noise, or the reason they are missing.
+        The rate, or the reason it is missing.
     """
     if gain is None:
         return SkyElectrons(background_adu=background_adu, reason=gain_reason or "no gain for this setting")
@@ -181,7 +173,6 @@ def measure_sky_electrons(
     sky_electrons = signal_adu * gain.value
     return SkyElectrons(
         rate_e_per_s_per_px=sky_electrons / exposure_s,
-        noise_e=math.sqrt(sky_electrons),
         background_adu=background_adu,
         reason=(
             f"clipped-mean background {background_adu:.1f} ADU minus bias level "

@@ -16,11 +16,11 @@ times noisier than a plain sum of the same frames (measured 2026-09-20).
 
 The fix here has three parts:
 
-1. Split the frames into groups that share one exposure length and one
-   ISO (`split_frames_by_exposure`). Each group is stacked on its own, where
-   the usual recipe is safe. A length with only a few frames joins the
-   nearest group of its own ISO, but only within
-   `MAXIMUM_EXPOSURE_FOLD_RATIO`: a folded
+1. Split the frames into groups that share one exposure length, one ISO
+   and one camera offset (`split_frames_by_exposure`). Each group is
+   stacked on its own, where the usual recipe is safe. A length with only a
+   few frames joins the nearest group of its own ISO and offset, but only
+   within `MAXIMUM_EXPOSURE_FOLD_RATIO`: a folded
    frame is scaled by the exposure ratio, so its noise grows by that
    factor. A length with no group that near is left out of the stack
    (`plan_exposure_folding`), and the frame screening records it.
@@ -179,6 +179,9 @@ class ExposureFolding:
         For each frame, the ISO of the group it lands in, or `None` when the
         frames' ISO is not used (no ISO was given). Empty when the plan keeps
         everything in one group.
+    group_offsets : `list` [`int`]
+        The camera offset of the group each frame lands in. Empty when no
+        groups were made.
     left_out_reasons : `list` [`str` or `None`]
         For each frame, `None` when it is stacked, or a plain sentence when it
         is left out of the stack: its length has too few frames to stack on
@@ -188,6 +191,23 @@ class ExposureFolding:
     group_lengths: list[float | None]
     left_out_reasons: list[str | None]
     group_isos: list[float | None] = field(default_factory=list)
+    group_offsets: list[int] = field(default_factory=list)
+
+
+_GroupKey = tuple[float, float | None, int]
+"""What the frames of a group share: exposure length, ISO and camera offset."""
+
+
+def _frame_offset(frame: Any) -> int:
+    """Read a frame's camera offset.
+
+    Returns
+    -------
+    offset : `int`
+        The offset. A frame that does not state one counts as 0, the way the
+        calibration library files it.
+    """
+    return int(frame.capture.offset or 0)
 
 
 def _ratio_between(first: float, second: float) -> float:
@@ -211,6 +231,7 @@ def plan_exposure_folding(
     minimum_frames_per_group: int | None = None,
     maximum_fold_ratio: float | None = None,
     isos: Sequence[float | None] | None = None,
+    offsets: Sequence[int] | None = None,
 ) -> ExposureFolding:
     """Say which group each frame lands in, and which frames are left out.
 
@@ -220,7 +241,10 @@ def plan_exposure_folding(
     only into a group of its own ISO: counts per second cannot be compared
     across ISOs without a measured gain, and the raw sky differs by the ISO
     ratio alone. A frame with no readable ISO counts as its own ISO, so a set
-    of frames with no ISO at all is grouped by exposure length only. A length
+    of frames with no ISO at all is grouped by exposure length only. The camera
+    offset (the level the camera adds to every pixel) follows the same rule: a
+    group is calibrated with one set of darks and bias frames, which only
+    removes the offset it was taken at. A length
     that has fewer than
     `minimum_frames_per_group` frames is folded into the group with the
     nearest length (nearest in ratio, so 2 s is nearer to 1 s than to 5 s),
@@ -246,6 +270,9 @@ def plan_exposure_folding(
     isos : `Sequence` [`float` or `None`], optional
         The ISO of each frame, or `None` for a frame whose ISO cannot be
         read. Left out, every frame counts as having no ISO.
+    offsets : `Sequence` [`int`], optional
+        The camera offset of each frame. Left out, every frame counts as
+        having the same one.
 
     Returns
     -------
@@ -267,37 +294,43 @@ def plan_exposure_folding(
     frame_isos: list[float | None] = [None] * count if isos is None else list(isos)
     if len(frame_isos) != count:
         frame_isos = [None] * count
+    frame_offsets = [0] * count if offsets is None else list(offsets)
     keys = [
-        (exposure_group_key(exposure), iso)
-        for exposure, iso in zip(exposures_seconds, frame_isos, strict=True)
+        (exposure_group_key(exposure), iso, offset)
+        for exposure, iso, offset in zip(exposures_seconds, frame_isos, frame_offsets, strict=True)
         if exposure is not None
     ]
-    frames_per_key: dict[tuple[float, float | None], int] = defaultdict(int)
+    frames_per_key: dict[_GroupKey, int] = defaultdict(int)
     for key in keys:
         frames_per_key[key] += 1
     if len(frames_per_key) == 1:
-        return ExposureFolding([key[0] for key in keys], [None] * count, [key[1] for key in keys])
+        return ExposureFolding(
+            [key[0] for key in keys], [None] * count, [key[1] for key in keys], [key[2] for key in keys]
+        )
     large = [key for key, frames in frames_per_key.items() if frames >= minimum_frames_per_group]
     if not large:
         return ExposureFolding([None] * count, [None] * count)
     mixed_isos = len({key[1] for key in frames_per_key}) > 1
-    destination: dict[tuple[float, float | None], tuple[float, float | None]] = {}
-    left_out_reason: dict[tuple[float, float | None], str] = {}
+    mixed_offsets = len({key[2] for key in frames_per_key}) > 1
+    destination: dict[_GroupKey, _GroupKey] = {}
+    left_out_reason: dict[_GroupKey, str] = {}
     for key in frames_per_key:
         if key in large:
             destination[key] = key
             continue
-        same_iso = [large_key for large_key in large if large_key[1] == key[1]]
-        iso_text = f" at ISO {key[1]:g}" if mixed_isos and key[1] is not None else ""
-        if not same_iso:
+        same_setting = [large_key for large_key in large if large_key[1:] == key[1:]]
+        setting_text = f" at ISO {key[1]:g}" if mixed_isos and key[1] is not None else ""
+        if mixed_offsets:
+            setting_text += f" at offset {key[2]:g}"
+        if not same_setting:
             destination[key] = key
             left_out_reason[key] = (
-                f"exposure {key[0]:g} s{iso_text} has too few frames ({frames_per_key[key]}) to stack on "
-                "its own and no group of that ISO to fold into"
+                f"exposure {key[0]:g} s{setting_text} has too few frames ({frames_per_key[key]}) to stack on "
+                f"its own and no group of that {'ISO and offset' if mixed_offsets else 'ISO'} to fold into"
             )
             continue
         nearest = min(
-            same_iso,
+            same_setting,
             key=lambda large_key, small_key=key: math.log(_ratio_between(large_key[0], small_key[0])),
         )
         # A small tolerance keeps a ratio of exactly the limit (30 s against
@@ -307,13 +340,14 @@ def plan_exposure_folding(
         else:
             destination[key] = key
             left_out_reason[key] = (
-                f"exposure {key[0]:g} s{iso_text} is more than {maximum_fold_ratio:g}x from the nearest "
+                f"exposure {key[0]:g} s{setting_text} is more than {maximum_fold_ratio:g}x from the nearest "
                 f"group ({nearest[0]:g} s) and has too few frames ({frames_per_key[key]}) to stack on its own"
             )
     return ExposureFolding(
         [destination[key][0] for key in keys],
         [left_out_reason.get(key) for key in keys],
         [destination[key][1] for key in keys],
+        [destination[key][2] for key in keys],
     )
 
 
@@ -406,6 +440,7 @@ def _plan_frames(
             minimum_frames_per_group,
             maximum_fold_ratio,
             [frame_gain_value(frame) for frame in chosen],
+            [_frame_offset(frame) for frame in chosen],
         )
 
     folding = plan(frames)
@@ -420,7 +455,7 @@ def _plan_frames(
         reason if is_put_back(frame) or next(reasons_of_others) is not None else None
         for frame, reason in zip(frames, folding.left_out_reasons, strict=True)
     ]
-    return ExposureFolding(folding.group_lengths, reasons, folding.group_isos)
+    return ExposureFolding(folding.group_lengths, reasons, folding.group_isos, folding.group_offsets)
 
 
 def split_frames_by_exposure(
@@ -431,10 +466,10 @@ def split_frames_by_exposure(
     """Split frames into groups that share one exposure length.
 
     Frames whose exposure lengths match (to three significant figures) go in
-    one group, provided their ISO also matches: frames at different ISOs are
-    never grouped together (see `plan_exposure_folding`). A group with fewer
-    than `minimum_frames_per_group` frames is added to the group of its ISO
-    with the nearest exposure length (nearest in ratio,
+    one group, provided their ISO and camera offset also match (see
+    `plan_exposure_folding`). A group with fewer than
+    `minimum_frames_per_group` frames is added to the group of its ISO and
+    offset with the nearest exposure length (nearest in ratio,
     so 2 s is nearer to 1 s than to 5 s), unless that group is more than
     `maximum_fold_ratio` away; those frames belong to no group and are not in
     the result (`find_frames_left_out_of_exposure_groups` lists them). If any
@@ -443,10 +478,10 @@ def split_frames_by_exposure(
     together as before. The folding itself is `plan_exposure_folding`.
 
     A frame a person put back (`is_put_back`) always has a group. Where the
-    plan would leave it out, it makes a group of its own length and ISO,
-    however small, so it still gets the calibration frames that match it. When
-    everything would stay in one group, a put-back frame at another ISO makes
-    the split by ISO.
+    plan would leave it out, it makes a group of its own length, ISO and
+    offset, however small, so it still gets the calibration frames that match
+    it. When everything would stay in one group, a put-back frame at another
+    ISO, or frames at different offsets, make the split by ISO and offset.
 
     Parameters
     ----------
@@ -463,19 +498,20 @@ def split_frames_by_exposure(
         The groups, shortest exposure first. Always at least one.
     """
     exposures = [frame_exposure_s(frame) for frame in frames]
-    isos = [frame_gain_value(frame) for frame in frames]
+    settings = [(frame_gain_value(frame), _frame_offset(frame)) for frame in frames]
     folding = _plan_frames(frames, minimum_frames_per_group, maximum_fold_ratio)
     group_lengths = folding.group_lengths
     if not frames or group_lengths[0] is None:
-        if len(set(isos)) > 1 and any(is_put_back(frame) for frame in frames):
-            by_iso: dict[float | None, list[Any]] = defaultdict(list)
-            for frame, iso in zip(frames, isos, strict=True):
-                by_iso[iso].append(frame)
+        has_mixed_offsets = len({offset for _iso, offset in settings}) > 1
+        if has_mixed_offsets or (len(set(settings)) > 1 and any(is_put_back(frame) for frame in frames)):
+            by_setting: dict[tuple[float | None, int], list[Any]] = defaultdict(list)
+            for frame, setting in zip(frames, settings, strict=True):
+                by_setting[setting].append(frame)
             groups = [
                 ExposureGroup(
                     _mean_exposure([frame_exposure_s(frame) for frame in members]), members, gain=iso
                 )
-                for iso, members in by_iso.items()
+                for (iso, _offset), members in by_setting.items()
             ]
             return sorted(groups, key=lambda group: (group.exposure_s, group.gain or 0.0))
         return [ExposureGroup(_mean_exposure(exposures), list(frames), gain=exposure_group_iso(frames))]
@@ -484,16 +520,19 @@ def split_frames_by_exposure(
         for index, reason in enumerate(folding.left_out_reasons)
         if reason is None or is_put_back(frames[index])
     ]
-    group_keys = {(group_lengths[index], folding.group_isos[index]) for index in kept}
-    if len(group_keys) == 1:
+    keys = {
+        index: (group_lengths[index], folding.group_isos[index], folding.group_offsets[index])
+        for index in kept
+    }
+    if len(set(keys.values())) == 1:
         members = [frames[index] for index in kept]
         return [ExposureGroup(group_lengths[kept[0]], members, gain=folding.group_isos[kept[0]])]
 
-    members_by_key: dict[tuple[float, float | None], list[Any]] = defaultdict(list)
+    members_by_key: dict[_GroupKey, list[Any]] = defaultdict(list)
     for index in kept:
-        members_by_key[group_lengths[index], folding.group_isos[index]].append(frames[index])
+        members_by_key[keys[index]].append(frames[index])
     groups = []
-    for group_key in sorted(members_by_key, key=lambda key: (key[0], key[1] or 0.0)):
+    for group_key in sorted(members_by_key, key=lambda key: (key[0], key[1] or 0.0, key[2])):
         members = members_by_key[group_key]
         groups.append(
             ExposureGroup(
@@ -513,8 +552,8 @@ def find_frames_left_out_of_exposure_groups(
     """List the frames that no exposure group would take, with the reason.
 
     These are the frames `split_frames_by_exposure` leaves out of every
-    group, unless a person put them back: their exposure length and ISO have
-    too few frames to stack on their own and no group of that ISO is within
+    group, unless a person put them back: their exposure length, ISO and offset
+    have too few frames to stack on their own and no such group is within
     the fold ratio limit (`MAXIMUM_EXPOSURE_FOLD_RATIO`).
     The stacking stage records each one with its reason, so a left-out frame
     is never lost without a trace. The frame files are not touched.

@@ -76,7 +76,7 @@ _make_tool(
                 "enum": ["run", "mount", "imaging", "guiding", "safety", "equipment", "remote"],
             },
             "description": (
-                "run: the session in progress, from the newest log: the guiding of the last minutes, the "
+                "run: the night in progress, from the newest log: the guiding of the last minutes, the "
                 "latest exposures with any that look ruined, each dither, and exposure counts. mount: "
                 "position, tracking, pier side, parked state and polar alignment. imaging: camera, filter "
                 "wheel, focuser and the saved focus model. guiding: the guiding now, with its RMS error and "

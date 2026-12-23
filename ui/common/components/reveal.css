@@ -1,0 +1,33 @@
+/* Content that extends downward when it opens and folds back up when it closes (Reveal.tsx). The
+   wrapper's one row goes from 0fr to 1fr, so the content's own height never jumps; it is clipped by
+   the inner box meanwhile. */
+.reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--motion-duration-panel) var(--motion-ease-panel),
+    opacity var(--motion-duration-panel) var(--motion-ease-panel);
+}
+
+.reveal--open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+/* The fold back runs the opening's curve backward over the same time, so it mirrors the opening. */
+.reveal--closing {
+  pointer-events: none;
+  transition-timing-function: var(--motion-ease-panel-reverse), var(--motion-ease-panel-reverse);
+}
+
+.reveal__inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    transition: none;
+  }
+}

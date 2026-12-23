@@ -407,7 +407,7 @@ def _stub_sky_library(observatory: Observatory, monkeypatch: pytest.MonkeyPatch,
     astrometrics = type("Astrometrics", (), {"quality": quality})()
     monkeypatch.setattr(observatory._context, "_astrometrics", astrometrics)
     monkeypatch.setattr(sky_rate_tasks, "LibraryInputs", _Inputs)
-    monkeypatch.setattr(sky_rate_tasks, "baseline_key", lambda setting: _Model.setting_key)
+    monkeypatch.setattr(sky_rate_tasks, "equipment_key", lambda setting: _Model.setting_key)
     monkeypatch.setattr(sky_rate_tasks, "camera_gain_for_setting", lambda _astrometrics, _setting: 0.5)
     monkeypatch.setattr(
         sky_rate_tasks,

@@ -74,10 +74,10 @@ describe('ExecutionQueue pause and stop', () => {
         vi.mocked(pauseImagingSession).mockRejectedValue(new Error('no session'));
         renderStrip();
         await userEvent.click(screen.getByRole('button', { name: 'Pause Session' }));
-        expect(await screen.findByRole('alert')).toHaveTextContent('Could not pause the imaging session: no session');
+        expect(await screen.findByRole('alert')).toHaveTextContent('Could not pause imaging: no session');
         await openStopDialog();
         await userEvent.click(screen.getByRole('button', { name: 'Stop Exposures' }));
-        expect(await screen.findByRole('alert')).toHaveTextContent('Could not stop the imaging session: not safe');
+        expect(await screen.findByRole('alert')).toHaveTextContent('Could not stop imaging: not safe');
         await openStopDialog();
         await userEvent.click(screen.getByRole('button', { name: 'Park Telescope' }));
         expect(await screen.findByRole('alert')).toHaveTextContent('Could not park the telescope: not safe');

@@ -7,16 +7,9 @@ that header and check that the stacking code which reads it gets a sky
 solution back instead of an error.
 """
 
-from pathlib import Path
-
-import numpy as np
 from astropy.io import fits
 
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
-from astrometricslib.pipelines.stacking.post_processing.field_rotation import (
-    PARITY_UNKNOWN,
-    image_parity_text,
-)
 
 
 def _colour_sip_header() -> fits.Header:
@@ -54,10 +47,3 @@ def test_celestial_wcs_reads_a_colour_stack_with_sip_terms() -> None:
     wcs = celestial_wcs(_colour_sip_header())
     assert wcs is not None
     assert wcs.has_celestial
-
-
-def test_image_parity_reads_a_colour_stack_with_sip_terms(tmp_path: Path) -> None:
-    """The stack's mirror state is known for a colour stack with SIP terms."""
-    path = tmp_path / "stack.fits"
-    fits.PrimaryHDU(np.zeros((3, 100, 200), dtype=np.float32), header=_colour_sip_header()).writeto(path)
-    assert image_parity_text(str(path)) != PARITY_UNKNOWN

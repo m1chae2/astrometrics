@@ -139,10 +139,10 @@ describe('Safety limits form', () => {
             },
         }));
         await waitFor(() => expect(emitToastMock).toHaveBeenCalled());
-        expect(String(emitToastMock.mock.calls[0][0])).toContain("Ekos's copy of the session may be out of date");
+        expect(String(emitToastMock.mock.calls[0][0])).toContain("Ekos's copy of the night's package may be out of date");
         expect(emitToastMock.mock.calls[0][1]).toBe('success');
         // The note also stays in the panel as plain text, because the toast fades.
-        expect(((await screen.findAllByText(/Ekos's copy of the session may be out of date/))[0]).closest('p')).toBeTruthy();
+        expect(((await screen.findAllByText(/Ekos's copy of the night's package may be out of date/))[0]).closest('p')).toBeTruthy();
     });
 
     /** A refusal stays as visible text until dismissed. */

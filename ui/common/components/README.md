@@ -20,7 +20,7 @@ ESLint and Stylelint, the tools that check the code, enforce most of these rules
 | Need | Component |
 | --- | --- |
 | An action | `Button`, or `SplitButton` when related actions sit behind an arrow |
-| One choice from a list | `PopoverSelect`, or `SessionPicker` for a past session or the live view |
+| One choice from a list | `PopoverSelect`, or `SessionPicker` for a past night or the live view |
 | Text or a number | `TextInput`, `NumberInput` |
 | Yes or no | `Checkbox` |
 | A value in a range | `Slider` |

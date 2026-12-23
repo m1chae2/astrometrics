@@ -1,7 +1,7 @@
 """Purpose: Tests for the shared quality statement models.
 
-Description: Checks the validators of `TargetStatement`, `ProposedAction`,
-`NeedsAttention` and `QualityRule`, that the camelCase aliases work, and
+Description: Checks the validators of `TargetStatement`, `ProposedAction`
+and `QualityRule`, that the camelCase aliases work, and
 that every model survives a JSON round trip.
 """
 
@@ -12,13 +12,11 @@ from pydantic import ValidationError
 
 from astrometricslib import CaptureSetting
 from astrometricslib.reports import LimitTier, MeasurementReference, QualityLimit
-from wayfindinglib.models.quality.rule import MetricRequirement, QualityRule
+from wayfindinglib.models.quality.rule import QualityRule
 from wayfindinglib.models.quality.statements import (
     ActionClass,
-    ChecklistReturn,
     Confidence,
     ExpectedEffect,
-    NeedsAttention,
     ProposedAction,
     Severity,
     StatementKind,
@@ -67,9 +65,6 @@ def test_a_full_statement_round_trips_through_json() -> None:
         expected_effect=ExpectedEffect(noise_change_fraction=-0.29, description="Noise falls by about 29%."),
         evidence=[MeasurementReference(row_id=7)],
         limits=[QualityLimit(value=1.0, unit="arcsec", tier=LimitTier.DESIGN_ESTIMATE, derivation="x")],
-        checklist_return=ChecklistReturn(
-            item_id="a", ticked_at=datetime(2026, 10, 12, tzinfo=UTC), reason="Stars still wider."
-        ),
     )
     dumped = statement.model_dump(by_alias=True, mode="json")
     assert dumped["actionClass"] == "capture_settings"
@@ -123,16 +118,6 @@ def test_a_proposed_action_must_set_something_and_order_its_window() -> None:
     )
 
 
-def test_needs_attention_count_and_severity_agree() -> None:
-    """A worst severity exists exactly when the count is above zero."""
-    assert NeedsAttention(warning_count=0).worst_severity is None
-    assert NeedsAttention(warningCount=2, worstSeverity="warning").worst_severity == Severity.WARNING
-    with pytest.raises(ValidationError):
-        NeedsAttention(warning_count=0, worst_severity=Severity.INFO)
-    with pytest.raises(ValidationError):
-        NeedsAttention(warning_count=1)
-
-
 def _rule(**overrides: object) -> QualityRule:
     """Build a valid recommendation rule, with any field replaced.
 
@@ -145,7 +130,6 @@ def _rule(**overrides: object) -> QualityRule:
         "name": "more_frames",
         "statement_kind": StatementKind.RECOMMENDATION,
         "action_class": ActionClass.CAPTURE_SETTINGS,
-        "requires": [MetricRequirement(name="frame.star_width_moffat_arcsec", definition_version=1)],
         "register_entry": "WAY-D01",
         "confidence": Confidence.DESIGN_ESTIMATE,
         "wording": "Take {count} more frames.",
@@ -157,11 +141,10 @@ def _rule(**overrides: object) -> QualityRule:
 
 def test_a_rule_round_trips_and_uses_aliases() -> None:
     """The rule dumps with camelCase aliases and loads back equal."""
-    rule = _rule(computed_by="report_rules")
+    rule = _rule()
     dumped = rule.model_dump(by_alias=True, mode="json")
     assert dumped["statementKind"] == "recommendation"
-    assert dumped["requires"][0]["definitionVersion"] == 1
-    assert dumped["computedBy"] == "report_rules"
+    assert dumped["registerEntry"] == "WAY-D01"
     assert QualityRule.model_validate(dumped) == rule
 
 
@@ -175,8 +158,6 @@ def test_rule_validators_match_the_statement_validators() -> None:
         _rule(statement_kind=StatementKind.CONSTRAINT)
     with pytest.raises(ValidationError):
         _rule(register_entry="")
-    with pytest.raises(ValidationError):
-        MetricRequirement(name="x", definition_version=0)
     assert _rule(statement_kind=StatementKind.INSUFFICIENT_DATA, action_class=None).action_class is None
 
 
@@ -186,23 +167,3 @@ def test_a_stored_statement_without_plain_text_still_loads() -> None:
     statement = TargetStatement.model_validate(stored)
     assert statement.plain_message == ""
     assert TargetStatement.model_validate({**stored, "plainMessage": "p"}).plain_message == "p"
-
-
-def test_a_result_statement_names_no_action() -> None:
-    """A result states a finding: no action class and no proposed action."""
-    result = TargetStatement(
-        rule="r",
-        kind=StatementKind.RESULT,
-        message="m",
-        plain_message="p",
-        confidence=Confidence.DESIGN_ESTIMATE,
-    )
-    assert result.action_class is None
-    with pytest.raises(ValidationError):
-        TargetStatement(
-            rule="r",
-            kind=StatementKind.RESULT,
-            action_class=ActionClass.DATA_SELECTION,
-            message="m",
-            confidence=Confidence.DESIGN_ESTIMATE,
-        )

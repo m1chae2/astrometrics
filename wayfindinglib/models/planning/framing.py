@@ -2,10 +2,7 @@
 
 Description: Where the camera points and how it is turned. A `MosaicPanel`
 is one grid cell of a mosaic. A `Framing` is a field center, a camera
-rotation and any panels. Both live here, apart from `mosaic.py` and
-`observation_package.py`, because an observation package and an observing
-session each keep a `Framing`, and a package module cannot import the
-mosaic module without an import cycle.
+rotation and any panels. An observation keeps a `Framing`.
 """
 
 from pydantic import BaseModel, ConfigDict, Field

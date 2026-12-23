@@ -126,6 +126,7 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "observatory:set_active_camera": ("equipment_service", "set_active_camera"),
     "observatory:get_active_telescope": ("equipment_service", "get_active_telescope"),
     "observatory:set_active_telescope": ("equipment_service", "set_active_telescope"),
+    "observatory:safety_status": ("equipment_service", "get_safety_status"),
     "observatory:get_source": ("observatory_source_service", "get_source"),
     "observatory:set_source": ("observatory_source_service", "set_source"),
     "observatory:enter_monitoring_mode": ("equipment_service", "enter_monitoring_mode"),
@@ -270,9 +271,6 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "performance:get": ("performance_service", "get"),
     "performance:query_newest_alignments": ("performance_service", "query_newest_alignments"),
     "performance:get_limits": ("performance_service", "get_limits"),
-    # Quality advice. Each kind has its own method so each reply has one type.
-    "advisory:target_report": ("advisory_service", "get_target_report"),
-    "observatory:safety_status": ("advisory_service", "get_safety_status"),
     "calibration:query": ("calibration_service", "query"),
     # Running tonight's package
     "sequencer:begin": ("target_imaging_executor", "begin_imaging"),
@@ -294,7 +292,6 @@ HEAVY_METHODS = frozenset({
     "performance:get",
     "performance:query_newest_alignments",
     "performance:get_limits",
-    "advisory:target_report",
     "astronomy:list",
     "astronomy:visible",
     "target:get",

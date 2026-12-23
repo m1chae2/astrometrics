@@ -16,7 +16,6 @@ from astrometricslib.models.quality.measurement import (
     MeasurementStatus,
     QualityMeasurement,
     QualitySubject,
-    StarResultReference,
     SubjectLevel,
 )
 from astrometricslib.models.quality.metric_spec import (
@@ -177,22 +176,13 @@ def test_subject_round_trips_and_has_no_night_or_target_level() -> None:
     assert {level.value for level in SubjectLevel} == {"frame", "stack", "run", "light_curve", "spectrum"}
 
 
-def test_measurement_reference_requires_exactly_one_target() -> None:
-    """A reference names a row id or a star result, never both or neither."""
-    star = StarResultReference(star_id="S1", run_id="run-1", metric="photometry.flux_error")
-    assert MeasurementReference(row_id=4).row_id == 4
-    assert MeasurementReference(star_result=star).star_result == star
+def test_a_measurement_reference_names_a_row() -> None:
+    """A reference needs a row id, and survives a JSON round trip."""
+    reference = MeasurementReference(row_id=4)
+    assert MeasurementReference.model_validate_json(reference.model_dump_json(by_alias=True)) == reference
+    assert set(reference.model_dump(by_alias=True)) == {"rowId"}
     with pytest.raises(ValidationError):
         MeasurementReference()
-    with pytest.raises(ValidationError):
-        MeasurementReference(row_id=4, star_result=star)
-
-
-def test_measurement_references_round_trip() -> None:
-    """Both reference kinds survive a JSON round trip."""
-    star = StarResultReference(star_id="S1", run_id="run-1", metric="photometry.flux_error")
-    for reference in (MeasurementReference(row_id=4), MeasurementReference(star_result=star)):
-        assert MeasurementReference.model_validate_json(reference.model_dump_json()) == reference
 
 
 def test_validated_dataset_limit_requires_register_entry() -> None:
@@ -261,86 +251,3 @@ def test_measurement_dumps_camel_case_and_round_trips_by_alias() -> None:
     assert {"subjectId", "targetId", "observingNightId", "captureSettingId"} <= set(dumped["subject"])
     assert {"sampleCount"} <= set(dumped["checkLimit"])
     assert QualityMeasurement.model_validate(dumped) == measurement
-
-
-def test_references_dump_camel_case_and_round_trip_by_alias() -> None:
-    """References dump camelCase keys, and both name styles construct them."""
-    star = StarResultReference(starId="S1", runId="run-1", metric="m")
-    assert star == StarResultReference(star_id="S1", run_id="run-1", metric="m")
-    reference = MeasurementReference(starResult=star)
-    dumped = reference.model_dump(by_alias=True, mode="json")
-    assert set(dumped) == {"rowId", "starResult"}
-    assert set(dumped["starResult"]) == {"starId", "runId", "metric"}
-    assert MeasurementReference.model_validate(dumped) == reference
-    assert MeasurementReference(rowId=3).row_id == 3
-
-
-def test_limit_dumps_camel_case_and_round_trips_by_alias() -> None:
-    """A limit dumps camelCase keys and validates from them again."""
-    limit = _limit(tier=LimitTier.VALIDATED_DATASET, register_entry="STK-07", sample_count=5)
-    dumped = limit.model_dump(by_alias=True, mode="json")
-    assert {"sampleCount", "registerEntry"} <= set(dumped)
-    assert QualityLimit.model_validate(dumped) == limit
-    assert QualityLimit(value=1.0, unit="u", tier="geometry", derivation="d", sampleCount=2).sample_count == 2
-
-
-def test_metric_spec_dumps_camel_case_and_round_trips_by_alias() -> None:
-    """A spec dumps camelCase keys, validates from them, and stays frozen."""
-    spec = _spec(register_entry="FRM-01")
-    dumped = spec.model_dump(by_alias=True, mode="json")
-    expected = {
-        "definitionVersion",
-        "sampleDefinition",
-        "computedBy",
-        "uncertaintyKind",
-        "uncertaintyMethod",
-        "registerEntry",
-        "purposeReason",
-        "exploratoryQuestion",
-        "reviewDate",
-    }
-    assert expected <= set(dumped)
-    assert MetricSpec.model_validate(dumped) == spec
-    with pytest.raises(ValidationError):
-        spec.unit = "pixel"
-
-
-def test_non_finite_value_and_uncertainty_are_refused() -> None:
-    """NaN and infinity are refused for the value, uncertainty and limit."""
-    for bad in (float("nan"), float("inf"), float("-inf")):
-        with pytest.raises(ValidationError, match="finite"):
-            _measurement(value=bad)
-        with pytest.raises(ValidationError, match="finite"):
-            _measurement(uncertainty=bad)
-        with pytest.raises(ValidationError, match="finite"):
-            _limit(value=bad)
-
-
-def test_assumed_measurement_needs_a_reason() -> None:
-    """An assumed value must say where it came from."""
-    with pytest.raises(ValidationError, match="source"):
-        _measurement(status=MeasurementStatus.ASSUMED, reason="  ")
-    ok = _measurement(status=MeasurementStatus.ASSUMED, reason="Camera profile default")
-    assert ok.reason == "Camera profile default"
-
-
-def test_passed_or_failed_check_needs_a_limit() -> None:
-    """A passed or failed self-check needs its limit; not_checked does not."""
-    for outcome in (GateStatus.PASSED, GateStatus.FAILED):
-        with pytest.raises(ValidationError, match="check_limit"):
-            _measurement(check_outcome=outcome)
-        assert _measurement(check_outcome=outcome, check_limit=_limit()).check_outcome == outcome
-    assert _measurement(check_outcome=GateStatus.NOT_CHECKED).check_limit is None
-
-
-def test_naive_measured_at_is_refused() -> None:
-    """A time with no time zone is refused with a clear message."""
-    with pytest.raises(ValidationError, match="time zone"):
-        _measurement(measured_at=datetime.datetime(2026, 10, 2, 3, 0, 0))
-
-
-def test_metric_spec_levels_are_a_sorted_tuple() -> None:
-    """Levels are stored sorted, without repeats, and dump as a JSON list."""
-    spec = _spec(levels=[SubjectLevel.STACK, SubjectLevel.FRAME, SubjectLevel.STACK])
-    assert spec.levels == (SubjectLevel.FRAME, SubjectLevel.STACK)
-    assert spec.model_dump(mode="json")["levels"] == ["frame", "stack"]

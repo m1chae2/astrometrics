@@ -355,10 +355,8 @@ def result_content(result: Any) -> list[Any]:
         ``media_type``) and a matplotlib figure become an image and a short
         text. Anything else becomes indented JSON text;
         a reply too long for `MAXIMUM_REPLY_BYTES` is sent without the
-        indentation. The reply is first shortened by `shape_reply`: a
-        target report loses whole references (never part of a
-        statement), and the heavy lists
-        (`HEAVY_LISTS`, such as a target's frames) are cut, with a second
+        indentation. The reply is first shortened by `shape_reply`: the heavy
+        lists (`HEAVY_LISTS`, such as a target's frames) are cut, with a second
         text that says what was left out and how to ask for it. A list
         still too long keeps as many whole items as fit (see
         `_whole_items_that_fit`); anything else is cut.

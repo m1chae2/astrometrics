@@ -4,7 +4,7 @@ Four numbers describe how good a stacked picture is, apart from what it shows:
 
 - the sky level (the median of the usable pixels), to see whether calibration
   moved the background;
-- the noise in empty sky, the same number the target report stores
+- the noise in empty sky, the same number a stacking run stores
   (`stacking.empty_aperture_noise_normalized`), measured in the apertures the
   library stack chose;
 - the large-scale flatness, which shows leftover vignetting and dust shadows
@@ -287,7 +287,7 @@ def measure_empty_aperture_noise(
 ) -> tuple[StackNoiseOutcome, list[str]]:
     """Measure a stack's noise in the target's stored empty apertures.
 
-    This is the definition the target report stores
+    This is the definition a stacking run stores
     (``stacking.empty_aperture_noise_normalized``). The stack never chooses the
     apertures: it only reads the ones the library stack chose. The reference
     frame and the trimmed edges come from the registration record beside the
@@ -480,7 +480,7 @@ def compare_measurements(before: StackMeasurements, after: StackMeasurements) ->
         "flatness_peak_to_peak": ("large-scale flatness (peak to peak)", "% of the sky", 100.0),
         "fwhm_px": ("star width (FWHM)", " px", 1.0),
         "fine_grain_noise_fraction": (
-            "fine-grain noise (pixel to pixel, not the noise number of the target report)",
+            "fine-grain noise (pixel to pixel, not the noise in empty sky)",
             "% of the sky",
             100.0,
         ),

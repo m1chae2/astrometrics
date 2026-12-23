@@ -429,7 +429,6 @@ export interface ActionRegistry {
     "performance:get_limits": { payload: Record<string, never>; response: EquipmentLimits | null };
 
     // Quality advice (reads)
-    "advisory:target_report": { payload: { target: string }; response: import('../types/backendTypes').TargetDatasetReport };
     "observatory:safety_status": { payload: Record<string, never>; response: import('../types/backendTypes').SafetyStatus };
     "calibration:query": { payload: { kind?: 'dark' | 'bias' | 'flat'; detail?: 'counts' | 'target_match' | 'target_frames'; target?: string; camera_id?: string }; response: import('../types/backendTypes').CalibrationQueryResult };
 
@@ -595,7 +594,6 @@ const IDEMPOTENT_READ_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
     'plan:current_package',
     'plan:list_observations',
     'quality:resolve_rows',
-    'advisory:target_report',
     'target:get_frame_statuses',
     'processing:stack_summary',
     'quality:set_aside_frames',

@@ -64,7 +64,7 @@ from astrometricslib.parameters import (
 )
 from astrometricslib.reports import MeasurementReference
 from wayfindinglib.analytics.result_quality.plain_text import format_plain, plain_missing_data
-from wayfindinglib.analytics.result_quality.rules import rule_by_name
+from wayfindinglib.analytics.result_quality.session_rules import SESSION_RULES_BY_NAME
 from wayfindinglib.models.quality.statements import (
     ExpectedEffect,
     ProposedAction,
@@ -236,6 +236,9 @@ MINIMUM_VALID_BOOTSTRAP_SHARE = TunedParameter(
 )
 
 FOCUS_DRIFT_RULE_NAME = "focus_drift"
+
+FOCUSER_TEMPERATURE_METRIC = "frame.focuser_temperature_degc"
+"""The temperature of the focuser when a frame was taken."""
 
 
 class FocusFrameSample(BaseModel):
@@ -667,7 +670,7 @@ def focus_drift_statement(
         If the result says a drift was found but holds no slope, interval or
         tolerance.
     """
-    rule = rule_by_name(FOCUS_DRIFT_RULE_NAME)
+    rule = SESSION_RULES_BY_NAME[FOCUS_DRIFT_RULE_NAME]
     if result.status == FocusDriftStatus.NO_DRIFT_DETECTED:
         return None
     if result.status == FocusDriftStatus.INSUFFICIENT_DATA:

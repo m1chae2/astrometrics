@@ -1,6 +1,6 @@
 /**
  * @fileoverview Tests that the Planetarium shows a session's alignment content only when a session is
- * chosen in the toolbar: with No Session Selected, a picked object shows just its own info, even when
+ * chosen in the toolbar: with No Night Selected, a picked object shows just its own info, even when
  * the target has alignment data; with a session chosen, the same card gains the alignment section.
  * A clicked session marker opens the one card of the matching object, or a card of its own.
  * The sky map, the cards and the data hooks are fakes.
@@ -63,7 +63,7 @@ vi.mock('../../common/hooks/useEquipmentConfiguration', () => ({ useEquipmentCon
 vi.mock('../hooks/useAlignmentSessionData', () => ({
   useAlignmentSessionData: () => ({
     availableSessions: [], selectedSessionId: sessionState.selected, setSelectedSessionId: vi.fn(),
-    // The real hook gives no alignment points with No Session Selected.
+    // The real hook gives no alignment points with No Night Selected.
     activeAlignmentTargets: sessionState.selected ? [m31Session, otherSession] : [], activePolarAlignment: null,
   }),
 }));
@@ -140,7 +140,7 @@ function pick(source: Record<string, unknown>) {
 
 const picked = { id: 'M 31', name: 'M 31', ra: 10.7, dec: 41.3, type: 'target', hasSpectra: false, hasPhotometry: false };
 
-describe('Planetarium alignment content follows the Session dropdown', () => {
+describe('Planetarium alignment content follows the Night menu', () => {
   beforeEach(() => {
     sessionState.selected = null;
     callBackendMock.mockReset();
@@ -148,7 +148,7 @@ describe('Planetarium alignment content follows the Session dropdown', () => {
   });
 
   /** No session chosen: only the object info, never alignment data. */
-  it('shows no alignment section with No Session Selected', () => {
+  it('shows no alignment section with No Night Selected', () => {
     renderPlanetarium();
     pick(picked);
     expect(screen.getByTestId('info-card').getAttribute('data-alignment')).toBe('');

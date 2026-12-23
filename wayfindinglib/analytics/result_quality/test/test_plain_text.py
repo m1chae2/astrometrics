@@ -1,40 +1,30 @@
 """Purpose: Tests for the plain-wording helpers.
 
-Description: Checks the hedged spectral-type phrase, the exposure phrases and
-the plain message of a rule that could not be checked.
+Description: Checks the plain message of a rule that could not be checked.
 """
 
 import pytest
 
-from wayfindinglib.analytics.result_quality.all_rules import ALL_RULES
 from wayfindinglib.analytics.result_quality.plain_text import (
-    exposure_phrases,
     format_plain,
     plain_missing_data,
 )
+from wayfindinglib.analytics.result_quality.session_rules import SESSION_RULES_BY_NAME
 from wayfindinglib.models.quality.statements import Confidence, StatementKind, TargetStatement
 from wayfindinglib.test.plain_wording_support import assert_plain_message_is_sound
 
 
-def test_exposure_phrases_read_well_with_and_without_an_exposure() -> None:
-    """A known exposure is named; an unknown one says 'these frames'."""
-    assert exposure_phrases(90.0) == {"exposure_phrase": "the 90 s frames", "exposure_clause": "90 s "}
-    assert exposure_phrases(None) == {"exposure_phrase": "these frames", "exposure_clause": ""}
-
-
 def test_missing_data_has_a_plain_message_that_names_the_rule() -> None:
     """The plain note for a rule that could not be checked says so in words."""
-    assert "calibration gap" in plain_missing_data("calibration_gap")
+    assert "focus drift" in plain_missing_data("focus_drift")
 
 
 def test_format_plain_fails_loudly_when_a_field_is_missing() -> None:
     """A template that needs a field the caller did not pass is a bug."""
-    rule = next(rule for rule in ALL_RULES if rule.name == "altitude_cost")
+    rule = SESSION_RULES_BY_NAME["guiding_above_limit"]
     with pytest.raises(KeyError):
         format_plain(rule, {})
-    assert "30 degrees" in format_plain(
-        rule, {"altitude_deg": 30.0, "loss_percent": 38.0, "advice_altitude_degrees": 30.0}
-    )
+    assert "1.20 arcsec" in format_plain(rule, {"error": 1.2, "limit": 0.9})
 
 
 def test_a_plain_message_check_catches_a_number_the_technical_text_lacks() -> None:

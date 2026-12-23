@@ -62,7 +62,7 @@ from astrometricslib.parameters import (
     TunedParameter,
     resolve_parameter,
 )
-from wayfindinglib.analytics.result_quality.observing_values import (
+from wayfindinglib.analytics.result_quality.sky_geometry import (
     SkyGeometry,
     airmass_from_altitude,
     sky_geometry,
@@ -202,7 +202,7 @@ class SkyModel(BaseModel):
     Parameters
     ----------
     setting_key : `str`
-        The equipment key the model was fitted for (`baseline_key`).
+        The equipment key the model was fitted for (`equipment_key`).
     constant : `float`
         c0, in electrons per second per pixel.
     airmass_coefficient : `float`
@@ -442,7 +442,7 @@ def fit_sky_model(
     ----------
     samples : `Sequence` [`SkyRateSample`]
         The sky rates of the user's own frames of ONE capture setting
-        (`baseline_key`): the sky rate per second depends on the camera, gain
+        (`equipment_key`): the sky rate per second depends on the camera, gain
         and filter. Frames set aside should be left out.
     setting_key : `str`
         The key of that setting, kept on the model.

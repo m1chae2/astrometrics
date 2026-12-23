@@ -22,7 +22,7 @@ from wayfindinglib.models.session.guide_star_loss import GuideStarLossEvent
 
 def attempt_guide_star_recovery(
     event_id: str,
-    observation_session_id: str,
+    run_id: str,
     comparison_input_id: str,
     reacquire_guide_star: Callable[[], bool],
     config: CorrectionConfig,
@@ -33,8 +33,8 @@ def attempt_guide_star_recovery(
     ----------
     event_id : `str`
         Identifier for the resulting event.
-    observation_session_id : `str`
-        The session the loss occurred during.
+    run_id : `str`
+        The run the loss occurred during.
     comparison_input_id : `str`
         Identifier of the guide frame where the loss was detected.
     reacquire_guide_star : callable
@@ -52,7 +52,7 @@ def attempt_guide_star_recovery(
     """
     event = GuideStarLossEvent(
         id=event_id,
-        observation_session_id=observation_session_id,
+        run_id=run_id,
         comparison_input_id=comparison_input_id,
     )
     for attempt in range(1, config.guide_reacquire_attempts + 1):

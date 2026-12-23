@@ -4,7 +4,6 @@ Description: Checks that each setup is judged by the frames of its own newest
 stack, and the exposure and noise worked out from the library's forecast.
 """
 
-import math
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -15,14 +14,13 @@ from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject
 from astrometricslib.models.target import Stack
 from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.reports import MeasurementStatus, QualityMeasurement, SubjectLevel
-from wayfindinglib.analytics.result_quality.efficiency import SKY_RATE_METRIC
+from wayfindinglib.analytics.result_quality.frame_observations import SKY_RATE_METRIC
 from wayfindinglib.analytics.result_quality.stack_frames import (
     FRAME_WEIGHT_METRIC,
     FRAMES_STACKED_METRIC,
-    NOISE_RATIO_METRIC,
     read_stack_frames,
 )
-from wayfindinglib.analytics.test.stack_forecast_helpers import forecasts_from, made_up_stack
+from wayfindinglib.analytics.test.stack_forecast_helpers import NOISE_RATIO_METRIC, forecasts_from
 
 LIGHTS = "/library/lights/M 1"
 STACKS = "/library/stacks/lights/M 1"
@@ -46,13 +44,6 @@ def _row(metric: str, value: float, name: str, run: str, level: SubjectLevel) ->
         run_id=run,
         measured_at=datetime(2026, 12, 1, tzinfo=UTC),
     )
-
-
-def test_taking_half_the_frames_out_raises_only_the_random_part() -> None:
-    """The variance of the random part doubles and the rest stays."""
-    assert made_up_stack(1.0).noise_ratio_without(1800.0) == pytest.approx(math.sqrt(2.0))
-    # Twice the predicted noise: a quarter of the variance is random.
-    assert made_up_stack(2.0).noise_ratio_without(1800.0) == pytest.approx(math.sqrt(1.25))
 
 
 def test_each_setup_is_judged_by_its_own_newest_stack() -> None:
@@ -88,7 +79,6 @@ def test_each_setup_is_judged_by_its_own_newest_stack() -> None:
     assert (first.configuration_id, first.exposure_s, first.usual_exposure_s) == ("A", 360.0, 300.0)
     assert first.usual_sky_e_per_s_per_px == pytest.approx(5.0)
     assert first.frame_ids == ("M 1/ScopeA/a1.fits", "M 1/ScopeA/a2.fits")
-    assert first.measured_over_predicted is None
-    assert (second.configuration_id, second.exposure_s, second.measured_over_predicted) == ("B", 30.0, 1.2)
+    assert (second.configuration_id, second.exposure_s) == ("B", 30.0)
     assert second.more_time_helps is True
     assert first.made_at == datetime(2026, 12, 1, tzinfo=UTC)

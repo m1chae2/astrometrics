@@ -154,7 +154,7 @@ describe('ObservationManager display', () => {
             'plan:list_observations': (params) => (params.target || params.status === 'suggested' ? [suggested] : []),
         });
         renderDisplay();
-        await userEvent.click(await screen.findByRole('tab', { name: /Suggested/ }));
+        await userEvent.click(await screen.findByRole('tab', { name: /Observations/ }));
         await screen.findByRole('button', { name: 'm 31, suggested' });
         await userEvent.click(screen.getByText('M 31', { selector: 'td' }));
         await waitFor(() => expect(screen.queryByText('Choose an observation or New Observation')).not.toBeInTheDocument());

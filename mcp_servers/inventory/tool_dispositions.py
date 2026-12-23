@@ -179,7 +179,6 @@ DECISIONS = {
     "visualization_plot_asteroids": ToolDecision("keep"),
     "planner_catalogs_query": ToolDecision("keep"),
     "planner_sky_get_visibility": ToolDecision("keep"),
-    "review_targets_get_report": ToolDecision("keep"),
     "planner_packages_get": ToolDecision("keep", tool_class="observe"),
     "planner_packages_query": ToolDecision("keep", tool_class="observe"),
     "planner_observations_get": ToolDecision("keep", tool_class="observe"),

@@ -6,16 +6,14 @@ nothing: the caller stores the result with `record_measurements`.
 
 What is measured, in plain words:
 
-- The width, the elongation (long axis divided by short axis) and the direction
-  of the stars. Siril measures them (`star_shapes`); the caller runs Siril on
-  many frames at once and passes each frame's result in.
+- The width and the elongation (long axis divided by short axis) of the stars.
+  Siril measures them (`star_shapes`); the caller runs Siril on many frames at
+  once and passes each frame's result in.
 - The sky brightness in electrons (a sigma-clipped mean, found with the same
-  estimator as the bias level), the expected photon noise of that sky, and the
-  read noise of the camera at the frame's setting. The ratio of the two noises
-  is never stored. The sky includes dark current and amp glow; for a camera
-  with no recorded sensor temperature it is stored as ``assumed``.
-- The temperatures the frame recorded, the background level, the saturated
-  fraction and the count of bright regions.
+  estimator as the bias level). The sky includes dark current and amp glow; for
+  a camera with no recorded sensor temperature it is stored as ``assumed``.
+- The temperatures the frame recorded, the background level and the saturated
+  fraction.
 
 A value that cannot be measured comes back with the status ``not_measured`` and
 a reason. It is never replaced by a default number.
@@ -32,7 +30,7 @@ The work is spread over three modules in this folder:
   turns every result into a `QualityMeasurement`, plus the background,
   saturation and header measurements.
 - `star_shapes`: the star width and roundness, from Siril's star list.
-- `sky_electrons`: the sky brightness and noise in electrons.
+- `sky_electrons`: the sky brightness in electrons.
 """
 
 import hashlib
@@ -55,7 +53,7 @@ from astrometricslib._internal.drivers.fits_access import (
 from astrometricslib.foundation.parameter_context import record_basis
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import StarWidthEstimator, record_star_width
-from astrometricslib.models.camera_profile import CameraProfile, ProvenancedValue, ProvenanceKind
+from astrometricslib.models.camera_profile import CameraProfile
 from astrometricslib.models.quality.measurement import (
     MeasurementOrigin,
     MeasurementStatus,
@@ -76,39 +74,24 @@ from astrometricslib.pipelines.shared.frame_grouping import frame_exposure_s
 from astrometricslib.pipelines.shared.quality.frame_notices import FRAME_NOTICE_CHECKS
 from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_BACKGROUND_LEVEL,
-    FRAME_DETECTED_REGION_COUNT,
     FRAME_FOCUSER_TEMPERATURE,
     FRAME_METRICS,
-    FRAME_READ_NOISE_E,
     FRAME_SATURATED_PIXEL_FRACTION,
     FRAME_SENSOR_TEMPERATURE,
-    FRAME_SKY_NOISE_E,
     FRAME_SKY_RATE_E_PER_S_PER_PX,
     FRAME_STAR_ELONGATION,
-    FRAME_STAR_ELONGATION_ANGLE_DEG,
-    FRAME_STAR_ELONGATION_COHERENCE,
     FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
     FRAME_STAR_WIDTH_MOFFAT_PX,
-    FRAME_STAR_WIDTH_REGION_PX,
 )
 from astrometricslib.pipelines.shared.quality.notices import notice_measurement
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
-from astrometricslib.pipelines.shared.quality.raw_frame_check import detect_stars
 from astrometricslib.pipelines.shared.quality.saturation import compute_saturated_pixel_fraction
 from astrometricslib.pipelines.shared.quality.sky_electrons import (
     SkyElectrons,
     look_up_frame_sensor_noise,
     measure_sky_electrons,
-    provenance_text,
 )
-from astrometricslib.pipelines.shared.quality.star_shapes import (
-    FIELD_GRID_CELLS_PER_SIDE,
-    FIELD_REGION_CELLS_PER_SIDE,
-    STAR_SHAPE_MINIMUM_STAR_COUNT,
-    StarShapes,
-    measure_field_region_widths,
-)
-from astrometricslib.utilities.exceptions import DATA_ERRORS
+from astrometricslib.pipelines.shared.quality.star_shapes import StarShapes
 from astrometricslib.utilities.frame_identity import frame_subject_id
 from astrometricslib.utilities.observing_night import observing_night_id
 
@@ -139,6 +122,23 @@ _COLOR_PLANE_NAMES = {3: ("R", "G", "B")}
 _DEFINITION_VERSIONS = {spec.name: spec.definition_version for spec in FRAME_METRICS}
 
 
+_DROPPED_METRICS = (
+    "frame.detected_region_count:1",
+    "frame.star_elongation_angle_deg:3",
+    "frame.star_elongation_coherence:2",
+    "frame.sky_noise_e:3",
+    "frame.read_noise_e:2",
+    "frame.star_width_center_px:2",
+    "frame.star_width_corner_xlow_ylow_px:2",
+    "frame.star_width_corner_xhigh_ylow_px:2",
+    "frame.star_width_corner_xlow_yhigh_px:2",
+    "frame.star_width_corner_xhigh_yhigh_px:2",
+)
+"""Metrics that are no longer measured. A frame measured with them lacks
+nothing, so they stay in `frame_metric_set_fingerprint`. Without them every
+frame would be read and measured again."""
+
+
 @cache
 def frame_metric_set_fingerprint() -> str:
     """Summarize which frame metrics a measurement covers, and how defined.
@@ -154,10 +154,11 @@ def frame_metric_set_fingerprint() -> str:
     -------
     fingerprint : `str`
         The first 12 hexadecimal digits of the SHA-256 hash of the sorted
-        ``name:definition_version`` lines of `FRAME_METRICS`. It does
+        ``name:definition_version`` lines of `FRAME_METRICS` and
+        `_DROPPED_METRICS`. It does
         not change when the order of the declarations changes.
     """
-    lines = sorted(f"{spec.name}:{spec.definition_version}" for spec in FRAME_METRICS)
+    lines = sorted([*(f"{spec.name}:{spec.definition_version}" for spec in FRAME_METRICS), *_DROPPED_METRICS])
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()[:12]
 
 
@@ -362,9 +363,6 @@ STAR_SHAPE_METRICS = (
     FRAME_STAR_WIDTH_MOFFAT_PX,
     FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
     FRAME_STAR_ELONGATION,
-    FRAME_STAR_ELONGATION_ANGLE_DEG,
-    FRAME_STAR_ELONGATION_COHERENCE,
-    *FRAME_STAR_WIDTH_REGION_PX.values(),
 )
 """The metrics that come from the frame's star list."""
 
@@ -407,67 +405,23 @@ def _emit_star_shape_measurements(context: _Context, shapes: StarShapes) -> None
             sample_count=shapes.star_count,
             reason=f"{note}; {_pixel_scale_note(context.frame)}",
         )
-    for metric, value, uncertainty in (
-        (FRAME_STAR_ELONGATION, shapes.elongation, shapes.elongation_uncertainty),
-        (FRAME_STAR_ELONGATION_ANGLE_DEG, shapes.angle_deg, shapes.angle_uncertainty_deg),
-        (FRAME_STAR_ELONGATION_COHERENCE, shapes.angle_coherence, None),
-    ):
-        context.add(
-            metric,
-            value=value,
-            uncertainty=uncertainty,
-            sample_count=shapes.stretched_star_count,
-            reason=shapes.reason or note,
-        )
-    _emit_field_region_measurements(context, shapes)
-
-
-def _emit_field_region_measurements(context: _Context, shapes: StarShapes) -> None:
-    """Store the median star width of the center and of each corner.
-
-    Parameters
-    ----------
-    context : `_Context`
-        The measurement under way.
-    shapes : `StarShapes`
-        What Siril measured on the frame, with a width.
-    """
-    minimum_star_count = resolve(STAR_SHAPE_MINIMUM_STAR_COUNT).value
-    region_cells = resolve(FIELD_REGION_CELLS_PER_SIDE).value
-    grid_cells = resolve(FIELD_GRID_CELLS_PER_SIDE).value
-    for region in measure_field_region_widths(shapes):
-        metric = FRAME_STAR_WIDTH_REGION_PX[region.region]
-        if region.width_px is None:
-            context.add(
-                metric,
-                reason=(
-                    f"only {region.star_count} measured stars lie in this region of the field; "
-                    f"at least {minimum_star_count} are needed"
-                ),
-            )
-            continue
-        context.add(
-            metric,
-            value=region.width_px,
-            uncertainty=region.width_px_uncertainty,
-            sample_count=region.star_count,
-            reason=(
-                f"{region.star_count} of the frame's {shapes.star_count} measured stars lie in this region "
-                f"(a block of {region_cells} x {region_cells} of {grid_cells} x {grid_cells} cells)"
-            ),
-        )
+    context.add(
+        FRAME_STAR_ELONGATION,
+        value=shapes.elongation,
+        uncertainty=shapes.elongation_uncertainty,
+        sample_count=shapes.stretched_star_count,
+        reason=shapes.reason or note,
+    )
 
 
 def _emit_sky_measurements(
     context: _Context,
     sky: SkyElectrons,
-    read_noise: ProvenancedValue | None,
-    read_noise_reason: str,
     channel: str | None,
     mosaic_note: str,
     uncooled_note: str = "",
 ) -> None:
-    """Turn one plane's sky result and the read noise into measurements.
+    """Turn one plane's sky result into a measurement.
 
     Parameters
     ----------
@@ -475,23 +429,18 @@ def _emit_sky_measurements(
         The measurement under way.
     sky : `SkyElectrons`
         The sky in electrons.
-    read_noise : `ProvenancedValue` or `None`
-        The read noise for the frame's setting.
-    read_noise_reason : `str`
-        Why the read noise is missing, when it is.
     channel : `str` or `None`
         The plane's name.
     mosaic_note : `str`
         Text added to the reasons for a raw mosaic, else empty.
     uncooled_note : `str`, optional
         Why the camera is taken as uncooled, or an empty string for a camera
-        with a recorded sensor temperature. When it is given, the sky rows are
+        with a recorded sensor temperature. When it is given, the sky row is
         stored as assumed, because the dark current and amp glow in the sky
         are then unknown and no dark frame was subtracted.
     """
     if sky.rate_e_per_s_per_px is None:
         context.add(FRAME_SKY_RATE_E_PER_S_PER_PX, reason=sky.reason, channel=channel)
-        context.add(FRAME_SKY_NOISE_E, reason=sky.reason, channel=channel)
     else:
         is_measured = sky.gain_is_measured and not uncooled_note
         status = MeasurementStatus.MEASURED if is_measured else MeasurementStatus.ASSUMED
@@ -504,8 +453,6 @@ def _emit_sky_measurements(
             channel=channel,
             status=status,
         )
-        context.add(FRAME_SKY_NOISE_E, value=sky.noise_e, reason=note, channel=channel, status=status)
-    context.add(FRAME_READ_NOISE_E, channel=channel, **_read_noise_arguments(read_noise, read_noise_reason))
 
 
 def measure_frame(
@@ -588,17 +535,13 @@ def measure_frame(
     pixel_metrics = (
         FRAME_BACKGROUND_LEVEL,
         FRAME_SATURATED_PIXEL_FRACTION,
-        FRAME_DETECTED_REGION_COUNT,
         *STAR_SHAPE_METRICS,
         FRAME_SKY_RATE_E_PER_S_PER_PX,
-        FRAME_SKY_NOISE_E,
     )
     try:
         planes, collapsed, header = _read_planes(path)
     except FITS_READ_ERRORS as read_error:
-        _, read_noise, noise_reason = look_up_frame_sensor_noise(camera_profile, frame)
         context.add_not_measured(pixel_metrics, f"{UNREADABLE_FRAME_REASON_PREFIX}: {read_error}")
-        context.add(FRAME_READ_NOISE_E, **_read_noise_arguments(read_noise, noise_reason))
         return context.measurements
 
     _emit_synthetic_notice(context, header)
@@ -611,9 +554,7 @@ def measure_frame(
         if clipped_zero_fraction_limit is None
         else frame_zero_fraction(planes) > clipped_zero_fraction_limit
     )
-    gain, read_noise, noise_reason = look_up_frame_sensor_noise(
-        camera_profile, frame, clipped_at_zero=clipped_at_zero
-    )
+    gain, _, noise_reason = look_up_frame_sensor_noise(camera_profile, frame, clipped_at_zero=clipped_at_zero)
 
     is_mosaic = bool(str(header.get("BAYERPAT", "")).strip()) and len(planes) == 1
     mosaic_note = "; raw color mosaic: all color pixels are mixed" if is_mosaic else ""
@@ -640,9 +581,8 @@ def measure_frame(
             noise_reason,
             bias_level_reason,
         )
-        _emit_sky_measurements(context, sky, read_noise, noise_reason, channel, mosaic_note, uncooled_note)
+        _emit_sky_measurements(context, sky, channel, mosaic_note, uncooled_note)
 
-    _emit_region_count(context, collapsed)
     _emit_star_shape_measurements(context, star_shapes)
     return context.measurements
 
@@ -683,7 +623,7 @@ def star_shape_measurements(
     Returns
     -------
     measurements : `list` [`QualityMeasurement`]
-        The star width, elongation, angle and field-region width rows.
+        The star width and elongation rows.
     """
     context = _Context(
         frame=frame,
@@ -756,31 +696,6 @@ def frame_zero_fraction(planes: list[tuple[str | None, np.ndarray]]) -> float:
     total = sum(plane.size for _, plane in planes)
     zeros = sum(int(np.count_nonzero(plane == 0)) for _, plane in planes)
     return zeros / total if total else 0.0
-
-
-def _read_noise_arguments(read_noise: ProvenancedValue | None, reason: str) -> dict:
-    """Build the arguments of the read-noise measurement for `_Context.add`.
-
-    Parameters
-    ----------
-    read_noise : `ProvenancedValue` or `None`
-        The read noise for the frame's setting.
-    reason : `str`
-        Why it is missing.
-
-    Returns
-    -------
-    arguments : `dict`
-        Keyword arguments for `_Context.add`, without the metric name.
-    """
-    if read_noise is None:
-        return {"reason": reason or "no read noise for this setting"}
-    is_measured = read_noise.provenance.kind == ProvenanceKind.MEASURED
-    return {
-        "value": read_noise.value,
-        "reason": provenance_text("read noise", read_noise),
-        "status": MeasurementStatus.MEASURED if is_measured else MeasurementStatus.ASSUMED,
-    }
 
 
 def _emit_header_measurements(context: _Context) -> None:
@@ -910,21 +825,3 @@ def _emit_background_and_saturation(
             reason=f"{camera_profile.camera_name} profile saturation level {threshold:g} ADU",
         )
     return background_adu
-
-
-def _emit_region_count(context: _Context, collapsed: np.ndarray) -> None:
-    """Emit the count of bright regions.
-
-    Parameters
-    ----------
-    context : `_Context`
-        The measurement under way.
-    collapsed : `numpy.ndarray`
-        The collapsed frame.
-    """
-    try:
-        _, region_count, _, _ = detect_stars(collapsed)
-    except DATA_ERRORS as error:
-        context.add(FRAME_DETECTED_REGION_COUNT, reason=f"the bright-region count failed: {error}")
-        return
-    context.add(FRAME_DETECTED_REGION_COUNT, value=float(region_count))

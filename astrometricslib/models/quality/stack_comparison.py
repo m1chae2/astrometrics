@@ -28,7 +28,7 @@ class StackMeasurements(BaseModel):
     # (`sky_level_of_plane`).
     sky_level: float | None = Field(default=None, alias="skyLevel")
     # The noise in empty sky as a fraction of the reference stars' brightness:
-    # the same number as the target report's
+    # the same number as the stack's own
     # `stacking.empty_aperture_noise_normalized`. Both stacks are measured in
     # the apertures the library stack chose. Lower is cleaner.
     normalized_noise: float | None = Field(default=None, alias="normalizedNoise")

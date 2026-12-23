@@ -9,7 +9,7 @@ from astrometricslib.pipelines.shared.quality.metric_registry import (
     load_pipeline_metrics,
     metrics,
 )
-from astrometricslib.pipelines.shared.quality.metrics import FRAME_DETECTED_REGION_COUNT, FRAME_METRICS
+from astrometricslib.pipelines.shared.quality.metrics import FRAME_BACKGROUND_LEVEL, FRAME_METRICS
 
 
 def test_registry_holds_every_frame_metric() -> None:
@@ -40,7 +40,7 @@ def test_names_and_all_agree() -> None:
     """`names`, `all` and `metrics()` describe the same set."""
     registry = get_metric_registry()
     assert len(registry.names()) == len(registry.all()) == len(metrics())
-    assert FRAME_DETECTED_REGION_COUNT in registry.names()
+    assert FRAME_BACKGROUND_LEVEL in registry.names()
 
 
 def test_every_listed_pipeline_loads() -> None:

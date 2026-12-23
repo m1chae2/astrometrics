@@ -58,9 +58,9 @@ export const StackComparisonControl: React.FC<StackComparisonControlProps> = ({ 
         <details className="stack-summary__details stack-comparison">
             <summary>Compare with the previous stack</summary>
             <p className="stack-summary--muted">
-                Measures the current stack and the one before it the same way. The noise is the
-                number the target report uses, measured in the same empty patches of sky. The
-                result does not say which stack is better. That depends on what changed.
+                Measures the current stack and the one before it the same way. The noise is
+                measured in the same empty patches of sky. The result does not say which stack is
+                better. That depends on what changed.
             </p>
             <Button
                 variant="secondary"

@@ -131,8 +131,10 @@ def _library(tmp_path: Path) -> tuple[Any, QualityStore]:
         _measurement(STAR_WIDTH_METRIC, "M 13/c.fits", 2.9, 4, channel="R"),
         _measurement(BACKGROUND_METRIC, "M 13/c.fits", 99.0, 4, version=7),
         # A stack row and a metric the history does not read.
-        _measurement("stacking.star_elongation", "M 13/stack.fits", 1.05, 5, level=SubjectLevel.STACK),
-        _measurement("frame.sky_noise_e", "M 13/a.fits", 12.0, 5),
+        _measurement(
+            "stacking.empty_aperture_noise_stack_unit", "M 13/stack.fits", 1.05, 5, level=SubjectLevel.STACK
+        ),
+        _measurement("frame.sky_rate_e_per_s_per_px", "M 13/a.fits", 12.0, 5),
     ]
     store.write_measurements(rows)
     config = SimpleNamespace(get_library_path=lambda: str(library))
@@ -218,8 +220,10 @@ def test_the_version_follows_only_the_rows_the_history_reads(tmp_path: Path) -> 
     assert frame_measurement_version(astrometrics) == version
 
     store.write_measurements([
-        _measurement("stacking.star_elongation", "M 13/stack.fits", 1.1, 90, level=SubjectLevel.STACK),
-        _measurement("frame.sky_noise_e", "M 13/c.fits", 11.0, 90),
+        _measurement(
+            "stacking.empty_aperture_noise_stack_unit", "M 13/stack.fits", 1.1, 90, level=SubjectLevel.STACK
+        ),
+        _measurement("frame.sky_rate_e_per_s_per_px", "M 13/c.fits", 11.0, 90),
     ])
     assert frame_measurement_version(astrometrics) == version
 

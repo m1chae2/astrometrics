@@ -254,13 +254,6 @@
       "interim_block": "",
       "note": ""
     },
-    "quality_records_get_calibration_identities": {
-      "tool_class": "observe",
-      "category": "image-processing",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
     "quality_records_get_camera_data_version": {
       "tool_class": "unclassified",
       "category": "image-processing",
@@ -310,13 +303,6 @@
       "interim_block": "",
       "note": ""
     },
-    "quality_stacks_get_aperture_record": {
-      "tool_class": "unclassified",
-      "category": "image-processing",
-      "disposition": "drop",
-      "interim_block": "",
-      "note": "Reads a file from any path and returns every aperture, which can overflow the reply. Scripts and wayfindinglib use it."
-    },
     "quality_stacks_get_data_version": {
       "tool_class": "unclassified",
       "category": "image-processing",
@@ -330,27 +316,6 @@
       "disposition": "keep",
       "interim_block": "",
       "note": ""
-    },
-    "quality_stacks_record_night_contributions": {
-      "tool_class": "change-data",
-      "category": "image-processing",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Stacks frames and writes noise into the quality database, and the AI is read-only; it reads the stored numbers with quality_records_query."
-    },
-    "quality_stacks_record_noise_growth": {
-      "tool_class": "change-data",
-      "category": "image-processing",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Stacks subsets of a target's frames and writes noise into the quality database, which takes minutes; the AI reads the stored numbers with quality_query."
-    },
-    "quality_stacks_record_odd_even_noise": {
-      "tool_class": "change-data",
-      "category": "image-processing",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Stacks two halves of the frames and writes noise into the quality database, and the AI is read-only; it reads the stored numbers with quality_records_query."
     },
     "star_get": {
       "tool_class": "observe",

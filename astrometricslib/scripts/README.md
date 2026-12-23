@@ -61,7 +61,6 @@ The first command only lists the work. The second stacks everything again and ca
 | `derive_instrument_response` | After a change of equipment. It replaces the stored response file |
 | `compare_instrument_responses` | To check that two stars give the same response |
 | `calibrate_type_probability_temperature`, `calibrate_template_systematic` | After a change to how spectra are typed |
-| `measure_odd_even_bias` | Once for each camera, to correct a noise measurement |
 
 ## Checking the pipelines
 

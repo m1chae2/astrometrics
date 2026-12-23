@@ -21,9 +21,9 @@ The pipeline can also say what a stack would do with its frames. It uses the sam
 
 This folder also measures light frames and calibration frames in the background and stores the numbers. A frame is measured again only when it, or the set of measurements, changes.
 
-## Subset stacks
+## Forecasts
 
-Some jobs stack only part of a target's frames. They show how the noise falls as frames are added, what each night gave and how much noise is random. They write to their own folder, which can be deleted at any time, and never touch the main stack.
+The pipeline can also say what more exposure would do for a stack, before you take it. Twice the exposure cuts the random part of the noise by about 29 percent. The part that is the same in every frame stays, so a stack that is much noisier than its frames predict gains little. The forecast uses stored numbers and opens no frame.
 
 ## Files
 
@@ -36,14 +36,13 @@ Some jobs stack only part of a target's frames. They show how the noise falls as
 | `stack_runner.py`, `stack_settings.py` | Run Siril on each group and combine the groups |
 | `stage_progress.py`, `notice_reasons.py`, `metrics.py` | Show progress, word the warnings and declare the measurements |
 | `frame_screening.py`, `stack_prediction.py` | Check the frames and say what a stack would do |
+| `noise_forecast.py` | Says what more exposure would do for a stack |
 | `frame_queries.py`, `frame_status.py` | List a target's frames and say what happened to each |
 | `frame_changes.py` | Add and measure frames, and put set-aside frames back |
 | `frame_measurement_run.py`, `folder_frame_measurement.py`, `frame_quality_report.py` | Measure light frames, in the library or in any folder |
 | `calibration_catalog.py`, `calibration_changes.py`, `exact_bias_frames.py` | List, match, add, measure and delete calibration frames |
 | `calibration_measurement_run.py`, `dark_defect_run.py`, `sensor_noise_run.py` | Measure dark and bias frames and the noise of a camera |
 | `calibration_health.py`, `fwhm_sampling.py`, `registration_records.py` | Check a new stack for blank areas, sharpness and alignment |
-| `subset_stack.py`, `subset_noise_run.py`, `noise_records.py`, `target_stack_guard.py` | Make the subset stacks and keep them apart from the main stack |
-| `odd_even_difference_run.py`, `odd_even_bias.py` | Measure the random noise from two halves of the frames |
 | `building_blocks.py`, `position_following.py` | Small measurements for scripts, and following a position between images |
 
 ## Related pages

@@ -146,75 +146,14 @@ def stack_frames(
     Notes
     -----
     A `ConflictError` is raised when the target has no frames to stack, mixes
-    spectral and standard imaging frames, has frames from more than one
-    camera or more than one optic, or has a subset-stack job running (see
-    `target_stack_guard.py`).
+    spectral and standard imaging frames, or has frames from more than one
+    camera or more than one optic.
     A `ProcessingError` is raised when no usable frames are left after
     filtering out mismatched or bad frames.
-    """
-    from astrometricslib.pipelines.stacking.target_stack_guard import library_stack_guard
 
-    with library_stack_guard(target.id):
-        return _stack_frames_guarded(
-            target,
-            log_file,
-            frames_to_stack,
-            rejection_sigma,
-            filter_wfwhm,
-            filter_round,
-            stack_weight,
-            generate_rejmap,
-            output_file,
-            job_id,
-            force,
-            preview_settings,
-            drivers,
-            measured_at,
-            quality_recording,
-            make_preview=make_preview,
-            on_unchanged=on_unchanged,
-        )
-
-
-def _stack_frames_guarded(
-    target: Target,
-    log_file: str | None = None,
-    frames_to_stack: list[Any] | None = None,
-    rejection_sigma: tuple[float, float] | None = None,
-    filter_wfwhm: str | None = None,
-    filter_round: str | None = None,
-    stack_weight: str | None = None,
-    generate_rejmap: bool | None = None,
-    output_file: str | None = None,
-    job_id: str | None = None,
-    force: bool = False,
-    preview_settings: Any | None = None,
-    drivers: Drivers | None = None,
-    measured_at: datetime | None = None,
-    quality_recording: FrameQualityRecording | None = None,
-    *,
-    make_preview: bool = True,
-    on_unchanged: Callable[[], None] | None = None,
-) -> str | None:
-    """Do the work of `stack_frames` while the target's guard is held.
-
-    Takes the same parameters as `stack_frames`. The work is a short list of
-    named steps over one `StackRun`. The order of the steps matters: later
-    steps read what earlier ones found, and several move files or store rows.
-    The comments below name what each step adds.
-
-    Returns
-    -------
-    stacked_path : `str` or `None`
-        What `stack_frames` returns.
-
-    Notes
-    -----
-    A `ConflictError` is raised, by the steps, when the target has no frames
-    to stack, mixes spectral and standard imaging frames, or has frames from
-    more than one camera, optic or filter. A `ProcessingError` is raised, by
-    the frame screening, when no usable frames are left after filtering out
-    mismatched or bad frames.
+    The work is a short list of named steps over one `StackRun`. The order of
+    the steps matters: later steps read what earlier ones found, and several
+    move files or store rows. The comments below name what each step adds.
     """
     run = StackRun(
         target,

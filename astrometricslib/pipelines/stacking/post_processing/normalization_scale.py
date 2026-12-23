@@ -10,8 +10,8 @@ lowers its noise, so Siril scales resampled frames up. On M 57 the scales were
 by a whole number of pixels, 1.32 to 1.34 for the other 60 s frames and about
 1.39 for the stack as a whole. A scale multiplies the signal and the noise
 alike, so the noise the frames predict (`expected_noise.py`) comes out too low
-by that factor. The half-stack difference job measured the random part of the
-noise at 1.37 (M 57), 1.34 (M 81) and 1.14 (M 27) times the frame-based
+by that factor. The difference of two half stacks measured the random part of
+the noise at 1.37 (M 57), 1.34 (M 81) and 1.14 (M 27) times the frame-based
 value.
 
 The stack's scale is measured here from its stars. By Siril's definition the

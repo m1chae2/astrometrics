@@ -4,9 +4,7 @@ Description: `measure_stack` is the owner behind
 ``astrometrics.quality.stacks.measure``. It chooses the stack file (a path,
 a target's main imaging stack, or another stack of the target), works out
 whether it is a spectral stack, records a ``diagnostics`` job and calls
-`stack_quality_report`. `read_aperture_record` reads the per-aperture noise
-record the odd-even difference job wrote beside a stack. Nothing here writes
-a file.
+`stack_quality_report`. Nothing here writes a file.
 """
 
 import os
@@ -15,7 +13,6 @@ from collections.abc import Collection
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib.foundation.arguments import check_include
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.models.quality.aperture_record import OddEvenApertureRecord
 from astrometricslib.models.quality.quality_reports import StackQualityReport
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path, stack_is_spectrum
@@ -25,7 +22,7 @@ from astrometricslib.pipelines.stacking.post_processing.stack_quality_report imp
     stack_quality_report,
 )
 
-__all__ = ["STACK_FILE_SUFFIXES", "measure_stack", "read_aperture_record"]
+__all__ = ["STACK_FILE_SUFFIXES", "measure_stack"]
 
 STACK_FILE_SUFFIXES = (".fit", ".fits", ".fts")
 """The file name endings of a stack file."""
@@ -90,34 +87,3 @@ def measure_stack(
         )
     with registered_job(job_type="diagnostics", target_id=target_id or stack_path):
         return stack_quality_report(stack_path, target_id, sections, compare_to, is_spectral, drivers)
-
-
-def read_aperture_record(path: str) -> OddEvenApertureRecord | None:
-    """Read the per-aperture noise record that a stack's job wrote.
-
-    The owner of ``astrometrics.quality.stacks.get_aperture_record``.
-
-    Parameters
-    ----------
-    path : `str`
-        The record file.
-
-    Returns
-    -------
-    record : `OddEvenApertureRecord` or `None`
-        The file's content. `None` when the file is missing, cannot be read,
-        is of another version or does not have the expected fields.
-    """
-    from pydantic import ValidationError
-
-    from astrometricslib.pipelines.stacking.post_processing.odd_even_apertures import (
-        load_odd_even_aperture_record,
-    )
-
-    data = load_odd_even_aperture_record(path)
-    if data is None:
-        return None
-    try:
-        return OddEvenApertureRecord.model_validate(data)
-    except ValidationError:
-        return None

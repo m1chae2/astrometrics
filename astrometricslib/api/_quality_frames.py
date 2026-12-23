@@ -4,9 +4,8 @@ Description: `QualityFrames` is ``astrometrics.quality.frames``. It measures
 raw frames (in the library or not), records a target's frame measurements,
 picks a typical frame to blink a frame against, and follows positions from
 one image to another. `QualityStacks` is ``astrometrics.quality.stacks``. It
-measures a stack, reads the aperture record a stack's job wrote, and records
-the noise of stacks made from parts of the library stack. Each method is a
-thin wrapper of one owner function, which its docstring names.
+measures a stack and compares it with another. Each method is a thin wrapper
+of one owner function, which its docstring names.
 """
 
 import os
@@ -19,16 +18,10 @@ from astrometricslib.foundation.arguments import check_include
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.jobs.runner import background_job
-from astrometricslib.models.quality.aperture_record import OddEvenApertureRecord
 from astrometricslib.models.quality.blink_pair import BlinkPair
 from astrometricslib.models.quality.frame_measurement_summary import FrameMeasurementSummary
 from astrometricslib.models.quality.position_mapping import MappedPositions
 from astrometricslib.models.quality.quality_reports import FrameQualityReport, StackQualityReport
-from astrometricslib.models.quality.subset_stacks import (
-    NightContributionResult,
-    NoiseGrowthResult,
-    OddEvenDifferenceNoiseResult,
-)
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.shared.api_arguments import TargetLookup
 from astrometricslib.pipelines.shared.frame_choice import FrameChoice
@@ -481,191 +474,4 @@ class QualityStacks:
 
         return measure_stack(
             target_or_path, stack=stack, include=include, compare_to=compare_to, drivers=self._drivers
-        )
-
-    def get_aperture_record(self, path: str) -> OddEvenApertureRecord | None:
-        """Read the per-aperture noise record that a stack's job wrote.
-
-        Owner:
-            astrometricslib.pipelines.stacking.post_processing.stack_measurement.read_aperture_record
-
-        The odd–even difference job saves, beside a stack, the sum and the
-        difference of each empty sky aperture it measured. A stacking run's
-        quality row names the file. Nothing is measured or written.
-
-        Parameters
-        ----------
-        path : `str`
-            The record file.
-
-        Returns
-        -------
-        record : `OddEvenApertureRecord` or `None`
-            The file's content: ``version``, ``stack``, ``aperture_identity``,
-            ``note`` and ``apertures`` (rows with ``index``, ``x``, ``y``,
-            ``distance_from_center_px``, ``distance_from_target_px``, ``sum``
-            and ``difference``). `None` when the file is missing, cannot be
-            read, is of another version or does not have the expected fields.
-        """
-        from astrometricslib.pipelines.stacking.post_processing.stack_measurement import read_aperture_record
-
-        return read_aperture_record(path)
-
-    @background_job("stacking", grace_period_seconds=8.0)
-    def record_noise_growth(
-        self, target: Target, *, maximum_steps: int | None = None, include: Sequence[str] | None = None
-    ) -> NoiseGrowthResult:
-        """Stack growing parts of the library stack and store their noise.
-
-        Owner:
-            astrometricslib.pipelines.stacking.noise_records.record_noise_growth
-
-        The library stack's frames (read from the stack's ``_inputs.json``)
-        are split by observing night. The subsets are the first night, the
-        first two nights, and so on, up to one night fewer than the stack. A
-        stack of one night uses the first quarter, half and three quarters
-        of its frames instead. At most ``maximum_steps`` subsets are made,
-        spaced evenly through the possible ones, and a subset with fewer
-        than four frames is left out. Each is stacked into the target's
-        ``_subsets`` folder with the normal settings (without the frame
-        set-aside step) and its noise is measured in the library stack's
-        sky apertures, so the numbers compare. The library stack is the
-        last point of the curve and is not stacked again. The noise, the
-        reference flux, the effective frame count and the effective time are
-        stored at level ``stack`` with the subset's label in the subject.
-        The library stack, its previews and its record are never changed.
-        The cost is one stack for each subset, four by default, each with
-        fewer frames than the library stack (a design estimate: about one to
-        two library stacks' time). The target must already have the noise
-        apertures its library stack stored, so stack it once first if it was
-        stacked before they were recorded.
-
-        Parameters
-        ----------
-        target : `Target`
-            The target.
-        maximum_steps : `int`, optional
-            The most subsets to stack. Defaults to the registered
-            ``stacking.default_growth_steps`` (4).
-        include : `Sequence` [`str`], optional
-            Heavy parts to run in the same job, under the same lock, after
-            the series: ``"night_contributions"`` (what
-            `record_night_contributions` stores, one more stack for every
-            night) and ``"odd_even_difference"`` (what
-            `record_odd_even_noise` stores, about one library stack's time).
-
-        Returns
-        -------
-        result : `NoiseGrowthResult`
-            The subsets, smallest first, with notes about steps left out,
-            and the parts asked for.
-
-        Notes
-        -----
-        Raises `NotFoundError` for a target with no stack or a stack with no
-        ``_inputs.json``, and `InvalidArgumentError` for an unknown part or
-        ``maximum_steps`` below 1.
-        """
-        from astrometricslib.pipelines.stacking.noise_records import record_noise_growth
-
-        return record_noise_growth(
-            _check_target(target),
-            self._config,
-            datetime.now(UTC),
-            self._drivers,
-            maximum_steps=maximum_steps,
-            include=include,
-        )
-
-    @background_job("stacking", grace_period_seconds=8.0)
-    def record_night_contributions(self, target: Target) -> NightContributionResult:
-        """Store what each observing night gave to the library stack.
-
-        Owner:
-            astrometricslib.pipelines.stacking.noise_records.record_night_contributions
-
-        For every night, the library stack's frames without that night are
-        stacked into the target's ``_subsets`` folder. Each leave-out stack
-        stores its noise and effective frame count like any subset stack,
-        with the night in the subject's observing night. The result gives the
-        night's share of the library stack's total frame weight. The cost is
-        one stack for every night, each close to the library stack's own
-        cost. A stack of one night has nothing to leave out. The share is
-        `None`, with the reason, when the stack's weights are unknown (Siril
-        weighted the frames itself).
-
-        Parameters
-        ----------
-        target : `Target`
-            The target.
-
-        Returns
-        -------
-        result : `NightContributionResult`
-            One entry for each night.
-
-        Notes
-        -----
-        Raises `NotFoundError` for a target with no stack or a stack with no
-        ``_inputs.json``.
-        """
-        from astrometricslib.pipelines.stacking.noise_records import record_night_contributions
-
-        return record_night_contributions(
-            _check_target(target), self._config, datetime.now(UTC), self._drivers
-        )
-
-    @background_job("stacking", grace_period_seconds=8.0)
-    def record_odd_even_noise(
-        self, target: Target, *, keep_halves: bool = False
-    ) -> OddEvenDifferenceNoiseResult:
-        """Store the library stack's random noise, from two halves.
-
-        Owner:
-            astrometricslib.pipelines.stacking.noise_records.record_odd_even_noise
-
-        The frames are put in order of capture time and split into the 1st,
-        3rd, ... and the 2nd, 4th, ... frame. The library stack's
-        registration reference frame goes into both, and it is handed to the
-        stacker as the frame to line up with, so the two half stacks have
-        the same pixel grid. Each half is stacked (without the edge trim),
-        the difference is taken, and its noise is measured in the library
-        stack's stored empty apertures. The difference cancels what the
-        frames share (sky structure, faint stars, nebula) and keeps their
-        random noise, so it is the more honest noise of a deep or crowded
-        field. Its rows (``stacking.odd_even_difference_*`` and
-        ``stacking.odd_even_sum_*``) are stored on the library stack, beside
-        its ``stacking.empty_aperture_noise_*`` rows and never replacing
-        them. The halves are deleted afterwards unless ``keep_halves``.
-        The cost is two stacks of half the frames each, about one library
-        stack's time in all, plus the temporary disk space Siril needs for
-        each. While it runs, no library stack and no other subset job of the
-        target can run. When the measurement cannot be made (a half with
-        under 8 frames, no recorded registration reference, other apertures
-        than the library stack's, a Siril failure), the rows are stored as
-        not measured with the reason, and the result says why.
-
-        Parameters
-        ----------
-        target : `Target`
-            The target.
-        keep_halves : `bool`, optional
-            Keep the two half stacks in the ``_subsets`` folder.
-
-        Returns
-        -------
-        result : `OddEvenDifferenceNoiseResult`
-            The difference noise, the halves' effective frame counts and the
-            library stack's own noise that the difference implies, or the
-            reason there are none.
-
-        Notes
-        -----
-        Raises `NotFoundError` for a target with no stack or a stack with no
-        ``_inputs.json``.
-        """
-        from astrometricslib.pipelines.stacking.noise_records import record_odd_even_noise
-
-        return record_odd_even_noise(
-            _check_target(target), self._config, datetime.now(UTC), self._drivers, keep_halves=keep_halves
         )

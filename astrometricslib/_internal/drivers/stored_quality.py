@@ -58,6 +58,7 @@ after there was only one. The plain column is right only for the newer rows."""
 _NOISE_METRICS = {
     "stacking.point_source_depth_5sigma_mag": ("limiting_magnitude", "limiting_magnitude_err"),
     "stacking.empty_aperture_noise_normalized": ("noise_fraction", "noise_fraction_err"),
+    "stacking.measured_to_predicted_noise_ratio": ("noise_over_predicted", None),
     "stacking.effective_time_s": ("effective_exposure_s", None),
 }
 """The measurements that `StackNoise` holds, with the fields of the value and
@@ -69,7 +70,8 @@ def fill_stack_noise(connection: sqlite3.Connection, stacks: Iterable[Stack]) ->
 
     Only the measurements of the job that made the stacked image count, since
     the newest ones may be about an image that was replaced. A stack whose job
-    stored none is left as it is.
+    stored none is left as it is. A stack saved before ``noise_over_predicted``
+    was kept with it is looked up again.
 
     Parameters
     ----------
@@ -81,7 +83,7 @@ def fill_stack_noise(connection: sqlite3.Connection, stacks: Iterable[Stack]) ->
     waiting = [
         (stack, stack._runs.stacking.provenance_activity_id)
         for stack in stacks
-        if stack._runs.noise is None
+        if (stack._runs.noise is None or "noise_over_predicted" not in stack._runs.noise.model_fields_set)
         and stack._runs.stacking is not None
         and stack._runs.stacking.provenance_activity_id
     ]

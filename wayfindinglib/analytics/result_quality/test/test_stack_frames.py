@@ -1,46 +1,33 @@
-"""Purpose: Tests for the noise forecast.
+"""Purpose: Tests for reading the frames of each stack.
 
-Description: Checks the rule against cases with a known answer, what it says
-when the noise floor is not known, and that each setup is judged by the frames
-of its own newest stack.
+Description: Checks that each setup is judged by the frames of its own newest
+stack, and the exposure and noise worked out from the library's forecast.
 """
 
 import math
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 
 from astrometricslib import Target
 from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject, get_metric_registry
+from astrometricslib._internal.stacking import noise_ratio_after
 from astrometricslib.models.target import Stack
 from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.reports import MeasurementStatus, QualityMeasurement, SubjectLevel
 from wayfindinglib.analytics.result_quality.efficiency import SKY_RATE_METRIC
-from wayfindinglib.analytics.result_quality.noise_forecast import (
+from wayfindinglib.analytics.result_quality.stack_frames import (
     FRAME_WEIGHT_METRIC,
     FRAMES_STACKED_METRIC,
     NOISE_RATIO_METRIC,
     PINNED_STACK_METRICS,
-    StackDepth,
-    exposure_to_reach,
-    noise_ratio_after,
-    read_stack_depths,
+    read_stack_frames,
 )
+from wayfindinglib.analytics.test.stack_forecast_helpers import forecasts_from, made_up_stack
 
 LIGHTS = "/library/lights/M 1"
 STACKS = "/library/stacks/lights/M 1"
-
-
-def _stack(**values: float | None) -> StackDepth:
-    """Build a stack of one hour.
-
-    Returns
-    -------
-    stack : `StackDepth`
-        The stack, with `values` in place of the usual ones.
-    """
-    usual = {"exposure_s": 3600.0, "usual_exposure_s": 60.0, "measured_over_predicted": 1.0}
-    return StackDepth.model_validate({"stack_subject_id": "M 1/a.fits", **usual, **values})
 
 
 def _row(metric: str, value: float, name: str, run: str, level: SubjectLevel) -> QualityMeasurement:
@@ -63,65 +50,25 @@ def _row(metric: str, value: float, name: str, run: str, level: SubjectLevel) ->
     )
 
 
-def test_four_times_the_exposure_halves_the_noise() -> None:
-    """With no floor and the same sky, noise follows the square root."""
-    assert noise_ratio_after(100.0, 300.0, measured_over_predicted=1.0) == pytest.approx(0.5)
-    assert noise_ratio_after(100.0, 300.0) == pytest.approx(0.5)
-
-
-def test_noise_below_the_prediction_is_not_a_negative_floor() -> None:
-    """A stack quieter than predicted counts as having no floor."""
-    assert noise_ratio_after(100.0, 300.0, measured_over_predicted=0.8) == pytest.approx(0.5)
-
-
-def test_the_floor_stays_however_much_is_added() -> None:
-    """Endless exposure removes only the random part."""
-    ratio = noise_ratio_after(100.0, 1e12, measured_over_predicted=2.0)
-
-    assert ratio == pytest.approx(math.sqrt(3.0 / 4.0))
-
-
-def test_a_brighter_sky_makes_new_exposure_worth_less() -> None:
-    """Twice the sky halves the value of the added exposure."""
-    ratio = noise_ratio_after(100.0, 200.0, usual_over_planned_sky=0.5)
-
-    assert ratio == pytest.approx(noise_ratio_after(100.0, 100.0))
-
-
-@pytest.mark.parametrize(("now", "added", "sky"), [(0.0, 1.0, 1.0), (1.0, -1.0, 1.0), (1.0, 1.0, 0.0)])
-def test_impossible_inputs_are_refused(now: float, added: float, sky: float) -> None:
-    """An exposure or a sky that cannot be is an error, not a number."""
-    with pytest.raises(ValueError, match="above 0"):
-        noise_ratio_after(now, added, usual_over_planned_sky=sky)
-
-
-def test_taking_frames_out_raises_the_noise() -> None:
-    """Half the exposure has the square root of two times the noise."""
-    assert noise_ratio_after(100.0, -50.0) == pytest.approx(math.sqrt(2.0))
-
-
-@pytest.mark.parametrize(("ratio", "helps"), [(1.0, True), (1.6, True), (1.65, False), (None, None)])
-def test_more_time_helps_until_the_floor_is_most_of_the_noise(
-    ratio: float | None, helps: bool | None
-) -> None:
-    """The verdict turns near 1.62 and is unknown without the ratio."""
-    assert _stack(measured_over_predicted=ratio).more_time_helps is helps
-
-
 @pytest.mark.parametrize("ratio", [None, 1.0, 1.2])
 def test_the_exposure_to_reach_a_noise_ratio_reaches_it(ratio: float | None) -> None:
     """Adding the exposure that was asked for gives the ratio wanted."""
-    stack = _stack(measured_over_predicted=ratio)
-
-    added = exposure_to_reach(stack, 0.7)
+    added = made_up_stack(ratio).exposure_to_reach(0.7)
 
     assert added is not None
-    assert noise_ratio_after(3600.0, added, measured_over_predicted=ratio) == pytest.approx(0.7)
+    assert noise_ratio_after(3600.0, added, noise_over_predicted=ratio) == pytest.approx(0.7)
 
 
 def test_a_ratio_below_the_floor_cannot_be_reached() -> None:
-    """No exposure lowers the noise below the floor."""
-    assert exposure_to_reach(_stack(measured_over_predicted=1.4), 0.5) is None
+    """No exposure lowers the noise below the part that stays."""
+    assert made_up_stack(1.4).exposure_to_reach(0.5) is None
+
+
+def test_taking_half_the_frames_out_raises_only_the_random_part() -> None:
+    """The variance of the random part doubles and the rest stays."""
+    assert made_up_stack(1.0).noise_ratio_without(1800.0) == pytest.approx(math.sqrt(2.0))
+    # Twice the predicted noise: a quarter of the variance is random.
+    assert made_up_stack(2.0).noise_ratio_without(1800.0) == pytest.approx(math.sqrt(1.25))
 
 
 def test_each_setup_is_judged_by_its_own_newest_stack() -> None:
@@ -151,13 +98,15 @@ def test_each_setup_is_judged_by_its_own_newest_stack() -> None:
         _row(SKY_RATE_METRIC, 6.0, "ScopeA/a2.fits", "frames", frame),
     ]
 
-    first, second = read_stack_depths(Target(id="M 1", frames=frames, stacks=stacks), rows)
+    library = SimpleNamespace(processing=forecasts_from(lambda: rows))
+    first, second = read_stack_frames(library, Target(id="M 1", frames=frames, stacks=stacks), rows)
 
     assert (first.configuration_id, first.exposure_s, first.usual_exposure_s) == ("A", 360.0, 300.0)
     assert first.usual_sky_e_per_s_per_px == pytest.approx(5.0)
     assert first.frame_ids == ("M 1/ScopeA/a1.fits", "M 1/ScopeA/a2.fits")
     assert first.measured_over_predicted is None
     assert (second.configuration_id, second.exposure_s, second.measured_over_predicted) == ("B", 30.0, 1.2)
+    assert second.more_time_helps is True
 
 
 def test_the_pinned_versions_are_the_registered_ones() -> None:

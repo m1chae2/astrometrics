@@ -87,7 +87,7 @@ A target keeps one set of apertures for each camera, optic and reference
 exposure length (see `ApertureSet.setup_key`). A stack made with other
 equipment, or lined up on a frame of another exposure length (for a stack of
 exposure groups, the heaviest group's), starts a new set. A stack that may not
-choose apertures (a subset stack or an odd–even difference job) ignores its own
+choose apertures (one that is only compared) ignores its own
 exposure length and uses the set the target's library stack recorded for the
 same camera and optic (`record_library_set_key`); an older file with no record
 falls back to the deepest set. To start over for a target, call
@@ -108,8 +108,7 @@ are declared in `pipelines/stacking/metrics.py`.
 The work is split over four modules. `stack_image.py` reads a stack and sums
 the light in one aperture. `empty_apertures.py` chooses and stores the
 apertures. This module measures a stack's noise in them
-(`measure_stack_noise`). `difference_noise.py` measures the noise of the
-difference of two stacks and compares two stacks' noise aperture by aperture.
+(`measure_stack_noise`).
 """
 
 import logging
@@ -193,7 +192,6 @@ __all__ = [
     "ReferenceFrameFluxRatio",
     "StackNoiseOutcome",
     "StackNoiseResult",
-    "measure_noise_in_plane",
     "measure_stack_noise",
 ]
 
@@ -344,13 +342,12 @@ ROTATION_SIGNIFICANCE = TunedParameter(
 )
 
 # A fitted move smaller than both of these leaves the solution as it is, so a
-# rerun on the same stack puts the apertures on the same pixels. Shift: a
-# 0.05 px move shifts an aperture by 1/80 of its 4 px radius. Rotation: 0.001
-# deg is 0.026 px at the farthest corner of a 3000 px image. Moves this small
-# are inside the star-position error anyway, but they changed which pixels
-# each of 99 apertures covered: on M 13, shifts of 0.01 to 0.03 px changed the
-# MAD of the 99 apertures by 1.5 to 1.9% rms, and one rerun changed the
-# odd-even difference noise by 5% (sampling scatter). Design estimates;
+# rerun on the same stack puts the apertures on the same pixels. Shift: a 0.05
+# px move shifts an aperture by 1/80 of its 4 px radius. Rotation: 0.001 deg is
+# 0.026 px at the farthest corner of a 3000 px image. Moves this small are
+# inside the star-position error anyway, but they changed which pixels each of
+# 99 apertures covered: on M 13, shifts of 0.01 to 0.03 px changed the MAD of
+# the 99 apertures by 1.5 to 1.9% rms (sampling scatter). Design estimates;
 # validated only by that M 13 check.
 NEGLIGIBLE_SHIFT_PX = TunedParameter(
     name="stacking.negligible_shift_px",
@@ -529,18 +526,10 @@ class StackNoiseResult:
     reference_frame_flux_ratio : `ReferenceFrameFluxRatio` or `None`
         The reference stars' flux in the stack over their flux in the
         registration reference frame, or `None` when the measurement was not
-        tried (a difference image).
+        tried.
     aperture_pixel_positions : `tuple` [`tuple` [`float`, `float`], ...]
         The (column, row) of every stored aperture on this stack, in the
         stored order; NaN where the position could not be worked out.
-    added_aperture_sums : `tuple` [`float`, ...]
-        For a difference image only: the sky-subtracted sum at every stored
-        aperture on the sum image A + B of the two stacks (the stacks added,
-        not halved), in the stored order, NaN where not usable. Empty
-        otherwise.
-    target_pixel_position : `tuple` [`float`, `float`] or `None`
-        For a difference image only, when the caller gave the target's sky
-        position: its (column, row) on this stack.
     size_noise : `ApertureSizeNoiseOutcome` or `None`
         How the noise grows with the aperture size (see
         `aperture_size_noise.py`), for a stack that may choose the apertures
@@ -583,8 +572,6 @@ class StackNoiseResult:
     aperture_definition_note: str = ""
     reference_frame_flux_ratio: ReferenceFrameFluxRatio | None = None
     aperture_pixel_positions: tuple[tuple[float, float], ...] = ()
-    added_aperture_sums: tuple[float, ...] = ()
-    target_pixel_position: tuple[float, float] | None = None
     size_noise: ApertureSizeNoiseOutcome | None = None
     pixel_scale_arcsec: float = 0.0
     reference_star_fluxes: tuple[tuple[float, float, float], ...] = ()
@@ -1499,7 +1486,7 @@ def measure_stack_noise(
         return StackNoiseOutcome(None, "the stack file holds no pixels")
     # The plane is read once; the sky level is taken from it here so no later
     # step has to read the stack again.
-    outcome = measure_noise_in_plane(
+    outcome = _measure_noise_in_plane(
         plane,
         stack_path,
         reference_frame_path,
@@ -1701,18 +1688,12 @@ class _ApertureSums:
         The sum at each stored aperture (not finite where it misses the image).
     pixel_positions : `numpy.ndarray`
         Each aperture's (column, row) on the stack.
-    added_sums : `tuple` of `float`
-        For a difference image, the sums of the two stacks added. Else empty.
-    target_pixel : `tuple` [`float`, `float`] or `None`
-        For a difference image, the target's pixel position.
     size_noise : `ApertureSizeNoiseOutcome` or `None`
         For a stack that chose apertures, the noise against aperture size.
     """
 
     all_sums: np.ndarray
     pixel_positions: np.ndarray
-    added_sums: tuple[float, ...]
-    target_pixel: tuple[float, float] | None
     size_noise: ApertureSizeNoiseOutcome | None
 
 
@@ -2081,12 +2062,10 @@ def _take_aperture_sums(
     plane: np.ndarray,
     wcs: WCS,
     aperture_set: ApertureSet,
-    subtracted_plane: np.ndarray | None,
     may_choose_apertures: bool,
-    target_sky_deg: tuple[float, float] | None,
     stack_path: str,
 ) -> _ApertureSums:
-    """Sum the stack at the stored apertures, in the mode the caller asked for.
+    """Sum the stack at the stored apertures.
 
     Parameters
     ----------
@@ -2096,40 +2075,21 @@ def _take_aperture_sums(
         The solution to place the apertures with.
     aperture_set : `ApertureSet`
         The stored apertures.
-    subtracted_plane : `numpy.ndarray` or `None`
-        For a difference image, the second stack.
     may_choose_apertures : `bool`
         Whether this is a library stack, which also measures the noise
         against aperture size.
-    target_sky_deg : `tuple` [`float`, `float`] or `None`
-        For a difference image, the target's (RA, Dec) in degrees.
     stack_path : `str`
         The finished stack, for the log.
 
     Returns
     -------
     sums : `_ApertureSums`
-        The sums and the by-products of the mode.
+        The sums, and the noise against aperture size.
     """
-    summed_plane = plane
-    if subtracted_plane is not None:
-        summed_plane = plane - subtracted_plane
-        summed_plane[(plane == 0) | (subtracted_plane == 0)] = 0.0
-    all_sums = _sums_at(summed_plane, wcs, aperture_set.aperture_sky)
+    all_sums = _sums_at(plane, wcs, aperture_set.aperture_sky)
     pixel_positions = sky_to_pixels(wcs, aperture_set.aperture_sky)
-    added_sums: tuple[float, ...] = ()
-    target_pixel: tuple[float, float] | None = None
     size_noise: ApertureSizeNoiseOutcome | None = None
-    if subtracted_plane is not None:
-        added_plane = plane + subtracted_plane
-        added_plane[(plane == 0) | (subtracted_plane == 0)] = 0.0
-        added_sums = tuple(float(value) for value in _sums_at(added_plane, wcs, aperture_set.aperture_sky))
-        del added_plane
-        if target_sky_deg is not None:
-            column, row = sky_to_pixels(wcs, np.array([target_sky_deg], dtype=float))[0]
-            if math.isfinite(column) and math.isfinite(row):
-                target_pixel = (float(column), float(row))
-    elif may_choose_apertures:
+    if may_choose_apertures:
         # One extra pass over the same apertures at other sizes. It is a
         # by-product: a failure is a reason on the size rows, not a lost noise.
         try:
@@ -2137,7 +2097,7 @@ def _take_aperture_sums(
         except Exception as error:
             logger.exception("The noise against aperture size of %s could not be measured", stack_path)
             size_noise = ApertureSizeNoiseOutcome(None, f"the measurement failed: {type(error).__name__}")
-    return _ApertureSums(all_sums, pixel_positions, added_sums, target_pixel, size_noise)
+    return _ApertureSums(all_sums, pixel_positions, size_noise)
 
 
 def _summarize_sums(
@@ -2222,8 +2182,6 @@ def _summarize_sums(
             aperture_definition_note=aperture_set.describe_definition(),
             reference_frame_flux_ratio=flux_ratio,
             aperture_pixel_positions=tuple((float(c), float(r)) for c, r in aperture_sums.pixel_positions),
-            added_aperture_sums=aperture_sums.added_sums,
-            target_pixel_position=aperture_sums.target_pixel,
             size_noise=aperture_sums.size_noise,
             pixel_scale_arcsec=scale,
             reference_star_fluxes=tuple(star_fluxes),
@@ -2235,7 +2193,7 @@ def _summarize_sums(
     )
 
 
-def measure_noise_in_plane(
+def _measure_noise_in_plane(
     plane: np.ndarray,
     stack_path: str,
     reference_frame_path: str | None,
@@ -2243,57 +2201,22 @@ def measure_noise_in_plane(
     crop_offset: tuple[int, int],
     may_choose_apertures: bool,
     depth: StackDepth | None,
-    subtracted_plane: np.ndarray | None = None,
     covered_mask: np.ndarray | None = None,
     member_frame_paths: Sequence[str] = (),
-    target_sky_deg: tuple[float, float] | None = None,
     drivers: Drivers | None = None,
 ) -> StackNoiseOutcome:
-    """Measure a stack's noise in the target's fixed apertures on its plane.
+    """Do the work of `measure_stack_noise` on the stack's pixels.
 
     The work is three steps: choose the solution (`_choose_wcs`), resolve the
     apertures (`_resolve_apertures`, then `_align_to_stored_apertures` for a
     set this stack did not store), and take and summarize the sums
-    (`_take_aperture_sums`, `_summarize_sums`). The three modes (library,
-    subset, difference) differ only in the flags the steps read:
-    `may_choose_apertures` for the apertures step and the size-noise
-    by-product, `subtracted_plane` for the sums. The flags stay because
-    `measure_stack_noise` and `measure_difference_noise` already are the
-    entry points of the modes, and this function's signature is used by both.
+    (`_take_aperture_sums`, `_summarize_sums`).
 
     Parameters
     ----------
     plane : `numpy.ndarray`
-        The stack as one 2-D image (see `measure_stack_noise`).
-    stack_path : `str`
-        The finished stack, for its header and name.
-    reference_frame_path : `str` or `None`
-        The registration reference frame.
-    apertures_path : `str`
-        Where the target's apertures are kept.
-    crop_offset : `tuple` [`int`, `int`]
-        The (columns, rows) cut from the stack's left and top edges.
-    may_choose_apertures : `bool`
-        See `measure_stack_noise`.
-    depth : `StackDepth` or `None`
-        See `measure_stack_noise`.
-    subtracted_plane : `numpy.ndarray`, optional
-        A second stack on the same pixel grid. When given, the apertures are
-        put on ``plane`` (which holds the stars the positions are checked
-        against) and the sums are taken on ``plane`` minus this image, with
-        every pixel that is exactly zero in either image left at zero (the
-        empty edge). See `measure_difference_noise`.
-    covered_mask : `numpy.ndarray`, optional
-        See `measure_stack_noise`. Used only when apertures are chosen.
-    member_frame_paths : `Sequence` of `str`, optional
-        See `measure_stack_noise`.
-    target_sky_deg : `tuple` [`float`, `float`], optional
-        The target's (RA, Dec) in degrees. Used only for a difference image,
-        to give the target's pixel position on the stack.
-    drivers : `Drivers`, optional
-        The outside services the caller chose. A plate solve of the stack
-        uses its plate solver and SIMBAD driver. Any left out is the
-        built-in one.
+        The stack as one 2-D image. The other parameters are those of
+        `measure_stack_noise`.
 
     Returns
     -------
@@ -2354,19 +2277,13 @@ def measure_noise_in_plane(
         if failure is not None:
             return failure
     position_note = " ".join(part for part in (position_note, resolution.keep_note) if part)
-    aperture_sums = _take_aperture_sums(
-        plane, wcs, aperture_set, subtracted_plane, may_choose_apertures, target_sky_deg, stack_path
-    )
+    aperture_sums = _take_aperture_sums(plane, wcs, aperture_set, may_choose_apertures, stack_path)
     sums = aperture_sums.all_sums[np.isfinite(aperture_sums.all_sums)]
     if sums.size < resolve(MINIMUM_USABLE_APERTURES).value:
         return StackNoiseOutcome(None, f"only {sums.size} of the stored apertures fall on this stack")
     ratios, saturated_count, star_fluxes = _reference_ratios(plane, wcs, aperture_set, saturation)
-    flux_ratio = (
-        None
-        if subtracted_plane is not None
-        else _flux_ratio_to_reference_frame(
-            plane, wcs, aperture_set, saturation, reference_frame_path, crop_offset, reference_header
-        )
+    flux_ratio = _flux_ratio_to_reference_frame(
+        plane, wcs, aperture_set, saturation, reference_frame_path, crop_offset, reference_header
     )
     if ratios.size < resolve(MINIMUM_USABLE_REFERENCE_STARS).value:
         return StackNoiseOutcome(

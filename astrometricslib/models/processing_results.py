@@ -12,12 +12,15 @@ at the keys of a dictionary.
 - `FrameCheck` says what a stack would do with its frames: which it
   would set aside and why, and which darks, flats and bias each exposure
   group would use. It is made without stacking anything.
+- `PlannedExposures` describes exposures not taken yet, and `StackForecast`
+  says what they would do for a stack.
 """
 
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from astrometricslib.foundation.enums import FilterType
 from astrometricslib.models.job_queries import JobSummary
 from astrometricslib.models.quality.gate_result import GateResult
 from astrometricslib.models.target import Stack
@@ -26,10 +29,12 @@ __all__ = [
     "BrightObjectChoice",
     "EnhancementSettings",
     "FrameCheck",
+    "PlannedExposures",
     "PredictedCalibration",
     "PredictedFrame",
     "PredictedGroup",
     "RunResult",
+    "StackForecast",
 ]
 
 
@@ -161,6 +166,55 @@ class PredictedGroup(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+class PlannedExposures(BaseModel):
+    """Exposures not taken yet, to forecast what they would do for a stack.
+
+    Attributes
+    ----------
+    count : `int`
+        How many exposures.
+    exposure_s : `float`
+        The length of one, in seconds.
+    sky_rate_e_per_s_per_px : `float` or `None`
+        How bright the sky will be, in electrons per second per pixel. `None`
+        gives them the sky of the frames in the stack.
+    configuration_id : `str` or `None`
+        The equipment setup they are taken with. `None` takes the setup of
+        the stack with the most exposure.
+    filter : `FilterType` or `None`
+        The filter they are taken through. `None` takes the filter of that
+        stack.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    count: int = Field(ge=1)
+    exposure_s: float = Field(gt=0.0)
+    sky_rate_e_per_s_per_px: float | None = Field(default=None, gt=0.0)
+    configuration_id: str | None = None
+    filter: FilterType | None = None
+
+
+class StackForecast(BaseModel):
+    """What planned exposures would do for the stack they go into."""
+
+    model_config = ConfigDict(frozen=True)
+
+    # The total exposure afterwards, in seconds.
+    exposure_s: float
+    # The noise afterwards over the noise now. 0.83 is 17% less.
+    noise_ratio: float
+    # The noise afterwards, as in the stack's `quality`.
+    noise_fraction: float | None = None
+    # The faintest star afterwards, in magnitudes.
+    limiting_magnitude: float | None = None
+    # Whether doubling the exposure would still cut the noise by at least 10%.
+    # None when the part of the noise that stays is not known.
+    more_time_helps: bool | None = None
+    # What was assumed, one sentence each.
+    notes: list[str] = Field(default_factory=list)
+
+
 class FrameCheck(BaseModel):
     """What a stack would do with its frames, made without stacking.
 
@@ -177,8 +231,8 @@ class FrameCheck(BaseModel):
     # The file names of the first and last chosen frame ("" when none).
     first_file: str = ""
     last_file: str = ""
-    # False when only the frame choice was made (``checks=False``): nothing
-    # below was looked at, so no frame is set aside or flagged.
+    # False when only the frame choice or the forecast was made: no frame was
+    # looked at, so none is set aside or flagged.
     checks_run: bool = True
     set_aside: list[PredictedFrame] = Field(default_factory=list)
     flagged: list[PredictedFrame] = Field(default_factory=list)
@@ -191,4 +245,7 @@ class FrameCheck(BaseModel):
     unreadable: list[str] = Field(default_factory=list)
     # True when no frame is left, so a stack would fail.
     nothing_left: bool = False
+    # What the planned exposures would do. None when none were given, or when
+    # there is no stack to add them to.
+    forecast: StackForecast | None = None
     note: str = "Nothing was stacked, moved, stored or saved."

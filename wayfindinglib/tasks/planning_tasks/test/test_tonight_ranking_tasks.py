@@ -19,6 +19,7 @@ from astropy.coordinates import SkyCoord
 from astrometricslib import CaptureSetting, FrameRecord, Stack, Target
 from astrometricslib._internal.frames import frame_is_spectral, frame_subject_id
 from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject, StoredCaptureSetting
+from astrometricslib._internal.stacking import noise_ratio_after
 from astrometricslib.arguments import Page
 from astrometricslib.exceptions import ConfigurationError
 from astrometricslib.models.target import FrameCapture, TargetCatalogValues
@@ -33,15 +34,15 @@ from wayfindinglib.analytics.result_quality.efficiency import (
     baseline_key,
     frame_observations_from_measurements,
 )
-from wayfindinglib.analytics.result_quality.noise_forecast import (
+from wayfindinglib.analytics.result_quality.sky_model import SkyModel
+from wayfindinglib.analytics.result_quality.stack_frames import (
     BEST_CASE_TEXT,
     FRAME_WEIGHT_METRIC,
     FRAMES_STACKED_METRIC,
     NOISE_RATIO_METRIC,
-    StackDepth,
 )
-from wayfindinglib.analytics.result_quality.sky_model import SkyModel
 from wayfindinglib.analytics.test.library_version_helpers import attach_library_versions
+from wayfindinglib.analytics.test.stack_forecast_helpers import forecasts_from, made_up_stack
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
 from wayfindinglib.models.planning.tonight_ranking import CandidateStatus, RankedUse
 from wayfindinglib.tasks.planning_tasks import tonight_ranking_tasks as tr
@@ -211,6 +212,7 @@ class FakeLibrary:
         self.targets = SimpleNamespace(query=lambda **_k: SimpleNamespace(items=tuple(targets)))
         self.equipment = SimpleNamespace(get_default=lambda: SETUP)
         self.config = NO_CAMERAS
+        self.processing = forecasts_from(lambda: self.rows)
         settings = {1: SETTING, 2: SPECTRAL_SETTING}
         self.quality = SimpleNamespace(
             records=SimpleNamespace(
@@ -316,7 +318,7 @@ def test_an_hour_is_counted_in_clock_time_with_overheads() -> None:
 def test_the_sky_comes_from_the_history_without_a_model_and_says_so() -> None:
     """With too few nights no sky model is made, and the sky label says so."""
     target = _target(NGC_7331, 20, nights=2)
-    ranking = _rank(FakeLibrary([target], _frame_rows(target)))
+    ranking = _rank(FakeLibrary([target], _frame_rows(target) + _stack_rows(target)))
 
     candidate = ranking.lists[0].candidates[0]
     assert candidate.sky_source == "history"
@@ -346,10 +348,9 @@ def test_a_brighter_sky_lowers_the_gain() -> None:
     target = _target(M81, 30, nights=2)
     observations_rows = _frame_rows(target)
     observations = frame_observations_from_measurements(observations_rows, {1: SETTING, 2: SPECTRAL_SETTING})
-    stack = StackDepth(
+    stack = made_up_stack(
+        None,
         stack_subject_id="M 81/stack.fits",
-        exposure_s=3600.0,
-        usual_exposure_s=60.0,
         usual_sky_e_per_s_per_px=0.5,
         frame_ids=tuple(o.frame_id for o in observations),
     )
@@ -385,6 +386,11 @@ def test_a_brighter_sky_lowers_the_gain() -> None:
             site=SITE,
             sky_models={key: model},
             overheads_for=lambda setting: OVERHEADS,
+            forecast_for=lambda stack, count, sky: SimpleNamespace(
+                noise_ratio=noise_ratio_after(
+                    stack.exposure_s, count * 60.0, usual_over_planned_sky=0.5 / (sky or 0.5)
+                )
+            ),
         )
         assert candidate.sky_source == "model"
         return candidate.gain_per_hour_fraction or 0.0
@@ -448,14 +454,14 @@ def test_stars_are_not_ranked(name: str, object_type: str | None) -> None:
     assert "1 stars not ranked." in ranking.notes
 
 
-def test_a_target_with_frames_but_no_stack_is_forecast_from_its_frames() -> None:
-    """A target never stacked is ranked from its frames, with a remark."""
+def test_a_target_with_frames_but_no_stack_has_no_forecast() -> None:
+    """A target never stacked has nothing to add an hour to, and says so."""
     target = _target(M81, 10)
 
     ranking = _rank(FakeLibrary([target], _frame_rows(target)))
 
     (candidate,) = ranking.lists[0].candidates
-    assert candidate.status == CandidateStatus.RANKED
+    assert candidate.status == CandidateStatus.NO_FORECAST
     assert "no stack yet" in candidate.reason
 
 

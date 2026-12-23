@@ -323,7 +323,6 @@ export interface ActionRegistry {
     "processing:delete_job": { payload: { job_id: string }; response: boolean };
     "quality:record_frame_measurements": { payload: { target_id: string; limit?: number }; response: { started: boolean; target_id: string } };
     // Stack some of a target's frames apart from its library stack and measure the noise of each result.
-    "processing:measure_noise": { payload: { target_id: string; kind?: 'growth' | 'night_contributions' | 'odd_even_difference'; maximum_steps?: number; include?: Array<'night_contributions' | 'odd_even_difference'>; keep_halves?: boolean }; response: { started: boolean; target_id: string } };
     "processing:stack_summary": { payload: { target: string; stack_path: string }; response: import('../types/backendTypes').StackSummary };
     // Makes a stack's preview picture again (a background job): the answer is the result, or the job to follow.
     "processing:remake_preview": { payload: { target_id: string; kind?: 'imaging' | 'spectral'; denoise?: boolean; denoise_strength?: number; star_toning?: boolean; stack_path?: string; camera_id?: string; focal_length_mm?: number }; response: import('../types/backendTypes').StackReviewStart };

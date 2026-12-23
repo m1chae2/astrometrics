@@ -124,7 +124,6 @@ class _FakeAstrometrics:
                 query=lambda **_arguments: Page.of([]),
                 get_capture_settings=lambda ids=None: [],
                 get_metrics=lambda checkpoint=None: [],
-                get_calibration_identities=lambda target=None, **_arguments: [],
             )
         )
         self.stars = SimpleNamespace(get=lambda object_id, **_: None)

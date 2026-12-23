@@ -15,9 +15,8 @@ in the same patches of sky. This module holds the description of those patches
 * `aperture_identity_to_number` and `aperture_identity_from_number` turn an
   aperture's sky position into a stable number and back.
 
-The set is chosen in `aperture_placement.py` and kept in
-`aperture_storage.py`. It imports `stack_image` only; `stack_noise.py` and
-`difference_noise.py` import it. The estimator and the numbers are declared in
+The set is chosen in `aperture_placement.py` and kept in `aperture_storage.py`.
+It imports `stack_image` only. The estimator and the numbers are declared in
 `pipelines/stacking/metrics.py`.
 """
 
@@ -28,7 +27,6 @@ from dataclasses import dataclass
 import numpy as np
 from astropy.io import fits
 
-from astrometricslib.foundation.errors import ProcessingError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
     HardcodedKind,
@@ -194,10 +192,6 @@ def reference_ring_width_px() -> float:
         Pixels.
     """
     return resolve(RING_OUTER_PX).value - resolve(RING_INNER_PX).value
-
-
-class ApertureSetMismatchError(ProcessingError):
-    """Two noise measurements were made in different sets of apertures."""
 
 
 @dataclass(frozen=True)
@@ -580,7 +574,6 @@ def is_much_deeper(depth: StackDepth | None, aperture_set: ApertureSet) -> bool:
 __all__ = [
     "PLATE_SOLVE_WCS_SOURCE",
     "ApertureSet",
-    "ApertureSetMismatchError",
     "StackDepth",
     "aperture_identity_from_number",
     "aperture_identity_to_number",

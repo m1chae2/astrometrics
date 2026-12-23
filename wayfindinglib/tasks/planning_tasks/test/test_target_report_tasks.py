@@ -31,6 +31,7 @@ from astrometricslib.reports import (
     SubjectLevel,
 )
 from wayfindinglib.analytics.test.library_version_helpers import attach_library_versions
+from wayfindinglib.analytics.test.stack_forecast_helpers import forecasts_from
 from wayfindinglib.drivers.butler import DiskButler, PlanRecords
 from wayfindinglib.models.planning.observation_package import ChecklistItem
 from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredPackage
@@ -208,7 +209,7 @@ class _Library:
                 )
             ),
         )
-        self.processing = SimpleNamespace()
+        self.processing = forecasts_from(lambda: self.rows)
         rows_by_kind = {"dark": darks or [], "flat": flats or []}
         self.calibration = SimpleNamespace(
             query=lambda kind=None, **_arguments: [_count_row(row) for row in rows_by_kind.get(kind, [])],

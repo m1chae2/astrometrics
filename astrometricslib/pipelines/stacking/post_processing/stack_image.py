@@ -1,7 +1,7 @@
 """Reads a stack's pixels and sums the light in one aperture of them.
 
-The modules that measure a stack's noise (`empty_apertures.py`,
-`stack_noise.py` and `difference_noise.py`) share a few small pieces. This
+The modules that measure a stack's noise (`empty_apertures.py`
+and `stack_noise.py`) share a few small pieces. This
 module holds them, and it imports none of those modules:
 
 * `read_stack_plane` reads a stack file as one 2-D image, and
@@ -283,7 +283,7 @@ def read_stack_plane(stack_path: str, dtype: type[np.floating] = np.float64) -> 
         The stack file.
     dtype : `type`, optional
         The floating-point type of the image. 64-bit by default; a caller that
-        keeps two large planes at once (the half-stack jobs) asks for 32-bit,
+        keeps two large planes at once asks for 32-bit,
         which is the type Siril writes.
 
     Returns

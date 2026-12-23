@@ -20,7 +20,7 @@ The rules built here are:
 * ``calibration_gap``: a dark or flat that the library does not hold for a
   light frame setting.
 * ``more_frames`` and ``more_frames_will_not_help``: what as much exposure
-  again would do for a stack's noise, from `noise_forecast`.
+  again would do for a stack's noise, from `stack_frames`.
 
 Nothing here reads a database or the sky. Missing inputs are the caller's to
 report as ``insufficient_data``; a function here never invents a value.
@@ -60,11 +60,6 @@ from wayfindinglib.analytics.result_quality.guiding_exposure import (
     TARGET_SHARP_FRACTION,
     GuidingExposureOutcome,
 )
-from wayfindinglib.analytics.result_quality.noise_forecast import (
-    BEST_CASE_TEXT,
-    StackDepth,
-    noise_ratio_after,
-)
 from wayfindinglib.analytics.result_quality.plain_text import (
     exposure_phrases,
     format_plain,
@@ -72,6 +67,10 @@ from wayfindinglib.analytics.result_quality.plain_text import (
 )
 from wayfindinglib.analytics.result_quality.rules import rule_by_name
 from wayfindinglib.analytics.result_quality.science_goal import GoalSource, goal_of_setting
+from wayfindinglib.analytics.result_quality.stack_frames import (
+    BEST_CASE_TEXT,
+    StackFrames,
+)
 from wayfindinglib.analytics.star_definitions import most_used_definition
 from wayfindinglib.models.quality.capture_summary import CaptureSettingSummary
 from wayfindinglib.models.quality.efficiency import EfficiencyReference, EfficiencyReferenceKind, ScienceGoal
@@ -112,8 +111,8 @@ SKY_COST_MINIMUM_SHARE = TunedParameter(
 )
 """``sky_cost`` fires when the Moon (or, without a sky model, a bright sky)
 cost at least this share of the captured time. Ten percent is the same size the
-forecast treats as too small to act on (`MINIMUM_GAIN_FRACTION` in
-``noise_forecast.py``). Design estimate."""
+forecast treats as too small to act on (the science library's
+``stacking.minimum_gain_fraction``). Design estimate."""
 
 SKY_COST_MINIMUM_CAPTURED_SECONDS = TunedParameter(
     name="wayfinding.sky_cost_minimum_captured_seconds",
@@ -981,7 +980,7 @@ class SharpnessTradeoff:
 
 
 def find_sharpness_tradeoff(
-    exposures_s: Sequence[float], widths_arcsec: Sequence[float], stack: StackDepth | None
+    exposures_s: Sequence[float], widths_arcsec: Sequence[float], stack: StackFrames | None
 ) -> SharpnessTradeoff | None:
     """Work out the trade-off of keeping the sharpest frames.
 
@@ -991,7 +990,7 @@ def find_sharpness_tradeoff(
         The exposure of each kept frame of one capture setting, in seconds.
     widths_arcsec : `Sequence` [`float`]
         Each frame's star width, in arcseconds, in the same order.
-    stack : `StackDepth` or `None`
+    stack : `StackFrames` or `None`
         The stack that holds the frames. It may hold frames of other settings
         too, which stay in. ``None`` when the frames are not stacked yet.
 
@@ -1013,19 +1012,19 @@ def find_sharpness_tradeoff(
     )
     if -width_change < resolve_parameter(SHARPNESS_MINIMUM_GAIN).value:
         return None
-    measured_over_predicted = stack.measured_over_predicted if stack is not None else None
-    ratio = noise_ratio_after(
-        stack.exposure_s if stack is not None else math.fsum(exposures_s),
-        -math.fsum(exposures_s[index] for index in order[kept_count:]),
-        measured_over_predicted=measured_over_predicted,
-    )
+    removed_s = math.fsum(exposures_s[index] for index in order[kept_count:])
+    if stack is not None:
+        ratio = stack.noise_ratio_without(removed_s)
+    else:
+        taken_s = math.fsum(exposures_s)
+        ratio = math.sqrt(taken_s / (taken_s - removed_s))
     return SharpnessTradeoff(
         keep_fraction=resolve_parameter(SHARPNESS_KEEP_FRACTION).value,
         kept_count=kept_count,
         total_count=count,
         star_width_change=width_change,
         noise_change=ratio - 1.0,
-        is_upper_limit=measured_over_predicted is None,
+        is_upper_limit=stack is None or stack.more_time_helps is None,
     )
 
 
@@ -1502,7 +1501,7 @@ def calibration_gap_statement(finding: CalibrationFinding) -> TargetStatement:
 
 
 def more_frames_statement(
-    stack: StackDepth,
+    stack: StackFrames,
     capture_setting: CaptureSetting | None,
     overheads: CaptureOverheads,
     evidence: Iterable[MeasurementReference],
@@ -1514,7 +1513,7 @@ def more_frames_statement(
 
     Parameters
     ----------
-    stack : `StackDepth`
+    stack : `StackFrames`
         The stack today.
     capture_setting : `CaptureSetting` or `None`
         The setting the new frames use.

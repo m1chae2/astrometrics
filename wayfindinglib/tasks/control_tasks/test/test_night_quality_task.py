@@ -3,10 +3,9 @@
 Description: Builds a made-up science library of several nights, then reviews
 one night. Checks the loss account against the user's own baseline, the
 set-aside time recorded by stored rows, the warnings and the shared
-`needs_attention` count, the order of targets, the guiding summary, and the
-honest notes. The library is a small stand-in with the same ``targets`` and
-``quality`` calls the real one has. The guiding analysis is replaced by a
-fixed answer, because it has its own tests.
+`needs_attention` count, the order of targets and the honest notes. The library
+is a small stand-in with the same ``targets`` and ``quality`` calls the real
+one has.
 """
 
 from types import SimpleNamespace
@@ -32,14 +31,8 @@ from wayfindinglib.analytics.test.night_quality_helpers import (
     make_rows,
     make_target,
 )
-from wayfindinglib.models.session.night_quality import GuidingNightSummary, NightQuality
-from wayfindinglib.models.session.session_quality import (
-    GuidingInputQuality,
-    GuidingPerformance,
-    GuidingRunPerformance,
-    GuidingSessionAnalysis,
-)
-from wayfindinglib.tasks.control_tasks import night_analysis, night_quality_task
+from wayfindinglib.models.session.night_quality import NightQuality
+from wayfindinglib.tasks.control_tasks import night_quality_task
 
 _CONFIG: dict[str, AppConfiguration] = {}
 """The isolated configuration of the running test."""
@@ -74,14 +67,9 @@ def _context(library: FakeLibrary, stored: dict[str, list[Any]] | None = None) -
         config=_CONFIG["config"],
         review_cache=VersionedCache(),
         active_telescope=lambda: None,
+        records=SimpleNamespace(get_guiding_samples=lambda **_: []),
         butler=SimpleNamespace(get_all=lambda kind: records.get(kind, []), get=lambda kind, key=None: None),
     )
-
-
-@pytest.fixture(autouse=True)
-def _no_guiding(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Replace the guiding analysis, which has its own tests, by no data."""
-    monkeypatch.setattr(night_analysis, "guiding_night_analysis", lambda context, night_id, **_: None)
 
 
 def _review(library: FakeLibrary) -> NightQuality:
@@ -209,41 +197,15 @@ def test_an_empty_night_is_not_found() -> None:
         )
 
 
-def test_a_night_with_only_guiding_still_answers(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Guiding data alone gives a review with a guiding summary."""
-    analysis = GuidingSessionAnalysis(
-        session_id="2020-01-01",
-        equipment_fingerprint="x",
-        input_quality=GuidingInputQuality(
-            runs=1,
-            guided_s=3600.0,
-            frames_total=100,
-            frames_lost=20,
-            lost_fraction=0.2,
-            samples_analyzed=100,
-            excursion_count=3,
-            has_enough_samples=True,
-            limits_equipment_match="exact",
-        ),
-        performance=GuidingPerformance(
-            rms_per_axis_arcsec=1.4,
-            expected_star_widening_fraction=0.25,
-            runs=[GuidingRunPerformance(run_id="r1", started_at=1.0, rms_per_axis_arcsec=1.4)],
-        ),
-    )
-    monkeypatch.setattr(night_analysis, "guiding_night_analysis", lambda context, night_id, **_: analysis)
+def test_a_night_with_only_guiding_still_answers() -> None:
+    """A guide log alone gives a review with no targets."""
+    run = SimpleNamespace(id="r1", session_id="2020-01-01", started_at=1.0, ended_at=2.0)
 
-    quality = night_quality_task.build_night_quality(_context(FakeLibrary([], [])), "2020-01-01")
+    quality = night_quality_task.build_night_quality(
+        _context(FakeLibrary([], []), {"guiding_run": [run]}), "2020-01-01"
+    )
 
     assert quality.targets == []
-    guiding = quality.guiding
-    assert isinstance(guiding, GuidingNightSummary)
-    assert guiding.available
-    assert guiding.statements == analysis.recommendations
-    assert guiding.rms_per_axis_arcsec == pytest.approx(1.4)
-    assert guiding.lost_fraction == pytest.approx(0.2)
-    assert guiding.excursion_count == 3
-    assert guiding.runs[0].run_id == "r1"
 
 
 def test_the_night_review_fits_focus_drift_and_estimates_polar_alignment() -> None:

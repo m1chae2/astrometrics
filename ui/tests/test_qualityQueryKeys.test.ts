@@ -61,10 +61,9 @@ describe('advisory, history and plan key builders', () => {
     it('refreshes night keys only for the measured nights', () => {
         expect(isAffectedByMeasurement(qualityQueryKeys.nightQuality('2026-10-13'), payload)).toBe(true);
         expect(isAffectedByMeasurement(qualityQueryKeys.nightQuality('2026-10-01'), payload)).toBe(false);
-        expect(isAffectedByMeasurement(qualityQueryKeys.targetChanges('2026-10-01'), payload)).toBe(false);
-        expect(isAffectedByMeasurement(qualityQueryKeys.targetChanges(), payload)).toBe(true);
+        expect(isAffectedByMeasurement(qualityQueryKeys.nightPerformance('2026-10-13'), payload)).toBe(true);
+        expect(isAffectedByMeasurement(qualityQueryKeys.nightPerformance('2026-10-01'), payload)).toBe(false);
         expect(isAffectedByMeasurement(qualityQueryKeys.nights(), payload)).toBe(true);
-        expect(isAffectedByMeasurement(qualityQueryKeys.liveSessionStatus(), payload)).toBe(true);
     });
 
     it('keeps the tonight ranking and plan reads out of the measurement refresh', () => {

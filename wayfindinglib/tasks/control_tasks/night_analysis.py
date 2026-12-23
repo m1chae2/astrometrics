@@ -1,9 +1,8 @@
-"""Purpose: Analyse recorded observing nights for `review`.
+"""Purpose: Analyse recorded observing nights.
 
-Description: The capture, guiding and sky-coverage analyses, the list of
-findings that recur across nights, and the performance envelope they are
-judged against. Each function reads the recorded data through the shared
-`ControlContext` (the Ekos session records and guiding runs in the
+Description: The capture and guiding analyses, and the performance envelope
+they are judged against. Each function reads the recorded data through the
+shared `ControlContext` (the Ekos session records and guiding runs in the
 `DiskButler`, the guiding samples in the log database, and the light
 frames in the science library). Nothing here writes.
 
@@ -60,14 +59,12 @@ if TYPE_CHECKING:
     from wayfindinglib.models.session.capture_quality import CaptureSessionAnalysis
     from wayfindinglib.models.session.ekos_session import EkosSessionContext
     from wayfindinglib.models.session.guiding_run import GuidingRunSummary
-    from wayfindinglib.models.session.recurring_issue import RecurringIssue
     from wayfindinglib.models.session.session_quality import GuidingSessionAnalysis
-    from wayfindinglib.models.session.sky_quality import SkyAnalysis
 
 logger = logging.getLogger(__name__)
 
 LibraryCache = dict[tuple[str, str, str], Any]
-"""Frame records read once and shared by every night of one call."""
+"""Frame records and limits, worked out once and shared by one call."""
 
 
 def capture_library(
@@ -249,7 +246,7 @@ def performance_envelope(
     runs : `list` [`GuidingRunSummary`]
         Every guiding run.
     library_cache : `dict`
-        Shares frame reads between calls.
+        Shares frame reads and finished limits between calls.
     targets : `Sequence` [`Target`], optional
         The library's targets, when the caller has just listed them.
     exclude_nights : `Collection` [`str`], optional
@@ -270,7 +267,11 @@ def performance_envelope(
     telescope, camera = catalog.active_telescope(), catalog.active_camera()
     if telescope is None or camera is None:
         return None
-    return assemble_performance_envelope(
+    # The guiding and the capture analysis of a night share one envelope.
+    key = ("envelope", before_night or "", str(blur_tolerance_fraction))
+    if exclude_nights is None and key in library_cache:
+        return library_cache[key]
+    envelope = assemble_performance_envelope(
         config=context.config,
         butler=context.butler,
         astrometrics=context.astrometrics,
@@ -283,6 +284,9 @@ def performance_envelope(
         baseline_provider=_night_baseline_provider(context, contexts, runs),
         exclude_nights=exclude_nights,
     )
+    if exclude_nights is None:
+        library_cache[key] = envelope
+    return envelope
 
 
 def _night_baseline_provider(
@@ -369,6 +373,59 @@ def _exposure_lengths_in_use(
         return []
     frames = capture_library(context, telescope.name, camera.name, library_cache)
     return capture_history.exposure_lengths_in_use(frames, minimum)
+
+
+def night_guide_samples(
+    context: ControlContext,
+    session_id: str,
+    contexts: list[EkosSessionContext],
+    runs: list[GuidingRunSummary],
+    library_cache: LibraryCache,
+    targets: Sequence[Target] | None = None,
+) -> tuple[list[dict[str, Any]], PerformanceEnvelope | None]:
+    """Read one night's measured guide samples and the limits that apply.
+
+    It gives the samples and limits that `guiding_night_analysis` measures the
+    guiding error with, without the rest of that analysis.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the recorded data.
+    session_id : `str`
+        The observing night, such as ``"2026-09-24"``.
+    contexts, runs : `list`
+        Every recorded Ekos session and guiding run.
+    library_cache : `dict`
+        Shares frame reads between nights.
+    targets : `Sequence` [`Target`], optional
+        The library's targets, when the caller has just listed them.
+
+    Returns
+    -------
+    samples : `list` [`dict`]
+        The samples, oldest first.
+    envelope : `PerformanceEnvelope` or `None`
+        The limits, or `None` when the night has no samples or was guided
+        with other equipment, so that no limit applies.
+    """
+    from wayfindinglib.tasks.control_tasks import session_analysis_tasks as tasks
+
+    samples = tasks.measured_night_samples(context.records, session_id)
+    if not samples:
+        return [], None
+    envelope = performance_envelope(context, None, session_id, contexts, runs, library_cache, targets)
+    fingerprints = [
+        record.equipment.equipment_fingerprint
+        for record in contexts
+        if record.session_id == session_id and record.equipment is not None
+    ]
+    match = tasks.equipment_match_level(
+        envelope.equipment_fingerprint if envelope else None,
+        fingerprints,
+        [run for run in runs if run.session_id == session_id],
+    )
+    return samples, None if match == "none" else envelope
 
 
 def guiding_night_analysis(
@@ -507,144 +564,3 @@ def capture_night_analysis(
         limits=read_capture_limits(context.astrometrics),
     )
     return analyze_capture_session_request(request)
-
-
-def sky_coverage_analysis(context: ControlContext) -> SkyAnalysis | None:
-    """Compare how the equipment performs in different parts of the sky.
-
-    Across every recorded night, asks whether stars were wider or less
-    round, or the guiding error larger, at low altitude, in one azimuth
-    direction, or on one side of the pier. Each measurement is compared
-    with the typical value of its own night, which removes the night's
-    seeing. The result also maps the parts of the sky no night reached.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the recorded data.
-
-    Returns
-    -------
-    analysis : `SkyAnalysis` or `None`
-        The analysis, or `None` if no telescope and camera are active.
-    """
-    from wayfindinglib.session_analysis.sky.pipeline import SkyAnalysisRequest, analyze_sky_request
-    from wayfindinglib.tasks.control_tasks import sky_analysis_tasks
-
-    catalog = get_equipment_catalog(context.config)
-    telescope, camera = catalog.active_telescope(), catalog.active_camera()
-    if telescope is None or camera is None:
-        return None
-    contexts, runs = recorded_sessions(context)
-    library_cache: LibraryCache = {}
-    envelope = performance_envelope(context, None, None, contexts, runs, library_cache)
-    frames = capture_library(context, telescope.name, camera.name, library_cache)
-    frame_samples, frames_without_position = sky_analysis_tasks.sky_samples_from_frames(
-        frames, envelope.value("minimum_star_measurement_exposure") if envelope else None
-    )
-    guiding_analyses = [
-        analysis
-        for night in sorted({run.session_id for run in runs})
-        if (analysis := guiding_night_analysis(context, night, contexts, runs, library_cache)) is not None
-    ]
-    run_samples, runs_without_position, nights_excluded = sky_analysis_tasks.sky_samples_from_guiding(
-        guiding_analyses, runs
-    )
-    samples = [*frame_samples, *run_samples]
-    nights = sorted({sample.night for sample in samples})
-    request = SkyAnalysisRequest(
-        session_id=f"{nights[0]}..{nights[-1]}" if nights else "none",
-        equipment_fingerprint=envelope.equipment_fingerprint if envelope else "unknown",
-        envelope=envelope,
-        limits_equipment_match="exact",
-        samples=samples,
-        samples_without_position=frames_without_position + runs_without_position,
-        guiding_nights_excluded=nights_excluded,
-        minimum_altitude_degrees=telescope.min_altitude_deg,
-        maximum_altitude_degrees=telescope.max_altitude_deg,
-        blur_tolerance_fraction=envelope.blur_tolerance_fraction if envelope else 0.10,
-    )
-    return analyze_sky_request(request)
-
-
-def recurring_issues(context: ControlContext, latest_nights: int | None = None) -> list[RecurringIssue]:
-    """List the findings that repeat across nights.
-
-    Runs the guiding and capture analyses on every night and reports each
-    finding of advice or warning level that appears on at least two. One
-    bad night can be weather; the same finding on many nights points at
-    the equipment or the routine.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the recorded data.
-    latest_nights : `int` or `None`, optional
-        Look only at the most recent nights of each kind, to bound the cost.
-
-    Returns
-    -------
-    issues : `list` [`RecurringIssue`]
-        Each recurring finding with its nights, most frequent first.
-    """
-    from wayfindinglib.session_analysis.recurring_issues import find_recurring_issues
-
-    contexts, runs = recorded_sessions(context)
-    library_cache: LibraryCache = {}
-    catalog = get_equipment_catalog(context.config)
-    telescope, camera = catalog.active_telescope(), catalog.active_camera()
-    capture_nights: set[str] = {record.session_id for record in contexts if record.captures}
-    if telescope is not None and camera is not None:
-        frames = capture_library(context, telescope.name, camera.name, library_cache)
-        capture_nights |= set(capture_history.frames_by_night(frames))
-    per_night: list[tuple[str, str, list[Any]]] = []
-    recent = slice(-latest_nights if latest_nights else None, None)
-    for night in sorted({run.session_id for run in runs})[recent]:
-        guiding = guiding_night_analysis(context, night, contexts, runs, library_cache)
-        if guiding is not None:
-            per_night.append(("guiding", night, guiding.recommendations))
-    for night in sorted(capture_nights)[recent]:
-        capture = capture_night_analysis(context, night, contexts, runs, library_cache)
-        if capture is not None:
-            per_night.append(("capture", night, capture.recommendations))
-    return find_recurring_issues(per_night)
-
-
-def guiding_runs(context: ControlContext, session_id: str | None = None) -> list[GuidingRunSummary]:
-    """Return recorded guiding runs, oldest first.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the butler.
-    session_id : `str` or `None`, optional
-        Keep only the runs of this observing night.
-
-    Returns
-    -------
-    runs : `list` [`GuidingRunSummary`]
-        The matching runs.
-    """
-    runs = context.butler.get_all("guiding_run")
-    return sorted(
-        (run for run in runs if session_id is None or run.session_id == session_id),
-        key=lambda run: run.started_at,
-    )
-
-
-def ekos_session_record(context: ControlContext, session_file_id: str) -> EkosSessionContext | None:
-    """Return one recorded Ekos session.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the butler.
-    session_file_id : `str`
-        The analyze file's timestamp name, such as ``"2026-09-23T20-31-48"``.
-
-    Returns
-    -------
-    record : `EkosSessionContext` or `None`
-        The session record, or `None` if none has that id.
-    """
-    return context.butler.get("ekos_session_context", {"id": session_file_id})

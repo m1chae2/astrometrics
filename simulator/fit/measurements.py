@@ -21,11 +21,12 @@ stretch of guiding, a night is an observing night, and every length is in
 arcseconds on the sky unless a name says otherwise.
 """
 
+import functools
 import logging
 import math
 import statistics
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
@@ -68,6 +69,10 @@ GOTO_SESSION_GAP_SECONDS = 7200.0
 #: If the median offset is smaller than this fraction of the median error,
 #: the errors scatter in direction and the systematic part is small.
 GOTO_SYSTEMATIC_FRACTION = 0.5
+#: How much wider the equipment's limits let a star get, as a share of its
+#: width. It is the value the library's limits are worked out with
+#: (``wayfinding.default_blur_tolerance_fraction``); a test compares the two.
+ACCEPTED_WIDENING = 0.1
 #: Calibrations whose note starts with this were made for a simulator, not
 #: measured on the real mount.
 SIMULATOR_NOTE_PREFIX = "Simulator"
@@ -145,21 +150,6 @@ def _date(epoch_seconds: float | None) -> str | None:
     return datetime.fromtimestamp(epoch_seconds, UTC).date().isoformat()
 
 
-def _pick(row: Mapping[str, Any], name: str) -> Any:
-    """Read a field of a plain-data row, in snake case or camel case.
-
-    Returns
-    -------
-    value : `object`
-        The value, or `None` when the row lacks both spellings.
-    """
-    if name in row:
-        return row[name]
-    parts = name.split("_")
-    camel = parts[0] + "".join(part.title() for part in parts[1:])
-    return row.get(camel)
-
-
 def _guard(measurements: Measurements, label: str, work: Callable[[], None]) -> None:
     """Run one collection step; a failure becomes a note.
 
@@ -179,13 +169,17 @@ def _guard(measurements: Measurements, label: str, work: Callable[[], None]) -> 
         measurements.notes.append(f"{label}: {type(error).__name__}: {error}")
 
 
-def _guide_rate(wayfinder: Wayfinder, measurements: Measurements) -> None:
+def _guide_rate(
+    wayfinder: Wayfinder, measurements: Measurements, read_nights: Callable[[], list[Any]]
+) -> None:
     """Collect the guide rate: the newest real calibration, then a run header.
 
     Parameters
     ----------
     wayfinder : `Wayfinder`
         The entry point.
+    read_nights : `~collections.abc.Callable`
+        Gives every recorded night, newest first.
     measurements : `Measurements`
         Receives the candidates.
     """
@@ -208,20 +202,23 @@ def _guide_rate(wayfinder: Wayfinder, measurements: Measurements) -> None:
                 _date(newest.calibrated_at.timestamp()),
             ),
         )
-    runs = [run.model_dump() for run in wayfinder.review.guiding.query_runs()]
-    for run in reversed(runs):
-        rate = _pick(run, "dec_rate_arcsec_per_s")
-        if rate:
+    runs = sorted(
+        ((run, night.night) for night in read_nights() for run in night.guiding_runs),
+        key=lambda item: item[0].started_at,
+        reverse=True,
+    )
+    for run, night in runs:
+        if run.dec_rate_arcsec_per_s:
             measurements.add(
                 "guide_rate",
                 Candidate(
                     "history fit",
-                    {"dec_rate_arcsec_per_s": float(rate)},
-                    "wayfinder.review.guiding.query_runs",
+                    {"dec_rate_arcsec_per_s": run.dec_rate_arcsec_per_s},
+                    "wayfinder.observatory.performance.query",
                     {},
-                    [str(_pick(run, "session_id"))],
+                    [night],
                     "The Dec guide speed in the newest guiding run's log header.",
-                    _date(_pick(run, "started_at")),
+                    _date(run.started_at.timestamp()),
                 ),
             )
             break
@@ -230,13 +227,13 @@ def _guide_rate(wayfinder: Wayfinder, measurements: Measurements) -> None:
         measurements.add("guide_controller", controller)
 
 
-def _controller_candidate(runs: list[dict]) -> Candidate | None:
+def _controller_candidate(runs: list[tuple[Any, str]]) -> Candidate | None:
     """Build the controller candidate from the newest PHD2 run that has one.
 
     Parameters
     ----------
-    runs : `list` [`dict`]
-        Guiding run summaries, oldest first.
+    runs : `list` [`tuple` [`GuidingRun`, `str`]]
+        Each guiding run with its night, newest first.
 
     Returns
     -------
@@ -244,29 +241,25 @@ def _controller_candidate(runs: list[dict]) -> Candidate | None:
         The settings of the newest run that was guided by PHD2 and gave an
         aggressiveness, or `None`.
     """
-    for run in reversed(runs):
-        if _pick(run, "written_by_ekos"):
+    for run, night in runs:
+        if run.written_by_ekos or run.ra_aggressiveness is None:
             continue
-        aggressiveness = _pick(run, "ra_aggressiveness")
-        if aggressiveness is None:
-            continue
-        values: dict[str, float] = {"aggressiveness": float(aggressiveness)}
-        for key, name in (
-            ("minimum_move", "ra_minimum_move_px"),
-            ("hysteresis", "ra_hysteresis"),
-            ("exposure_s", "guide_exposure_s"),
+        values: dict[str, float] = {"aggressiveness": float(run.ra_aggressiveness)}
+        for key, value in (
+            ("minimum_move", run.ra_minimum_move_px),
+            ("hysteresis", run.ra_hysteresis),
+            ("exposure_s", run.guide_exposure_s),
         ):
-            value = _pick(run, name)
             if value is not None:
                 values[key] = float(value)
         return Candidate(
             "newest real record",
             values,
-            "wayfinder.review.guiding.query_runs",
+            "wayfinder.observatory.performance.query",
             {},
-            [str(_pick(run, "session_id"))],
+            [night],
             "The guide controller settings in the newest PHD2 run's log header (right ascension axis).",
-            _date(_pick(run, "started_at")),
+            _date(run.started_at.timestamp()),
         )
     return None
 
@@ -364,8 +357,9 @@ def _polar(wayfinder: Wayfinder, measurements: Measurements) -> None:
     measurements : `Measurements`
         Receives the candidate.
     """
-    status = wayfinder.review.alignment.get_polar_alignment()
-    if status.total_error_arcsec is None:
+    mount = wayfinder.observatory.get_status(parts=["mount"]).mount
+    status = None if mount is None else mount.polar_alignment
+    if status is None or status.total_error_arcsec is None:
         measurements.notes.append("Polar alignment: no stored run.")
         return
     measurements.add(
@@ -373,8 +367,8 @@ def _polar(wayfinder: Wayfinder, measurements: Measurements) -> None:
         Candidate(
             "newest real record",
             {"total_error_arcsec": status.total_error_arcsec},
-            "wayfinder.review.alignment.get_polar_alignment",
-            {},
+            "wayfinder.observatory.get_status",
+            {"parts": ["mount"]},
             [],
             "A single polar alignment measurement, not a trend.",
             _date(status.timestamp),
@@ -437,7 +431,7 @@ def _first_attempts(attempts: list[Any]) -> list[Any]:
     return first
 
 
-def _mount_model(wayfinder: Wayfinder, measurements: Measurements) -> None:
+def _mount_model(measurements: Measurements, read_nights: Callable[[], list[Any]]) -> None:
     """Collect the mount's constant go-to offset from first-frame errors.
 
     Reads every recorded plate solve (all nights), keeps the first solve of
@@ -451,13 +445,14 @@ def _mount_model(wayfinder: Wayfinder, measurements: Measurements) -> None:
 
     Parameters
     ----------
-    wayfinder : `Wayfinder`
-        The entry point.
     measurements : `Measurements`
         Receives the candidate.
+    read_nights : `~collections.abc.Callable`
+        Gives every recorded night, newest first.
     """
-    records = wayfinder.review.alignment.query()
-    first = _first_attempts(list(records.attempts))
+    first = _first_attempts([
+        attempt for night in read_nights() for alignment in night.alignments for attempt in alignment.attempts
+    ])
     if len(first) < GOTO_MINIMUM_ATTEMPTS:
         measurements.notes.append(
             f"Go-to error: {len(first)} first attempts recorded; at least {GOTO_MINIMUM_ATTEMPTS} are needed."
@@ -492,7 +487,7 @@ def _mount_model(wayfinder: Wayfinder, measurements: Measurements) -> None:
                 "typical_error_arcsec": typical,
                 "count": float(len(first)),
             },
-            "wayfinder.review.alignment.query",
+            "wayfinder.observatory.performance.query",
             {},
             nights,
             note,
@@ -501,8 +496,13 @@ def _mount_model(wayfinder: Wayfinder, measurements: Measurements) -> None:
     )
 
 
-def _envelope(wayfinder: Wayfinder, measurements: Measurements) -> None:
-    """Collect the median star width from the performance envelope.
+def _limits(wayfinder: Wayfinder, measurements: Measurements) -> None:
+    """Collect the median star width behind the equipment's trailing limit.
+
+    The limit is the trailing that makes a star wider by the share
+    `ACCEPTED_WIDENING`. Widths add in quadrature, so it is the star width
+    times the square root of ``(1 + ACCEPTED_WIDENING)**2 - 1``, and dividing
+    by that factor gives the star width back.
 
     Parameters
     ----------
@@ -511,20 +511,19 @@ def _envelope(wayfinder: Wayfinder, measurements: Measurements) -> None:
     measurements : `Measurements`
         Receives the candidate.
     """
-    envelope = wayfinder.review.performance.get_envelope()
-    if envelope is None:
-        measurements.notes.append("Performance envelope: no active telescope and camera.")
+    limits = wayfinder.observatory.performance.get_limits()
+    if limits is None:
+        measurements.notes.append("Equipment limits: no active telescope and camera.")
         return
-    width = envelope.limit_inputs.get("guiding_rms_limit", {}).get("fwhm_arcsec")
-    if width is None:
-        measurements.notes.append("Performance envelope: no star width measured yet.")
+    if limits.trailing_arcsec is None:
+        measurements.notes.append("Equipment limits: no star width measured yet.")
         return
     measurements.add(
         "seeing",
         Candidate(
             "performance envelope",
-            {"fwhm_arcsec": float(width)},
-            "wayfinder.review.performance.get_envelope",
+            {"fwhm_arcsec": limits.trailing_arcsec / math.sqrt((1.0 + ACCEPTED_WIDENING) ** 2 - 1.0)},
+            "wayfinder.observatory.performance.get_limits",
             {},
             [],
             "The median measured star width (Moffat full width at half maximum) of the equipment's light "
@@ -671,13 +670,25 @@ def collect_measurements(
     """
     moment = time.time() if epoch_seconds is None else epoch_seconds
     result = Measurements()
+
+    @functools.cache
+    def read_nights() -> list[Any]:
+        """Read every recorded night once, for the steps that need them.
+
+        Returns
+        -------
+        nights : `list` [`NightPerformance`]
+            The nights, newest first.
+        """
+        return list(wayfinder.observatory.performance.query())
+
     steps: list[tuple[str, Callable[[], None]]] = [
-        ("guide rate and controller", lambda: _guide_rate(wayfinder, result)),
+        ("guide rate and controller", lambda: _guide_rate(wayfinder, result, read_nights)),
         ("unguided mount error", lambda: _mount_error(wayfinder, result)),
         ("Dec backlash", lambda: _backlash(wayfinder, result)),
         ("polar alignment", lambda: _polar(wayfinder, result)),
-        ("mount pointing model", lambda: _mount_model(wayfinder, result)),
-        ("performance envelope", lambda: _envelope(wayfinder, result)),
+        ("mount pointing model", lambda: _mount_model(result, read_nights)),
+        ("equipment limits", lambda: _limits(wayfinder, result)),
         ("sky rate", lambda: _sky(wayfinder, result, moment, ra_deg, dec_deg, longitude_deg)),
         ("focus temperature slope", lambda: _focus(wayfinder, result)),
     ]

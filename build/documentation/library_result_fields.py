@@ -63,15 +63,13 @@ _SUB_API_CLASSES = {
         ("wayfindinglib", "ObservationReview"),
         ("wayfindinglib.api.review", "ReviewNights"),
         ("wayfindinglib.api.review", "ReviewTargets"),
-        ("wayfindinglib.api.review", "ReviewGuiding"),
-        ("wayfindinglib.api.review", "ReviewPerformance"),
-        ("wayfindinglib.api.review", "ReviewAlignment"),
         ("wayfindinglib.api.observatory.mount", "MountControl"),
         ("wayfindinglib.api.observatory.imaging", "ImagingControl"),
         ("wayfindinglib.api.observatory.guiding", "GuidingControl"),
         ("wayfindinglib.api.observatory.safety", "SafetyControl"),
         ("wayfindinglib.api.observatory.equipment", "EquipmentControl"),
         ("wayfindinglib.api.observatory.remote", "RemoteControl"),
+        ("wayfindinglib.api.observatory.performance", "EquipmentPerformance"),
     ),
 }
 """For each library, the sub-API classes whose calls return the results."""

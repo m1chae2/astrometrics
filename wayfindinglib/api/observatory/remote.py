@@ -155,8 +155,7 @@ class RemoteControl(ControlChild):
         Downloads the new guide logs and Ekos analyze logs, then stores the
         guiding samples and one session record per analyze file. Safe to
         repeat: a second run leaves the same data, and nothing is deleted.
-        It does not refit the mount's periodic error model; that is
-        ``review.guiding.record_spectrum``.
+        It does not refit the mount's periodic error model.
 
         Owner:
             wayfindinglib.tasks.control_tasks.remote_sync.download_logs

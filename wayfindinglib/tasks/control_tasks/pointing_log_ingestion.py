@@ -8,7 +8,7 @@ no remote fetch and no `RemoteTransferDriver` dependency:
 attempts from the *local* database as they happen -- there is no file
 on a remote host to sync, unlike PHD2's guide log.
 
-Deliberately session-scoped, never persisted: `MountPointingModel`'s
+Deliberately session-scoped, never persisted: `PointingModel`'s
 polar-misalignment/index-error terms (`ME`/`MA`/`IH`/`ID`) describe
 tonight's specific setup, not the mount itself, and reset every time
 polar alignment is redone. Persisting or feeding them forward across
@@ -26,7 +26,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from wayfindinglib.analytics.pointing_model import fit_pointing_model
-from wayfindinglib.models.session.telemetry import MountPointingModel
+from wayfindinglib.models.session.telemetry import PointingModel
 
 if TYPE_CHECKING:
     from wayfindinglib.api.observatory.context import ControlContext
@@ -37,7 +37,7 @@ def compute_pointing_model(
     records: Any,
     session_id: str | None = None,
     limit: int = 5000,
-) -> MountPointingModel:
+) -> PointingModel:
     """Fit the geometric pointing model from locally recorded plate solves.
 
     Parameters
@@ -56,7 +56,7 @@ def compute_pointing_model(
 
     Returns
     -------
-    model : `MountPointingModel`
+    model : `PointingModel`
         The freshly-fit model -- not persisted or fed forward across
         sessions (see module docstring).
     """

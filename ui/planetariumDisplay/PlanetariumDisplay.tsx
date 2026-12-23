@@ -15,7 +15,7 @@ import { GenericDisplayLayout } from '../common/components/GenericDisplayLayout'
 import { CelestialSkyMap } from './components/CelestialSkyMap';
 import { PlanetariumInfoCard } from './components/PlanetariumInfoCard';
 import { AlignmentPointCard } from './components/AlignmentPointCard';
-import { findAlignmentForSource, isSameTarget } from './utils/alignmentMatch';
+import { findAlignmentForSource, isSameTarget, firstOffsetOf } from './utils/alignmentMatch';
 import { StarFilterBar } from '../common/components/StarFilterBar';
 import { PlanetariumToolbar } from './components/PlanetariumToolbar';
 import { PlanetariumContextMenu } from './components/PlanetariumContextMenu';
@@ -37,7 +37,8 @@ import { useDrillInColumn } from './hooks/useDrillInColumn';
 import { useSelectedSourceVisibility } from './hooks/useSelectedSourceVisibility';
 import { useSkyVisibleObjects } from './hooks/useSkyVisibleObjects';
 import type { PlanetariumSource } from '../common/types/planetariumTypes';
-import type { AlignmentAttempt, AlignmentTargetSession } from '../common/types/backendTypes';
+import type { AlignmentAttempt } from '../common/types/backendTypes';
+import type { PlacedAlignment } from '../common/types/planetariumTypes';
 import { NO_STAR_FILTERS, type StarFilters } from '../common/types/starFilterTypes';
 import { useTargetContext } from '../common/context/TargetContext';
 import { useTargetListLogic } from '../common/hooks/useTargetListLogic';
@@ -104,7 +105,7 @@ export const PlanetariumDisplay: React.FC = () => {
   // Mount tracking risk heatmap toggle state
   const [showTrackingRisk, setShowTrackingRisk] = useState<boolean>(false);
 
-  // Historical session review and cumulative tracking data
+  // The alignments of a past night, or the newest of each target
   const {
     availableSessions,
     selectedSessionId,
@@ -610,7 +611,7 @@ export const PlanetariumDisplay: React.FC = () => {
   // A picked object that is the session's target gets one card with both; a clicked session
   // marker joins the matching sky object when there is one, else it is a card of its own.
   let cardSource: PlanetariumSource | null = null;
-  let cardAlignment: { session: AlignmentTargetSession; attempt?: AlignmentAttempt } | null = null;
+  let cardAlignment: { session: PlacedAlignment; attempt?: AlignmentAttempt } | null = null;
   let alignmentOnlySource: PlanetariumSource | null = null;
   if (selectedSource?.type === 'alignment') {
     const session = activeAlignmentTargets.find((point) => point.id === selectedSource.id) ?? null;
@@ -628,7 +629,7 @@ export const PlanetariumDisplay: React.FC = () => {
   } else if (selectedSource) {
     cardSource = selectedSource;
     const session = findAlignmentForSource(activeAlignmentTargets, selectedSource);
-    cardAlignment = session ? { session, attempt: session.attempts?.[0] } : null;
+    cardAlignment = session ? { session, attempt: firstOffsetOf(session) } : null;
   }
 
   const leftPanel = (

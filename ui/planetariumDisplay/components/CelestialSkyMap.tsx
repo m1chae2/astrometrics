@@ -81,7 +81,7 @@ interface Props {
   /** Show mount tracking mechanical risk heatmap overlay. */
   showTrackingRisk?: boolean;
   /** Plate solves grouped by target (from the library) to project onto the celestial sphere. */
-  alignmentTargets?: import('../../common/types/backendTypes').AlignmentTargetSession[];
+  alignmentTargets?: import('../../common/types/planetariumTypes').PlacedAlignment[];
   /** The backend's tracking-risk grid over hour angle and declination. */
   trackingRisk?: import('../../common/types/backendTypes').TrackingRiskMap | null;
   /** Polar Alignment Assistant (PAA) status and coordinates. */

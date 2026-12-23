@@ -35,7 +35,7 @@ import re
 import sqlite3
 import threading
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -80,6 +80,34 @@ some of those attempts at once with "database is locked" instead of waiting.
 
 _NIGHT_OF_TIMESTAMP = "strftime('%Y-%m-%d', timestamp - 43200, 'unixepoch', 'localtime')"
 """SQL that names the observing night a row's ``timestamp`` falls in."""
+
+
+def _night_bounds(night: str) -> tuple[float, float]:
+    """Give the time span of an observing night, from local noon to noon.
+
+    Comparing times is much faster than naming the night of every row
+    (`_NIGHT_OF_TIMESTAMP`), and picks the same rows.
+
+    Parameters
+    ----------
+    night : `str`
+        The night, ``YYYY-MM-DD``, or another session name.
+
+    Returns
+    -------
+    start, end : `float`
+        Seconds since 1970; the end is not included. An empty span for a name
+        that is not a date.
+    """
+    try:
+        first = datetime.strptime(night, "%Y-%m-%d")
+    except ValueError:
+        return 0.0, 0.0
+    if first.strftime("%Y-%m-%d") != night:
+        return 0.0, 0.0
+    half_day = 43200.0
+    return first.timestamp() + half_day, (first + timedelta(days=1)).timestamp() + half_day
+
 
 _SAMPLE_NIGHTS_AFTER_SQL = (
     f"SELECT DISTINCT session_id, {_NIGHT_OF_TIMESTAMP} FROM guiding_samples WHERE id > ?"
@@ -592,54 +620,6 @@ class ControlRecordStore:
             (session_id, session_id),
         )
 
-    def get_alignment_sessions(self) -> list[dict[str, Any]]:
-        """Summarize the nights that recorded alignment or guiding data.
-
-        Returns
-        -------
-        sessions : `list` [`dict` [`str`, `Any`]]
-            The 50 most recent nights, newest first. Each has
-            ``session_id``, ``session_date``, ``sync_count``,
-            ``guiding_count``, ``start_time``, ``end_time``,
-            ``avg_error_arcsec``, and the night's latest polar alignment
-            errors (``polar_error_arcsec``, ``polar_alt_error_arcsec``,
-            ``polar_az_error_arcsec``, each `None` without a run).
-        """
-        sessions = self._read(
-            f"""
-            WITH combined AS (
-                SELECT COALESCE(session_id, {_NIGHT_OF_TIMESTAMP}) AS session_id,
-                       {_NIGHT_OF_TIMESTAMP} AS session_date, timestamp, pointing_error_arcsec,
-                       1 AS is_sync, 0 AS is_guiding
-                FROM alignment_attempts
-                UNION ALL
-                SELECT COALESCE(session_id, {_NIGHT_OF_TIMESTAMP}) AS session_id,
-                       {_NIGHT_OF_TIMESTAMP} AS session_date, timestamp, NULL AS pointing_error_arcsec,
-                       0 AS is_sync, 1 AS is_guiding
-                FROM guiding_samples
-            )
-            SELECT session_id, session_date, SUM(is_sync) AS sync_count, SUM(is_guiding) AS guiding_count,
-                   MIN(timestamp) AS start_time, MAX(timestamp) AS end_time,
-                   ROUND(AVG(pointing_error_arcsec), 2) AS avg_error_arcsec
-            FROM combined
-            GROUP BY session_id, session_date
-            ORDER BY MAX(timestamp) DESC
-            LIMIT 50
-            """,
-            (),
-        )
-        for session in sessions:
-            polar = self._read(
-                "SELECT total_error_arcsec, alt_error_arcsec, az_error_arcsec FROM polar_alignments "
-                f"WHERE session_id = ? OR {_NIGHT_OF_TIMESTAMP} = ? ORDER BY timestamp DESC LIMIT 1",
-                (session["session_id"], session["session_date"]),
-            )
-            latest = polar[0] if polar else {}
-            session["polar_error_arcsec"] = latest.get("total_error_arcsec")
-            session["polar_alt_error_arcsec"] = latest.get("alt_error_arcsec")
-            session["polar_az_error_arcsec"] = latest.get("az_error_arcsec")
-        return sessions
-
     def get_session_target_telemetry(
         self, session_id: str | None, targets: Iterable[Target]
     ) -> list[dict[str, Any]]:
@@ -675,8 +655,8 @@ class ControlRecordStore:
         else:
             guiding_rows = self._read(
                 "SELECT timestamp, dra, ddec, rms_ra, rms_dec, target_name FROM guiding_samples "
-                f"WHERE session_id = ? OR {_NIGHT_OF_TIMESTAMP} = ? ORDER BY timestamp ASC",
-                (session_id, session_id),
+                "WHERE session_id = ? OR (timestamp >= ? AND timestamp < ?) ORDER BY timestamp ASC",
+                (session_id, *_night_bounds(str(session_id))),
             )
 
         attempts: list[dict[str, Any]] = []
@@ -845,8 +825,8 @@ class ControlRecordStore:
             query += " AND target_name = ?"
             parameters.append(target_name)
         if session_id:
-            query += f" AND (session_id = ? OR {_NIGHT_OF_TIMESTAMP} = ?)"
-            parameters.extend([session_id, session_id])
+            query += " AND (session_id = ? OR (timestamp >= ? AND timestamp < ?))"
+            parameters.extend([session_id, *_night_bounds(session_id)])
         if start_time is not None:
             query += " AND timestamp >= ?"
             parameters.append(start_time)

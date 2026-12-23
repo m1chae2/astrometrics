@@ -25,7 +25,7 @@ import re
 import statistics
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from astrometricslib import Target
 from astrometricslib.arguments import observing_night_id
@@ -44,6 +44,9 @@ from wayfindinglib.analytics.performance_envelope import (
 )
 from wayfindinglib.models.session.capture_frame import CaptureFrame
 from wayfindinglib.models.session.ekos_session import EkosCapture, EkosSessionContext
+
+if TYPE_CHECKING:
+    from wayfindinglib.analytics.night_index import NightFrame
 
 STAR_WIDTH_METRIC = "frame.star_width_moffat_arcsec"
 """Star width (FWHM of a Moffat fit), in arcseconds, one row per frame."""
@@ -465,6 +468,27 @@ MAXIMUM_EXPOSURE_LENGTHS = TunedParameter(
 """Most exposure lengths the exposure-length view reports, most used first."""
 
 
+def frequent_exposure_lengths(frames: Iterable[CaptureFrame | NightFrame]) -> dict[float, int]:
+    """Count the frames of each exposure length that is used often.
+
+    Parameters
+    ----------
+    frames : `Iterable` [`CaptureFrame` or `NightFrame`]
+        The equipment's light frames.
+
+    Returns
+    -------
+    counts : `dict` [`float`, `int`]
+        The number of frames, by exposure length in seconds, for the lengths
+        with at least `MINIMUM_FRAMES_PER_EXPOSURE_LENGTH` frames.
+    """
+    counts: dict[float, int] = defaultdict(int)
+    for frame in frames:
+        counts[round(frame.exposure_s, 3)] += 1
+    minimum = resolve_parameter(MINIMUM_FRAMES_PER_EXPOSURE_LENGTH).value
+    return {length: count for length, count in counts.items() if count >= minimum}
+
+
 def exposure_lengths_in_use(frames: Iterable[CaptureFrame], minimum_exposure_s: float) -> list[float]:
     """List the exposure lengths the equipment is actually used with.
 
@@ -484,14 +508,11 @@ def exposure_lengths_in_use(frames: Iterable[CaptureFrame], minimum_exposure_s: 
         Lengths with at least `MINIMUM_FRAMES_PER_EXPOSURE_LENGTH` frames, the
         `MAXIMUM_EXPOSURE_LENGTHS` most used if there are more, shortest first.
     """
-    counts: dict[float, int] = defaultdict(int)
-    for frame in frames:
-        if frame.exposure_s >= minimum_exposure_s:
-            counts[round(frame.exposure_s, 3)] += 1
     used = [
         (length, count)
-        for length, count in counts.items()
-        if count >= resolve_parameter(MINIMUM_FRAMES_PER_EXPOSURE_LENGTH).value
+        for length, count in frequent_exposure_lengths(
+            frame for frame in frames if frame.exposure_s >= minimum_exposure_s
+        ).items()
     ]
     used.sort(key=lambda item: -item[1])
     return sorted(length for length, _ in used[: resolve_parameter(MAXIMUM_EXPOSURE_LENGTHS).value])

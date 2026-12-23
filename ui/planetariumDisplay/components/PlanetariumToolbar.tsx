@@ -14,6 +14,7 @@ import { SessionPicker, type SessionPickerOption } from '../../common/components
 import { Button } from '../../common/components/Button';
 import { Checkbox } from '../../common/components/Checkbox';
 import { Slider } from '../../common/components/Slider';
+import { ALL_NIGHTS_ID } from '../hooks/useAlignmentSessionData';
 import { Toolbar, ToolbarDivider, ToolbarGroup, ToolbarLabel, ToolbarValue } from '../../common/components/Toolbar';
 
 /**
@@ -47,8 +48,8 @@ interface Props {
   /** Show mount tracking mechanical risk heatmap overlay. */
   showTrackingRisk?: boolean;
   onToggleTrackingRisk?: (value: boolean) => void;
-  /** List of past observing sessions available for review. */
-  availableSessions?: import('../../common/types/backendTypes').AlignmentSessionSummary[];
+  /** The past nights with alignments or guiding. */
+  availableSessions?: import('../../common/types/backendTypes').NightPerformance[];
   /** Currently selected historical session identifier. */
   selectedSessionId?: string | null;
   /** Callback when user selects a different session. */
@@ -100,26 +101,27 @@ export const PlanetariumToolbar: React.FC<Props> = ({
   onImagesOpacityChange,
 }) => {
   /**
-   * Builds the display label for a historical session option, e.g.
-   * "2026-09-24 (8 targets, 1 sync)".
+   * Builds the display label for a past night, e.g. "2026-09-24 (8 targets, 1 sync)".
+   * The targets are those tracked that night, and a sync is one plate solve.
    */
-  const getSessionLabel = (s: NonNullable<Props['availableSessions']>[number]): string => {
-    const paStr = s.polarErrorArcsec !== null && s.polarErrorArcsec !== undefined
-      ? ` • PA: ${(s.polarErrorArcsec / 60).toFixed(1)}'`
-      : '';
+  const getSessionLabel = (night: NonNullable<Props['availableSessions']>[number]): string => {
+    const alignments = night.alignments ?? [];
+    const syncCount = alignments.reduce((sum, alignment) => sum + (alignment.attempts?.length ?? 0), 0);
+    const targetCount = alignments.filter((alignment) => alignment.frameCount > (alignment.attempts?.length ?? 0)).length;
+    const polarError = night.polar_alignment_error_arcmin;
     const counts: string[] = [];
-    if (s.targetCount) {
-      counts.push(`${s.targetCount} target${s.targetCount === 1 ? '' : 's'}`);
+    if (targetCount) {
+      counts.push(`${targetCount} target${targetCount === 1 ? '' : 's'}`);
     }
-    counts.push(`${s.syncCount} sync${s.syncCount === 1 ? '' : 's'}`);
-    return `${s.sessionDate} (${counts.join(', ')}${paStr})`;
+    counts.push(`${syncCount} sync${syncCount === 1 ? '' : 's'}`);
+    return `${night.night} (${counts.join(', ')}${polarError == null ? '' : ` • PA: ${polarError.toFixed(1)}'`})`;
   };
 
-  // The shared picker offers "All Sessions (Cumulative)" first, but only when there are sessions to add up.
+  // The shared picker offers the newest alignment of each target first, but only when there are nights.
   // Listed under two small headings, like the Layers menu: the whole-history choices, then each night.
   const sessionOptions: SessionPickerOption[] = [
-    ...(availableSessions.length > 0 ? [{ id: 'all', label: 'All Sessions (Cumulative)', group: 'Selection' }] : []),
-    ...availableSessions.map((s) => ({ id: s.sessionId, label: getSessionLabel(s), group: 'Nights' })),
+    ...(availableSessions.length > 0 ? [{ id: ALL_NIGHTS_ID, label: 'All Nights (Newest of Each Target)', group: 'Selection' }] : []),
+    ...availableSessions.map((night) => ({ id: night.night, label: getSessionLabel(night), group: 'Nights' })),
   ];
 
   const passiveLayers = [

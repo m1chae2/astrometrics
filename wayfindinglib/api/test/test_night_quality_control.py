@@ -19,13 +19,7 @@ from wayfindinglib.analytics.test.night_quality_helpers import (
 from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.review import ObservationReview
 from wayfindinglib.models.session.night_quality import NightQuality
-from wayfindinglib.tasks.control_tasks import night_analysis, night_quality_task
-
-
-@pytest.fixture(autouse=True)
-def _no_guiding(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Replace the guiding analysis, which has its own tests, by no data."""
-    monkeypatch.setattr(night_analysis, "guiding_night_analysis", lambda context, night_id, **_: None)
+from wayfindinglib.tasks.control_tasks import night_quality_task
 
 
 def test_get_serves_the_night_review(observatory: Observatory) -> None:

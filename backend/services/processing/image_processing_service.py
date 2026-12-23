@@ -88,8 +88,9 @@ class ImageProcessingService(BaseBackgroundService):
             Maintains the global event bus.
         review_trigger : `Callable` [[`list` [`str`]], `None`], optional
             Called with the target id when a stacking job ends, so the
-            target's Image Processing reviews (frame states, star shapes) are
-            read again in the background (`TargetReviewRewarmer.request`). It
+            target's Image Processing reviews (frame states, grouped frames)
+            are read again in the background
+            (`TargetReviewRewarmer.request`). It
             must not raise; a failure is logged at debug level here too.
         """
         super().__init__(job_service=job_service, astrometrics_service=astrometrics_service)
@@ -417,7 +418,7 @@ class ImageProcessingService(BaseBackgroundService):
         """Ask for the target's reviews to be read again after its stack job.
 
         A stack sets frames aside and writes a new stack file, so the frame
-        states and star-shape rows change. The ask is made however the job
+        states change. The ask is made however the job
         ends; a failure is logged at debug level.
 
         Parameters

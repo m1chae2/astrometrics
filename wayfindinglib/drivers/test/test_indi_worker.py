@@ -15,6 +15,7 @@ backend unless PyIndi runs in a process of its own.
 import logging
 import multiprocessing
 import os
+import threading
 import time
 from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -81,7 +82,12 @@ class _DummySession:
         return True
 
     def set_commands_allowed(self, mount: bool, any_device: bool) -> None:
-        """Note the mode."""
+        """Note the mode.
+
+        Giving everything up takes a moment, as it does with a real mount.
+        """
+        if not any_device:
+            time.sleep(0.5)
         self.calls.append(("allowed", (mount, any_device)))
 
     def resume_motion_watch(self, names: list[str]) -> None:
@@ -184,6 +190,7 @@ def _dummy_worker_main(
     parent_pid: int,
     lifeline: Any = None,
     stop_queue: Any = None,
+    commands_allowed: tuple[bool, bool] = (True, True),
 ) -> None:
     """Worker entry point used only by these tests.
 
@@ -193,7 +200,9 @@ def _dummy_worker_main(
     name in the child process.
     """
     logging.getLogger().addHandler(_ForwardingHandler(result_queue))
-    serve_requests(_DummySession(), command_queue, result_queue, parent_pid, lifeline, stop_queue)
+    serve_requests(
+        _DummySession(), command_queue, result_queue, parent_pid, lifeline, stop_queue, commands_allowed
+    )
 
 
 @pytest.fixture
@@ -517,6 +526,23 @@ def test_in_monitor_mode_a_new_worker_is_told_so_and_gets_nothing_else(
     assert worker_client.call_sync("get_calls", timeout=20.0) == [("allowed", (False, False))]
 
 
+def test_control_taken_while_the_worker_starts_is_not_undone() -> None:
+    """The starting mode cannot arrive after a change that came later."""
+    client = IndiWorkerClient(worker_target=_slow_worker)
+    client.set_commands_allowed(False, False)
+    first_call = threading.Thread(target=client.call_sync, args=("get_calls",), kwargs={"timeout": 20.0})
+    try:
+        first_call.start()
+        while client._process is None or not client._process.is_alive():
+            time.sleep(0.01)
+        client.set_commands_allowed(True, True)
+        first_call.join(timeout=20.0)
+        calls = client.call_sync("get_calls", timeout=20.0)
+    finally:
+        client.stop()
+    assert calls == [("allowed", (False, False)), ("allowed", (True, True))]
+
+
 def test_a_new_client_keeps_the_mode() -> None:
     """A client that is swapped in after an outage stays in monitor mode."""
     session = RebuildingSession(lambda: MagicMock(stale_client=False, in_monitor_mode=False, has_mount=True))
@@ -590,15 +616,15 @@ def test_a_wayfinder_runs_the_simulated_session_in_a_separate_process(
 
     monkeypatch.setenv("ASTROMETRICS_CONFIG_PATH", str(tmp_path / "astrometrics.config.toml"))
     wayfinder = Wayfinder(AppConfiguration(), simulated=True, separate_process=True)
-    context = wayfinder.control._context
+    context = wayfinder.observatory._context
     assert context._worker_client is None  # nothing starts until INDI is needed
     try:
-        assert wayfinder.control.equipment.connect() is None
+        assert wayfinder.observatory.equipment.connect() is None
         assert isinstance(context.driver, IndiWorkerProxy)
         assert context._worker_client._process.is_alive()
-        assert "RA" in wayfinder.control._driver.status
+        assert "RA" in wayfinder.observatory._driver.status
     finally:
-        wayfinder.control.close()
+        wayfinder.close()
     assert context._worker_client is None
 
 
@@ -612,8 +638,8 @@ def test_close_without_a_worker_does_nothing_and_can_repeat(
     monkeypatch.setenv("ASTROMETRICS_CONFIG_PATH", str(tmp_path / "astrometrics.config.toml"))
     wayfinder = Wayfinder(AppConfiguration(), simulated=True, separate_process=True)
 
-    wayfinder.control.close()
-    wayfinder.control.close()
+    wayfinder.close()
+    wayfinder.close()
 
 
 def test_the_worker_exits_when_the_backend_closes_its_lifeline() -> None:

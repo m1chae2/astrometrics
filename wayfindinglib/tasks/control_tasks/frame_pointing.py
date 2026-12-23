@@ -8,7 +8,7 @@ also holds where the mount was sent (``OBJCTRA`` and ``OBJCTDEC``, or
 ``RA`` and ``DEC``). The difference is the mount's pointing error at that
 moment.
 
-`record_frame_pointing_errors` runs after `control.remote.sync_frames`
+`record_frame_pointing_errors` runs after `observatory.remote.download_frames`
 brings new frames into the library. It records one alignment attempt per
 new frame that has both positions, so
 `review.alignment.query` shows them. Each attempt names
@@ -34,7 +34,7 @@ from wayfindinglib.analytics.alignment_sessions import SLEW_ERROR_ARCSEC
 from wayfindinglib.astronomy.coordinate_transforms import signed_offset_components_arcsec
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
 
 __all__ = ["ALIGNED_LIMIT_ARCSEC", "pointing_error_from_header", "record_frame_pointing_errors"]
 

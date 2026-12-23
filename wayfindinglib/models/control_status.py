@@ -1,12 +1,12 @@
-"""Purpose: The replies of the `status` reads on the `control` children.
+"""Purpose: What `observatory.get_status` answers.
 
-Description: Each child of `ObservatoryControl` that has readable state
-offers one `get_status(include=[...])` read. `include` names the sections to
-fill. A section that was not asked for stays `None`, and `sections`
-lists the ones that were read, so `None` in a section that was read
-means "nothing is recorded or configured".
+Description: `ObservatoryStatus` has one field for each part of the
+observatory: the session in progress, the mount, the imaging camera, the
+guider, the safety rules, the equipment and the observatory computer, and
+the raw values of every device. A part that was not asked for is `None`.
 """
 
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -18,13 +18,18 @@ from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCal
 from wayfindinglib.models.policy.commissioning import CommissioningRun
 from wayfindinglib.models.policy.delegation import DelegationPolicy
 from wayfindinglib.models.policy.safety import SafetyAssessment, SafetyRuleSet
-from wayfindinglib.models.session.telemetry import GuidingSpectrumAnalysis, LiveGuidingStatus
+from wayfindinglib.models.session.live_session_status import LiveSessionStatus
+from wayfindinglib.models.session.telemetry import (
+    GuidingSpectrumAnalysis,
+    LiveGuidingStatus,
+    PolarAlignmentStatus,
+)
 
 
 class MountControlStatus(BaseModel):
     """The mount's position, tracking and connection, read now.
 
-    Returned by `control.mount.get_status`. Right ascension and declination
+    Right ascension and declination
     are ICRS (J2000), like catalog stars and plate solutions: the mount's
     own current-epoch (JNow) reading is converted. A position or angle the
     mount does not know yet is `None`. Text for display is made by the
@@ -55,6 +60,16 @@ class MountControlStatus(BaseModel):
     track_mode: str | None = Field(
         default=None, alias="trackMode", description="The tracking rate, such as ``SIDEREAL``."
     )
+    polar_alignment: PolarAlignmentStatus | None = Field(
+        default=None,
+        alias="polarAlignment",
+        description="The polar alignment being measured now, or else the last one stored.",
+    )
+    last_alignment_at: datetime | None = Field(
+        default=None,
+        alias="lastAlignmentAt",
+        description="When the newest stored alignment was made, by this app or by another program.",
+    )
 
 
 class ImagingStatus(BaseModel):
@@ -62,7 +77,6 @@ class ImagingStatus(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    sections: list[str] = Field(default_factory=list, description="The sections that were read.")
     filter_names: list[str] | None = Field(default=None, description="Filter wheel slot names, in order.")
     current_filter: str | None = Field(default=None, description="The filter in the beam now.")
     focuser_position: int | None = Field(default=None, description="Focuser position in steps.")
@@ -83,7 +97,6 @@ class GuidingStatus(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    sections: list[str] = Field(default_factory=list, description="The sections that were read.")
     calibration: GuiderCalibration | None = Field(
         default=None, description="Saved guider calibration for the active telescope and camera."
     )
@@ -103,7 +116,6 @@ class SafetyStatus(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    sections: list[str] = Field(default_factory=list, description="The sections that were read.")
     rule_set: SafetyRuleSet | None = Field(default=None, description="Saved safety rules.")
     assessment: SafetyAssessment | None = Field(
         default=None, description="Verdict from a fresh weather reading."
@@ -115,9 +127,6 @@ class SafetyStatus(BaseModel):
     delegation_policy: DelegationPolicy | None = Field(
         default=None, description="Which capabilities this app may command."
     )
-    divergence: dict[str, Any] | None = Field(
-        default=None, description="Agreement between this app's advice and what the incumbent did."
-    )
 
 
 class EquipmentStatus(BaseModel):
@@ -125,7 +134,6 @@ class EquipmentStatus(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    sections: list[str] = Field(default_factory=list, description="The sections that were read.")
     telescope: Telescope | None = Field(default=None, description="The active telescope.")
     camera: Camera | None = Field(default=None, description="The active main camera.")
     guide_scope: GuideScope | None = Field(default=None, description="The active guide scope.")
@@ -143,6 +151,32 @@ class EquipmentStatus(BaseModel):
         default=None, description="Every recorded commissioning drill."
     )
     indi_devices: list[str] | None = Field(default=None, description="Connected INDI device names.")
-    indi_properties: dict[str, Any] | None = Field(
-        default=None, description="Every INDI property of one device."
+
+
+class RemoteStatus(BaseModel):
+    """Whether the observatory computer can be reached."""
+
+    model_config = ConfigDict(frozen=True)
+
+    reachable: bool = Field(description="Whether the computer answers.")
+    reason: str = Field(default="", description="Why it cannot be reached. Empty when it can.")
+
+
+class ObservatoryStatus(BaseModel):
+    """What is happening now. A part not asked for is `None`."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    run: LiveSessionStatus | None = Field(
+        default=None,
+        description="The session in progress, from the newest log copied here. `None` without a log.",
+    )
+    mount: MountControlStatus | None = Field(default=None, description="Position, tracking and alignment.")
+    imaging: ImagingStatus | None = Field(default=None, description="Main camera, filter wheel and focuser.")
+    guiding: GuidingStatus | None = Field(default=None, description="The guiding now and the saved models.")
+    safety: SafetyStatus | None = Field(default=None, description="Who may command, and the weather verdict.")
+    equipment: EquipmentStatus | None = Field(default=None, description="The equipment in use and the site.")
+    remote: RemoteStatus | None = Field(default=None, description="Whether the observatory computer answers.")
+    device_properties: dict[str, dict[str, Any]] | None = Field(
+        default=None, description="Device name to every raw INDI value of it. Only when asked for by name."
     )

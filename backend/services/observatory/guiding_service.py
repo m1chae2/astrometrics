@@ -3,8 +3,8 @@
 Description: Guiding lives in the wayfinding library. The guiding driver
 the active telescope's ``guiding_protocol`` names (PHD2, the pulses
 KStars/Ekos sends the mount, or a simulator) reads the guide samples;
-`control.guiding.get_status(include=["live"])` reports them with the
-root-mean-square (RMS) error; and `control.guiding.start` and `stop` run
+`observatory.get_status(parts=["guiding"])` reports them with the
+root-mean-square (RMS) error; and `observatory.guiding.start` and `stop` run
 this app's own guide loop on a thread the library keeps. This service
 passes the RPC calls on and keeps their replies.
 """
@@ -14,7 +14,6 @@ from typing import Any
 
 from astrometricslib.exceptions import ConflictError
 from backend.services.error_logging import log_failure
-from wayfindinglib import ObservatoryControl
 
 logger = logging.getLogger(__name__)
 
@@ -22,13 +21,13 @@ logger = logging.getLogger(__name__)
 class GuidingService:
     """Start and stop the library's guide loop and report guiding."""
 
-    def __init__(self, observatory_api: ObservatoryControl) -> None:
-        """Keep the observatory control.
+    def __init__(self, observatory_api: Any) -> None:
+        """Keep the observatory.
 
         Parameters
         ----------
-        observatory_api : `ObservatoryControl`
-            The Wayfinder's `control`, which guides.
+        observatory_api : `Any`
+            The Wayfinder's `observatory`, which guides.
         """
         self._observatory = observatory_api
 
@@ -106,7 +105,7 @@ class GuidingService:
         """Report the guiding going on now.
 
         It includes what PHD2 or KStars/Ekos measured since the last read.
-        Nothing is stored here; `TelescopeService.poll` does that.
+        Nothing is stored here; the library stores the samples as they arrive.
 
         Returns
         -------
@@ -114,5 +113,5 @@ class GuidingService:
             ``is_guiding``, ``stats`` (RMS in arcseconds), ``history`` (the
             newest samples), ``exposure`` and ``gain``.
         """
-        live = self._observatory.guiding.get_status(include=["live"]).live
+        live = self._observatory.get_status(parts=["guiding"]).guiding.live
         return live.model_dump(mode="json", by_alias=True)

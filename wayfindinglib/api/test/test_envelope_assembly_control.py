@@ -12,11 +12,11 @@ import pytest
 
 from astrometricslib import FrameRecord
 from astrometricslib.models.test.frame_support import make_frame
-from wayfindinglib import ObservatoryControl
 from wayfindinglib.analytics import capture_history
 from wayfindinglib.analytics.capture_history import STAR_WIDTH_METRIC, normalize_name
 from wayfindinglib.analytics.envelope_assembly import assemble_performance_envelope
 from wayfindinglib.analytics.test.frame_measurement_helpers import FakeAstrometrics
+from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.test.guiding_night_helpers import FIRST_NIGHT, record_good_history
 from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
 from wayfindinglib.tasks.control_tasks import night_analysis
@@ -54,19 +54,19 @@ def _light_frame(index: int, telescope: str, camera: str) -> FrameRecord:
     )
 
 
-def test_the_star_width_in_the_limits_comes_from_the_stored_measurements(control: ObservatoryControl) -> None:
+def test_the_star_width_in_the_limits_comes_from_the_stored_measurements(observatory: Observatory) -> None:
     """Verify the guiding limit is built from the stored Moffat star widths."""
-    record_good_history(control)
-    catalog = get_equipment_catalog(control._context.config)
+    record_good_history(observatory)
+    catalog = get_equipment_catalog(observatory._context.config)
     telescope, camera = catalog.active_telescope(), catalog.active_camera()
     frames = [_light_frame(index, telescope.name, camera.name) for index in range(30)]
     astrometrics = FakeAstrometrics(frames, {frame.path: {STAR_WIDTH_METRIC: 5.0} for frame in frames})
 
     envelope = assemble_performance_envelope(
-        config=control._context.config,
-        butler=control._context.butler,
+        config=observatory._context.config,
+        butler=observatory._context.butler,
         astrometrics=astrometrics,
-        records=control._context.records,
+        records=observatory._context.records,
     )
 
     assert envelope is not None
@@ -76,24 +76,24 @@ def test_the_star_width_in_the_limits_comes_from_the_stored_measurements(control
 
 
 def test_the_control_entry_point_gives_the_same_envelope(
-    control: ObservatoryControl, monkeypatch: pytest.MonkeyPatch
+    observatory: Observatory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Verify the Control task is a thin caller of the Foundation function."""
-    record_good_history(control)
-    catalog = get_equipment_catalog(control._context.config)
+    record_good_history(observatory)
+    catalog = get_equipment_catalog(observatory._context.config)
     telescope, camera = catalog.active_telescope(), catalog.active_camera()
     frames = [_light_frame(index, telescope.name, camera.name) for index in range(30)]
     astrometrics = FakeAstrometrics(frames, {frame.path: {STAR_WIDTH_METRIC: 5.0} for frame in frames})
-    monkeypatch.setattr(control._context, "_astrometrics", astrometrics)
+    monkeypatch.setattr(observatory._context, "_astrometrics", astrometrics)
 
     through_control = night_analysis.performance_envelope(
-        control._context, None, None, *night_analysis.recorded_sessions(control._context), {}
+        observatory._context, None, None, *night_analysis.recorded_sessions(observatory._context), {}
     )
     direct = assemble_performance_envelope(
-        config=control._context.config,
-        butler=control._context.butler,
+        config=observatory._context.config,
+        butler=observatory._context.butler,
         astrometrics=astrometrics,
-        records=control._context.records,
+        records=observatory._context.records,
     )
 
     assert through_control == direct

@@ -1,12 +1,10 @@
 """Purpose: Run a capture with the main camera: filter, exposures, dithering.
 
 Description: `capture_frames` is the work behind
-`control.imaging.capture`, and `check_capture` the check behind
-`control.imaging.check_capture`. The check runs first, before any device
-is touched, so a refused capture (a bad argument, or monitor mode) fails
-at once and a caller that runs the capture on its own thread can check
-first. It turns the filter wheel once (a run
-uses one filter), then takes the exposures one after another. It waits
+`observatory.imaging.capture`. Its check, `check_capture`, runs before any
+device is touched and before the job is recorded, so a refused capture (a
+bad argument, or monitor mode) fails at once. It turns the filter wheel once (a
+run uses one filter), then takes the exposures one after another. It waits
 for each exposure plus a short readout time, because the camera driver
 only starts an exposure and does not say when it ends.
 
@@ -20,7 +18,7 @@ camera's plate scale, and the guide rate.
 When the call runs as a background job, each frame moves the job's
 progress bar.
 
-A run can be stopped from another thread (`control.imaging.stop`,
+A run can be stopped from another thread (`observatory.imaging.stop`,
 or a slew or park). The run checks its stop flag before each frame and
 during the wait for each exposure. It then ends cleanly with the frames
 it has, and the exposure in progress is aborted and not counted.
@@ -41,7 +39,7 @@ from wayfindinglib.models.session.capture_result import CaptureResult
 from wayfindinglib.tasks.control_tasks import hardware_operations
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
 
 __all__ = ["READOUT_SECONDS", "capture_frames", "check_capture", "dither_pulses_ms", "resolve_dither"]
 

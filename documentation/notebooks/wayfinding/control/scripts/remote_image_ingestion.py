@@ -18,14 +18,14 @@ def run_sync() -> None:
 
     Resolves (or creates) the requested `Target`, lists the files
     available on the remote telescope, and downloads any selected or
-    new frames via `Wayfinder.control.remote.sync_frames`,
+    new frames via `Wayfinder.observatory.remote.download_frames`,
     persisting the refreshed target index afterward.
 
     Raises
     ------
     SystemExit
         Raised with exit code 1 if remote synchronization fails
-        outside of testing mode, or if `control.remote.sync_frames`
+        outside of testing mode, or if `observatory.remote.download_frames`
         reports failure.
 
     Notes
@@ -88,7 +88,7 @@ def run_sync() -> None:
             print("[Testing Mode] No connection is made to the observatory computer.")
             print(f"[Testing Mode] A real run would list the files in the folder for {target_id}.")
         else:
-            remote_files = wayfinder.control.remote.query_files(target_id)
+            remote_files = wayfinder.observatory.remote.query_files(target_id)
             print(f"Found {len(remote_files)} files in {target_id} remotely.")
         print(f"Downloading telescope frames for Target {target_id}...")
 
@@ -101,9 +101,9 @@ def run_sync() -> None:
         if os.getenv("ASTROMETRICS_TESTING") == "1":
             # Mock download success directly
             success = True
-            print("[Testing Mode] Simulated remote.sync_frames completed successfully.")
+            print("[Testing Mode] Simulated remote.download_frames completed successfully.")
         else:
-            result = wayfinder.control.remote.sync_frames(target, files=selected_list, force=False)
+            result = wayfinder.observatory.remote.download_frames(target, files=selected_list, force=False)
             success = bool(result.success)
         elapsed = time.time() - start_time
 

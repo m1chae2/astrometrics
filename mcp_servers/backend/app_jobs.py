@@ -699,7 +699,7 @@ async def tool_processing_enhancement_run(
 
 
 @tool(
-    "observatory_remote_sync_frames",
+    "observatory_remote_download_frames",
     (
         "Bring a target's new frames (or the Bias, Dark or Flat folder) from the telescope computer into "
         "the library, in the app, as its sync button does. It adds files and records and never deletes. "
@@ -717,7 +717,7 @@ async def tool_processing_enhancement_run(
     },
     specs=JOB_TOOL_SPECS,
 )
-async def tool_observatory_remote_sync_frames(target: str, dry_run: bool = False) -> Any:
+async def tool_observatory_remote_download_frames(target: str, dry_run: bool = False) -> Any:
     """Start the app's frame sync for one target, or report its plan.
 
     Parameters
@@ -746,13 +746,12 @@ async def tool_observatory_remote_sync_frames(target: str, dry_run: bool = False
         return reply
     return _with_hint(
         reply,
-        "Follow it with jobs_query (job_type remote_sync), and count the frames with "
-        "observatory_remote_frame_locations.",
+        "Follow it with jobs_query (job_type remote_sync), and count the frames with target_count_by_night.",
     )
 
 
 @tool(
-    "observatory_remote_sync_logs",
+    "observatory_remote_download_logs",
     (
         "Bring the new guide and Ekos logs from the telescope computer into the library, in the app, and "
         "store their guiding samples. It adds or updates records and never deletes. Run it with dry_run "
@@ -771,7 +770,7 @@ async def tool_observatory_remote_sync_frames(target: str, dry_run: bool = False
     },
     specs=JOB_TOOL_SPECS,
 )
-async def tool_observatory_remote_sync_logs(dry_run: bool = False) -> Any:
+async def tool_observatory_remote_download_logs(dry_run: bool = False) -> Any:
     """Run the app's guide and Ekos log sync, or report its plan.
 
     Parameters

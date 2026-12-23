@@ -109,7 +109,7 @@ $BackendExe = Join-Path $BackendDir "backend.exe"
 Assert-Path $InstallDir "Install folder"
 Assert-Path (Join-Path $InstallDir "astrometrics.exe") "The app (astrometrics.exe)"
 Assert-Path $BackendExe "The bundled backend (backend.exe)"
-Assert-Path (Join-Path $Internal "wayfindinglib\drivers\catalog\constellation_lines.json") "The constellation lines"
+Assert-Path (Join-Path $Internal "backend\services\data\constellation_lines.json") "The constellation lines"
 Assert-Path (Join-Path $Internal "wayfindinglib\drivers\catalog\bright_star_catalog.sqlite") "The bright star catalog"
 Assert-Path (Join-Path $Internal "astrometricslib\pipelines\spectroscopy\data") "The spectroscopy data"
 $entries = Get-UninstallEntry

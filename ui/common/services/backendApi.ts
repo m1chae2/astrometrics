@@ -125,9 +125,9 @@ export interface ObservatoryConfigurationChoices {
 // Result of a bulk delegation-state change (observatory:enter_monitoring_mode /
 // observatory:enter_controller_mode). Not a pydantic model, so not part of the
 // auto-generated backendTypes.ts -- kept in sync by hand with
-// wayfindinglib/tasks/control_tasks/capability_promotion.py's BulkDelegationOutcome
+// wayfindinglib/tasks/control_tasks/capability_promotion.py's SafetyModeResult
 // and backend/services/observatory/equipment_service.py's _outcome_as_dict.
-export interface BulkDelegationOutcome {
+export interface SafetyModeResult {
     applied: Record<string, string>;
     rejected: Record<string, string>;
 }
@@ -225,10 +225,6 @@ export interface ActionRegistry {
     "observatory:set_active_camera": { payload: { camera_name: string }; response: boolean };
     "observatory:get_active_telescope": { payload: Record<string, never>; response: import('../types/backendTypes').Telescope | null };
     "observatory:set_active_telescope": { payload: { telescope_id: string; limits?: Record<string, number | boolean> }; response: boolean };
-    "telescope:apply_promotion_decision": {
-        payload: { capability: string; new_state: string; evidence_note?: string };
-        response: Record<string, any>;
-    };
     "observatory:get_source": { payload: Record<string, never>; response: import('./observatoryService').ObservatorySourceState };
     "observatory:set_source": {
         payload: { source: string };
@@ -236,39 +232,11 @@ export interface ActionRegistry {
     };
     "observatory:enter_monitoring_mode": {
         payload: { evidence_note?: string };
-        response: BulkDelegationOutcome;
+        response: SafetyModeResult;
     };
     "observatory:enter_controller_mode": {
         payload: { evidence_note?: string; shadow_first?: boolean };
-        response: BulkDelegationOutcome;
-    };
-    "observatory:record_guider_calibration": {
-        payload: {
-            calibration_id: string;
-            camera_id: string;
-            telescope_id: string;
-            arcsec_per_pixel: number;
-            camera_angle_deg: number;
-            ra_rate_arcsec_per_s: number;
-            dec_rate_arcsec_per_s: number;
-            source_note: string;
-            calibrated_at?: string;
-        };
-        response: Record<string, unknown>;
-    };
-    "observatory:record_focus_model": {
-        payload: {
-            focus_model_id: string;
-            camera_id: string;
-            telescope_id: string;
-            backlash_steps: number;
-            approach_direction: "inward" | "outward";
-            source_note: string;
-            thermal_coefficient_steps_per_c?: number;
-            filter_offsets?: Record<string, number>;
-            calibrated_at?: string;
-        };
-        response: Record<string, unknown>;
+        response: SafetyModeResult;
     };
 
     // System

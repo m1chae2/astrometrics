@@ -108,5 +108,5 @@ async def test_a_tool_fails_clearly_when_the_backend_is_not_running(
     monkeypatch.setattr(definition, "post_to_backend", unreachable)
     with pytest.raises(ExternalServiceError, match="Could not connect"):
         await definition.execute_rpc("library:call", {})
-    result = await definition.build_registry().execute("observatory_mount_get_status", {})
+    result = await definition.build_registry().execute("observatory_get_status", {"parts": ["mount"]})
     assert "Could not connect to the backend" in result[0].text

@@ -1,14 +1,13 @@
 """Purpose: Start main-camera captures as background jobs.
 
-Description: The capture itself (filter change, exposures, dithering)
-is `control.imaging.capture` in the wayfinding library. This service
-first asks the library to check the capture (`control.imaging.check_capture`:
-the arguments, and whether monitor mode refuses it), so a refusal reaches
-the caller as an error before any thread starts. It then runs the capture
-on a background thread inside a ``capture`` job, so the app gets a job id
-right away and can watch the progress. The library moves the job's
-progress bar once per frame. `stop_capture` asks the library to end the
-run it started.
+Description: The capture itself (checks, filter change, exposures,
+dithering) is `observatory.imaging.capture` in the wayfinding library, which
+records it as a ``capture`` job. This service runs it on a background thread
+and waits for the first of two things: the job, whose id the app needs to
+watch the progress, or a refusal, which the caller then gets as an error. The
+library checks everything before it records the job, so a refused capture
+leaves no job behind. `stop_capture` asks the library to end the run it
+started.
 """
 
 import logging
@@ -16,29 +15,30 @@ import threading
 from typing import Any
 
 from astrometricslib.exceptions import AstrometricsError
-from astrometricslib.jobs import registered_job
+from astrometricslib.jobs import report_started_jobs
 from backend.services.error_logging import log_failure
-from backend.services.processing.job_service import JobService
-from wayfindinglib import ObservatoryControl
+from wayfindinglib import DitherConfig
 
 logger = logging.getLogger(__name__)
+
+JOB_WAIT_SECONDS = 10.0
+"""Longest wait for the capture's job. The library records it within
+milliseconds; a capture whose job cannot be recorded still runs."""
 
 
 class ImagingService:
     """Run main-camera captures in the background and list them."""
 
-    def __init__(self, observatory_api: ObservatoryControl, job_service: JobService) -> None:
-        """Keep the observatory control and the job store.
+    def __init__(self, observatory_api: Any) -> None:
+        """Keep the observatory.
 
         Parameters
         ----------
-        observatory_api : `ObservatoryControl`
-            The Wayfinder's `control`, which runs the capture.
-        job_service : `JobService`
-            The job store the capture jobs are recorded in.
+        observatory_api : `Any`
+            The Wayfinder's `observatory`, which runs the capture.
         """
         self._observatory = observatory_api
-        self.job_service = job_service
+        self._capture_thread: threading.Thread | None = None
 
     def capture_sequence(
         self,
@@ -55,7 +55,7 @@ class ImagingService:
         Parameters
         ----------
         target_id : `str`
-            Target the frames are recorded against.
+            Target the frames are of. Written to the job's log.
         exposure_s : `float`
             Exposure time per frame.
         count : `int`
@@ -79,40 +79,45 @@ class ImagingService:
         Notes
         -----
         A capture the library refuses (an argument out of range, or monitor
-        mode) raises its error here, before any thread starts, instead of
-        returning a job id.
+        mode) raises its error here instead of returning a job id.
         """
-        self._observatory.imaging.check_capture(
-            exposure_s, count=count, filter_name=filter_name, dither=dither, delay_s=delay_seconds
-        )
         started = threading.Event()
-        state: dict[str, Any] = {}
+        job_ids: list[str] = []
+        refusals: list[AstrometricsError] = []
+
+        def remember_job(handle: Any) -> None:
+            """Keep the id of the job the library records."""
+            job_ids.append(handle.job_id)
+            handle.info(f"Capturing {count} x {exposure_s} s {image_type} frames of {target_id}")
+            started.set()
 
         def run() -> None:
-            """Run the capture as a ``capture`` job on this thread."""
+            """Run the capture; the top of a background thread."""
             try:
-                with registered_job(job_type="capture", target_id=target_id) as job:
-                    state["job_id"] = job.job_id
-                    started.set()
-                    job.info(f"Capturing {count} x {exposure_s} s {image_type} frames")
+                with report_started_jobs(remember_job):
                     self._observatory.imaging.capture(
                         exposure_s,
                         count=count,
-                        filter_name=filter_name,
-                        dither=dither,
+                        filter=filter_name,
+                        dither=DitherConfig(enabled=True) if dither else None,
                         delay_s=delay_seconds,
                     )
             except AstrometricsError as error:
-                log_failure(logger, error, "Capture for %s failed", target_id)
-            except Exception:  # the top of a background job: record it, never lose it
+                if started.is_set():
+                    log_failure(logger, error, "Capture for %s failed", target_id)
+                else:
+                    refusals.append(error)
+            except Exception:  # the top of a background thread: log it, never lose it
                 logger.exception("Capture for %s failed", target_id)
             finally:
                 started.set()
 
-        thread = threading.Thread(target=run, name=f"capture-{target_id}", daemon=True)
-        thread.start()
-        started.wait()
-        return state.get("job_id") or ""
+        self._capture_thread = threading.Thread(target=run, name=f"capture-{target_id}", daemon=True)
+        self._capture_thread.start()
+        started.wait(JOB_WAIT_SECONDS)
+        if refusals:
+            raise refusals[0]
+        return job_ids[0] if job_ids else ""
 
     def stop_capture(self) -> bool:
         """Stop the capture run the app started, keeping the frames taken.
@@ -123,14 +128,16 @@ class ImagingService:
         Returns
         -------
         stopped : `bool`
-            `True` if a run was stopped, `False` if none was going. Not an
-            error: stopping nothing does nothing.
+            `True` if a run this service started was going, else `False`.
+            Not an error: the library then stops a run of the queue, if any.
 
         Notes
         -----
         In monitor mode the library raises `PermissionDeniedError`, even
         when no run is going; this service lets the error through.
         """
-        running = bool(self._observatory.imaging.get_status(include=["capture"]).capture_running)
+        # Known from the thread, so the stop waits for no device and no
+        # database.
+        running = self._capture_thread is not None and self._capture_thread.is_alive()
         self._observatory.imaging.stop()
         return running

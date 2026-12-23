@@ -1,15 +1,16 @@
 """Purpose: Test how the equipment service chooses a configuration.
 
 Description: The screens choose a camera or a telescope on its own; the
-library makes a whole observatory configuration active. These tests give
-`EquipmentService` a stand-in equipment control and stand-in stored
-configurations and check which configuration it makes active, that a choice
-no stored configuration has returns `False`, and that bad limits come back
-as `ValueError`.
+library puts a whole observatory configuration in use. These tests give
+`EquipmentService` a stand-in observatory and stand-in stored
+configurations and check which configuration it makes the default, that a
+choice no stored configuration has returns `False`, and that bad limits come
+back as `ValueError`.
 """
 
 from datetime import date
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import create_autospec
 
 import pytest
@@ -18,7 +19,11 @@ from astrometricslib import Camera, ObservatoryConfiguration, Telescope
 from astrometricslib.api.equipment import Equipment
 from astrometricslib.exceptions import InvalidArgumentError
 from backend.services.observatory.equipment_service import EquipmentService
-from wayfindinglib.api.control.equipment import EquipmentControl
+from wayfindinglib._internal.observatory import ObservatoryCapability
+from wayfindinglib.api.observatory import Observatory
+from wayfindinglib.api.observatory.equipment import EquipmentControl
+from wayfindinglib.api.observatory.safety import SafetyControl
+from wayfindinglib.tasks.control_tasks.capability_promotion import SafetyModeResult
 
 
 def _configuration(
@@ -55,62 +60,62 @@ COLOR_REFRACTOR = _configuration("color-refractor", "Color Camera", "Refractor")
 COLOR_LENS = _configuration("color-lens", "Color Camera", "Lens", valid_from=date(2026, 1, 1))
 
 
-def _service(active: ObservatoryConfiguration | None) -> tuple[EquipmentService, object]:
-    """Build the service over a stand-in control with an active configuration.
+def _service(active: ObservatoryConfiguration | None) -> tuple[EquipmentService, Any, Any]:
+    """Build the service over stand-ins, with one configuration in use.
 
     Parameters
     ----------
     active : `ObservatoryConfiguration` or `None`
-        The configuration the control reports as active.
+        The default configuration.
 
     Returns
     -------
-    service, equipment : `EquipmentService`, `EquipmentControl`
-        The service and its stand-in equipment control.
+    service, observatory, configurations : `EquipmentService`, `Any`, `Any`
+        The service and its two stand-ins.
     """
-    equipment = create_autospec(EquipmentControl, instance=True)
-    equipment.get_active.return_value = active
+    observatory = create_autospec(Observatory, instance=True)
+    observatory.equipment = create_autospec(EquipmentControl, instance=True)
+    observatory.safety = create_autospec(SafetyControl, instance=True)
     everything = {item.id: item for item in (MONO_REFRACTOR, COLOR_REFRACTOR, COLOR_LENS)}
     configurations = create_autospec(Equipment, instance=True)
     configurations.query.side_effect = lambda **arguments: list(everything.values())
     configurations.get.side_effect = everything.get
-    return EquipmentService(SimpleNamespace(equipment=equipment), configurations=configurations), equipment
+    configurations.get_default.return_value = active
+    return EquipmentService(observatory, configurations=configurations), observatory, configurations
 
 
 def test_a_new_camera_keeps_the_telescope_in_use() -> None:
     """The color camera stays on the refractor, not the lens."""
-    service, equipment = _service(MONO_REFRACTOR)
+    service, _, configurations = _service(MONO_REFRACTOR)
     assert service.set_active_camera("color camera") is True
-    equipment.set_active.assert_called_once_with(COLOR_REFRACTOR)
+    configurations.set_default.assert_called_once_with(COLOR_REFRACTOR)
 
 
 def test_a_new_telescope_may_bring_another_camera() -> None:
     """Only the color camera is used on the lens, so the camera changes too."""
-    service, equipment = _service(MONO_REFRACTOR)
+    service, _, configurations = _service(MONO_REFRACTOR)
     assert service.set_active_telescope("Lens") is True
-    equipment.set_active.assert_called_once_with(COLOR_LENS)
+    configurations.set_default.assert_called_once_with(COLOR_LENS)
 
 
 def test_a_choice_no_configuration_has_is_refused() -> None:
-    """An unknown camera, or one the library refuses, returns `False`."""
-    service, equipment = _service(MONO_REFRACTOR)
+    """A camera no stored configuration has returns `False`."""
+    service, _, configurations = _service(MONO_REFRACTOR)
     assert service.set_active_camera("No Such Camera") is False
-    equipment.set_active.assert_not_called()
-    equipment.set_active.side_effect = InvalidArgumentError("not listed")
-    assert service.set_active_camera("Color Camera") is False
+    configurations.set_default.assert_not_called()
 
 
 def test_bad_limits_come_back_as_value_errors() -> None:
     """A refused limit, or a key that is not a limit, raises `ValueError`."""
-    service, equipment = _service(MONO_REFRACTOR)
-    equipment.set_pointing_limits.side_effect = InvalidArgumentError("minimum above maximum")
+    service, observatory, _ = _service(MONO_REFRACTOR)
+    observatory.equipment.update_settings.side_effect = InvalidArgumentError("minimum above maximum")
     with pytest.raises(ValueError, match="minimum above maximum"):
         service.set_active_telescope("Refractor", {"min_altitude_deg": 80.0, "max_altitude_deg": 10.0})
 
 
 def test_the_configurations_list_names_the_default() -> None:
     """The list has every stored configuration and the id of the active one."""
-    service, _ = _service(COLOR_REFRACTOR)
+    service, _, _ = _service(COLOR_REFRACTOR)
     choices = service.list_configurations()
     assert choices["defaultId"] == "color-refractor"
     assert [item["id"] for item in choices["configurations"]] == [
@@ -128,17 +133,51 @@ def test_the_configurations_list_names_the_default() -> None:
     assert _service(None)[0].list_configurations()["defaultId"] is None
 
 
-def test_the_default_configuration_is_made_active() -> None:
+def test_the_chosen_default_is_saved() -> None:
     """Choosing the default in Settings makes that configuration active."""
-    service, equipment = _service(MONO_REFRACTOR)
+    service, _, configurations = _service(MONO_REFRACTOR)
     assert service.set_default_configuration("color-lens") is True
-    equipment.set_active.assert_called_once_with(COLOR_LENS)
+    configurations.set_default.assert_called_once_with(COLOR_LENS)
     assert service.set_default_configuration("no-such-id") is False
 
 
-def test_a_default_the_settings_cannot_equip_is_still_saved() -> None:
-    """Old equipment becomes the default without changing the telescope."""
-    service, equipment = _service(MONO_REFRACTOR)
-    equipment.set_active.side_effect = InvalidArgumentError("not listed")
-    assert service.set_default_configuration("color-lens") is True
-    service._configurations.set_default.assert_called_once_with(COLOR_LENS)
+def test_the_telescope_in_use_shows_its_limits_without_asking_a_device() -> None:
+    """The screens ask on a timer, so no device may be read for it."""
+    service, observatory, _ = _service(MONO_REFRACTOR)
+    observatory.equipment.get_settings.return_value.model_dump.return_value = {"min_altitude_deg": 25.0}
+    telescope = service.get_active_telescope()
+    assert (telescope.id, telescope.min_altitude_deg) == ("Refractor", 25.0)
+    observatory.get_status.assert_not_called()
+
+
+def _policy(**states: str) -> SimpleNamespace:
+    """Build a status whose policy has these states.
+
+    Returns
+    -------
+    status : `types.SimpleNamespace`
+        As `observatory.get_status(parts=["safety"])` answers.
+    """
+    entries = [SimpleNamespace(capability=name, state=state) for name, state in states.items()]
+    return SimpleNamespace(
+        safety=SimpleNamespace(delegation_policy=SimpleNamespace(capability_delegations=entries))
+    )
+
+
+def test_taking_control_shadows_only_what_is_still_handed_over() -> None:
+    """A capability the app already commands is not given up in between."""
+    service, observatory, _ = _service(MONO_REFRACTOR)
+    observatory.get_status.return_value = _policy(MOUNT_CONTROL="AUTHORITATIVE", AUTOGUIDING="AUTHORITATIVE")
+    guider = ObservatoryCapability.AUTOFOCUS
+    observatory.safety.set_mode.side_effect = [
+        SafetyModeResult(rejected={guider: "no focus model"}),
+        SafetyModeResult(rejected={guider: "not shadowed"}),
+    ]
+
+    outcome = service.enter_controller_mode("why", shadow_first=True)
+
+    shadow, control = observatory.safety.set_mode.call_args_list
+    assert shadow.args == ("shadow",)
+    assert shadow.kwargs == {"capabilities": ["PLATE_SOLVE_ALIGNMENT", "AUTOFOCUS"], "reason": "why"}
+    assert (control.args, control.kwargs) == (("control",), {"reason": "why"})
+    assert outcome["rejected"] == {"AUTOFOCUS": "no focus model"}

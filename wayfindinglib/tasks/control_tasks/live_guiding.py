@@ -12,15 +12,15 @@ Two tasks feed the monitor, both through the active guiding driver
 - `poll` reads what another guider (PHD2, or KStars/Ekos through the
   mount's pulses) measured since the last call and adds it to the monitor.
   It writes nothing to the database, so a status read may call it:
-  `control.guiding.get_status(include=["live"])` does.
+  `observatory.get_status(parts=["guiding"]).guiding` does.
   `record_new_samples` stores the samples, labelled with where they came
-  from. The backend's background loop calls it, through
-  `review.alignment.record_external`.
+  from. The recorder that hears of new samples calls it
+  (`external_alignment.ExternalRecorder`).
 - `run_loop` runs this app's own guide loop until asked to stop or until
   the mount stops tracking: one `run_cycle` of the driver after another.
   Every pulse goes through `hardware_operations.pulse`, so it needs
   `AUTOGUIDING` to be `AUTHORITATIVE`. `start_loop` and `stop_loop`, the
-  work behind `control.guiding.start` and `stop`, run it on a thread the
+  work behind `observatory.guiding.start` and `stop`, run it on a thread the
   context keeps. The loop's samples are shown but
   not recorded, because only the simulator can run it today.
 """
@@ -54,7 +54,7 @@ from wayfindinglib.models.session.telemetry import GuidingSample, GuidingStats, 
 from wayfindinglib.tasks.control_tasks import hardware_operations
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
 
 __all__ = ["LiveGuidingMonitor", "poll", "record_new_samples", "run_loop", "start_loop", "stop_loop"]
 

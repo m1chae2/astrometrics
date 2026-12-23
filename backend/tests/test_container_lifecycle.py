@@ -15,7 +15,7 @@ from backend.container import Container
 def test_shutdown_stops_the_maintenance_thread_and_the_indi_worker() -> None:
     """Shutdown stops both background pieces and marks the container down.
 
-    The INDI worker process belongs to the Wayfinder, so `control.close()`
+    The INDI worker process belongs to the Wayfinder, so `close()`
     stops it.
     """
     container = Container()
@@ -26,7 +26,7 @@ def test_shutdown_stops_the_maintenance_thread_and_the_indi_worker() -> None:
     container.shutdown_resources()
 
     container.maintenance_service.stop.assert_called_once()
-    container.wayfinder.control.close.assert_called_once_with()
+    container.wayfinder.close.assert_called_once_with()
     assert container.initialized is False
 
 
@@ -45,7 +45,7 @@ def test_shutdown_stops_the_stacking_programs_through_the_public_name(
     container.shutdown_resources()
 
     engine.stop_running_programs.assert_called_once_with()
-    container.wayfinder.control.close.assert_called_once_with()
+    container.wayfinder.close.assert_called_once_with()
 
 
 def test_a_failure_stopping_siril_does_not_stop_the_rest_of_shutdown(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -61,7 +61,7 @@ def test_a_failure_stopping_siril_does_not_stop_the_rest_of_shutdown(monkeypatch
 
     container.shutdown_resources()
 
-    container.wayfinder.control.close.assert_called_once_with()
+    container.wayfinder.close.assert_called_once_with()
 
 
 def test_shutdown_closes_observatory_control() -> None:
@@ -71,7 +71,7 @@ def test_shutdown_closes_observatory_control() -> None:
 
     container.shutdown_resources()
 
-    container.wayfinder.control.close.assert_called_once_with()
+    container.wayfinder.close.assert_called_once_with()
 
 
 def test_shutdown_is_safe_on_a_container_that_never_started() -> None:

@@ -37,7 +37,7 @@ from wayfindinglib.models.equipment_and_site.focus_model import FilterFocusOffse
 from wayfindinglib.models.equipment_and_site.focus_temperature_fit import FocusSource, FocusTemperatureFit
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
     from wayfindinglib.models.session.ekos_session import EkosSessionContext
 
 MINIMUM_FOCUS_PAIRS = TunedParameter(

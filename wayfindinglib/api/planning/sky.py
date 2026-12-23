@@ -4,16 +4,14 @@ Reached as ``wayfinder.planning.sky``.
 
 Description: `get_visibility` says where targets and stars are at one moment
 or over a span, `get_tonight_advice` ranks the targets by what the next hour
-of each would add, `get_constellation_lines` gives the constellation stick
-figures and `get_panels` works out the panel centers of a mosaic grid.
-Nothing is stored. Each method is a thin wrapper of one owner function in
+of each would add, and `get_panels` works out the panel centers of a mosaic
+grid. Nothing is stored. Each method is a thin wrapper of one owner function in
 `wayfindinglib.tasks.planning_tasks.sky_answers`.
 """
 
 from astrometricslib import ObservatoryConfiguration, SkyPosition, StellarObject, Target
 from astrometricslib.arguments import TimeInput
 from wayfindinglib.models.planning.mosaic import MosaicPanel
-from wayfindinglib.models.planning.sky_catalogs import ConstellationLineSegment
 from wayfindinglib.models.planning.tonight_ranking import TonightRanking
 from wayfindinglib.models.planning.visibility import HorizonZone, VisibilityReport
 from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
@@ -130,21 +128,6 @@ class PlanningSky:
         from wayfindinglib.tasks.planning_tasks.sky_answers import get_tonight_advice
 
         return get_tonight_advice(self._context, time)
-
-    def get_constellation_lines(self) -> list[ConstellationLineSegment]:
-        """Return the constellation stick-figure line segments.
-
-        Owner:
-            wayfindinglib.tasks.planning_tasks.sky_answers.get_constellation_lines
-
-        Returns
-        -------
-        lines : `list` [`ConstellationLineSegment`]
-            Every straight piece of every constellation's stick figure.
-        """
-        from wayfindinglib.tasks.planning_tasks.sky_answers import get_constellation_lines
-
-        return get_constellation_lines(self._context)
 
     def get_panels(
         self,

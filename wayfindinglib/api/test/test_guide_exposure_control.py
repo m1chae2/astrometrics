@@ -1,6 +1,6 @@
 """Purpose: Tests for the guide exposure test on the facade.
 
-Description: Runs `control.guiding._run_exposure_test` with a simulated
+Description: Runs `observatory.guiding._run_exposure_test` with a simulated
 guide camera in place of the real one. It checks that the plate scale and
 limits come from the configured equipment, that a good star gives a short
 recommended exposure, and that an unreachable telescope is refused before any
@@ -11,9 +11,9 @@ import numpy as np
 import pytest
 
 from astrometricslib.exceptions import ExternalServiceError
-from wayfindinglib import ObservatoryControl
 from wayfindinglib.analytics.guide_exposure_ladder import FRAMES_PER_EXPOSURE_TEST
 from wayfindinglib.analytics.performance_envelope import SensorLimits
+from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.test.capture_night_helpers import Library, add_frames
 from wayfindinglib.api.test.guiding_night_helpers import record_guiding_night
 from wayfindinglib.tasks.control_tasks import hardware_operations, remote_transfer_tasks
@@ -65,7 +65,7 @@ class _SimulatedCamera:
 
 
 @pytest.fixture
-def camera(control: ObservatoryControl, monkeypatch: pytest.MonkeyPatch) -> _SimulatedCamera:
+def camera(observatory: Observatory, monkeypatch: pytest.MonkeyPatch) -> _SimulatedCamera:
     """Replace the real guide camera and its checks with a simulation.
 
     Returns
@@ -92,14 +92,14 @@ def camera(control: ObservatoryControl, monkeypatch: pytest.MonkeyPatch) -> _Sim
 
 
 def test_a_bright_star_recommends_the_shortest_exposure(
-    control: ObservatoryControl, camera: _SimulatedCamera, library: Library
+    observatory: Observatory, camera: _SimulatedCamera, library: Library
 ) -> None:
     """Verify the plate scale and a short exposure come from the equipment."""
     for day in range(6):
-        record_guiding_night(control, day)
+        record_guiding_night(observatory, day)
         add_frames(library, day)
 
-    test = control.guiding._run_exposure_test((0.5, 1.0), frames_per_exposure=6)
+    test = observatory.guiding._run_exposure_test((0.5, 1.0), frames_per_exposure=6)
 
     assert test.plate_scale_arcsec_per_px == pytest.approx(206.265 * 3.75 / 120.0)
     assert test.guiding_rms_limit_arcsec is not None
@@ -108,25 +108,25 @@ def test_a_bright_star_recommends_the_shortest_exposure(
 
 
 def test_the_declared_number_of_frames_is_taken_when_none_is_named(
-    control: ObservatoryControl, camera: _SimulatedCamera, library: Library
+    observatory: Observatory, camera: _SimulatedCamera, library: Library
 ) -> None:
     """Verify leaving the frame count out takes the declared count."""
     for day in range(6):
-        record_guiding_night(control, day)
+        record_guiding_night(observatory, day)
         add_frames(library, day)
 
-    control.guiding._run_exposure_test((0.5, 1.0))
+    observatory.guiding._run_exposure_test((0.5, 1.0))
 
     assert len(camera.exposures) == 2 * FRAMES_PER_EXPOSURE_TEST.default
 
 
 def test_an_unreachable_telescope_is_refused_before_any_exposure(
-    control: ObservatoryControl, camera: _SimulatedCamera, monkeypatch: pytest.MonkeyPatch
+    observatory: Observatory, camera: _SimulatedCamera, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Verify nothing is sent to the camera when the host is unreachable."""
     monkeypatch.setattr(remote_transfer_tasks, "check_remote_connection", lambda context: False)
 
     with pytest.raises(ExternalServiceError, match="not reachable"):
-        control.guiding._run_exposure_test()
+        observatory.guiding._run_exposure_test()
 
     assert camera.exposures == []

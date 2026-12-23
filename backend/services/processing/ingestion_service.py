@@ -53,7 +53,7 @@ class IngestionService(BaseBackgroundService):
     def _resolve_remote_folder(self, folder_name: str | None) -> str | None:
         """Find the remote folder a target or folder name refers to.
 
-        Uses the library's name matching (`control.remote.query_folders`
+        Uses the library's name matching (`observatory.remote.query_folders`
         with ``text``), so a copy and this lookup always agree.
 
         Parameters
@@ -68,7 +68,7 @@ class IngestionService(BaseBackgroundService):
         """
         if not folder_name:
             return None
-        matches = self._wayfinder.control.remote.query_folders(kind="all", text=folder_name)
+        matches = self._wayfinder.observatory.remote.query_folders(kind="all", text=folder_name)
         return matches[0] if len(matches) else None
 
     def scan_remote_targets(self) -> list[Any]:
@@ -79,7 +79,7 @@ class IngestionService(BaseBackgroundService):
         folders : `list`
             Folder names found in the remote Pictures directory.
         """
-        return list(self._wayfinder.control.remote.query_folders(kind="all"))
+        return list(self._wayfinder.observatory.remote.query_folders(kind="all"))
 
     def scan_remote_targets_rpc(self) -> dict:
         """RPC wrapper for scanning remote targets.
@@ -104,11 +104,7 @@ class IngestionService(BaseBackgroundService):
             `False` when the library reports the computer offline, which is
             a status, not an error.
         """
-        try:
-            self._wayfinder.control.remote.check_connection()
-        except ExternalServiceError:
-            return False
-        return True
+        return self._wayfinder.observatory.get_status(parts=["remote"]).remote.reachable
 
     def _list_calibration_files(self) -> dict[str, list[str]]:
         """List remote FITS files for each Dark/Bias/Flat folder found.
@@ -125,10 +121,9 @@ class IngestionService(BaseBackgroundService):
             Folders not found on the telescope are omitted.
         """
         files_by_folder: dict[str, list[str]] = {}
-        for remote_folder in self._wayfinder.control.remote.query_folders(kind="calibration"):
-            files = [
-                remote_file.path for remote_file in self._wayfinder.control.remote.query_files(remote_folder)
-            ]
+        remote = self._wayfinder.observatory.remote
+        for remote_folder in remote.query_folders(kind="calibration"):
+            files = [remote_file.path for remote_file in remote.query_files(remote_folder)]
             if files:
                 files_by_folder[remote_folder] = files
         return files_by_folder
@@ -155,7 +150,7 @@ class IngestionService(BaseBackgroundService):
             if not folder_name:
                 folder_name = folder
 
-            count = len(self._wayfinder.control.remote.query_files(folder_name))
+            count = len(self._wayfinder.observatory.remote.query_files(folder_name))
         except ExternalServiceError as error:
             logger.debug("Remote folder stats unavailable: %s", error)
             return {"fileCount": 0, "resolvedFolder": folder, "reachable": False}
@@ -202,7 +197,9 @@ class IngestionService(BaseBackgroundService):
         folder_name = self._resolve_remote_folder(folder)
         if not folder_name:
             folder_name = folder
-        files = [remote_file.path for remote_file in self._wayfinder.control.remote.query_files(folder_name)]
+        files = [
+            remote_file.path for remote_file in self._wayfinder.observatory.remote.query_files(folder_name)
+        ]
         return {"files": files, "resolvedFolder": folder_name, "reachable": True}
 
     def _as_job(self, job_id: str, job_type: str, target_id: str) -> Any:
@@ -624,7 +621,7 @@ class IngestionService(BaseBackgroundService):
                     self._log(job_id, f"Downloading {rf} into the calibration library...")
                     try:
                         with self._as_job(job_id, "ingestion", rf):
-                            self._wayfinder.control.remote.sync_frames(
+                            self._wayfinder.observatory.remote.download_frames(
                                 kind=rf.strip().lower(), files=folder_selected_files
                             )
                     except (AstrometricsError, OSError) as e:
@@ -650,7 +647,7 @@ class IngestionService(BaseBackgroundService):
                 total_files = (
                     len(selected_files)
                     if selected_files
-                    else len(self._wayfinder.control.remote.query_files(remote_target))
+                    else len(self._wayfinder.observatory.remote.query_files(remote_target))
                 )
                 self._log(job_id, f"Found {total_files} files in {remote_target}")
 
@@ -667,7 +664,7 @@ class IngestionService(BaseBackgroundService):
                     targets = self._wayfinder.astrometrics.targets
                     library_target = targets.get(target_name) or targets.create(target_name)
                     with self._as_job(job_id, "ingestion", target_name):
-                        sync_result = self._wayfinder.control.remote.sync_frames(
+                        sync_result = self._wayfinder.observatory.remote.download_frames(
                             library_target, files=selected_files, force=False
                         )
                     measurement_results = list(sync_result.measurements or [])

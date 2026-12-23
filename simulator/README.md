@@ -23,7 +23,7 @@ Terms are defined in the [glossary](../documentation/Glossary.md).
 
 ## The operator step
 
-At a real telescope, a person calibrates the guider, measures the focus and gives the app command of the devices. The launcher does this once the backend answers, and then starts guiding.
+At a real telescope, a person calibrates the guider, measures the focus and gives the app command of the devices. The launcher does this instead. It saves made-up calibrations before the backend starts, gives the app command once the backend answers, and then starts guiding.
 
 ## Running it
 

@@ -29,7 +29,7 @@ def test_the_tuner_skips_without_stored_captures() -> None:
     records = SimpleNamespace(get_guiding_samples=lambda **_keywords: [])
     butler = SimpleNamespace(get_all=lambda _dataset: [])
     wayfinder = SimpleNamespace(
-        control=SimpleNamespace(_context=SimpleNamespace(records=records, butler=butler))
+        observatory=SimpleNamespace(_context=SimpleNamespace(records=records, butler=butler))
     )
     setup = SetupConfig(name="test", camera_name="Camera", optic_name="Optic")
     with pytest.raises(TuningSkippedError):

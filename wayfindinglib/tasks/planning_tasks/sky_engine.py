@@ -6,7 +6,7 @@ delay, the science library handle, the catalog drivers and the
 constellation line data. `ObservationPlanning` builds one, the first time
 it is needed, and passes it to the functions in this package
 (`coordinate_operations`, `resolution_operations`, `catalog_operations`,
-`constellation_operations`, `visibility_operations`, `visibility_report`
+`visibility_operations`, `visibility_report`
 and `sky_sources`). Its few methods hand their work to those functions.
 """
 
@@ -19,15 +19,12 @@ from astropy.coordinates import EarthLocation
 from astropy.time import Time
 
 from astrometricslib import StellarObject, Target
-from astrometricslib.parameters import resolve_parameter
 from wayfindinglib.data_access.equipment_catalog_reader import (
-    DEFAULT_MERIDIAN_FLIP_DELAY_MIN,
     get_meridian_flip_delay_min,
 )
 from wayfindinglib.data_access.site_profile_reader import FALLBACK_SITE, resolve_site_location
 from wayfindinglib.models.planning.sky_source import SkySource
 from wayfindinglib.tasks.planning_tasks.catalog_operations import build_catalog_driver_registry
-from wayfindinglib.tasks.planning_tasks.constellation_operations import ConstellationLineLibrary
 
 logger = logging.getLogger(__name__)
 
@@ -65,11 +62,7 @@ class SkyEngine:
         self.latitude = latitude or site["latitude"]
         self.longitude = longitude or site["longitude"]
         self.elevation = elevation or site["elevation"]
-        self.meridian_flip_delay_min = (
-            get_meridian_flip_delay_min(config)
-            if has_config
-            else resolve_parameter(DEFAULT_MERIDIAN_FLIP_DELAY_MIN).value
-        )
+        self.meridian_flip_delay_min = get_meridian_flip_delay_min(config if has_config else None)
 
         self.location = EarthLocation(
             lat=self.latitude * u.deg, lon=self.longitude * u.deg, height=self.elevation * u.m
@@ -84,7 +77,6 @@ class SkyEngine:
         )
         # Bundled constellation stick-figure line data -- not a CatalogDriver
         # since it's static cultural/artistic topology, not a live query.
-        self._constellation_lines = ConstellationLineLibrary()
 
     def get_local_sidereal_time(self, time_input: datetime | Time) -> float:
         """Delegate get_local_sidereal_time to coordinate_operations.
@@ -162,15 +154,3 @@ class SkyEngine:
         from wayfindinglib.tasks.planning_tasks import catalog_operations
 
         return catalog_operations.list_catalog_driver_metadata(self)
-
-    def get_constellation_lines(self) -> list[dict[str, Any]]:
-        """Delegate get_constellation_lines to constellation_operations.
-
-        Returns
-        -------
-        line_segments : `list` [`dict`]
-            Constellation stick-figure line segment definitions.
-        """
-        from wayfindinglib.tasks.planning_tasks import constellation_operations
-
-        return constellation_operations.get_constellation_line_segments(self)

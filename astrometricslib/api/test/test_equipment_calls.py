@@ -172,6 +172,33 @@ def test_the_default_is_unset_until_chosen_and_then_kept(astrometrics: Astrometr
     assert Astrometrics(AppConfiguration()).equipment.get_default().id == color.id
 
 
+def test_the_setup_in_use_stands_in_until_a_default_is_chosen(astrometrics: Astrometrics) -> None:
+    """The settings name a setup in use from the start; nothing is saved."""
+    assert astrometrics.equipment.get_default().name == "Mono on Refractor"
+    assert not astrometrics.config.get_value("Observatory.Configuration", "default_configuration_id")
+
+
+def test_a_chosen_default_is_in_use_on_the_telescope_too(astrometrics: Astrometrics) -> None:
+    """The setup in use follows the choice, when the settings list one."""
+    astrometrics.config.update_config({
+        "Observatory.Optics": {"available": "Refractor, Lens"},
+        "Observatory.Optic.Lens": {"focal_length_mm": "135"},
+        "Observatory.Setups": {"available": "Mono on Refractor, Mono on Lens"},
+        "Observatory.Setup.Mono on Lens": {"camera": "Mono Camera", "optic": "Lens"},
+    })
+    equipment = astrometrics.equipment
+    lens = next(item for item in equipment.query(text="mono on lens"))
+    equipment.set_default(lens)
+    assert astrometrics.config.get_observatory_setups().active_setup_name == "Mono on Lens"
+
+    # No setup pairs the color camera with a telescope: the choice is saved,
+    # and the equipment in use stays as it is.
+    old = next(item for item in equipment.query(text="color camera"))
+    equipment.set_default(old)
+    assert equipment.get_default() == old
+    assert astrometrics.config.get_observatory_setups().active_setup_name == "Mono on Lens"
+
+
 def test_an_unstored_configuration_cannot_be_the_default(astrometrics: Astrometrics) -> None:
     """The choice is refused, and the settings keep the earlier one."""
     equipment = astrometrics.equipment

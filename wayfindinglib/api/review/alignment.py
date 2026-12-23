@@ -2,20 +2,18 @@
 
 Description: The plate solves that checked the mount's pointing, grouped
 into one session per target; the nights that recorded them; the pointing
-model of one night; and the polar alignment. Only `record_external` writes:
-it stores the syncs and polar alignment runs other programs (such as Ekos)
-made through the mount. Each method is a thin wrapper of one owner
-function.
+model of one night; and the polar alignment. Nothing here writes: the
+library stores what other programs (such as Ekos) do through the mount by
+itself. Each method is a thin wrapper of one owner function.
 """
 
 from __future__ import annotations
 
 from astrometricslib.arguments import Page, TimeInput
-from wayfindinglib.api.control.context import ControlChild
+from wayfindinglib.api.observatory.context import ControlChild
 from wayfindinglib.models.session.alignment_records import AlignmentRecords
 from wayfindinglib.models.session.telemetry import (
     AlignmentSessionSummary,
-    ExternalAlignmentPoll,
     MountPointingModel,
     PolarAlignmentStatus,
 )
@@ -38,7 +36,7 @@ class ReviewAlignment(ControlChild):
         """Read the stored alignment attempts, grouped by target.
 
         Every plate solve that checked the pointing is an attempt: the
-        rounds of ``control.mount.slew(center=True)``, the syncs other
+        rounds of ``observatory.mount.slew(center=True)``, the syncs other
         programs sent, and the solves read back from downloaded frames.
 
         Owner:
@@ -148,26 +146,3 @@ class ReviewAlignment(ControlChild):
         from wayfindinglib.tasks.control_tasks.external_alignment import read_polar_alignment
 
         return read_polar_alignment(self._context)
-
-    def record_external(self) -> ExternalAlignmentPoll:
-        """Store the alignment that other programs did through the mount.
-
-        KStars, Ekos and similar programs plate solve and sync the mount,
-        and run the Polar Alignment Assistant, on their own. The INDI
-        session queues what it sees. This stores the queued plate-solve
-        syncs as alignment attempts and the polar alignment measurement as a
-        polar alignment record, so `query` can show them. It also stores the
-        guide samples of another guider, such as PHD2. Call it from time to
-        time while another program runs the telescope. It moves nothing.
-
-        Owner:
-            wayfindinglib.tasks.control_tasks.external_alignment.poll_external_alignment
-
-        Returns
-        -------
-        poll : `ExternalAlignmentPoll`
-            How many syncs and whether a polar alignment run were stored.
-        """
-        from wayfindinglib.tasks.control_tasks.external_alignment import poll_external_alignment
-
-        return poll_external_alignment(self._context)

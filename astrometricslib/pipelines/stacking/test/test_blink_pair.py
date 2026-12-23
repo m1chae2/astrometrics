@@ -211,7 +211,7 @@ def test_the_pair_uses_the_session_of_the_frame_and_the_star_in_both_frames(
         },
     }
 
-    def stored(target_id: str, metric: str) -> dict[str, float]:
+    def stored(target_id: str, metric: str, definition_version: int | None = None) -> dict[str, float]:
         """Give the made-up stored values of a metric.
 
         Returns
@@ -222,6 +222,7 @@ def test_the_pair_uses_the_session_of_the_frame_and_the_star_in_both_frames(
         return numbers["elongation" if "elongation" in metric else "unevenness"]
 
     monkeypatch.setattr(blink_pair, "stored_frame_values", stored)
+    monkeypatch.setattr(blink_pair, "stored_star_elongations", lambda target_id: numbers["elongation"])
     monkeypatch.setattr(blink_pair, "frame_subject_id", lambda path, target_id: f"T/{Path(path).name}")
 
     pair = choose_blink_pair("T", bad, frames)

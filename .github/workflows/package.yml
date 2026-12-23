@@ -4,9 +4,10 @@
 #          artifact. A second job does the same for the Windows installer.
 #
 # Without these jobs a broken installer shows up only when someone builds a
-# release by hand. They run when the packaging, the bundled backend's spec,
-# the Node or Python dependencies, or this file change; on a version tag;
-# and by hand. The .deb is kept for 14 days under the run's artifacts.
+# release by hand. They run when a change to the packaging, the bundled
+# backend's spec, the Node or Python dependencies, or this file reaches main;
+# on a version tag; and by hand. They do not run on a pull request, because
+# they are slow: start them by hand on a branch that changes the packaging. The .deb is kept for 14 days under the run's artifacts.
 #
 # The Windows job builds the installer with build/windows/build_astrometrics.ps1
 # on windows-latest, then build/windows/test_install.ps1 installs it silently,
@@ -30,7 +31,7 @@ on:
   push:
     branches: [ main, master ]
     tags: [ 'v*' ]
-    paths: &paths
+    paths:
       - 'build/linux/build_astrometrics.sh'
       - 'build/linux/verify_deb.sh'
       - 'build/linux/test_install.sh'
@@ -51,9 +52,6 @@ on:
       - '.tool-versions'
       - '.github/actions/setup-python-env/**'
       - '.github/workflows/package.yml'
-  pull_request:
-    branches: [ main, master ]
-    paths: *paths
   workflow_dispatch:
 
 concurrency:

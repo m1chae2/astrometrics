@@ -300,7 +300,7 @@ def test_the_comparison_asks_for_the_previous_stack_only() -> None:
     )
     calls: list[dict[str, Any]] = []
 
-    def measure_stack(target: Any, **options: Any) -> StackQualityReport:
+    def compare(target: Any, **options: Any) -> StackQualityReport:
         """Record the call and give an empty report.
 
         Returns
@@ -324,7 +324,7 @@ def test_the_comparison_asks_for_the_previous_stack_only() -> None:
     )
     service = StackReviewService(
         SimpleNamespace(
-            quality=SimpleNamespace(stacks=SimpleNamespace(measure=measure_stack)),
+            processing=SimpleNamespace(stacking=SimpleNamespace(compare=compare)),
             targets=SimpleNamespace(get=lambda target_id, *args, **kwargs: target),
         )
     )
@@ -335,9 +335,7 @@ def test_the_comparison_asks_for_the_previous_stack_only() -> None:
     assert reply.result is not None
     assert reply.result["comparison"] is None
     assert "No previous stack" in reply.result["notes"][0]
-    assert calls == [
-        {"target": "M 81", "stack": "/s/M_81_SPEC_Stacked.fits", "include": [], "compare_to": "previous"}
-    ]
+    assert calls == [{"target": "M 81", "stack": "/s/M_81_SPEC_Stacked.fits"}]
 
 
 def test_cancelling_a_running_remake_ends_it_cancelled_and_puts_the_old_picture_back(

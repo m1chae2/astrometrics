@@ -22,7 +22,7 @@ vi.mock('../../common/hooks/useCommandAvailability', () => ({
 
 /** Renders an empty strip; Pause and Stop do not depend on the queue. */
 function renderStrip() {
-    render(<ExecutionQueue queue={[]} removeFromQueue={vi.fn()} onEdit={vi.fn()} reorderQueue={vi.fn()} />);
+    render(<ExecutionQueue tonight={null} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
 }
 
 describe('ExecutionQueue pause and stop', () => {
@@ -42,6 +42,7 @@ describe('ExecutionQueue pause and stop', () => {
         expect(stopImagingSession).not.toHaveBeenCalled();
         const dialog = screen.getByRole('dialog', { name: 'Stop Session' });
         expect(dialog).toHaveTextContent('does not stop the mount or the guider');
+        expect(dialog).toHaveTextContent('The ones not yet taken stay planned');
         await userEvent.click(within(dialog).getByRole('button', { name: 'Yes, Stop' }));
         expect(stopImagingSession).toHaveBeenCalledTimes(1);
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

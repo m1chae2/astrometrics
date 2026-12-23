@@ -5,7 +5,7 @@ phase it qualifies the system to enter, what it observed against each
 of that gate's criteria, and whether the operator aborted it. It exists
 because several gate criteria are established outside any observing
 night -- a device summary survey, an envelope-rejection check, an
-enclosure cycling drill -- producing evidence with no `ObservationSession`
+enclosure cycling drill -- producing evidence with no observation
 to attach to (`Wayfinding_Library_Architecture.md` Section 7.2 and the
 "Commissioning run" entry of the site glossary, `documentation/Glossary.md`).
 
@@ -14,9 +14,8 @@ subsystem, a `CommissioningRun` is written once at drill completion and
 never revised. A drill re-run produces a new record, so a superseded
 result remains visible rather than being overwritten. Carries no
 reference to
-`ObservationSession` in either direction -- a commissioning run may
-occur with no session, and a session may contain evidence produced by
-no commissioning run.
+an observation or a package: a commissioning run may occur on a night
+with neither.
 
 `criterion` on each `CommissioningObservation` names the gate criterion
 the drill checked. The criteria are those of Table 12 in

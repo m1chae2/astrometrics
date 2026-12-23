@@ -1,7 +1,7 @@
 """Purpose: Say where sky objects are, at one moment or over a night.
 
 Description: This module does the work behind
-`ObservationPlanning.get_visibility`. It first turns the caller's inputs
+``planner.sky.get_visibility``. It first turns the caller's inputs
 into what the sums need: names into library targets or stars (or SIMBAD
 objects), and a time given as text, a `datetime` or an astropy `Time`
 into one astropy `Time`.

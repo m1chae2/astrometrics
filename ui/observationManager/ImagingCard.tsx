@@ -1,28 +1,26 @@
 /**
  * @file ImagingCard.tsx
- * @description One package in the Execution Queue, kept minimal: target name, total time, run
- * state, frame progress, and the Move earlier, Move later, Edit and Remove buttons. The exposure
- * rows are not repeated here; Edit loads them into the editor, where the Image List shows them.
- * Dragging also reorders, from the Execution Queue.
+ * @description One observation in the Execution Queue, kept minimal: target name, total exposure,
+ * status, picture progress, and the Move earlier, Move later, Edit and Remove buttons. One that has
+ * pictures has no Edit and no Remove, because its plan is fixed. The exposure rows are not repeated
+ * here; the editor shows them. Dragging also reorders, from the Execution Queue.
  */
 import React, { useState } from 'react';
 import { Button } from '../common/components/Button';
-import { SequenceObject } from './hooks/useExecutionQueue';
 import { ConfirmDialog } from '../common/components/ConfirmDialog';
 import { ProgressBar } from '../common/components/ProgressBar';
 import { StatusChip } from '../common/components/StatusChip';
-import { EntryProgress } from '../common/types/backendTypes';
-import { runStateDisplay } from './packageModel';
+import { Observation } from '../common/types/backendTypes';
+import { isPlanFixed, pictureCounts, statusDisplay } from './observationModel';
 import './queueProgress.css';
 
 interface Props extends React.HTMLAttributes<HTMLDivElement> {
-    sequence: SequenceObject;
-    /** True when this card is the one picked for editing (the display's single selection). */
+    observation: Observation;
+    /** True when this card is the one shown in the editor (the display's single selection). */
     isSelected?: boolean;
     onRemove: (id: string) => void;
+    /** Shows the observation in the editor. */
     onEdit: () => void;
-    /** What the library counted for this entry tonight, or null when it has no progress yet. */
-    progress?: EntryProgress | null;
     /** Moves the card one place earlier in the queue. Omit for the first card. */
     onMoveEarlier?: () => void;
     /** Moves the card one place later in the queue. Omit for the last card. */
@@ -43,14 +41,14 @@ export function formatTotalTime(seconds: number): string {
 }
 
 /**
- * Shows one queued package as a card.
+ * Shows one observation of tonight as a card.
  * @param props See {@link Props}.
  * @return The card element.
  */
-export const ImagingCard: React.FC<Props> = ({ sequence, isSelected = false, onRemove, onEdit, progress = null, onMoveEarlier, onMoveLater, ...divProps }) => {
+export const ImagingCard: React.FC<Props> = ({ observation, isSelected = false, onRemove, onEdit, onMoveEarlier, onMoveLater, ...divProps }) => {
     const [showConfirm, setShowConfirm] = useState(false);
 
-    const totalTimeText = formatTotalTime(sequence.total_duration);
+    const totalTimeText = formatTotalTime(observation.plan?.exposure_s ?? 0);
 
     const handleRemoveClick = (e: React.MouseEvent) => {
         e.stopPropagation();
@@ -58,7 +56,7 @@ export const ImagingCard: React.FC<Props> = ({ sequence, isSelected = false, onR
     };
 
     const confirmRemove = () => {
-        onRemove(sequence.id);
+        onRemove(observation.id);
         setShowConfirm(false);
     };
 
@@ -67,8 +65,12 @@ export const ImagingCard: React.FC<Props> = ({ sequence, isSelected = false, onR
         if (!showConfirm) onEdit();
     };
 
-    const runState = progress ? runStateDisplay(progress.state) : null;
-    const isImagingNow = !!progress && (progress.imagingNow ?? false);
+    const shownStatus = statusDisplay(observation.status);
+    const isImagingNow = observation.status === 'running';
+    const isFixed = isPlanFixed(observation);
+    // The chip says enough for one that is complete or being taken.
+    const showsReason = observation.status === 'incomplete' || observation.status === 'planned';
+    const { captured, requested } = pictureCounts(observation);
 
     return (
         <div
@@ -79,7 +81,7 @@ export const ImagingCard: React.FC<Props> = ({ sequence, isSelected = false, onR
             onClick={handleCardClick}
         >
             <div className="card-header">
-                <span className="card-title">{sequence.target_name}</span>
+                <span className="card-title">{observation.target_id}</span>
                 <div className="card-meta">
                     <span className="card-duration">{totalTimeText}</span>
                     {onMoveEarlier && (
@@ -88,7 +90,7 @@ export const ImagingCard: React.FC<Props> = ({ sequence, isSelected = false, onR
                             size="square"
                             className="card-edit-btn"
                             onClick={(e) => { e.stopPropagation(); onMoveEarlier(); }}
-                            aria-label={`Move ${sequence.target_name} earlier`}
+                            aria-label={`Move ${observation.target_id} earlier`}
                         >
                             <span aria-hidden="true">←</span>
                         </Button>
@@ -99,47 +101,52 @@ export const ImagingCard: React.FC<Props> = ({ sequence, isSelected = false, onR
                             size="square"
                             className="card-edit-btn"
                             onClick={(e) => { e.stopPropagation(); onMoveLater(); }}
-                            aria-label={`Move ${sequence.target_name} later`}
+                            aria-label={`Move ${observation.target_id} later`}
                         >
                             <span aria-hidden="true">→</span>
                         </Button>
                     )}
-                    <Button
-                        variant="ghost"
-                        size="square"
-                        className="card-edit-btn"
-                        onClick={(e) => { e.stopPropagation(); onEdit(); }}
-                        aria-label={`Edit ${sequence.target_name}`}
-                    >
-                        <span aria-hidden="true">✎</span>
-                    </Button>
-                    <Button
-                        variant="ghost"
-                        size="square"
-                        className="card-remove-btn"
-                        onClick={handleRemoveClick}
-                        aria-label={`Remove ${sequence.target_name}`}
-                    >
-                        <span aria-hidden="true">✕</span>
-                    </Button>
+                    {!isFixed && (
+                        <>
+                            <Button
+                                variant="ghost"
+                                size="square"
+                                className="card-edit-btn"
+                                onClick={(e) => { e.stopPropagation(); onEdit(); }}
+                                aria-label={`Edit ${observation.target_id}`}
+                            >
+                                <span aria-hidden="true">✎</span>
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="square"
+                                className="card-remove-btn"
+                                onClick={handleRemoveClick}
+                                aria-label={`Remove ${observation.target_id}`}
+                            >
+                                <span aria-hidden="true">✕</span>
+                            </Button>
+                        </>
+                    )}
                 </div>
             </div>
-            {progress && runState && (
-                <div className="card-progress">
-                    <StatusChip status={runState.status} label={isImagingNow ? 'Imaging now' : runState.word} />
+            <div className="card-progress">
+                <StatusChip status={shownStatus.status} label={shownStatus.word} />
+                {requested > 0 && (
                     <ProgressBar
-                        value={progress.captured}
-                        max={progress.requested}
+                        value={captured}
+                        max={requested}
                         unit="frames"
-                        label={`Frames captured for ${sequence.target_name}`}
+                        label={`Frames captured for ${observation.target_id}`}
                     />
-                    {progress.note && <span className="card-progress__note">{progress.note}</span>}
-                </div>
-            )}
+                )}
+                {showsReason && observation.reason && <span className="card-progress__note">{observation.reason}</span>}
+            </div>
             <ConfirmDialog
                 open={showConfirm}
-                title="Remove Sequence"
-                message={`Are you sure you want to remove the plan for ${sequence.target_name}?`}
+                title="Remove from Tonight"
+                message={`Take ${observation.target_id} out of tonight's package? It stays in the Planned list.`}
+                confirmLabel="Remove"
                 onConfirm={confirmRemove}
                 onCancel={() => setShowConfirm(false)}
             />

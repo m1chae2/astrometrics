@@ -1,4 +1,4 @@
-"""Purpose: Work out mosaic panels, and add their targets and packages.
+"""Purpose: Work out the panels of a mosaic.
 
 Description: A mosaic covers a region too large for one picture with a
 grid of overlapping panels. `calculate_panels` works out each panel's
@@ -7,11 +7,6 @@ field of view apart, less the overlap. Along right ascension (RA) the step
 is divided by cos(declination), because lines of equal RA draw together
 toward the poles, so the same angle on the sky spans more RA there.
 
-`create_mosaic` adds one library target per panel, copying the parent's
-camera, telescope and field of view, and can record one
-`ObservationPackage` per panel with a shared exposure recipe. From then on
-each panel is an ordinary target with an ordinary package.
-
 The field of view comes from the active `ObservatoryConfiguration` when the
 caller gives one. Otherwise it comes from the configuration's camera
 sensor size and telescope focal length, with a 23.5 x 15.6 mm sensor and a
@@ -19,13 +14,12 @@ sensor size and telescope focal length, with a 23.5 x 15.6 mm sensor and a
 """
 
 import math
-import uuid
 from typing import Any
 
 import astropy.units as u
 from astropy.coordinates import SkyCoord
 
-from astrometricslib import ObservatoryConfiguration, Target
+from astrometricslib import ObservatoryConfiguration
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.parameters import (
     EquipmentKind,
@@ -34,13 +28,7 @@ from astrometricslib.parameters import (
     TunedParameter,
     resolve_parameter,
 )
-from wayfindinglib.models.planning.framing import SkyCorner
-from wayfindinglib.models.planning.mosaic import MosaicPanel, MosaicPlan
-from wayfindinglib.models.planning.observation_package import (
-    DitherConfig,
-    ExposureRequest,
-    ObservationPackage,
-)
+from wayfindinglib.models.planning.framing import MosaicPanel, SkyCorner
 
 DEFAULT_SENSOR_WIDTH_MM = TunedParameter(
     name="wayfinding.default_sensor_width_mm",
@@ -291,55 +279,3 @@ def calculate_panels(
                 )
             )
     return panels
-
-
-def create_mosaic(
-    astrometrics: Any,
-    parent: Target,
-    panels: list[MosaicPanel],
-    exposure_requests: list[ExposureRequest] | None,
-    dither_config: DitherConfig | None,
-    packages: bool,
-) -> MosaicPlan:
-    """Add one library target per panel, and optionally one package each.
-
-    Parameters
-    ----------
-    astrometrics : `astrometricslib.Astrometrics`
-        The science library; its target catalog gets the panel targets.
-    parent : `Target`
-        The target the mosaic covers.
-    panels : `list` [`MosaicPanel`]
-        The panels, as `calculate_panels` returns them.
-    exposure_requests : `list` [`ExposureRequest`] or `None`
-        The exposure recipe every panel's package shares.
-    dither_config : `DitherConfig` or `None`
-        The dithering every panel's package shares.
-    packages : `bool`
-        Whether to build one package per panel. The caller records them.
-
-    Returns
-    -------
-    plan : `MosaicPlan`
-        The panel target ids and, when asked for, the packages.
-    """
-    plan = MosaicPlan(parent_target_id=parent.id, panels=list(panels))
-    for panel in panels:
-        panel_name = f"{parent.id}_{panel.panel_id}"
-        # A mosaic planned again keeps the panel targets it made before.
-        panel_target = astrometrics.targets.get(panel_name) or astrometrics.targets.create(
-            panel_name, sky=SkyCoord(panel.ra_deg, panel.dec_deg, unit="deg")
-        )
-        panel_target_id = panel_target.id
-        plan.target_ids.append(panel_target_id)
-        if packages:
-            plan.packages.append(
-                ObservationPackage(
-                    id=str(uuid.uuid4()),
-                    name=f"{parent.id} panel {panel.row + 1},{panel.col + 1}",
-                    target_id=panel_target_id,
-                    exposure_requests=list(exposure_requests or []),
-                    dither_config=dither_config,
-                )
-            )
-    return plan

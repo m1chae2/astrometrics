@@ -3,7 +3,7 @@
 Description: `StellarService` answers the Astronomy Manager's and the
 Planetarium's requests by calling the libraries: `StellarCatalog.query` for
 star listings, counts and spectral classes, `Visualization.get_star_overlay`
-for the image overlay, and `ObservationPlanning` for sky map sources and
+for the image overlay, and `Wayfinder.planner` for sky map sources and
 visibility. It adds only
 what a server needs on top: caching of the slow whole-catalog answers, a
 limit on how many period searches run at once, archiving a star before it
@@ -1562,7 +1562,7 @@ class StellarService:
             One `SkySource` per object, with the Planetarium's camelCase
             keys.
         """
-        result = self.wayfinder.planning.catalogs.query_sources(
+        result = self.wayfinder.planner.catalogs.query_sources(
             ra,
             dec,
             radius,
@@ -1589,7 +1589,7 @@ class StellarService:
             keys.
         """
         whole_sky_radius_deg = 180.0
-        result = self.wayfinder.planning.catalogs.query_sources(
+        result = self.wayfinder.planner.catalogs.query_sources(
             0.0, 0.0, whole_sky_radius_deg, source=["targets"]
         )
         axes = {target.id: drawn_axes(target) for target in self.astrometrics.targets.query()}
@@ -1639,7 +1639,7 @@ class StellarService:
             names the drivers that could not answer (empty when all did), so
             an empty ``sources`` list is not mistaken for empty sky.
         """
-        result = self.wayfinder.planning.catalogs.query_sources(
+        result = self.wayfinder.planner.catalogs.query_sources(
             ra,
             dec,
             radius,
@@ -1670,7 +1670,7 @@ class StellarService:
         """
         # A search of a tiny circle among the library's targets reads only this
         # computer, and its answer says what is installed.
-        found = self.wayfinder.planning.catalogs.query_sources(0.0, 0.0, 0.01, source=["targets"])
+        found = self.wayfinder.planner.catalogs.query_sources(0.0, 0.0, 0.01, source=["targets"])
         status = found.deep_catalog.model_dump(mode="json", exclude={"estimate"})
         status["installCommand"] = DEEP_CATALOG_INSTALL_COMMAND
         return status
@@ -1697,7 +1697,7 @@ class StellarService:
             One entry per driver with keys: driver_name, display_name,
             maximum_query_radius_deg.
         """
-        return [driver.model_dump() for driver in self.wayfinder.planning.catalogs.query()]
+        return [driver.model_dump() for driver in self.wayfinder.planner.catalogs.query()]
 
     def get_constellation_lines(self) -> list[dict]:
         """Return all bundled constellation stick-figure line segments.
@@ -1796,7 +1796,7 @@ class StellarService:
                 resolved.append(self._sky_object(str(object_entry.get("id"))))
         if not resolved:
             return []
-        report = self.wayfinder.planning.sky.get_visibility(
+        report = self.wayfinder.planner.sky.get_visibility(
             resolved, time=time, until=end, include=include if include is not None else ["meridian"]
         )
         return [entry.model_dump(mode="json") for entry in report.objects]
@@ -1814,7 +1814,7 @@ class StellarService:
         status : `dict`
             The target's `ObjectVisibility`.
         """
-        report = self.wayfinder.planning.sky.get_visibility([self._sky_object(target_id)])
+        report = self.wayfinder.planner.sky.get_visibility([self._sky_object(target_id)])
         return report.objects[0].model_dump(mode="json")
 
     def list_visible_targets(self) -> list[dict]:
@@ -1825,5 +1825,5 @@ class StellarService:
         targets : `list` [`dict`]
             One `ObjectVisibility` per target that is above the horizon.
         """
-        report = self.wayfinder.planning.sky.get_visibility(clear_only=True)
+        report = self.wayfinder.planner.sky.get_visibility(clear_only=True)
         return [entry.model_dump(mode="json") for entry in report.objects]

@@ -1,4 +1,4 @@
-"""Purpose: Answer where things are in the sky, for ``wayfinder.planning.sky``.
+"""Purpose: Answer where things are in the sky, for ``wayfinder.planner.sky``.
 
 Description: The owner functions behind the sky object of planning:
 
@@ -22,7 +22,7 @@ from astrometricslib import ObservatoryConfiguration, SkyPosition, StellarObject
 from astrometricslib.arguments import TimeInput, check_include, to_epoch_seconds
 from astrometricslib.exceptions import InvalidArgumentError
 from wayfindinglib.data_access.equipment_settings_file import active_horizon_zones
-from wayfindinglib.models.planning.mosaic import MosaicPanel
+from wayfindinglib.models.planning.framing import MosaicPanel
 from wayfindinglib.models.planning.sky_source import SkySource
 from wayfindinglib.models.planning.tonight_ranking import TonightRanking
 from wayfindinglib.models.planning.visibility import HorizonZone, VisibilityReport

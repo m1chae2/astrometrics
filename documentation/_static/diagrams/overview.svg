@@ -123,7 +123,7 @@
   <rect class="cat" x="342" y="812" width="136" height="44" rx="6"/><text class="s tc" x="410" y="839">Catalog values</text>
   <rect class="org" x="525" y="725" width="280" height="150" rx="8"/>
   <text class="t to" x="665" y="795.5">Observatory records</text>
-  <text class="s to" x="665" y="816.5">Sessions, guide logs, plans</text>
+  <text class="s to" x="665" y="816.5">Observations, guide logs</text>
   <rect class="grey" x="827" y="725" width="299" height="150" rx="8"/>
   <text class="t " x="976.5" y="785.5">Telescope</text>
   <text class="s " x="976.5" y="806.5">Mount, cameras, focuser, guider</text>

@@ -55,7 +55,10 @@ _SUB_API_CLASSES = {
     ),
     "wayfindinglib": (
         ("wayfindinglib.api.observatory", "Observatory"),
-        ("wayfindinglib", "ObservationPlanning"),
+        ("wayfindinglib.api.planner.packages", "PlannerPackages"),
+        ("wayfindinglib.api.planner.observations", "PlannerObservations"),
+        ("wayfindinglib.api.planner.sky", "PlannerSky"),
+        ("wayfindinglib.api.planner.catalogs", "PlannerCatalogs"),
         ("wayfindinglib", "ObservationExecution"),
         ("wayfindinglib", "ObservationReview"),
         ("wayfindinglib.api.review", "ReviewNights"),

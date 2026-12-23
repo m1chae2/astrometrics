@@ -14,8 +14,9 @@ behind `observatory` (library code does not call the public objects):
 - the one action per entry is a slew to its target (`MOUNT_CONTROL`);
   a target without coordinates yet is captured where the mount points;
 - the outcome is a capture of each exposure request
-  (`imaging_capture.capture_frames`), with the package's dithering;
-- each cycle is saved through the `DiskButler`.
+  (`imaging_capture.capture_frames`), with the observation's dithering;
+- the start of an entry, the frames of each exposure request and the end
+  of each cycle are handed to a `RunRecorder`, which stores them.
 
 Device fault states and meridian flips are not tracked for this queue
 yet: no device counts as faulted and no flip is triggered.
@@ -26,10 +27,10 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from astrometricslib.exceptions import AstrometricsError, ConflictError, InvalidArgumentError, NotFoundError
-from wayfindinglib.models.planning.observation_package import FrameType
+from wayfindinglib.models.planning.observation import FrameType
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
 from wayfindinglib.tasks.control_tasks import hardware_operations
 from wayfindinglib.tasks.control_tasks.centering import slew_to
@@ -37,13 +38,14 @@ from wayfindinglib.tasks.control_tasks.imaging_capture import capture_frames
 from wayfindinglib.tasks.execution_tasks.session_runner import ActionDisposition, SessionRunnerDependencies
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from astrometricslib import FilterType
     from wayfindinglib.api.observatory.context import ControlContext
-    from wayfindinglib.drivers.butler import DiskButler
     from wayfindinglib.models.session.meridian_flip import MeridianFlipOutcome
-    from wayfindinglib.models.session.observation_session import ObservationSession, QueuedObservationPackage
+    from wayfindinglib.models.session.observation_session import ObservationSession, QueuedObservation
 
-__all__ = ["capture_entry", "filter_name", "imaging_dependencies"]
+__all__ = ["RunRecorder", "capture_entry", "filter_name", "imaging_dependencies"]
 
 logger = logging.getLogger(__name__)
 
@@ -64,15 +66,34 @@ def filter_name(filter_type: FilterType) -> str | None:
     return None if filter_type.name == "NONE" else filter_type.value
 
 
-def capture_entry(context: ControlContext, entry: QueuedObservationPackage) -> tuple[int, str]:
+class RunRecorder(Protocol):
+    """Stores what a run does, as it does it."""
+
+    def entry_started(self, entry: QueuedObservation) -> None:
+        """Store that an entry begins."""
+
+    def frames_taken(self, entry: QueuedObservation, request_index: int, count: int) -> None:
+        """Store the frames that one exposure request gave."""
+
+    def checkpoint(self, session: ObservationSession) -> None:
+        """Store the state at the end of a cycle."""
+
+
+def capture_entry(
+    context: ControlContext,
+    entry: QueuedObservation,
+    on_frames: Callable[[int, int], None] = lambda index, count: None,
+) -> tuple[int, str]:
     """Capture every exposure request of one queue entry.
 
     Parameters
     ----------
     context : `ControlContext`
         Supplies the camera, the filter wheel and the policy.
-    entry : `QueuedObservationPackage`
+    entry : `QueuedObservation`
         The entry, with its exposure requests and dithering.
+    on_frames : `~collections.abc.Callable`, optional
+        Told the place of each exposure request and the frames it gave.
 
     Returns
     -------
@@ -81,7 +102,8 @@ def capture_entry(context: ControlContext, entry: QueuedObservationPackage) -> t
         fails stops the entry; the frames taken so far are kept.
     """
     frames = 0
-    for request in entry.exposure_requests:
+    stopped = False
+    for index, request in enumerate(entry.exposure_requests):
         if request.frame_type != FrameType.LIGHT:
             logger.info("Capturing %s frames: the camera sets the frame type itself.", request.frame_type)
         try:
@@ -97,6 +119,10 @@ def capture_entry(context: ControlContext, entry: QueuedObservationPackage) -> t
             logger.warning("Capture for %s stopped: %s", entry.target_id, error.message)
             return frames, f"Capture stopped after {frames} frame(s): {error.message}"
         frames += result.frames_captured
+        stopped = stopped or result.stopped
+        on_frames(index, result.frames_captured)
+    if stopped:
+        return frames, "The camera was stopped."
     return frames, f"Captured {frames} frame(s)."
 
 
@@ -116,12 +142,12 @@ def _slew_to(context: ControlContext, target_id: str) -> None:
         logger.warning("Not slewing to %s: %s", target_id, error.message)
 
 
-def _no_flip(entry: QueuedObservationPackage) -> MeridianFlipOutcome:
+def _no_flip(entry: QueuedObservation) -> MeridianFlipOutcome:
     """Refuse a meridian flip; the imaging queue never asks for one.
 
     Parameters
     ----------
-    entry : `QueuedObservationPackage`
+    entry : `QueuedObservation`
         The entry.
 
     Raises
@@ -132,15 +158,15 @@ def _no_flip(entry: QueuedObservationPackage) -> MeridianFlipOutcome:
     raise ConflictError(f"Meridian flips are not run for the imaging queue (entry {entry.id}).")
 
 
-def imaging_dependencies(context: ControlContext, butler: DiskButler) -> SessionRunnerDependencies:
+def imaging_dependencies(context: ControlContext, recorder: RunRecorder) -> SessionRunnerDependencies:
     """Build the queue-cycle steps for an imaging queue.
 
     Parameters
     ----------
     context : `ControlContext`
         Supplies safety, the policy, the mount and the camera.
-    butler : `DiskButler`
-        Saves the session after each cycle.
+    recorder : `RunRecorder`
+        Stores what the run does.
 
     Returns
     -------
@@ -148,11 +174,7 @@ def imaging_dependencies(context: ControlContext, butler: DiskButler) -> Session
         The steps `advance_session` needs.
     """
 
-    def checkpoint(session: ObservationSession) -> None:
-        """Save the session, keeping what Planning changed meanwhile."""
-        butler.put_session_from_execution(session)
-
-    def actions(entry: QueuedObservationPackage) -> list[ActionDisposition]:
+    def actions(entry: QueuedObservation) -> list[ActionDisposition]:
         """Return the one action of an entry: slew to its target.
 
         Returns
@@ -160,6 +182,7 @@ def imaging_dependencies(context: ControlContext, butler: DiskButler) -> Session
         actions : `list` [`ActionDisposition`]
             The slew.
         """
+        recorder.entry_started(entry)
         return [
             ActionDisposition(
                 ObservatoryCapability.MOUNT_CONTROL, issue=lambda: _slew_to(context, entry.target_id)
@@ -183,8 +206,10 @@ def imaging_dependencies(context: ControlContext, butler: DiskButler) -> Session
         check_meridian_crossing=lambda entry, now: False,
         perform_meridian_flip=_no_flip,
         compute_actions=actions,
-        capture_outcome=lambda entry: capture_entry(context, entry),
-        checkpoint=checkpoint,
+        capture_outcome=lambda entry: capture_entry(
+            context, entry, lambda index, count: recorder.frames_taken(entry, index, count)
+        ),
+        checkpoint=recorder.checkpoint,
         now=lambda: datetime.now(UTC),
         record_id_factory=lambda: str(uuid.uuid4()),
     )

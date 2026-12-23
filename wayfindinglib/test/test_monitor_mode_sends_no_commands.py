@@ -83,7 +83,7 @@ def test_every_command_in_the_manifest_is_refused_or_quiet_in_monitor_mode(
 def _run_quiet_command(
     wayfinder: Wayfinder, method: object, arguments: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Run `execution.run` on a one-entry night plan in monitor mode.
+    """Run `execution.run` on a package with one observation in monitor mode.
 
     The safety verdict is forced to safe, so the cycle reaches the slew
     and the capture.
@@ -95,15 +95,15 @@ def _run_quiet_command(
     method : `Callable`
         The bound `execution.run`.
     arguments : `dict`
-        Sample arguments; ``session`` is the stored session.
+        Sample arguments; ``package`` is the stored package.
     monkeypatch : `pytest.MonkeyPatch`
         Undoes the forced verdict.
     """
-    session = support.make_night_session(wayfinder)
+    package = support.make_night_package(wayfinder)
     support.force_safe_assessment(wayfinder, monkeypatch)
-    result = method(**{**arguments, "session": session})
-    assert result.queue[0].frames_captured == 0
-    assert "Capture stopped" in result.queue[0].status_detail
+    result = method(**{**arguments, "package": package})
+    assert result.observations[0].status == "incomplete"
+    assert "Capture stopped" in result.observations[0].reason
 
 
 def test_connect_is_not_refused(wayfinder: Wayfinder) -> None:

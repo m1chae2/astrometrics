@@ -15,7 +15,7 @@ pytestmark = pytest.mark.anyio
 
 def test_server_only_parameters_are_hidden_from_registered_tool_schemas(registry: ToolRegistry) -> None:
     """Clients are not asked whether to record a job; every run records one."""
-    schema = registry.tools["planning_catalogs_predict_deep_catalog"]["tool_def"].input_schema
+    schema = registry.tools["planner_catalogs_predict_deep_catalog"]["tool_def"].input_schema
     assert "register_job" not in schema["properties"]
     assert "magnitude_max" in schema["properties"]
     result = registry.tools["review_targets_get_result"]["tool_def"].input_schema
@@ -25,7 +25,7 @@ def test_server_only_parameters_are_hidden_from_registered_tool_schemas(registry
 async def test_visibility_accepts_coordinates_and_an_offset_time(registry: ToolRegistry) -> None:
     """Visibility runs with a coordinate dictionary and a local ISO time."""
     result = await registry.execute(
-        "planning_sky_get_visibility",
+        "planner_sky_get_visibility",
         {
             "objects": [{"id": "M 52", "ra_deg": 351.2, "dec_deg": 61.59}],
             "time": "2026-10-02T22:00:00-06:00",

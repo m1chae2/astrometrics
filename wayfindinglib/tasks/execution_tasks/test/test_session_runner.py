@@ -1,4 +1,4 @@
-"""Purpose: Unit tests for advance_session, dispose_action, and abort_session.
+"""Purpose: Unit tests for advance_session and dispose_action.
 
 Description: Verifies an entry advances through its full status
 progression recording actual times/frames, an unsafe verdict suspends
@@ -8,8 +8,7 @@ meridian flip fails the entry without disposing actions, a SHADOWED
 capability records divergence and issues zero calls, an AUTHORITATIVE
 capability issues and records nothing, a DELEGATED capability does
 neither, AUTHORITATIVE issues exactly what a SHADOWED run would have
-recorded for the same input, and abort_session skips remaining pending
-entries.
+recorded for the same input, and an entry with too few frames fails.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -18,6 +17,7 @@ from typing import Any
 import pytest
 
 from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError
+from wayfindinglib.models.planning.observation import ExposureRequest
 from wayfindinglib.models.policy.delegation import (
     CapabilityDelegation,
     DelegationPolicy,
@@ -28,15 +28,13 @@ from wayfindinglib.models.policy.device_state import DeviceRole, DeviceState, De
 from wayfindinglib.models.policy.safety import SafetyAssessment, SafetyVerdict
 from wayfindinglib.models.session.observation_session import (
     ObservationSession,
-    QueuedObservationPackage,
+    QueuedObservation,
     QueueEntryStatus,
     SessionStatus,
-    StartTimeMode,
 )
 from wayfindinglib.tasks.execution_tasks.session_runner import (
     ActionDisposition,
     SessionRunnerDependencies,
-    abort_session,
     advance_session,
     dispose_action,
 )
@@ -56,25 +54,19 @@ def _entry(
     entry_id: str = "entry-1",
     status: QueueEntryStatus = QueueEntryStatus.PENDING,
     computed_start_time: datetime = _NOW,
-) -> QueuedObservationPackage:
-    return QueuedObservationPackage(
+) -> QueuedObservation:
+    return QueuedObservation(
         id=entry_id,
-        observation_package_id="pkg-1",
         target_id="M 81",
-        start_time_mode=StartTimeMode.SOONEST,
         computed_start_time=computed_start_time,
         status=status,
     )
 
 
-def _session(entries: list[QueuedObservationPackage] | None = None) -> ObservationSession:
+def _session(entries: list[QueuedObservation] | None = None) -> ObservationSession:
     return ObservationSession(
         id="session-1",
-        night_date=_NOW.date(),
         status=SessionStatus.RUNNING,
-        site_profile_id="site-1",
-        telescope_id="scope-1",
-        camera_id="cam-1",
         queue=entries if entries is not None else [_entry()],
     )
 
@@ -344,18 +336,10 @@ def test_a_refused_slew_fails_the_entry_and_takes_no_frames() -> None:
     assert saved == [session]
 
 
-def test_abort_session_skips_pending_entries_and_closes() -> None:
-    """Verify abort_session transitions PENDING entries to SKIPPED, closes."""
-    running_entry = _entry("entry-1", status=QueueEntryStatus.RUNNING)
-    pending_entry = _entry("entry-2", status=QueueEntryStatus.PENDING)
-    completed_entry = _entry("entry-3", status=QueueEntryStatus.COMPLETED)
-    session = _session(entries=[running_entry, pending_entry, completed_entry])
-
-    result = abort_session(session, "operator abort", _NOW)
-
-    assert result.status == SessionStatus.ABORTED
-    assert result.closed_at == _NOW
-    assert result.queue[0].status == QueueEntryStatus.RUNNING  # not touched, wasn't PENDING
-    assert result.queue[1].status == QueueEntryStatus.SKIPPED
-    assert result.queue[1].status_detail == "operator abort"
-    assert result.queue[2].status == QueueEntryStatus.COMPLETED  # untouched
+def test_a_capture_that_gave_too_few_frames_fails_the_entry() -> None:
+    """An entry is completed only when every frame it asked for came."""
+    entry = _entry()
+    entry.exposure_requests = [ExposureRequest(frame_type="LIGHT", exposure_s=60.0, count=10)]
+    session = _session([entry])
+    advance_session(session, _deps(capture_outcome=lambda entry: (4, "Camera offline.")))
+    assert (entry.status, entry.status_detail) == (QueueEntryStatus.FAILED, "Camera offline.")

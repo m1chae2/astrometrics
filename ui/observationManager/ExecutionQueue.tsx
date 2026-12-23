@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
-import { useExecutionQueue, SequenceObject } from './hooks/useExecutionQueue';
 import { ImagingCard } from './ImagingCard';
 import { ChecklistDialog } from './ChecklistDialog';
-import { formatAsOfTime } from './packageModel';
-import { ObservationSession } from '../common/types/backendTypes';
+import { formatAsOfTime } from './observationModel';
+import { Observation, ObservationPackage } from '../common/types/backendTypes';
 import { SectionPanel } from '../common/components/SectionPanel';
 import { InfoButton } from '../common/components/InfoButton';
 import { useCommandAvailability } from '../common/hooks/useCommandAvailability';
@@ -16,18 +15,25 @@ import './queueProgress.css';
 import { Button } from '../common/components/Button';
 
 interface Props {
-    queue: SequenceObject[];
-    removeFromQueue: (id: string) => void;
-    onEdit: (sequence: SequenceObject) => void;
-    /** Id of the queued sequence picked for editing, or null. Only this card shows the selected look. */
+    /** Tonight's package, or null when none exists yet. */
+    tonight: ObservationPackage | null;
+    /** When the package was read, in milliseconds since 1970. */
+    readAt?: number;
+    /** Takes an observation out of the package. */
+    onRemove: (id: string) => void;
+    /** Shows an observation in the editor. */
+    onEdit: (observation: Observation) => void;
+    /** Id of the observation shown in the editor, or null. Only its card shows the selected look. */
     selectedId?: string | null;
-    reorderQueue: (queue: SequenceObject[]) => void;
-    /** Tonight's session with its progress, or null when none exists yet. */
-    session?: ObservationSession | null;
-    isSessionLoading?: boolean;
-    /** Text of a failed session read, or null. */
-    sessionError?: string | null;
-    onRetrySession?: () => void;
+    /** Saves a new order, as the ids of the observations. */
+    onReorder: (observationIds: string[]) => void;
+    /** Text of a refused change to the package, or null. */
+    changeError?: string | null;
+    onDismissChangeError?: () => void;
+    isLoading?: boolean;
+    /** Text of a failed read, or null. */
+    loadError?: string | null;
+    onRetry?: () => void;
     /** Called with the item id when the user ticks a checklist item. */
     onTickChecklistItem?: (itemId: string) => void;
     /** Text of a refused tick, or null. */
@@ -35,21 +41,21 @@ interface Props {
 }
 
 /**
- * The Execution Queue strip: the session's packages as cards in a row, with Start Imaging Session,
+ * The Execution Queue strip: tonight's observations as cards in a row, with Start Imaging Session,
  * Pause Session and Stop Session. Start Imaging Session is a device command, so it is greyed while
- * Ekos controls the equipment. Pause and Stop only end the app's own queue loop, so they stay available.
+ * Ekos controls the equipment. Pause and Stop only end the app's own run, so they stay available.
  */
 export const ExecutionQueue: React.FC<Props> = ({
-    queue, removeFromQueue, onEdit, reorderQueue, selectedId = null,
-    session = null, isSessionLoading = false, sessionError = null, onRetrySession,
+    tonight, readAt, onRemove, onEdit, onReorder, selectedId = null, changeError = null, onDismissChangeError,
+    isLoading = false, loadError = null, onRetry,
     onTickChecklistItem, tickError = null,
 }) => {
     const [isChecklistOpen, setIsChecklistOpen] = useState(false);
     /** The Checklist button, so focus can return to it when the dialog closes. */
     const checklistButtonRef = React.useRef<HTMLButtonElement>(null);
-    const progressByEntryId = new Map((session?.progress?.entries ?? []).map((entry) => [entry.entryId, entry]));
-    const asOfTime = formatAsOfTime(session?.progress?.asOf);
-    const checklist = session?.checklist ?? [];
+    const observations = React.useMemo(() => tonight?.observations ?? [], [tonight]);
+    const asOfTime = tonight ? formatAsOfTime(readAt) : null;
+    const checklist = tonight?.checklist ?? [];
 
     /** Closes the checklist dialog and puts focus back on the button that opened it. */
     const closeChecklist = React.useCallback(() => {
@@ -58,7 +64,7 @@ export const ExecutionQueue: React.FC<Props> = ({
     }, []);
 
     const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
-    const [localQueue, setLocalQueue] = useState<SequenceObject[]>(queue);
+    const [localQueue, setLocalQueue] = useState<Observation[]>(observations);
     const [isStarting, setIsStarting] = useState(false);
     /** Text of a refused start, shown as an alert until dismissed, or null. */
     const [startError, setStartError] = useState<string | null>(null);
@@ -67,15 +73,15 @@ export const ExecutionQueue: React.FC<Props> = ({
     /** Text of a refused pause or stop, shown as an alert until dismissed, or null. */
     const [stopError, setStopError] = useState<string | null>(null);
     const availability = useCommandAvailability();
-    const canStart = availability.canCommand && !isStarting && queue.length > 0;
+    const canStart = availability.canCommand && !isStarting && observations.length > 0;
 
     // Sync local queue when prop changes from outside (e.g. initial load or other users)
     // but only if we are not currently dragging
     React.useEffect(() => {
         if (draggedIdx === null) {
-            setLocalQueue(queue);
+            setLocalQueue(observations);
         }
-    }, [queue, draggedIdx]);
+    }, [observations, draggedIdx]);
 
     const handleDragStart = (e: React.DragEvent, index: number) => {
         setDraggedIdx(index);
@@ -95,7 +101,7 @@ export const ExecutionQueue: React.FC<Props> = ({
         setDraggedIdx(null);
         setDraggedIdx(null);
         // Persist the final order to the server
-        reorderQueue(localQueue);
+        onReorder(localQueue.map((item) => item.id));
     };
 
     const handleDragEnter = (e: React.DragEvent, targetIdx: number) => {
@@ -125,8 +131,8 @@ export const ExecutionQueue: React.FC<Props> = ({
     };
 
     /**
-     * Moves one queued package one place earlier or later and saves the new order.
-     * @param index The package's place in the queue now.
+     * Moves one observation one place earlier or later and saves the new order.
+     * @param index The observation's place in the queue now.
      * @param step -1 for earlier, 1 for later.
      */
     const moveEntry = (index: number, step: -1 | 1) => {
@@ -136,7 +142,7 @@ export const ExecutionQueue: React.FC<Props> = ({
         const [moved] = next.splice(index, 1);
         next.splice(target, 0, moved);
         setLocalQueue(next);
-        reorderQueue(next);
+        onReorder(next.map((item) => item.id));
     };
 
     /** Starts the session. Guarded as well as disabled, so a refused policy never sends the command. */
@@ -153,7 +159,7 @@ export const ExecutionQueue: React.FC<Props> = ({
         }
     };
 
-    /** Pauses the session after the package now being imaged. A refusal is shown to the user. */
+    /** Pauses the session after the observation now being taken. A refusal is shown to the user. */
     const handlePauseSession = async () => {
         setStopError(null);
         try {
@@ -180,14 +186,14 @@ export const ExecutionQueue: React.FC<Props> = ({
             className="execution-queue-panel execution-queue-strip"
             headerContent={
                 <span className="queue-header">
-                    {isSessionLoading && <span className="queue-header__status" role="status" aria-busy="true">Reading progress</span>}
-                    {!isSessionLoading && sessionError && (
+                    {isLoading && <span className="queue-header__status" role="status" aria-busy="true">Reading progress</span>}
+                    {!isLoading && loadError && (
                         <span className="queue-header__error" role="alert">
                             Could not load progress.
-                            <Button size="small" onClick={onRetrySession}>Try again</Button>
+                            <Button size="small" onClick={onRetry}>Try again</Button>
                         </span>
                     )}
-                    {!isSessionLoading && !sessionError && asOfTime && (
+                    {!isLoading && !loadError && asOfTime && (
                         <span className="queue-header__status">as of {asOfTime}</span>
                     )}
                     <Button
@@ -235,10 +241,16 @@ export const ExecutionQueue: React.FC<Props> = ({
                     <Button size="small" onClick={() => setStopError(null)}>Dismiss</Button>
                 </div>
             )}
+            {changeError && (
+                <div className="queue-header__error" role="alert">
+                    <span>{changeError}</span>
+                    <Button size="small" onClick={onDismissChangeError}>Dismiss</Button>
+                </div>
+            )}
             <ConfirmDialog
                 open={isStopConfirmOpen}
                 title="Stop Session"
-                message="Stop the imaging session? The packages not yet imaged are skipped and the session is closed. The package being imaged now stops after its current cycle. This does not stop the mount or the guider; use STOP on the Manual tab of Telescope Control or Ekos for that."
+                message="Stop the imaging session? The observation being taken now is finished first. The ones not yet taken stay planned, and Start Imaging Session goes on with them. This does not stop the mount or the guider; use STOP on the Manual tab of Telescope Control or Ekos for that."
                 confirmLabel="Yes, Stop"
                 cancelLabel="Keep Imaging"
                 onConfirm={handleStopSession}
@@ -247,15 +259,14 @@ export const ExecutionQueue: React.FC<Props> = ({
             <div className="queue-list">
                 {localQueue.length === 0 && (
                     <div className="queue-empty">
-                        No packages in this session yet. Pick a package and choose Add to Sequence.
+                        Nothing is planned for tonight yet. Pick an observation and choose Add to Tonight.
                     </div>
                 )}
                 {localQueue.map((item, idx) => (
                     <ImagingCard
                         key={item.id}
-                        sequence={item}
-                        progress={progressByEntryId.get(item.id) ?? null}
-                        onRemove={removeFromQueue}
+                        observation={item}
+                        onRemove={onRemove}
                         onEdit={() => onEdit(item)}
                         onMoveEarlier={idx > 0 ? () => moveEntry(idx, -1) : undefined}
                         onMoveLater={idx < localQueue.length - 1 ? () => moveEntry(idx, 1) : undefined}
@@ -275,7 +286,7 @@ export const ExecutionQueue: React.FC<Props> = ({
             {isChecklistOpen && (
                 <ChecklistDialog
                     items={checklist}
-                    hasSession={session !== null}
+                    hasPackage={tonight !== null}
                     onTick={(itemId) => onTickChecklistItem?.(itemId)}
                     errorMessage={tickError}
                     onClose={closeChecklist}

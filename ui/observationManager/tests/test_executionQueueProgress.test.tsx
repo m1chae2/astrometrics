@@ -1,7 +1,7 @@
 /**
  * @file test_executionQueueProgress.test.tsx
- * @description Tests of the Execution Queue strip's progress for tonight's session: the frame
- * progress bar, the "Imaging now" chip and `aria-current="step"`, the run-state words, the "as of"
+ * @description Tests of the Execution Queue strip's progress for tonight's package: the frame
+ * progress bar, the "Imaging now" chip and `aria-current="step"`, the status words, the "as of"
  * time, the progress loading and error states, and the Checklist dialog (ticks, empty state, focus
  * returning to the button).
  */
@@ -12,8 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { ExecutionQueue } from '../ExecutionQueue';
 import { formatTotalTime } from '../ImagingCard';
 import { beginImagingSession } from '../../common/services/sequencerService';
-import { SequenceObject } from '../hooks/useExecutionQueue';
-import { ObservationSession, RunState } from '../../common/types/backendTypes';
+import { FilterType, FrameType, Observation, ObservationPackage } from '../../common/types/backendTypes';
 
 vi.mock('../../common/services/sequencerService', () => ({ beginImagingSession: vi.fn() }));
 
@@ -23,41 +22,39 @@ vi.mock('../../common/hooks/useCommandAvailability', () => ({
     useCommandAvailability: () => ({ ...availability, delegations: [], isChecking: false, canCommandCapability: () => availability.canCommand, reasonForCapability: () => availability.reason }),
 }));
 
-const queue: SequenceObject[] = [
-    { id: 'e1', target_name: 'M 81', items: [{ count: 20, exposure: 60, filter: 'L' }], total_duration: 1200, status: 'pending' },
-    { id: 'e2', target_name: 'M 13', items: [{ count: 10, exposure: 60, filter: 'L' }], total_duration: 600, status: 'pending' },
-    { id: 'e3', target_name: 'M 57', items: [{ count: 5, exposure: 60, filter: 'L' }], total_duration: 300, status: 'pending' },
-    { id: 'e4', target_name: 'M 51', items: [{ count: 5, exposure: 60, filter: 'L' }], total_duration: 300, status: 'pending' },
+/** Builds an observation of tonight with some of its pictures captured. */
+const observation = (id: string, targetId: string, requested: number, captured: number, status: string, reason = ''): Observation => ({
+    id, target_id: targetId, status, reason, night: '2026-10-25',
+    plan: {
+        exposures: [{ frameType: FrameType.LIGHT, filter: FilterType.L, count: requested, exposureS: 60 }],
+        exposure_s: requested * 60,
+    },
+    captured: captured === 0 ? null : {
+        frame_count: captured, frames_excluded: 0, exposure_s: captured * 60, planned_fraction: captured / requested,
+        started_at: '2026-10-25T21:00:00Z', ended_at: '2026-10-25T22:00:00Z',
+    },
+});
+
+const observations = [
+    observation('e1', 'M 81', 20, 12, 'running', 'A picture arrived a few minutes ago.'),
+    observation('e2', 'M 13', 10, 0, 'planned'),
+    observation('e3', 'M 57', 5, 5, 'complete', 'Every planned exposure was taken.'),
+    observation('e4', 'M 51', 5, 0, 'incomplete', 'Camera offline. 0 of 5 exposures were taken.'),
 ];
 
-const entry = (entryId: string, targetId: string, requested: number, captured: number, state: RunState, imagingNow = false) => (
-    { entryId, targetId, requested, captured, flagged: 0, notJudged: 0, state, imagingNow }
-);
-
-const session: ObservationSession = {
-    id: 's1', nightDate: '2026-10-25', siteProfileId: 'site', telescopeId: 't', cameraId: 'c', revision: 3,
+const tonight: ObservationPackage = {
+    id: 's1', night: '2026-10-25', configuration_id: 'c', status: 'running', revision: 3, observations,
     checklist: [
         { itemId: 'c1', rule: 'flat_residual', label: 'Take new flats', createdAt: '2026-10-25T01:00:00Z' },
         { itemId: 'c2', rule: 'bias_old', label: 'Retake the old biases', createdAt: '2026-10-25T01:00:00Z', tickedAt: '2026-10-25T02:00:00Z' },
     ],
-    progress: {
-        sessionId: 's1',
-        asOf: '2026-10-25T22:41:00Z',
-        runState: RunState.IMAGING,
-        imagingNowEntryId: 'e1',
-        entries: [
-            entry('e1', 'M 81', 20, 12, RunState.IMAGING, true),
-            entry('e2', 'M 13', 10, 0, RunState.UPCOMING),
-            entry('e3', 'M 57', 5, 5, RunState.COMPLETE),
-            entry('e4', 'M 51', 5, 0, RunState.NOT_RUN),
-        ],
-    },
 };
 
 /** Renders the strip with defaults that tests override. */
 function renderQueue(overrides: Partial<React.ComponentProps<typeof ExecutionQueue>> = {}) {
     const props: React.ComponentProps<typeof ExecutionQueue> = {
-        queue, removeFromQueue: vi.fn(), onEdit: vi.fn(), reorderQueue: vi.fn(), session, onTickChecklistItem: vi.fn(),
+        tonight, readAt: new Date(2026, 9, 25, 22, 41).getTime(), onRemove: vi.fn(), onEdit: vi.fn(), onReorder: vi.fn(),
+        onTickChecklistItem: vi.fn(),
         ...overrides,
     };
     render(<ExecutionQueue {...props} />);
@@ -65,7 +62,7 @@ function renderQueue(overrides: Partial<React.ComponentProps<typeof ExecutionQue
 }
 
 describe('ExecutionQueue progress', () => {
-    it('shows "12 of 20 frames" and marks the entry imaging now', () => {
+    it('shows "12 of 20 frames" and marks the observation being taken', () => {
         renderQueue();
         const bar = screen.getByRole('progressbar', { name: 'Frames captured for M 81' });
         expect(bar).toHaveAttribute('aria-valuetext', '12 of 20 frames');
@@ -78,11 +75,13 @@ describe('ExecutionQueue progress', () => {
         expect(otherCard).not.toHaveAttribute('aria-current');
     });
 
-    it('shows a run-state word on every other card', () => {
+    it('shows a status word on every other card, and why one is incomplete', () => {
         renderQueue();
-        expect(within(screen.getByText('M 13').closest('.imaging-card') as HTMLElement).getByText('Not imaging')).toBeInTheDocument();
-        expect(within(screen.getByText('M 57').closest('.imaging-card') as HTMLElement).getByText('Done')).toBeInTheDocument();
-        expect(within(screen.getByText('M 51').closest('.imaging-card') as HTMLElement).getByText('Not run')).toBeInTheDocument();
+        expect(within(screen.getByText('M 13').closest('.imaging-card') as HTMLElement).getByText('Planned')).toBeInTheDocument();
+        expect(within(screen.getByText('M 57').closest('.imaging-card') as HTMLElement).getByText('Complete')).toBeInTheDocument();
+        expect(within(screen.getByText('M 51').closest('.imaging-card') as HTMLElement).getByText('Incomplete')).toBeInTheDocument();
+        expect(screen.getByText(/Camera offline/)).toBeInTheDocument();
+        expect(screen.queryByText('Every planned exposure was taken.')).not.toBeInTheDocument();
     });
 
     it('puts no live region on the cards', () => {
@@ -90,27 +89,34 @@ describe('ExecutionQueue progress', () => {
         expect(document.querySelector('.imaging-card [aria-live]')).toBeNull();
     });
 
-    it('shows the "as of" time from the reply', () => {
+    it('shows when the package was read', () => {
         renderQueue();
-        expect(screen.getByText(/^as of \d{1,2}:\d{2}/)).toBeInTheDocument();
+        expect(screen.getByText(/^as of \d{1,2}:41/)).toBeInTheDocument();
     });
 
-    it('shows no progress for an entry the library did not count', () => {
-        renderQueue({ queue: [{ ...queue[0], id: 'unknown' }] });
+    it('shows no progress bar for an observation that asks for no pictures of the sky', () => {
+        renderQueue({ tonight: { ...tonight, observations: [{ ...observations[1], plan: { exposures: [] } }] } });
         expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     });
 
+    it('shows the same target twice, each card with its own frames', () => {
+        renderQueue({ tonight: { ...tonight, observations: [observations[2], observation('e5', 'M 57', 20, 12, 'planned')] } });
+        expect(screen.getAllByText('M 57')).toHaveLength(2);
+        expect(screen.getByText('5 of 5 frames')).toBeInTheDocument();
+        expect(screen.getByText('12 of 20 frames')).toBeInTheDocument();
+    });
+
     it('shows the loading and error states of the progress read', async () => {
-        const onRetrySession = vi.fn();
+        const onRetry = vi.fn();
         const { unmount } = render(
-            <ExecutionQueue queue={queue} removeFromQueue={vi.fn()} onEdit={vi.fn()} reorderQueue={vi.fn()} isSessionLoading />
+            <ExecutionQueue tonight={null} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} isLoading />
         );
         expect(screen.getByText('Reading progress')).toHaveAttribute('aria-busy', 'true');
         unmount();
-        renderQueue({ session: null, sessionError: 'boom', onRetrySession });
+        renderQueue({ tonight: null, loadError: 'boom', onRetry });
         expect(screen.getByRole('alert')).toHaveTextContent('Could not load progress.');
         await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-        expect(onRetrySession).toHaveBeenCalled();
+        expect(onRetry).toHaveBeenCalled();
     });
 });
 
@@ -139,15 +145,15 @@ describe('ExecutionQueue checklist', () => {
     });
 
     it('shows the empty state when the checklist has no items', async () => {
-        renderQueue({ session: { ...session, checklist: [] } });
+        renderQueue({ tonight: { ...tonight, checklist: [] } });
         await userEvent.click(screen.getByRole('button', { name: 'Checklist (0)' }));
         expect(screen.getByText(/Nothing on the checklist/)).toBeInTheDocument();
     });
 
-    it('explains that there is no session yet', async () => {
-        renderQueue({ session: null });
+    it('explains that nothing is planned yet', async () => {
+        renderQueue({ tonight: null });
         await userEvent.click(screen.getByRole('button', { name: 'Checklist (0)' }));
-        expect(screen.getByText(/No session yet/)).toBeInTheDocument();
+        expect(screen.getByText(/Nothing is planned for tonight yet. Add/)).toBeInTheDocument();
     });
 
     it('shows a refused tick as an alert', async () => {
@@ -189,13 +195,13 @@ describe('ExecutionQueue monitor mode and keyboard', () => {
         expect(await screen.findByRole('alert')).toHaveTextContent('Could not start the imaging session: Ekos is busy');
     });
 
-    it('moves a package later and earlier with buttons', async () => {
+    it('moves an observation later and earlier with buttons', async () => {
         const props = renderQueue();
         await userEvent.click(screen.getByRole('button', { name: 'Move M 81 later' }));
-        expect(props.reorderQueue).toHaveBeenLastCalledWith([queue[1], queue[0], queue[2], queue[3]]);
+        expect(props.onReorder).toHaveBeenLastCalledWith(['e2', 'e1', 'e3', 'e4']);
         expect(screen.queryByRole('button', { name: 'Move M 51 later' })).not.toBeInTheDocument();
         await userEvent.click(screen.getByRole('button', { name: 'Move M 81 earlier' }));
-        expect(props.reorderQueue).toHaveBeenLastCalledWith(queue);
+        expect(props.onReorder).toHaveBeenLastCalledWith(['e1', 'e2', 'e3', 'e4']);
     });
 
     it('shows only the minimal items on a card', () => {
@@ -204,8 +210,6 @@ describe('ExecutionQueue monitor mode and keyboard', () => {
         expect(within(card).getByText('20 min')).toBeInTheDocument();
         expect(within(card).getByText('Imaging now')).toBeInTheDocument();
         expect(within(card).getByText('12 of 20 frames')).toBeInTheDocument();
-        expect(within(card).getByRole('button', { name: 'Edit M 81' })).toBeInTheDocument();
-        expect(within(card).getByRole('button', { name: 'Remove M 81' })).toBeInTheDocument();
         expect(within(card).getByRole('button', { name: 'Move M 81 later' })).toBeInTheDocument();
         expect(card.querySelector('table, .mini-table, .card-body')).toBeNull();
         expect(screen.queryByText(/Timing point/)).not.toBeInTheDocument();
@@ -219,12 +223,32 @@ describe('ExecutionQueue monitor mode and keyboard', () => {
         expect(formatTotalTime(4800)).toBe('1 h 20 min');
     });
 
-    it('loads a package into the editor from the pencil or a click on the card', async () => {
+    it('shows an observation in the editor from the pencil or a click on the card', async () => {
         const props = renderQueue();
-        await userEvent.click(screen.getByRole('button', { name: 'Edit M 81' }));
-        expect(props.onEdit).toHaveBeenLastCalledWith(queue[0]);
-        await userEvent.click(screen.getByText('M 13'));
-        expect(props.onEdit).toHaveBeenLastCalledWith(queue[1]);
+        await userEvent.click(screen.getByRole('button', { name: 'Edit M 13' }));
+        expect(props.onEdit).toHaveBeenLastCalledWith(observations[1]);
+        await userEvent.click(screen.getByText('M 81'));
+        expect(props.onEdit).toHaveBeenLastCalledWith(observations[0]);
+    });
+
+    it('offers no Edit and no Remove on a card that has pictures', () => {
+        renderQueue();
+        expect(screen.queryByRole('button', { name: 'Edit M 81' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Remove M 57' })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Remove M 13' })).toBeInTheDocument();
+    });
+
+    it('asks before it takes an observation out', async () => {
+        const props = renderQueue();
+        await userEvent.click(screen.getByRole('button', { name: 'Remove M 13' }));
+        expect(props.onRemove).not.toHaveBeenCalled();
+        await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
+        expect(props.onRemove).toHaveBeenCalledWith('e2');
+    });
+
+    it('shows a refused change as an alert', () => {
+        renderQueue({ changeError: "Tonight's package was not changed: conflict" });
+        expect(screen.getByRole('alert')).toHaveTextContent('was not changed: conflict');
     });
 
     it('keeps Tab inside the checklist dialog', async () => {

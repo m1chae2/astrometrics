@@ -1,7 +1,7 @@
 """Purpose: Rank the candidate targets for tonight by the gain from one hour.
 
 Description: `rank_tonight` is the work behind
-`ObservationPlanning.get_tonight_advice(at=...)`. For each
+``planner.sky.get_tonight_advice(time=...)``. For each
 library target that is above the horizon at the planning time, it asks: if the
 user spent the next clock hour on this target, by how much would the noise of
 its stack fall? The answer comes from the one rule in `noise_forecast`, with

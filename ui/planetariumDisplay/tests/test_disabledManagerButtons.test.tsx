@@ -49,7 +49,7 @@ describe('buttons for a turned-off display', () => {
   it('shows the package and Astronomy Manager buttons by default', () => {
     frontendConfig = {};
     renderWithClient(<PlanetariumInfoCard source={star} observerLocation={null} onClose={vi.fn()} isLibraryTarget />);
-    expect(screen.getByRole('button', { name: 'Add to observation package' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Plan this target' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'View in Astronomy Manager' })).toBeInTheDocument();
   });
 
@@ -63,12 +63,12 @@ describe('buttons for a turned-off display', () => {
   });
 
   /** Turning off the Observation Manager hides the package and Framing buttons. */
-  it('hides Add to observation package and Framing when the Observation Manager is off', () => {
+  it('hides Plan this target and Framing when the Observation Manager is off', () => {
     frontendConfig = { enable_observation: 'false' };
     renderWithClient(
       <PlanetariumInfoCard source={star} observerLocation={null} onClose={vi.fn()} isLibraryTarget onToggleFraming={vi.fn()} />,
     );
-    expect(screen.queryByRole('button', { name: 'Add to observation package' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Plan this target' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Framing' })).toBeNull();
     expect(screen.getByRole('button', { name: 'View in Astronomy Manager' })).toBeInTheDocument();
   });
@@ -78,20 +78,20 @@ describe('buttons for a turned-off display', () => {
     frontendConfig = { enable_astronomy: 'false' };
     renderWithClient(<PlanetariumInfoCard source={star} observerLocation={null} onClose={vi.fn()} isLibraryTarget />);
     expect(screen.queryByRole('button', { name: 'View in Astronomy Manager' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Add to observation package' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Plan this target' })).toBeInTheDocument();
   });
 
   /** The framing panel's package button follows the Observation Manager too. */
-  it('hides Send framing to package when the Observation Manager is off', () => {
+  it('hides Send framing to observation when the Observation Manager is off', () => {
     const panel = (
       <FramingPanel targetName="M 31" center={{ ra: 10.6, dec: 41.2 }} onFramingPanelsChange={vi.fn()} isOpen onClose={vi.fn()} />
     );
     frontendConfig = {};
     const { unmount } = render(<QueryClientProvider client={new QueryClient()}>{wrapToast(panel)}</QueryClientProvider>);
-    expect(screen.getByRole('button', { name: 'Send framing to package' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send framing to observation' })).toBeInTheDocument();
     unmount();
     frontendConfig = { enable_observation: 'false' };
     renderWithClient(panel);
-    expect(screen.queryByRole('button', { name: 'Send framing to package' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send framing to observation' })).toBeNull();
   });
 });

@@ -41,7 +41,7 @@ def _pending(session: ObservationSession) -> list:
 
     Returns
     -------
-    entries : `list` [`QueuedObservationPackage`]
+    entries : `list` [`QueuedObservation`]
         Pending entries that have a start time.
     """
     return [

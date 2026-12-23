@@ -7,9 +7,8 @@ to run. The tests put a stand-in `observatory` in place of those functions,
 which records what it is asked to do, and check: a safe, authoritative
 cycle slews to the target and captures each request with its filter and
 dithering; an unsafe assessment suspends the session before anything
-moves; a failed capture is recorded on the entry; and
-`ObservationExecution.run` with a stop event works the whole queue
-through and saves it.
+moves; and a failed capture is recorded on the entry. Whole runs are tested in
+``test_package_run.py``.
 """
 
 import threading
@@ -20,8 +19,7 @@ from typing import Any
 import pytest
 
 from astrometricslib.exceptions import HardwareError, InvalidArgumentError
-from wayfindinglib.api.execution import ObservationExecution
-from wayfindinglib.models.planning.observation_package import DitherConfig, ExposureRequest, FrameType
+from wayfindinglib.models.planning.observation import DitherConfig, ExposureRequest, FrameType
 from wayfindinglib.models.policy.delegation import (
     CapabilityDelegation,
     DelegationPolicy,
@@ -32,10 +30,9 @@ from wayfindinglib.models.policy.safety import SafetyAssessment, SafetyVerdict
 from wayfindinglib.models.session.capture_result import CaptureResult
 from wayfindinglib.models.session.observation_session import (
     ObservationSession,
-    QueuedObservationPackage,
+    QueuedObservation,
     QueueEntryStatus,
     SessionStatus,
-    StartTimeMode,
 )
 from wayfindinglib.tasks.execution_tasks import imaging_queue, queue_runner
 
@@ -114,63 +111,49 @@ def install(monkeypatch: pytest.MonkeyPatch) -> Any:
     return install
 
 
-class _Butler:
-    """Keeps saved sessions in memory."""
+class _Recorder:
+    """Keeps what the steps hand over to be stored."""
 
     def __init__(self) -> None:
         """Start empty."""
-        self.saved: dict[str, ObservationSession] = {}
+        self.started: list[str] = []
+        self.frames: list[tuple[int, int]] = []
+        self.saved: list[SessionStatus] = []
 
-    def put(self, session: ObservationSession, kind: str, key: dict[str, str]) -> None:
-        """Keep a session."""
-        self.saved[key["session_id"]] = session.model_copy(deep=True)
+    def entry_started(self, entry: QueuedObservation) -> None:
+        """Keep the entry's id."""
+        self.started.append(entry.id)
 
-    def put_session_from_execution(self, session: ObservationSession) -> ObservationSession:
-        """Keep a session, as the real butler's Execution save does.
+    def frames_taken(self, entry: QueuedObservation, request_index: int, count: int) -> None:
+        """Keep the request's place and its frames."""
+        self.frames.append((request_index, count))
 
-        Returns
-        -------
-        session : `ObservationSession`
-            The same session.
-        """
-        self.saved[session.id] = session.model_copy(deep=True)
-        return session
-
-    def get(self, kind: str, key: dict[str, str]) -> ObservationSession | None:
-        """Return a kept session.
-
-        Returns
-        -------
-        session : `ObservationSession` or `None`
-            A copy of the saved session.
-        """
-        saved = self.saved.get(key["session_id"])
-        return saved.model_copy(deep=True) if saved else None
+    def checkpoint(self, session: ObservationSession) -> None:
+        """Keep the state of the run."""
+        self.saved.append(session.status)
 
 
-def _entry(target_id: str = "M 81", start: datetime | None = None) -> QueuedObservationPackage:
+def _entry(target_id: str = "M 81", start: datetime | None = None) -> QueuedObservation:
     """Build a queue entry with two exposure requests.
 
     Returns
     -------
-    entry : `QueuedObservationPackage`
+    entry : `QueuedObservation`
         An L and an Ha request, dithering every 2 frames.
     """
-    return QueuedObservationPackage(
+    return QueuedObservation(
         id=f"entry-{target_id}",
-        observation_package_id="package",
         target_id=target_id,
         exposure_requests=[
             ExposureRequest(frame_type=FrameType.LIGHT, filter="Luminance", exposure_s=60.0, count=3),
             ExposureRequest(frame_type=FrameType.LIGHT, filter="Ha", exposure_s=120.0, count=2),
         ],
         dither_config=DitherConfig(enabled=True, every_n_frames=2),
-        start_time_mode=StartTimeMode.SOONEST,
         computed_start_time=start or datetime.now(UTC) - timedelta(minutes=1),
     )
 
 
-def _session(*entries: QueuedObservationPackage) -> ObservationSession:
+def _session(*entries: QueuedObservation) -> ObservationSession:
     """Build a planned session holding `entries`.
 
     Returns
@@ -180,10 +163,6 @@ def _session(*entries: QueuedObservationPackage) -> ObservationSession:
     """
     return ObservationSession(
         id="s1",
-        night_date=datetime.now(UTC).date(),
-        site_profile_id="site",
-        telescope_id="t",
-        camera_id="c",
         queue=list(entries),
     )
 
@@ -193,9 +172,9 @@ def test_a_safe_cycle_slews_and_captures_every_request(install: Any) -> None:
     from wayfindinglib.tasks.execution_tasks.session_runner import advance_session
 
     observatory = install(_Control())
-    butler = _Butler()
+    recorder = _Recorder()
     session = advance_session(
-        _session(_entry()), imaging_queue.imaging_dependencies(observatory._context, butler)
+        _session(_entry()), imaging_queue.imaging_dependencies(observatory._context, recorder)
     )
 
     entry = session.queue[0]
@@ -208,7 +187,9 @@ def test_a_safe_cycle_slews_and_captures_every_request(install: Any) -> None:
         (120.0, "Ha", 2),
     ]
     assert captures[0][1]["dither"].every_n_frames == 2
-    assert butler.saved["s1"].status == SessionStatus.COMPLETED
+    assert recorder.started == ["entry-M 81"]
+    assert recorder.frames == [(0, 3), (1, 2)]
+    assert recorder.saved == [SessionStatus.COMPLETED]
 
 
 def test_an_unsafe_assessment_suspends_before_anything_moves(install: Any) -> None:
@@ -217,7 +198,7 @@ def test_an_unsafe_assessment_suspends_before_anything_moves(install: Any) -> No
 
     observatory = install(_Control(verdict=SafetyVerdict.UNKNOWN))
     session = advance_session(
-        _session(_entry()), imaging_queue.imaging_dependencies(observatory._context, _Butler())
+        _session(_entry()), imaging_queue.imaging_dependencies(observatory._context, _Recorder())
     )
 
     assert session.status == SessionStatus.SUSPENDED
@@ -251,7 +232,7 @@ def test_a_target_without_coordinates_is_not_slewed_to(install: Any) -> None:
 
     observatory.mount = SimpleNamespace(slew=refuse)
     session = advance_session(
-        _session(_entry()), imaging_queue.imaging_dependencies(observatory._context, _Butler())
+        _session(_entry()), imaging_queue.imaging_dependencies(observatory._context, _Recorder())
     )
 
     assert session.queue[0].frames_captured == 5
@@ -263,18 +244,6 @@ def test_no_filter_leaves_the_wheel_alone() -> None:
 
     assert imaging_queue.filter_name(FilterType.NONE) is None
     assert imaging_queue.filter_name(FilterType.OIII) == "OIII"
-
-
-def test_run_with_a_stop_event_works_the_queue_through(install: Any) -> None:
-    """Both entries run in turn, and the saved session is complete."""
-    butler = _Butler()
-    butler.put(_session(_entry("M 81"), _entry("M 13")), "observation_session", {"session_id": "s1"})
-    execution = ObservationExecution(SimpleNamespace(), butler, observatory=install(_Control()))
-
-    session = execution.run(_session(_entry("M 81"), _entry("M 13")), stop=threading.Event())
-
-    assert [entry.status for entry in session.queue] == [QueueEntryStatus.COMPLETED] * 2
-    assert butler.saved["s1"].status == SessionStatus.COMPLETED
 
 
 def test_the_runner_waits_for_a_later_start_and_stops_when_asked() -> None:
@@ -298,15 +267,6 @@ def test_the_runner_waits_for_a_later_start_and_stops_when_asked() -> None:
 
     assert session is later
     assert waits == [queue_runner.POLL_SECONDS]
-
-
-def test_run_without_control_is_refused() -> None:
-    """Building the imaging steps needs `observatory`."""
-    from astrometricslib.exceptions import ConfigurationError
-
-    execution = ObservationExecution(SimpleNamespace(), _Butler())
-    with pytest.raises(ConfigurationError):
-        execution.run(_session(_entry()))
 
 
 def test_safety_assessment_model_is_what_the_gate_reads() -> None:

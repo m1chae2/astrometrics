@@ -30,7 +30,7 @@
     height: auto;
 }
 
-/* The package library needs room for its three tabs and, on one line, its title and two header
+/* The observation library needs room for its three tabs and, on one line, its title and two header
    buttons; Visible Targets gives width back. */
 .observation-manager__body > .layout {
     --layout-left-col-width: 285px;
@@ -122,7 +122,7 @@
     text-overflow: ellipsis;
 }
 
-/* Visible Targets: a row click starts a new package. */
+/* Visible Targets: a row click plans the target. */
 .visible-targets__row {
     cursor: pointer;
 }

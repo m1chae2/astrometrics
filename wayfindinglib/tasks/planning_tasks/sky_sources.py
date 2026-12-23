@@ -1,6 +1,6 @@
 """Purpose: Gather the stars and targets the Planetarium draws in a sky region.
 
-Description: `ObservationPlanning.query_sources` calls these functions. They
+Description: ``planner.catalogs.query_sources`` calls these functions. They
 turn the library's targets, the library's own stars, and the stars found by
 online catalogs into `SkySource` records.
 

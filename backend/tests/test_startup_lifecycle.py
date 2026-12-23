@@ -325,7 +325,7 @@ def test_the_cache_warm_ups_log_a_failure_as_a_warning(
 ) -> None:
     """A failed background warm-up is a warning, not an error."""
     fake_container = MagicMock()
-    fake_container.wayfinder.planning.catalogs.query_sources.side_effect = RuntimeError("no catalog")
+    fake_container.wayfinder.planner.catalogs.query_sources.side_effect = RuntimeError("no catalog")
     fake_container.wayfinder.review.nights.query.side_effect = RuntimeError("no nights")
     monkeypatch.setattr(startup, "container", fake_container)
     fake_container.stellar_service.warm_catalog_summary_cache.side_effect = RuntimeError("cache")

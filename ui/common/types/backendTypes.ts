@@ -1499,28 +1499,6 @@ export interface TargetPicture {
 }
 
 /**
- * A single instruction block inside an imaging sequence plan.
- */
-export interface SequenceItem {
-  count: number;
-  exposure_s: number;
-  filter: string;
-  duration: number;
-}
-
-/**
- * A full structured session queue of planned exposure sequences.
- */
-export interface SequencePlan {
-  id: string;
-  target_name: string;
-  items?: SequenceItem[];
-  total_duration?: number;
-  created_at: string;
-  status?: string;
-}
-
-/**
  * One corner of a panel, as a point on the sky.
  */
 export interface SkyCorner {
@@ -2245,21 +2223,6 @@ export interface AsteroidDetectionQualitySummary {
   provenanceActivityId?: string | null;
   upstreamEntityId?: string | null;
   asteroidDetectionMetrics: AsteroidDetectionPipelineQualityMetrics;
-}
-
-/**
- * A single weather observation.
- *
- * No populator exists yet -- schema-ready, empty until an actual
- * weather-station integration is built. Recorded for context in the
- * session's telemetry, distinct from the safety monitor's environmental
- * verdict (`SafetyAssessment`), which must not be best-effort.
- */
-export interface WeatherSample {
-  time: number;
-  ambientTemperatureC?: number | null;
-  humidityPct?: number | null;
-  dewPointC?: number | null;
 }
 
 /**
@@ -3299,95 +3262,93 @@ export interface StarProfileMeasurement {
 }
 
 /**
- * One observing night's full record: plan, placement, and outcome.
- */
-export interface ObservationSession {
-  id: string;
-  nightDate: string;
-  status?: SessionStatus;
-  statusDetail?: string;
-  siteProfileId: string;
-  telescopeId: string;
-  cameraId: string;
-  queue?: QueuedObservationPackage[];
-  unplacedPackageDiagnostics?: InfeasibilityReason[];
-  divergenceRecords?: DivergenceRecord[];
-  faultRecords?: FaultRecord[];
-  meridianFlips?: MeridianFlipOutcome[];
-  targetSessionIds?: string[];
-  guidingSamples?: GuidingSample[];
-  weatherSamples?: WeatherSample[];
-  createdAt?: string;
-  closedAt?: string | null;
-  checklist?: ChecklistItem[];
-  framing?: Framing | null;
-  /** Counts the plan writes. Starts at 0. */
-  revision?: number;
-  /** The frames captured so far. Worked out on a read with include=["progress"], never stored; left out of the dump when not asked for. */
-  progress?: SessionProgress | null;
-}
-
-/**
- * A reusable imaging request for one target.
- *
- * `target_id` references an existing `astrometricslib.models.target.Target`
- * by identifier only, never embedded -- resolved live at placement
- * time, never cached (`Wayfinding_Library_Architecture.md` Section 3.3,
- * "Live target resolution").
+ * A night's observations, in the order they are to be taken.
  */
 export interface ObservationPackage {
   id: string;
-  name: string;
-  target_id: string;
-  exposure_requests?: ExposureRequest[];
-  dither_config?: DitherConfig | null;
-  minimum_altitude_deg?: number | null;
-  priority?: number;
-  quality_weighting_enabled?: boolean;
-  notes?: string;
+  /** The observing night, ``YYYY-MM-DD``: the local date it begins. */
+  night: string;
+  /** The equipment the night is planned for. */
+  configuration_id: string;
+  /** ``suggested``, ``dismissed``, ``planned``, ``running``, ``complete`` or ``incomplete``. */
+  status: string;
+  /** Why it has this status, in one sentence. */
+  reason?: string;
+  observations?: Observation[];
+  checklist?: ChecklistItem[];
+  weather?: WeatherSample[];
+  faults?: Fault[];
+  /** The job that ran or suggested it. */
+  job_id?: string | null;
   created_at?: string;
-  /** Planned, suggested by the library, or complete. */
-  status?: PackageStatus;
-  /** Counts the package writes. Starts at 0. A stale edit is refused. */
+  /** Counts the changes. A change made from an older copy is refused. */
   revision?: number;
-  /** Why the library suggested this package. None for one made by hand. */
-  suggestion?: PackageSuggestion | null;
-  /** Where the camera points for this package, with any mosaic panels. */
-  framing?: Framing | null;
-  /** When the library last found every light row captured. None: not complete. */
-  completed_at?: string | null;
 }
 
 /**
- * What one suggestion refresh changed, as lists of package ids.
+ * One target, planned and captured.
+ *
+ * `target_id` and `configuration_id` name records of the science library.
+ * ``frames`` holds the observation's share of the target's frames that
+ * night. It is left out when the record is turned into plain data, because
+ * the target already lists every frame.
+ */
+export interface Observation {
+  id: string;
+  target_id: string;
+  /** The equipment it is planned for. */
+  configuration_id?: string | null;
+  /** The package it is in, or `None`. */
+  package_id?: string | null;
+  /** The observing night, ``YYYY-MM-DD``. `None` until it has one. */
+  night?: string | null;
+  /** ``suggested``, ``dismissed``, ``planned``, ``running``, ``complete`` or ``incomplete``. */
+  status: string;
+  /** Why it has this status, in one sentence. */
+  reason?: string;
+  plan?: ObservationPlan;
+  /** What was taken. `None` with no frames. */
+  captured?: CapturedFrames | null;
+  /** How the equipment did. `None` until it is measured. */
+  performance?: ObservationPerformance | null;
+  /** Why the library suggested it. Kept after you accept it. */
+  suggestion?: Suggestion | null;
+  /** Your own text. */
+  notes?: string;
+  /** The job that ran it or suggested it. `None` for a night Ekos ran. */
+  job_id?: string | null;
+  created_at?: string;
+  /** Counts the changes. A change made from an older copy is refused. */
+  revision?: number;
+}
+
+/**
+ * What one suggestion refresh changed, as lists of observation ids.
  *
  * Parameters
  * ----------
  * added : `list` [`str`]
- * Suggested packages created.
+ * Suggestions created.
  * updated : `list` [`str`]
- * Suggested packages whose rows or reason changed.
+ * Suggestions whose rows or reason changed.
  * deleted : `list` [`str`]
- * Suggested packages removed (goal met, the rule stopped asking, or
- * the night ended).
- * completed : `list` [`str`]
- * Planned packages found complete.
- * reverted : `list` [`str`]
- * Complete packages set back to planned because frames were set aside.
+ * Suggestions removed (goal met, the rule stopped asking, or the night
+ * ended).
+ * recorded : `list` [`str`]
+ * Observations that new frames gave a night or created.
  * checklist_item_ids : `list` [`str`]
- * Checklist items added to tonight's session.
+ * Checklist items added to tonight's package.
  * notes : `list` [`str`]
  * Plain sentences about anything skipped, such as a target whose report
  * could not be built. Missing data never deletes a suggestion.
  * as_of : `datetime`
  * When the refresh ran (UTC).
  */
-export interface PackageChange {
+export interface ObservationChange {
   added?: string[];
   updated?: string[];
   deleted?: string[];
-  completed?: string[];
-  reverted?: string[];
+  recorded?: string[];
   checklistItemIds?: string[];
   notes?: string[];
   asOf?: string;
@@ -3404,14 +3365,14 @@ export interface PackageChange {
  * When it happened (UTC).
  * event : `SuggestionEvent`
  * What happened.
- * package_id : `str`
- * The package it happened to.
+ * observation_id : `str`
+ * The observation it happened to.
  * target_id : `str`
- * The package's target.
+ * The observation's target.
  * rule_name : `str`
  * The rule behind the suggestion, or ``"ranking"``.
  * source_key : `str`
- * What the suggestion came from. Empty for the whole package.
+ * What the suggestion came from. Empty for the whole suggestion.
  * cause : `str`
  * Why it happened, such as ``"goal met"`` or ``"night ended"``.
  * evidence_row_ids : `list` [`int`]
@@ -3424,7 +3385,7 @@ export interface SuggestionLogEntry {
   id?: string;
   time?: string;
   event: SuggestionEvent;
-  package_id: string;
+  observation_id: string;
   target_id?: string;
   rule_name?: string;
   source_key?: string;
@@ -3468,71 +3429,7 @@ export interface Telescope {
 }
 
 /**
- * What a plan write returns: the new revision and what changed.
- *
- * The backend sends the plan-changed event from this record.
- */
-export interface PlanChange {
-  sessionId: string;
-  previousRevision: number;
-  /** The revision now stored. */
-  revision: number;
-  changes?: PlanChangeItem[];
-  /** Notes on accepted capture settings, such as 'setting not measured'. */
-  settingNotes?: string[];
-  /** The session as now stored. */
-  session: ObservationSession;
-}
-
-/**
- * One thing a plan write changed.
- */
-export interface PlanChangeItem {
-  /** What changed, such as queue_added or checklist_ticked. */
-  kind: string;
-  detail?: string;
-  entryId?: string | null;
-}
-
-/**
- * One fix the user means to try, kept with the night plan.
- *
- * The rule name and capture setting say what the fix is about. Ticking
- * the item records when the user did it. Whether a ticked item comes back
- * is never stored: the library works that out from the measurements taken
- * since the tick.
- */
-export interface ChecklistItem {
-  itemId?: string;
-  /** The name of the quality rule that raised the item. */
-  rule: string;
-  /** The capture setting the item is about. */
-  captureSetting?: CaptureSetting | null;
-  createdAt?: string;
-  /** When the user last ticked the item. None: not ticked. */
-  tickedAt?: string | null;
-  /** Every time the item was ticked, oldest first. The last one equals `ticked_at`. */
-  tickHistory?: string[];
-  note?: string;
-  /** The item in plain words, for display. Filled from the rule's plain wording, and from its purpose for an item stored without one. */
-  label?: string;
-}
-
-/**
- * Where the camera points and how it is turned, with any mosaic panels.
- *
- * The rotation is in degrees east of north, the way Ekos and KStars give
- * it. The first version shows the numbers only.
- */
-export interface Framing {
-  centerRaDeg: number;
-  centerDecDeg: number;
-  rotationDeg?: number;
-  panels?: MosaicPanel[];
-}
-
-/**
- * One requested exposure -- science or calibration -- within a package.
+ * One row of a plan: a number of equal exposures.
  */
 export interface ExposureRequest {
   frameType: FrameType;
@@ -3552,21 +3449,6 @@ export interface ExposureRequest {
   reason?: string;
   /** For a suggested row: a short code for its evidence. A dismissal lasts until it changes. */
   evidenceFingerprint?: string;
-  /** The row's last update or promotion time. Only frames taken at or after it count toward the row. None: the package's creation time. */
-  countedFrom?: string | null;
-  /** Matching frames already counted when the package was reopened. They do not count again. */
-  baselineCaptured?: number;
-}
-
-/**
- * The night plan as rows for the Ekos Capture module.
- */
-export interface SequenceSummary {
-  sessionId: string;
-  /** The plan revision the rows were built from. */
-  revision: number;
-  rows?: SequenceRow[];
-  ditherRows?: SequenceDitherRow[];
 }
 
 /**
@@ -4763,179 +4645,125 @@ export interface FrameTransfer {
 }
 
 /**
- * One observation session's overall lifecycle state.
+ * One fix the user means to try, kept with the night's package.
  *
- * `SUSPENDED` means an unsafe verdict halted advancement without ending
- * the night, since conditions may clear.
+ * The rule name and capture setting say what the fix is about. Ticking
+ * the item records when the user did it. Whether a ticked item comes back
+ * is never stored: the library works that out from the measurements taken
+ * since the tick.
  */
-export enum SessionStatus {
-  PLANNED = "PLANNED",
-  RUNNING = "RUNNING",
-  SUSPENDED = "SUSPENDED",
-  COMPLETED = "COMPLETED",
-  ABORTED = "ABORTED"
-}
-
-/**
- * One placed, self-contained package instance within a session's queue.
- */
-export interface QueuedObservationPackage {
-  id: string;
-  observationPackageId: string;
-  targetId: string;
-  exposureRequests?: ExposureRequest[];
-  ditherConfig?: DitherConfig | null;
-  minimumAltitudeDeg?: number | null;
-  priority?: number;
-  appliedPriorityBoost?: number;
-  startTimeMode: StartTimeMode;
-  requestedStartTime?: string | null;
-  computedStartTime?: string | null;
-  computedEndTime?: string | null;
-  actualStartTime?: string | null;
-  actualEndTime?: string | null;
-  framesCaptured?: number;
-  status?: QueueEntryStatus;
-  statusDetail?: string;
-}
-
-/**
- * One specific, non-boolean reason a package could not be placed.
- */
-export interface InfeasibilityReason {
-  observationPackageId: string;
-  reasonCode: InfeasibilityReasonCode;
-  detail?: string;
-}
-
-/**
- * One comparison between a computed action and the delegated system.
- */
-export interface DivergenceRecord {
-  id: string;
-  observationSessionId: string;
-  queuedObservationPackageId?: string | null;
-  capability: ObservatoryCapability;
-  comparisonInputId: string;
-  observedAt?: string;
-  intendedValue: number;
-  observedValue: number;
-  /** Signed: intended minus observed, so systematic bias is distinguishable from symmetric noise. */
-  divergenceMagnitude: number;
-  divergenceUnit: string;
-  /** The tolerance this comparison was evaluated against, so a later aggregate report can recompute e.g. 'within half tolerance' without re-deriving a value this record already used. */
-  tolerance: number;
-  withinTolerance: boolean;
-  /** For PLATE_SOLVE_ALIGNMENT comparisons only: whether the underlying PointingCorrection converged within its iteration limit. None for every other capability, and for alignment comparisons recorded before this field existed. */
-  converged?: boolean | null;
-  detail?: string;
-}
-
-/**
- * One device fault, its bounded recovery attempts, and its outcome.
- */
-export interface FaultRecord {
-  id: string;
-  deviceId: string;
-  faultedState: DeviceSummaryState;
-  faultDetail?: string;
-  attempts?: RecoveryAttempt[];
-  recovered?: boolean;
-  escalatedToSafeState?: boolean;
-}
-
-/**
- * The outcome of one meridian-flip sequence for one queue entry.
- */
-export interface MeridianFlipOutcome {
-  id: string;
-  queuedObservationPackageId: string;
-  triggeredAt?: string;
-  hourAngleAtTriggerDeg: number;
-  flipCompleted?: boolean;
-  realignAttempts?: number;
-  residualPointingErrorArcsec?: number | null;
-  guideReacquireAttempts?: number;
-  resumed?: boolean;
-  failureDetail?: string | null;
-}
-
-/**
- * The progress of a whole session.
- *
- * Parameters
- * ----------
- * session_id : `str`
- * The session.
- * entries : `list` [`EntryProgress`]
- * One per queue entry, in queue order.
- * imaging_now_entry_id : `str` or `None`
- * The entry being imaged now, or `None`.
- * run_state : `RunState`
- * Where the session stands.
- * as_of : `datetime`
- * When the counts were made (UTC).
- */
-export interface SessionProgress {
-  sessionId: string;
-  entries?: EntryProgress[];
-  imagingNowEntryId?: string | null;
-  runState: RunState;
-  asOf?: string;
-}
-
-/**
- * A package-level dithering cadence, applied across a package's run.
- */
-export interface DitherConfig {
-  enabled?: boolean;
-  everyNFrames?: number;
-  pixels?: number;
-}
-
-/**
- * Where an observation package stands in the package library.
- */
-export enum PackageStatus {
-  PLANNED = "PLANNED",
-  SUGGESTED = "SUGGESTED",
-  COMPLETE = "COMPLETE"
-}
-
-/**
- * Why the library suggested a package, kept with the package.
- *
- * The suggestion refresh (`ObservationPlanning.refresh_suggestions`) fills
- * these fields in. A package the user promoted keeps them, so the refresh
- * does not suggest it again.
- */
-export interface PackageSuggestion {
-  /** "rule": a quality rule asked for more frames. "ranking": tonight's ranking picked it. */
-  sourceKind: any;
-  /** The rule that made the suggestion, if any. */
-  ruleName?: string;
-  /** Names what the suggestion came from, so a repeat is not added twice. */
-  sourceKey?: string;
-  /** The reason, in plain words. */
-  reason?: string;
-  /** How sure the library is, for example measured or design_estimate. */
-  confidence?: string;
-  /** A short code for the evidence. A dismissal lasts until it changes. */
-  evidenceFingerprint?: string;
-  /** For a ranking suggestion: the use it ranks for (imaging, photometry or spectroscopy). */
-  rankingUse?: string;
-  /** For a ranking suggestion: the observing night it is for. It expires after that night. */
-  observingNightId?: string | null;
-  /** The evidence fingerprint when the whole package was dismissed. Empty: not dismissed. */
-  dismissedFingerprint?: string;
-  /** Rows the user dismissed one at a time. */
-  dismissedRows?: DismissedRow[];
+export interface ChecklistItem {
+  itemId?: string;
+  /** The name of the quality rule that raised the item. */
+  rule: string;
+  /** The capture setting the item is about. */
+  captureSetting?: CaptureSetting | null;
   createdAt?: string;
-  updatedAt?: string;
+  /** When the user last ticked the item. None: not ticked. */
+  tickedAt?: string | null;
+  /** Every time the item was ticked, oldest first. The last one equals `ticked_at`. */
+  tickHistory?: string[];
+  note?: string;
+  /** The item in plain words, for display. Filled from the rule's plain wording, and from its purpose for an item stored without one. */
+  label?: string;
 }
 
 /**
- * What happened to a suggestion or to a package the refresh looked at.
+ * The weather at one moment, as the equipment reported it.
+ */
+export interface WeatherSample {
+  time: string;
+  ambient_temperature_c?: number | null;
+  humidity_percent?: number | null;
+  dew_point_c?: number | null;
+}
+
+/**
+ * One failure of a device during the night.
+ */
+export interface Fault {
+  time: string;
+  device: string;
+  reason: string;
+  recovered?: boolean;
+}
+
+/**
+ * What an observation asks for.
+ */
+export interface ObservationPlan {
+  /** The rows, in order. */
+  exposures?: ExposureRequest[];
+  /** `None` for no dithering. */
+  dither?: DitherConfig | null;
+  /** The lowest altitude to photograph the target at. */
+  minimum_altitude_deg?: number | null;
+  /** A fixed start, or `None` for as soon as possible. */
+  start_at?: string | null;
+  /** Where the camera points, with any mosaic panels. */
+  framing?: Framing | null;
+  /** The total planned exposure, in seconds. */
+  exposure_s?: number;
+}
+
+/**
+ * What was taken for an observation, counted from its own frames.
+ */
+export interface CapturedFrames {
+  /** Every frame taken. */
+  frame_count: number;
+  /** How many of them were set aside later. */
+  frames_excluded: number;
+  /** The total exposure of the frames kept, in seconds. */
+  exposure_s: number;
+  /** How much of the plan is there, from 0 to 1. `None` when nothing was planned. */
+  planned_fraction: number | null;
+  /** When the first frame began. */
+  started_at: string;
+  /** When the last frame ended. */
+  ended_at: string;
+}
+
+/**
+ * How the equipment did during an observation's own exposures.
+ */
+export interface ObservationPerformance {
+  /** Guiding error for each axis. */
+  guiding_rms_arcsec?: number | null;
+  /** Share of the time the guide star was lost, from 0 to 1. */
+  guiding_lost_fraction?: number | null;
+  /** How far off the target the first slew ended. */
+  pointing_error_arcsec?: number | null;
+  tracking_drift_arcsec_per_min?: number | null;
+  /** Change of the focuser temperature since the last focus. */
+  focus_change_c?: number | null;
+  /** Time between its exposures not spent on another observation. */
+  time_lost_s?: number | null;
+  notes?: string[];
+}
+
+/**
+ * Why the library suggests an observation.
+ */
+export interface Suggestion {
+  /** One sentence for the user. */
+  reason: string;
+  /** ``measured``, ``partly_measured`` or ``estimate``. */
+  confidence: string;
+  /** How much time to add, in seconds. */
+  exposure_s?: number | null;
+  /** The faintest star the stack shows now. */
+  limiting_magnitude_now?: number | null;
+  /** The faintest star it would show with the time added. */
+  limiting_magnitude_after?: number | null;
+  /** How much an hour lowers the noise, from 0 to 1. */
+  noise_reduction_per_hour?: number | null;
+  /** ``imaging``, ``photometry`` or ``spectroscopy``. */
+  use?: string;
+}
+
+/**
+ * What happened to a suggestion.
  */
 export enum SuggestionEvent {
   CREATED = "created",
@@ -4943,42 +4771,17 @@ export enum SuggestionEvent {
   DELETED = "deleted",
   DISMISSED = "dismissed",
   UNDISMISSED = "undismissed",
-  COMPLETED = "completed",
-  REOPENED = "reopened",
   PROMOTED = "promoted"
 }
 
 /**
- * The role of a requested exposure within an observation package.
+ * The role of a requested exposure within an observation.
  */
 export enum FrameType {
   LIGHT = "LIGHT",
   DARK = "DARK",
   FLAT = "FLAT",
   BIAS = "BIAS"
-}
-
-/**
- * One capture job of the plan, with its fields in Ekos order.
- */
-export interface SequenceRow {
-  /** The queue entry the job comes from. */
-  entryId: string;
-  targetId: string;
-  /** LIGHT, DARK, FLAT or BIAS. */
-  frameType: string;
-  fields?: SequenceField[];
-}
-
-/**
- * The dithering of one queue entry, as the two Ekos settings it needs.
- */
-export interface SequenceDitherRow {
-  entryId: string;
-  sizePixels: number;
-  sizeEkosScreen?: string;
-  everyNFrames: number;
-  frequencyEkosScreen?: string;
 }
 
 /**
@@ -6060,173 +5863,25 @@ export interface StarReferenceSpectrumTransfer {
 }
 
 /**
- * A package placement request's starting disposition.
+ * How often and how far to shift the pointing between exposures.
  */
-export enum StartTimeMode {
-  SOONEST = "SOONEST",
-  FIXED = "FIXED"
+export interface DitherConfig {
+  enabled?: boolean;
+  everyNFrames?: number;
+  pixels?: number;
 }
 
 /**
- * One queue entry's execution status.
+ * Where the camera points and how it is turned, with any mosaic panels.
  *
- * No `INFEASIBLE` value -- unplaced packages never enter the queue.
+ * The rotation is in degrees east of north, the way Ekos and KStars give
+ * it. The first version shows the numbers only.
  */
-export enum QueueEntryStatus {
-  PENDING = "PENDING",
-  RUNNING = "RUNNING",
-  COMPLETED = "COMPLETED",
-  FAILED = "FAILED",
-  SKIPPED = "SKIPPED"
-}
-
-/**
- * A closed, named reason an observation package could not be placed.
- *
- * A closed enumeration, not free text, so a client can branch on the reason
- * and a test can assert one specific diagnosis rather than "some
- * failure."
- */
-export enum InfeasibilityReasonCode {
-  NEVER_CLEARS_ALTITUDE = "NEVER_CLEARS_ALTITUDE",
-  BLOCKED_BY_AVOIDANCE_ZONE = "BLOCKED_BY_AVOIDANCE_ZONE",
-  WINDOW_TOO_SHORT = "WINDOW_TOO_SHORT",
-  NIGHT_FULLY_COMMITTED = "NIGHT_FULLY_COMMITTED",
-  FIXED_TIME_CONFLICT = "FIXED_TIME_CONFLICT"
-}
-
-/**
- * One hardware-facing capability whose delegation state is tracked.
- *
- * Corresponds one-to-one with the functional modules of the incumbent
- * software this architecture is designed to replace
- * (`Wayfinding_Library_Architecture.md` Section 2.3).
- */
-export enum ObservatoryCapability {
-  MOUNT_CONTROL = "MOUNT_CONTROL",
-  PLATE_SOLVE_ALIGNMENT = "PLATE_SOLVE_ALIGNMENT",
-  AUTOGUIDING = "AUTOGUIDING",
-  AUTOFOCUS = "AUTOFOCUS",
-  CAPTURE_ORCHESTRATION = "CAPTURE_ORCHESTRATION",
-  OBSERVATORY_SAFETY = "OBSERVATORY_SAFETY"
-}
-
-/**
- * A device's lifecycle state, published in one uniform vocabulary.
- *
- * `FAULT` is what gives Observation Execution something to recover
- * from, and what gives an operator a place to see that a device has
- * reported a specific failure rather than merely gone quiet.
- */
-export enum DeviceSummaryState {
-  OFFLINE = "OFFLINE",
-  STANDBY = "STANDBY",
-  DISABLED = "DISABLED",
-  ENABLED = "ENABLED",
-  FAULT = "FAULT"
-}
-
-/**
- * One attempt to return a faulted device to standby and re-enable it.
- */
-export interface RecoveryAttempt {
-  attemptedAt?: string;
-  outcome: DeviceSummaryState;
-  detail?: string;
-}
-
-/**
- * The progress of one queue entry.
- *
- * Parameters
- * ----------
- * entry_id : `str`
- * The queue entry id.
- * target_id : `str`
- * The entry's target.
- * requested : `int`
- * Light frames asked for, over all light rows.
- * captured : `int`
- * Light frames captured, each row capped at its request.
- * flagged : `int`
- * Flagged frames among them.
- * not_judged : `int`
- * Frames not judged yet.
- * rows : `list` [`RowProgress`]
- * The light rows, in order.
- * newest_frame_time : `datetime` or `None`
- * When the newest counted frame was taken. `None` when none was.
- * state : `RunState`
- * Where the entry stands.
- * imaging_now : `bool`
- * `True` when this is the entry being imaged now.
- * note : `str`
- * A plain sentence when the frames could not be read, else empty.
- */
-export interface EntryProgress {
-  entryId: string;
-  targetId: string;
-  requested: number;
-  captured: number;
-  flagged: number;
-  notJudged: number;
-  rows?: RowProgress[];
-  newestFrameTime?: string | null;
-  state: RunState;
-  imagingNow?: boolean;
-  note?: string;
-}
-
-/**
- * How far a session or one of its entries has got, from the frames.
- *
- * The library works it out from the frames that arrived (see
- * `wayfindinglib.analytics.session_progress`). The value is typed so a
- * screen never has to decide it.
- *
- * * `UPCOMING`: the night has not begun, or nothing has been captured yet.
- * * `IMAGING`: a frame arrived a short while ago, so it is imaged now.
- * * `IN_PROGRESS`: tonight, some frames are in, and nothing arrived lately.
- * * `COMPLETE`: every light frame requested has been captured and judged.
- * * `PARTLY_DONE`: the night is over and some, but not all, frames came in.
- * * `NOT_RUN`: the night is over and no frame came in.
- * * `UNKNOWN`: the frames could not be read, so the library cannot say.
- */
-export enum RunState {
-  UPCOMING = "upcoming",
-  IMAGING = "imaging",
-  IN_PROGRESS = "in_progress",
-  COMPLETE = "complete",
-  PARTLY_DONE = "partly_done",
-  NOT_RUN = "not_run",
-  UNKNOWN = "unknown"
-}
-
-/**
- * A suggested row the user dismissed, kept so the dismissal can be undone.
- *
- * The row is taken out of the package's exposure list. The refresh does
- * not add it again while its fingerprint stays the same.
- */
-export interface DismissedRow {
-  /** The row's source key. */
-  sourceKey: string;
-  /** The row's evidence fingerprint when dismissed. */
-  fingerprint: string;
-  /** The row as it was when dismissed. */
-  request: ExposureRequest;
-}
-
-/**
- * One value of a capture job and the Ekos screen it goes on.
- */
-export interface SequenceField {
-  /** The field, one of `CAPTURE_FIELD_ORDER`. */
-  name: string;
-  /** The value to enter. None: leave the camera's own value. */
-  value?: string | number | null;
-  /** Where to enter the value in Ekos. */
-  ekosScreen: string;
+export interface Framing {
+  centerRaDeg: number;
+  centerDecDeg: number;
+  rotationDeg?: number;
+  panels?: MosaicPanel[];
 }
 
 /**
@@ -6506,42 +6161,6 @@ export interface StackMeasurements {
 }
 
 /**
- * The frames captured for one light row of an entry.
- *
- * Parameters
- * ----------
- * source_key : `str`
- * The row's source key, when the library suggested it.
- * filter_name : `str`
- * The row's filter.
- * exposure_s : `float`
- * The row's frame length in seconds.
- * requested : `int`
- * How many frames the row asks for.
- * captured : `int`
- * Matching frames that arrived, judged or not, and not set aside.
- * judged : `int`
- * How many of them have a stored quality judgment.
- * flagged : `int`
- * How many of the judged frames carry a quality flag. They still count.
- * not_judged : `int`
- * How many have no judgment yet. They do not complete the row.
- * met : `bool`
- * `True` when the judged frames reach the requested count.
- */
-export interface RowProgress {
-  sourceKey?: string;
-  filterName?: string;
-  exposureS: number;
-  requested: number;
-  captured: number;
-  judged: number;
-  flagged: number;
-  notJudged: number;
-  met: boolean;
-}
-
-/**
  * The time lost to one cause.
  *
  * Parameters
@@ -6575,6 +6194,22 @@ export enum CandidateStatus {
   STOPPED = "stopped",
   NEW = "new",
   NO_FORECAST = "no_forecast"
+}
+
+/**
+ * One hardware-facing capability whose delegation state is tracked.
+ *
+ * Corresponds one-to-one with the functional modules of the incumbent
+ * software this architecture is designed to replace
+ * (`Wayfinding_Library_Architecture.md` Section 2.3).
+ */
+export enum ObservatoryCapability {
+  MOUNT_CONTROL = "MOUNT_CONTROL",
+  PLATE_SOLVE_ALIGNMENT = "PLATE_SOLVE_ALIGNMENT",
+  AUTOGUIDING = "AUTOGUIDING",
+  AUTOFOCUS = "AUTOFOCUS",
+  CAPTURE_ORCHESTRATION = "CAPTURE_ORCHESTRATION",
+  OBSERVATORY_SAFETY = "OBSERVATORY_SAFETY"
 }
 
 /**
@@ -6742,12 +6377,13 @@ export const RPC_METHODS = [
   "images:last",
   "calibration:measure_sensor_noise",
   "mosaic:preview",
-  "mosaic:create",
-  "plan:current_session",
-  "plan:list_packages",
-  "plan:package_for_target",
-  "plan:create_package",
+  "plan:current_package",
   "plan:edit_package",
+  "plan:add_to_tonight",
+  "plan:list_observations",
+  "plan:create_observation",
+  "plan:plan_again",
+  "plan:edit_observation",
   "plan:refresh_suggestions",
   "plan:tick_checklist_item",
   "advisory:target_report",
@@ -6761,15 +6397,9 @@ export const RPC_METHODS = [
   "history:live_session_status",
   "observatory:safety_status",
   "calibration:query",
-  "sequencer:get_queue",
-  "sequencer:create_plan",
-  "sequencer:add",
-  "sequencer:remove",
-  "sequencer:reorder",
   "sequencer:begin",
   "sequencer:pause",
   "sequencer:abort",
-  "sequencer:modify",
 ] as const;
 
 /** The name of one RPC method the backend serves. */
@@ -6788,10 +6418,10 @@ export const UI_EVENTS = {
   "library:frames_updated": "library:frames_updated",
   /** A guide log sync (the sync button or the automatic download) stored guiding samples. The payload is {nightIds, samplesStored}, where nightIds lists the observing nights the samples belong to. Past-night guiding views read again. */
   "library:guiding_updated": "library:guiding_updated",
-  /** A write changed the night plan. The payload is {sessionId, revision, changed}, where revision is the plan revision now stored and changed lists the kind of each change. */
+  /** A write changed a night's package. The payload is {packageId, revision, changed}, where revision is the revision now stored and changed lists the kind of each change. */
   "plan:changed": "plan:changed",
-  /** A write created, edited, reopened, dismissed, brought back, re-framed, deleted or promoted an observation package, or a suggestion refresh ran. The payload is {packageId, targetId, kind, revision}; kind says which, and a promotion has no revision. After a refresh, kind is "refreshed", packageId and targetId are null, and the payload adds the counts added, updated, deleted, completed, reverted and checklistItemsAdded, and the ids deletedPackageIds (suggestions removed) and completedPackageIds. */
-  "packages:changed": "packages:changed",
+  /** A write created, edited, deleted, dismissed, brought back or planned an observation, or a suggestion refresh ran. The payload is {observationId, targetId, kind, revision}; kind says which. After a refresh, kind is "refreshed", observationId and targetId are null, and the payload adds the counts added, updated, deleted, recorded and checklistItemsAdded, and deletedObservationIds (the suggestions removed). */
+  "observations:changed": "observations:changed",
   /** Library data changed: a write through the backend (a target, star or setting edit), or a job ended. The payload is {domain, reason}. The domain is targets, stars, settings or jobs (a job ended, so any data may be new); the reason is the RPC method or job:ended. The views showing that data read it again. */
   "library:changed": "library:changed",
   /** The mount, processing jobs, health status or library claim changed. The library part says whether another program holds the library (the backend can then only read) and who. */

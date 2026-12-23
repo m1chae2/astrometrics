@@ -3915,15 +3915,15 @@ class SpectroscopyPipeline:
                     "windows_angstrom": [[low, high] for low, high in windows],
                 })
         source = self.spectrum_source or SpectrumSource("", "", "", "")
-        headline = (
-            noise_summary.median_snr_per_resolution_element
-            if noise_summary is not None and noise_summary.median_snr_per_resolution_element is not None
-            else analysis.signal_to_noise
+        # The stored value comes from the error bars only. The estimate from
+        # the spectrum's own scatter is on another scale and never stands in.
+        signal_to_noise = (
+            noise_summary.median_snr_per_resolution_element if noise_summary is not None else None
         )
         self._record_a_star_check(
             placement.star_id,
             catalog_spectral_type,
-            headline,
+            signal_to_noise if signal_to_noise is not None else analysis.signal_to_noise,
             wavelengths_array,
             flux if is_response_corrected else None,
             analysis.is_emission_line_source,
@@ -3933,9 +3933,7 @@ class SpectroscopyPipeline:
         )
         quality = build_spectrum_quality(
             stage_quality,
-            job_id=source.job_id,
-            signal_to_noise=headline,
-            signal_to_noise_assumptions=_noise_assumptions(noise_model),
+            signal_to_noise=signal_to_noise,
             catalog_comparison=catalog_comparison,
         )
         extinction_record_model = (
@@ -4029,6 +4027,8 @@ class SpectroscopyPipeline:
                 self_determined_spectral_type=str(classification["spectral_type"]),
                 probable_spectral_features=probable_spectral_features,
                 stage_quality=stage_quality,
+                signal_to_noise=quality.signal_to_noise,
+                noise_assumptions=_noise_assumptions(noise_model),
             )
         )
         placement.x = float(result["target_pos"][0])

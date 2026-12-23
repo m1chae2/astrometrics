@@ -49,6 +49,7 @@ ASTROMETRY_NOTICE_GAIA_TILES_MISSING = "astrometry.notice_gaia_tiles_missing"
 # extended (galaxy cores and knots), and the test could not run as designed.
 ASTROMETRY_NOTICE_EXTENDED_DETECTIONS_DROPPED = "astrometry.notice_extended_detections_dropped"
 ASTROMETRY_NOTICE_POINT_SOURCE_TEST_LIMITED = "astrometry.notice_point_source_test_limited"
+ASTROMETRY_NOTICE_GAIA_COMPARISON_LIMITED = "astrometry.notice_gaia_comparison_limited"
 
 # A value read from the one stacked image (its stars, its solution, its pixel
 # scale) belongs to that stack. A count of what the run did (solver uploads,
@@ -269,5 +270,11 @@ ASTROMETRY_CHECKS: tuple[CheckSpec, ...] = (
         SubjectLevel.RUN,
         "count",
         "Whether the point-source test ran with less than its full method, or not at all.",
+    ),
+    notice_spec(
+        ASTROMETRY_NOTICE_GAIA_COMPARISON_LIMITED,
+        SubjectLevel.RUN,
+        "count",
+        "Whether something in the image or the star cache limits the names or the measured position error.",
     ),
 )

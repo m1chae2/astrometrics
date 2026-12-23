@@ -75,7 +75,7 @@ def _stack(
     """
     stack = Stack(configuration_id=configuration_id, filter=filter_name, stacked_image=path)
     if made_at is not None:
-        stack.quality.stacking = StackQualitySummary(
+        stack._runs.stacking = StackQualitySummary(
             target_id="M 27",
             created_at=made_at,
             stacking_metrics=StackingPipelineQualityMetrics(

@@ -131,7 +131,12 @@ def test_every_record_survives_a_plain_save(
     star.photometry = PhotometrySummary(notes=["a note"], job_id="job-1")
     star.variability = [Variability(configuration_id="setup-1", filter="L", point_count=3)]
     catalog_access.merge_and_record("stellar_catalog", [star], lambda _existing, updated: updated)
-    assert _reload(catalog_access) == star
+    loaded = _reload(catalog_access)
+    # The quality of a light curve is worked out from its points on every read.
+    quality = loaded.photometry.quality
+    assert quality.saturated_points_removed == 0
+    star.photometry = star.photometry.model_copy(update={"quality": quality})
+    assert loaded == star
 
 
 def test_a_photometry_rerun_replaces_only_the_frames_it_measured(

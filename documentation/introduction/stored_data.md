@@ -27,7 +27,7 @@ A star is one point source that the app detected in a stack. A star exists only 
 | Light curve | Measured | One point for each frame: time, flux, relative flux, instrumental magnitude, airmass, saturation flag, and the frame, session, setup and filter it came from. Each value has an error bar. |
 | Photometry | Measured | What surrounds the light curve: the sessions that were joined, crowding by neighbors, mean flux and notes. The offsets between setups stay empty until they are measured. |
 | Variability | Measured | One result for each setup and filter: the scatter measures, the chance of noise, the false-discovery value, whether the brightness changes by more than the noise, and the period searches. |
-| Spectra | Measured | One spectrum for each spectral stack: wavelengths, flux and error bar, the spectral type with its likely range and class probability (both measured from the spectrum), the lines tested, the calibration and the quality checks. The best spectrum is the one with the highest signal-to-noise ratio. |
+| Spectra | Measured | One spectrum for each spectral stack: wavelengths, flux and error bar, the spectral type with its likely range and class probability (both measured from the spectrum), the lines tested, the calibration and the quality of the spectrum. The best spectrum is the one with the highest signal-to-noise ratio. |
 
 A catalog value is never mixed into a measured one. A comparison between the two, such as the distance between the measured and the catalog position, is stored under the quality of the part. Every result records the job that made it.
 

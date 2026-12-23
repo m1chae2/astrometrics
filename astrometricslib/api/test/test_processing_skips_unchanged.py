@@ -46,7 +46,7 @@ _LABELS = {"photometry": "photometry", "spectroscopy": "spectroscopy", "asteroid
 def _write_summary(target: Target, pipeline: str) -> None:
     """Write the quality summary a run of a pipeline leaves."""
     if pipeline == "asteroid_detection":
-        target.stacks[0].quality.asteroids = AsteroidDetectionQualitySummary(
+        target.stacks[0]._runs.asteroids = AsteroidDetectionQualitySummary(
             target_id=target.id,
             asteroid_detection_metrics=AsteroidDetectionPipelineQualityMetrics(
                 frames_with_wcs_estimate=1,
@@ -58,14 +58,14 @@ def _write_summary(target: Target, pipeline: str) -> None:
             ),
         )
     elif pipeline == "photometry":
-        target.stacks[0].quality.photometry = PhotometryQualitySummary(
+        target.stacks[0]._runs.photometry = PhotometryQualitySummary(
             target_id=target.id,
             photometry_metrics=PhotometryPipelineQualityMetrics(
                 stars_processed=0, stars_found=0, frames_processed=1, variable_candidate_count=0
             ),
         )
     else:
-        target.stacks[1].quality.spectroscopy = SpectroscopyQualitySummary(
+        target.stacks[1]._runs.spectroscopy = SpectroscopyQualitySummary(
             target_id=target.id, spectroscopy_metrics=SpectroscopyPipelineQualityMetrics()
         )
 
@@ -122,7 +122,7 @@ def _saved_target(tmp_path: Path) -> tuple[Astrometrics, Target]:
         path = tmp_path / f"{key}.fits"
         fits.PrimaryHDU().writeto(path)
         target.stacks.append(Stack(configuration_id=key, filter=filter_name, stacked_image=str(path)))
-    target.stacks[0].quality.astrometry = AstrometryQualitySummary(
+    target.stacks[0]._runs.astrometry = AstrometryQualitySummary(
         target_id=target.id,
         astrometry_metrics=AstrometryPipelineQualityMetrics(
             sources_detected=1, solve_attempted=True, plate_solve_succeeded=True, simbad_matched_count=1
@@ -155,7 +155,7 @@ def _summary(target: Target, pipeline: str) -> Any:
     summary : `PipelineQualitySummaryBase`
         The summary.
     """
-    return getattr(target.stacks[1 if pipeline == "spectroscopy" else 0].quality, pipeline)
+    return getattr(target.stacks[1 if pipeline == "spectroscopy" else 0]._runs, pipeline)
 
 
 @pytest.mark.parametrize("pipeline", _PIPELINES)
@@ -185,7 +185,7 @@ def _new_stack_file(target: Target, pipeline: str, _monkeypatch: pytest.MonkeyPa
 
 def _new_astrometry(target: Target, _pipeline: str, _monkeypatch: pytest.MonkeyPatch) -> None:
     """Solve the imaging stack again."""
-    target.stacks[0].quality.astrometry.created_at -= timedelta(seconds=5)
+    target.stacks[0]._runs.astrometry.created_at -= timedelta(seconds=5)
 
 
 def _new_setting(_target: Target, _pipeline: str, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -313,9 +313,9 @@ def test_another_cameras_run_leaves_this_one_up_to_date(tmp_path: Path, ran: lis
     """A later photometry of another stack does not ask for this one again."""
     astrometrics, target = _saved_target(tmp_path)
     _run(astrometrics, target, "photometry")
-    later = target.stacks[0].quality.photometry.model_copy(deep=True)
+    later = target.stacks[0]._runs.photometry.model_copy(deep=True)
     later.created_at += timedelta(hours=1)
-    target.stacks[1].quality.photometry = later
+    target.stacks[1]._runs.photometry = later
     astrometrics.targets.update(target)
 
     assert _run(astrometrics, target, "photometry").outcome == "skipped"

@@ -526,7 +526,7 @@ def test_target_analyze_target_asteroid_detection(tmp_path: Path, mocker: Mocker
     assert len(target.stacks[0].asteroids) == 1
     assert target.stacks[0].asteroids[0].cascade_stage == CascadeStage.RATE_LINEARITY_CONFIRMED
 
-    summary = target.stacks[0].quality.asteroids
+    summary = target.stacks[0]._runs.asteroids
     assert summary is not None
     assert summary.upstream_quality_summary_reference == "astrometry"
     assert summary.asteroid_detection_metrics.frames_with_wcs_estimate == 4
@@ -579,7 +579,7 @@ def test_target_analyze_target_asteroid_detection_drops_rejected_candidates(
     # But the pipeline's own metrics still account for both candidates
     # it evaluated, proving the drop happens at recording time, not
     # inside the discrimination cascade itself.
-    summary = target.stacks[0].quality.asteroids
+    summary = target.stacks[0]._runs.asteroids
     assert summary.asteroid_detection_metrics.candidates_detected == 2
     assert summary.asteroid_detection_metrics.candidates_rate_linearity_confirmed == 1
     assert result["candidates"] == target.stacks[0].asteroids
@@ -775,7 +775,7 @@ def test_target_analyze_target_photometry_runs_each_session_independently(
     assert result["starsProcessed"] == expected_independent_total
     assert result["starsFound"] == expected_independent_total
 
-    summary = target.stacks[0].quality.photometry
+    summary = target.stacks[0]._runs.photometry
     assert summary is not None
     assert len(summary.target_session_ids) == 2
 
@@ -838,7 +838,7 @@ def test_target_analyze_target_photometry_names_stars_from_the_stack_list(
     assert len(matching) == 1
     assert matching[0].name == "Vega"
 
-    summary = target.stacks[0].quality.photometry
+    summary = target.stacks[0]._runs.photometry
     assert summary is not None
     assert summary.photometry_metrics.simbad_named_star_count == 1
     assert summary.photometry_metrics.sessions_with_reused_header_wcs == summary.target_session_ids
@@ -963,7 +963,7 @@ def test_target_analyze_target_photometry_without_detections_measures_nothing(
     assert result["status"] == "completed"
     assert result["starsProcessed"] == 0
     assert result["starsFound"] == 0
-    summary = target.stacks[0].quality.photometry
+    summary = target.stacks[0]._runs.photometry
     assert summary.photometry_metrics.simbad_named_star_count == 0
     assert summary.photometry_metrics.sessions_with_reused_header_wcs == []
     assert (catalog_access.get("stellar_catalog", {}) or []) == []

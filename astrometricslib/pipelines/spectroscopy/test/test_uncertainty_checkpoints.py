@@ -139,17 +139,15 @@ def test_corrected_errors_scale_with_the_brightness(pipeline_result: AppliedSpec
     )
 
 
-def test_the_noise_model_assumptions_set_the_headline(pipeline_result: AppliedSpectrum) -> None:
-    """An assumed gain or read noise marks the headline as assumed."""
+def test_the_noise_model_gives_the_headline(pipeline_result: AppliedSpectrum) -> None:
+    """The headline is a plain number from the error bars."""
     model = PixelNoiseModel(**pipeline_result.result["intensity_noise_model"])
 
     assert model.gain_e_per_adu > 0
     assert model.read_noise_e >= 0
     assert model.adu_per_stored_unit == pytest.approx(1.0)
     assert model.frames_averaged == 1
-    headline = pipeline_result.quality.signal_to_noise
-    assert headline is not None
-    assert (headline.status.value == "assumed") == (model.gain_is_assumed or model.read_noise_is_assumed)
+    assert isinstance(pipeline_result.quality.signal_to_noise, float)
 
 
 def test_the_error_bars_are_the_spectrums_uncertainty(pipeline_result: AppliedSpectrum) -> None:

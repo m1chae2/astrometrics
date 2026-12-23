@@ -82,7 +82,7 @@ def run_spectroscopy_validation(astrometrics: Astrometrics, camera_name: str) ->
                 spectral_stack = newest_stack_of(t, spectral=True)
                 run = astrometrics.processing.spectroscopy.run(spectral_stack, force=True)
                 if run.outcome == "ran":
-                    summary = run.stack.quality.spectroscopy
+                    summary = run.stack._runs.spectroscopy
                     failed_gates = failed_gate_names(summary)
                     print(f"  Target {t.id} Spectroscopy Completed. Failed gates: {failed_gates or 'none'}")
                     results[t.id] = {"status": "success", "failed_gates": failed_gates}
@@ -126,7 +126,7 @@ def run_photometry_validation(astrometrics: Astrometrics, camera_name: str) -> d
                 run = astrometrics.processing.photometry.run(
                     newest_stack_of(target, spectral=False), zwo_frames or None, force=True
                 )
-                summary = run.stack.quality.photometry
+                summary = run.stack._runs.photometry
                 metrics = summary.photometry_metrics if summary is not None else None
                 res = metrics.model_dump() if metrics is not None else {}
                 print(f"  Target {target.id} Photometry: {run.outcome} {run.reason}")
@@ -181,7 +181,7 @@ def run_asteroid_detection_validation(astrometrics: Astrometrics, camera_name: s
                 stack = newest_stack_of(target, spectral=False)
                 astrometrics.processing.asteroids.run(stack, force=True)
                 candidates = stack.asteroids
-                summary = stack.quality.asteroids
+                summary = stack._runs.asteroids
                 metrics = summary.asteroid_detection_metrics.model_dump() if summary is not None else {}
                 det = metrics.get("candidates_detected", 0)
                 lin = metrics.get("candidates_rate_linearity_confirmed", 0)
@@ -259,7 +259,7 @@ def run_stacking_validation(astrometrics: Astrometrics, camera_name: str) -> dic
         target = astrometrics.targets.get(tid)
         if target:
             newest = newest_stack_of(target, spectral=False)
-            summary = newest.quality.stacking if newest is not None else None
+            summary = newest._runs.stacking if newest is not None else None
             if summary:
                 print(f"  Target {target.id} Stack Quality Summary Found:")
                 print(f"    Failed gates: {failed_gate_names(summary) or 'none'}")

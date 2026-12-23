@@ -347,16 +347,14 @@ def test_every_metric_of_a_pipeline_built_result_follows_its_limit(
 def test_the_quality_of_a_pipeline_built_result_repeats_the_checkpoints(
     pipeline_result: AppliedSpectrum,
 ) -> None:
-    """Each stored quality entry is the number its checkpoint holds."""
-    raw, pre, processing, post = (by_name(checkpoint) for checkpoint in pipeline_result.stage_quality)
+    """Each number of the quality is the one its checkpoint holds."""
+    raw, pre, processing, _post = (by_name(checkpoint) for checkpoint in pipeline_result.stage_quality)
     quality = pipeline_result.quality
 
     assert raw["zero_order_saturated_fraction"].value == pre["zero_order_saturated_fraction"].value
-    assert quality.zero_order_saturated_fraction.value == pre["zero_order_saturated_fraction"].value
-    assert quality.sky_contamination_fraction.value == raw["contaminated_sky_fraction"].value
-    assert quality.classification_rms.value == processing["classification_rms"].value
-    assert quality.rms_gap_to_next_class.value == processing["rms_gap_to_next_class"].value
-    assert quality.rms_gap_to_second_best.value == post["rms_gap_to_second_best"].value
+    assert quality.saturated_fraction == pre["zero_order_saturated_fraction"].value
+    assert quality.sky_contaminated_fraction == raw["contaminated_sky_fraction"].value
+    assert quality.classification_rms == processing["classification_rms"].value
 
 
 def test_the_stage_quality_round_trips_through_its_dumped_form(pipeline_result: AppliedSpectrum) -> None:

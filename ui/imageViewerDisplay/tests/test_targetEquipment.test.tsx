@@ -19,7 +19,7 @@ import { TargetDetailsManager } from '../targetDetailsManager/TargetDetailsManag
 
 /** Builds a stack made with a camera and a telescope at a given time. */
 const stack = (camera: string, telescope: string, createdAt: string) => ({
-  camera, telescope, stackedImage: `/stacks/${camera}.fits`, quality: { stacking: { createdAt } },
+  camera, telescope, stackedImage: `/stacks/${camera}.fits`, createdAt,
 });
 
 describe('The Information panel names the equipment', () => {

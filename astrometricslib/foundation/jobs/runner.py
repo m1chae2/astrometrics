@@ -346,6 +346,27 @@ class JobHandle:
         except sqlite3.Error as update_error:
             logger.debug("Could not update job '%s' to '%s': %s", self.job_id, status, update_error)
 
+    def keep_result(self, result: dict[str, Any]) -> None:
+        """Store facts about the result in this job's ``output_metrics``.
+
+        Unlike `mark`, it changes no status and tells no outer job. A failure
+        to store them is logged and does not stop the work.
+
+        Parameters
+        ----------
+        result : `dict` [`str`, `Any`]
+            The facts, as JSON data. They join what the job already stored.
+        """
+        if not (self._job_store and self.job_id):
+            return
+        try:
+            stored_job = self._job_store.get_job(self.job_id)
+            if stored_job:
+                stored_job.output_metrics = {**(stored_job.output_metrics or {}), **result}
+                self._job_store.upsert_job(stored_job)
+        except sqlite3.Error as error:
+            logger.warning("Could not store the result of job '%s': %s", self.job_id, error)
+
 
 #: The (job id, absolute log file path) pairs that have a file sink right now,
 #: so a run nested inside a job does not open a second handler on the job's

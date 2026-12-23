@@ -284,9 +284,14 @@ class StackingPipelineQualityMetrics(BaseModel):
     # (clouds, twilight, a lamp).
     frames_excluded_for_gain: int = Field(default=0, alias="framesExcludedForGain")
     frames_excluded_for_background: int = Field(default=0, alias="framesExcludedForBackground")
-    # Frames with clouds or trailed stars that the stage moved into the
+    # Frames with clouds or trailed stars that this run moved into the
     # `_excluded` folder before stacking.
     frames_set_aside: int = Field(default=0, alias="framesSetAside")
+    # Every frame of the stack's setup and filter that lay in an `_excluded`
+    # folder when the stack was made, whichever run moved it there. `None` on
+    # a summary saved before it was counted, or when the folders could not be
+    # read.
+    frames_set_aside_total: int | None = Field(default=None, alias="framesSetAsideTotal")
     # What the quality checks found on frames that a person put back. Such a
     # frame is stacked all the same. One entry for each frame or exposure
     # group. It becomes a warning of the stack's job.

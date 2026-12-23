@@ -44,6 +44,7 @@ const STACK_WARNING_TITLES: Record<string, string> = {
     'stacking.notice_exposure_group_zero_order': 'Exposure group lined up by its zero-order star',
     'stacking.notice_exposure_group_flux_drift': "Exposure group brightness doesn't match its frames",
     'stacking.notice_flat_calibration_note': 'Flat frame problem',
+    'stacking.notice_quality_assumed': 'Depth or effective exposure is an estimate',
 };
 
 /**

@@ -1,7 +1,7 @@
 """Data structures for the quality checks on frames and stacks.
 
-`astrometrics.quality` measures raw frames and finished stacks. A stack's
-saved stacking summary is `stack.quality.stacking`.
+`astrometrics.quality` measures raw frames and finished stacks. The numbers
+kept with a stack are in `stack.quality`.
 Each check returns one of these structures. A check never saves anything, so
 these only describe; they never change a target.
 
@@ -189,31 +189,28 @@ class StackQualityReport(BaseModel):
 
 
 class StackSummary(BaseModel):
-    """The short description of a target's current stack.
+    """The short description of one stack of a target.
 
-    It is read from the quality summary that the stacking stage saved with the
-    stack, so nothing is measured again.
+    It is put together from the stack and from what the job that made it kept,
+    so nothing is measured again.
     """
 
     target_id: str
     kind: Literal["imaging", "spectral"] = "imaging"
     stack_path: str | None = None
-    # The id of the stacking job that made this stack. A reader lists that
-    # job's warnings with `Jobs.query(job_id=..., detail="warnings")`. `None`
-    # for a stack saved before jobs were recorded, or made with no job.
+    # The id of the stacking job that made this stack. `Jobs.get_checks` lists
+    # what that job checked. `None` when the job is not known.
     job_id: str | None = None
     made_at: str
-    frames_submitted: int
+    # How many frames were given to the run. `None` when the job kept no list
+    # of its frames, and then the fields about frames left out and exposure
+    # groups are empty.
+    frames_submitted: int | None = None
     frames_stacked: int
-    frames_skipped: int
+    frames_skipped: int = 0
     # The first few frames left out of the stack, and why.
     skipped_reasons: list[dict[str, Any]] = Field(default_factory=list)
+    # The frames of this setup and filter that were set aside when the stack
+    # was made.
     frames_set_aside_before_stacking: int | None = None
-    sessions: list[dict[str, Any]] = Field(default_factory=list)
-    rejected_pixel_fraction: float | None = None
-    # The stack's star width against what the input frames predict.
-    star_width_px: dict[str, Any] = Field(default_factory=dict)
-    saturated_pixel_fraction: float | None = None
-    zero_pixel_fraction: float | None = None
     exposure_groups: list[dict[str, Any]] = Field(default_factory=list)
-    calibration_mismatches: int = 0

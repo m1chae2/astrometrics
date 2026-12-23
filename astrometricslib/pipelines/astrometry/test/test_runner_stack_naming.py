@@ -496,7 +496,7 @@ def _stack_target(tmp_path: Path) -> tuple[Target, str, str]:
         Stack(configurationId="Main@300mm", stackedImage=str(main_stack)),
         Stack(configurationId="Other@800mm", stackedImage=str(other_stack)),
     ]
-    target.stacks[0].quality.astrometry = _summary()
+    target.stacks[0]._runs.astrometry = _summary()
     return target, str(main_stack), str(other_stack)
 
 
@@ -565,14 +565,14 @@ class _StubAdapter(runner.AstrometryPipelineAdapter):
 def test_a_run_on_another_stack_leaves_the_first_stacks_summary_alone(tmp_path: Path) -> None:
     """Each run keeps its summary on the stack it named."""
     target, main_stack, other_stack = _stack_target(tmp_path)
-    saved_summary = target.stacks[0].quality.astrometry
+    saved_summary = target.stacks[0]._runs.astrometry
     assert tasks.stage_staleness_reason(target, "astrometry", main_stack) is None
     assert tasks.stage_staleness_reason(target, "astrometry", other_stack) == "its result is missing"
 
     run_pipeline(_StubAdapter(), PipelineRequest(target=target, catalog_access=None, path=other_stack))
 
-    assert target.stacks[0].quality.astrometry is saved_summary
-    assert target.stacks[1].quality.astrometry is not None
+    assert target.stacks[0]._runs.astrometry is saved_summary
+    assert target.stacks[1]._runs.astrometry is not None
     assert tasks.stage_staleness_reason(target, "astrometry", main_stack) is None
     assert tasks.stage_staleness_reason(target, "astrometry", other_stack) is None
 
@@ -580,12 +580,12 @@ def test_a_run_on_another_stack_leaves_the_first_stacks_summary_alone(tmp_path: 
 def test_a_run_on_the_first_stack_replaces_its_summary(tmp_path: Path) -> None:
     """A run on a stack replaces that stack's summary."""
     target, main_stack, _ = _stack_target(tmp_path)
-    saved_summary = target.stacks[0].quality.astrometry
+    saved_summary = target.stacks[0]._runs.astrometry
 
     run_pipeline(_StubAdapter(), PipelineRequest(target=target, catalog_access=None, path=main_stack))
 
-    assert target.stacks[0].quality.astrometry is not saved_summary
-    assert target.stacks[1].quality.astrometry is None
+    assert target.stacks[0]._runs.astrometry is not saved_summary
+    assert target.stacks[1]._runs.astrometry is None
 
 
 def test_an_image_that_is_no_stack_of_the_target_keeps_no_summary() -> None:

@@ -36,6 +36,7 @@ from astrometricslib.pipelines.stacking.metrics import (
     STACKING_GATE_NEGATIVE_PIXELS,
     STACKING_NEGATIVE_PIXEL_MAX_FRACTION,
     STACKING_NOISE_REFERENCE_FLUX_STACK_UNIT,
+    STACKING_NOTICE_QUALITY_ASSUMED,
 )
 from astrometricslib.pipelines.stacking.post_processing import record_quality
 from astrometricslib.pipelines.stacking.post_processing.empty_apertures import (
@@ -321,6 +322,20 @@ def test_an_uncertain_member_list_marks_the_rows_assumed() -> None:
     rows = _by_metric(_measurements(membership=membership), STACKING_FRAME_WEIGHT)
     assert {row.status for row in rows} == {MeasurementStatus.ASSUMED}
     assert all("1 of 2" in row.reason for row in rows)
+
+
+def test_an_assumed_effective_exposure_is_a_check_of_the_job() -> None:
+    """The stack's quality holds a plain number, so a check says it."""
+    base = fixture_membership()
+    membership = StackMembership(base.members, membership_reason="Siril stacked 1 of 2 candidate frames")
+
+    (notice,) = _by_metric(_measurements(membership=membership), STACKING_NOTICE_QUALITY_ASSUMED)
+
+    assert notice.check_outcome is GateStatus.FAILED
+    assert notice.reason == (
+        "The effective exposure rests on an assumption: Siril stacked 1 of 2 candidate frames"
+    )
+    assert _by_metric(_measurements(), STACKING_NOTICE_QUALITY_ASSUMED) == []
 
 
 def test_no_membership_gives_not_measured_effective_numbers() -> None:

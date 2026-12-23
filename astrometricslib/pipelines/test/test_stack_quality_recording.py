@@ -133,9 +133,9 @@ def test_new_stack_fields_round_trip_and_an_old_record_loads_with_them_empty() -
     })
 
     assert loaded.stacked_image == "/s.fits"
-    assert loaded.quality.astrometry is None
+    assert loaded._runs.astrometry is None
     assert old.stacked_image == "/s.fits"
-    assert old.quality.stacking is None and old.quality.spectroscopy is None
+    assert old._runs.stacking is None and old._runs.spectroscopy is None
 
 
 def test_stacking_sets_the_entry_stacked_image(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -164,8 +164,8 @@ def test_an_astrometry_run_fills_the_entry_it_named(tmp_path: Path) -> None:
     run_pipeline(_FakeAstrometry(), request)
 
     first = target.stacks[0]
-    assert first.quality.astrometry is not None
-    assert target.stacks[1].quality.astrometry is None
+    assert first._runs.astrometry is not None
+    assert target.stacks[1]._runs.astrometry is None
     assert not hasattr(target, "quality")
 
 
@@ -177,8 +177,8 @@ def test_a_run_on_a_second_stack_fills_only_its_own_entry(tmp_path: Path) -> Non
 
     run_pipeline(_FakeAstrometry(), request)
 
-    assert target.stacks[1].quality.astrometry is not None
-    assert target.stacks[0].quality.astrometry is None
+    assert target.stacks[1]._runs.astrometry is not None
+    assert target.stacks[0]._runs.astrometry is None
 
 
 def test_a_photometry_summary_is_kept_on_the_stack_it_named(tmp_path: Path) -> None:

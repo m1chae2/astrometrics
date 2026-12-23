@@ -25,6 +25,7 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 | `gaia_cone_driver.py`, `astroquery_gaia_reddening_driver.py` | Get stars and dust values from Gaia |
 | `astrometry_net_client.py` | Asks the online plate solver about an image with no rough position |
 | `catalog_cache.py`, `catalog_answer_store.py`, `catalog_store.py`, `sky_tiles.py` | Store the answers of the catalogs, by piece of sky |
+| `stored_quality.py` | Gives the quality numbers of stored stacks, light curves and spectra, also those saved in an older form |
 | `library_tables.py`, `catalog_access.py`, `local_database.py` | Read, save and back up the library database |
 | `library_migration.py`, `target_shape_fill.py` | Move an older library to the new layout and fill in the shapes of its objects |
 | `quality_store.py`, `provenance_store.py`, `job_ownership.py` | Store quality measurements and the history of each result, and protect the jobs behind them |

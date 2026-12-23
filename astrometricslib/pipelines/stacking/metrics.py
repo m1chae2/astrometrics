@@ -206,6 +206,7 @@ STACKING_NOTICE_EXPOSURE_GROUP_ZERO_ORDER = "stacking.notice_exposure_group_zero
 STACKING_NOTICE_EXPOSURE_GROUP_FLUX_DRIFT = "stacking.notice_exposure_group_flux_drift"
 STACKING_NOTICE_FLAT_CALIBRATION_NOTE = "stacking.notice_flat_calibration_note"
 STACKING_NOTICE_PREVIEW_STEP_SKIPPED = "stacking.notice_preview_step_skipped"
+STACKING_NOTICE_QUALITY_ASSUMED = "stacking.notice_quality_assumed"
 STACKING_GROUP_EXPOSURE_S = "stacking.group_exposure_s"
 STACKING_GROUP_FRAMES_STACKED = "stacking.group_frames_stacked_count"
 STACKING_GROUP_GAIN_APPLIED = "stacking.group_gain_applied"
@@ -1612,6 +1613,12 @@ _NOTICE_CHECKS: tuple[CheckSpec, ...] = (
         SubjectLevel.STACK,
         "count",
         "Whether the preview picture skipped a cleanup step that failed, so it differs from its settings.",
+    ),
+    notice_spec(
+        STACKING_NOTICE_QUALITY_ASSUMED,
+        SubjectLevel.STACK,
+        "count",
+        "Whether the stack's depth or effective exposure rests on an assumption, so it can be off.",
     ),
     camera_without_profile_spec("stacking"),
 )

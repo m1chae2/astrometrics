@@ -4,16 +4,7 @@ Runs stacking, astrometry, photometry, and spectroscopy (where
 applicable) in one pass per camera. For a forced restack, ``--stack-only``
 runs the stacking step alone, ``--progress-file`` lets an interrupted run
 resume, ``--camera`` limits the run to one camera, and ``--review-list``
-writes a table (CSV) of what each target's run recorded. A stack-only run also
-stacks the earlier nights of every target whose stack holds two or more
-nights (the earlier member of the forecast check's pair), when that subset
-would hold at least `MINIMUM_EARLIER_NIGHTS_FRAMES` frames;
-``--no-earlier-nights`` turns that off. It also runs the odd–even difference
-noise measurement for every target (the library refuses it, with a stored
-reason, when a half would hold fewer than 8 frames), so each stack has a
-measured random part and a fixed-pattern noise (noise that stays at the same
-place on the sky in every frame, so more frames do not reduce it);
-``--no-odd-even-difference`` turns that off.
+writes a table (CSV) of what each target's run recorded.
 
 The cameras, and their order, come from
 the setups listed in the config file: the primary camera first, then the
@@ -51,7 +42,6 @@ os.environ["HEADLESS"] = "1"
 from astrometricslib import Astrometrics, Target, configure_logging
 from astrometricslib._internal.drivers.camera_profile_store import camera_identity, resolve_camera_profile
 from astrometricslib._internal.frames import frame_subject_id
-from astrometricslib._internal.processing_scripts import stack_subset
 from astrometricslib.foundation.paths import siril_work_directory as siril_work_directory_path
 from astrometricslib.models.quality.measurement import MeasurementStatus
 from astrometricslib.pipelines.shared.camera_passes import assign_targets_to_cameras, camera_pass_order
@@ -67,14 +57,9 @@ from astrometricslib.pipelines.stacking.metrics import (
     STACKING_EXPECTED_EMPTY_APERTURE_NOISE_STACK_UNIT,
     STACKING_FRAME_WEIGHT,
     STACKING_MEASURED_TO_PREDICTED_NOISE_RATIO,
-    STACKING_ODD_EVEN_DIFFERENCE_NOISE_STACK_UNIT,
-)
-from astrometricslib.pipelines.stacking.odd_even_difference_run import (
-    ODD_EVEN_DIFFERENCE_MINIMUM_FRAMES_PER_HALF,
 )
 from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import parse_set_aside_action
 from astrometricslib.pipelines.target_batch import process_targets_in_parallel
-from astrometricslib.reports import EARLIER_NIGHTS_VARIANT
 from astrometricslib.utilities.parallel_batch import BatchRunSummary
 
 # What a Nikon D5300 target needs in its camera profile before a restack:
@@ -83,13 +68,6 @@ from astrometricslib.utilities.parallel_batch import BatchRunSummary
 NIKON_REQUIRED_ISO = "800"
 NIKON_REQUIRED_OFFSET = 0
 NIKON_REQUIRED_BINNING = 1
-
-# The fewest frames the earlier-nights subset may hold for the restack to make
-# it. User decision of 2026-10-26: a smaller first stack is too noisy a check
-# of the forecast (wayfindinglib refuses such a check too). Not tuned on data;
-# register status Design estimate. The general subset minimum
-# (`MINIMUM_SUBSET_FRAMES`, 4) is unchanged.
-MINIMUM_EARLIER_NIGHTS_FRAMES = 8
 
 # The fewest imaging frames a target needs for the restack to stack it. One
 # frame is not a stack: there is nothing to combine or to reject outliers
@@ -113,8 +91,6 @@ REVIEW_COLUMNS = (
     "weights_known",
     "predicted_noise_present",
     "aperture_set_present",
-    "earlier_nights_present",
-    "odd_even_difference",
     "frames_moved_count",
     "frames_moved",
 )
@@ -536,209 +512,12 @@ def select_camera_names(camera_names: list[str], requested: str | None, config: 
     ]
 
 
-def _earlier_nights_frames(astrometrics: Astrometrics, target: Any, since: datetime) -> list:
-    """Pick the frames of all observing nights of a new stack but the last.
-
-    The stack's members and their nights are the frames of the
-    ``stacking.frame_weight`` rows the stack just stored (each row names its
-    frame by subject id and carries the frame's observing night). That is the
-    set of frames Siril really stacked, so a frame the set-aside check set
-    aside is not counted. Each subject id is matched to the target's frame with
-    `frame_subject_id`.
-
-    Parameters
-    ----------
-    astrometrics : `Astrometrics`
-        The library interface.
-    target : `Target`
-        The target that was just stacked.
-    since : `datetime`
-        When the stack began; only rows made at or after it count.
-
-    Returns
-    -------
-    frames : `list` [`FrameRecord`]
-        The frames of every night but the latest, in the target's order. Empty
-        when the stack holds fewer than two nights (including a stack that
-        stored no weights).
-    """
-    weight_rows = astrometrics.quality.records.query(
-        metric=STACKING_FRAME_WEIGHT, target=target, since=since, library_only=True
-    )
-    night_of_subject = {
-        row.subject.subject_id: row.subject.observing_night_id
-        for row in weight_rows
-        if row.subject.observing_night_id
-    }
-    if len(set(night_of_subject.values())) < 2:
-        return []
-    # A night's name is its start date, so the largest name is the last night.
-    last_night = max(night_of_subject.values())
-    return [
-        frame
-        for frame in target.frames
-        if night_of_subject.get(frame_subject_id(frame.path, target.id), last_night) != last_night
-    ]
-
-
-def _stack_earlier_nights_note(astrometrics: Astrometrics, target: Any, since: datetime) -> str:
-    """Stack the earlier nights of a target whose new stack has several nights.
-
-    The subset is stacked with the library's `stack_subset` function, labeled
-    `EARLIER_NIGHTS_VARIANT`, with the forecast rows recorded. A failure is a
-    by-product: it is reported in the returned text and never raised, so the
-    library stack still counts as done.
-
-    Parameters
-    ----------
-    astrometrics : `Astrometrics`
-        The library interface.
-    target : `Target`
-        The target that was just stacked.
-    since : `datetime`
-        When the stack began; only rows made at or after it count.
-
-    Returns
-    -------
-    note : `str`
-        Empty when the earlier-nights stack was made or was not needed;
-        otherwise one sentence saying why it failed.
-    """
-    try:
-        frames = _earlier_nights_frames(astrometrics, target, since)
-        if not frames:
-            return ""
-        if len(frames) < MINIMUM_EARLIER_NIGHTS_FRAMES:
-            print(
-                f"  [{target.id}] earlier-nights stack skipped ({len(frames)} frames, "
-                f"fewer than {MINIMUM_EARLIER_NIGHTS_FRAMES})"
-            )
-            return ""
-        stack_subset(
-            astrometrics.processing, target, frames, label=EARLIER_NIGHTS_VARIANT, record_forecast_rows=True
-        )
-    except Exception as earlier_nights_error:
-        # The library stack is already made and recorded; the subset is an
-        # extra. Whatever its cause, its failure is noted and the run goes on.
-        logging.getLogger(__name__).exception("The earlier-nights stack of '%s' failed", target.id)
-        return f"the earlier-nights stack failed: {earlier_nights_error!r}"
-    return ""
-
-
-def _measured_value(rows: list[Any]) -> float | None:
-    """Give the value of the first measured row.
-
-    Parameters
-    ----------
-    rows : `list`
-        Quality rows of one metric of the library stack (one row, as the
-        default query keeps only the newest for each subject).
-
-    Returns
-    -------
-    value : `float` or `None`
-        The first measured, finite value, or `None` when there is none.
-    """
-    for row in rows:
-        if row.status == MeasurementStatus.MEASURED and row.value is not None and math.isfinite(row.value):
-            return float(row.value)
-    return None
-
-
-def _noise_ratio(astrometrics: Any, target_id: str, since: Any) -> float | None:
-    """Give the library stack's measured noise over its predicted noise.
-
-    The stored ``stacking.measured_to_predicted_noise_ratio`` row is read
-    first. A stack stored before that metric existed has no such row, so the
-    ratio is then found from the two noise rows.
-
-    Parameters
-    ----------
-    astrometrics : `Astrometrics`
-        The library interface, for ``quality.records.query``.
-    target_id : `str`
-        The target.
-    since : `datetime` or `str` or `None`
-        When the run began; only rows made at or after it count.
-
-    Returns
-    -------
-    ratio : `float` or `None`
-        The measured empty-aperture noise over the predicted one, or `None`
-        when either is missing, not measured, or the predicted noise is not
-        above zero.
-    """
-    stored = _measured_value(
-        astrometrics.quality.records.query(
-            metric=STACKING_MEASURED_TO_PREDICTED_NOISE_RATIO,
-            target=Target(id=target_id),
-            since=since,
-            library_only=True,
-        )
-    )
-    if stored is not None:
-        return stored
-    measured, predicted = (
-        _measured_value(
-            astrometrics.quality.records.query(
-                metric=metric, target=Target(id=target_id), since=since, library_only=True
-            )
-        )
-        for metric in (
-            STACKING_EMPTY_APERTURE_NOISE_STACK_UNIT,
-            STACKING_EXPECTED_EMPTY_APERTURE_NOISE_STACK_UNIT,
-        )
-    )
-    if measured is None or predicted is None or predicted <= 0:
-        return None
-    return measured / predicted
-
-
-def _odd_even_difference_note(astrometrics: Astrometrics, target: Any, since: datetime) -> str:
-    """Run the odd–even difference for the stack that was just made.
-
-    It runs for every stack: the library refuses,
-    with a stored reason, when a half would hold fewer than 8 frames. One line
-    is printed with the stack's measured-to-predicted noise ratio. A failure is
-    a by-product: it is reported in the returned text and never raised, so the
-    library stack still counts as done.
-
-    Parameters
-    ----------
-    astrometrics : `Astrometrics`
-        The library interface.
-    target : `Target`
-        The target that was just stacked.
-    since : `datetime`
-        When the stack began; only rows made at or after it count.
-
-    Returns
-    -------
-    note : `str`
-        Empty when the measurement ran or was refused with a stored reason;
-        otherwise one sentence saying why it failed.
-    """
-    try:
-        ratio = _noise_ratio(astrometrics, target.id, since)
-        ratio_text = "no ratio" if ratio is None else f"ratio {ratio:.2f}"
-        print(f"  [{target.id}] odd–even difference run ({ratio_text})")
-        astrometrics.quality.stacks.record_odd_even_noise(target)
-    except Exception as odd_even_difference_error:
-        # The library stack is already made and recorded; the measurement is
-        # an extra. Whatever its cause, it is noted and the run goes on.
-        logging.getLogger(__name__).exception("The odd–even difference measurement of '%s' failed", target.id)
-        return f"the odd–even difference measurement failed: {odd_even_difference_error!r}"
-    return ""
-
-
 def _stack_one_target(
     astrometrics: Astrometrics,
     target: Any,
     camera_name: str,
     focal_length_mm: float | None,
     force: bool,
-    earlier_nights: bool = True,
-    odd_even_difference: bool = True,
 ) -> tuple[str, str]:
     """Measure and stack one target's imaging frames and do nothing else.
 
@@ -763,23 +542,13 @@ def _stack_one_target(
         The optic whose frames to stack, or `None` for every optic.
     force : `bool`
         Rebuild even if nothing changed since the stack on disk.
-    earlier_nights : `bool`, optional
-        After the stack, also stack the target's earlier nights when the
-        stack holds two or more nights (see `_stack_earlier_nights_note`).
-        Defaults to `True`.
-    odd_even_difference : `bool`, optional
-        After the stack (and the earlier-nights stack), run the
-        odd–even difference measurement (see `_odd_even_difference_note`).
-        Defaults to `True`.
 
     Returns
     -------
     status, message : `tuple` [`str`, `str`]
         ``"success"`` or ``"skipped"``, and the reason when skipped (no
         frames for the camera, no imaging frames, or fewer than
-        `MINIMUM_IMAGING_FRAMES_TO_STACK` of them). A
-        ``"success"`` carries a message when the earlier-nights stack or the
-        odd–even difference measurement failed.
+        `MINIMUM_IMAGING_FRAMES_TO_STACK` of them).
 
     Raises
     ------
@@ -808,15 +577,9 @@ def _stack_one_target(
         f"{measurement.frames_skipped_unchanged}, cut short: {measurement.frames_cut_short}, "
         f"failed: {measurement.frames_failed}"
     )
-    stack_started_at = datetime.now(UTC)
     stacked = astrometrics.processing.stacking.run(target, frames=standard_frames, force=force)
     astrometrics.processing.enhancement.run(stacked.stack)
-    notes = []
-    if earlier_nights:
-        notes.append(_stack_earlier_nights_note(astrometrics, target, stack_started_at))
-    if odd_even_difference:
-        notes.append(_odd_even_difference_note(astrometrics, target, stack_started_at))
-    return "success", "; ".join(note for note in notes if note)
+    return "success", ""
 
 
 def _presence_label(rows: list[Any]) -> str:
@@ -837,50 +600,6 @@ def _presence_label(rows: list[Any]) -> str:
     if any(row.status == MeasurementStatus.MEASURED for row in usable):
         return "yes"
     return "assumed" if usable else "no"
-
-
-# The start of the reason the library stores when a half would hold too few
-# frames (see `odd_even_difference_run._run_odd_even_difference_noise`).
-ODD_EVEN_DIFFERENCE_TOO_FEW_FRAMES_TEXT = "a half would have"
-
-
-def _odd_even_difference_label(odd_even_difference_rows: list[Any], enabled: bool, stack_made: bool) -> str:
-    """Say what happened to a target's odd–even difference measurement.
-
-    Parameters
-    ----------
-    odd_even_difference_rows : `list`
-        The ``stacking.odd_even_difference_noise_stack_unit`` rows made
-        since the run began.
-    enabled : `bool`
-        Whether the run was allowed to make the measurement (no
-        ``--no-odd-even-difference``).
-    stack_made : `bool`
-        Whether the target's stack was made in this run.
-
-    Returns
-    -------
-    label : `str`
-        ``"run"`` when a measured row exists; ``"not run (fewer than 8 frames
-        per half)"`` when the library refused for too few frames;
-        ``"failed: <reason>"`` for any other stored reason, or when the stack
-        was made and no row was stored; ``"skipped
-        (--no-odd-even-difference)"`` when the run was told not to make it;
-        ``"n/a"`` when the stack was not made.
-    """
-    if _measured_value(odd_even_difference_rows) is not None:
-        return "run"
-    if not enabled:
-        return "skipped (--no-odd-even-difference)"
-    if not stack_made:
-        return "n/a"
-    if not odd_even_difference_rows:
-        return "failed: no result row was stored"
-    reason = " ".join((odd_even_difference_rows[0].reason or "no reason was stored").split())
-    if reason.startswith(ODD_EVEN_DIFFERENCE_TOO_FEW_FRAMES_TEXT):
-        minimum_frames = resolve(ODD_EVEN_DIFFERENCE_MINIMUM_FRAMES_PER_HALF).value
-        return f"not run (fewer than {minimum_frames} frames per half)"
-    return f"failed: {reason}"
 
 
 def build_review_row(astrometrics: Any, record: dict) -> dict[str, Any]:
@@ -911,8 +630,6 @@ def build_review_row(astrometrics: Any, record: dict) -> dict[str, Any]:
         "weights_known": "n/a",
         "predicted_noise_present": "n/a",
         "aperture_set_present": "n/a",
-        "earlier_nights_present": "n/a",
-        "odd_even_difference": "n/a",
         "frames_moved_count": "n/a",
         "frames_moved": "",
     }
@@ -943,39 +660,6 @@ def build_review_row(astrometrics: Any, record: dict) -> dict[str, Any]:
     row["weights_known"] = _presence_label(weight_rows)
     row["predicted_noise_present"] = _presence_label(query(STACKING_EXPECTED_EMPTY_APERTURE_NOISE_STACK_UNIT))
     row["aperture_set_present"] = _presence_label(query(STACKING_APERTURE_SET_NUMBER))
-    # The earlier-nights stack is made only for a stack of two or more nights.
-    nights = {
-        weight.subject.observing_night_id for weight in weight_rows if weight.subject.observing_night_id
-    }
-    if len(nights) >= 2:
-        # A night's name is its start date, so the largest is the last.
-        earlier_frame_count = sum(
-            1 for weight in weight_rows if weight.subject.observing_night_id not in (None, max(nights))
-        )
-    else:
-        earlier_frame_count = 0
-    if len(nights) >= 2 and earlier_frame_count < MINIMUM_EARLIER_NIGHTS_FRAMES:
-        row["earlier_nights_present"] = (
-            f"skipped ({earlier_frame_count} frames, fewer than {MINIMUM_EARLIER_NIGHTS_FRAMES})"
-        )
-    elif len(nights) >= 2:
-        earlier_rows = [
-            astrometrics.quality.records.query(
-                metric=metric,
-                target=Target(id=row["target"]),
-                since=record.get("run_started_at"),
-                variant=EARLIER_NIGHTS_VARIANT,
-            )
-            for metric in (STACKING_FRAME_WEIGHT, STACKING_EXPECTED_EMPTY_APERTURE_NOISE_STACK_UNIT)
-        ]
-        row["earlier_nights_present"] = (
-            "yes" if all(_presence_label(rows) != "no" for rows in earlier_rows) else "no"
-        )
-    row["odd_even_difference"] = _odd_even_difference_label(
-        query(STACKING_ODD_EVEN_DIFFERENCE_NOISE_STACK_UNIT),
-        record.get("odd_even_difference_enabled", True),
-        status == "success",
-    )
     moved_frames = sorted({
         os.path.basename(set_aside_row.subject.subject_id)
         for set_aside_row in query(FRAME_SET_ASIDE_SKY_MEDIAN)
@@ -1023,8 +707,6 @@ def _run_stack_only_pass(
     focal_length_mm: float | None,
     force: bool,
     progress: ProgressLog,
-    earlier_nights: bool = True,
-    odd_even_difference: bool = True,
 ) -> None:
     """Stack each target of one camera pass, one after the other.
 
@@ -1047,12 +729,6 @@ def _run_stack_only_pass(
         Rebuild even if nothing changed since the stack on disk.
     progress : `ProgressLog`
         Where each finished target is recorded.
-    earlier_nights : `bool`, optional
-        Also stack the earlier nights of each target that holds two or more
-        (see `_stack_one_target`). Defaults to `True`.
-    odd_even_difference : `bool`, optional
-        Run the odd–even difference measurement for each target whose noise
-        ratio is in range (see `_stack_one_target`). Defaults to `True`.
     """
     target_by_id = {target.id: target for target in targets}
     failed_ids: list[str] = []
@@ -1065,8 +741,6 @@ def _run_stack_only_pass(
                 camera_name,
                 focal_length_mm,
                 force,
-                earlier_nights,
-                odd_even_difference,
             )
         except Exception as stacking_error:
             # One target's failure, whatever its cause, must not stop the
@@ -1176,25 +850,6 @@ def _build_argument_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
-        "--no-earlier-nights",
-        action="store_true",
-        help=(
-            "With --stack-only, do not stack the earlier nights of a target whose stack holds two or "
-            "more nights. By default each such target also gets the stack of all nights but the "
-            "last (stored as the 'earlier-nights' subset), the earlier member of the forecast check."
-        ),
-    )
-    parser.add_argument(
-        "--no-odd-even-difference",
-        action="store_true",
-        help=(
-            "With --stack-only, do not run the odd–even difference noise measurement. By default it runs "
-            "for every target (the library refuses it when a half would hold fewer than "
-            f"{resolve(ODD_EVEN_DIFFERENCE_MINIMUM_FRAMES_PER_HALF).value} frames) "
-            "and costs about one library stack."
-        ),
-    )
-    parser.add_argument(
         "--progress-file",
         metavar="PATH",
         help=(
@@ -1221,9 +876,7 @@ def _build_argument_parser() -> argparse.ArgumentParser:
         metavar="PATH",
         help=(
             "At the end, write a CSV with one row per target in --progress-file: whether frame weights, "
-            "predicted noise and the aperture-set row were recorded, whether the earlier-nights stack's "
-            "rows are there (yes, no, or n/a for a stack of one night), whether the odd–even difference "
-            "measurement ran (run, skipped with its ratio, failed, or n/a), any refusal and its reason, and "
+            "predicted noise and the aperture-set row were recorded, any refusal and its reason, and "
             "the frames the set-aside check moved."
         ),
     )
@@ -1409,7 +1062,6 @@ def run_full_processing(argv: list[str] | None = None) -> None:
     progress = ProgressLog(
         arguments.progress_file, arguments.retry_failed, run_started_at, write_enabled=not arguments.dry_run
     )
-    progress.extra_fields["odd_even_difference_enabled"] = not arguments.no_odd_even_difference
 
     if arguments.dry_run:
         # Resolved here too, so a preview shows which optic a real run
@@ -1527,8 +1179,6 @@ def run_full_processing(argv: list[str] | None = None) -> None:
                     focal_length_mm,
                     arguments.force_restack,
                     progress,
-                    not arguments.no_earlier_nights,
-                    not arguments.no_odd_even_difference,
                 )
                 continue
 

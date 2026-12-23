@@ -34,7 +34,7 @@ from collections.abc import Mapping
 
 from astrometricslib import Target
 from astrometricslib.parameters import HardcodedKind, ParameterRole, ParameterSource, TunedParameter
-from wayfindinglib.analytics.result_quality.noise_forecast import (
+from wayfindinglib.analytics.result_quality.stack_frames import (
     POINT_SOURCE_DEPTH_METRIC,
     SURFACE_BRIGHTNESS_LIMIT_METRIC,
 )

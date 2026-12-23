@@ -5,8 +5,6 @@ pipeline that records measurements to show that its record step emits each
 metric the pipeline declares. This file builds one finished stack summary whose
 every number is filled, with two exposure groups, all sixteen gates, a noise
 measurement and two member frames, and runs the stacking record step on it.
-It adds the rows of the odd–even difference noise, which that job stores
-(`odd_even_difference_run.py`).
 The set-aside check metrics are frame metrics that the frame measurement run
 (`frame_measurement_run.py`) stores, so the fixture adds the rows it would add.
 The stack star-shape rows come from `stack_star_shape_measurements`, as in the
@@ -28,10 +26,6 @@ from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.stacking.frame_measurement_run import set_aside_measurements_for_frame
 from astrometricslib.pipelines.stacking.metrics import GATE_METRIC_BY_NAME
-from astrometricslib.pipelines.stacking.odd_even_difference_run import (
-    OddEvenResult,
-    odd_even_difference_measurements,
-)
 from astrometricslib.pipelines.stacking.post_processing.expected_noise import (
     ExpectedNoise,
     ExpectedNoiseOutcome,
@@ -304,17 +298,6 @@ def stacking_emitted_measurements() -> list[QualityMeasurement]:
     measurements.extend(
         preview_step_skipped_measurements(
             [SkippedPreviewStep("GraXpert", "GraXpert did not finish")], context, "M99_Stacked.fits"
-        )
-    )
-    measurements.extend(
-        odd_even_difference_measurements(
-            context,
-            context.stack_subject("M99_L_Stacked.fits"),
-            OddEvenResult(
-                noise=fixture_noise_outcome(),
-                variance_factor=0.2,
-                model_ratio=1.5,
-            ),
         )
     )
     measurements.extend(

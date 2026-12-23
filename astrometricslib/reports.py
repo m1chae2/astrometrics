@@ -26,10 +26,8 @@ from astrometricslib.models.quality.quality_reports import (
     StackQualityReport,
     StackSummary,
 )
-from astrometricslib.models.quality.subset_stacks import EARLIER_NIGHTS_VARIANT
 
 __all__ = [
-    "EARLIER_NIGHTS_VARIANT",
     "FrameQualityReport",
     "LimitTier",
     "LocalCatalogStatus",

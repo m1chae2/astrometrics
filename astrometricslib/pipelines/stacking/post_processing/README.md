@@ -33,9 +33,7 @@ A sharp monochrome stack can also take its color from a color stack of the same 
 | `stack_noise.py`, `empty_apertures.py`, `aperture_placement.py`, `aperture_storage.py`, `aperture_size_noise.py`, `stack_image.py` | Choose the empty patches and measure the noise in them |
 | `expected_noise.py`, `normalization_scale.py`, `flat_noise_contribution.py` | Work out the noise to expect |
 | `depth_limits.py` | Says how faint a stack reaches |
-| `difference_noise.py`, `odd_even_apertures.py`, `half_pattern.py` | Compare two halves of the frames |
 | `stack_membership.py`, `field_rotation.py` | Record the weight and turn of each frame |
-| `registration_shifts.py` | Finds the direction in which the telescope drifted, for the half stacks |
 | `stack_star_shape.py`, `background_gradient.py` | Measure the star shapes and the sky |
 | `stack_crop.py`, `quarter_turn.py` | Trim and turn the stack |
 | `previous_stack.py`, `interrupted_jobs.py` | Keep the last stack and restore it after a failure |

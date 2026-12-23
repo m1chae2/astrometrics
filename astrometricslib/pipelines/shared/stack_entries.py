@@ -202,26 +202,6 @@ def check_stack(stack: Any) -> Stack:
     return stack
 
 
-def stacking_summary_for_path(target: Any, path: str | None) -> Any | None:
-    """Give the stacking summary of the target's stack whose file is ``path``.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target.
-    path : `str` or `None`
-        A stacked image path.
-
-    Returns
-    -------
-    summary : `StackQualitySummary` or `None`
-        ``_runs.stacking`` of the entry naming the same file, or `None` when
-        there is no such entry or it has no stacking summary.
-    """
-    entry = stack_entry_for_path(target, path)
-    return None if entry is None else entry._runs.stacking
-
-
 def newest_stack_of(target: Any, *, spectral: bool, configurations: Iterable[Any] = ()) -> Any | None:
     """Pick the newest stack of one kind that has a file.
 

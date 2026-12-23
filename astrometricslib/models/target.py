@@ -363,6 +363,7 @@ class StackNoise(BaseModel):
     limiting_magnitude_err: float | None = None
     noise_fraction: float | None = None
     noise_fraction_err: float | None = None
+    noise_over_predicted: float | None = None
     effective_exposure_s: float | None = None
 
 

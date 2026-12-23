@@ -71,11 +71,13 @@ The steps of stacking, in order. A dashed box holds the frames a step sets aside
 
 - A stack file and a stretched preview image.
 - A stack summary that lists the frames used, the frames set aside with reasons, and warnings.
+- A forecast, when you ask for one: how much less noise the stack would have after more exposures, and whether more time still helps. It uses stored numbers and opens no frame.
 
 :::{admonition} In Python
 :class: python-call
 
 - {py:meth}`astrometrics.processing.stacking.run <astrometricslib.StackingPipeline.run>` returns the stack it made, with its file and the number of frames used.
+- {py:meth}`astrometrics.processing.stacking.check_frames(target, planned=plan) <astrometricslib.StackingPipeline.check_frames>` gives the forecast for a {py:class}`PlannedExposures(count=36, exposure_s=300) <astrometricslib.PlannedExposures>`, in its `forecast`.
 - {py:meth}`astrometrics.visualization.plot_image(path) <astrometricslib.Visualization.plot_image>` draws an image file.
 - The [stacking notebook](../notebooks/astrometrics/user_guide/02_stacking.ipynb) runs these calls on sample data.
 :::

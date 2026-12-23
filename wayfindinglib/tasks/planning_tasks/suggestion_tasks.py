@@ -45,7 +45,7 @@ from wayfindinglib.analytics.package_suggestions import (
     ranking_source_key,
     row_source_key,
 )
-from wayfindinglib.analytics.result_quality.noise_forecast import BEST_CASE_TEXT
+from wayfindinglib.analytics.result_quality.stack_frames import BEST_CASE_TEXT
 from wayfindinglib.drivers.butler import DiskButler, PlanRecords
 from wayfindinglib.models.planning.observation import ExposureRequest, ObservationPlan
 from wayfindinglib.models.planning.observation_package import ChecklistItem

@@ -154,6 +154,7 @@ class StackQuality(ProductQuality):
         QualityLine(
             "noise_fraction", "Noise", "result", digits=3, unit="% of the reference stars", scale=100.0
         ),
+        QualityLine("noise_over_predicted", "Noise over predicted", "result"),
         QualityLine("star_width_px", "Star width", "result", unit="px"),
         QualityLine("effective_exposure_s", "Effective exposure", "result", unit="s"),
         QualityLine("matched_star_count", "Stars matched", "result", digits=0),
@@ -184,6 +185,11 @@ class StackQuality(ProductQuality):
 
     noise_fraction_err: float | None = None
     """The 1-sigma error bar of `noise_fraction`."""
+
+    noise_over_predicted: float | None = None
+    """Result. How much noise the stack has, divided by the noise its frames
+    predict. Near 1 is as predicted. Above about 1.6, more frames barely help:
+    check the flats and darks."""
 
     star_width_px: float | None = None
     """Result. The width of the stars in the stack (full width at half

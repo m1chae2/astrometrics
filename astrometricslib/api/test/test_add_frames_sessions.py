@@ -1,12 +1,10 @@
-"""Purpose: Test add_frames, sessions and get_aperture_record.
+"""Purpose: Test adding frames and listing sessions.
 
 Description: `TargetCatalog.add_frames` and `calibration.frames.add`
 sort new FITS files into the library and return where they went. `sessions`
-groups a target's frames by night, and `quality.stacks.get_aperture_record`
-reads the per-aperture noise file beside a stack.
+groups a target's frames by night.
 """
 
-import json
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -14,7 +12,6 @@ import numpy as np
 from astropy.io import fits
 
 from astrometricslib.api.calibration import CalibrationCatalog
-from astrometricslib.api.quality import QualityRecords
 from astrometricslib.api.targets import TargetCatalog
 from astrometricslib.foundation.config import AppConfiguration, _TomlSectionedConfig
 from astrometricslib.models.target import Target
@@ -101,24 +98,6 @@ def test_calibration_frames_add_leaves_lights_and_moves_and_indexes_darks(tmp_pa
     assert [frame.kind for frame in added] == ["dark"]
     assert "darks" in Path(added[0].path).parts
     assert Path(light).exists()
-
-
-def test_get_aperture_record_reads_the_file_or_gives_none(tmp_path: Path) -> None:
-    """A good file gives a record model; a bad or missing one gives None."""
-    from astrometricslib.pipelines.stacking.post_processing.odd_even_apertures import APERTURE_RECORD_VERSION
-
-    good = tmp_path / "record.json"
-    good.write_text(json.dumps({"version": APERTURE_RECORD_VERSION, "apertures": []}), encoding="utf-8")
-    other = tmp_path / "other.json"
-    other.write_text(json.dumps({"version": -1}), encoding="utf-8")
-    records = QualityRecords(AppConfiguration(), MagicMock()).stacks
-
-    record = records.get_aperture_record(str(good))
-    assert record is not None
-    assert record.version == APERTURE_RECORD_VERSION
-    assert record.apertures == []
-    assert records.get_aperture_record(str(other)) is None
-    assert records.get_aperture_record(str(tmp_path / "missing.json")) is None
 
 
 def test_target_frames_add_indexes_a_sorted_frame_where_it_is(tmp_path: Path) -> None:

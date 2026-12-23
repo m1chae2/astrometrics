@@ -7,12 +7,12 @@ reached by name:
   stored (`query`, `get`), a text that changes when they do
   (`get_data_version`), the picture behind each row (`get_paths`), the
   declared metrics (`get_metrics`, `get_metric`), and the capture settings
-  and calibration identities the rows point at.
+  the rows point at.
 * ``frames`` (`QualityFrames`, in `_quality_frames.py`): measure raw frames,
   record a target's frame measurements, pick a frame to blink against, and
   follow positions from one image to another.
 * ``stacks`` (`QualityStacks`, in `_quality_frames.py`): measure a stack,
-  read its aperture record, and record the noise of subset stacks.
+  and compare it with another.
 * ``blocks`` (`QualityBlocks`, in `_quality_building_blocks.py`): the small
   measurements a script combines, including one star's profile, the stars a
   finder detects and the star widths by color.
@@ -33,7 +33,6 @@ from astrometricslib.foundation.arguments import TimeInput
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import NotFoundError
 from astrometricslib.models.page import Page
-from astrometricslib.models.quality.calibration_identities import CalibrationIdentities
 from astrometricslib.models.quality.capture_setting import StoredCaptureSetting
 from astrometricslib.models.quality.measurement import QualityMeasurement
 from astrometricslib.models.quality.metric_spec import MetricSpec
@@ -394,37 +393,6 @@ class QualityMeasurements:
 
         return read_capture_settings(self._config, ids)
 
-    def get_calibration_identities(
-        self, target: Target | None = None, *, run_ids: Sequence[str] | None = None
-    ) -> list[CalibrationIdentities]:
-        """Read which calibration each library stacking run used.
-
-        Owner:
-            astrometricslib.pipelines.shared.quality.stored_measurements.read_calibration_identities
-
-        Two stacks of a target are confounded when their calibration
-        differs: another flat or bias master (and, for the uncooled Nikon,
-        dark master), another optic or camera, or another Siril or stacking
-        algorithm version. Each record names the master files by path, size
-        and modification time.
-
-        Parameters
-        ----------
-        target : `Target`, optional
-            Only the stacks of this target.
-        run_ids : `Sequence` [`str`], optional
-            Only these stacking runs (the run id a stack's measurements
-            carry). Leave both out to read every stored record.
-
-        Returns
-        -------
-        records : `list` [`CalibrationIdentities`]
-            The records, oldest first.
-        """
-        from astrometricslib.pipelines.shared.quality.stored_measurements import read_calibration_identities
-
-        return read_calibration_identities(self._config, target, run_ids)
-
 
 class QualityRecords:
     """The quality sub-API, ``astrometrics.quality``, and its five objects.
@@ -466,6 +434,6 @@ class QualityRecords:
         self.frames = QualityFrames(config, targets, calibration_library, drivers)
         """Measure and record raw frames; follow positions across images."""
         self.stacks = QualityStacks(config, drivers)
-        """Measure stacks and record the noise of subset stacks."""
+        """Measure stacks and compare them."""
         self.blocks = QualityBlocks(config)
         """The small measurements a script combines."""

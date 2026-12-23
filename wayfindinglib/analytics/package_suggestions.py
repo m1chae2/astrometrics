@@ -29,7 +29,7 @@ from astrometricslib.parameters import (
     TunedParameter,
 )
 from astrometricslib.reports import SubjectLevel
-from wayfindinglib.analytics.result_quality.noise_forecast import (
+from wayfindinglib.analytics.result_quality.stack_frames import (
     NORMALIZED_NOISE_METRIC,
     PINNED_STACK_METRICS,
 )

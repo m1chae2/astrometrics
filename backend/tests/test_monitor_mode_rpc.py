@@ -222,7 +222,6 @@ LOCAL_WRITE_METHODS = frozenset({
     "plan:tick_checklist_item",
     "processing:cancel",
     "processing:delete_job",
-    "processing:measure_noise",
     "processing:remake_preview",
     "quality:measure_stack",
     "quality:record_frame_measurements",

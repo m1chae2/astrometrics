@@ -210,7 +210,7 @@ def compare_frames(wayfinder: Any, target_id: str, count: int) -> tuple[list[Fra
     from astropy.io import fits
 
     from astrometricslib import SkyPosition
-    from wayfindinglib.analytics.result_quality.library_inputs import frame_exposure_s, target_direction
+    from wayfindinglib.analytics.result_quality.frame_observations import frame_exposure_s, target_direction
     from wayfindinglib.tasks.control_tasks.centering_exposure import predict_star_counts
 
     target = wayfinder.astrometrics.targets.get(target_id)

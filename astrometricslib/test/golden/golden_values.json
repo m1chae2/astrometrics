@@ -32,12 +32,6 @@
         "tolerance_type": "absolute",
         "why": "baseline 2026-10-10 before tier 1 fixes"
       },
-      "flag_count": {
-        "value": 0,
-        "tolerance": 0.0,
-        "tolerance_type": "absolute",
-        "why": "baseline 2026-10-10 before tier 1 fixes"
-      },
       "background_level_adu": {
         "value": 320.0,
         "tolerance": 0.5,
@@ -87,12 +81,6 @@
         "tolerance": 0.0,
         "tolerance_type": "absolute",
         "why": "baseline 2026-10-10 before tier 1 fixes"
-      },
-      "flag_count": {
-        "value": 2,
-        "tolerance": 0.0,
-        "tolerance_type": "absolute",
-        "why": "raw-frame trail and high-count flags on frame 020; extended-target zero-order finder on the cluster"
       },
       "shift_y_px": {
         "value": -0.0775094626,
@@ -158,12 +146,6 @@
       },
       "saturated_pixels": {
         "value": 46,
-        "tolerance": 0.0,
-        "tolerance_type": "absolute",
-        "why": "baseline 2026-10-10 before tier 1 fixes"
-      },
-      "flag_count": {
-        "value": 0,
         "tolerance": 0.0,
         "tolerance_type": "absolute",
         "why": "baseline 2026-10-10 before tier 1 fixes"
@@ -236,12 +218,6 @@
         "tolerance_type": "absolute",
         "why": "baseline 2026-10-10 before tier 1 fixes"
       },
-      "flag_count": {
-        "value": 0,
-        "tolerance": 0.0,
-        "tolerance_type": "absolute",
-        "why": "baseline 2026-10-10 before tier 1 fixes"
-      },
       "shift_y_px": {
         "value": 0.0542497072,
         "tolerance": 0.05,
@@ -310,12 +286,6 @@
         "tolerance_type": "absolute",
         "why": "baseline 2026-10-10 before tier 1 fixes"
       },
-      "flag_count": {
-        "value": 0,
-        "tolerance": 0.0,
-        "tolerance_type": "absolute",
-        "why": "baseline 2026-10-10 before tier 1 fixes"
-      },
       "shift_y_px": {
         "value": 0.0691051206,
         "tolerance": 0.05,
@@ -351,26 +321,6 @@
         "tolerance": 0.01,
         "tolerance_type": "relative",
         "why": "baseline 2026-10-10 before tier 1 fixes"
-      }
-    },
-    "batch": {
-      "median_star_count": {
-        "value": 624,
-        "tolerance": 0.0,
-        "tolerance_type": "absolute",
-        "why": "baseline 2026-10-10 before tier 1 fixes"
-      },
-      "median_fwhm_px": {
-        "value": 3.65164523,
-        "tolerance": 0.01,
-        "tolerance_type": "relative",
-        "why": "baseline 2026-10-10 before tier 1 fixes"
-      },
-      "flagged_frame_count": {
-        "value": 1,
-        "tolerance": 0.0,
-        "tolerance_type": "absolute",
-        "why": "raw-frame trail and high-count flags on frame 020; extended-target zero-order finder on the cluster"
       }
     }
   },
@@ -577,54 +527,6 @@
   },
   "spectral_frame": {
     "M_13_Light_Spectroscopy_024": {
-      "zero_order_found": {
-        "value": 1,
-        "tolerance": 0.0,
-        "tolerance_type": "absolute",
-        "why": "raw-frame trail and high-count flags on frame 020; extended-target zero-order finder on the cluster"
-      },
-      "sky_adu": {
-        "value": 264.0,
-        "tolerance": 0.5,
-        "tolerance_type": "absolute",
-        "why": "baseline 2026-10-10 before tier 1 fixes"
-      },
-      "zero_order_peak_adu": {
-        "value": 1560.0,
-        "tolerance": 0.01,
-        "tolerance_type": "relative",
-        "why": "baseline 2026-10-10 before tier 1 fixes"
-      },
-      "spectrum_peak_above_sky_adu": {
-        "value": 336.8,
-        "tolerance": 0.5,
-        "tolerance_type": "absolute",
-        "why": "baseline 2026-10-10 before tier 1 fixes"
-      },
-      "zero_order_peak_to_sky_ratio": {
-        "value": 5.90909091,
-        "tolerance": 0.01,
-        "tolerance_type": "relative",
-        "why": "baseline 2026-10-10 before tier 1 fixes"
-      },
-      "spectrum_width_px": {
-        "value": 42.63,
-        "tolerance": 0.01,
-        "tolerance_type": "relative",
-        "why": "baseline 2026-10-10 before tier 1 fixes"
-      },
-      "streak_bands_found": {
-        "value": 41,
-        "tolerance": 0.0,
-        "tolerance_type": "absolute",
-        "why": "baseline 2026-10-10 before tier 1 fixes"
-      },
-      "saturated_pixels": {
-        "value": 5,
-        "tolerance": 0.0,
-        "tolerance_type": "absolute",
-        "why": "baseline 2026-10-10 before tier 1 fixes"
-      },
       "tilt_degrees": {
         "value": 3.05935087,
         "tolerance": 0.05,
@@ -636,24 +538,6 @@
         "tolerance": 0.01,
         "tolerance_type": "relative",
         "why": "baseline 2026-10-10 before tier 1 fixes"
-      },
-      "zero_order_extended": {
-        "value": 1,
-        "tolerance": 0.0,
-        "tolerance_type": "absolute",
-        "why": "raw-frame trail and high-count flags on frame 020; extended-target zero-order finder on the cluster"
-      },
-      "zero_order_row": {
-        "value": 1492.03965,
-        "tolerance": 0.5,
-        "tolerance_type": "absolute",
-        "why": "raw-frame trail and high-count flags on frame 020; extended-target zero-order finder on the cluster"
-      },
-      "zero_order_column": {
-        "value": 1488.13221,
-        "tolerance": 0.5,
-        "tolerance_type": "absolute",
-        "why": "raw-frame trail and high-count flags on frame 020; extended-target zero-order finder on the cluster"
       }
     }
   },

@@ -13,7 +13,7 @@ import pytest
 from astrometricslib import FrameRecord
 from astrometricslib.models.test.frame_support import make_frame
 from wayfindinglib.analytics import capture_history
-from wayfindinglib.analytics.capture_history import STAR_WIDTH_METRIC, normalize_name
+from wayfindinglib.analytics.capture_history import normalize_name
 from wayfindinglib.analytics.envelope_assembly import assemble_performance_envelope
 from wayfindinglib.analytics.test.frame_measurement_helpers import FakeAstrometrics
 from wayfindinglib.api.observatory import Observatory
@@ -60,7 +60,7 @@ def test_the_star_width_in_the_limits_comes_from_the_stored_measurements(observa
     catalog = get_equipment_catalog(observatory._context.config)
     telescope, camera = catalog.active_telescope(), catalog.active_camera()
     frames = [_light_frame(index, telescope.name, camera.name) for index in range(30)]
-    astrometrics = FakeAstrometrics(frames, {frame.path: {STAR_WIDTH_METRIC: 5.0} for frame in frames})
+    astrometrics = FakeAstrometrics(frames, {frame.path: 5.0 for frame in frames})
 
     envelope = assemble_performance_envelope(
         config=observatory._context.config,
@@ -83,7 +83,7 @@ def test_the_control_entry_point_gives_the_same_envelope(
     catalog = get_equipment_catalog(observatory._context.config)
     telescope, camera = catalog.active_telescope(), catalog.active_camera()
     frames = [_light_frame(index, telescope.name, camera.name) for index in range(30)]
-    astrometrics = FakeAstrometrics(frames, {frame.path: {STAR_WIDTH_METRIC: 5.0} for frame in frames})
+    astrometrics = FakeAstrometrics(frames, {frame.path: 5.0 for frame in frames})
     monkeypatch.setattr(observatory._context, "_astrometrics", astrometrics)
 
     through_control = night_analysis.performance_envelope(

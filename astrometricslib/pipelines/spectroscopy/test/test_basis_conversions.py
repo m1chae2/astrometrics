@@ -27,7 +27,6 @@ MODULES = (
     "astrometricslib.pipelines.spectroscopy.pre_processing.assess_raw_frame_quality",
     "astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_wing_light",
     "astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_light_share",
-    "astrometricslib.pipelines.spectroscopy.pre_processing.spectral_frame_check",
     "astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_registration",
     "astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_calibrator",
     "astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor",
@@ -59,8 +58,8 @@ PARAMETERS = _scaled_parameters()
 
 
 def test_the_conversion_covers_every_decided_value() -> None:
-    """Twenty-four values of these areas scale with a basis."""
-    assert len(PARAMETERS) == 24
+    """Twenty-one values of these areas scale with a basis."""
+    assert len(PARAMETERS) == 21
 
 
 @pytest.mark.parametrize("parameter", PARAMETERS, ids=lambda parameter: parameter.name)

@@ -443,7 +443,7 @@ def allowed_capture_values_for_camera(
     camera_name : `str`
         The camera named in the plan.
     library_settings : `Iterable` [`CaptureSetting`]
-        Every capture setting in the measurement store. Those of this camera
+        Every capture setting of the library's frames. Those of this camera
         give the filters.
 
     Returns

@@ -62,7 +62,6 @@ from astrometricslib.parameters import (
     TunedParameter,
     resolve_parameter,
 )
-from astrometricslib.reports import MeasurementReference
 from wayfindinglib.analytics.result_quality.plain_text import format_plain, plain_missing_data
 from wayfindinglib.analytics.result_quality.session_rules import SESSION_RULES_BY_NAME
 from wayfindinglib.models.quality.statements import (
@@ -237,9 +236,6 @@ MINIMUM_VALID_BOOTSTRAP_SHARE = TunedParameter(
 
 FOCUS_DRIFT_RULE_NAME = "focus_drift"
 
-FOCUSER_TEMPERATURE_METRIC = "frame.focuser_temperature_degc"
-"""The temperature of the focuser when a frame was taken."""
-
 
 class FocusFrameSample(BaseModel):
     """The star width and focuser temperature of one frame.
@@ -258,8 +254,6 @@ class FocusFrameSample(BaseModel):
     airmass : `float` or `None`
         The airmass of the frame. The fit uses airmass only when every frame
         has it.
-    evidence : `MeasurementReference` or `None`
-        The stored row of the width, cited by the statement.
     """
 
     model_config = ConfigDict(populate_by_name=True)
@@ -269,7 +263,6 @@ class FocusFrameSample(BaseModel):
     star_width_px: float = Field(gt=0.0, alias="starWidthPx")
     star_width_uncertainty_px: float | None = Field(default=None, ge=0.0, alias="starWidthUncertaintyPx")
     airmass: float | None = Field(default=None, ge=1.0)
-    evidence: MeasurementReference | None = None
 
 
 class FocusDriftStatus(StrEnum):
@@ -327,8 +320,6 @@ class FocusDriftResult(BaseModel):
         The largest change of focuser temperature from the start of a segment.
     airmass_used : `bool`
         Whether the airmass term was in the fit.
-    evidence : `list` [`MeasurementReference`]
-        The stored rows of the frames used.
     """
 
     model_config = ConfigDict(populate_by_name=True)
@@ -349,7 +340,6 @@ class FocusDriftResult(BaseModel):
     frames_dropped: int = Field(default=0, alias="framesDropped")
     temperature_change_degc: float | None = Field(default=None, alias="temperatureChangeDegc")
     airmass_used: bool = Field(default=False, alias="airmassUsed")
-    evidence: list[MeasurementReference] = Field(default_factory=list)
 
 
 def _insufficient(reason: str, dropped: int = 0) -> FocusDriftResult:
@@ -590,7 +580,6 @@ def fit_focus_drift(
 
     best_squared = [float(value) for value in coefficients[:segment_count] if value > 0.0]
     best_width = math.sqrt(statistics.median(best_squared)) if best_squared else None
-    evidence = [frame.evidence for frame in used_samples if frame.evidence is not None]
     errors = [
         frame.star_width_uncertainty_px
         for frame in used_samples
@@ -613,7 +602,6 @@ def fit_focus_drift(
         "frames_dropped": dropped,
         "temperature_change_degc": largest_change,
         "airmass_used": airmass_used,
-        "evidence": evidence,
     }
     if (
         squared_slope < resolve_parameter(SIGNIFICANCE_SIGMAS).value * squared_slope_error
@@ -697,7 +685,6 @@ def focus_drift_statement(
                 f"has an error of {result.width_error_px:.2f} px, so a single width cannot show that the "
                 "limit was reached. Measure the width from more stars or use a longer exposure."
             ),
-            evidence=result.evidence,
             confidence=rule.confidence,
         )
     if (
@@ -732,6 +719,5 @@ def focus_drift_statement(
                 f"Keeps the star width within {result.allowed_width_increase_fraction:.0%} of best focus."
             )
         ),
-        evidence=result.evidence,
         confidence=rule.confidence,
     )

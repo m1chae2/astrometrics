@@ -31,16 +31,24 @@ from wayfindinglib.analytics.calibration_checklist import (
     FLAT_FRAME_COUNT_METRIC,
     FLAT_NOISE_FRACTION_METRIC,
     FLAT_NOISE_IN_APERTURE_METRIC,
+    FRAME_WEIGHT_METRIC,
+    FRAMES_STACKED_METRIC,
     PINNED_METRIC_VERSIONS,
     RAW_FRAME_CLIPPING_CHECK,
     CalibrationChecklist,
 )
-from wayfindinglib.analytics.result_quality.stack_frames import FRAME_WEIGHT_METRIC, FRAMES_STACKED_METRIC
 from wayfindinglib.models.planning.observation_package import ChecklistItem
+from wayfindinglib.test.observatory_support import equipment_of
 from wayfindinglib.test.plain_wording_support import banned_terms_in, sentences_of
 
 SETTING = CaptureSetting(
-    camera="Cam-A", telescope="Scope", filter_name="L", exposure_s=60.0, gain=100, offset=10, binning=1
+    camera="Cam-A",
+    telescope="Scope",
+    filter_name="Luminance",
+    exposure_s=60.0,
+    gain=100,
+    offset=10,
+    binning=1,
 )
 DARK = SimpleNamespace(
     camera="cam a",
@@ -59,15 +67,28 @@ FLAT = SimpleNamespace(
     binning=1,
     sensor_temperature_c=None,
     exposure_s=2.0,
-    filter="l",
+    filter="luminance",
     frame_count=30,
 )
 FRAME = "/lib/lights/M 81/a.fits"
 STACK = "/lib/stacks/lights/M 81/stack.fits"
 TARGET = Target(
     id="M 81",
-    frames=[make_frame(path=FRAME, sensor_temperature_c=-10.4)],
-    stacks=[Stack(stacked_image=STACK)],
+    frames=[
+        make_frame(
+            path=FRAME,
+            configuration_id="Scope",
+            camera="Cam-A",
+            filter="Luminance",
+            exposure_s=60.0,
+            gain=100,
+            offset=10,
+            binning=1,
+            sensor_temperature_c=-10.4,
+            star_width_px=2.0,
+        )
+    ],
+    stacks=[Stack(stacked_image=STACK, configuration_id="Scope")],
 )
 MEASURED_AT = datetime(2026, 10, 1, 6, 0, tzinfo=UTC)
 
@@ -91,7 +112,6 @@ def _row(
             level=SubjectLevel.FRAME if is_frame else SubjectLevel.STACK,
             subject_id=TARGET._frame_subject_id(subject),
             target_id=TARGET.id,
-            capture_setting_id=1 if is_frame else None,
         ),
         "status": MeasurementStatus.MEASURED,
         "value": value,
@@ -130,12 +150,8 @@ def _items(*rows: QualityMeasurement, dark: Any = DARK, flat: Any = FLAT) -> lis
         The items. Their wording is checked on the way.
     """
     library = SimpleNamespace(
-        quality=SimpleNamespace(
-            records=SimpleNamespace(
-                query=_query_of([*STACK_ROWS, *rows]),
-                get_capture_settings=lambda: [SimpleNamespace(id=1, setting=SETTING)],
-            )
-        ),
+        quality=SimpleNamespace(records=SimpleNamespace(query=_query_of([*STACK_ROWS, *rows]))),
+        equipment=equipment_of("Scope"),
         calibration=SimpleNamespace(query=lambda kind: [{"dark": dark, "flat": flat}[kind]]),
     )
     items = CalibrationChecklist(library).items_for(TARGET)
@@ -167,7 +183,7 @@ def test_a_missing_dark_names_the_settings_to_take(change: dict[str, float]) -> 
 def test_a_missing_flat_names_the_filter() -> None:
     """A flat of another filter does not fit."""
     [item] = _items(flat=SimpleNamespace(**{**vars(FLAT), "filter": "R"}))
-    assert item.label.endswith("Take new ones at gain 100, offset 10, bin 1, filter L.")
+    assert item.label.endswith("Take new ones at gain 100, offset 10, bin 1, filter Luminance.")
 
 
 def test_a_flat_that_adds_noise_asks_for_more_flats() -> None:
@@ -258,12 +274,8 @@ def test_an_unreadable_calibration_library_is_no_gap() -> None:
         raise StorageError("busy")
 
     library = SimpleNamespace(
-        quality=SimpleNamespace(
-            records=SimpleNamespace(
-                query=_query_of(STACK_ROWS),
-                get_capture_settings=lambda: [SimpleNamespace(id=1, setting=SETTING)],
-            )
-        ),
+        quality=SimpleNamespace(records=SimpleNamespace(query=_query_of(STACK_ROWS))),
+        equipment=equipment_of("Scope"),
         calibration=SimpleNamespace(query=fail),
     )
     assert CalibrationChecklist(library).items_for(TARGET) == []

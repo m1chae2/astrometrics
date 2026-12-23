@@ -22,13 +22,13 @@ from astrometricslib import AppConfiguration, FrameRecord
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.models.test.frame_support import make_frame
 from wayfindinglib.analytics import envelope_assembly
-from wayfindinglib.analytics.capture_history import STAR_WIDTH_METRIC
 from wayfindinglib.analytics.envelope_assembly import (
     NightBaselineTable,
     collect_baseline_values,
     collect_excursion_fraction_baseline,
     collect_night_baselines,
-    measure_image_quality,
+    image_quality_from_frames,
+    read_capture_frames,
     read_night_baseline_table,
     sensor_limits_for_camera,
     update_night_baseline_table,
@@ -109,7 +109,7 @@ def _fake_astrometrics(
     """
     return FakeAstrometrics(
         [frame for frame, _width in frames],
-        {frame.path: {STAR_WIDTH_METRIC: width} for frame, width in frames},
+        {frame.path: width for frame, width in frames},
         camera_config=config,
     )
 
@@ -122,7 +122,9 @@ def _measure(astrometrics: FakeAstrometrics) -> MeasuredImageQuality | None:
     quality : `MeasuredImageQuality` or `None`
         The measured star width, if any frame qualified.
     """
-    return measure_image_quality(astrometrics, "Apertura 75Q", "ZWO ASI 533MM Pro", 10.0)
+    return image_quality_from_frames(
+        read_capture_frames(astrometrics, "Apertura 75Q", "ZWO ASI 533MM Pro"), 10.0
+    )
 
 
 def test_star_width_is_the_median_of_the_stored_widths(
@@ -149,12 +151,7 @@ def test_short_exposures_are_left_out(camera_profile_config: AppConfiguration) -
     long_frames = [_frame(width_arcsec=6.0, exposure=60.0) for _ in range(5)]
     short_saturated_frames = [_frame(width_arcsec=16.0, exposure=2.0) for _ in range(20)]
 
-    quality = measure_image_quality(
-        _fake_astrometrics(long_frames + short_saturated_frames, camera_profile_config),
-        "Apertura 75Q",
-        "ZWO ASI 533MM Pro",
-        10.0,
-    )
+    quality = _measure(_fake_astrometrics(long_frames + short_saturated_frames, camera_profile_config))
 
     assert quality.fwhm_arcsec == pytest.approx(6.0)
     assert quality.sample_count == 5

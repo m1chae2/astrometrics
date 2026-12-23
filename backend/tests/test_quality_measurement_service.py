@@ -1,39 +1,24 @@
-"""Purpose: Test the frame measurement RPC, its service and the event.
+"""Purpose: Test the measurement of new frames and its event.
 
-Description: The service starts the library's frame measurement job on a
-thread and sends the ``quality:measured`` event when the job stored rows. The
-library guards the work (one run per target, one run at a time), so the
-service keeps no guard of its own. The sync service hands it the summaries of
-the runs the sync started, and the event comes from those. The tests use
+Description: The service has the library measure new frames on a thread and
+sends the ``quality:measured`` event. The sync service hands it the summaries
+of what a sync measured, and the event comes from those. The tests use
 stand-ins for the science library and the socket manager.
 """
 
-import asyncio
 import threading
 from collections.abc import Iterable, Mapping
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from astrometricslib import FrameRecord, Target
-from backend.container import container
-from backend.public_interface import RPC_METHODS
-from backend.routers.rpc_router import rpc_registry
+from astrometricslib.exceptions import StorageError
 from backend.services.infrastructure import thread_management
 from backend.services.infrastructure.sync_service import SyncService
 from backend.services.processing.quality_measurement_service import QualityMeasurementService
-
-_TARGETS = SimpleNamespace(
-    get=lambda target_id, refresh=False: Target(id=target_id),
-    frames=SimpleNamespace(
-        query=lambda target, order_by=None: [
-            FrameRecord(path=f"/f/{target.id}_{index}.fits") for index in range(10)
-        ]
-    ),
-)
-"""A stand-in target catalog that holds every target asked for, each with
-ten frames."""
 
 
 class _Sockets:
@@ -50,64 +35,25 @@ class _Sockets:
         self.sent.set()
 
 
-class _Processing:
-    """A stand-in processing API whose measurement job can be held."""
+def _service(add: Any, sockets: _Sockets) -> QualityMeasurementService:
+    """Build the service over a stand-in library.
 
-    def __init__(
-        self, rows_written: int = 12, frames_measured: int = 3, already_running: bool = False
-    ) -> None:
-        """Set what the job reports.
-
-        Parameters
-        ----------
-        rows_written : `int`, optional
-            Rows the job reports it stored.
-        frames_measured : `int`, optional
-            Frames the job reports it measured.
-        already_running : `bool`, optional
-            Whether the library says another run has the target.
-        """
-        self.rows_written = rows_written
-        self.frames_measured = frames_measured
-        self.already_running = already_running
-        self.calls: list[tuple[str, int | None]] = []
-        self.release = threading.Event()
-        self.release.set()
-        self.frames = self
-
-    def record(self, target: Target, frames: list[FrameRecord] | None = None) -> SimpleNamespace:
-        """Wait to be released, then report the configured counts.
-
-        The call is recorded with the number of frames asked for (`None` for
-        every frame), as the RPC's ``limit`` gives it.
-
-        Returns
-        -------
-        summary : `SimpleNamespace`
-            The fields of `FrameMeasurementSummary` the service reads.
-        """
-        target_id = target.id
-        self.calls.append((target_id, None if frames is None else len(frames)))
-        self.release.wait(timeout=5.0)
-        return SimpleNamespace(
-            target_id=target_id,
-            frames_measured=self.frames_measured,
-            rows_written=self.rows_written,
-            observing_night_ids=["2026-10-13"],
-            already_running=self.already_running,
-            notes=["a measurement run for M 13 is already going"] if self.already_running else [],
-        )
-
-
-def _service(processing: _Processing, sockets: _Sockets) -> QualityMeasurementService:
-    """Build the service over stand-in libraries.
+    Parameters
+    ----------
+    add : `~collections.abc.Callable`
+        Stands in for ``targets.frames.add``.
+    sockets : `_Sockets`
+        The stand-in socket manager.
 
     Returns
     -------
     service : `QualityMeasurementService`
-        A service over the stand-in processing API and socket manager.
+        The service.
     """
-    return QualityMeasurementService(SimpleNamespace(quality=processing, targets=_TARGETS), sockets)
+    targets = SimpleNamespace(
+        get=lambda target_id, refresh=False: Target(id=target_id), frames=SimpleNamespace(add=add)
+    )
+    return QualityMeasurementService(SimpleNamespace(targets=targets), sockets)
 
 
 def _wait_until_idle() -> None:
@@ -117,84 +63,38 @@ def _wait_until_idle() -> None:
             thread.join(timeout=5.0)
 
 
-def test_the_method_is_declared_and_served_by_the_service() -> None:
-    """The RPC is in the public interface and maps to the service's method."""
-    assert "quality:record_frame_measurements" in RPC_METHODS
-    assert rpc_registry._handlers["quality:record_frame_measurements"] == (
-        "quality_measurement_service",
-        "start_frame_measurements",
-    )
+@pytest.mark.parametrize("measured", [0, 2])
+def test_new_frames_are_measured_and_announced(measured: int) -> None:
+    """The library adds them, which measures them. No frame, no event."""
+    sockets = _Sockets()
+    calls: list[tuple[str, list[str]]] = []
 
+    def add(target: Target, paths: list[str]) -> list[FrameRecord]:
+        """Record the call and give the measured frames.
 
-def test_the_rpc_starts_the_job_and_the_event_follows(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Called through the RPC registry, the job runs and the event is sent."""
-    processing, sockets = _Processing(), _Sockets()
-    service = _service(processing, sockets)
-    monkeypatch.setattr(container, "quality_measurement_service", service, raising=False)
+        Returns
+        -------
+        frames : `list` [`FrameRecord`]
+            Frames of one night.
+        """
+        calls.append((target.id, paths))
+        started = datetime(2026, 10, 14, 4, tzinfo=UTC)
+        return [FrameRecord(path=path, capture={"started_at": started}) for path in paths[:measured]]
 
-    reply = asyncio.run(
-        rpc_registry.execute("quality:record_frame_measurements", {"target_id": "M 13", "limit": 5})
-    )
-
-    assert reply == {"started": True, "target_id": "M 13"}
-    assert sockets.sent.wait(timeout=5.0)
-    _wait_until_idle()
-    assert processing.calls == [("M 13", 5)]
-    assert sockets.events == [
-        (
-            "quality:measured",
-            {"targetId": "M 13", "framesMeasured": 3, "rowsWritten": 12, "observingNightIds": ["2026-10-13"]},
-        )
-    ]
-
-
-def test_a_run_that_stored_nothing_sends_no_event() -> None:
-    """Zero new rows means nothing for the screens to read again."""
-    processing, sockets = _Processing(rows_written=0, frames_measured=0), _Sockets()
-    service = _service(processing, sockets)
-
-    service.start_frame_measurements("M 13")
+    _service(add, sockets).start_measuring("M 13", ["/f/a.fits", "/f/b.fits"])
     _wait_until_idle()
 
-    assert processing.calls == [("M 13", None)]
-    assert sockets.events == []
+    assert calls == [("M 13", ["/f/a.fits", "/f/b.fits"])]
+    assert [event for event, _payload in sockets.events] == ["quality:measured"] * bool(measured)
+    for _event, payload in sockets.events:
+        assert (payload["targetId"], payload["framesMeasured"]) == ("M 13", 2)
+        assert len(payload["observingNightIds"]) == 1
 
 
-def test_the_service_keeps_no_guard_of_its_own_because_the_library_guards() -> None:
-    """Two starts both start a thread; the library picks who measures."""
-    processing, sockets = _Processing(), _Sockets()
-    processing.release.clear()
-    service = _service(processing, sockets)
+def test_a_failed_measurement_is_logged_and_sends_no_event() -> None:
+    """A library error ends the thread quietly."""
 
-    first = service.start_frame_measurements("M 13")
-    second = service.start_frame_measurements("M 13")
-    processing.release.set()
-    _wait_until_idle()
-
-    assert first == {"started": True, "target_id": "M 13"}
-    assert second == {"started": True, "target_id": "M 13"}
-    assert len(processing.calls) == 2
-
-
-def test_a_run_the_library_skipped_sends_no_event() -> None:
-    """When another run has the target, nothing is measured or sent."""
-    processing, sockets = _Processing(rows_written=0, frames_measured=0, already_running=True), _Sockets()
-    service = _service(processing, sockets)
-
-    service.start_frame_measurements("M 13")
-    _wait_until_idle()
-
-    assert processing.calls == [("M 13", None)]
-    assert sockets.events == []
-
-
-def test_a_failed_run_is_logged_and_the_target_can_be_started_again() -> None:
-    """A library error does not stop a later start."""
-    from astrometricslib.exceptions import StorageError
-
-    processing, sockets = _Processing(), _Sockets()
-
-    def fail(target: Target, frames: list[FrameRecord] | None = None) -> None:
+    def fail(_target: Target, _paths: list[str]) -> None:
         """Raise a storage error.
 
         Raises
@@ -204,39 +104,34 @@ def test_a_failed_run_is_logged_and_the_target_can_be_started_again() -> None:
         """
         raise StorageError("database is locked")
 
-    processing.record = fail
-    service = _service(processing, sockets)
-
-    service.start_frame_measurements("M 13")
+    sockets = _Sockets()
+    _service(fail, sockets).start_measuring("M 13", ["/f/a.fits"])
     _wait_until_idle()
 
     assert sockets.events == []
-    assert service.start_frame_measurements("M 13")["started"] is True
-    _wait_until_idle()
 
 
-def _summary(target_id: str = "M 13", rows_written: int = 12, frames_measured: int = 3) -> dict[str, Any]:
+def _summary(target_id: str = "M 13", frames_measured: int = 3) -> dict[str, Any]:
     """Build a measurement summary as the frame sync returns it.
 
     Returns
     -------
     summary : `dict` [`str`, `Any`]
-        The plain dict form of a `FrameMeasurementSummary`.
+        A summary of ``observatory.remote``.
     """
     return {
         "target_id": target_id,
         "frames_measured": frames_measured,
-        "rows_written": rows_written,
         "observing_night_ids": ["2026-10-12", "2026-10-13"],
     }
 
 
-def test_announcing_summaries_sends_one_event_per_summary_that_stored_rows() -> None:
+def test_announcing_summaries_sends_one_event_per_summary_that_measured_frames() -> None:
     """The event carries the run's own counts; an empty run sends nothing."""
     sockets = _Sockets()
-    service = _service(_Processing(), sockets)
+    service = _service(None, sockets)
 
-    service.announce_summaries([_summary(), _summary("M 57", rows_written=0, frames_measured=0)])
+    service.announce_summaries([_summary(), _summary("M 57", frames_measured=0)])
 
     assert sockets.events == [
         (
@@ -244,7 +139,6 @@ def test_announcing_summaries_sends_one_event_per_summary_that_stored_rows() -> 
             {
                 "targetId": "M 13",
                 "framesMeasured": 3,
-                "rowsWritten": 12,
                 "observingNightIds": ["2026-10-12", "2026-10-13"],
             },
         )
@@ -254,7 +148,7 @@ def test_announcing_summaries_sends_one_event_per_summary_that_stored_rows() -> 
 def test_announcing_nothing_sends_nothing() -> None:
     """A calibration folder sync returns no summaries and announces nothing."""
     sockets = _Sockets()
-    _service(_Processing(), sockets).announce_summaries([])
+    _service(None, sockets).announce_summaries([])
     assert sockets.events == []
 
 

@@ -73,8 +73,9 @@ def get_sky_rate_prediction(
     astrometrics = context.astrometrics
     camera_names = equipment_spellings(astrometrics, camera.name)
     telescope_name = normalize_name(telescope.name)
+    inputs = LibraryInputs(astrometrics, context.butler, context.config)
     representatives = {}
-    for setting in (stored.setting for stored in astrometrics.quality.records.get_capture_settings()):
+    for setting in inputs.capture_settings:
         if normalize_name(setting.camera) not in camera_names:
             continue
         if normalize_name(setting.telescope) != telescope_name:
@@ -87,7 +88,6 @@ def get_sky_rate_prediction(
             nights_excluded=excluded,
             message="The library has no frames of this telescope, camera and filter.",
         )
-    inputs = LibraryInputs(astrometrics, context.butler, context.config)
     best = None
     reasons = []
     for key, setting in sorted(representatives.items()):

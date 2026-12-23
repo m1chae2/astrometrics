@@ -52,23 +52,13 @@ from astrometricslib.models.quality.image_measurements import FoundStars
 from astrometricslib.models.quality.limit import LimitTier, QualityLimit
 from astrometricslib.models.quality.measurement import (
     MeasurementOrigin,
-    MeasurementReference,
     MeasurementStatus,
     QualityMeasurement,
     QualitySubject,
     SubjectLevel,
 )
-from astrometricslib.models.quality.metric_spec import (
-    Checkpoint,
-    Direction,
-    MetricPurpose,
-    MetricSpec,
-    MetricSummary,
-    UncertaintyKind,
-)
 from astrometricslib.models.quality.photometry_quality import OutputQualityAssessment
 from astrometricslib.models.quality.quality_reports import StackQualityReport, StackSummary
-from astrometricslib.models.quality.row_frames import QualityRowFile, QualityRowResolution
 from astrometricslib.models.quality.spectroscopy_quality import (
     AbsorptionFeatureLimits,
     CatalogComparison,
@@ -658,19 +648,10 @@ def render_types() -> str:
         generate_enum(MeasurementStatus, "MeasurementStatus"),
         generate_enum(MeasurementOrigin, "MeasurementOrigin"),
         generate_enum(LimitTier, "LimitTier"),
-        generate_enum(Checkpoint, "Checkpoint"),
-        generate_enum(Direction, "Direction"),
-        generate_enum(UncertaintyKind, "UncertaintyKind"),
-        generate_enum(MetricPurpose, "MetricPurpose"),
         generate_interface(QualitySubject, "QualitySubject"),
         generate_interface(QualityLimit, "QualityLimit"),
         generate_interface(CaptureSetting, "CaptureSetting"),
-        generate_interface(MeasurementReference, "MeasurementReference"),
         generate_interface(QualityMeasurement, "QualityMeasurement"),
-        generate_interface(QualityRowFile, "QualityRowFile"),
-        generate_interface(QualityRowResolution, "QualityRowResolution"),
-        generate_interface(MetricSpec, "MetricSpec"),
-        generate_interface(MetricSummary, "MetricSummary"),
         generate_interface(SensorNoiseMeasurement, "SensorNoiseMeasurement"),
         generate_interface(ProfileFit, "ProfileFit"),
         generate_interface(RingHarmonic, "RingHarmonic"),

@@ -11,7 +11,7 @@ import pytest
 from pydantic import ValidationError
 
 from astrometricslib import CaptureSetting
-from astrometricslib.reports import LimitTier, MeasurementReference, QualityLimit
+from astrometricslib.reports import LimitTier, QualityLimit
 from wayfindinglib.models.quality.rule import QualityRule
 from wayfindinglib.models.quality.statements import (
     ActionClass,
@@ -63,7 +63,6 @@ def test_a_full_statement_round_trips_through_json() -> None:
         reason="Noise falls as the square root of the time.",
         proposed_action=ProposedAction(exposure_s=90.0, frame_count=20, refocus_every_degc=1.4),
         expected_effect=ExpectedEffect(noise_change_fraction=-0.29, description="Noise falls by about 29%."),
-        evidence=[MeasurementReference(row_id=7)],
         limits=[QualityLimit(value=1.0, unit="arcsec", tier=LimitTier.DESIGN_ESTIMATE, derivation="x")],
     )
     dumped = statement.model_dump(by_alias=True, mode="json")

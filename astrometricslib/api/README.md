@@ -14,7 +14,7 @@ One object, `Astrometrics`, opens the library and holds the parts. They all shar
 | `stars.py` | The stars found in the images: search, count and read them, and look for a period in a light curve |
 | `processing.py`, `_processing_stacking.py`, `_processing_preview.py`, `_processing_analysis.py` | The pipelines. Each is run by its own call, and no call runs them all |
 | `calibration.py` | The dark, bias and flat frames: which fit some frames, how good they are, and the camera's noise |
-| `quality.py`, `_quality_frames.py`, `_quality_building_blocks.py` | Stored quality measurements, and new measurements of frames and single images |
+| `quality.py` | The stored quality measurements |
 | `visualization.py` | Pictures of images, charts of results, and what the image viewer measures: a star's profile, the stars in an image and the same place on another image |
 | `jobs.py` | The history, logs and checks of the jobs, and how to delete one |
 | `equipment.py` | The equipment, as sets that were used together, with each camera's properties |
@@ -37,7 +37,7 @@ One object, `Astrometrics`, opens the library and holds the parts. They all shar
 | `astrometricslib` | `Astrometrics`, its parts, the settings, and the records a program builds or passes on |
 | `astrometricslib.arguments` | Kinds of argument that both libraries share, such as a time or a page of results |
 | `astrometricslib.exceptions` | The errors, which also say how the app should show them |
-| `astrometricslib.reports` | The quality reports |
+| `astrometricslib.reports` | The records that quality checks and stacks return |
 | `astrometricslib.jobs` | Tools to run work as a job |
 | `astrometricslib.drivers` | Storage and file tools shared with the observatory library and the app |
 | `astrometricslib.parameters` | Tuned values and how they are declared |

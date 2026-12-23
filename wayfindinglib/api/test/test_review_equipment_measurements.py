@@ -365,11 +365,24 @@ class _Model:
     nights_used = 6
 
 
+class _Setting:
+    """A stand-in capture setting."""
+
+    camera = "Main A"
+    telescope = "Short"
+    filter_name = "L"
+    gain = 100
+    offset = 10
+    binning = 1
+    exposure_s = 60.0
+
+
 class _Inputs:
     """A stand-in for the library inputs that records the nights left out."""
 
     site = type("Site", (), {"latitude_deg": 45.0, "longitude_deg": -110.0, "elevation_m": 1500.0})()
     asked: ClassVar[list[tuple[str, ...]]] = []
+    capture_settings = (_Setting(),)
 
     def __init__(self, *_arguments: object) -> None:
         """Ignore the library handles."""
@@ -386,26 +399,9 @@ class _Inputs:
         return _Model(), None
 
 
-class _Setting:
-    """A stand-in capture setting."""
-
-    camera = "Main A"
-    telescope = "Short"
-    filter_name = "L"
-    gain = 100
-    offset = 10
-    binning = 1
-    exposure_s = 60.0
-
-
 def _stub_sky_library(observatory: Observatory, monkeypatch: pytest.MonkeyPatch, prediction: object) -> None:
     """Replace the library handles the sky prediction reads with stand-ins."""
-    records = SimpleNamespace(
-        get_capture_settings=lambda ids=None: [SimpleNamespace(id=1, setting=_Setting())]
-    )
-    quality = SimpleNamespace(records=records)
-    astrometrics = type("Astrometrics", (), {"quality": quality})()
-    monkeypatch.setattr(observatory._context, "_astrometrics", astrometrics)
+    monkeypatch.setattr(observatory._context, "_astrometrics", SimpleNamespace())
     monkeypatch.setattr(sky_rate_tasks, "LibraryInputs", _Inputs)
     monkeypatch.setattr(sky_rate_tasks, "equipment_key", lambda setting: _Model.setting_key)
     monkeypatch.setattr(sky_rate_tasks, "camera_gain_for_setting", lambda _astrometrics, _setting: 0.5)

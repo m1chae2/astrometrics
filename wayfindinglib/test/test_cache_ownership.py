@@ -3,13 +3,9 @@
 Description: `astrometricslib` owns the stored quality measurements, and it
 keeps its own reads of them up to date by reading only the rows written
 since (issue #182). `wayfindinglib` keeps only what it works out from them,
-with the science library's opaque data version
-(``quality.records.get_data_version``) as the cache version. So no
-`wayfindinglib` module may use the storage details a cache would need to
-bring stored rows up to date itself, and every version of the science
-library's data (all of one kind, one target, a camera, the stacks, a group
-of frames, the target records) is an opaque text from a public object, such
-as ``targets.get_data_version``. So no `wayfindinglib` module may import a
+until a target of the library changes. So no `wayfindinglib` module may use
+the storage details a cache would need to bring stored rows up to date
+itself. No `wayfindinglib` module may import a
 storage-version helper of `astrometricslib.drivers`, or read the named parts
 of a stored-rows version (the row count, the newest row number, the sum of
 the row numbers and the newest time). The only version helpers it may

@@ -161,11 +161,12 @@ def _check_exposures(
     from wayfindinglib.analytics.result_quality.allowed_capture_values import (
         allowed_capture_values_for_camera,
     )
+    from wayfindinglib.analytics.result_quality.library_inputs import LibraryInputs
 
     allowed = allowed_capture_values_for_camera(
         context.astrometrics,
         configuration.camera.id,
-        [stored.setting for stored in context.astrometrics.quality.records.get_capture_settings()],
+        LibraryInputs(context.astrometrics, context.butler, context.config).capture_settings,
     )
     reasons = list(
         dict.fromkeys(

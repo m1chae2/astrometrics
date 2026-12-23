@@ -4,9 +4,8 @@ A measurement is a fact: what was measured, about which frame, stack or run,
 with what uncertainty, by which pipeline run. It holds no judgment about
 whether the value is good; that depends on a limit and is computed when read.
 
-This module defines the subject a measurement is about (`QualitySubject`),
-the measurement itself (`QualityMeasurement`), and the references that let a
-reader cite a measurement as evidence (`MeasurementReference`).
+This module defines the subject a measurement is about (`QualitySubject`) and
+the measurement itself (`QualityMeasurement`).
 
 A value that was not measured is never stored as a default number. Such a
 record has the status ``not_measured``, no value and a reason.
@@ -135,7 +134,7 @@ class QualityMeasurement(BaseModel):
         The store's row id. Filled only when the measurement is read back.
     unit : `str` or `None`
         The metric's unit from its declaration. Not stored:
-        `quality.records.query` fills it on a read.
+        `query_measurements` fills it on a read.
     """
 
     model_config = ConfigDict(populate_by_name=True)
@@ -238,17 +237,3 @@ class QualityMeasurement(BaseModel):
         if self.check_outcome in (GateStatus.PASSED, GateStatus.FAILED) and self.check_limit is None:
             raise ValueError(f"A {self.check_outcome.value} check must give the check_limit it used.")
         return self
-
-
-class MeasurementReference(BaseModel):
-    """Points at the exact measurement a judgment or report used.
-
-    Parameters
-    ----------
-    row_id : `int`
-        A row in the measurement store.
-    """
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    row_id: int = Field(alias="rowId")

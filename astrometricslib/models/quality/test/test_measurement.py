@@ -12,7 +12,6 @@ from astrometricslib.models.quality.gate_result import GateStatus
 from astrometricslib.models.quality.limit import LimitTier, QualityLimit
 from astrometricslib.models.quality.measurement import (
     MeasurementOrigin,
-    MeasurementReference,
     MeasurementStatus,
     QualityMeasurement,
     QualitySubject,
@@ -174,15 +173,6 @@ def test_subject_round_trips_and_has_no_night_or_target_level() -> None:
     subject = _subject()
     assert QualitySubject.model_validate_json(subject.model_dump_json()) == subject
     assert {level.value for level in SubjectLevel} == {"frame", "stack", "run", "light_curve", "spectrum"}
-
-
-def test_a_measurement_reference_names_a_row() -> None:
-    """A reference needs a row id, and survives a JSON round trip."""
-    reference = MeasurementReference(row_id=4)
-    assert MeasurementReference.model_validate_json(reference.model_dump_json(by_alias=True)) == reference
-    assert set(reference.model_dump(by_alias=True)) == {"rowId"}
-    with pytest.raises(ValidationError):
-        MeasurementReference()
 
 
 def test_validated_dataset_limit_requires_register_entry() -> None:

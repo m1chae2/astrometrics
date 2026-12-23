@@ -39,7 +39,7 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 | `star_finding.py`, `neighbor_masking.py`, `binned_sky_plane.py` | Find stars, mask neighbors and fit the sky |
 | `image_conversions.py`, `image_scaling.py`, `star_overlay.py` | Draw images and place star labels |
 | `stack_preview_path.py`, `previous_stack_path.py`, `set_aside_path.py`, `stack_sidecar.py` | Name the files and folders that go with a stack |
-| `job_history.py`, `provenance_recording.py`, `data_version_texts.py` | Read past jobs, record where a result came from and say when data changed |
+| `job_history.py`, `provenance_recording.py`, `data_version_texts.py` | Read past jobs, record where a result came from and say which targets changed |
 | `api_arguments.py` | Checks the arguments of the public calls |
 
 ## Related pages

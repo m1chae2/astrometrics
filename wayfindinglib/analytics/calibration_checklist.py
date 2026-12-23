@@ -11,9 +11,9 @@ says what to take. There are four:
   bias frames.
 
 The first, third and last read the stored measurements of the target's stacks.
-A stack's rows name no capture setting, so a stack belongs to the setting most
-of its frames were taken with. A problem whose measurements are missing, or
-were made under another definition version, is not reported.
+A stack belongs to the setting most of its frames were taken with. A problem
+whose measurements are missing, or were made under another definition version,
+is not reported.
 """
 
 import math
@@ -34,11 +34,10 @@ from astrometricslib.parameters import (
     TunedParameter,
     resolve_parameter,
 )
-from astrometricslib.reports import QualityMeasurement, SubjectLevel
-from wayfindinglib.analytics.capture_history import normalize_name
+from astrometricslib.reports import QualityMeasurement
+from wayfindinglib.analytics.capture_history import normalize_name, telescope_names
 from wayfindinglib.analytics.result_quality.capture_overheads import EXPOSURE_MATCH_SECONDS
-from wayfindinglib.analytics.result_quality.frame_observations import SKY_RATE_METRIC, setting_of_each_frame
-from wayfindinglib.analytics.result_quality.stack_frames import FRAME_WEIGHT_METRIC, stack_members
+from wayfindinglib.analytics.result_quality.frame_observations import FrameObservation, target_observations
 from wayfindinglib.models.planning.observation_package import ChecklistItem
 
 __all__ = ["CHECKLIST_PURPOSES", "PINNED_METRIC_VERSIONS", "CalibrationChecklist"]
@@ -47,8 +46,8 @@ FLAT_NOISE_IN_APERTURE_METRIC = "stacking.flat_noise_in_aperture_stack_unit"
 EMPTY_APERTURE_NOISE_METRIC = "stacking.empty_aperture_noise_stack_unit"
 FLAT_NOISE_FRACTION_METRIC = "stacking.flat_noise_fraction"
 FLAT_FRAME_COUNT_METRIC = "stacking.flat_frame_count"
-SENSOR_TEMPERATURE_METRIC = "frame.sensor_temperature_degc"
-SET_ASIDE_SKY_METRIC = "frame.set_aside_sky_median_adu"
+FRAMES_STACKED_METRIC = "stacking.frames_stacked_count"
+FRAME_WEIGHT_METRIC = "stacking.frame_weight"
 GROUP_EXPOSURE_METRIC = "stacking.group_exposure_s"
 RAW_FRAME_CLIPPING_CHECK = "stacking.gate_raw_frame_clipping"
 DARK_ZERO_PIXEL_CHECK = "stacking.gate_dark_zero_pixel_fraction"
@@ -162,12 +161,6 @@ PINNED_METRIC_VERSIONS = {
 """The definition version this module was written for, of each row it reads.
 Rows of another version are not used."""
 
-_FRAME_METRICS = (SKY_RATE_METRIC, SENSOR_TEMPERATURE_METRIC, SET_ASIDE_SKY_METRIC, FRAME_WEIGHT_METRIC)
-"""The frame rows that are read. The first two say which setting a frame was
-measured with, the third which one the stacking run read, and the last which
-frames a stack holds. A frame has dozens of other rows, and reading them all
-takes most of a minute for a library."""
-
 _GROUP_STACK = re.compile(r"(?:/groups/|#group-)")
 """Marks the id of a stack that holds one exposure length only."""
 
@@ -178,8 +171,8 @@ _GROUP_EXPOSURE = re.compile(r"#group-\d+-([0-9.]+)s$")
 class CalibrationChecklist:
     """Lists calibration problems of targets.
 
-    What is read (the measurements, the capture settings and the calibration
-    library) is read once for all targets, so make one for each run.
+    What is read (the measurements, the telescopes and the calibration library)
+    is read once for all targets, so make one for each run.
 
     Parameters
     ----------
@@ -191,11 +184,9 @@ class CalibrationChecklist:
         self._astrometrics = astrometrics
 
     @cached_property
-    def _settings(self) -> dict[int, CaptureSetting]:
-        """The stored capture settings, by id."""
-        return {
-            stored.id: stored.setting for stored in self._astrometrics.quality.records.get_capture_settings()
-        }
+    def _telescopes(self) -> dict[str, str]:
+        """The telescope's name of each stored configuration, by its id."""
+        return telescope_names(self._astrometrics)
 
     @cached_property
     def _library(self) -> dict[str, list[Any]] | None:
@@ -210,16 +201,21 @@ class CalibrationChecklist:
 
     @cached_property
     def _rows(self) -> dict[str | None, list[QualityMeasurement]]:
-        """The rows the rules read, oldest first, by target id."""
-        records = self._astrometrics.quality.records
-        rows = list(records.query(level="stack", library_only=True))
-        for metric in _FRAME_METRICS:
-            rows += records.query(metric=metric, level="frame", library_only=True)
-        rows.sort(key=lambda row: (row.measured_at, row.row_id or 0))
+        """The rows of the stacks, oldest first, by target id."""
         by_target: dict[str | None, list[QualityMeasurement]] = defaultdict(list)
-        for row in rows:
-            by_target[row.subject.target_id].append(row)
+        for row in self._astrometrics.quality.records.query(level="stack"):
+            if row.subject.variant is None:
+                by_target[row.subject.target_id].append(row)
         return by_target
+
+    @cached_property
+    def _frames_of_run(self) -> dict[str, set[str]]:
+        """The ids of the frames that each stacking run stacked."""
+        frames: dict[str, set[str]] = defaultdict(set)
+        for row in self._astrometrics.quality.records.query(metric=FRAME_WEIGHT_METRIC, level="frame"):
+            if row.subject.variant is None:
+                frames[row.run_id].add(row.subject.subject_id)
+        return frames
 
     def items_for(self, target: Target) -> list[ChecklistItem]:
         """List the calibration problems of a target.
@@ -234,9 +230,9 @@ class CalibrationChecklist:
         items : `list` [`ChecklistItem`]
             One for each problem and capture setting.
         """
-        rows = self._rows.get(target.id, [])
-        items = self._missing_frames(target, rows)
-        for setting, values in self._stack_values(target, rows):
+        frames = [frame for frame in target_observations(target, self._telescopes) if frame.is_measured]
+        items = self._missing_frames(target, frames)
+        for setting, values in self._stack_values(target, frames):
             items += _flat_items(setting, values) + _fault_items(setting, values)
         order = list(CHECKLIST_PURPOSES)
         return sorted(
@@ -244,12 +240,44 @@ class CalibrationChecklist:
             key=lambda item: (item.rule != order[0], _sort_key(item.capture_setting), order.index(item.rule)),
         )
 
-    def _missing_frames(self, target: Target, rows: Sequence[QualityMeasurement]) -> list[ChecklistItem]:
+    def _frames_of_stacks(self, target: Target) -> dict[str, set[str]]:
+        """Find the frames of each stack of a target.
+
+        Returns
+        -------
+        frames : `dict` [`str`, `set` [`str`]]
+            The ids of the frames, by the id of the stack.
+        """
+        run_of_stack = {
+            row.subject.subject_id: row.run_id
+            for row in self._rows.get(target.id, [])
+            if row.metric == FRAMES_STACKED_METRIC
+        }
+        stacked = {}
+        for stack in target.stacks:
+            stack_id = target._frame_subject_id(stack.stacked_image)
+            # One run can stack several setups. Only this setup's frames count.
+            own = {
+                target._frame_subject_id(frame)
+                for frame in target.frames
+                if frame.configuration_id == stack.configuration_id
+            }
+            stacked[stack_id] = own & self._frames_of_run.get(run_of_stack.get(stack_id, ""), set())
+        return stacked
+
+    def _missing_frames(self, target: Target, frames: Sequence[FrameObservation]) -> list[ChecklistItem]:
         """List the darks and flats the library lacks for a target's frames.
 
         A set fits when its camera, gain, offset and binning are those of the
         frames. A dark also needs their exposure and sensor temperature, and a
         flat their filter. What a frame does not record is not compared.
+
+        Parameters
+        ----------
+        target : `Target`
+            The target.
+        frames : `~collections.abc.Sequence` [`FrameObservation`]
+            Its measured frames.
 
         Returns
         -------
@@ -258,22 +286,15 @@ class CalibrationChecklist:
         """
         if self._library is None:
             return []
-        # The frame record holds the temperature. Its measurement fills a gap.
+        temperatures: dict[CaptureSetting, list[float]] = defaultdict(list)
         warmth = {
-            row.subject.subject_id: row.value
-            for row in rows
-            if row.metric == SENSOR_TEMPERATURE_METRIC and row.value is not None
-        } | {
-            target._frame_subject_id(frame): frame.capture.sensor_temperature_c
-            for frame in target.frames
-            if frame.capture.sensor_temperature_c is not None
+            target._frame_subject_id(frame): frame.capture.sensor_temperature_c for frame in target.frames
         }
-        temperatures: dict[int, list[float]] = defaultdict(list)
-        for frame_id, setting_id in sorted(setting_of_each_frame(rows, self._settings).items()):
-            temperatures[setting_id] += [warmth[frame_id]] if frame_id in warmth else []
+        for frame in frames:
+            known = warmth[frame.frame_id]
+            temperatures[frame.capture_setting] += [] if known is None else [known]
         items = []
-        for setting_id, found in temperatures.items():
-            setting = self._settings[setting_id]
+        for setting, found in temperatures.items():
             temperature = median(found) if found else None
             if not any(_dark_fits(setting, temperature, dark) for dark in self._library["dark"]):
                 items.append(_gap_item(setting, "darks", _dark_words(setting, temperature)))
@@ -282,9 +303,16 @@ class CalibrationChecklist:
         return items
 
     def _stack_values(
-        self, target: Target, rows: Sequence[QualityMeasurement]
+        self, target: Target, frames: Sequence[FrameObservation]
     ) -> list[tuple[CaptureSetting | None, dict[str, QualityMeasurement]]]:
         """Gather the newest stack measurements of each capture setting.
+
+        Parameters
+        ----------
+        target : `Target`
+            The target.
+        frames : `~collections.abc.Sequence` [`FrameObservation`]
+            Its measured frames.
 
         Returns
         -------
@@ -292,30 +320,19 @@ class CalibrationChecklist:
             Each setting with its newest row of every metric. The setting is
             `None` for stacks whose setting is not known.
         """
-        # A stacking run may read another setting for a frame than the one it
-        # was measured with. The last one read counts for the stack.
-        setting_by_frame = {
-            row.subject.subject_id: row.subject.capture_setting_id
-            for row in rows
-            if row.subject.level == SubjectLevel.FRAME and row.subject.capture_setting_id in self._settings
-        }
         stack_rows: dict[str, list[QualityMeasurement]] = defaultdict(list)
-        for row in rows:
-            if row.subject.level != SubjectLevel.FRAME and row.subject.variant is None:
-                stack_rows[row.subject.subject_id].append(row)
-        members = {member.subject_id: member.frame_ids for member in stack_members(target, rows)}
-        used = set(setting_by_frame.values())
-        newest: dict[int | None, dict[str, QualityMeasurement]] = defaultdict(dict)
+        for row in self._rows.get(target.id, []):
+            stack_rows[row.subject.subject_id].append(row)
+        settings = {frame.frame_id: frame.capture_setting for frame in frames}
+        stacked = self._frames_of_stacks(target)
+        newest: dict[CaptureSetting | None, dict[str, QualityMeasurement]] = defaultdict(dict)
         for subject_id, own in stack_rows.items():
             if _GROUP_STACK.search(subject_id):
-                setting_id = self._setting_of_group(subject_id, own, used)
+                setting = _setting_of_group(subject_id, own, set(settings.values()))
             else:
-                counts = Counter(
-                    setting_by_frame[frame_id]
-                    for frame_id in members.get(subject_id, ())
-                    if frame_id in setting_by_frame
-                )
-                setting_id = max(sorted(counts), key=lambda key: counts[key]) if counts else None
+                members = stacked.get(subject_id, ())
+                counts = Counter(settings[frame_id] for frame_id in members if frame_id in settings)
+                setting = max(sorted(counts, key=_sort_key), key=lambda key: counts[key]) if counts else None
             # Of one stack only the newest row counts, even when it holds no
             # value: then the newest row of another stack serves.
             latest: dict[str, QualityMeasurement] = {}
@@ -324,36 +341,32 @@ class CalibrationChecklist:
                     row.metric not in latest or row.measured_at > latest[row.metric].measured_at
                 ):
                     latest[row.metric] = row
-            held = newest[setting_id]
+            held = newest[setting]
             for metric, row in latest.items():
                 if row.value is not None and (
                     metric not in held or row.measured_at > held[metric].measured_at
                 ):
                     held[metric] = row
-        return [
-            (None if setting_id is None else self._settings[setting_id], values)
-            for setting_id, values in newest.items()
-        ]
+        return list(newest.items())
 
-    def _setting_of_group(
-        self, subject_id: str, rows: Iterable[QualityMeasurement], used: Iterable[int]
-    ) -> int | None:
-        """Find the setting of a stack that holds one exposure length.
 
-        Returns
-        -------
-        setting_id : `int` or `None`
-            The one setting of the target with that exposure, or `None` when
-            none or several have it.
-        """
-        exposure_s = next((row.value for row in rows if row.metric == GROUP_EXPOSURE_METRIC), None)
-        if exposure_s is None:
-            match = _GROUP_EXPOSURE.search(subject_id)
-            exposure_s = float(match.group(1)) if match else None
-        matches = [
-            setting_id for setting_id in used if _exposures_match(self._settings[setting_id], exposure_s)
-        ]
-        return matches[0] if len(matches) == 1 else None
+def _setting_of_group(
+    subject_id: str, rows: Iterable[QualityMeasurement], used: Iterable[CaptureSetting]
+) -> CaptureSetting | None:
+    """Find the setting of a stack that holds one exposure length.
+
+    Returns
+    -------
+    setting : `CaptureSetting` or `None`
+        The one setting of the target with that exposure, or `None` when none
+        or several have it.
+    """
+    exposure_s = next((row.value for row in rows if row.metric == GROUP_EXPOSURE_METRIC), None)
+    if exposure_s is None:
+        match = _GROUP_EXPOSURE.search(subject_id)
+        exposure_s = float(match.group(1)) if match else None
+    matches = [setting for setting in used if _exposures_match(setting, exposure_s)]
+    return matches[0] if len(matches) == 1 else None
 
 
 def _flat_items(

@@ -17,8 +17,9 @@ from astrometricslib import Camera
 
 __all__ = ["NO_CAMERAS", "use_camera_profile", "use_settings"]
 
-NO_CAMERAS = SimpleNamespace(get_cameras=list)
-"""A ``config`` stand-in whose settings list no camera."""
+NO_CAMERAS = SimpleNamespace(get_cameras=list, get_library_path=lambda: "/nonexistent")
+"""A ``config`` stand-in whose settings list no camera, and whose library
+folder holds no database, so nothing is kept between two reads."""
 
 
 def use_settings(monkeypatch: pytest.MonkeyPatch, config: Any) -> None:

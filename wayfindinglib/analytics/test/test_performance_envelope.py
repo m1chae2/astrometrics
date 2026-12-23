@@ -430,39 +430,6 @@ def test_fraction_limits_are_not_judged_without_enough_nights() -> None:
     assert threshold.value is None
 
 
-def test_the_night_star_width_limit_is_above_the_equipments_usual_width() -> None:
-    """Verify a width above the limit is unusual and the usual one is not."""
-    widths = [5.2, 5.6, 5.4, 5.8, 5.5, 5.3]
-
-    threshold = _envelope(baseline_values={"night_star_width": widths}).thresholds[
-        "night_star_width_high_limit"
-    ]
-
-    assert threshold.value is not None
-    assert threshold.tier == LimitTier.OWN_BASELINE
-    assert threshold.value > max(widths)
-    assert threshold.value < 3 * max(widths)
-
-
-def test_the_night_star_roundness_limit_is_below_the_equipments_usual_roundness() -> None:
-    """Verify a roundness under the limit is unusual, and stays positive."""
-    roundness = [0.86, 0.88, 0.85, 0.87, 0.86, 0.89]
-
-    limit = _envelope(baseline_values={"night_star_roundness": roundness}).value(
-        "night_star_roundness_low_limit"
-    )
-
-    assert 0.0 < limit < min(roundness)
-
-
-def test_star_quality_limits_are_not_judged_without_enough_nights() -> None:
-    """Verify four nights of star measurements are not enough."""
-    envelope = _envelope(baseline_values={"night_star_width": [5.0, 5.2, 5.1, 5.3]})
-
-    assert envelope.thresholds["night_star_width_high_limit"].value is None
-    assert envelope.value("night_star_roundness_low_limit") is None
-
-
 def test_the_abort_fraction_limit_is_a_percentile_of_the_equipments_own_nights() -> None:
     """Verify a night is unusual if it cancelled more than 90% of nights."""
     fractions = [0.0, 0.0, 0.01, 0.0, 0.02, 0.0, 0.03, 0.0, 0.0, 0.3]

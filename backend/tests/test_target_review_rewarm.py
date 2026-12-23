@@ -412,8 +412,8 @@ def test_announced_quality_rows_ask_for_a_re_read() -> None:
     )
 
     service.announce_summaries([
-        {"target_id": "M 13", "frames_measured": 3, "rows_written": 12, "observing_night_ids": []},
-        {"target_id": "M 27", "frames_measured": 0, "rows_written": 0, "observing_night_ids": []},
+        {"target_id": "M 13", "frames_measured": 3, "observing_night_ids": []},
+        {"target_id": "M 27", "frames_measured": 0, "observing_night_ids": []},
     ])
 
     assert asked == [["M 13"]]

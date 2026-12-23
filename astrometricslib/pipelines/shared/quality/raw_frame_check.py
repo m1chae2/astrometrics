@@ -1,36 +1,27 @@
-"""Purpose: Quick quality check of raw light frames, before any ingestion.
+"""Purpose: Measure the stars, the sky and the trails of one raw light frame.
 
-Description: During an observing session the raw frames sit on the
-telescope computer or in a staging folder, not yet in the library. This
-module measures each frame's stars (how many, how wide, how long the
-longest streak is), the sky level (overall and in a grid of boxes), the
-saturated pixels, any long straight trail from a satellite or aircraft, and
-how far the star field moved since the previous frame. It then flags the
-frames that stand out from the rest of the batch: too few or too many
-stars, trailed, soft, crossed by a straight trail, or shifted a long way.
+Description: `measure_raw_frame` measures a frame's stars (how many, how wide,
+how long the longest streak is), the sky level (overall and in a grid of
+boxes), the saturated pixels and any long straight trail from a satellite or
+aircraft. `measure_field_shift` and `measure_field_offset` say how far the star
+field moved between two frames. The stacker's set-aside check judges frames by
+these numbers.
 
-Most limits compare a frame with the median of its own batch, so they adapt
-to the telescope, the camera and the night. The numeric limits below record
-how they were chosen and which data they were checked against. Two limits
-are not batch-relative. The saturation level comes from the camera's
-profile (a 14-bit camera clips near 16383 ADU, far below a 16-bit camera's
-65535 ADU), and the result records where it came from. The straight-trail
-detector looks at one frame alone, because a faint trail can lift a frame's
-star count without being long enough to trip the streak limit.
+The numeric limits below record how they were chosen and which data they were
+checked against. The saturation level comes from the camera's profile (a
+14-bit camera clips near 16383 ADU, far below a 16-bit camera's 65535 ADU),
+and the result records where it came from. The straight-trail detector looks
+at one frame alone, because a faint trail can lift a frame's star count
+without being long enough to trip the streak limit.
 """
 
-import glob
 import logging
-import os
-import statistics
-from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
 from scipy import ndimage
 
 from astrometricslib._internal.drivers.fits_access import open_primary_hdu
-from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.tuned_parameter import (
@@ -174,79 +165,6 @@ On 2026-10-02 a typical frame held 3,200 to 3,550 bright regions. The frame
 exposed during a two-minute drift held 783, under a quarter of that.
 """
 
-HIGH_STAR_MULTIPLE = TunedParameter(
-    name="shared.high_star_multiple",
-    default=1.4,
-    unit="× median",
-    description="Multiple of the median star count above which a frame has too many stars.",
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.RELATIVE,
-    register_entry="STK-34",
-)
-"""A frame with more stars than this multiple of the batch median is flagged.
-
-This is a designed value, not one fitted to data. It mirrors the low-count
-rule: the low rule flags a count under 0.5 times the median (a drop of a
-half), and this one flags a count over 1.4 times the median, a rise large
-enough that ordinary scatter between frames cannot reach it (the four clean
-M 13 lights held 602 to 635 regions, within 4% of the median). A frame that
-crosses it usually has extra bright regions that are not stars, such as a
-satellite or aircraft trail, a light leak or a burst of hot pixels. On the
-M 13 lights the one frame with a faint trail held 934 regions against a
-median of 624 (1.50 times), and no other frame came near the limit.
-"""
-
-TRAIL_MULTIPLE = TunedParameter(
-    name="shared.trail_multiple",
-    default=6.0,
-    unit="× median",
-    description="Multiple of the median trail length above which a frame is trailed.",
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.RELATIVE,
-    register_entry="STK-D40",
-)
-"""A longest streak above this multiple of the batch median is a trail."""
-
-# Stands for the shortest trail that flags a frame. It follows the star
-# width: the value is a factor times the star width the run measured (60 on
-# the reference setup).
-TRAIL_FLOOR_PIXELS = TunedParameter(
-    name="shared.trail_floor_pixels",
-    default=factor_for(60, RunBasis.STAR_WIDTH_PX),
-    unit="× star width",
-    description="Shortest trail length that can flag a frame as trailed.",
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.DETERMINED_EACH_RUN,
-    basis=RunBasis.STAR_WIDTH_PX,
-    reference_value=60,
-    equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
-    register_entry="STK-D40",
-)
-"""The shortest streak that can count as a trail, whatever the batch median.
-
-Clean frames of that session had a longest region of 29 to 44 pixels (the
-largest bright stars). The trailed frame had one of 396.
-"""
-
-SOFT_FWHM_MULTIPLE = TunedParameter(
-    name="shared.soft_fwhm_multiple",
-    default=1.25,
-    unit="× median FWHM",
-    description="Multiple of the median star width above which a frame is soft.",
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.RELATIVE,
-    register_entry="STK-D39",
-)
-"""A frame whose star width exceeds this multiple of the median is soft.
-
-Frames with a 10% wider median star width on 2026-10-02 looked acceptable.
-The clearly soft frame (frame 092, 5.4 pixels against 3.75) was 1.43 times
-the median.
-"""
-
 POINTING_MINIMUM_VOTES = TunedParameter(
     name="shared.pointing_minimum_votes",
     default=15,
@@ -263,27 +181,9 @@ POINTING_MINIMUM_VOTES = TunedParameter(
 
 The match counts pairs of stars (150 per frame at most, so 22,500 pairs)
 whose offsets fall in one 12-pixel window. On a 3008 x 3008 frame chance
-alone puts about 0.4 pairs in such a window, and the raw-frame check's own
-limit for a lost match is 5. Frames of NGC 7331 that point at the same field
-gave 40 to 140 agreeing pairs; 15 keeps a wide margin over chance and below
-the genuine matches.
-"""
-
-SHIFT_FRACTION_OF_WIDTH = TunedParameter(
-    name="shared.shift_fraction_of_width",
-    default=0.015,
-    unit="fraction",
-    description="Frame-to-frame shift, as a fraction of the frame width, above which a frame has jumped.",
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.RELATIVE,
-    register_entry="STK-D39",
-)
-"""A move larger than this share of the frame width is flagged as a jump.
-
-A deliberate dither of a few guide pixels moves the field 5 to 8 pixels
-(0.2% of the 3008-pixel width). The field jump of 2026-10-02 moved it 375
-pixels (12%).
+alone puts about 0.4 pairs in such a window. Frames of NGC 7331 that point at
+the same field gave 40 to 140 agreeing pairs; 15 keeps a wide margin over
+chance and below the genuine matches.
 """
 
 TRAIL_MIN_DIAGONAL_FRACTION = TunedParameter(
@@ -1036,142 +936,4 @@ def measure_raw_frame(path: str, trail_min_diagonal_fraction: float | None = Non
         "bright_star_flux_adu": bright_star_flux,
         "sky_grid_adu": measure_sky_grid(image).tolist(),
         "_stars": stars,
-    }
-
-
-def flag_frames(measurements: Sequence[dict[str, Any]]) -> None:
-    """Add a ``flags`` list to each measurement, judged against the batch.
-
-    A frame is flagged when it shows any of these: a star count under
-    `LOW_STAR_FRACTION` or over `HIGH_STAR_MULTIPLE` times the batch median,
-    a faint straight trail, a bright streak much longer than the batch's,
-    stars much wider than the batch's, a lost match to the
-    previous frame, or a large move since it.
-
-    Parameters
-    ----------
-    measurements : `Sequence` [`dict`]
-        Output of `measure_raw_frame`, in time order, each already holding
-        ``shift_from_previous_px`` (or `None` for the first frame).
-    """
-    star_median = statistics.median(m["star_count"] for m in measurements)
-    trail_median = statistics.median(m["longest_trail_px"] for m in measurements)
-    widths = [m["fwhm_px"] for m in measurements if m["fwhm_px"] is not None]
-    fwhm_median = statistics.median(widths) if widths else None
-    low_star_fraction = resolve(LOW_STAR_FRACTION).value
-    high_star_multiple = resolve(HIGH_STAR_MULTIPLE).value
-    trail_limit = max(resolve(TRAIL_FLOOR_PIXELS).value, resolve(TRAIL_MULTIPLE).value * trail_median)
-    soft_fwhm_multiple = resolve(SOFT_FWHM_MULTIPLE).value
-    shift_fraction_of_width = resolve(SHIFT_FRACTION_OF_WIDTH).value
-
-    for index, measurement in enumerate(measurements):
-        flags: list[str] = []
-        if index > 0 and measurement.get("shift_from_previous_px") is None:
-            flags.append(
-                "Could not match its stars to the previous frame: "
-                "the field moved far or the stars are trailed."
-            )
-        if len(measurements) > 1 and measurement["star_count"] < low_star_fraction * star_median:
-            flags.append(
-                f"Only {measurement['star_count']} stars against a typical {star_median:.0f}: "
-                "trailed or clouded."
-            )
-        if len(measurements) > 1 and measurement["star_count"] > high_star_multiple * star_median:
-            flags.append(
-                f"{measurement['star_count']} stars against a typical {star_median:.0f}: "
-                "more bright regions than stars alone explain (a trail, light leak or hot pixels)."
-            )
-        if measurement.get("line_trail_px"):
-            flags.append(
-                f"A faint straight trail {measurement['line_trail_px']} px long at "
-                f"{measurement['line_trail_angle_deg']:.1f} degrees: a satellite or aircraft."
-            )
-        if len(measurements) > 1 and measurement["longest_trail_px"] > trail_limit:
-            flags.append(f"A star streak {measurement['longest_trail_px']} px long: trailed.")
-        if (
-            len(measurements) > 1
-            and fwhm_median is not None
-            and measurement["fwhm_px"] is not None
-            and measurement["fwhm_px"] > soft_fwhm_multiple * fwhm_median
-        ):
-            flags.append(
-                f"Star width {measurement['fwhm_px']:.1f} px against a typical {fwhm_median:.1f}: soft."
-            )
-        shift = measurement.get("shift_from_previous_px")
-        if (
-            shift is not None
-            and max(abs(shift[0]), abs(shift[1])) > shift_fraction_of_width * measurement["width_px"]
-        ):
-            flags.append(f"The field moved {shift[0]:+.0f}, {shift[1]:+.0f} px since the previous frame.")
-        measurement["flags"] = flags
-
-
-def check_raw_frames(
-    paths: Sequence[str] | None = None,
-    folder: str | None = None,
-    last_count: int | None = None,
-    trail_min_diagonal_fraction: float | None = None,
-) -> dict[str, Any]:
-    """Check raw light frames and flag the ones that stand out.
-
-    Parameters
-    ----------
-    paths : `Sequence` [`str`], optional
-        Frames to check, in time order. Used instead of `folder` if given.
-    folder : `str`, optional
-        A folder of ``*.fits`` frames, checked in file-name order.
-    last_count : `int`, optional
-        Check only the newest this many frames of `folder`.
-    trail_min_diagonal_fraction : `float`, optional
-        The shortest faint straight trail that counts, as a fraction of the
-        frame diagonal (default `TRAIL_MIN_DIAGONAL_FRACTION`).
-
-    Returns
-    -------
-    report : `dict`
-        ``frames`` (one dict per frame: the measurements,
-        ``shift_from_previous_px``, ``shift_matched_stars`` and ``flags``)
-        and ``batch`` (frame count, median star count, median star width,
-        flagged count).
-
-    Raises
-    ------
-    InvalidArgumentError
-        If neither `paths` nor `folder` is given.
-    """
-    if trail_min_diagonal_fraction is None:
-        trail_min_diagonal_fraction = resolve(TRAIL_MIN_DIAGONAL_FRACTION).value
-    if paths is None:
-        if folder is None:
-            raise InvalidArgumentError("Give either paths or a folder of FITS frames.")
-        paths = sorted(glob.glob(os.path.join(folder, "*.fits")))
-        if last_count:
-            paths = paths[-last_count:]
-    if not paths:
-        return {"frames": [], "batch": {"frame_count": 0}}
-
-    measurements = []
-    previous_stars: np.ndarray | None = None
-    for path in paths:
-        measurement = measure_raw_frame(path, trail_min_diagonal_fraction)
-        stars = measurement["_stars"]
-        shift, votes = _match_shift(previous_stars, stars) if previous_stars is not None else (None, 0)
-        measurement["shift_from_previous_px"] = list(shift) if shift is not None else None
-        measurement["shift_matched_stars"] = votes
-        previous_stars = stars
-        measurements.append(measurement)
-
-    flag_frames(measurements)
-    for measurement in measurements:
-        measurement.pop("_stars")
-        measurement.pop("width_px")
-    widths = [m["fwhm_px"] for m in measurements if m["fwhm_px"] is not None]
-    return {
-        "frames": measurements,
-        "batch": {
-            "frame_count": len(measurements),
-            "median_star_count": statistics.median(m["star_count"] for m in measurements),
-            "median_fwhm_px": statistics.median(widths) if widths else None,
-            "flagged_count": sum(1 for m in measurements if m["flags"]),
-        },
     }

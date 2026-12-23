@@ -13,14 +13,14 @@ import { UI_EVENTS } from '../common/types/backendTypes';
 
 describe('qualityQueryKeys', () => {
     it('starts every key with the shared prefix', () => {
-        expect(qualityQueryKeys.query({ target_id: 'M 13' }).slice(0, 1)).toEqual([...QUALITY_QUERY_KEY_PREFIX]);
-        expect(qualityQueryKeys.metrics().slice(0, 1)).toEqual([...QUALITY_QUERY_KEY_PREFIX]);
+        expect(qualityQueryKeys.frameStatuses('M 13').slice(0, 1)).toEqual([...QUALITY_QUERY_KEY_PREFIX]);
+        expect(qualityQueryKeys.nights().slice(0, 1)).toEqual([...QUALITY_QUERY_KEY_PREFIX]);
     });
 
     it('marks every quality query stale with one prefix call and leaves other queries alone', async () => {
         const client = new QueryClient();
-        client.setQueryData(qualityQueryKeys.query({ target_id: 'M 13' }), []);
-        client.setQueryData(qualityQueryKeys.metrics('frame.star_elongation'), []);
+        client.setQueryData(qualityQueryKeys.frameStatuses('M 13'), []);
+        client.setQueryData(qualityQueryKeys.nights(), []);
         client.setQueryData(['targetDataAvailability'], {});
 
         await client.invalidateQueries({ queryKey: QUALITY_QUERY_KEY_PREFIX });
@@ -34,18 +34,7 @@ describe('qualityQueryKeys', () => {
         expect(staleByKey.filter(([key, stale]) => key === 'quality' && stale)).toHaveLength(2);
     });
 
-    it('refreshes only the queries for the measured target and nights', () => {
-        const payload = { targetId: 'M 13', observingNightIds: ['2026-10-13'] };
-        expect(isAffectedByMeasurement(qualityQueryKeys.query({ target_id: 'M 13' }), payload)).toBe(true);
-        expect(isAffectedByMeasurement(qualityQueryKeys.query({ target_id: 'M 57' }), payload)).toBe(false);
-        expect(isAffectedByMeasurement(qualityQueryKeys.query({ observing_night_id: '2026-10-13' }), payload)).toBe(true);
-        expect(isAffectedByMeasurement(qualityQueryKeys.query({ observing_night_id: '2026-10-01' }), payload)).toBe(false);
-        expect(isAffectedByMeasurement(qualityQueryKeys.query({ metric: 'frame.star_elongation' }), payload)).toBe(true);
-        expect(isAffectedByMeasurement(qualityQueryKeys.metrics(), payload)).toBe(true);
-        expect(isAffectedByMeasurement(['targetDataAvailability'], payload)).toBe(false);
-    });
-
-    it('names the event the backend sends when rows were stored', () => {
+    it('names the event the backend sends when frames were measured', () => {
         expect(UI_EVENTS['quality:measured']).toBe('quality:measured');
     });
 });
@@ -64,7 +53,8 @@ describe('advisory, performance and plan key builders', () => {
         expect(isAffectedByMeasurement(qualityQueryKeys.nights(), payload)).toBe(true);
     });
 
-    it('keeps the plan reads out of the measurement refresh', () => {
+    it('keeps other reads out of the measurement refresh', () => {
+        expect(isAffectedByMeasurement(['targetDataAvailability'], payload)).toBe(false);
         expect(isAffectedByMeasurement([...PLAN_QUERY_KEY_PREFIX, 'list'], payload)).toBe(false);
     });
 });

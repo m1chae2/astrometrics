@@ -312,12 +312,6 @@ CLASSIFICATION_RULES = (
         "Brings new data from the telescope computer into the library. Never deletes.",
     ),
     _rule(
-        r"^quality_frames_measure$",
-        "compute",
-        "high",
-        "Measures frames and returns statistics. Saves nothing.",
-    ),
-    _rule(
         r"^planner_sky_get_visibility$",
         "compute",
         "high",
@@ -364,13 +358,10 @@ CLASSIFICATION_RULES = (
         "Reads the job history. The logs database is opened read-only.",
     ),
     _rule(
-        r"^(quality_records_query|quality_records_get_metrics?|target_frames_query)$",
+        r"^target_frames_query$",
         "observe",
         "high",
-        (
-            "Reads stored quality measurements, the fixed list of metric declarations, "
-            "or a target's frame records. Writes nothing."
-        ),
+        "Reads a target's frame records. Writes nothing.",
     ),
     _rule(
         r"^calibration_query$",

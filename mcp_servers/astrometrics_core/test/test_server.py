@@ -24,7 +24,7 @@ from astrometricslib.arguments import Page
 from mcp_servers.astrometrics_core.definition import CLIENT_LIMITS, MANIFEST_PATH, build_registry
 from mcp_servers.common.profile import load_manifest
 from mcp_servers.common.reflection import register_reflected_tools
-from mcp_servers.common.tool_registry import MAXIMUM_REPLY_BYTES, ToolRegistry
+from mcp_servers.common.tool_registry import ToolRegistry
 
 pytestmark = pytest.mark.anyio
 
@@ -64,8 +64,6 @@ def test_the_main_sub_apis_are_reflected(registry: ToolRegistry) -> None:
         "jobs_get_checks",
         "star_query",
         "processing_stacking_compare",
-        "quality_records_query",
-        "quality_records_get_metrics",
         "calibration_query",
         "typegen_contract_validator",
     ):
@@ -84,20 +82,6 @@ async def test_a_reflected_tool_runs(registry: ToolRegistry) -> None:
     reply = await registry.execute("target_query", {})
     assert reply
     assert reply[0].type == "text"
-
-
-def test_frame_quality_has_the_documented_arguments(registry: ToolRegistry) -> None:
-    """`quality_frames_measure` takes a frame choice and optional settings."""
-    schema = registry.tools["quality_frames_measure"]["tool_def"].input_schema
-    assert set(schema["properties"]) == {
-        "frames",
-        "include",
-        "trend_frames",
-        "trend_threshold_pct",
-        "bias_level_adu",
-        "predict_exposure_s",
-    }
-    assert schema.get("required") == ["frames"]
 
 
 def test_jobs_query_has_the_documented_arguments(registry: ToolRegistry) -> None:
@@ -209,59 +193,6 @@ def test_an_equipment_list_can_read_each_cameras_profile() -> None:
 
     assert reply["items"][0]["id"] == "setup"
     assert reply["items"][0]["camera"]["profile"]["is_generic_fallback"] is False
-
-
-def test_the_quality_root_replaces_the_diagnostics_tools(registry: ToolRegistry) -> None:
-    """Quality tools are named ``quality_*``; none is ``diagnostics_*``."""
-    names = set(registry.tools)
-    assert not [name for name in names if name.startswith("diagnostics_")]
-    assert {"quality_frames_measure", "processing_stacking_compare"} <= names
-    assert "quality_check_spectral_frames" not in names
-
-
-def test_the_stored_quality_query_has_the_documented_arguments(registry: ToolRegistry) -> None:
-    """`quality_records_query` offers the stored-read filters, all optional."""
-    schema = registry.tools["quality_records_query"]["tool_def"].input_schema
-    assert set(schema["properties"]) == {
-        "metric",
-        "level",
-        "target",
-        "night",
-        "camera",
-        "telescope",
-        "since",
-        "until",
-        "latest_only",
-        "variant",
-        "library_only",
-        "limit",
-        "offset",
-    }
-    assert not schema.get("required")
-
-
-async def test_quality_metrics_reply_is_json_under_the_size_limit(registry: ToolRegistry) -> None:
-    """The metric list fits one reply; the levels are a list of names."""
-    reply = await registry.execute("quality_records_get_metrics", {"checkpoint": "frame"})
-    assert len(reply[0].text.encode()) < MAXIMUM_REPLY_BYTES
-    specs = json.loads(reply[0].text)
-    assert specs
-    for spec in specs:
-        assert spec["checkpoint"] == "frame"
-        assert isinstance(spec["levels"], list)
-        assert all(isinstance(level, str) for level in spec["levels"])
-        assert isinstance(spec["decisions"], list)
-    one = json.loads(
-        (await registry.execute("quality_records_get_metric", {"name": specs[0]["name"]}))[0].text
-    )
-    assert one["name"] == specs[0]["name"]
-
-
-def test_quality_metrics_offers_optional_arguments(registry: ToolRegistry) -> None:
-    """`quality_records_get_metrics` takes an optional `checkpoint`."""
-    schema = registry.tools["quality_records_get_metrics"]["tool_def"].input_schema
-    assert set(schema["properties"]) == {"checkpoint"}
-    assert not schema.get("required")
 
 
 def test_star_query_lists_a_page_of_stars_for_an_ai_client(registry: ToolRegistry) -> None:

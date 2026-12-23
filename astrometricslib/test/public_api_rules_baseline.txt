@@ -9,5 +9,4 @@
 # Rules: verb, banned-argument(<name>), no-default(<name>), no-return-annotation,
 # return-union, bool-return, unit-suffix(<name>), depth, fold, owner.
 
-astrometrics.quality.frames: fold
-astrometrics.quality.stacks: fold
+astrometrics.quality.records: fold

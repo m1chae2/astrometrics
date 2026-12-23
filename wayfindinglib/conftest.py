@@ -36,5 +36,5 @@ def forget_camera_caches() -> None:
     """
     from wayfindinglib.analytics.result_quality import library_inputs
 
-    library_inputs._CAMERA_OBSERVATIONS_CACHE.invalidate()
+    library_inputs._OBSERVATIONS_CACHE.invalidate()
     library_inputs._SKY_MODEL_CACHE.invalidate()

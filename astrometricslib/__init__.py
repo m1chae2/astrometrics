@@ -29,8 +29,7 @@ settings by itself::
   sets fit some light frames, how good each set is, and each camera's gain
   and read noise. Its `frames` child adds, rescans and measures the files.
 - `quality` (`QualityRecords`): its `records` read the stored quality
-  measurements and the metric list; `frames`, `stacks`, `detections` and
-  `blocks` measure raw frames, stacks and single images.
+  measurements.
 - `visualization` (`Visualization`): draw frames and stacks as pictures and
   plot results.
 - `jobs` (`Jobs`): the history of running and finished jobs, their logs and
@@ -217,8 +216,7 @@ class Astrometrics:
         The history of running and completed jobs, their logs and their
         checks.
     quality : `QualityRecords`
-        The start of every quality read: stored measurements, the metric
-        list, and live checks of raw frames and stacks.
+        The stored quality measurements.
     equipment : `Equipment`
         Every set of equipment the observatory used together.
     catalogs : `LocalCatalogs`
@@ -291,13 +289,7 @@ class Astrometrics:
             drivers=drivers,
         )
         self.visualization = Visualization(self.config, self._catalog_access)
-        self.quality = QualityRecords(
-            self.config,
-            self._catalog_access,
-            targets=self.targets,
-            calibration_library=lambda: self.calibration._calibration_library,
-            drivers=drivers,
-        )
+        self.quality = QualityRecords(self.config)
         self.jobs = Jobs(self.config, self._catalog_access)
         self.equipment = Equipment(self.config, targets=self.targets)
         self.catalogs = LocalCatalogs(self.config)

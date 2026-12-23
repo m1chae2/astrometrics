@@ -42,15 +42,9 @@ def add_frames(library: Library, day: int, count: int = 30, **overrides: Any) ->
             "target_id": "Target",
             "timestamp": start + 60.0 * index,
             "exposure_s": 30.0,
-            "filter_name": "Luminance",
             "is_spectral": False,
             "sensor_temperature_c": -10.0,
-            "saturated_pixel_fraction": 0.0,
-            "background_adu": 100.0,
             "star_width_arcsec": 5.5,
-            "roundness": 0.86,
-            "altitude_deg": 50.0,
-            "pixel_scale_arcsec": 2.0,
         }
         fields.update(overrides)
         library.frames.append(CaptureFrame(**fields))
@@ -89,5 +83,5 @@ def record_good_history(observatory: Observatory, library: Library, nights: int 
     """Record several ordinary nights of guiding, frames and Ekos captures."""
     for day in range(nights):
         record_guiding_night(observatory, day)
-        add_frames(library, day, star_width_arcsec=5.2 + 0.1 * day, roundness=0.86 + 0.005 * day)
+        add_frames(library, day, star_width_arcsec=5.2 + 0.1 * day)
         record_ekos_captures(observatory, day, 30)

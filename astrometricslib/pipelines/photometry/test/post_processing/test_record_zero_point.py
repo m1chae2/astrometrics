@@ -41,7 +41,6 @@ from astrometricslib.pipelines.photometry.test.conformance_fixture import (
     photometry_emitted_measurements,
     photometry_fixture_gates,
     photometry_fixture_inputs,
-    photometry_fixture_metrics,
 )
 from astrometricslib.pipelines.pipeline_base import PipelineRequest
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
@@ -258,7 +257,6 @@ def test_the_runner_stores_the_frames_of_two_sessions_once(
     assert len(gaia) == 12
     assert len({row.subject.subject_id for row in gaia}) == 12
     again = rq.record_photometry_quality(
-        summary.photometry_metrics,
         list(summary.gates),
         rq.PhotometryRunInputs(session_zero_points=result.payload["all_session_zero_points"]),
         PipelineRunContext(
@@ -290,9 +288,7 @@ def test_an_error_in_the_zero_point_step_does_not_drop_the_run_rows(
         raise RuntimeError("zero point step broke")
 
     monkeypatch.setattr(rq, "zero_point_measurements", explode)
-    new_count = rq.record_photometry_quality(
-        photometry_fixture_metrics(), photometry_fixture_gates(), photometry_fixture_inputs(), CONTEXT
-    )
+    new_count = rq.record_photometry_quality(photometry_fixture_gates(), photometry_fixture_inputs(), CONTEXT)
     rows = store.query(target_id="M 99", latest_only=False)
     assert new_count == len(rows) > 0
     assert not any(row.metric in PHOTOMETRY_ZERO_POINT_METRIC_NAMES for row in rows)

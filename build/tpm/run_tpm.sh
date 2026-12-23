@@ -80,7 +80,7 @@ set -euo pipefail
 #                         browser flow. Takes a heavy-work slot (build/agent_tools/common.sh). With --real-snapshot it
 #                         works on your real data through the overlay, under a write lock; see README.md "Processing runs"
 #     --processing-camera CAMERA  only the frames of this camera are stacked (default "ZWO ASI 533MM Pro")
-#     --processing-steps LIST     analysis steps after the stack, comma separated: photometry, frame_measurements,
+#     --processing-steps LIST     analysis steps after the stack, comma separated: photometry,
 #                         stack_comparison (default: all three)
 #     --processing-dry-run        find the target's frames and check the files; start no job
 #   Set CHROME_PATH to the Chrome, Chromium or Brave executable if it is not in a usual place.
@@ -129,7 +129,7 @@ SEAL=1
 #: The processing scenario (empty for the display flow): the target to stack and analyze.
 PROCESSING_TARGET=""
 PROCESSING_CAMERA="ZWO ASI 533MM Pro"
-PROCESSING_STEPS="photometry,frame_measurements,stack_comparison"
+PROCESSING_STEPS="photometry,stack_comparison"
 PROCESSING_DRY_RUN=0
 ORIGINAL_ARGUMENTS=("$@")
 while [ $# -gt 0 ]; do

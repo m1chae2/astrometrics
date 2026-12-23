@@ -26,19 +26,19 @@ def raw_frame_quality() -> dict[str, dict[str, float]]:
     Returns
     -------
     measured : `dict` [`str`, `dict` [`str`, `float`]]
-        Numbers by frame name, plus a ``"batch"`` group.
+        Numbers by frame name.
     """
     return measurements.measure_raw_frame_quality()
 
 
-@pytest.mark.parametrize("group", [*measurements.LUMINANCE_FRAMES, "batch"])
+@pytest.mark.parametrize("group", measurements.LUMINANCE_FRAMES)
 def test_raw_frame_quality_matches_pins(
     golden: Any, raw_frame_quality: dict[str, dict[str, float]], group: str
 ) -> None:
     """Star count, FWHM, sky, noise and saturation of a light match the pins.
 
-    Light 020 is pinned with 934 stars, against 602 to 635 in the other four,
-    and with two flags. That is correct. A faint straight streak (a satellite
+    Light 020 is pinned with 934 stars, against 602 to 635 in the other four.
+    That is correct. A faint straight streak (a satellite
     or an aircraft) crosses the frame. It is too faint to count as a region of
     its own, but it lifts about 360 faint stars under it above the check's
     cut-off. No star of the photometry pins lies within 25 pixels of it.
@@ -50,7 +50,7 @@ def test_raw_frame_quality_matches_pins(
     raw_frame_quality : `dict`
         The measurements of all five lights.
     group : `str`
-        One light's name, or ``"batch"`` for the batch medians.
+        One light's name.
     """
     golden.check("raw_frame_quality", group, raw_frame_quality[group])
 
@@ -87,19 +87,16 @@ def test_fwhm_of_brightest_stars_matches_pins(
     golden.check("fwhm_top5", measurements.DETECTION_FRAME, measurements.measure_fwhm(detection_frame[0]))
 
 
-def test_spectral_frame_check_matches_pins(golden: Any) -> None:
-    """Zero-order finder result, tilt, streak width and peak-to-sky match.
+def test_spectral_streak_matches_pins(golden: Any) -> None:
+    """The tilt of the streak and its contrast match the pins.
 
     Parameters
     ----------
     golden : `GoldenStore`
         The pinned numbers.
     """
-    data, _ = measurements.load_frame(measurements.SPECTRAL_FRAME)
     path = measurements.frame_path(measurements.SPECTRAL_FRAME)
-    golden.check(
-        "spectral_frame", measurements.SPECTRAL_FRAME, measurements.measure_spectral_frame(data, path)
-    )
+    golden.check("spectral_frame", measurements.SPECTRAL_FRAME, measurements.measure_spectral_frame(path))
 
 
 def test_photometry_pre_s2_matches_pins(

@@ -1100,7 +1100,6 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         ]
         if measurement_context is not None:
             record_photometry_quality(
-                summary.photometry_metrics,
                 gates,
                 PhotometryRunInputs(
                     comparison_sets=comparison_sets,

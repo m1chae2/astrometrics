@@ -12,17 +12,14 @@ five luminance lights those rules were measured on.
 
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
 from astropy.io import fits
 
 from astrometricslib._internal.drivers import camera_profile_store
-from astrometricslib.api.quality import QualityRecords
 from astrometricslib.foundation.config import AppConfiguration, _TomlSectionedConfig
 from astrometricslib.foundation.errors import ConfigurationError
-from astrometricslib.models.target import FrameCapture
 from astrometricslib.pipelines.shared.quality import raw_frame_check
 from astrometricslib.test.golden import measurements as golden_frames
 from astrometricslib.test.synthetic.photometry_frame import SyntheticStar, make_photometry_frame
@@ -85,121 +82,39 @@ def _frame(
     return np.clip(image, 0, 65535).astype(np.uint16)
 
 
-def _write_batch(folder: Path, frames: list[np.ndarray]) -> None:
-    """Write `frames` as numbered FITS files in `folder`."""
-    for index, frame in enumerate(frames):
-        fits.PrimaryHDU(frame).writeto(folder / f"Target_Light_Luminance_{index:03d}.fits")
-
-
-def _clean_batch(count: int = 5) -> list[np.ndarray]:
-    """Build `count` clean frames that differ only in their noise.
+def _measure(folder: Path, **changes: Any) -> dict[str, Any]:
+    """Write one made-up frame and measure it.
 
     Returns
     -------
-    frames : `list` [`numpy.ndarray`]
-        The frames.
+    measurement : `dict`
+        What `measure_raw_frame` gives.
     """
-    return [_frame(seed=seed) for seed in range(count)]
+    path = folder / "frame.fits"
+    fits.PrimaryHDU(_frame(**changes)).writeto(path, overwrite=True)
+    return raw_frame_check.measure_raw_frame(str(path))
 
 
-def test_a_clean_batch_is_not_flagged(tmp_path: Path) -> None:
-    """Frames that differ only in noise raise no flags."""
-    _write_batch(tmp_path, _clean_batch())
+def test_lost_trailed_and_soft_stars_show_in_the_numbers(tmp_path: Path) -> None:
+    """Each fault moves its own number away from that of a clean frame."""
+    clean = _measure(tmp_path, seed=0)
 
-    report = raw_frame_check.check_raw_frames(folder=str(tmp_path))
-
-    assert report["batch"]["frame_count"] == 5
-    assert report["batch"]["flagged_count"] == 0
-
-
-def test_a_frame_that_lost_its_stars_is_flagged(tmp_path: Path) -> None:
-    """A frame with a fifth of the stars reads as trailed or clouded."""
-    _write_batch(tmp_path, [*_clean_batch(4), _frame(star_fraction=0.2, seed=9)])
-
-    flags = raw_frame_check.check_raw_frames(folder=str(tmp_path))["frames"][-1]["flags"]
-
-    assert any("trailed or clouded" in flag for flag in flags)
+    assert _measure(tmp_path, star_fraction=0.2, seed=9)["star_count"] < 0.5 * clean["star_count"]
+    assert _measure(tmp_path, trail_length=90, seed=9)["longest_trail_px"] > 60 > clean["longest_trail_px"]
+    assert _measure(tmp_path, sigma_x=2.6, sigma_y=2.6, seed=9)["fwhm_px"] > 1.3 * clean["fwhm_px"]
 
 
-def test_a_trailed_frame_is_flagged_for_its_streaks(tmp_path: Path) -> None:
-    """Stars smeared 90 pixels long are caught as trails."""
-    _write_batch(tmp_path, [*_clean_batch(4), _frame(trail_length=90, seed=9)])
+def test_the_shift_between_two_frames_is_measured(tmp_path: Path) -> None:
+    """A dither of 5 pixels is found to within a pixel."""
+    first, second = (
+        _measure(tmp_path, seed=seed, shift=shift)["_stars"]
+        for seed, shift in ((0, (0.0, 0.0)), (1, (3.0, -4.0)))
+    )
+    shift = raw_frame_check.measure_field_shift(first, second, (_SIZE, _SIZE))
 
-    last = raw_frame_check.check_raw_frames(folder=str(tmp_path))["frames"][-1]
-
-    assert last["longest_trail_px"] > 60
-    assert any("streak" in flag for flag in last["flags"])
-
-
-def test_a_soft_frame_is_flagged_for_its_star_width(tmp_path: Path) -> None:
-    """Stars 1.6 times as wide as the rest read as soft."""
-    _write_batch(tmp_path, [*_clean_batch(4), _frame(sigma_x=2.6, sigma_y=2.6, seed=9)])
-
-    flags = raw_frame_check.check_raw_frames(folder=str(tmp_path))["frames"][-1]["flags"]
-
-    assert any("soft" in flag for flag in flags)
-
-
-def test_the_raw_check_no_longer_measures_roundness(tmp_path: Path) -> None:
-    """Trailing is judged on the stored elongation, so no roundness is made."""
-    _write_batch(tmp_path, [*_clean_batch(4), _frame(sigma_x=2.4, sigma_y=1.2, seed=9)])
-
-    last = raw_frame_check.check_raw_frames(folder=str(tmp_path))["frames"][-1]
-
-    assert "roundness" not in last
-    assert not any("elongated" in flag for flag in last["flags"])
-
-
-def test_the_shift_between_frames_is_measured_and_a_jump_flagged(tmp_path: Path) -> None:
-    """A 5 px dither is reported quietly; a 60 px move is flagged."""
-    frames = [_frame(seed=0), _frame(shift=(3.0, -4.0), seed=1), _frame(shift=(63.0, -4.0), seed=2)]
-    _write_batch(tmp_path, frames)
-
-    report = raw_frame_check.check_raw_frames(folder=str(tmp_path))["frames"]
-
-    assert report[0]["shift_from_previous_px"] is None
-    assert report[1]["shift_from_previous_px"] == pytest.approx([3.0, -4.0], abs=1.0)
-    assert report[1]["flags"] == []
-    assert report[2]["shift_from_previous_px"] == pytest.approx([60.0, 0.0], abs=1.0)
-    assert any("moved" in flag for flag in report[2]["flags"])
-
-
-def test_last_count_checks_only_the_newest_frames(tmp_path: Path) -> None:
-    """The newest two of five frames are the ones measured."""
-    _write_batch(tmp_path, _clean_batch())
-
-    report = raw_frame_check.check_raw_frames(folder=str(tmp_path), last_count=2)
-
-    assert [Path(f["path"]).name for f in report["frames"]] == [
-        "Target_Light_Luminance_003.fits",
-        "Target_Light_Luminance_004.fits",
-    ]
-
-
-def test_an_empty_folder_gives_an_empty_report(tmp_path: Path) -> None:
-    """No frames is not an error."""
-    assert raw_frame_check.check_raw_frames(folder=str(tmp_path)) == {
-        "frames": [],
-        "batch": {"frame_count": 0},
-    }
-
-
-def test_the_diagnostics_api_runs_the_check_on_a_targets_frames(tmp_path: Path) -> None:
-    """``quality.frames.measure`` runs the batch check on a target's lights."""
-    from astrometricslib.models.target import FrameRecord, Target
-
-    _write_batch(tmp_path, _clean_batch(3))
-    frames = [
-        FrameRecord(path=str(path), capture=FrameCapture(camera="ZWO ASI533", started_at=float(number)))
-        for number, path in enumerate(sorted(tmp_path.glob("*.fits")))
-    ]
-
-    diagnostics = QualityRecords(AppConfiguration(), MagicMock())
-    report = diagnostics.frames.measure(Target(id="T", frames=frames).frames).checks
-
-    assert report is not None
-    assert report.batch["frame_count"] == 3
-    assert report.frames_checked == 3
+    assert shift is not None
+    assert shift[:2] == pytest.approx((3.0, -4.0), abs=1.0)
+    assert shift[3] is False
 
 
 def _use_camera_profiles(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, d5300_threshold_adu: float) -> None:
@@ -384,37 +299,31 @@ def _star_field_with_trail(trail_peak_adu: float, seed: int = 0) -> np.ndarray:
     return np.clip(image, 0, 65535).astype(np.uint16)
 
 
-def test_a_faint_trail_under_the_region_cut_off_is_found_and_flagged(tmp_path: Path) -> None:
+def test_a_faint_trail_under_the_region_cut_off_is_found(tmp_path: Path) -> None:
     """A 4-pixel-wide trail 100 ADU high is reported with its length and angle.
 
     The trail is below the star detector's cut-off, so the longest-streak
-    measurement stays short and the old streak flag stays quiet. The line
-    detector still finds it.
+    measurement stays short. The line detector still finds it.
     """
     fits.PrimaryHDU(_star_field_with_trail(100.0)).writeto(tmp_path / "Target_Light_Luminance_000.fits")
     expected_length = np.hypot(_LINE_END[0] - _LINE_START[0], _LINE_END[1] - _LINE_START[1])
     expected_angle = np.degrees(np.arctan2(_LINE_END[1] - _LINE_START[1], _LINE_END[0] - _LINE_START[0]))
 
     measurement = raw_frame_check.measure_raw_frame(str(tmp_path / "Target_Light_Luminance_000.fits"))
-    raw_frame_check.flag_frames([measurement])
 
-    assert measurement["longest_trail_px"] < raw_frame_check.TRAIL_FLOOR_PIXELS.reference_value
+    assert measurement["longest_trail_px"] < 60
     assert measurement["line_trail_px"] == pytest.approx(expected_length, rel=0.1)
     assert measurement["line_trail_angle_deg"] == pytest.approx(expected_angle, abs=1.5)
-    assert any("straight trail" in flag and "degrees" in flag for flag in measurement["flags"])
-    assert not any("streak" in flag for flag in measurement["flags"])
 
 
 def test_a_star_field_without_a_trail_has_no_line(tmp_path: Path) -> None:
-    """A star field with no trail painted reports no line and no flags."""
+    """A star field with no trail painted reports no line."""
     fits.PrimaryHDU(_star_field_with_trail(0.0)).writeto(tmp_path / "clean.fits")
 
     measurement = raw_frame_check.measure_raw_frame(str(tmp_path / "clean.fits"))
-    raw_frame_check.flag_frames([measurement])
 
     assert measurement["line_trail_px"] == 0
     assert measurement["line_trail_angle_deg"] is None
-    assert measurement["flags"] == []
 
 
 def test_the_shortest_trail_is_set_by_the_diagonal_fraction(tmp_path: Path) -> None:
@@ -426,63 +335,6 @@ def test_the_shortest_trail_is_set_by_the_diagonal_fraction(tmp_path: Path) -> N
 
     assert strict["line_trail_px"] == 0
     assert default["line_trail_px"] > 0
-
-
-def _counts_batch(star_counts: list[int]) -> list[dict[str, Any]]:
-    """Build bare measurements that differ only in star count.
-
-    Parameters
-    ----------
-    star_counts : `list` [`int`]
-        The star count of each frame, in time order.
-
-    Returns
-    -------
-    measurements : `list` [`dict`]
-        Measurements ready for `flag_frames`, with matching star widths and
-        no shift, trail or saturation to flag.
-    """
-    return [
-        {
-            "star_count": count,
-            "longest_trail_px": 30,
-            "line_trail_px": 0,
-            "line_trail_angle_deg": None,
-            "fwhm_px": 3.5,
-            "width_px": 3008,
-            "shift_from_previous_px": None if index == 0 else [1.0, 1.0],
-        }
-        for index, count in enumerate(star_counts)
-    ]
-
-
-def test_a_star_count_far_above_the_batch_median_is_flagged() -> None:
-    """900 regions against a median of 620 (1.45 times) is flagged."""
-    batch = _counts_batch([600, 610, 620, 630, 900])
-
-    raw_frame_check.flag_frames(batch)
-
-    assert [m["flags"] for m in batch[:4]] == [[], [], [], []]
-    assert len(batch[4]["flags"]) == 1
-    assert "900 stars against a typical 620" in batch[4]["flags"][0]
-
-
-def test_a_star_count_just_under_the_high_limit_is_not_flagged() -> None:
-    """A count 1.38 times the median stays under the 1.4 limit."""
-    batch = _counts_batch([600, 600, 600, 600, 828])
-
-    raw_frame_check.flag_frames(batch)
-
-    assert all(m["flags"] == [] for m in batch)
-
-
-def test_the_high_count_rule_needs_more_than_one_frame() -> None:
-    """One frame has no batch to compare with, so it cannot be too high."""
-    batch = _counts_batch([5000])
-
-    raw_frame_check.flag_frames(batch)
-
-    assert batch[0]["flags"] == []
 
 
 def _m13_paths() -> list[str]:
@@ -502,24 +354,17 @@ def _m13_paths() -> list[str]:
     return [str(path) for path in paths]
 
 
-def test_the_real_m13_lights_flag_only_the_frame_with_the_faint_trail() -> None:
-    """Only frame 020 is flagged, for its trail and its star count.
+def test_only_one_of_the_real_m13_lights_has_a_straight_trail() -> None:
+    """Frame 020 carries a trail about 3190 px long at 57.2 degrees.
 
-    Frames 019, 021, 022 and 023 stay clean. Frame 020 carries a satellite
-    or aircraft trail about 3190 px long at 57.2 degrees. It holds 934
-    bright regions against a batch median of 624.
+    It is that of a satellite or an aircraft.
     """
-    report = raw_frame_check.check_raw_frames(paths=_m13_paths())
+    frames = {Path(path).stem[-3:]: raw_frame_check.measure_raw_frame(path) for path in _m13_paths()}
 
-    flags = {Path(f["path"]).stem[-3:]: f["flags"] for f in report["frames"]}
-    trailed = next(f for f in report["frames"] if f["path"].endswith("020.fits"))
-    assert [n for n, frame_flags in flags.items() if frame_flags] == ["020"]
-    assert any("straight trail" in flag for flag in flags["020"])
-    assert any("934 stars against a typical 624" in flag for flag in flags["020"])
+    trailed = frames.pop("020")
     assert trailed["line_trail_px"] == pytest.approx(3190, rel=0.05)
     assert trailed["line_trail_angle_deg"] == pytest.approx(57.2, abs=1.0)
-    assert report["batch"]["flagged_count"] == 1
-    assert all(f["line_trail_px"] == 0 for f in report["frames"] if not f["path"].endswith("020.fits"))
+    assert all(frame["line_trail_px"] == 0 for frame in frames.values())
 
 
 def test_a_bayer_header_marks_the_measurement_as_a_colour_camera(tmp_path: Path) -> None:

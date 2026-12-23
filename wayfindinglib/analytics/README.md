@@ -19,7 +19,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 | --- | --- |
 | `frame_sharing.py` | Decides which frames belong to which observation |
 | `observation_reading.py` | Gives an observation its counts and status, and gives new nights an observation |
-| `capture_history.py` | Reads the light frames of the equipment and their stored measurements |
+| `capture_history.py` | Reads the light frames of the equipment and their star widths |
 | `camera_profiles.py` | Finds the noise profile of a camera from any spelling of its name |
 | `performance_envelope.py`, `envelope_assembly.py` | Work out the limits of the equipment, and gather the records they need |
 | `alignment_sessions.py` | Groups plate solves by target and measures drift and jitter |

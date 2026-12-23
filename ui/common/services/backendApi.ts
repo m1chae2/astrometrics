@@ -315,7 +315,6 @@ export interface ActionRegistry {
     "processing:cancel": { payload: { target_id: string }; response: CancelProcessingResult };
     "processing:status": { payload: { target_id: string }; response: { processing: boolean } };
     "processing:delete_job": { payload: { job_id: string }; response: boolean };
-    "quality:record_frame_measurements": { payload: { target_id: string; limit?: number }; response: { started: boolean; target_id: string } };
     // Stack some of a target's frames apart from its library stack and measure the noise of each result.
     "processing:stack_summary": { payload: { target: string; stack_path: string }; response: import('../types/backendTypes').StackSummary };
     // Makes a stack's preview picture again (a background job): the answer is the result, or the job to follow.
@@ -330,16 +329,13 @@ export interface ActionRegistry {
     // A typical frame of a frame's session and one reference star in both, for the Blink button (a read; nothing is stored).
     "quality:choose_blink_pair": { payload: { target: string; path: string }; response: import('../types/backendTypes').BlinkPair };
 
-    // Quality measurements: the stored ones, and what each metric means.
-    // Parameter names are snake_case (target_id, not targetId); the router
-    // drops names it does not know, so a misspelled filter is ignored.
-    "quality:query": { payload: { metric?: string; level?: import('../types/backendTypes').SubjectLevel; target_id?: string; observing_night_id?: string; camera_id?: string; telescope?: string; since?: string; row_ids?: number[]; latest_only?: boolean; variant?: string; library_only?: boolean }; response: import('../types/backendTypes').QualityMeasurement[] };
+    // The stored measurements of a target. Parameter names are snake_case (target_id, not targetId);
+    // the router drops names it does not know.
+    "quality:query": { payload: { target_id: string; level?: import('../types/backendTypes').SubjectLevel }; response: import('../types/backendTypes').QualityMeasurement[] };
     // The job history, read-only, the app's one job read. detail 'full' adds each job's stored input and
     // output numbers; 'warnings' lists the warnings one job detected (job_id required). `limit` is 1 to 500,
     // `lines` 1 to 100000; `before` pages back by creation time; `max_line_chars: null` keeps log lines whole.
     "jobs:query": { payload: { job_id?: string; target_id?: string; job_type?: string; status?: string; active_only?: boolean; detail?: 'summary' | 'full' | 'log_tail' | 'result' | 'warnings'; lines?: number; limit?: number; offset?: number; before?: string; max_line_chars?: number | null }; response: import('../types/backendTypes').JobQueryResult };
-    "quality:resolve_rows": { payload: { row_ids: number[] }; response: import('../types/backendTypes').QualityRowResolution };
-    "quality:metrics": { payload: { name?: string; checkpoint?: import('../types/backendTypes').Checkpoint; detail?: 'summary' | 'full' }; response: import('../types/backendTypes').MetricSummary[] | import('../types/backendTypes').MetricSpec[] };
 
     // Analysis
     "analysis:analyze_image": { payload: { target_id: string; filter_name?: string; image_files?: string[]; type?: string; stages?: ('astrometry' | 'photometry' | 'spectroscopy')[]; camera_id?: string; focal_length_mm?: number; force?: boolean; stack_path?: string }; response: AnalysisResult };
@@ -593,7 +589,6 @@ const IDEMPOTENT_READ_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
     'performance:get_limits',
     'plan:current_package',
     'plan:list_observations',
-    'quality:resolve_rows',
     'target:get_frame_statuses',
     'processing:stack_summary',
     'quality:set_aside_frames',

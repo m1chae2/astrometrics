@@ -52,7 +52,7 @@ class _Measurement:
     def __init__(self, fail_announce: bool = False) -> None:
         """Choose whether announcing raises."""
         self.announced: list[list[dict]] = []
-        self.started: list[str] = []
+        self.started: list[tuple[str, list[str]]] = []
         self.fail_announce = fail_announce
 
     def announce_summaries(self, summaries: Iterable[Mapping[str, Any]]) -> None:
@@ -67,22 +67,14 @@ class _Measurement:
             raise RuntimeError("socket gone")
         self.announced.append(list(summaries))
 
-    def start_frame_measurements(self, target_id: str, limit: int | None = None) -> dict:
-        """Record a start.
-
-        Returns
-        -------
-        result : `dict`
-            The reply the real service gives.
-        """
-        self.started.append(target_id)
-        return {"started": True, "target_id": target_id}
+    def start_measuring(self, target_id: str, paths: list[str]) -> None:
+        """Record a start."""
+        self.started.append((target_id, paths))
 
 
 SUMMARY = {
     "target_id": "M 13",
     "frames_measured": 2,
-    "rows_written": 26,
     "observing_night_ids": ["2026-10-13"],
 }
 
@@ -138,7 +130,7 @@ def test_a_library_reindex_starts_a_measurement_for_each_target_that_gained_fram
 
     assert service._reindex_library("job1") is True
 
-    assert measurement.started == ["M 13"]
+    assert measurement.started == [("M 13", ["/m13/new.fits"])]
 
 
 def _offline_service() -> IngestionService:

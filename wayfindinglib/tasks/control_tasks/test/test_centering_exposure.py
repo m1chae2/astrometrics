@@ -17,8 +17,9 @@ from typing import Any
 
 import pytest
 
-from astrometricslib import CaptureSetting, SkyPosition
-from astrometricslib._internal.quality import StoredCaptureSetting
+from astrometricslib import SkyPosition, Target
+from astrometricslib.models.test.frame_support import make_frame
+from wayfindinglib.analytics.result_quality import library_inputs
 from wayfindinglib.models.session.correction_config import CorrectionConfig
 from wayfindinglib.models.session.sky_rate_prediction import SkyRatePrediction
 from wayfindinglib.tasks.control_tasks import centering_exposure
@@ -35,6 +36,7 @@ from wayfindinglib.tasks.control_tasks.centering_exposure import (
     zero_point_ceiling,
 )
 from wayfindinglib.test.camera_profile_support import NO_CAMERAS, use_camera_profile
+from wayfindinglib.test.observatory_support import equipment_of
 
 FWHM_FOR_UNIT_SIGMA = 2.0 * math.sqrt(2.0 * math.log(2.0))
 """A star width of one Gaussian sigma, so the noise area is exactly 4 pi."""
@@ -162,61 +164,61 @@ def test_a_shallow_or_partial_catalog_is_a_lower_bound() -> None:
 NOW = datetime(2026, 11, 1, tzinfo=UTC).timestamp()
 
 
-class _Quality:
-    """Stands in for the library's quality measurements."""
+def _library(
+    sensitivities: list[float], widths: list[float], changes: dict[str, Any] | None = None, version: int = 2
+) -> SimpleNamespace:
+    """Build a library with one frame of the test camera for each value.
 
-    def __init__(
-        self, zero_points: list[float | None], widths: list[float], zero_point_setting: int | None = 1
-    ) -> None:
-        """Keep the values to give out, all for capture setting 1.
+    Parameters
+    ----------
+    sensitivities : `list` [`float`]
+        The magnitude that gives one electron per second, newest frame first.
+    widths : `list` [`float`]
+        The star widths in arcseconds, newest frame first.
+    changes : `dict`, optional
+        Settings of the frames that differ from the test equipment.
+    version : `int`, optional
+        The definition version of the widths.
 
-        ``zero_point_setting=None`` gives the zero-point rows no capture
-        setting, as the photometry pipeline stores them; the star width
-        rows of the same frames still carry setting 1.
-        """
-        self._zero_point_setting = zero_point_setting
-        self.records = self
-        self._rows = {
-            centering_exposure.ZERO_POINT_METRIC: zero_points,
-            centering_exposure.STAR_WIDTH_ARCSEC_METRIC: widths,
-        }
-
-    def get_capture_settings(self, ids: list[int] | None = None) -> list[StoredCaptureSetting]:
-        """Give the one capture setting.
-
-        Returns
-        -------
-        settings : `list` [`StoredCaptureSetting`]
-            Setting 1: the test camera and telescope, luminance, gain 0.
-        """
-        setting = CaptureSetting(
-            camera="Cam", telescope="Scope", filter_name="L", gain=0, offset=10, binning=1
+    Returns
+    -------
+    library : `types.SimpleNamespace`
+        What the calculation reads of the science library.
+    """
+    setting = {
+        "camera": "Cam",
+        "filter": "Luminance",
+        "gain": 0,
+        "offset": 10,
+        "binning": 1,
+        "exposure_s": 10.0,
+    }
+    frames = [
+        make_frame(
+            f"/lib/lights/T/Scope/Cam/frame_{index}.fits",
+            started_at=NOW - 60.0 * (index + 1),
+            configuration_id="Scope",
+            sensitivity_mag=sensitivities[index] if index < len(sensitivities) else None,
+            **{**setting, **(changes or {})},
         )
-        return [StoredCaptureSetting(id=1, setting=setting)]
-
-    def query(self, metric: str, **_: Any) -> list[SimpleNamespace]:
-        """Give the rows of a metric.
-
-        Returns
-        -------
-        rows : `list` [`types.SimpleNamespace`]
-            The stand-in rows.
-        """
-        rows = [
-            SimpleNamespace(
-                value=value,
-                definition_version=2,
-                measured_at=datetime.fromtimestamp(NOW - index, UTC),
-                subject=SimpleNamespace(
-                    subject_id=f"T/Scope/Cam/frame_{index}.fits",
-                    capture_setting_id=(
-                        self._zero_point_setting if metric == centering_exposure.ZERO_POINT_METRIC else 1
-                    ),
-                ),
-            )
-            for index, value in enumerate(self._rows[metric])
-        ]
-        return rows
+        for index in range(max(len(sensitivities), len(widths)))
+    ]
+    rows = [
+        SimpleNamespace(
+            value=width,
+            definition_version=version,
+            subject=SimpleNamespace(subject_id=f"T/Scope/Cam/frame_{index}.fits"),
+        )
+        for index, width in enumerate(widths)
+    ]
+    return SimpleNamespace(
+        targets=SimpleNamespace(
+            query=lambda: SimpleNamespace(items=(Target(id="T", frames=frames, stacks=[]),))
+        ),
+        equipment=equipment_of("Scope"),
+        quality=SimpleNamespace(records=SimpleNamespace(query=lambda *, metric, level: rows)),
+        config=NO_CAMERAS,
+    )
 
 
 def _profile(has_noise: bool = True, generic: bool = False) -> SimpleNamespace:
@@ -235,7 +237,7 @@ def _profile(has_noise: bool = True, generic: bool = False) -> SimpleNamespace:
     )
 
 
-def _context(quality: _Quality) -> SimpleNamespace:
+def _context(library: SimpleNamespace) -> SimpleNamespace:
     """Build the parts of a `ControlContext` the calculation reads.
 
     Returns
@@ -245,8 +247,9 @@ def _context(quality: _Quality) -> SimpleNamespace:
     """
     return SimpleNamespace(
         config=object(),
+        butler=None,
         correction_config=CorrectionConfig(alignment_exposure_s=5.0),
-        astrometrics=SimpleNamespace(quality=quality, config=NO_CAMERAS),
+        astrometrics=library,
     )
 
 
@@ -282,6 +285,8 @@ def _choose(context: SimpleNamespace, stars: list[float] | None, status: dict | 
     result : `CenteringExposure`
         The choice.
     """
+    # Each made-up library lies in the same folder, so nothing may be kept.
+    library_inputs._OBSERVATIONS_CACHE.invalidate()
     catalog_status = status or {"installed": True, "complete": True, "magnitude_limit": 20.7}
     return choose_centering_exposure(
         context,
@@ -292,7 +297,7 @@ def _choose(context: SimpleNamespace, stars: list[float] | None, status: dict | 
     )
 
 
-GOOD = _Quality([20.0] * 10, [3.6] * 10)
+GOOD = _library([20.0] * 10, [3.6] * 10)
 
 
 def test_the_inputs_give_a_computed_exposure(stand_ins: dict[str, Any]) -> None:
@@ -308,17 +313,29 @@ def test_the_inputs_give_a_computed_exposure(stand_ins: dict[str, Any]) -> None:
     assert result.trials[-1].exposure_s == result.exposure_s
 
 
-def test_zero_points_without_a_setting_take_their_frames_setting(stand_ins: dict[str, Any]) -> None:
-    """A zero point with no setting takes its frame's setting."""
-    result = _choose(_context(_Quality([20.0] * 10, [3.6] * 10, zero_point_setting=None)), [16.5] * 900)
-    assert result.source == "computed"
-    assert result.zero_point_mag == pytest.approx(20.0)
+@pytest.mark.parametrize("changes", [{"camera": "Other"}, {"started_at": NOW - 400 * 86400.0}])
+def test_only_recent_frames_of_the_equipment_count(
+    stand_ins: dict[str, Any], changes: dict[str, Any]
+) -> None:
+    """Another camera and frames of long ago give no zero point."""
+    library = _library([20.0] * 10, [3.6] * 10)
+    for frame in library.targets.query().items[0].frames:
+        for name, value in changes.items():
+            setattr(frame.capture, name, value if name == "camera" else datetime.fromtimestamp(value, UTC))
+    assert "no recent Gaia G zero point" in _choose(_context(library), [16.5] * 900).reason
+
+
+def test_a_width_of_the_earlier_definition_gets_the_blur_of_the_pixel(stand_ins: dict[str, Any]) -> None:
+    """The two definitions differ by that blur."""
+    now = _choose(_context(_library([20.0] * 10, [3.6] * 10)), [16.5] * 900)
+    earlier = _choose(_context(_library([20.0] * 10, [3.6] * 10, version=1)), [16.5] * 900)
+    assert earlier.star_width_arcsec > now.star_width_arcsec
 
 
 def test_the_star_width_in_pixels_sets_the_noise_area(stand_ins: dict[str, Any]) -> None:
     """A wider star needs a longer exposure for the same field."""
-    narrow = _choose(_context(_Quality([20.0] * 10, [2.0] * 10)), [16.5] * 900)
-    wide = _choose(_context(_Quality([20.0] * 10, [8.0] * 10)), [16.5] * 900)
+    narrow = _choose(_context(_library([20.0] * 10, [2.0] * 10)), [16.5] * 900)
+    wide = _choose(_context(_library([20.0] * 10, [8.0] * 10)), [16.5] * 900)
     assert wide.exposure_s >= narrow.exposure_s
 
 
@@ -340,13 +357,13 @@ def test_each_missing_input_gives_the_fixed_setting_and_says_why(
     stand_ins: dict[str, Any], monkeypatch: pytest.MonkeyPatch, what: str, expected: str
 ) -> None:
     """A missing input gives the fixed 5 s setting and the reason."""
-    quality, stars, status = GOOD, [16.5] * 900, None
+    library, stars, status = GOOD, [16.5] * 900, None
     if what == "no zero point":
-        quality = _Quality([], [3.6])
+        library = _library([], [3.6])
     elif what == "few zero points":
-        quality = _Quality([20.0] * 3, [3.6] * 3)
+        library = _library([20.0] * 3, [3.6] * 3)
     elif what == "no width":
-        quality = _Quality([20.0] * 10, [])
+        library = _library([20.0] * 10, [])
     elif what == "no equipment":
         stand_ins["catalog"] = SimpleNamespace(active_telescope=lambda: None, active_camera=lambda: None)
     elif what == "generic camera":
@@ -360,7 +377,7 @@ def test_each_missing_input_gives_the_fixed_setting_and_says_why(
     elif what == "unreadable catalog":
         stars = None
 
-    result = _choose(_context(quality), stars, status)
+    result = _choose(_context(library), stars, status)
 
     assert result.source == "fallback"
     assert result.exposure_s == pytest.approx(5.0)
@@ -370,7 +387,7 @@ def test_each_missing_input_gives_the_fixed_setting_and_says_why(
 
 def test_a_changed_fallback_setting_is_used(stand_ins: dict[str, Any]) -> None:
     """The fallback follows `alignment_exposure_s`."""
-    context = _context(_Quality([], []))
+    context = _context(_library([], []))
     context.correction_config = CorrectionConfig(alignment_exposure_s=8.0)
     assert _choose(context, [16.5] * 900).exposure_s == pytest.approx(8.0)
 
@@ -398,15 +415,6 @@ def test_a_field_too_empty_for_the_target_uses_the_longest_exposure(stand_ins: d
     assert result.exposure_s == EXPOSURE_LADDER_SECONDS.default[-1]
     assert result.reaches_target is False
     assert "may fail" in result.reason
-
-
-def test_the_metric_names_exist_in_the_library() -> None:
-    """The two metric names read here are registered measurements."""
-    from astrometricslib.pipelines.shared.quality.metric_registry import get_metric_registry
-
-    names = set(get_metric_registry().names())
-    assert centering_exposure.ZERO_POINT_METRIC in names
-    assert centering_exposure.STAR_WIDTH_ARCSEC_METRIC in names
 
 
 def test_predict_star_counts_gives_the_limit_and_count_per_exposure(
@@ -438,7 +446,7 @@ def test_predict_star_counts_gives_the_limit_and_count_per_exposure(
 def test_predict_star_counts_names_a_missing_input(stand_ins: dict[str, Any]) -> None:
     """With no zero point the answer is empty and says why."""
     trials, facts, missing = predict_star_counts(
-        _context(_Quality([], [])), SkyPosition(ra_deg=1.0, dec_deg=2.0), [5.0], epoch_seconds=NOW
+        _context(_library([], [])), SkyPosition(ra_deg=1.0, dec_deg=2.0), [5.0], epoch_seconds=NOW
     )
     assert trials == []
     assert facts == {}
@@ -486,7 +494,7 @@ def test_without_an_aperture_there_is_no_guard() -> None:
 
 def test_a_stored_zero_point_above_the_ceiling_gives_the_fallback(stand_ins: dict[str, Any]) -> None:
     """The result is the fixed exposure, and the reason says why."""
-    result = _choose(_context(_Quality([25.0] * 10, [3.6] * 10)), [16.5] * 900)
+    result = _choose(_context(_library([25.0] * 10, [3.6] * 10)), [16.5] * 900)
     assert result.source == "fallback"
     assert result.exposure_s == pytest.approx(5.0)
     assert "physically give" in result.reason

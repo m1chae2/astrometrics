@@ -137,7 +137,7 @@ def predict_sky_rate(
 ) -> SkyRatePrediction:
     """Predict the sky rate of the active equipment for a pointing and time.
 
-    The owner of `review.performance.predict_sky_rate`: it reads the time
+    The owner of the simulator's call `predict_sky_rate`: it reads the time
     and passes on to `get_sky_rate_prediction`.
 
     Parameters

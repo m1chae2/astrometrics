@@ -19,7 +19,7 @@ from typing import Any
 from astrometricslib import AppConfiguration, Astrometrics, Target
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from wayfindinglib.analytics.frame_sharing import SetAsideFrames, TargetFrameReader
-from wayfindinglib.analytics.observation_reading import ObservationReader, fold_target_id
+from wayfindinglib.analytics.observation_reading import ObservationReader, PerformanceMeasure, fold_target_id
 from wayfindinglib.drivers.butler import DiskButler, PlanRecords
 from wayfindinglib.models.planning.stored_plan import StoredObservation
 from wayfindinglib.models.planning.suggestion_log import SuggestionEvent, SuggestionLogEntry
@@ -86,6 +86,9 @@ class PlanningContext:
     astrometrics : `Astrometrics`, optional
         The science library handle. Built over ``config`` on first use when
         omitted.
+    measure_performance : `~collections.abc.Callable`, optional
+        Says how the equipment did during an observation's exposures
+        (`PerformanceMeasure`).
     """
 
     def __init__(
@@ -93,8 +96,10 @@ class PlanningContext:
         config: AppConfiguration,
         butler: DiskButler,
         astrometrics: Astrometrics | None = None,
+        measure_performance: PerformanceMeasure | None = None,
     ) -> None:
         self.config = config
+        self.measure_performance = measure_performance
         self.butler = butler
         self._astrometrics = astrometrics
         self._set_aside: SetAsideFrames | None = None
@@ -170,6 +175,7 @@ def observation_reader(context: PlanningContext, records: PlanRecords | None = N
         records or context.butler.read_plan(),
         TargetFrameReader(context.astrometrics, context.set_aside),
         utc_now(),
+        context.measure_performance,
     )
 
 

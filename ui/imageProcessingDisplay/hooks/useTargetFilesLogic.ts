@@ -6,7 +6,6 @@ import { useOnValueChange } from './useOnValueChange';
 import { matchesQuery } from '../../common/utils/searchLogic';
 import { FileItem } from '../fileBrowser/FileBrowser';
 import { putBackFrames } from '../../common/services/imaging/frameReviewService';
-import { useStarShapeReview } from './useStarShapeReview';
 import { useFrameStatuses } from './useFrameStatuses';
 import type { DeleteAnswer, ListedStack } from '../../common/types/backendTypes';
 import { buildOpticOptions, chooseDefaultOptic, filterFilesByCamera, filterFilesByOptic } from '../utils/opticSelection';
@@ -36,8 +35,7 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
     const [settledFilesKey, setSettledFilesKey] = useState<string | null>(null);
     const isLoadingFiles = pendingFilesKey !== null && settledFilesKey !== pendingFilesKey;
 
-    // The star-shape review of this target, and each frame's status (with the frames set aside).
-    const starShapeReview = useStarShapeReview(selectedTarget, shouldFetch);
+    // Each frame's status (with the frames set aside).
     const frameReview = useFrameStatuses(selectedTarget, shouldFetch);
 
     const [allFiles, setAllFiles] = useState<FileItem[]>([]);
@@ -268,7 +266,6 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
         currentStack,
         setChosenStackPath,
         totalExposure,
-        starShapeReview,
         frameStatuses: frameReview.statuses,
         frameReport: frameReview.report,
         setAsideFiles,

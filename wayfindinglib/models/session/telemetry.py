@@ -107,37 +107,8 @@ class PolarAlignmentStatus(BaseModel):
     timestamp: float | None = Field(default=None, alias="timestamp")
 
 
-class AlignmentSessionSummary(BaseModel):
-    """Summary of a past observing session's alignment and polar telemetry."""
-
-    model_config = ConfigDict(populate_by_name=True)
-    session_id: str = Field(..., alias="sessionId")
-    session_date: str = Field(..., alias="sessionDate")
-    sync_count: int = Field(default=0, alias="syncCount")
-    target_count: int | None = Field(default=None, alias="targetCount")
-    start_time: float | None = Field(default=None, alias="startTime")
-    end_time: float | None = Field(default=None, alias="endTime")
-    avg_error_arcsec: float | None = Field(default=None, alias="avgErrorArcsec")
-    polar_error_arcsec: float | None = Field(default=None, alias="polarErrorArcsec")
-    polar_alt_error_arcsec: float | None = Field(default=None, alias="polarAltErrorArcsec")
-    polar_az_error_arcsec: float | None = Field(default=None, alias="polarAzErrorArcsec")
-    mean_ra_deg: float | None = Field(
-        default=None,
-        alias="meanRaDeg",
-        description="Average right ascension of the night's solves, wrapped at 0/360 degrees.",
-    )
-    mean_dec_deg: float | None = Field(
-        default=None, alias="meanDecDeg", description="Average declination of the night's solves."
-    )
-    rms_jitter_arcsec: float | None = Field(
-        default=None,
-        alias="rmsJitterArcsec",
-        description="Tracking jitter over the night's targets, weighted by their solve counts.",
-    )
-
-
 class AlignmentTrackPoint(BaseModel):
-    """One plate solve in a target's run, timed from the run's first solve."""
+    """One measured offset of a target, timed from its first one."""
 
     model_config = ConfigDict(populate_by_name=True)
     elapsed_s: float = Field(..., alias="elapsedS")
@@ -147,32 +118,36 @@ class AlignmentTrackPoint(BaseModel):
     timestamp: float = Field(..., alias="timestamp")
 
 
-class AlignmentTargetSession(BaseModel):
-    """The plate solves on one target, with their tracking statistics.
+class Alignment(BaseModel):
+    """How one target was pointed at and tracked over a night.
 
-    Solves are grouped by target name, or, without a name, by being within
-    half a degree of each other. A group can hold several runs: a gap of
-    more than two hours starts a new run.
+    ``attempts`` holds the plate solves made on the target. ``time_series``
+    holds every measured offset: those solves, and the guide star's offsets
+    while the target was photographed. A gap of more than two hours starts a
+    new run.
 
-    Jitter is the root-mean-square (RMS) scatter of the solves around the
+    Jitter is the root-mean-square (RMS) scatter of the offsets around the
     run's own average offset, so a deliberate framing offset is not counted
     as tracking error. Drift is the slope of a straight-line fit of the
     offsets against time.
-
-    `review.alignment.query` builds these from a list of
-    `AlignmentAttempt` records.
     """
 
     model_config = ConfigDict(populate_by_name=True)
     id: str = Field(..., alias="id")
     target_name: str = Field(..., alias="targetName")
-    mean_ra_deg: float = Field(
-        ..., alias="meanRaDeg", description="Average right ascension, wrapped at 0/360 degrees."
+    mean_ra_deg: float | None = Field(
+        default=None,
+        alias="meanRaDeg",
+        description="Average right ascension, wrapped at 0/360 degrees. `None` when every solve failed.",
     )
-    mean_dec_deg: float = Field(..., alias="meanDecDeg")
-    frame_count: int = Field(..., alias="frameCount")
-    initial_error_arcsec: float = Field(
-        ..., alias="initialErrorArcsec", description="Pointing error of the first solve, after the slew."
+    mean_dec_deg: float | None = Field(
+        default=None, alias="meanDecDeg", description="Average declination. `None` when every solve failed."
+    )
+    frame_count: int = Field(..., alias="frameCount", description="How many offsets were measured.")
+    initial_error_arcsec: float | None = Field(
+        default=None,
+        alias="initialErrorArcsec",
+        description="Pointing error of the first solve, after the slew.",
     )
     rms_ra_arcsec: float = Field(..., alias="rmsRaArcsec")
     rms_dec_arcsec: float = Field(..., alias="rmsDecArcsec")
@@ -188,19 +163,12 @@ class AlignmentTargetSession(BaseModel):
         alias="elapsedS",
         description="Time spent tracking, summed over runs (gaps excluded).",
     )
-    time_series: list[AlignmentTrackPoint] = Field(default_factory=list, alias="timeSeries")
-    attempts: list[AlignmentAttempt] = Field(default_factory=list, alias="attempts")
-
-
-class AlignmentSessionsResult(BaseModel):
-    """The alignment attempts, and the same attempts grouped by target.
-
-    Built by `analytics.alignment_sessions.group_alignment_attempts`.
-    """
-
-    model_config = ConfigDict(populate_by_name=True)
-    attempts: list[AlignmentAttempt] = Field(default_factory=list)
-    targets: list[AlignmentTargetSession] = Field(default_factory=list)
+    time_series: list[AlignmentTrackPoint] = Field(
+        default_factory=list, alias="timeSeries", description="Every offset, oldest first."
+    )
+    attempts: list[AlignmentAttempt] = Field(
+        default_factory=list, alias="attempts", description="The plate solves, oldest first."
+    )
 
 
 class GuidingStats(BaseModel):
@@ -229,7 +197,7 @@ class LiveGuidingStatus(BaseModel):
     gain: float = Field(default=0.0, alias="gain")
 
 
-class MountPointingModel(BaseModel):
+class PointingModel(BaseModel):
     """Decomposed geometric mount pointing model terms from plate solves."""
 
     model_config = ConfigDict(populate_by_name=True)

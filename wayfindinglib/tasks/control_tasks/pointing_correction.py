@@ -32,7 +32,7 @@ from wayfindinglib.astronomy.coordinate_transforms import (
 )
 from wayfindinglib.models.session.correction_config import CorrectionConfig
 from wayfindinglib.models.session.correction_result import PointingCorrection
-from wayfindinglib.models.session.telemetry import MountPointingModel
+from wayfindinglib.models.session.telemetry import PointingModel
 
 FEEDFORWARD_REFUSED_CONFIDENCES = ("insufficient_data", "low")
 """Confidence values of a pointing model that is not fed forward."""
@@ -46,7 +46,7 @@ def compute_pointing_correction(
     solved_dec_deg: float,
     iteration: int,
     config: CorrectionConfig,
-    pointing_model: MountPointingModel | None = None,
+    pointing_model: PointingModel | None = None,
     *,
     latitude_deg: float,
     longitude_deg: float,
@@ -67,9 +67,9 @@ def compute_pointing_correction(
         Which alignment iteration this is (1-indexed).
     config : `CorrectionConfig`
         Supplies `alignment_convergence_tolerance_arcsec`.
-    pointing_model : `MountPointingModel` | `None`, optional
+    pointing_model : `PointingModel` | `None`, optional
         Tonight's session-scoped fitted model
-        (`review.alignment.get_pointing_model`). `None` (default)
+        (`compute_pointing_model`). `None` (default)
         disables the feedforward, reproducing the behavior without a
         pointing model exactly: `converged` is judged against the raw
         measured error.

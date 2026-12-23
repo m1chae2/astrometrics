@@ -1,11 +1,10 @@
-"""Purpose: The quality of one observing night, for the night review.
+"""Purpose: How good the pictures of one observing night are.
 
-Description: `review.nights.get(night)`
-returns a `NightQuality`.
-It lists each target imaged that night with where its time went (the loss
-account against a stated goal and reference), the warnings the night's
-measurements raise, and a count that decides whether the target needs
-attention. A guiding summary sits beside it.
+Description: `review.nights.get(night)` returns a `NightQuality`. It lists each
+target imaged that night with where its time went (the loss account against a
+stated goal and reference), the warnings the night's measurements raise, and a
+count that decides whether the target needs attention. How the equipment did
+is a `NightPerformance`.
 
 The same statement shapes and the same `needs_attention` function serve the
 target report, so the night review and the report agree. Nothing here is
@@ -21,10 +20,8 @@ from astrometricslib.reports import MeasurementReference
 from wayfindinglib.models.quality.capture_summary import CaptureSettingSummary
 from wayfindinglib.models.quality.efficiency import LossAccount, ScienceGoal
 from wayfindinglib.models.quality.statements import NeedsAttention, TargetStatement
-from wayfindinglib.models.session.session_quality import GuidingRunPerformance
 
 __all__ = [
-    "GuidingNightSummary",
     "NightFocusDrift",
     "NightPolarAlignment",
     "NightQuality",
@@ -79,43 +76,6 @@ class NightTargetQuality(BaseModel):
     statements: list[TargetStatement] = Field(default_factory=list)
     needs_attention: NeedsAttention = Field(alias="needsAttention")
     notes: list[str] = Field(default_factory=list)
-
-
-class GuidingNightSummary(BaseModel):
-    """How the night's guiding went, in a few numbers.
-
-    Parameters
-    ----------
-    available : `bool`
-        Whether the night has guiding data to summarize.
-    reason : `str`
-        Why it is not available. Empty when it is.
-    statements : `list` [`TargetStatement`]
-        What the guiding analysis says about the night: its warnings,
-        advice and missing-data notes. Each names its rule.
-    rms_per_axis_arcsec : `float` or `None`
-        The robust guiding error per axis, in arcseconds.
-    expected_star_widening_fraction : `float` or `None`
-        How much that error widens a star, as a fraction of its width.
-    lost_fraction : `float` or `None`
-        The share of guide frames lost.
-    excursion_count : `int` or `None`
-        Samples with an error far beyond the limit.
-    runs : `list` [`GuidingRunPerformance`]
-        The guiding runs of the night, with the error of each, so the stretches
-        where guiding failed can be seen.
-    """
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    available: bool
-    reason: str = ""
-    statements: list[TargetStatement] = Field(default_factory=list)
-    rms_per_axis_arcsec: float | None = Field(default=None, alias="rmsPerAxisArcsec")
-    expected_star_widening_fraction: float | None = Field(default=None, alias="expectedStarWideningFraction")
-    lost_fraction: float | None = Field(default=None, alias="lostFraction")
-    excursion_count: int | None = Field(default=None, alias="excursionCount")
-    runs: list[GuidingRunPerformance] = Field(default_factory=list)
 
 
 class NightFocusDrift(BaseModel):
@@ -217,8 +177,6 @@ class NightQuality(BaseModel):
         Each target imaged that night, those that need attention first.
     needs_attention : `NeedsAttention`
         The count and worst severity of the warnings of every target.
-    guiding : `GuidingNightSummary`
-        The guiding summary.
     night_statements : `list` [`TargetStatement`]
         Statements about the whole night that belong to no one target, such
         as the focus drift (one focuser serves every target), in priority
@@ -243,7 +201,6 @@ class NightQuality(BaseModel):
     night_id: str = Field(alias="nightId")
     targets: list[NightTargetQuality] = Field(default_factory=list)
     needs_attention: NeedsAttention = Field(alias="needsAttention")
-    guiding: GuidingNightSummary
     night_statements: list[TargetStatement] = Field(default_factory=list, alias="nightStatements")
     focus_drift: NightFocusDrift | None = Field(default=None, alias="focusDrift")
     polar_alignment: NightPolarAlignment | None = Field(default=None, alias="polarAlignment")

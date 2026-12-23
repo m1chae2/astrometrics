@@ -1,7 +1,7 @@
 """Purpose: Tests for grouping plate-solve attempts into target sessions.
 
 Description: Checks `group_alignment_attempts`, which
-`review.alignment.query` uses. Jitter is the scatter
+`observatory.performance` uses. Jitter is the scatter
 around the settled offset, not the offset itself; runs split at long gaps;
 a single sync has no jitter; right ascension stays in degrees; the average
 right ascension wraps at 0h/24h; unnamed solves group across 0h; and the
@@ -16,7 +16,6 @@ from wayfindinglib._internal.review import AlignmentAttempt
 from wayfindinglib.analytics.alignment_sessions import (
     group_alignment_attempts,
     mean_position_deg,
-    pooled_jitter_arcsec,
 )
 
 
@@ -149,15 +148,3 @@ def test_repeats_and_positionless_solves_are_dropped() -> None:
 
     assert session.frame_count == 1
     assert group_alignment_attempts([blank]) == []
-
-
-def test_pooled_jitter_weights_targets_by_solve_count() -> None:
-    """Single-solve targets are ignored; others weigh by solve count."""
-    sessions = group_alignment_attempts([
-        _solve("A", 10.0, 10.0, 0.0, 0.0, 1),
-        _solve("A", 10.0, 10.0, 2.0, 0.0, 2),
-        _solve("B", 50.0, 10.0, 5.0, 5.0, 3),
-    ])
-
-    assert pooled_jitter_arcsec(sessions) == pytest.approx(math.sqrt(2.0))
-    assert pooled_jitter_arcsec(sessions[1:]) is None

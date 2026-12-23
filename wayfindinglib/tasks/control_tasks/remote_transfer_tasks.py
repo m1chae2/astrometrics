@@ -332,7 +332,7 @@ def download_remote_targets(
         added_paths = [frame.path for frame in added]
         astrometrics.targets.frames.reindex(target, prune_missing=prune_missing)
         # After the copy: the new frames that hold a plate solve give the
-        # mount's pointing error, for review.alignment.query.
+        # mount's pointing error, for observatory.performance.
         record_frame_pointing_errors(context, added_paths)
         if added_paths and measurement_summaries is not None:
             measurement_summaries.append(summarize_new_frames(target.id, added))

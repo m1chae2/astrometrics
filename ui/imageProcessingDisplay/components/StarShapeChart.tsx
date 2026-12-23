@@ -20,7 +20,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BasePlot } from '../../common/components/plotting/BasePlot';
 import { buildLayout } from '../../common/utils/plotTools';
 import type { PlotlyTrace } from '../../common/utils/plotTools';
-import type { FrameStarShape, FrameStatus } from '../../common/types/backendTypes';
+import type { FrameStatus } from '../../common/types/backendTypes';
 import { setAsideCategory, type FrameStatusInfo } from '../utils/frameStatus';
 
 /** The lanes, top to bottom. */
@@ -289,36 +289,27 @@ export function pathIdentity(path: string): string {
 
 /**
  * Builds the timeline's traces from the frames' statuses and times.
- * @param series The review's per-frame numbers, whose times are used first.
- * @param flaggedPaths The paths of the frames the review flags.
+ * @param frames The backend's per-frame statuses (including set-aside frames).
  * @param selectedPath The frame picked in the File Browser, or `null`.
- * @param frames The backend's per-frame statuses (including set-aside frames), or `null`.
  * @param statuses The File Browser's status of each frame by path.
  * @param options The exposures and the narrowest bar.
  * @return The traces, the lanes, the counts and the night breaks.
  */
 export function buildStarShapeChart(
-    series: FrameStarShape[],
-    flaggedPaths: ReadonlySet<string>,
+    frames: readonly FrameStatus[],
     selectedPath: string | null,
-    frames: readonly FrameStatus[] | null = null,
     statuses: ReadonlyMap<string, FrameStatusInfo> = new Map(),
     options: StarShapeChartOptions = {},
 ): StarShapeChartData {
     const known = [...(options.exposureS?.values() ?? [])].filter((value) => value > 0).sort((a, b) => a - b);
     const typicalSeconds = known.length > 0 ? known[Math.floor(known.length / 2)] : 0;
-    const byPath = new Map<string, FrameStatus>((frames ?? []).map((frame) => [frame.path, frame]));
-    const seriesByPath = new Map(series.map((frame) => [frame.path, frame]));
     const all: ChartFrame[] = [];
-    for (const path of new Set<string>([...seriesByPath.keys(), ...byPath.keys()])) {
-        const measured = seriesByPath.get(path);
-        const status = byPath.get(path);
-        const info = statuses.get(path);
-        const time = typeof measured?.timestamp === 'number' ? measured.timestamp * 1000 : parseStatusDate(status?.date);
+    for (const { path, date, kind: setAsideKind } of frames) {
+        const time = parseStatusDate(date);
         if (time === null) continue;
-        const kind = info?.kind ?? (flaggedPaths.has(path) ? 'flagged' : 'included');
+        const kind = statuses.get(path)?.kind ?? 'included';
         let lane: Lane = kind === 'flagged' ? 'Flagged' : 'Included';
-        if (kind === 'set-aside') lane = `Set aside: ${setAsideCategory(status?.kind)}` as Lane;
+        if (kind === 'set-aside') lane = `Set aside: ${setAsideCategory(setAsideKind)}` as Lane;
         const seconds = options.exposureS?.get(path) ?? typicalSeconds;
         all.push({ path, time, lane, durationMs: seconds * 1000, x: 0, xEnd: 0, nightIndex: 0 });
     }
@@ -366,14 +357,10 @@ export function buildStarShapeChart(
 }
 
 interface StarShapeChartProps {
-    /** The review's per-frame numbers. */
-    series: FrameStarShape[];
-    /** The paths of the frames the review flags. */
-    flaggedPaths: ReadonlySet<string>;
     /** The frame picked in the File Browser, or `null`. */
     selectedPath: string | null;
-    /** The backend's per-frame statuses (including set-aside frames), or `null` until read. */
-    frames?: readonly FrameStatus[] | null;
+    /** The backend's per-frame statuses (including set-aside frames). */
+    frames: readonly FrameStatus[];
     /** The File Browser's status of each frame by path. */
     statuses?: ReadonlyMap<string, FrameStatusInfo>;
     /** The exposure of each frame in seconds, by path, or `undefined` when not known. */
@@ -387,14 +374,14 @@ interface StarShapeChartProps {
  * @param props See {@link StarShapeChartProps}.
  * @return The chart, or `null` when no frame has a time.
  */
-export const StarShapeChart: React.FC<StarShapeChartProps> = ({ series, flaggedPaths, selectedPath, frames = null, statuses, exposureS, onSelectFrame }) => {
+export const StarShapeChart: React.FC<StarShapeChartProps> = ({ selectedPath, frames, statuses, exposureS, onSelectFrame }) => {
     const [xRange, setXRange] = useState<[number, number]>([FULL_X_RANGE[0], FULL_X_RANGE[1]]);
     // A bar is never drawn narrower than three pixels, whatever the zoom.
     const [plotWidth, setPlotWidth] = useState(600);
     const minWidth = (3 / Math.max(plotWidth, 1)) * (xRange[1] - xRange[0]);
     const chart = useMemo(
-        () => buildStarShapeChart(series, flaggedPaths, selectedPath, frames, statuses, { exposureS, minWidth }),
-        [series, flaggedPaths, selectedPath, frames, statuses, exposureS, minWidth],
+        () => buildStarShapeChart(frames, selectedPath, statuses, { exposureS, minWidth }),
+        [frames, selectedPath, statuses, exposureS, minWidth],
     );
     const wheelRef = useRef<HTMLDivElement>(null);
     const hasChart = chart.drawnCount > 0;

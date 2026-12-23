@@ -22,7 +22,7 @@ from backend.library_paths import BLOCKED_METHODS, LibraryPathError, list_public
         ("astrometrics", "processing.stacking.run"),
         ("astrometrics", "jobs.query"),
         ("wayfinder", "observatory.get_status"),
-        ("wayfinder", "review.nights.get_live_status"),
+        ("wayfinder", "observatory.performance.get_limits"),
         ("wayfinder", "planner.sky.get_visibility"),
     ],
 )

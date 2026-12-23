@@ -17,7 +17,7 @@ import { useImageProcessingContext } from '../context/ImageProcessingContext';
 import { refreshTarget } from '../../common/services/targetService';
 import { useGroupedFrameStats } from '../hooks/useGroupedFrameStats';
 import { chooseCalibrationScope } from '../utils/calibrationLine';
-import { FrameStatusReport, GroupedFrameStat, ListedStack, StackConfigurationRef, StarShapeReview } from '../../common/types/backendTypes';
+import { FrameStatusReport, GroupedFrameStat, ListedStack, StackConfigurationRef } from '../../common/types/backendTypes';
 import type { FrameStatusInfo } from '../utils/frameStatus';
 import { getMultiOpticStatus } from '../utils/opticSelection';
 import { chooseAnalysisSelection, chooseStageSelection, NO_SOURCE_TO_ANALYZE_REASON, type AnalysisStage } from '../utils/analysisSelection';
@@ -44,8 +44,6 @@ interface FrameAnalysisPanelProps {
   setIsAddModalOpen: (open: boolean) => void;
   selectedFile: string | null;
   onShowHeader?: (path: string) => void;
-  /** The stored star-shape verdicts of the target, or `null` when not available. */
-  starShapeReview?: StarShapeReview | null;
   /** The backend's per-frame statuses, including set-aside frames, or `null` until read. */
   frameReport?: FrameStatusReport | null;
   /** The File Browser's status of each frame by path. */
@@ -67,7 +65,7 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
   handleSelectFile, fileBrowserCamera = 'All', fileBrowserOptic = '',
   stacks = [], currentStack = null, onChooseStack,
   handleAddImages, setIsAddModalOpen,
-  selectedFile, onShowHeader, starShapeReview = null, frameReport = null, frameStatuses,
+  selectedFile, onShowHeader, frameReport = null, frameStatuses,
   analysisCollapsed, setAnalysisCollapsed, controlsCollapsed, setControlsCollapsed
 }) => {
   const {
@@ -254,7 +252,6 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
                   />
                   <AnalysisResults results={analysisResults} />
                   <StarShapesSummary
-                    review={starShapeReview}
                     frameReport={frameReport}
                     frameStatuses={frameStatuses}
                     exposureS={exposureS}

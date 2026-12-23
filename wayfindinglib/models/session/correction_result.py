@@ -24,7 +24,7 @@ class PointingCorrection(BaseModel):
 
     `model_predicted_error_arcsec`/`unexplained_residual_arcsec`
     (`Wayfinding_Library_Architecture.md` Section 6.7) are `None` unless a
-    session-scoped `MountPointingModel` was
+    session-scoped `PointingModel` was
     supplied: the systematic error the model predicts at this exact
     position, and the measured error still left over once that
     prediction is subtracted out. `converged` is judged against the

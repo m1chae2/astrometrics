@@ -16,15 +16,16 @@ settings by itself::
 `Wayfinder` has one attribute for each sub-API:
 
 - `observatory`: the telescope and everything around it. `get_status` says
-  what is happening now, and six groups named by topic do the rest: `mount`,
-  `imaging`, `guiding`, `safety`, `equipment` and `remote`.
+  what is happening now, and seven groups named by topic do the rest: `mount`,
+  `imaging`, `guiding`, `safety`, `equipment`, `remote` and `performance` (how
+  the equipment did on each night, and what it normally manages).
 - `planner`: decide what to observe, through four groups: `packages` (the
   observations of each night), `observations` (one target, planned and
   captured), `sky` (visibility, tonight's ranking, mosaic panels) and
   `catalogs`.
 - `execution` (`ObservationExecution`): run the package of a night.
-- `review` (`ObservationReview`): how past and current nights went, and
-  the limits the equipment has shown.
+- `review` (`ObservationReview`): how good the pictures of past nights and
+  the results of each target are.
 
 What to import from where
 -------------------------
@@ -196,8 +197,8 @@ class Wayfinder:
         execution : `ObservationExecution`
             Runs the package of a night.
         review : `ObservationReview`
-            Past and current observing nights, alignment sessions and the
-            equipment's performance limits.
+            How good the pictures of past nights and the results of each
+            target are.
         """
         from astrometricslib import Astrometrics, get_configuration
         from wayfindinglib.api.execution import ObservationExecution
@@ -221,7 +222,12 @@ class Wayfinder:
             separate_process=separate_process,
             open_port_forwards=open_port_forwards,
         )
-        self.planner = Planner(self.config, butler, astrometrics=self.astrometrics)
+        self.planner = Planner(
+            self.config,
+            butler,
+            astrometrics=self.astrometrics,
+            measure_performance=self.observatory._measure_observation,
+        )
         self.review = ObservationReview(self.observatory)
         self.execution = ObservationExecution(
             self.config, butler, astrometrics=self.astrometrics, observatory=self.observatory

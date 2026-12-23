@@ -126,10 +126,8 @@ from backend.services.processing.stack_review_service import PreviewRemakeResult
 from wayfindinglib.drivers.indi_interface import TelescopeStatus
 from wayfindinglib.models.control_status import SafetyStatus
 from wayfindinglib.models.equipment_and_site.camera_noise import CameraNoiseSetting
-from wayfindinglib.models.equipment_and_site.performance_envelope import (
-    PerformanceEnvelope,
-    TrackingRiskMap,
-)
+from wayfindinglib.models.equipment_and_site.equipment_limits import EquipmentLimits
+from wayfindinglib.models.equipment_and_site.performance_envelope import TrackingRiskMap
 from wayfindinglib.models.planning.depth_goal import DepthGoalStatus, DepthLevelOption
 from wayfindinglib.models.planning.framing import MosaicPanel, SkyCorner
 from wayfindinglib.models.planning.observation import ExposureRequest, Observation
@@ -148,21 +146,18 @@ from wayfindinglib.models.planning.visibility import (
     VisibilitySpan,
 )
 from wayfindinglib.models.quality.statements import NeedsAttention, TargetStatement
-from wayfindinglib.models.session.live_session_status import LiveSessionStatus
-from wayfindinglib.models.session.night_list import NightListEntry, TargetChange
+from wayfindinglib.models.session.equipment_performance import NightPerformance
 from wayfindinglib.models.session.night_quality import NightQuality
-from wayfindinglib.models.session.star_shape_review import StarShapeReview
 from wayfindinglib.models.session.telemetry import (
+    Alignment,
     AlignmentAttempt,
-    AlignmentSessionSummary,
-    AlignmentTargetSession,
     AlignmentTrackPoint,
     GuidingSample,
     GuidingSpectrumAnalysis,
     GuidingSpectrumPeak,
     GuidingStats,
     LiveGuidingStatus,
-    MountPointingModel,
+    PointingModel,
     PolarAlignmentStatus,
 )
 
@@ -335,7 +330,6 @@ def generate_enum(enum_cls: type[Enum], name: str) -> str:
 
 
 FIELD_TYPE_OVERRIDES: dict[str, dict[str, Any]] = {
-    "TelescopePulse": {"alignment_targets": list[AlignmentTargetSession]},
     "RenderedImage": {
         "headers": list[FitsHeaderEntry],
         "stretch_parameters": StretchParameters | None,
@@ -627,12 +621,11 @@ def render_types() -> str:
         generate_interface(GuidingSample, "GuidingSample"),
         generate_interface(AlignmentAttempt, "AlignmentAttempt"),
         generate_interface(PolarAlignmentStatus, "PolarAlignmentStatus"),
-        generate_interface(AlignmentSessionSummary, "AlignmentSessionSummary"),
         generate_interface(AlignmentTrackPoint, "AlignmentTrackPoint"),
-        generate_interface(AlignmentTargetSession, "AlignmentTargetSession"),
-        generate_interface(MountPointingModel, "MountPointingModel"),
+        generate_interface(Alignment, "Alignment"),
+        generate_interface(PointingModel, "PointingModel"),
         generate_interface(TrackingRiskMap, "TrackingRiskMap"),
-        generate_interface(PerformanceEnvelope, "PerformanceEnvelope"),
+        generate_interface(EquipmentLimits, "EquipmentLimits"),
         generate_interface(GuidingSpectrumPeak, "GuidingSpectrumPeak"),
         generate_interface(GuidingSpectrumAnalysis, "GuidingSpectrumAnalysis"),
         generate_interface(ProcessStatus, "ProcessStatus"),
@@ -696,9 +689,8 @@ def render_types() -> str:
     ]
 
     # The night's package, the observations and the target dataset report, with
-    # every model and enum they hold (#95), and the replies of the nights,
-    # live-status, safety-status and calibration-query
-    # reads (#96).
+    # every model and enum they hold (#95), and the replies of the night,
+    # safety-status and calibration-query reads (#96).
     written = {block.split("export ", 1)[1].split(" ", 2)[1].split("{")[0] for block in interfaces}
     interfaces.extend(
         generate_closure(
@@ -716,10 +708,7 @@ def render_types() -> str:
                 DepthGoalStatus,
                 DepthLevelOption,
                 NightQuality,
-                StarShapeReview,
-                NightListEntry,
-                TargetChange,
-                LiveSessionStatus,
+                NightPerformance,
                 SafetyStatus,
                 CameraNoiseSetting,
                 CalibrationQueryResult,

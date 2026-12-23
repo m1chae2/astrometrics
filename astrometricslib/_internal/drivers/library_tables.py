@@ -995,9 +995,11 @@ _STACK_COLUMNS = _ColumnMap((
     ("stacked_image", "stacked_image", _TEXT),
     ("job_id", "job_id", _TEXT_OR_EMPTY),
     ("asteroids_json", "asteroids", _JSON),
-    ("quality_json", "quality", _JSON),
 ))
 """The stack record's columns that are fields of the model."""
+
+_STACK_RUNS_COLUMN = "quality_json"
+"""The stack column that holds the private record of the runs made on it."""
 
 _STACK_FIELDS_NOT_STORED = frozenset({"target_id"})
 """Stack fields worked out on read: the row already points at its target."""
@@ -1005,7 +1007,7 @@ _STACK_FIELDS_NOT_STORED = frozenset({"target_id"})
 _STACK_TIME_COLUMN = "mid_exposure_timestamp"
 """The stack column kept in a private attribute, not a model field."""
 
-_STACK_COLUMN_NAMES = (*_STACK_COLUMNS.column_names, _STACK_TIME_COLUMN)
+_STACK_COLUMN_NAMES = (*_STACK_COLUMNS.column_names, _STACK_RUNS_COLUMN, _STACK_TIME_COLUMN)
 """Every column of a stack row that a save writes."""
 
 
@@ -1414,7 +1416,11 @@ def _stack_values(stack: Any) -> dict[str, Any]:
         The value of each column of `_STACK_COLUMN_NAMES`.
     """
     values = _row_values(stack, _STACK_COLUMNS, skip=_STACK_FIELDS_NOT_STORED)
-    return {**values, _STACK_TIME_COLUMN: stack._mid_exposure_timestamp}
+    return {
+        **values,
+        _STACK_RUNS_COLUMN: _to_column(stack._runs, _JSON),
+        _STACK_TIME_COLUMN: stack._mid_exposure_timestamp,
+    }
 
 
 def _unique_stacks(target: Any) -> list[Any]:
@@ -1710,7 +1716,8 @@ class TargetStore:
         targets : `list` [`Target`]
             The targets found, in key order.
         """
-        from astrometricslib.models.target import Stack, Target
+        from astrometricslib._internal.drivers.stored_quality import fill_stack_noise
+        from astrometricslib.models.target import Stack, StackRuns, Target
 
         if ids is None:
             target_rows = connection.execute("SELECT * FROM targets ORDER BY target_key").fetchall()
@@ -1762,6 +1769,8 @@ class TargetStore:
             for stack, stack_row in zip(target.stacks, stacks_by_target[key], strict=True):
                 stack._detection_reader = _StackDetectionReader(database_file, int(stack_row["stack_key"]))
                 stack._mid_exposure_timestamp = stack_row[_STACK_TIME_COLUMN]
+                stack._runs = StackRuns.model_validate(json.loads(stack_row[_STACK_RUNS_COLUMN]))
+            fill_stack_noise(connection, target.stacks)
             _set_baseline(target, _baseline_of(target, key, int(row["revision"])))
             targets.append(target)
         return targets
@@ -2034,6 +2043,10 @@ class TargetStore:
         written : `tuple` [`int`, `int`]
             The target's row key and its new revision.
         """
+        from astrometricslib._internal.drivers.stored_quality import fill_stack_noise
+
+        # A stack that was just made takes the noise numbers its job stored.
+        fill_stack_noise(connection, target.stacks)
         baseline = target_baseline(target)
         if baseline is not None:
             row = connection.execute(
@@ -2437,7 +2450,10 @@ class _StoredStarRecord(AstropyRecord):
     catalog : `CatalogValues` or `None`
         What the catalog says about the star.
     photometry : `PhotometrySummary` or `None`
-        What was measured around the light curve.
+        What was measured around the light curve. Its ``quality`` is not
+        stored: it is worked out from the points.
+    session_frame_counts : `dict` [`str`, `int`]
+        How many frames each session of the light curve measured.
     variability : `list` [`Variability`]
         The variability results, one per setup and filter.
     light_curve_meta : `dict` [`str`, `Any`]
@@ -2451,6 +2467,7 @@ class _StoredStarRecord(AstropyRecord):
     sky_job_id: str = ""
     catalog: CatalogValues | None = None
     photometry: PhotometrySummary | None = None
+    session_frame_counts: dict[str, int] = Field(default_factory=dict)
     variability: list[Variability] = Field(default_factory=list)
     light_curve_meta: dict[str, Any] = Field(default_factory=dict)
 
@@ -2503,10 +2520,11 @@ def _star_data_json(star: Any) -> str:
         sky_job_id=star.sky_job_id,
         catalog=star.catalog,
         photometry=star.photometry,
+        session_frame_counts={} if star.photometry is None else star.photometry._session_frame_counts,
         variability=list(star.variability),
         light_curve_meta=_light_curve_meta_of(star),
     )
-    return safe_json_dumps(record.model_dump(mode="json"))
+    return safe_json_dumps(record.model_dump(mode="json", exclude={"photometry": {"quality"}}))
 
 
 def _is_variable(star: Any) -> bool:
@@ -3378,13 +3396,15 @@ def _spectrum_result_json(spectrum: Any) -> str:
     Returns
     -------
     text : `str`
-        The classification, features, calibration, extraction and quality,
-        the identity fields, and the spectrum's metadata (``data_meta``,
-        without its extra arrays).
+        The classification, features, calibration, extraction and quality
+        (with the limit its best match was judged by), the identity fields,
+        and the spectrum's metadata (``data_meta``, without its extra
+        arrays).
     """
     from astrometricslib.models.stellar_spectrum import EXTRA_ARRAYS_KEY
 
     record = spectrum.model_dump(mode="json", exclude={"data"})
+    record["quality"]["classification_rms_limit"] = spectrum.quality._classification_rms_limit
     record["data_meta"] = {
         key: value for key, value in _plain_meta(spectrum.data.meta).items() if key != EXTRA_ARRAYS_KEY
     }
@@ -3534,6 +3554,7 @@ class _StarPartsLoader:
             The stack keys of the spectra that were read.
         """
         from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS
+        from astrometricslib._internal.drivers.stored_quality import plain_spectrum_quality
         from astrometricslib.models.stellar_spectrum import StellarSpectrum
 
         spectra = []
@@ -3562,7 +3583,10 @@ class _StarPartsLoader:
                     path,
                 )
                 continue
-            spectra.append(StellarSpectrum.model_validate({**record, "data": data}))
+            record["quality"], match_limit = plain_spectrum_quality(record.get("quality"))
+            spectrum = StellarSpectrum.model_validate({**record, "data": data})
+            spectrum.quality._classification_rms_limit = match_limit
+            spectra.append(spectrum)
             stack_keys.add(int(row["stack_key"]))
         return spectra, frozenset(stack_keys)
 
@@ -3706,9 +3730,54 @@ class StarStore:
         for start in range(0, len(ids), _IDS_PER_QUERY):
             chunk = list(ids[start : start + _IDS_PER_QUERY])
             marks = ",".join("?" * len(chunk))
-            for row in connection.execute(f"SELECT * FROM stellar_objects WHERE id IN ({marks})", chunk):
-                stars.append(self._star_from_row(row, connection if eager else None))
+            rows = connection.execute(
+                f"SELECT * FROM stellar_objects WHERE id IN ({marks})", chunk
+            ).fetchall()
+            found = [self._star_from_row(row, connection if eager else None) for row in rows]
+            self._fill_light_curve_quality(connection, rows, found)
+            stars += found
         return stars
+
+    @staticmethod
+    def _fill_light_curve_quality(connection: sqlite3.Connection, rows: list[Any], stars: list[Any]) -> None:
+        """Give each star's photometry summary the quality of its light curve.
+
+        Parameters
+        ----------
+        connection : `sqlite3.Connection`
+            The open connection the stars were read with.
+        rows : `list` [`sqlite3.Row`]
+            The ``stellar_objects`` rows.
+        stars : `list` [`StellarObject`]
+            The star of each row. Their photometry summaries are replaced.
+        """
+        from astrometricslib._internal.drivers.stored_quality import read_light_curve_quality
+
+        measured = {
+            int(row["star_key"]): (row, star)
+            for row, star in zip(rows, stars, strict=True)
+            if row["has_photometry"] and star.photometry is not None
+        }
+        if not measured:
+            return
+        stored_coverage = {}
+        for star_key, (row, _) in measured.items():
+            # A star saved before the quality held plain numbers keeps the
+            # coverage of one session in its record.
+            entry = (json.loads(row["data_json"])["photometry"].get("quality") or {}).get(
+                "frame_coverage_fraction"
+            )
+            if isinstance(entry, dict) and entry.get("value") is not None:
+                stored_coverage[star_key] = float(entry["value"])
+        found = read_light_curve_quality(
+            connection,
+            list(measured),
+            {star_key: star.photometry._session_frame_counts for star_key, (_, star) in measured.items()},
+            stored_coverage,
+        )
+        for star_key, (_, star) in measured.items():
+            if star_key in found:
+                star.photometry.quality, star.photometry._session_frame_counts = found[star_key]
 
     def _star_from_row(self, row: Any, eager_connection: sqlite3.Connection | None) -> Any:
         """Build one star from its row.
@@ -3728,7 +3797,13 @@ class StarStore:
         """
         from astrometricslib.models.stellar_source import StellarObject
 
-        record = _StoredStarRecord.model_validate(json.loads(row["data_json"]))
+        stored = json.loads(row["data_json"])
+        if stored.get("photometry"):
+            # Worked out from the points, by `_fill_light_curve_quality`.
+            stored["photometry"].pop("quality", None)
+        record = _StoredStarRecord.model_validate(stored)
+        if record.photometry is not None:
+            record.photometry._session_frame_counts = dict(record.session_frame_counts)
         star = StellarObject(
             id=row["id"],
             name=record.name or row["name"] or "",
@@ -4478,8 +4553,7 @@ class StarStore:
             replaced_files.append(stored[0])
         wavelengths = spectrum.data.spectral_axis.to_value(u.AA)
         finite = wavelengths[np.isfinite(wavelengths)]
-        headline = spectrum.quality.headline
-        signal_to_noise = None if headline is None else coerce_float(headline.value)
+        signal_to_noise = coerce_float(spectrum.quality.headline)
         row = {
             "star_key": star_key,
             "stack_key": stack_key,

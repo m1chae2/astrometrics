@@ -9,11 +9,10 @@ quality group. It reshapes and maps names; it measures nothing.
 It also holds `SpectrumRunRecord`, the private in-run summary of one spectrum
 that the run-level checks read (the quality checkpoints, the types and the
 absorption features). The star record keeps
-only the registered quality metrics, so the run's own roll-ups and gates read
-these private records instead.
+only plain numbers, so the run's own roll-ups, gates and notices read these
+private records instead.
 """
 
-import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -22,25 +21,20 @@ import numpy as np
 from astropy.table import QTable
 
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.quality.gate_result import GateStatus
-from astrometricslib.models.quality.limit import LimitTier, QualityLimit
-from astrometricslib.models.quality.measurement import MeasurementStatus
-from astrometricslib.models.quality.quality_entry import QualityEntry
+from astrometricslib.models.quality.product_quality import finite_or_none
 from astrometricslib.models.quality.spectroscopy_quality import (
     CatalogComparison,
     DetectionLabelLimits,
     StageQualityCheckpoint,
-    StageQualityMetric,
 )
 from astrometricslib.models.stellar_source import (
-    POOR_FIT_FACTOR,
     is_rms_gap_ambiguous,
 )
 from astrometricslib.models.stellar_spectrum import (
     _P_VALUE_METHOD,
     ReferenceSpectrum,
     SpectrumClassification,
-    StellarSpectrumQuality,
+    SpectrumQuality,
     _absorption_row,
     _emission_row,
     _features_table,
@@ -58,9 +52,6 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier impor
     reference_curve,
     type_range_and_class_probability,
     type_range_reference_count,
-)
-from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
-    MINIMUM_PROPAGATED_SIGNAL_TO_NOISE,
 )
 
 __all__ = [
@@ -95,6 +86,11 @@ class SpectrumRunRecord:
         The results of the absorption-feature test.
     stage_quality : `list` [`StageQualityCheckpoint`]
         The four quality checkpoints.
+    signal_to_noise : `float` or `None`
+        The spectrum's headline signal-to-noise ratio.
+    noise_assumptions : `str`
+        What the error bars assume about the camera, in words. Empty when
+        its gain and read noise are known.
     """
 
     star_id: str
@@ -103,6 +99,8 @@ class SpectrumRunRecord:
     self_determined_spectral_type: str = ""
     probable_spectral_features: list[dict[str, Any]] = field(default_factory=list)
     stage_quality: list[StageQualityCheckpoint] = field(default_factory=list)
+    signal_to_noise: float | None = None
+    noise_assumptions: str = ""
 
 
 def _redshift_note(emission_redshift: EmissionRedshift) -> str:
@@ -477,157 +475,57 @@ def build_features_table(
     return table
 
 
-# The registered quality fields of a spectrum, with the quality checkpoint and
-# the metric name inside it that makes each one. The headline
-# (`signal_to_noise`) is made from the propagated uncertainty instead.
+# The fields of a spectrum's ``quality`` that a quality checkpoint measured,
+# with the checkpoint and the name of the number inside it. The headline
+# (`signal_to_noise`) comes from the spectrum's error bars instead.
 _CHECKPOINT_FIELDS: tuple[tuple[str, str, str], ...] = (
-    ("sky_contamination_fraction", "raw_frame", "contaminated_sky_fraction"),
-    ("zero_order_saturated_fraction", "pre_processing", "zero_order_saturated_fraction"),
+    ("sky_contaminated_fraction", "raw_frame", "contaminated_sky_fraction"),
+    ("saturated_fraction", "pre_processing", "zero_order_saturated_fraction"),
     ("classification_rms", "processing", "classification_rms"),
-    ("rms_gap_to_next_class", "processing", "rms_gap_to_next_class"),
-    ("rms_gap_to_second_best", "post_processing", "rms_gap_to_second_best"),
 )
-
-_NOT_MEASURED_REASON = "The check could not measure it for this spectrum."
-
-
-def _entry_from_metric(metric: StageQualityMetric, job_id: str) -> QualityEntry:
-    """Turn one checkpoint metric into a quality entry.
-
-    Parameters
-    ----------
-    metric : `StageQualityMetric`
-        The checkpoint's metric.
-    job_id : `str`
-        The job that made the value.
-
-    Returns
-    -------
-    entry : `QualityEntry`
-        The entry. A metric with no value is ``not_measured`` and carries the
-        metric's note as its reason.
-    """
-    outcome = None if metric.passed is None else GateStatus.PASSED if metric.passed else GateStatus.FAILED
-    if metric.value is None:
-        return QualityEntry(
-            unit=metric.unit,
-            status=MeasurementStatus.NOT_MEASURED,
-            reason=metric.note or _NOT_MEASURED_REASON,
-            job_id=job_id,
-        )
-    return QualityEntry(
-        value=metric.value,
-        unit=metric.unit,
-        status=MeasurementStatus.MEASURED,
-        check_outcome=outcome,
-        job_id=job_id,
-    )
-
-
-def _poor_fit_limit(metric: StageQualityMetric) -> QualityLimit:
-    """Describe the spectrum's own poor-match limit for its quality entry.
-
-    Parameters
-    ----------
-    metric : `StageQualityMetric`
-        The ``classification_rms`` metric, which has a limit.
-
-    Returns
-    -------
-    limit : `QualityLimit`
-        The limit, `POOR_FIT_FACTOR` times the expected RMS of this spectrum
-        (`FIT_RMS_FLOOR` and its noise added in quadrature). It differs from
-        one spectrum to the next because the noise does.
-    """
-    return QualityLimit(
-        value=metric.limit,
-        unit=metric.unit,
-        tier=LimitTier.TUNED_PARAMETER,
-        derivation=(
-            "POOR_FIT_FACTOR times the expected RMS: FIT_RMS_FLOOR and this spectrum's noise added in "
-            "quadrature. A noisier spectrum has a higher limit."
-        ),
-        registerEntry=POOR_FIT_FACTOR.register_entry,
-    )
 
 
 def build_spectrum_quality(
     checkpoints: Sequence[StageQualityCheckpoint],
     *,
-    job_id: str,
     signal_to_noise: float | None,
-    signal_to_noise_assumptions: str = "",
     catalog_comparison: CatalogComparison | None = None,
-) -> StellarSpectrumQuality:
-    """Make the quality group of one spectrum.
+) -> SpectrumQuality:
+    """Make the ``quality`` of one spectrum.
 
-    Each registered field takes the value of the checkpoint metric that makes
-    it. The headline, the signal-to-noise ratio, is the median over one
-    resolution element worked out from the propagated uncertainty of the
-    spectrum (its error bars). Its check outcome compares that value with
-    `MINIMUM_PROPAGATED_SIGNAL_TO_NOISE`, a limit on the same scale, so it
-    describes the headline value. The pipeline's
-    gates (no classification below the limit, no feature analysis below the
-    feature cut) read the other number,
-    the post-hoc estimate from the spectrum's own scatter. The
-    headline is ``assumed`` when the gain or the read noise behind the error
-    bars was assumed.
+    It holds plain numbers only. The limits they are compared with, and the
+    spectra that fall short of one, are in the checks of the run's job (see
+    `record_quality.spectrum_notice_measurements`).
 
     Parameters
     ----------
     checkpoints : `~collections.abc.Sequence` [`StageQualityCheckpoint`]
         The four quality checkpoints of the spectrum.
-    job_id : `str`
-        The job that made the spectrum.
     signal_to_noise : `float` or `None`
-        The headline value, from the propagated uncertainty.
-    signal_to_noise_assumptions : `str`, optional
-        The assumptions behind the error bars (an assumed gain or read
-        noise), in words. A non-empty text makes the entry ``assumed``.
+        The headline: the median over one resolution element of the
+        brightness divided by its error bar. `None` when the spectrum has no
+        error bars.
     catalog_comparison : `CatalogComparison`, optional
         Our type and color next to the catalog's.
 
     Returns
     -------
-    quality : `StellarSpectrumQuality`
-        The group. A metric no checkpoint reported stays `None`.
+    quality : `SpectrumQuality`
+        The group. A number that no checkpoint measured is `None`.
     """
     metrics = {
         (checkpoint.stage, metric.name): metric for checkpoint in checkpoints for metric in checkpoint.metrics
     }
-    fields: dict[str, Any] = {}
-    for field_name, stage, metric_name in _CHECKPOINT_FIELDS:
+    values: dict[str, float | None] = {}
+    for name, stage, metric_name in _CHECKPOINT_FIELDS:
         metric = metrics.get((stage, metric_name))
-        if metric is not None:
-            fields[field_name] = _entry_from_metric(metric, job_id)
-            if field_name == "classification_rms" and metric.limit is not None:
-                fields[field_name] = fields[field_name].model_copy(update={"limit": _poor_fit_limit(metric)})
-    if signal_to_noise is not None and math.isfinite(signal_to_noise):
-        # The check runs on the headline value itself, against a limit on the
-        # same (propagated) scale: the post-hoc limit times the ratio between
-        # the two estimates (a design estimate, to be measured).
-        parameter = MINIMUM_PROPAGATED_SIGNAL_TO_NOISE
-        resolved = resolve(parameter)
-        limit = QualityLimit.from_parameter(
-            parameter,
-            resolved,
-            status=parameter.status.value if parameter.status is not None else None,
-            derivation=(
-                "The post-hoc limit of 7 times the ratio of about 5 between the propagated and the "
-                "post-hoc estimates (SPE-09); a design estimate, to be measured."
-            ),
-        )
-        outcome = GateStatus.PASSED if signal_to_noise >= float(resolved.value) else GateStatus.FAILED
-        is_assumed = bool(signal_to_noise_assumptions)
-        fields["signal_to_noise"] = QualityEntry(
-            value=signal_to_noise,
-            status=MeasurementStatus.ASSUMED if is_assumed else MeasurementStatus.MEASURED,
-            reason=signal_to_noise_assumptions,
-            check_outcome=outcome,
-            limit=limit,
-            job_id=job_id,
-        )
-    return StellarSpectrumQuality(catalog_comparison=catalog_comparison, **fields)
+        values[name] = None if metric is None else finite_or_none(metric.value)
+    quality = SpectrumQuality(
+        signal_to_noise=finite_or_none(signal_to_noise), catalog_comparison=catalog_comparison, **values
+    )
+    match = metrics.get(("processing", "classification_rms"))
+    quality._classification_rms_limit = None if match is None else finite_or_none(match.limit)
+    return quality
 
 
 def extra_trail_arrays(

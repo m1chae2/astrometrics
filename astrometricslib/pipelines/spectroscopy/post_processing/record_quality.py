@@ -64,6 +64,10 @@ from astrometricslib.pipelines.spectroscopy.metrics import (
     SPECTROSCOPY_GATE_SPECTRA_EXTRACTED,
     SPECTROSCOPY_GATE_WAVELENGTH_SCALE,
     SPECTROSCOPY_GATE_ZERO_ORDER_SATURATION,
+    SPECTROSCOPY_NOTICE_LOW_SIGNAL_TO_NOISE,
+    SPECTROSCOPY_NOTICE_NOISE_ASSUMED,
+    SPECTROSCOPY_NOTICE_POOR_MATCH,
+    SPECTROSCOPY_NOTICE_UNCERTAIN_CLASS,
     below_feature_limit_notice_spec,
     equipment_drift_notice_spec,
     equipment_rejected_notice_spec,
@@ -79,6 +83,7 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE,
+    MINIMUM_PROPAGATED_SIGNAL_TO_NOISE,
 )
 
 SPECTRA_GATE_NAME = "spectra_extracted"
@@ -517,10 +522,103 @@ def equipment_rejected_notice_measurement(
     )
 
 
+def _failed_metric(record: Any, *names: str) -> bool:
+    """Say whether a spectrum failed the limit of any of some metrics.
+
+    Parameters
+    ----------
+    record : `SpectrumRunRecord`
+        The run's record of the spectrum.
+    *names : `str`
+        Names of checkpoint metrics.
+
+    Returns
+    -------
+    failed : `bool`
+        `True` when at least one of them was judged and failed.
+    """
+    return any(
+        metric.passed is False and metric.name in names
+        for checkpoint in record.stage_quality
+        for metric in checkpoint.metrics
+    )
+
+
+def spectrum_notice_measurements(
+    records: Sequence[Any], context: PipelineRunContext, subject: QualitySubject
+) -> list[QualityMeasurement]:
+    """Build the notices about single spectra.
+
+    A spectrum's ``quality`` holds plain numbers, so what limits the trust in
+    one is said here, in the checks of the job that made it.
+
+    Parameters
+    ----------
+    records : `Sequence` [`SpectrumRunRecord`]
+        The run's record of each finished spectrum.
+    context : `PipelineRunContext`
+        The run's shared facts.
+    subject : `QualitySubject`
+        The run.
+
+    Returns
+    -------
+    measurements : `list` [`QualityMeasurement`]
+        Up to four rows: the error bars assume the camera's noise, the
+        signal-to-noise is low, the best match is poor, and the class is
+        uncertain. The value counts the spectra and the reason names them. A
+        notice that applies to none has no row.
+    """
+    minimum = float(resolve(MINIMUM_PROPAGATED_SIGNAL_TO_NOISE).value)
+    assumptions = sorted({record.noise_assumptions for record in records if record.noise_assumptions})
+    noticed = (
+        (
+            SPECTROSCOPY_NOTICE_NOISE_ASSUMED,
+            [record for record in records if record.noise_assumptions],
+            f"spectrum(s) have error bars that rest on assumptions ({'; '.join(assumptions)})",
+        ),
+        (
+            SPECTROSCOPY_NOTICE_LOW_SIGNAL_TO_NOISE,
+            [
+                record
+                for record in records
+                if record.signal_to_noise is not None and record.signal_to_noise < minimum
+            ],
+            f"spectrum(s) have a signal-to-noise below {minimum:g} per resolution element",
+        ),
+        (
+            SPECTROSCOPY_NOTICE_POOR_MATCH,
+            [record for record in records if _failed_metric(record, "classification_rms")],
+            "spectrum(s) match no reference spectrum well, so their spectral type is doubtful",
+        ),
+        (
+            SPECTROSCOPY_NOTICE_UNCERTAIN_CLASS,
+            [
+                record
+                for record in records
+                if _failed_metric(record, "rms_gap_to_next_class", "rms_gap_to_second_best")
+            ],
+            "spectrum(s) match two spectral types almost equally well, so the type is a range",
+        ),
+    )
+    return [
+        notice_measurement(
+            _SPEC_BY_NAME[name],
+            float(len(found)),
+            context,
+            subject,
+            f"{len(found)} {sentence}: {', '.join(record.name or record.star_id for record in found)}",
+        )
+        for name, found, sentence in noticed
+        if found
+    ]
+
+
 def spectroscopy_run_measurements(
     metrics: SpectroscopyPipelineQualityMetrics,
     gates: Sequence[GateResult],
     context: PipelineRunContext,
+    records: Sequence[Any] = (),
 ) -> list[QualityMeasurement]:
     """Build the checks and notices of one run.
 
@@ -532,6 +630,8 @@ def spectroscopy_run_measurements(
         The run's gates, from `spectroscopy_run_gates`.
     context : `PipelineRunContext`
         The run's shared facts.
+    records : `Sequence` [`SpectrumRunRecord`], optional
+        The run's record of each finished spectrum.
 
     Returns
     -------
@@ -561,6 +661,8 @@ def spectroscopy_run_measurements(
             equipment_rejected_notice_measurement(metrics.equipment_rejection_reasons, context, subject)
         )
 
+    measurements.extend(spectrum_notice_measurements(records, context, subject))
+
     gates_by_name = {gate.name: gate for gate in gates}
     for gate_name, limit_source in GATE_LIMIT_SOURCES.items():
         gate = gates_by_name.get(gate_name)
@@ -583,6 +685,7 @@ def record_spectroscopy_quality(
     metrics: SpectroscopyPipelineQualityMetrics,
     gates: Sequence[GateResult],
     context: PipelineRunContext,
+    records: Sequence[Any] = (),
     *,
     config: object = None,
 ) -> int:
@@ -596,6 +699,8 @@ def record_spectroscopy_quality(
         The run's gates.
     context : `PipelineRunContext`
         The run's shared facts.
+    records : `Sequence` [`SpectrumRunRecord`], optional
+        The run's record of each finished spectrum.
     config : `AppConfiguration`, optional
         Where the quality store lives. The process-wide one if omitted.
 
@@ -606,7 +711,7 @@ def record_spectroscopy_quality(
         building the rows or in storing them (both are logged).
     """
     return build_and_record_measurements(
-        lambda: spectroscopy_run_measurements(metrics, gates, context),
+        lambda: spectroscopy_run_measurements(metrics, gates, context, records),
         f"spectroscopy run on {context.target_id}",
         config=config,
     )

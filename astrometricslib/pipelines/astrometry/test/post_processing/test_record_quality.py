@@ -26,6 +26,7 @@ from astrometricslib.pipelines.astrometry.metrics import (
     ASTROMETRY_GATE_CATALOG_MATCHES,
     ASTROMETRY_GATE_PLATE_SOLVE,
     ASTROMETRY_METRICS,
+    ASTROMETRY_NOTICE_GAIA_COMPARISON_LIMITED,
 )
 from astrometricslib.pipelines.astrometry.post_processing import record_quality as rg
 from astrometricslib.pipelines.astrometry.test.conformance_fixture import astrometry_emitted_measurements
@@ -474,3 +475,26 @@ def test_no_notice_when_every_gaia_tile_is_complete() -> None:
     rows = rg.astrometry_run_measurements(metrics, _all_gates(metrics), _context("job-9"), "M99_Stacked.fits")
 
     assert not [row for row in rows if row.metric == "astrometry.notice_gaia_tiles_missing"]
+
+
+def test_every_flag_of_a_run_is_a_check_of_its_job() -> None:
+    """A flag with no sentence and no notice of its own would be lost."""
+    from astrometricslib.pipelines.astrometry.processing import gaia_field_matching, plate_solution_steps
+
+    flags = {
+        value
+        for module in (gaia_field_matching, plate_solution_steps)
+        for name, value in vars(module).items()
+        if name.startswith("FLAG_")
+    }
+    own_notice = {"gaia_tiles_missing", "extended_detections_dropped", "point_source_test_limited"}
+    assert set(rg._FLAG_SENTENCES) == flags - own_notice
+
+    metrics = make_metrics(astrometry_flags=["gaia_epoch_unknown", "gaia_tiles_missing"])
+    (notice,) = [
+        row
+        for row in rg.astrometry_run_measurements(metrics, [], _context(), "M99_Stacked.fits")
+        if row.metric == ASTROMETRY_NOTICE_GAIA_COMPARISON_LIMITED
+    ]
+    assert notice.check_outcome is GateStatus.FAILED
+    assert notice.reason == "The image has no usable date, so the Gaia positions are those of 2016."

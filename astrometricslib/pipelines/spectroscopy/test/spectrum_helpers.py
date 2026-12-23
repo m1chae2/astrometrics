@@ -248,7 +248,7 @@ class AppliedSpectrum:
 
         Returns
         -------
-        quality : `StellarSpectrumQuality`
+        quality : `SpectrumQuality`
             The quality group.
         """
         return self.spectrum.quality

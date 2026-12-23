@@ -154,7 +154,7 @@ def _depth_goal_container(
                     stacked_image="a.fits",
                     filter="Luminance",
                     configuration_id=None,
-                    quality=SimpleNamespace(stacking=None),
+                    created_at=None,
                 )
             ]
             if name in with_picture

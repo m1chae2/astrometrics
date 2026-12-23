@@ -151,6 +151,10 @@ astrometricslib/foundation/versioned_cache.py,VERSIONED_CACHE_MAXIMUM_ENTRIES,Pl
 astrometricslib/models/observatory_configuration.py,ARCSEC_PER_DEGREE,Unit conversion constant
 astrometricslib/models/observatory_configuration.py,SIDEREAL_DEGREES_PER_HOUR,unit or physical constant
 astrometricslib/models/page.py,Page.of.offset,Default start of a page: the first match
+astrometricslib/models/quality/product_quality.py,_LABEL_WIDTH,Width of a printed column; not a tuned value
+astrometricslib/models/quality/product_quality.py,_VALUE_WIDTH,Width of a printed column; not a tuned value
+astrometricslib/models/quality/product_quality.py,_SECONDS_PER_MINUTE,Unit conversion constant
+astrometricslib/models/quality/product_quality.py,_MINUTES_PER_HOUR,Unit conversion constant
 astrometricslib/models/stellar_source.py,BRIGHTEST_CATALOG_MAGNITUDE,Physical limit of apparent magnitudes (Sirius)
 astrometricslib/pipelines/asteroid_detection/detection.py,_LINEAR_FIT_TOTAL_SUM_OF_SQUARES_EPSILON,Division-by-zero guard
 astrometricslib/pipelines/asteroid_detection/detection.py,_POLAR_COS_DEC_LIMIT,Switch to exact distance near poles; accuracy guard
@@ -804,7 +808,6 @@ astrometricslib/_internal/drivers/outside_services/services.py,SIMBAD_REGION_TIM
 astrometricslib/models/astropy_fields.py,_TIME_PRECISION_DIGITS,Numeric precision of a stored time; not a tuned value
 astrometricslib/pipelines/shared/airmass.py,_MINIMUM_HEADER_AIRMASS,Physical limit: airmass is 1.0 at the zenith and cannot be lower
 astrometricslib/pipelines/shared/airmass.py,_MAXIMUM_HEADER_AIRMASS,Physical limit: beyond 10 the object is within 6 degrees of the horizon and a header value is a guess
-astrometricslib/pipelines/shared/quality/quality_class_generator.py,_DOCSTRING_LINE_LENGTH,Formatting width of generated docstrings; not a tuned value
 astrometricslib/pipelines/spectroscopy/processing/spectral_feature_detector.py,_DEPTH_BOUND_TOLERANCE,Floating-point tolerance for a depth sitting on the bound of 1; not tuned
 astrometricslib/_internal/drivers/library_migration.py,LOCK_WAIT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 astrometricslib/_internal/drivers/library_migration.py,SOURCE_LAYOUT_VERSION,Storage layout version the migration reads; not a tuned value

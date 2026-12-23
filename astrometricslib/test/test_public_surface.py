@@ -131,9 +131,6 @@ EXPECTED_MODULE_NAMES = {
     }),
     "astrometricslib.reports": frozenset({
         "EARLIER_NIGHTS_VARIANT",
-        "AstrometryPipelineQualityMetrics",
-        "AstrometryQualitySummary",
-        "ExposureGroupSummary",
         "FrameQualityReport",
         "LimitTier",
         "LocalCatalogStatus",
@@ -800,7 +797,7 @@ def test_the_baseline_comparison_reports_new_and_stale_entries(tmp_path: Path) -
 def test_a_target_has_no_main_stack() -> None:
     """A target's stacks are `target.stacks` only; no stack is marked main.
 
-    Each stack keeps the summaries of the runs made on it, photometry
+    Each stack keeps a private record of the runs made on it, photometry
     included. The target keeps no quality summaries of its own, and a
     summary lists no stacks it used.
     """
@@ -808,7 +805,7 @@ def test_a_target_has_no_main_stack() -> None:
     from astrometricslib.models.quality import quality_summary
     from astrometricslib.models.target import (
         Stack,
-        StackQualitySummaries,
+        StackRuns,
         Target,
     )
 
@@ -819,14 +816,15 @@ def test_a_target_has_no_main_stack() -> None:
     assert not hasattr(Target(id="Test"), "spectral_stacking")
     assert "quality" not in Target.model_fields
     assert "is_preferred" not in Stack.model_fields
-    assert set(StackQualitySummaries.model_fields) == {
+    assert "quality" not in Stack.model_fields
+    assert set(StackRuns.model_fields) == {
         "stacking",
         "astrometry",
         "spectroscopy",
         "photometry",
         "asteroids",
+        "noise",
     }
-    assert StackQualitySummaries.model_fields["photometry"].alias == "photometry"
     assert "stacks_used" not in quality_summary.PhotometryQualitySummary.model_fields
     assert "stacks_used" not in quality_summary.SpectroscopyQualitySummary.model_fields
 

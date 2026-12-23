@@ -1777,11 +1777,12 @@ def merge_photometry_stellar_object(existing_stellar_object: Any | None, updated
     frames this run measured, and the rows of other frames stay. The photometry
     summary is the update's (an update with none leaves the saved one), plus
     the saved session entries of setups this run did not measure: its crowding,
-    mean flux, quality, reason and notes hold one value, so they are those of
-    the run made last. The
-    variability list keeps the saved entries of setups and filters this run
-    did not measure and takes the update's entries for those it did. The
-    position is not touched (astrometry owns it).
+    mean flux, reason and notes hold one value, so they are those of the run
+    made last. Its quality describes every stored point, so the library works
+    it out again when the star is read. The variability list keeps the saved
+    entries of setups and filters this run did not measure and takes the
+    update's entries for those it did. The position is not touched (astrometry
+    owns it).
 
     Parameters
     ----------
@@ -1806,6 +1807,11 @@ def merge_photometry_stellar_object(existing_stellar_object: Any | None, updated
         other_sessions = _sessions_of_other_setups(existing_stellar_object, updated_stellar_object)
         if other_sessions:
             photometry = photometry.model_copy(update={"sessions": other_sessions + photometry.sessions})
+        if existing_stellar_object.photometry is not None:
+            photometry._session_frame_counts = {
+                **existing_stellar_object.photometry._session_frame_counts,
+                **photometry._session_frame_counts,
+            }
         existing_stellar_object.photometry = photometry
     measured = {_variability_key(record) for record in updated_stellar_object.variability}
     existing_stellar_object.variability = [

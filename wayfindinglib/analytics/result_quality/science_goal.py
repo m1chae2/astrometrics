@@ -5,7 +5,7 @@ from a softer night, a faint star does not (`efficiency`). The goal is read
 from the target itself, never asked of the user (issue #95):
 
 * spectral frames make a slitless spectroscopy target;
-* otherwise a target with a photometry quality record is a bright-star
+* otherwise a target that photometry has been run on is a bright-star
   photometry target;
 * otherwise a Messier, NGC or IC object is an extended object;
 * every other name (a star or a star field) is a faint point source.
@@ -19,7 +19,7 @@ grating setting and imaging settings, and each is judged for its own goal:
 
 * a setting whose filter is the spectroscopy filter is a slitless spectroscopy
   setting;
-* any other setting of a target with a photometry quality record is a
+* any other setting of a target that photometry has been run on is a
   bright-star photometry setting;
 * any other setting of a Messier, NGC or IC object is an extended-object
   setting;
@@ -41,29 +41,20 @@ EXTENDED_OBJECT_TYPES = frozenset({"messier", "ngc", "ic"})
 """The `TargetObjectType` values that count as extended objects."""
 
 
-def _has_photometry(target: Target) -> bool:
-    """Say whether photometry has been run on any of a target's stacks.
-
-    Parameters
-    ----------
-    target : `Target`
-        The library target.
-
-    Returns
-    -------
-    has_photometry : `bool`
-        `True` when a stack of the target holds a photometry summary.
-    """
-    return any(stack.quality.photometry is not None for stack in target.stacks)
+PHOTOMETRY_RUN_METRIC = "photometry.variable_candidate_count"
+"""A number that every photometry run stores, so a target with a row of it has
+been through photometry (`LibraryInputs.targets_with_photometry`)."""
 
 
-def science_goal_for_target(target: Target) -> ScienceGoal:
+def science_goal_for_target(target: Target, *, has_photometry: bool = False) -> ScienceGoal:
     """Read the science goal from a target.
 
     Parameters
     ----------
     target : `Target`
         The library target.
+    has_photometry : `bool`, optional
+        Whether photometry has been run on the target.
 
     Returns
     -------
@@ -73,7 +64,7 @@ def science_goal_for_target(target: Target) -> ScienceGoal:
     lights = list(target.frames)
     if lights and sum(frame.is_spectral for frame in lights) > len(lights) / 2:
         return ScienceGoal.SLITLESS_SPECTRAL_RESOLUTION
-    if _has_photometry(target):
+    if has_photometry:
         return ScienceGoal.BRIGHT_STAR_PHOTOMETRY
     if target._designation.value in EXTENDED_OBJECT_TYPES:
         return ScienceGoal.EXTENDED_OBJECT
@@ -153,7 +144,7 @@ def setting_is_spectral(setting: CaptureSetting, frames: Sequence[Any] = ()) -> 
 
 
 def science_goal_for_setting(
-    target: Target, setting: CaptureSetting, frames: Sequence[Any] = ()
+    target: Target, setting: CaptureSetting, frames: Sequence[Any] = (), *, has_photometry: bool = False
 ) -> ScienceGoal:
     """Read the science goal of one capture setting of a target.
 
@@ -165,6 +156,8 @@ def science_goal_for_setting(
         The setting.
     frames : `Sequence` [`Any`], optional
         The frames taken with the setting, for a setting with no filter name.
+    has_photometry : `bool`, optional
+        Whether photometry has been run on the target.
 
     Returns
     -------
@@ -173,7 +166,7 @@ def science_goal_for_setting(
     """
     if setting_is_spectral(setting, frames):
         return ScienceGoal.SLITLESS_SPECTRAL_RESOLUTION
-    if _has_photometry(target):
+    if has_photometry:
         return ScienceGoal.BRIGHT_STAR_PHOTOMETRY
     if target._designation.value in EXTENDED_OBJECT_TYPES:
         return ScienceGoal.EXTENDED_OBJECT
@@ -182,6 +175,7 @@ def science_goal_for_setting(
 
 __all__ = [
     "EXTENDED_OBJECT_TYPES",
+    "PHOTOMETRY_RUN_METRIC",
     "GoalSource",
     "goal_of_setting",
     "group_by_goal",

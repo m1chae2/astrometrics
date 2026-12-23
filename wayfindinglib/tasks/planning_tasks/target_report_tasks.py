@@ -114,6 +114,7 @@ from wayfindinglib.analytics.result_quality.rules import (
     STAR_WIDTH_MOFFAT_ARCSEC_METRIC,
 )
 from wayfindinglib.analytics.result_quality.science_goal import (
+    PHOTOMETRY_RUN_METRIC,
     group_by_goal,
     science_goal_for_setting,
     science_goal_for_target,
@@ -199,7 +200,7 @@ GUIDE_SAMPLE_READ_LIMIT = 200_000
 """Most guide samples read for one night. A long night holds about 10,000, so
 this never cuts one (the same limit the performance envelope uses)."""
 
-VARIABLE_CANDIDATE_METRIC = "photometry.variable_candidate_count"
+VARIABLE_CANDIDATE_METRIC = PHOTOMETRY_RUN_METRIC
 CATALOG_AMPLITUDE_METRIC = "photometry.target_catalog_amplitude_mag"
 DETECTABLE_AMPLITUDE_METRIC = "photometry.gate_detectable_amplitude"
 SENSOR_TEMPERATURE_METRIC = "frame.sensor_temperature_degc"
@@ -1417,6 +1418,7 @@ def _build_target_dataset_report(
     rows = target_rows.rows
     # The goal is chosen for each capture setting (user decision, issue #95).
     lights = list(target.frames)
+    has_photometry = any(row.metric == VARIABLE_CANDIDATE_METRIC for row in rows)
 
     def goal_for_setting(setting: CaptureSetting) -> ScienceGoal:
         """Give the science goal of one capture setting of this target.
@@ -1432,9 +1434,9 @@ def _build_target_dataset_report(
             Slitless spectral resolution for a grating setting; otherwise by
             the target's type and results.
         """
-        return science_goal_for_setting(target, setting, lights)
+        return science_goal_for_setting(target, setting, lights, has_photometry=has_photometry)
 
-    target_goal = science_goal_for_target(target)
+    target_goal = science_goal_for_target(target, has_photometry=has_photometry)
     context = LibraryInputs(astrometrics, butler, config)
     statements: list[TargetStatement] = []
     notes: list[str] = []

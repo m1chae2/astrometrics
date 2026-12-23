@@ -83,6 +83,7 @@ from astrometricslib.pipelines.stacking.metrics import (
     STACKING_NOTICE_FLAT_CALIBRATION_NOTE,
     STACKING_NOTICE_FRAMES_MOVED_TO_EXCLUDED,
     STACKING_NOTICE_PUT_BACK_FRAMES_KEPT,
+    STACKING_NOTICE_QUALITY_ASSUMED,
     STACKING_NOTICE_SINGLE_FRAME_STACK,
     STACKING_NOTICE_STACK_CROPPED,
     STACKING_NOTICE_STACK_TURNED,
@@ -100,6 +101,7 @@ from astrometricslib.pipelines.stacking.notice_reasons import (
     flat_calibration_issue_reason,
     frames_moved_to_excluded_reason,
     put_back_frames_kept_reason,
+    quality_assumed_reason,
     single_frame_stack_reason,
     stack_cropped_reason,
     stack_turned_reason,
@@ -1074,7 +1076,53 @@ def stacking_measurements(
         science_measurements(science, context, stack_subject, metrics.exposure_groups, group_subjects)
     )
     measurements.extend(_membership_measurements(membership, membership_reason, context, stack_subject))
+    measurements.extend(quality_assumed_notice_measurements(measurements, context, stack_subject))
     return measurements
+
+
+def quality_assumed_notice_measurements(
+    measurements: Sequence[QualityMeasurement], context: PipelineRunContext, stack_subject: QualitySubject
+) -> list[QualityMeasurement]:
+    """Build the notice that a number of the stack's quality is assumed.
+
+    The stack's ``quality`` holds plain numbers, so a depth or an effective
+    exposure that rests on an assumption is said here, among the checks of the
+    stack's job.
+
+    Parameters
+    ----------
+    measurements : `Sequence` [`QualityMeasurement`]
+        The stack's rows.
+    context : `PipelineRunContext`
+        The run's shared facts.
+    stack_subject : `QualitySubject`
+        The stack.
+
+    Returns
+    -------
+    measurements : `list` [`QualityMeasurement`]
+        One row whose value counts the assumed numbers, or none.
+    """
+    assumed = {
+        row.metric: row.reason
+        for row in measurements
+        if row.status == MeasurementStatus.ASSUMED
+        and row.metric in (STACKING_POINT_SOURCE_DEPTH_5SIGMA_MAG, STACKING_EFFECTIVE_TIME_S)
+    }
+    if not assumed:
+        return []
+    return [
+        notice_measurement(
+            _SPEC_BY_NAME[STACKING_NOTICE_QUALITY_ASSUMED],
+            float(len(assumed)),
+            context,
+            stack_subject,
+            quality_assumed_reason(
+                assumed.get(STACKING_POINT_SOURCE_DEPTH_5SIGMA_MAG, ""),
+                assumed.get(STACKING_EFFECTIVE_TIME_S, ""),
+            ),
+        )
+    ]
 
 
 def frame_geometry_measurements(

@@ -96,7 +96,7 @@ def test_photometry_with_no_frames_for_the_filter_returns_completed_with_zero_co
     assert result["starsFound"] == 0
     assert result["totalImages"] == 0
 
-    summary = target.stacks[0].quality.photometry
+    summary = target.stacks[0]._runs.photometry
     assert summary is not None
     assert any(
         "No frames found for filter" in gate.detail for gate in summary.gates if gate.status.value == "failed"

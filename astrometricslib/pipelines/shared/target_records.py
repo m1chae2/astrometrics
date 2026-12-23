@@ -140,12 +140,14 @@ def _fingerprint(target: Target) -> str:
         A short code for the target's current contents.
     """
     # The private values of the frames (when a file was read and measured, and
-    # how) are saved too, but they are not in the JSON text of the target.
+    # how) and the stacks' own records of their runs are saved too, but they
+    # are not in the JSON text of the target.
     private = [
         (frame.path, frame.__pydantic_private__, frame.quality.__pydantic_private__)
         for frame in target.frames
     ]
-    contents = f"{target.model_dump_json()}{private}"
+    runs = [stack._runs.model_dump_json() for stack in target.stacks]
+    contents = f"{target.model_dump_json()}{private}{runs}"
     return hashlib.blake2b(contents.encode("utf-8"), digest_size=16).hexdigest()
 
 

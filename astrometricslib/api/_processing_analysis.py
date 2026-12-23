@@ -69,10 +69,10 @@ class AstrometryPipeline(_Pipeline):
         leaves the run's own result in place, with a line in
         ``result.notes``.
 
-        Each stack keeps its own astrometry summary
-        (``stack.quality.astrometry``), so a run replaces the summary of the
-        stack it solved and leaves every other stack's as it was. The run
-        saves its own results.
+        Each stack keeps its own result, so a run replaces that of the stack
+        it solved and leaves every other stack's as it was. It fills in the
+        ``matched_star_count`` and ``position_rms_arcsec`` of the stack's
+        ``quality``. The run saves its own results.
 
         Without ``force``, a stack nothing has changed on is skipped: the
         names are current, SIMBAD answered and no Gaia tile was missing last
@@ -163,10 +163,9 @@ class PhotometryPipeline(_Pipeline):
         stack, and not the frames the stack set aside. Every star of the stack
         is measured, but only the stars whose light curve reaches a
         signal-to-noise of 250 in an exposure group are saved. A run replaces
-        the target's saved light curves. The result replaces the stack's saved
-        photometry summary (``stack.quality.photometry``). The run saves its
-        own results. It replaces only the points of the frames it measures,
-        so a run of another camera keeps them.
+        the target's saved light curves. The run saves its own results. It
+        replaces only the points of the frames it measures, so a run of
+        another camera keeps them.
 
         Without ``force``, a run with nothing new to do is skipped: the
         stack, its plate solution, the frames, the settings, the camera
@@ -194,9 +193,9 @@ class PhotometryPipeline(_Pipeline):
         Returns
         -------
         result : `RunResult`
-            The job, the outcome and the stack. Read the summary from
-            ``result.stack.quality.photometry`` and the light curves from
-            ``astrometrics.stars``.
+            The job, the outcome and the stack. Read the light curves, each
+            with its ``quality``, from ``astrometrics.stars``. What the run
+            checked is in ``jobs.get_checks(result.job)``.
         """
         from astrometricslib.pipelines.pipeline_runs import run_photometry
 
@@ -226,8 +225,7 @@ class SpectroscopyPipeline(_Pipeline):
         runs astrometry. The stack is the target's solved imaging stack of
         the same camera and optic, else the spectral stack itself when
         ``processing.astrometry.run(spectral_stack)`` has solved it.
-        The summary is kept on the spectral stack
-        (``stack.quality.spectroscopy``). When that stack has no solution, or
+        When the stack it reads has no solution, or
         its astrometry result or identification is missing or older than the
         stack, spectroscopy is skipped, not failed:
         ``result.reason`` holds ``needs
@@ -257,9 +255,9 @@ class SpectroscopyPipeline(_Pipeline):
         Returns
         -------
         result : `RunResult`
-            The job, the outcome and the stack. Read the summary from
-            ``result.stack.quality.spectroscopy`` and the spectra from
-            ``astrometrics.stars``.
+            The job, the outcome and the stack. Read the spectra, each with
+            its ``quality``, from ``astrometrics.stars``. What the run
+            checked is in ``jobs.get_checks(result.job)``.
         """
         from astrometricslib.pipelines.pipeline_runs import run_spectroscopy
 

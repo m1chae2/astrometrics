@@ -240,7 +240,7 @@ def test_cancel_during_a_preview_remake_puts_the_old_pictures_back(
                 stacked_image=stack_path,
                 filter="Luminance",
                 configuration_id=None,
-                quality=SimpleNamespace(stacking=None),
+                created_at=None,
             )
         ],
     )

@@ -398,11 +398,9 @@ def make_spectrum() -> Callable[..., Any]:
         ``configuration_id``, ``filter_name``, ``job_id``,
         ``spectral_type`` and ``signal_to_noise``.
     """
-    from astrometricslib.models.quality.measurement import MeasurementStatus
-    from astrometricslib.models.quality.quality_entry import QualityEntry
     from astrometricslib.models.stellar_spectrum import (
         SpectrumClassification,
-        StellarSpectrumQuality,
+        SpectrumQuality,
         build_stellar_spectrum,
     )
 
@@ -432,13 +430,6 @@ def make_spectrum() -> Callable[..., Any]:
             The record.
         """
         wavelength = np.linspace(4000.0, 7000.0, 50)
-        entry = (
-            None
-            if signal_to_noise is None
-            else QualityEntry(
-                value=signal_to_noise, status=MeasurementStatus.MEASURED, reason="", job_id=job_id
-            )
-        )
         return build_stellar_spectrum(
             wavelength,
             1.0 + 0.1 * np.sin(wavelength / 300.0),
@@ -448,7 +439,7 @@ def make_spectrum() -> Callable[..., Any]:
             filter=filter_name,
             job_id=job_id,
             classification=SpectrumClassification(spectral_type=spectral_type),
-            quality=StellarSpectrumQuality(signal_to_noise=entry),
+            quality=SpectrumQuality(signal_to_noise=signal_to_noise),
             extra_arrays={"TRAIL_Y": np.linspace(100.0, 101.0, 50)},
         )
 

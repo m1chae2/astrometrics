@@ -111,7 +111,7 @@ class _RecordingPipelineMatch:
             summary = _astrometry_summary(_NOW + timedelta(hours=2), solved=self.astrometry_solves)
             entry = stack_entry_for_path(target, path) or _first_stack(target, spectral=False)
             if entry is not None:
-                entry.quality.astrometry = summary
+                entry._runs.astrometry = summary
         return self.results.get(pipeline_type, {"status": "finished", "pipeline_type": pipeline_type})
 
     @property
@@ -313,9 +313,9 @@ def _add_stack(
         stacked_image=path,
     )
     if made_at is not None:
-        entry.quality.stacking = StackQualitySummary.model_construct(created_at=made_at)
-    entry.quality.astrometry = astrometry
-    entry.quality.spectroscopy = spectroscopy
+        entry._runs.stacking = StackQualitySummary.model_construct(created_at=made_at)
+    entry._runs.astrometry = astrometry
+    entry._runs.spectroscopy = spectroscopy
     target.stacks.append(entry)
     return entry
 
@@ -788,7 +788,7 @@ def test_a_spectral_stack_solved_on_its_own_needs_its_own_astrometry_result(
 ) -> None:
     """Verify the spectral stack's own result is read for its solution."""
     target = _spectral_target(tmp_path, imaging_solved=False, spectral_solved=True)
-    _first_stack(target, spectral=True).quality.astrometry = None
+    _first_stack(target, spectral=True)._runs.astrometry = None
 
     result = runner.run(target, ["spectroscopy"])
 
@@ -803,16 +803,16 @@ def test_newer_detections_make_the_spectroscopy_result_stale(tmp_path: Path) -> 
     """Verify a result older than the stack's detections is out of date."""
     target = _spectral_target(tmp_path, imaging_solved=True, spectral_solved=False)
     spectral_entry = _first_stack(target, spectral=True)
-    spectral_entry.quality.spectroscopy = SpectroscopyQualitySummary.model_construct(
+    spectral_entry._runs.spectroscopy = SpectroscopyQualitySummary.model_construct(
         created_at=_NOW + timedelta(hours=2), upstream_quality_summary_reference="spectral_stack"
     )
     imaging_entry = _first_stack(target, spectral=False)
-    imaging_entry.quality.astrometry = AstrometryQualitySummary.model_construct(
+    imaging_entry._runs.astrometry = AstrometryQualitySummary.model_construct(
         created_at=_NOW + timedelta(hours=1)
     )
     assert tasks.stage_staleness_reason(target, "spectroscopy", spectral_entry.stacked_image) is None
 
-    imaging_entry.quality.astrometry = AstrometryQualitySummary.model_construct(
+    imaging_entry._runs.astrometry = AstrometryQualitySummary.model_construct(
         created_at=_NOW + timedelta(hours=3)
     )
 
@@ -995,8 +995,8 @@ def _target_with_spectroscopy_result(tmp_path: Path, spectroscopy_at: datetime) 
     """
     target = _spectral_target(tmp_path, imaging_solved=True, spectral_solved=False)
     spectral_entry = _first_stack(target, spectral=True)
-    spectral_entry.quality.stacking = StackQualitySummary.model_construct(created_at=_NOW)
-    spectral_entry.quality.spectroscopy = SpectroscopyQualitySummary.model_construct(
+    spectral_entry._runs.stacking = StackQualitySummary.model_construct(created_at=_NOW)
+    spectral_entry._runs.spectroscopy = SpectroscopyQualitySummary.model_construct(
         created_at=spectroscopy_at, upstream_quality_summary_reference="stacking"
     )
     return target
@@ -1005,7 +1005,7 @@ def _target_with_spectroscopy_result(tmp_path: Path, spectroscopy_at: datetime) 
 def test_a_spectroscopy_summary_from_raw_frames_is_not_current(tmp_path: Path) -> None:
     """Verify a per-frame summary does not count as the stack's result."""
     target = _target_with_spectroscopy_result(tmp_path, _NOW + timedelta(hours=1))
-    _first_stack(target, spectral=True).quality.spectroscopy.upstream_quality_summary_reference = "raw_frames"
+    _first_stack(target, spectral=True)._runs.spectroscopy.upstream_quality_summary_reference = "raw_frames"
     assert tasks.stage_staleness_reason(
         target, "spectroscopy", _first_stack(target, spectral=True).stacked_image
     ) == ("its result came from raw frames, not from the spectral stack")

@@ -126,6 +126,10 @@ def test_every_record_part_round_trips(
     store.save([star])
     (read,) = store.get_by_ids(["A"])
 
+    # The quality of the light curve is worked out from its three points.
+    assert read.photometry.quality.frame_coverage_fraction == pytest.approx(1.0)
+    star.photometry.quality = read.photometry.quality
+    star.photometry._session_frame_counts = {"night-1": 3}
     assert read == star
     assert read.sky.ra.deg == pytest.approx(299.9)
     assert read.sky_err.to_value(u.arcsec) == pytest.approx(0.3)

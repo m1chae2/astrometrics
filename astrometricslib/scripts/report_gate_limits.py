@@ -103,7 +103,7 @@ def _stack_summaries(target: Document, pipeline: str) -> list[Document]:
     """List one pipeline's summaries on a target's stacks, newest first.
 
     Each run keeps its summary on the stack it ran on
-    (``stacks[].quality.<pipeline>``).
+    (``stacks[].runs.<pipeline>``).
 
     Parameters
     ----------
@@ -119,7 +119,7 @@ def _stack_summaries(target: Document, pipeline: str) -> list[Document]:
         The summaries, the latest ``createdAt`` first.
     """
     stacks = dig(target, "stacks")
-    summaries = [dig(stack, "quality", pipeline) for stack in (stacks if isinstance(stacks, list) else [])]
+    summaries = [dig(stack, "runs", pipeline) for stack in (stacks if isinstance(stacks, list) else [])]
     summaries = [summary for summary in summaries if isinstance(summary, dict)]
     return sorted(summaries, key=lambda summary: str(summary.get("createdAt") or ""), reverse=True)
 
@@ -407,7 +407,14 @@ def load_targets(connection: sqlite3.Connection) -> list[Document]:
     targets : `list` [`dict`]
         One document per target.
     """
-    return [target.model_dump(by_alias=True, mode="json") for target in TargetStore.load_with(connection)]
+    documents = []
+    for target in TargetStore.load_with(connection):
+        document = target.model_dump(by_alias=True, mode="json")
+        for stored, stack in zip(document["stacks"], target.stacks, strict=True):
+            # The summaries of the runs are the library's own record.
+            stored["runs"] = stack._runs.model_dump(by_alias=True, mode="json")
+        documents.append(document)
+    return documents
 
 
 def main() -> int:

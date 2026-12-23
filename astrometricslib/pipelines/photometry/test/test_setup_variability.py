@@ -175,6 +175,7 @@ def test_rows_are_written_from_the_arrays_and_the_table_is_built_when_read() -> 
     stars = build_stars_to_store(
         states,
         frames=frames,
+        session_frame_counts={},
         meta={"time_basis": "BJD_TDB"},
         star_list=None,
         job_id="job",

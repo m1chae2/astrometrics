@@ -63,24 +63,11 @@ from astrometricslib.models.tuned_parameter import (
     TunedParameter,
 )
 from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
+from astrometricslib.utilities.light_curve_quality import MINIMUM_POINTS_FOR_INDICES
 from astrometricslib.utilities.robust_statistics import robust_sigma
 
 # Converts a fractional flux change to magnitudes: 2.5 / ln(10) = 1.0857.
 MAGNITUDES_PER_FRACTION = 2.5 / math.log(10.0)
-
-# The fewest usable points a light curve needs for the indices. Stetson J
-# multiplies neighbouring points and the chi-square has n - 1 degrees of
-# freedom, so a handful of points say little.
-MINIMUM_POINTS_FOR_INDICES = TunedParameter(
-    name="photometry.minimum_points_for_indices",
-    default=5,
-    unit="points",
-    description="Fewest usable points a light curve needs for the variability indices.",
-    role=ParameterRole.EXCLUSION_CRITERIA,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
-    register_entry="PHO-D10",
-)
 
 # The fewest stars the noise model needs. Each bin of the model holds at
 # least `MINIMUM_STARS_PER_NOISE_BIN` stars, and the model has at least two

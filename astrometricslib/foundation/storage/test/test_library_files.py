@@ -291,7 +291,6 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("pipelines/photometry/pre_processing/run_frame_measurement.py", "*"): "temporary files for workers",
     ("pipelines/photometry/pre_processing/stack_frame_maps.py", "*"): "temporary files for workers",
     ("pipelines/spectroscopy/pipeline.py", "*"): "temporary files for workers",
-    ("pipelines/shared/quality/quality_class_generator.py", "main"): "writes source code, not library data",
     ("pipelines/shared/stack_sidecar.py", "write_stamped_record"): "raw only for the scratch cache",
     ("pipelines/shared/image_conversions.py", "_saved_preview_picture"): "picture into a memory buffer",
     ("pipelines/shared/image_conversions.py", "_draw_png_picture"): "picture into a memory buffer",

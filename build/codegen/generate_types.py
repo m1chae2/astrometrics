@@ -64,30 +64,10 @@ from astrometricslib.models.quality.metric_spec import (
     MetricPurpose,
     MetricSpec,
     MetricSummary,
-    QualityProduct,
     UncertaintyKind,
 )
 from astrometricslib.models.quality.photometry_quality import OutputQualityAssessment
 from astrometricslib.models.quality.quality_reports import StackQualityReport, StackSummary
-from astrometricslib.models.quality.quality_summary import (
-    AsteroidDetectionPipelineQualityMetrics,
-    AsteroidDetectionQualitySummary,
-    AstrometryPipelineQualityMetrics,
-    AstrometryQualitySummary,
-    ExcludedFrame,
-    ExposureGroupSummary,
-    FrameEnsembleComposition,
-    NoiseModelPoint,
-    PhotometryPipelineQualityMetrics,
-    PhotometryQualitySummary,
-    SessionScintillationRecord,
-    SessionTieRecord,
-    SpectroscopyPipelineQualityMetrics,
-    SpectroscopyQualitySummary,
-    StackingPipelineQualityMetrics,
-    StackQualitySummary,
-    TargetSessionContribution,
-)
 from astrometricslib.models.quality.row_frames import QualityRowFile, QualityRowResolution
 from astrometricslib.models.quality.spectroscopy_quality import (
     AbsorptionFeatureLimits,
@@ -118,12 +98,10 @@ from astrometricslib.models.stellar_source import (
 )
 from astrometricslib.models.target import (
     FitsHeaderEntry,
-    StackQualitySummaries,
     StretchParameters,
     TargetObjectType,
 )
 from astrometricslib.models.wavelength_scale import (
-    WavelengthScaleSummary,
     WavelengthZeroPointLine,
     WavelengthZeroPointRecord,
 )
@@ -605,12 +583,10 @@ def render_types() -> str:
     interfaces = [
         generate_enum(FilterType, "FilterType"),
         generate_enum(TargetObjectType, "TargetObjectType"),
-        generate_enum(QualityProduct, "QualityProduct"),
         generate_interface(ErrorInfo, "ErrorInfo"),
         generate_interface(TelescopeStatus, "TelescopeStatus"),
         generate_interface(StackConfigurationRef, "StackConfigurationRef"),
         generate_interface(ListedStack, "ListedStack"),
-        generate_interface(StackQualitySummaries, "StackQualitySummaries"),
         generate_interface(TargetTransfer, "TargetObject"),
         generate_interface(FileItem, "FileItem"),
         generate_interface(ListedFile, "ListedFile"),
@@ -636,7 +612,6 @@ def render_types() -> str:
         generate_interface(OutputQualityAssessment, "OutputQualityAssessment"),
         generate_interface(WavelengthZeroPointLine, "WavelengthZeroPointLine"),
         generate_interface(WavelengthZeroPointRecord, "WavelengthZeroPointRecord"),
-        generate_interface(WavelengthScaleSummary, "WavelengthScaleSummary"),
         generate_interface(FrameCopyPulse, "FrameCopyPulse"),
         generate_interface(FrameStatus, "FrameStatus"),
         generate_interface(FrameStatusReport, "FrameStatusReport"),
@@ -679,31 +654,12 @@ def render_types() -> str:
         generate_interface(SkySource, "SkySource"),
         generate_enum(GateStatus, "GateStatus"),
         generate_interface(GateResult, "GateResult"),
-        generate_interface(ExcludedFrame, "ExcludedFrame"),
-        generate_interface(TargetSessionContribution, "TargetSessionContribution"),
-        generate_interface(ExposureGroupSummary, "ExposureGroupSummary"),
         generate_interface(AppliedCameraProfile, "AppliedCameraProfile"),
-        generate_interface(StackingPipelineQualityMetrics, "StackingPipelineQualityMetrics"),
-        generate_interface(StackQualitySummary, "StackQualitySummary"),
-        generate_interface(AstrometryPipelineQualityMetrics, "AstrometryPipelineQualityMetrics"),
-        generate_interface(AstrometryQualitySummary, "AstrometryQualitySummary"),
-        generate_interface(FrameEnsembleComposition, "FrameEnsembleComposition"),
-        generate_interface(NoiseModelPoint, "NoiseModelPoint"),
-        generate_interface(SessionTieRecord, "SessionTieRecord"),
-        generate_interface(SessionScintillationRecord, "SessionScintillationRecord"),
-        generate_interface(PhotometryPipelineQualityMetrics, "PhotometryPipelineQualityMetrics"),
-        generate_interface(PhotometryQualitySummary, "PhotometryQualitySummary"),
-        generate_interface(SpectroscopyPipelineQualityMetrics, "SpectroscopyPipelineQualityMetrics"),
-        generate_interface(SpectroscopyQualitySummary, "SpectroscopyQualitySummary"),
         generate_interface(FrameDetection, "FrameDetection"),
         generate_interface(MovingObjectTrack, "MovingObjectTrack"),
         generate_enum(CascadeStage, "CascadeStage"),
         generate_interface(EphemerisMatch, "EphemerisMatch"),
         generate_interface(AsteroidDetectionCandidate, "AsteroidDetectionCandidate"),
-        generate_interface(
-            AsteroidDetectionPipelineQualityMetrics, "AsteroidDetectionPipelineQualityMetrics"
-        ),
-        generate_interface(AsteroidDetectionQualitySummary, "AsteroidDetectionQualitySummary"),
         generate_enum(SubjectLevel, "SubjectLevel"),
         generate_enum(MeasurementStatus, "MeasurementStatus"),
         generate_enum(MeasurementOrigin, "MeasurementOrigin"),

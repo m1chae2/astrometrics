@@ -100,7 +100,6 @@ from astrometricslib.pipelines.shared.stack_entries import (
     newest_stack_path,
     spectral_stacks_of,
     stack_entry_for_path,
-    stack_made_at,
 )
 from astrometricslib.pipelines.shared.target_center_hint import resolve_spectral_stack_solution
 from astrometricslib.pipelines.spectroscopy.runner import run_spectroscopy_analysis
@@ -706,20 +705,19 @@ def _stack_time(entry: Any) -> datetime:
     Returns
     -------
     made_at : `datetime`
-        The ``created_at`` of the stack's stacking summary, or the file's
-        modification time when the stack has no stacking summary.
+        The stack's ``created_at``, or the file's modification time when the
+        stack has none.
     """
-    made_at = stack_made_at(entry)
-    if made_at is not None:
-        return made_at
+    if entry.created_at is not None:
+        return entry.created_at
     return datetime.fromtimestamp(os.path.getmtime(entry.stacked_image), UTC)
 
 
 def stage_result_is_current(target: Target, stage: str, stack_path: str | None = None) -> bool:
     """Say whether a stage's saved result on a stack matches that stack.
 
-    Each stack keeps its own result (``stack.quality.astrometry`` and
-    ``stack.quality.spectroscopy``), so a run on one stack never makes
+    Each stack keeps its own result (``stack._runs.astrometry`` and
+    ``stack._runs.spectroscopy``), so a run on one stack never makes
     another stack look out of date. The rule, for astrometry (whose result
     photometry and spectroscopy read, see `missing_astrometry_reason`):
 
@@ -790,7 +788,7 @@ def stage_staleness_reason(target: Target, stage: str, stack_path: str | None = 
     entry, problem = _stack_to_check(target, stack_path, spectral=False)
     if entry is None:
         return problem
-    summary = entry.quality.astrometry
+    summary = entry._runs.astrometry
     if summary is None:
         return "its result is missing"
     if not os.path.exists(entry.stacked_image):
@@ -865,7 +863,7 @@ def astrometry_unchanged_reason(
     if not stack_path or not os.path.exists(stack_path) or not labels_are_current(stack_path):
         return None
     entry = stack_entry_for_path(target, stack_path)
-    if entry is not None and entry.quality.astrometry is None:
+    if entry is not None and entry._runs.astrometry is None:
         return None
     if not _target_has_saved_stars(target, catalog_access):
         return None
@@ -901,7 +899,7 @@ def _spectroscopy_staleness_reason(target: Target, stack_path: str | None) -> st
     entry, problem = _stack_to_check(target, stack_path, spectral=True)
     if entry is None:
         return problem
-    summary = entry.quality.spectroscopy
+    summary = entry._runs.spectroscopy
     if summary is None:
         return "its result is missing"
     if summary.upstream_quality_summary_reference == "raw_frames":
@@ -943,7 +941,7 @@ def _detections_time(target: Target, entry: Any) -> datetime:
     if solution is None:
         return earliest
     solving_entry = stack_entry_for_path(target, solution.stack_path)
-    summary = None if solving_entry is None else solving_entry.quality.astrometry
+    summary = None if solving_entry is None else solving_entry._runs.astrometry
     if summary is None:
         return earliest
     return _as_utc(summary.created_at)
@@ -1000,7 +998,7 @@ def _imaging_stack_solution_problem(target: Target, stack_path: str | None = Non
     entry = (
         stack_entry_for_path(target, stack_path) if stack_path else newest_stack_of(target, spectral=False)
     )
-    metrics = getattr(entry.quality.astrometry, "astrometry_metrics", None)
+    metrics = getattr(entry._runs.astrometry, "astrometry_metrics", None)
     if metrics is None or not getattr(metrics, "plate_solve_succeeded", False):
         return "the stack could not be plate solved"
     # Photometry and spectroscopy place their stars from the stack's
@@ -1251,13 +1249,13 @@ def _photometry_is_out_of_date(stack: Any) -> bool:
     out_of_date : `bool`
         `True` when photometry should be run on the stack.
     """
-    summary = stack.quality.photometry
+    summary = stack._runs.photometry
     if summary is None:
         return True
     made_at = _as_utc(summary.created_at)
     if made_at < _stack_time(stack):
         return True
-    astrometry = stack.quality.astrometry
+    astrometry = stack._runs.astrometry
     return astrometry is not None and made_at < _as_utc(astrometry.created_at)
 
 

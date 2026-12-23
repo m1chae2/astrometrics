@@ -19,7 +19,7 @@ from astropy.io import fits
 from astrometricslib._internal.drivers.library_tables import TargetStore, open_library_database
 from astrometricslib.api.test.star_library_support import make_catalog, measured_star, save_stars
 from astrometricslib.models.light_curve import PhotometrySummary, Variability
-from astrometricslib.models.target import Stack, Target
+from astrometricslib.models.target import Stack, StackRuns, Target
 from astrometricslib.scripts import recompute_headline_numbers as recompute
 
 
@@ -157,17 +157,17 @@ def test_stack_numbers_are_read_from_the_library_tables(tmp_path: Path) -> None:
         "configurationId": "cam@405mm",
         "filter": "Luminance",
         "stackedImage": str(path),
-        "quality": {
-            "stacking": {
-                "targetId": "M 27",
-                "stackingMetrics": {
-                    "isSpectral": False,
-                    "framesSubmitted": 3,
-                    "framesStacked": 3,
-                    "zeroPixelFraction": 0.125,
-                },
-            }
-        },
+    })
+    stack._runs = StackRuns.model_validate({
+        "stacking": {
+            "targetId": "M 27",
+            "stackingMetrics": {
+                "isSpectral": False,
+                "framesSubmitted": 3,
+                "framesStacked": 3,
+                "zeroPixelFraction": 0.125,
+            },
+        }
     })
     database = str(tmp_path / "astrometrics.db")
     TargetStore(database).save([Target(id="M 27", stacks=[stack])])

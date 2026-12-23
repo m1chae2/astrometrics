@@ -57,20 +57,6 @@ export function filterLabel(filter: string): string {
     return SHORT_FILTER_NAMES[filter] ?? filter;
 }
 
-/**
- * Turns the confidence code of a suggestion into the word shown to the user.
- * @param confidence The library's confidence code (measured, partly_measured, estimate).
- * @return The word: Measured, Partly measured or Tentative; an unknown code is shown as given.
- */
-export function confidenceLabel(confidence: string | undefined): string {
-    switch (confidence) {
-        case 'measured': return 'Measured';
-        case 'partly_measured': return 'Partly measured';
-        case 'estimate': return 'Tentative';
-        default: return confidence ?? 'Tentative';
-    }
-}
-
 /** A dither setting with every field present, for the Dither Settings panel. */
 export interface DitherValues {
     enabled: boolean;
@@ -110,7 +96,7 @@ export function refreshNoticeText(counts: SuggestionRefreshCounts): string | nul
 const STATUS_DISPLAY: Record<string, { word: string; status: StatusChipStatus }> = {
     running: { word: 'Imaging now', status: 'info' },
     planned: { word: 'Planned', status: 'neutral' },
-    suggested: { word: 'Suggested', status: 'neutral' },
+    suggested: { word: 'Suggested', status: 'info' },
     complete: { word: 'Complete', status: 'ok' },
     incomplete: { word: 'Incomplete', status: 'warning' },
 };

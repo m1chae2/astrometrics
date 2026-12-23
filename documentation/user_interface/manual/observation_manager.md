@@ -12,7 +12,7 @@ The Execution Queue runs across the top. Below it, the left column holds the Obs
 
 | Control | Action |
 | --- | --- |
-| Queue cards | One card for each observation in tonight's package, in order. A card shows the target name, the total exposure time, the status and the frame progress. A click shows the observation in the editor. Drag cards to reorder. × takes an observation out after confirmation, and it stays in the Planned list. A card that has pictures cannot be edited or taken out |
+| Queue cards | One card for each observation in tonight's package, in order. A card shows the target name, the total exposure time, the status and the frame progress. A click shows the observation in the editor. Drag cards to reorder. × takes an observation out after confirmation, and it stays in the list as Planned. A card that has pictures cannot be edited or taken out |
 | Status | A chip on each card: Planned, Imaging now, Waiting for download, Complete or Incomplete. Waiting for download means that all pictures are taken but still on the telescope computer. A progress bar reads, for example, 12 of 20 frames. An incomplete card says why. The status is counted from the frames that have arrived in the library, so it is right whether the app or Ekos runs the night |
 | Start Imaging Session | Takes tonight's observations in order with the app's own sequencer. Only the exposures that are missing are taken. If a weather sensor reports a danger, no pictures are taken. Without a weather sensor the app does not know the weather, so watch the sky yourself. An observation that cannot be taken, for example because the target is too low, becomes incomplete with the reason on its card, and the next one starts. It is grayed out while Ekos controls the equipment and when nothing is planned |
 | Pause Session | Ends the run after the observation being taken. Start Imaging Session goes on with the rest. Not shown while Ekos controls the equipment |
@@ -32,12 +32,12 @@ For example, the package holds M 106 with 20 frames, then M 57, then M 106 again
 
 | Control | Action |
 | --- | --- |
-| Suggested, Planned and Complete tabs | Three lists, each with a count. Suggested observations come from the library, with the exposures to take tonight. The target that an hour helps most is first. Targets that are too low tonight, planned already or not helped by more time are left out. Planned observations are the ones you made or accepted. Complete lists the nights that were photographed, newest first, also when Ekos ran them without a plan. A night that is missing exposures has an Incomplete chip |
+| Observations and Complete tabs | Two lists, each with a count. Observations holds your plans first and then the suggestions, each with a label: Planned or Suggested. Planned observations are the ones you made or accepted. Suggested observations come from the library, with the exposures to take tonight. The target that an hour helps most is first. Targets that are too low tonight, planned already or not helped by more time are left out. Complete lists the nights that were photographed, newest first, also when Ekos ran them without a plan. A night that is missing exposures has an Incomplete label |
 | New Observation | Opens a search box over the targets in the library. Selecting a target opens its planned or suggested observation. A target with neither is planned, with no exposures yet |
 | Add Target | Opens the [Add New Target dialog](window.md#add-new-target-dialog), for a target not yet in the library |
-| Refresh suggestions | At the top of the Suggested tab. Asks the library to work out the suggestions for tonight again |
-| Observation card | Shows the target name and the night, if it has one. A suggested card also shows the reason, how much of the noise one more hour removes, and a confidence chip: Partly measured, or Tentative when the gain is only the best case |
-| Dismiss and Undo | On a suggested card. Dismiss hides the suggestion until the stack of the target changes |
+| Refresh suggestions | At the top of the Observations tab. Asks the library to work out the suggestions for tonight again |
+| Observation card | Shows the target name, the night if it has one, and the total exposure time: planned, suggested or, for a past night, taken. The arrow on a suggested card opens the reason below, with the exposure to add, and closes it again |
+| ✕ and Undo | The ✕ on a suggested card hides the suggestion until the stack of the target changes. Undo brings it back |
 | Plan Again | On a complete card. Plans the target again with the same exposures |
 
 ## Editor

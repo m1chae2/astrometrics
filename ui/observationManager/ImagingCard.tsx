@@ -145,7 +145,7 @@ export const ImagingCard: React.FC<Props> = ({ observation, isSelected = false, 
             <ConfirmDialog
                 open={showConfirm}
                 title="Remove from Tonight"
-                message={`Take ${observation.target_id} out of tonight's package? It stays in the Planned list.`}
+                message={`Take ${observation.target_id} out of tonight's package? It stays in the list as Planned.`}
                 confirmLabel="Remove"
                 onConfirm={confirmRemove}
                 onCancel={() => setShowConfirm(false)}

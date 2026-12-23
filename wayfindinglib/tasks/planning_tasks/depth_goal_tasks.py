@@ -3,7 +3,7 @@
 Description: `build_depth_goal_status` answers, for one target: which level
 the person chose, how deep the newest library stack is, which level that
 reaches, and how long it would take to reach the chosen one. The time comes
-from the noise forecast of that stack (`noise_forecast`), aimed at the noise
+from the noise forecast of that stack (`stack_frames`), aimed at the noise
 ratio that gives the missing depth. `depth_goal_met` is the short form the
 suggestion refresh uses. `read_chosen_level` and `store_chosen_level` keep the
 chosen level in wayfindinglib's own database (the ``target_depth_goal`` dataset
@@ -40,14 +40,13 @@ from wayfindinglib.analytics.result_quality.capture_overheads import (
     estimate_capture_overheads,
     imaging_clock_seconds,
 )
-from wayfindinglib.analytics.result_quality.noise_forecast import (
+from wayfindinglib.analytics.result_quality.stack_frames import (
     BEST_CASE_TEXT,
     CHECK_CALIBRATION_TEXT,
     NORMALIZED_NOISE_METRIC,
     PINNED_STACK_METRICS,
-    StackDepth,
-    exposure_to_reach,
-    read_stack_depths,
+    StackFrames,
+    read_stack_frames,
 )
 from wayfindinglib.models.planning.depth_goal import (
     DepthGoalState,
@@ -301,7 +300,7 @@ def _options(kind: DepthKind | None) -> list[DepthLevelOption]:
     ]
 
 
-def read_stack(astrometrics: Any, target_id: str, stack_subject_id: str) -> StackDepth | None:
+def read_stack(astrometrics: Any, target_id: str, stack_subject_id: str) -> StackFrames | None:
     """Read what the stack behind a depth holds.
 
     Parameters
@@ -315,7 +314,7 @@ def read_stack(astrometrics: Any, target_id: str, stack_subject_id: str) -> Stac
 
     Returns
     -------
-    stack : `StackDepth` or `None`
+    stack : `StackFrames` or `None`
         The stack, or ``None`` when its frames are not known.
     """
     target = astrometrics.targets.get(target_id)
@@ -323,7 +322,11 @@ def read_stack(astrometrics: Any, target_id: str, stack_subject_id: str) -> Stac
         return None
     rows = astrometrics.quality.records.query(target=target, library_only=True)
     return next(
-        (stack for stack in read_stack_depths(target, rows) if stack.stack_subject_id == stack_subject_id),
+        (
+            stack
+            for stack in read_stack_frames(astrometrics, target, rows)
+            if stack.stack_subject_id == stack_subject_id
+        ),
         None,
     )
 
@@ -436,7 +439,7 @@ def _build_status(
             state=DepthGoalState.BELOW_GOAL,
             message=f"No time estimate: this stack was not made with {setup.name}, the setup in use.",
         )
-    added_s = exposure_to_reach(stack, noise_ratio_for_depth_gain(base["goal_depth"], reading.value))
+    added_s = stack.exposure_to_reach(noise_ratio_for_depth_gain(base["goal_depth"], reading.value))
     if stack.more_time_helps is False or added_s is None:
         return DepthGoalStatus(
             **base,

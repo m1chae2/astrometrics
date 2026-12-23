@@ -84,7 +84,7 @@ def ensure_single_camera(frames: Sequence[Any], *, target_id: str | None = None)
     """Refuse to go on if the frames come from more than one camera.
 
     This is the one single-camera check. Two kinds of caller use it. The
-    stacking stage and the subset stack are internal steps and give no target
+    stacking stage is an internal step and gives no target
     name, so a mixed set is a `ConflictError`. The public ``stack`` call
     gives the target's name, and its caller chose the frames, so a mixed set is
     an `InvalidArgumentError` that tells the caller how to choose one camera.

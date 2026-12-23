@@ -17,7 +17,7 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 | `quality_reports.py`, `folder_measurement.py`, `frame_measurement_summary.py` | Reports about frames and stacks, and the count of what a measuring run did |
 | `image_measurements.py`, `detections.py`, `star_profile.py`, `position_mapping.py` | Measurements of one image: the sky, the stars, one star's shape, and the same place in another image |
 | `frame_status.py`, `excluded_frames.py`, `blink_pair.py` | Whether a frame is in the stack, why it was set aside, and a normal frame to compare it with |
-| `subset_stacks.py`, `aperture_record.py`, `stack_comparison.py` | The noise of partial stacks, and the comparison of two stacks |
+| `stack_comparison.py` | The comparison of two stacks |
 | `row_frames.py` | The file behind a stored measurement |
 
 ## What to know

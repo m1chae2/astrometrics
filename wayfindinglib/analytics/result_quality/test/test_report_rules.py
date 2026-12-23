@@ -24,13 +24,14 @@ from wayfindinglib.analytics.result_quality.efficiency import (
     STAR_WIDTH_NIGHTLY_SPREAD_KEY,
     FrameObservation,
 )
-from wayfindinglib.analytics.result_quality.noise_forecast import BEST_CASE_TEXT, StackDepth
+from wayfindinglib.analytics.result_quality.stack_frames import BEST_CASE_TEXT, StackFrames
 from wayfindinglib.analytics.result_quality.starting_point import (
     StartingPointInputs,
     build_starting_point,
     clipping_cap_s,
     sky_dominated_exposure_seconds,
 )
+from wayfindinglib.analytics.test.stack_forecast_helpers import made_up_stack
 from wayfindinglib.models.quality.capture_summary import CaptureSettingSummary
 from wayfindinglib.models.quality.efficiency import (
     EfficiencyReference,
@@ -225,20 +226,15 @@ WIDTHS = [2.0 + 0.1 * index for index in range(20)]
 """The star widths of 20 frames, sharpest first."""
 
 
-def _stack(exposure_s: float = 1800.0, noise_over_predicted: float | None = 1.0) -> StackDepth:
+def _stack(exposure_s: float = 1800.0, noise_over_predicted: float | None = 1.0) -> StackFrames:
     """Make a stack of 90 s frames.
 
     Returns
     -------
-    stack : `StackDepth`
+    stack : `StackFrames`
         The stack.
     """
-    return StackDepth(
-        stack_subject_id="T/a.fits",
-        exposure_s=exposure_s,
-        usual_exposure_s=90.0,
-        measured_over_predicted=noise_over_predicted,
-    )
+    return made_up_stack(noise_over_predicted, exposure_s=exposure_s, usual_exposure_s=90.0)
 
 
 def test_sharpness_tradeoff_keeps_the_sharpest_share() -> None:
@@ -275,7 +271,7 @@ def test_sharpness_tradeoff_is_diluted_by_the_rest_of_the_stack() -> None:
 
 
 @pytest.mark.parametrize("stack", [None, _stack(1200.0, None)])
-def test_sharpness_tradeoff_is_the_most_noise_when_the_floor_is_not_known(stack: StackDepth | None) -> None:
+def test_sharpness_tradeoff_is_the_most_noise_when_the_floor_is_not_known(stack: StackFrames | None) -> None:
     """The statement then says that the noise may rise by less."""
     tradeoff = rr.find_sharpness_tradeoff([60.0] * 20, WIDTHS, stack)
 

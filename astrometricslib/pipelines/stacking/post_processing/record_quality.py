@@ -117,10 +117,6 @@ from astrometricslib.pipelines.stacking.post_processing.depth_limits import (
     cached_gaia_lookup,
     measure_depth_limits,
 )
-from astrometricslib.pipelines.stacking.post_processing.difference_noise import (
-    discard_noise_sums,
-    save_noise_sums,
-)
 from astrometricslib.pipelines.stacking.post_processing.empty_apertures import (
     StackDepth,
     aperture_identity_to_number,
@@ -627,8 +623,7 @@ def aperture_set_measurement(
     Parameters
     ----------
     metric_name : `str`
-        ``stacking.aperture_set_number`` or
-        ``stacking.odd_even_difference_aperture_set_number``.
+        ``stacking.aperture_set_number``.
     identity : `str` or `None`
         The set's identity (`ApertureSet.identity`), or `None` when nothing
         was measured.
@@ -1206,11 +1201,10 @@ def measure_noise_safely(
         The (columns, rows) trimmed from the stack's left and top edges.
     apertures_path : `str`, optional
         The target's stored apertures. Left out, they are the file beside the
-        stack. A subset stack is kept in a folder of its own, so its caller
-        passes the file beside the target's library stack, which makes the
-        subset's noise comparable with the library stack's.
+        stack.
     may_choose_apertures : `bool`, optional
-        False for a subset stack, which never chooses or replaces apertures
+        False for a stack that is only compared, which never chooses or
+        replaces apertures
         (see `stack_noise.measure_stack_noise`).
     depth : `StackDepth`, optional
         The stack's frame counts, for the rule that keeps the apertures
@@ -1377,14 +1371,6 @@ def record_stacking_quality(
             member_frame_paths=reference_group_frame_paths(diagnostics),
             drivers=drivers,
         )
-        if noise.result is not None:
-            # The library stack's sums, kept for the leave-one-night-out
-            # comparison (see `paired_noise_ratio`).
-            save_noise_sums(stack_path, noise.result)
-        else:
-            # A failed measurement must not leave the sums of an older stack
-            # of this name for a later comparison to read.
-            discard_noise_sums(stack_path)
         science = compute_stack_science(
             stack_path,
             summary.stacking_metrics.flat_noise_fraction,
@@ -1418,7 +1404,7 @@ def record_stacking_quality(
         new_count += record_run_measurements(rotation_rows, config=config)
     except Exception:  # a by-product of the stack: no failure here may fail it
         logger.exception("The frame rotation rows of the stack %s were not stored", stack_path)
-    # The calibration files the run applied, for the forecast's check that two
-    # stacks were calibrated alike. Its own call, so a failure keeps the rows.
+    # The calibration files the run applied, so a later reader can tell how the
+    # stack was calibrated. Its own call, so a failure keeps the rows.
     record_calibration_identities(context, stack_path, target_frames, diagnostics, config=config)
     return new_count

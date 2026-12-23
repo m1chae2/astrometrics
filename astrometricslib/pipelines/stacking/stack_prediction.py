@@ -18,10 +18,12 @@ read (the cloud and trailing check measures each one), so a large target
 takes a while.
 
 `predict_target_stack` is the owner of `processing.stacking.check_frames`: it
-chooses the frames as `processing.stacking.run` does, then predicts.
+chooses the frames as `processing.stacking.run` does, then predicts. For
+planned exposures it adds the forecast of `noise_forecast`.
 """
 
 import os
+from collections.abc import Callable
 from typing import Any, Literal
 
 from astrometricslib._internal.drivers.batch_calibration import (
@@ -30,8 +32,10 @@ from astrometricslib._internal.drivers.batch_calibration import (
     describe_bias_settings,
 )
 from astrometricslib._internal.drivers.calibration_library import CalibrationLibrary, CalibrationSelection
+from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.processing_results import (
     FrameCheck,
+    PlannedExposures,
     PredictedCalibration,
     PredictedFrame,
     PredictedGroup,
@@ -49,6 +53,7 @@ from astrometricslib.pipelines.stacking.frame_screening import (
     screen_frames,
 )
 from astrometricslib.pipelines.stacking.stack_runner import split_into_stack_batches
+from astrometricslib.utilities.frame_identity import filter_is_spectral
 
 __all__ = ["predict_stack", "predict_target_stack"]
 
@@ -285,9 +290,17 @@ def predict_stack(
 
 
 def predict_target_stack(
-    target: Target, frames: Any = None, *, calibration: CalibrationLibrary
+    target: Target,
+    frames: Any = None,
+    *,
+    calibration: Callable[[], CalibrationLibrary],
+    config: AppConfiguration,
+    planned: PlannedExposures | None = None,
 ) -> FrameCheck:
-    """Choose a stack's frames as a stacking run does, then predict the stack.
+    """Predict a stack from its frames, from planned exposures, or from both.
+
+    The frames are chosen as a stacking run chooses them. With planned
+    exposures and no frames, no frame is chosen or read.
 
     Parameters
     ----------
@@ -296,16 +309,39 @@ def predict_target_stack(
     frames : `FrameChoice`, optional
         The frames (see `stack_request.frames_for_stack`). Left out, every
         imaging light frame of the target.
-    calibration : `CalibrationLibrary`
-        The library of calibration frames, as the stack would use it.
+    calibration : `~collections.abc.Callable`
+        Gives the library of calibration frames, as the stack would use it.
+        Called only when frames are checked.
+    config : `AppConfiguration`
+        The settings, which say where the measurements are stored.
+    planned : `PlannedExposures`, optional
+        Exposures to forecast.
 
     Returns
     -------
     prediction : `FrameCheck`
         The frames set aside and flagged, each group's calibration choice,
-        and the checks' warnings.
+        the checks' warnings, and the forecast.
     """
+    from astrometricslib.pipelines.stacking.noise_forecast import forecast_exposures
     from astrometricslib.pipelines.stacking.stack_request import frames_for_stack
 
-    chosen, kind = frames_for_stack(target, frames)
-    return predict_stack(target, chosen, kind, calibration)
+    if planned is None or frames is not None:
+        chosen, kind = frames_for_stack(target, frames)
+        check = predict_stack(target, chosen, kind, calibration())
+    else:
+        check = FrameCheck(
+            target_id=target.id,
+            kind="spectral" if filter_is_spectral(planned.filter) else "imaging",
+            frames_selected=0,
+            frames_kept=0,
+            checks_run=False,
+            note="Only the forecast was made: no frame was chosen or read.",
+        )
+    if planned is None:
+        return check
+    forecast = forecast_exposures(target, planned, config)
+    if forecast is None:
+        warning = "No forecast: the target has no stack of this setup and filter to add the exposures to."
+        return check.model_copy(update={"warnings": [*check.warnings, warning]})
+    return check.model_copy(update={"forecast": forecast})

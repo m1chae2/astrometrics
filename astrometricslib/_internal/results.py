@@ -9,13 +9,6 @@ its code lives today, so moving the code later changes this file only.
 from astrometricslib.models.moving_object import AsteroidDetectionCandidate
 from astrometricslib.models.moving_object_config import MovingObjectConfig
 from astrometricslib.models.processing_results import RunResult
-from astrometricslib.models.quality.subset_stacks import (
-    NightContribution,
-    NightContributionResult,
-    NoiseGrowthResult,
-    OddEvenDifferenceNoiseResult,
-    SubsetStackResult,
-)
 from astrometricslib.models.spectroscopy_calibration import CalibrationLineFit, SpectroscopyCalibrationResult
 from astrometricslib.models.stellar_source import (
     AnalysisResult,
@@ -30,13 +23,8 @@ __all__ = [
     "BatchRunSummary",
     "CalibrationLineFit",
     "MovingObjectConfig",
-    "NightContribution",
-    "NightContributionResult",
-    "NoiseGrowthResult",
-    "OddEvenDifferenceNoiseResult",
     "PlotData",
     "RunResult",
     "SpectroscopyCalibrationResult",
-    "SubsetStackResult",
     "VariableCandidate",
 ]

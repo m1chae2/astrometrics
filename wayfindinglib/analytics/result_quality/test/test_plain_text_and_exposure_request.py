@@ -212,10 +212,10 @@ def test_a_more_frames_statement_makes_a_row_with_its_frames() -> None:
     """The package row holds as much exposure as the stack does."""
     from wayfindinglib.analytics.result_quality import report_rules
     from wayfindinglib.analytics.result_quality.capture_overheads import estimate_capture_overheads
-    from wayfindinglib.analytics.result_quality.noise_forecast import StackDepth
+    from wayfindinglib.analytics.test.stack_forecast_helpers import made_up_stack
 
     setting = CaptureSetting(camera="ASI533MM Pro", telescope="RC8", filter_name="L", exposure_s=30.0)
-    stack = StackDepth(stack_subject_id="T/a.fits", exposure_s=44 * 30.0, usual_exposure_s=30.0)
+    stack = made_up_stack(exposure_s=44 * 30.0, usual_exposure_s=30.0)
     statement = report_rules.more_frames_statement(stack, setting, estimate_capture_overheads([]), [])
     request = exposure_request_from_statement(statement)
     assert request is not None

@@ -1,33 +1,24 @@
 """Purpose: `StackingPipeline`, the processing sub-API's stacking pipeline.
 
 Description: `StackingPipeline` is ``Astrometrics.processing.stacking``. It
-stacks a target's frames (`run`), says what a stack would do without
-stacking (`check_frames`) and measures and saves a camera's noise
-(`record_sensor_noise`). Each method is a thin wrapper of one owner function,
-which it names. A stacking run makes only the stack; the enhancement
-pipeline (`processing.enhancement.run`) makes its picture.
-
-The module also keeps `_library_stack_path` and `_subset_context`, which the
-script call `stack_subset` uses through `ProcessingPipelines`.
+stacks a target's frames (`run`), says what a stack would do without stacking
+and what more exposure would do (`check_frames`), and measures and saves a
+camera's noise (`record_sensor_noise`). Each method is a thin wrapper of one
+owner function, which it names. A stacking run makes only the stack; the
+enhancement pipeline (`processing.enhancement.run`) makes its picture.
 """
 
 import logging
-import os
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from astrometricslib.api._target_frames import _check_target
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.foundation.jobs.runner import current_job_id
 from astrometricslib.models.observatory_configuration import ObservatoryConfiguration
-from astrometricslib.models.processing_results import FrameCheck, RunResult
-from astrometricslib.models.quality.quality_summary import STACKING_PIPELINE_VERSION
+from astrometricslib.models.processing_results import FrameCheck, PlannedExposures, RunResult
 from astrometricslib.models.sensor_noise_measurement import SensorNoiseMeasurement
 from astrometricslib.models.target import Target
-from astrometricslib.pipelines.shared.api_arguments import StackKind
 from astrometricslib.pipelines.shared.frame_choice import FrameChoice
-from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
-from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
 
 if TYPE_CHECKING:
     from astrometricslib.api.processing import ProcessingPipelines
@@ -109,8 +100,14 @@ class StackingPipeline:
             measured_at=datetime.now(UTC),
         )
 
-    def check_frames(self, target: Target, frames: FrameChoice | None = None) -> FrameCheck:
-        """Say what a stack would do with its frames, without stacking.
+    def check_frames(
+        self,
+        target: Target,
+        frames: FrameChoice | None = None,
+        *,
+        planned: PlannedExposures | None = None,
+    ) -> FrameCheck:
+        """Say what a stack would do with its frames, or with more exposure.
 
         The frames are chosen as in `run`. Then the frame checks the stack
         runs decide which frames it would set aside: clouds, trailed stars,
@@ -123,6 +120,11 @@ class StackingPipeline:
         a large target takes a while. To check only the frame choice, use
         `astrometricslib.arguments.check_frame_choice`.
 
+        With ``planned``, the result also says how much less noise the stack
+        would have after those exposures. That comes from the finished stack
+        and stored measurements. With ``planned`` and no ``frames``, the
+        forecast is all that is made and no frame file is opened.
+
         Owner:
             astrometricslib.pipelines.stacking.stack_prediction.predict_target_stack
 
@@ -132,14 +134,20 @@ class StackingPipeline:
             The target to check.
         frames : `FrameChoice`, optional
             The frames, in any form `run` takes. Left out, every imaging
-            light frame of the target.
+            light frame of the target, or none when ``planned`` is given.
+        planned : `PlannedExposures`, optional
+            Exposures not taken yet: how many, how long, and if you know
+            them the sky, the setup and the filter.
 
         Returns
         -------
         check : `FrameCheck`
             The counts, the first and last chosen file, the frames set aside
             and flagged with their reasons, each group's calibration choice,
-            and the checks' warnings.
+            and the checks' warnings. ``forecast`` holds the noise, the
+            faintest star and the total exposure after the planned
+            exposures, and whether more time still helps. It is `None`
+            without ``planned``, or with no stack to add to.
 
         Notes
         -----
@@ -147,8 +155,13 @@ class StackingPipeline:
         """
         from astrometricslib.pipelines.stacking.stack_prediction import predict_target_stack
 
+        pipelines = self._pipelines
         return predict_target_stack(
-            _check_target(target), frames, calibration=self._pipelines._calibration._calibration_library
+            _check_target(target),
+            frames,
+            calibration=lambda: pipelines._calibration._calibration_library,
+            config=pipelines._config,
+            planned=planned,
         )
 
     def record_sensor_noise(
@@ -215,61 +228,3 @@ class StackingPipeline:
             CaptureSetting(camera=camera.name, gain=gain, offset=offset, binning=binning),
             save=True,
         )
-
-
-# -- The subset-stack noise measurements, bound by `ProcessingPipelines` --
-
-
-def _library_stack_path(self: Any, target: Target, kind: StackKind, *, must_exist: bool = True) -> str:
-    """Find the path of a target's library stack for the subset jobs.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target.
-    kind : {"imaging", "spectral"}
-        Which stack.
-    must_exist : `bool`, optional
-        Raise when the target has no stack. When `False`, a target
-        without a stack gets the path its stack would have, so a
-        subset can still be stacked beside it.
-
-    Returns
-    -------
-    path : `str`
-        The library stack's path.
-    """
-    from astrometricslib.pipelines.stacking.post_processing.stack_quality_report import stack_path_of
-
-    if must_exist:
-        return stack_path_of(target, kind)
-    newest = newest_stack_path(target, spectral=kind == "spectral")
-    if newest:
-        return newest
-    folder = os.path.join(str(self._config.get_stacks_path()), "lights", target.id)
-    tag = "_SPEC" if kind == "spectral" else ""
-    return os.path.join(folder, f"{target.id.replace(' ', '_')}{tag}_Stacked.fits")
-
-
-def _subset_context(target: Target, job_id: str | None) -> PipelineRunContext | None:
-    """Make the shared facts of one subset-stack run.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target.
-    job_id : `str` or `None`
-        The run's job id, if it recorded a job.
-
-    Returns
-    -------
-    context : `PipelineRunContext`
-        The context, stamped with the time now (the API layer reads the
-        clock, the pipelines do not).
-    """
-    return PipelineRunContext.from_options(
-        target.id,
-        "stacking",
-        STACKING_PIPELINE_VERSION,
-        {"job_id": job_id or current_job_id(), "measured_at": datetime.now(UTC)},
-    )

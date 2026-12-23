@@ -1,11 +1,10 @@
-"""Purpose: Four calls that only the library's own scripts and tests use.
+"""Purpose: Three calls that only the library's own scripts and tests use.
 
-Description: `ProcessingPipelines` does not offer `stack_subset`,
-`stack_with_options`, `detect_point_sources` or
-`tune_spectroscopy_calibration`.
-Only scripts inside `astrometricslib` and tests call them, so they are plain
-functions here. Each takes the `ProcessingPipelines` to work with as its first
-argument and does what the method did. A script or test reaches them through
+Description: `ProcessingPipelines` does not offer `stack_with_options`,
+`detect_point_sources` or `tune_spectroscopy_calibration`. Only scripts inside
+`astrometricslib` and tests call them, so they are plain functions here. Each
+takes the `ProcessingPipelines` to work with as its first argument and does
+what the method did. A script or test reaches them through
 `astrometricslib._internal.processing_scripts`.
 """
 
@@ -16,14 +15,12 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
-from astrometricslib.foundation.jobs.runner import registered_job
 from astrometricslib.models.quality.image_measurements import FoundStars
-from astrometricslib.models.quality.subset_stacks import SubsetStackResult
 from astrometricslib.models.spectroscopy_calibration import (
     CalibrationLineFit,
     SpectroscopyCalibrationResult,
 )
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import Target
 
 if TYPE_CHECKING:
     from astrometricslib.api.processing import ProcessingPipelines
@@ -33,101 +30,9 @@ if TYPE_CHECKING:
 
 __all__ = [
     "detect_point_sources",
-    "stack_subset",
     "stack_with_options",
     "tune_spectroscopy_calibration",
 ]
-
-
-def stack_subset(
-    pipelines: ProcessingPipelines,
-    target: str | Target,
-    frames: list[FrameRecord],
-    *,
-    label: str,
-    output_folder: str | None = None,
-    record_forecast_rows: bool = False,
-) -> SubsetStackResult:
-    """Stack exactly the given frames into a scratch folder.
-
-    The stack uses the target's normal settings (rejection, weighting,
-    exposure groups and edge trim). It is written to
-    ``<target's stacks folder>/_subsets/<label>/<label>.fits``, or to
-    ``output_folder`` when that lies inside the ``_subsets`` folder,
-    never to the library stack's path. While it runs, no library stack
-    and no other subset job of the target can run; a second one is
-    refused with `ConflictError`, not queued. Nothing is
-    assigned on the target and the target is not saved. The frame
-    set-aside step is not run, so give frames the library stack already
-    kept. The stack's noise in the target's stored sky apertures, its
-    effective frame count and its effective time are stored in the quality
-    database at level ``stack``. Delete the ``_subsets`` folder whenever
-    you like; nothing reads it back. A label that is unsafe in a path,
-    fewer than four frames, or frames from more than one camera raise
-    `InvalidArgumentError`.
-
-    Parameters
-    ----------
-    pipelines : `ProcessingPipelines`
-        The processing pipelines to work with.
-    target : `str` or `Target`
-        The target the frames belong to.
-    frames : `list` [`FrameRecord`]
-        The frames to stack, at least four, all from one camera.
-    label : `str`
-        Names the subset's folder and file. Letters, digits, dots,
-        underscores and hyphens; it may not start with a dot.
-    output_folder : `str`, optional
-        Write the stack here instead of the default subset folder. It
-        must be inside the target's ``_subsets`` folder.
-    record_forecast_rows : `bool`, optional
-        Also store what the forecast check reads from a library stack, so
-        the subset can be the earlier member of a check's pair (the
-        library stack being the later one). The subset's rows carry the
-        label as their ``variant`` and a run id of their own, and the
-        noise is measured in the library stack's apertures as always.
-        Added: one ``stacking.frame_weight`` for each frame (on the
-        frame's subject id plus ``#`` and the label, so it never hides the
-        library stack's newest row of that frame); the exposure-group rows
-        (``stacking.group_exposure_s``, ``group_frames_stacked_count``,
-        ``group_gain_applied``, ``group_reference_exposure_s`` and the
-        others a library stack stores except the star-peak rows) on the
-        subset's own group subjects; and a calibration record under the
-        subset's subject. The predicted noise (with each frame's folding
-        scale), the normalization scale and the aperture-set row are
-        stored for every subset. Defaults to `False`, which stores only
-        the rows every subset stores. The restack script uses
-        ``label=EARLIER_NIGHTS_VARIANT`` with the frames of all nights
-        but the last.
-
-    Returns
-    -------
-    result : `SubsetStackResult`
-        The subset stack's path, its frame counts and its noise (or why
-        there is none).
-    """
-    from astrometricslib.pipelines.shared.frame_grouping import frame_is_spectral
-    from astrometricslib.pipelines.stacking.subset_noise_run import stack_chosen_subset
-
-    resolved = pipelines._resolve(target)
-    with registered_job(job_type="stacking", target_id=resolved.id) as job:
-        context = pipelines._subset_context(resolved, job.job_id)
-        return stack_chosen_subset(
-            resolved,
-            frames,
-            label,
-            pipelines._library_stack_path(
-                resolved,
-                "spectral" if any(frame_is_spectral(frame) for frame in frames) else "imaging",
-                must_exist=False,
-            ),
-            context=context,
-            configuration=pipelines._config,
-            drivers=pipelines._drivers,
-            stacking_slot=pipelines._job_slot,
-            output_folder=output_folder,
-            record_forecast_rows=record_forecast_rows,
-        )
 
 
 def stack_with_options(

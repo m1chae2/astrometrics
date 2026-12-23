@@ -2,16 +2,16 @@
  * @file ObservationLibraryPanel.tsx
  * @description The observations, in the left column of the Observation Manager.
  * Tabs Suggested, Planned and Complete (with counts); each card shows the target name and its night, and
- * a small chip: how sure a suggestion is, or that a past night is missing exposures. A suggestion also
- * shows its reason and how much an hour helps; the ones that help most come first. Picking a card loads
+ * a chip when a past night is missing exposures. A suggestion shows how much exposure to add, and an
+ * arrow that opens its reason; the ones that help most come first. Picking a card loads
  * the editor. "New Observation" opens a target search; "Add Target" adds a target that is not in the
  * library yet; "Refresh suggestions", at the top of the Suggested tab, asks the library to refresh the
- * suggestions. A suggestion card has Dismiss (with an Undo notice); a complete card has Plan Again. A
+ * suggestions. A suggestion card has an X that dismisses it (with an Undo notice); a complete card has Plan Again. A
  * polite status line reports "Suggestions updated: ..." after a refresh. When the focused card goes away,
  * focus moves to the card that takes its place. A presentational component: the lists, the loading and
  * error state and every action come in as props.
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { SectionPanel } from '../common/components/SectionPanel';
 import { Card } from '../common/components/Card';
 import { Tabs, TabPanel } from '../common/components/Tabs';
@@ -20,8 +20,8 @@ import { EmptyState } from '../common/components/EmptyState';
 import { Observation } from '../common/types/backendTypes';
 import { ObservationLibraryLists } from './hooks/useObservationLibrary';
 import { NewObservationSearch } from './NewObservationSearch';
-import { confidenceLabel } from './observationModel';
-import { suggestionGainText } from '../common/utils/suggestionText';
+import { Reveal } from '../common/components/Reveal';
+import { formatTotalTime } from './ImagingCard';
 import './observationLibrary.css';
 import { Button } from '../common/components/Button';
 
@@ -218,7 +218,7 @@ interface ObservationRowProps {
     statusWord: TabId;
     selected: boolean;
     onSelect: () => void;
-    /** Shows a Dismiss button (suggestions only) when given. */
+    /** Shows an X that dismisses the suggestion (suggestions only) when given. */
     onDismiss?: () => void;
     /** Shows a Plan Again button (complete ones only) when given. */
     onPlanAgain?: () => void;
@@ -229,52 +229,76 @@ interface ObservationRowProps {
 }
 
 /**
- * One card: the target name and the night on a single line; for a suggestion a confidence chip, the
- * reason, how much an hour helps and a Dismiss button; for a past observation a Plan Again button, and a chip when exposures are missing. The
- * buttons sit beside the card, not inside it.
+ * One card: the target name and the night on a single line, and a chip when a past observation is
+ * missing exposures. A suggestion shows how much exposure to add, an arrow that opens the reason below
+ * (choosing the card opens it too) and an X that dismisses it. A past observation has a Plan Again
+ * button beside it. The buttons lie over the card and are not part of it, because the card itself is a
+ * button.
  * @param props See {@link ObservationRowProps}.
  * @return The card element.
  */
 const ObservationRow: React.FC<ObservationRowProps> = ({
     observation, statusWord, selected, onSelect, onDismiss, onPlanAgain, onFocusCard, onBlurCard,
 }) => {
-    const suggestion = observation.suggestion;
-    const confidenceWord = suggestion && statusWord === 'suggested' ? confidenceLabel(suggestion.confidence) : null;
+    const [isReasonOpen, setIsReasonOpen] = useState(false);
+    const reasonId = useId();
+    const suggestion = statusWord === 'suggested' ? observation.suggestion : null;
     const isIncomplete = observation.status === 'incomplete';
     const title = observation.night ? `${observation.target_id}, ${observation.night}` : observation.target_id;
-    const explanation = suggestion && statusWord === 'suggested'
-        ? `${suggestion.reason} ${suggestionGainText(suggestion)}`.trim()
-        : null;
-    const accessibleName = confidenceWord
-        ? `${title}, ${statusWord}, ${confidenceWord} confidence. ${explanation}`
+    const timeToAdd = suggestion?.exposure_s ? `+${formatTotalTime(suggestion.exposure_s)}` : null;
+    const accessibleName = suggestion
+        ? [title, 'suggested', suggestion.reason].join(', ')
         : `${title}, ${isIncomplete ? 'incomplete' : statusWord}`;
-    const chip = confidenceWord
-        ? <StatusChip status="info" label={confidenceWord} />
-        : isIncomplete && <StatusChip status="warning" label="Incomplete" />;
     /** Forgets the focused card only when focus goes to another element. */
     const handleBlur = (event: React.FocusEvent) => {
         if (event.relatedTarget) onBlurCard();
+    };
+    /** Shows the observation in the editor and, for a suggestion, its reason. */
+    const handleSelect = () => {
+        if (suggestion) setIsReasonOpen(true);
+        onSelect();
     };
     return (
         <div className="observation-row-wrap" data-observation-card={statusWord} onFocus={onFocusCard} onBlur={handleBlur}>
             <Card
                 title={title}
-                headerContent={chip || undefined}
+                headerContent={isIncomplete
+                    ? <StatusChip status="warning" label="Incomplete" />
+                    : timeToAdd && <span className="observation-row__time">{timeToAdd}</span>}
                 selected={selected}
-                onClick={onSelect}
+                onClick={handleSelect}
                 ariaLabel={accessibleName}
-                className="observation-row"
+                className={suggestion ? 'observation-row observation-row--suggestion' : 'observation-row'}
             >
-                {explanation && <div className="observation-row__explanation">{explanation}</div>}
+                {suggestion && (
+                    <Reveal isOpen={isReasonOpen} id={reasonId}>
+                        <div className="observation-row__explanation">{suggestion.reason}</div>
+                    </Reveal>
+                )}
             </Card>
-            {statusWord === 'suggested' && onDismiss && (
-                <Button
-                    size="small"
-                    aria-label={`Dismiss ${observation.target_id}`}
-                    onClick={onDismiss}
-                >
-                    Dismiss
-                </Button>
+            {suggestion && (
+                <div className="observation-row__actions">
+                    <Button
+                        variant="ghost"
+                        size="square"
+                        aria-label={`Why ${observation.target_id} is suggested`}
+                        aria-expanded={isReasonOpen}
+                        aria-controls={isReasonOpen ? reasonId : undefined}
+                        onClick={() => setIsReasonOpen((isOpen) => !isOpen)}
+                    >
+                        <span aria-hidden="true" className={`observation-row__arrow${isReasonOpen ? ' observation-row__arrow--open' : ''}`}>▾</span>
+                    </Button>
+                    {onDismiss && (
+                        <Button
+                            variant="ghost"
+                            size="square"
+                            aria-label={`Dismiss ${observation.target_id}`}
+                            onClick={onDismiss}
+                        >
+                            <span aria-hidden="true">✕</span>
+                        </Button>
+                    )}
+                </div>
             )}
             {statusWord === 'complete' && onPlanAgain && (
                 <Button

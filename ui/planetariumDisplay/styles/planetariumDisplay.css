@@ -154,17 +154,17 @@
     border-bottom-right-radius var(--motion-duration-panel) var(--motion-ease-panel);
 }
 
-.planetarium-side-stack:has(> .framing-reveal--open) > .planetarium-info-card {
+.planetarium-side-stack:has(> .reveal--open) > .planetarium-info-card {
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
 }
 
 /* While the framing section folds back, the card's corners round again on the same reversed curve. */
-.planetarium-side-stack:has(> .framing-reveal--closing) > .planetarium-info-card {
+.planetarium-side-stack:has(> .reveal--closing) > .planetarium-info-card {
   transition-timing-function: var(--motion-ease-panel-reverse), var(--motion-ease-panel-reverse);
 }
 
-.planetarium-side-stack > .framing-reveal .framing-panel {
+.planetarium-side-stack > .reveal .framing-panel {
   position: static;
   width: auto;
   max-height: none;
@@ -177,7 +177,7 @@
 }
 
 /* With no card above it (the card was closed), the framing section has all its corners round. */
-.planetarium-side-stack > .framing-reveal:first-child .framing-panel {
+.planetarium-side-stack > .reveal:first-child .framing-panel {
   border-radius: var(--radius-xl);
 }
 

@@ -32,7 +32,7 @@ const planned: Observation = {
 };
 const suggested: Observation = {
     id: 'p2', target_id: 'M 13', status: 'suggested',
-    suggestion: { reason: 'It has 25 min now.', confidence: 'estimate', noise_reduction_per_hour: 0.2 },
+    suggestion: { reason: 'It has 25 min now.', confidence: 'estimate', exposure_s: 1500, noise_reduction_per_hour: 0.2 },
 };
 
 /** Renders the panel with defaults that tests override. */
@@ -70,13 +70,26 @@ describe('ObservationLibraryPanel', () => {
         expect(card).toHaveClass('card--selected');
     });
 
-    it('shows the reason of a suggestion, how much it helps and the confidence chip', async () => {
+    it('shows the time to add, and opens and closes the reason of a suggestion', async () => {
         renderPanel();
         await userEvent.click(screen.getByRole('tab', { name: /Suggested/ }));
-        const explanation = 'It has 25 min now. One more hour removes about 20% of the noise.';
-        expect(screen.getByText(explanation)).toBeInTheDocument();
-        expect(screen.getByText('Tentative')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: `M 13, suggested, Tentative confidence. ${explanation}` })).toBeInTheDocument();
+        expect(screen.getByText('+25 min')).toBeInTheDocument();
+        expect(screen.queryByText('It has 25 min now.')).not.toBeInTheDocument();
+
+        const arrow = screen.getByRole('button', { name: 'Why M 13 is suggested' });
+        expect(arrow).toHaveAttribute('aria-expanded', 'false');
+        await userEvent.click(arrow);
+        expect(arrow).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByText('It has 25 min now.')).toBeInTheDocument();
+        await userEvent.click(arrow);
+        await waitFor(() => expect(screen.queryByText('It has 25 min now.')).not.toBeInTheDocument());
+    });
+
+    it('opens the reason when the suggestion is chosen', async () => {
+        renderPanel();
+        await userEvent.click(screen.getByRole('tab', { name: /Suggested/ }));
+        await userEvent.click(screen.getByRole('button', { name: 'M 13, suggested, It has 25 min now.' }));
+        expect(screen.getByText('It has 25 min now.')).toBeInTheDocument();
     });
 
     it('shows the empty state of a tab', async () => {

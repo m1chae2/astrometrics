@@ -36,8 +36,8 @@ For example, the package holds M 106 with 20 frames, then M 57, then M 106 again
 | New Observation | Opens a search box over the targets in the library. Selecting a target opens its planned or suggested observation. A target with neither is planned, with no exposures yet |
 | Add Target | Opens the [Add New Target dialog](window.md#add-new-target-dialog), for a target not yet in the library |
 | Refresh suggestions | At the top of the Suggested tab. Asks the library to work out the suggestions for tonight again |
-| Observation card | Shows the target name and the night, if it has one. A suggested card also shows the reason, how much of the noise one more hour removes, and a confidence chip: Partly measured, or Tentative when the gain is only the best case |
-| Dismiss and Undo | On a suggested card. Dismiss hides the suggestion until the stack of the target changes |
+| Observation card | Shows the target name and the night, if it has one. A suggested card also shows how much exposure to add. Its arrow opens the reason below, and closes it again |
+| ✕ and Undo | The ✕ on a suggested card hides the suggestion until the stack of the target changes. Undo brings it back |
 | Plan Again | On a complete card. Plans the target again with the same exposures |
 
 ## Editor

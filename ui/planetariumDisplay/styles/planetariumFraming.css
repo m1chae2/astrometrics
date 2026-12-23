@@ -19,41 +19,6 @@
   font-family: var(--font-family-base);
 }
 
-/* The panel extends down from the card above it when it opens and folds back up when it
-   closes. The wrapper's one row goes from 0fr to 1fr, so the panel's own height never jumps;
-   its content is clipped by the inner box meanwhile. FramingPanel.tsx (useRevealPhase) takes
-   it off screen when the fold ends. */
-.framing-reveal {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition:
-    grid-template-rows var(--motion-duration-panel) var(--motion-ease-panel),
-    opacity var(--motion-duration-panel) var(--motion-ease-panel);
-}
-
-.framing-reveal--open {
-  grid-template-rows: 1fr;
-  opacity: 1;
-}
-
-/* The fold back runs the opening's curve backward over the same time, so it mirrors the opening. */
-.framing-reveal--closing {
-  pointer-events: none;
-  transition-timing-function: var(--motion-ease-panel-reverse), var(--motion-ease-panel-reverse);
-}
-
-.framing-reveal__inner {
-  min-height: 0;
-  overflow: hidden;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .framing-reveal {
-    transition: none;
-  }
-}
-
 .framing-panel__header {
   display: flex;
   align-items: center;

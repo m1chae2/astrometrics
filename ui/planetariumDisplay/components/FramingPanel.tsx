@@ -19,77 +19,9 @@ import { useTargetObservation } from '../hooks/useTargetObservation';
 import { Button } from '../../common/components/Button';
 import { NumberInput } from '../../common/components/NumberInput';
 import { InfoButton } from '../../common/components/InfoButton';
+import { Reveal } from '../../common/components/Reveal';
 
 import { Skeleton } from '../../common/components/Skeleton';
-import { prefersReducedMotion } from '../../common/utils/reducedMotion';
-/**
- * How long the panel takes to extend down or fold back up, in milliseconds. Matches
- * `--motion-duration-panel` in theme.css, which times the transition itself. A close also
- * ends after this long (plus a little) if the browser sends no transition end.
- */
-export const FRAMING_REVEAL_MS = 240;
-
-/**
- * Where the panel is in its open and close movement.
- * - "closed": not on screen.
- * - "opening": on screen, folded, about to extend (one frame).
- * - "open": extended.
- * - "closing": folding back up; it leaves the screen when the fold ends.
- */
-export type RevealPhase = 'closed' | 'opening' | 'open' | 'closing';
-
-/**
- * Runs the panel's open and close movement.
- *
- * Opening puts the panel on screen folded, then extends it on the next frame, so the
- * transition has a start. Closing keeps it on screen while it folds and takes it away when
- * the fold ends (or after `FRAMING_REVEAL_MS` if no transition end comes). Opening again
- * while it folds simply extends it again. With reduced motion asked for, both are instant.
- *
- * @param isOpen Whether the panel should be open.
- * @returns The phase and the handler for the wrapper's transition end.
- */
-export function useRevealPhase(isOpen: boolean): { phase: RevealPhase; onTransitionEnd: (event: React.TransitionEvent) => void } {
-  const [phase, setPhase] = useState<RevealPhase>(isOpen ? 'open' : 'closed');
-
-  useEffect(() => {
-    const reduced = prefersReducedMotion();
-    if (isOpen) {
-      setPhase((current) => {
-        if (current === 'open') return current;
-        // From closed, start folded so the extend has somewhere to start; while closing, reverse.
-        return current === 'closed' && !reduced ? 'opening' : 'open';
-      });
-      return undefined;
-    }
-    if (reduced) {
-      setPhase('closed');
-      return undefined;
-    }
-    setPhase((current) => (current === 'closed' ? current : 'closing'));
-    const fallback = setTimeout(() => {
-      setPhase((current) => (current === 'closing' ? 'closed' : current));
-    }, FRAMING_REVEAL_MS + 60);
-    return () => clearTimeout(fallback);
-  }, [isOpen]);
-
-  // One frame after it appears folded, extend it.
-  useEffect(() => {
-    if (phase !== 'opening') return undefined;
-    const frame = requestAnimationFrame(() => {
-      setPhase((current) => (current === 'opening' ? 'open' : current));
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [phase]);
-
-  const onTransitionEnd = (event: React.TransitionEvent) => {
-    if (event.target !== event.currentTarget || event.propertyName !== 'grid-template-rows') return;
-    setPhase((current) => (current === 'closing' ? 'closed' : current));
-  };
-
-  return { phase, onTransitionEnd };
-}
-
 /** Props of the framing panel. */
 interface FramingPanelProps {
   /** The chosen target's name, or null when none is chosen. */
@@ -131,9 +63,6 @@ export const FramingPanel: React.FC<FramingPanelProps> = ({ targetName, center, 
   useEffect(() => {
     if (isOpen) closeButtonRef.current?.focus();
   }, [isOpen]);
-  // The panel extends down when it opens and folds back up when it closes (see useRevealPhase).
-  const { phase, onTransitionEnd } = useRevealPhase(isOpen);
-  const isOnScreen = phase !== 'closed';
   const [rows, setRows] = useState(2);
   const [cols, setCols] = useState(2);
   const [overlap, setOverlap] = useState(20);
@@ -184,16 +113,8 @@ export const FramingPanel: React.FC<FramingPanelProps> = ({ targetName, center, 
     });
   };
 
-  if (!isOnScreen) return null;
-
   return (
-    <div
-      className={`framing-reveal framing-reveal--${phase}`}
-      data-testid="framing-reveal"
-      data-phase={phase}
-      onTransitionEnd={onTransitionEnd}
-    >
-    <div className="framing-reveal__inner">
+    <Reveal isOpen={isOpen} testId="framing-reveal">
     <section
       className="framing-panel"
       aria-label="Framing"
@@ -250,7 +171,7 @@ export const FramingPanel: React.FC<FramingPanelProps> = ({ targetName, center, 
         <p className="framing-panel__state">The library returned no panels. Change the grid size or overlap.</p>
       )}
 
-      {isOnScreen && center !== null && panels.length > 0 && (
+      {center !== null && panels.length > 0 && (
         <div className="framing-panel__table-scroll">
           <table className="framing-panel__table">
             <caption>Panel centers (degrees)</caption>
@@ -299,7 +220,6 @@ export const FramingPanel: React.FC<FramingPanelProps> = ({ targetName, center, 
         )}
       </div>
     </section>
-    </div>
-    </div>
+    </Reveal>
   );
 };

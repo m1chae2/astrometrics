@@ -15,9 +15,6 @@ import { callBackend } from '../../common/services/backendApi';
 import { OBSERVATIONS_QUERY_KEY, TONIGHT_PACKAGE_QUERY_KEY } from '../../common/queries/observationQueryKeys';
 import { DitherConfig, ExposureRequest, Observation } from '../../common/types/backendTypes';
 
-/** The most past observations the Complete list reads; the newest nights come first. */
-const COMPLETE_LIST_LIMIT = 100;
-
 /** The three lists of the library, each in the order the library returned it. */
 export interface ObservationLibraryLists {
     suggested: Observation[];
@@ -42,9 +39,7 @@ export const useObservationLibrary = () => {
     });
     const complete = useQuery({
         queryKey: [...OBSERVATIONS_QUERY_KEY, 'complete'],
-        queryFn: () => callBackend(
-            'plan:list_observations', { status: ['complete', 'incomplete'], limit: COMPLETE_LIST_LIMIT }, { silent: true }
-        ),
+        queryFn: () => callBackend('plan:list_observations', { status: ['complete', 'incomplete'] }, { silent: true }),
     });
     const lists: ObservationLibraryLists = useMemo(() => ({
         suggested: suggested.data ?? [], planned: planned.data ?? [], complete: complete.data ?? [],

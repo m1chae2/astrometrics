@@ -738,6 +738,16 @@ def test_the_raw_finder_keeps_everything_and_adds_no_scores(stack: dict) -> None
     assert len(raw_list) == len(stack["kept"]) + len(stack["report"].dropped)
 
 
+@pytest.fixture(autouse=True)
+def star_width_without_siril(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give the scene the width its stars were drawn with.
+
+    Every test gets it, because one test saves a star list that a later one
+    reads.
+    """
+    monkeypatch.setattr(detections_module, "measure_star_shapes", stand_in_measurer(lambda path: FWHM))
+
+
 @pytest.fixture
 def private_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point the app's scratch folder at an empty folder.
@@ -798,14 +808,8 @@ def test_a_changed_point_source_setting_makes_the_saved_list_stale(
     )
 
 
-def test_measure_stars_gives_the_scores_the_star_width_and_the_circle(
-    stack: dict, private_cache: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`measure_stars` of a path gives the saved search with scores."""
-    monkeypatch.setattr(
-        "astrometricslib.pipelines.astrometry.processing.detections.measure_star_shapes",
-        stand_in_measurer(lambda path: FWHM),
-    )
+def test_find_stars_gives_the_scores_the_star_width_and_the_circle(stack: dict, private_cache: Path) -> None:
+    """`find_stars` of a path gives the saved search with scores."""
     found = Astrometrics().visualization.find_stars(str(stack["path"]))
     assert found is not None and found.finder == "astrometry"
     assert found.star_width_px == pytest.approx(star_width_on_scale(FWHM, StarWidthEstimator.STACK_SIRIL))

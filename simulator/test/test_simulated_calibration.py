@@ -20,7 +20,6 @@ from simulator.errors import GuardError
 from simulator.simulated_calibration import (
     SIMULATED_GUIDE_RATE_ARCSEC_PER_SEC,
     build_simulated_calibrations,
-    rpc_calls,
 )
 from wayfindinglib import Wayfinder
 from wayfindinglib.analytics.guide_pulses import GUIDE_RATE_ARCSEC_PER_S
@@ -73,7 +72,7 @@ def _make_wayfinder(
             },
         })
     wayfinder = Wayfinder(config)
-    wayfinder.recording = support.RecordingDrivers(wayfinder.control._context)
+    wayfinder.recording = support.RecordingDrivers(wayfinder.observatory._context)
     policy = DelegationPolicy(
         id="default",
         capability_delegations=[
@@ -82,7 +81,7 @@ def _make_wayfinder(
             )
         ],
     )
-    wayfinder.control._context.butler.put(policy, "delegation_policy", {"id": "default"})
+    wayfinder.observatory._context.butler.put(policy, "delegation_policy", {"id": "default"})
     return wayfinder
 
 
@@ -91,11 +90,12 @@ def _take_command(wayfinder: Wayfinder, root: Path) -> object:
 
     Returns
     -------
-    outcome : `BulkDelegationOutcome`
+    outcome : `SafetyModeResult`
         What `enter_controller_mode` reports.
     """
-    record_simulated_calibrations(wayfinder.control, root)
-    return wayfinder.control.safety.set_mode("controller", note="simulator", shadow_first=True)
+    record_simulated_calibrations(wayfinder, root)
+    wayfinder.observatory.safety.set_mode("shadow", reason="simulator")
+    return wayfinder.observatory.safety.set_mode("control", reason="simulator")
 
 
 def test_a_simulated_start_makes_every_capability_authoritative(
@@ -108,7 +108,7 @@ def test_a_simulated_start_makes_every_capability_authoritative(
 
     assert outcome.rejected == {}
     assert set(outcome.applied) == set(ObservatoryCapability)
-    policy = wayfinder.control.safety.get_status(include=["delegation_policy"]).delegation_policy
+    policy = wayfinder.observatory.get_status(parts=["safety"]).safety.delegation_policy
     assert all(policy.is_authoritative(capability) for capability in ObservatoryCapability)
 
 
@@ -119,16 +119,17 @@ def test_capture_focus_and_filter_commands_pass_the_safety_check(
     from wayfindinglib.tasks.control_tasks import hardware_operations
 
     wayfinder = _make_wayfinder(tmp_path, monkeypatch)
-    context = wayfinder.control._context
-    wayfinder.control.safety.set_mode("controller", note="before", shadow_first=True)
+    context = wayfinder.observatory._context
+    wayfinder.observatory.safety.set_mode("shadow", reason="before")
+    wayfinder.observatory.safety.set_mode("control", reason="before")
     with pytest.raises(PermissionDeniedError, match="AUTOFOCUS"):
-        wayfinder.control.imaging.move_focuser(10)
+        wayfinder.observatory.imaging.move_focuser(10)
 
     _take_command(wayfinder, tmp_path)
 
     hardware_operations.require_authoritative(context, ObservatoryCapability.CAPTURE_ORCHESTRATION)
-    wayfinder.control.imaging.move_focuser(10)
-    wayfinder.control.imaging.set_filter("L")
+    wayfinder.observatory.imaging.move_focuser(10)
+    wayfinder.observatory.imaging.set_filter("L")
     assert wayfinder.recording.commands_sent() != []
 
 
@@ -137,7 +138,7 @@ def test_the_guider_calibration_holds_the_simulators_own_values(
 ) -> None:
     """Angle 0 and the 0.5x sidereal guide rate, whatever the real runs say."""
     wayfinder = _make_wayfinder(tmp_path, monkeypatch)
-    wayfinder.control._context.butler.put(
+    wayfinder.observatory._context.butler.put(
         GuiderCalibration(
             id="real-1",
             camera_id="Real Cam",
@@ -152,10 +153,10 @@ def test_the_guider_calibration_holds_the_simulators_own_values(
         {},
     )
 
-    report = record_simulated_calibrations(wayfinder.control, tmp_path)
+    report = record_simulated_calibrations(wayfinder, tmp_path)
 
-    calibration = wayfinder.control.guiding.get_status(include=["calibration"]).calibration
-    focus_model = wayfinder.control.imaging.get_status(include=["focus_model"]).focus_model
+    calibration = wayfinder.observatory._context.active_guider_calibration()
+    focus_model = wayfinder.observatory._context.active_focus_model()
     assert calibration.id == report.guider_calibration.id
     assert calibration.camera_angle_deg == pytest.approx(0.0)
     assert calibration.arcsec_per_pixel == pytest.approx(206.265 * 3.76 / 450.0, rel=1e-3)
@@ -175,7 +176,7 @@ def test_the_guider_calibration_holds_the_simulators_own_values(
 def test_the_newest_real_focus_model_is_copied(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A real focus model wins, renamed to the active equipment."""
     wayfinder = _make_wayfinder(tmp_path, monkeypatch)
-    wayfinder.control._context.butler.put(
+    wayfinder.observatory._context.butler.put(
         FocusModel(
             id="real-focus",
             camera_id="Real Cam",
@@ -189,7 +190,7 @@ def test_the_newest_real_focus_model_is_copied(tmp_path: Path, monkeypatch: pyte
         {},
     )
 
-    report = record_simulated_calibrations(wayfinder.control, tmp_path)
+    report = record_simulated_calibrations(wayfinder, tmp_path)
 
     assert report.focus_model.backlash_steps == 40
     assert report.focus_model.camera_id == "CamA"
@@ -200,10 +201,10 @@ def test_recording_twice_keeps_one_record(tmp_path: Path, monkeypatch: pytest.Mo
     """A second start replaces the records rather than adding more."""
     wayfinder = _make_wayfinder(tmp_path, monkeypatch)
 
-    record_simulated_calibrations(wayfinder.control, tmp_path)
-    record_simulated_calibrations(wayfinder.control, tmp_path)
+    record_simulated_calibrations(wayfinder, tmp_path)
+    record_simulated_calibrations(wayfinder, tmp_path)
 
-    butler = wayfinder.control._context.butler
+    butler = wayfinder.observatory._context.butler
     assert len(butler.get_all("guider_calibration")) == 1
     assert len(butler.get_all("focus_model")) == 1
 
@@ -218,9 +219,9 @@ def test_a_library_outside_the_simulator_folder_is_refused(
     wayfinder = _make_wayfinder(tmp_path, monkeypatch, library=elsewhere)
 
     with pytest.raises(GuardError, match="not inside the simulator folder"):
-        record_simulated_calibrations(wayfinder.control, root)
+        record_simulated_calibrations(wayfinder, root)
 
-    butler = wayfinder.control._context.butler
+    butler = wayfinder.observatory._context.butler
     assert butler.get_all("guider_calibration") == []
     assert butler.get_all("focus_model") == []
 
@@ -232,7 +233,7 @@ def test_a_real_folder_is_refused_even_inside_the_root(
     wayfinder = _make_wayfinder(tmp_path, monkeypatch)
 
     with pytest.raises(GuardError, match="real folder"):
-        record_simulated_calibrations(wayfinder.control, tmp_path, protected=[tmp_path / "wayfinding"])
+        record_simulated_calibrations(wayfinder, tmp_path, protected=[tmp_path / "wayfinding"])
 
 
 def test_no_active_rig_is_a_configuration_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -240,60 +241,33 @@ def test_no_active_rig_is_a_configuration_error(tmp_path: Path, monkeypatch: pyt
     wayfinder = _make_wayfinder(tmp_path, monkeypatch, with_rig=False)
 
     with pytest.raises(ConfigurationError):
-        record_simulated_calibrations(wayfinder.control, tmp_path)
+        record_simulated_calibrations(wayfinder, tmp_path)
 
 
-def test_building_the_records_saves_nothing_and_the_rpc_calls_take_command(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The launcher's path: build first, then send the calls as RPCs."""
+def test_building_the_records_saves_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Working the values out leaves the library as it was."""
     wayfinder = _make_wayfinder(tmp_path, monkeypatch)
-    control = wayfinder.control
-    report = build_simulated_calibrations(control, tmp_path)
-    assert control._context.butler.get_all("guider_calibration") == []
-    assert control._context.butler.get_all("focus_model") == []
-
-    calls = json.loads(json.dumps(rpc_calls(report)))  # plain JSON, as it crosses the process boundary
-    assert [method for method, _ in calls] == [
-        "observatory:record_guider_calibration",
-        "observatory:record_focus_model",
-    ]
-    from wayfindinglib import FocusModel, GuiderCalibration
-
-    calibration = dict(calls[0][1])
-    calibration["id"] = calibration.pop("calibration_id")
-    calibration.pop("replace", None)
-    focus = dict(calls[1][1])
-    focus["id"] = focus.pop("focus_model_id")
-    focus.pop("replace", None)
-    focus["filter_offsets"] = [
-        {"filter": name, "offset_steps": offset} for name, offset in focus.get("filter_offsets", {}).items()
-    ]
-    control.guiding.create_guider_calibration(GuiderCalibration(**calibration))
-    control.imaging.create_focus_model(FocusModel(**focus))
-    outcome = control.safety.set_mode("controller", note="simulator", shadow_first=True)
-
-    assert outcome.rejected == {}
-    assert set(outcome.applied) == set(ObservatoryCapability)
+    build_simulated_calibrations(wayfinder, tmp_path)
+    butler = wayfinder.observatory._context.butler
+    assert butler.get_all("guider_calibration") == []
+    assert butler.get_all("focus_model") == []
 
 
-def test_the_command_line_prints_the_calls_for_the_launcher(
+def test_the_command_line_records_them_and_says_where_they_came_from(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``python -m simulator.simulated_calibration`` prints one JSON line."""
+    """The launcher's process saves both records and prints one JSON line."""
     import astrometricslib
     from simulator import simulated_calibration
 
     wayfinder = _make_wayfinder(tmp_path, monkeypatch)
-    monkeypatch.setattr(astrometricslib, "get_configuration", lambda: wayfinder.control._context.config)
+    monkeypatch.setattr(astrometricslib, "get_configuration", lambda: wayfinder.config)
     monkeypatch.setattr("wayfindinglib.Wayfinder", lambda config: wayfinder)
 
     assert simulated_calibration.main(["--root", str(tmp_path)]) == 0
 
+    butler = wayfinder.observatory._context.butler
+    assert len(butler.get_all("guider_calibration")) == len(butler.get_all("focus_model")) == 1
     printed = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-    assert [method for method, _ in printed["calls"]] == [
-        "observatory:record_guider_calibration",
-        "observatory:record_focus_model",
-    ]
     assert printed["guider_source"]
     assert printed["focus_source"]

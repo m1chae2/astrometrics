@@ -55,7 +55,7 @@ from wayfindinglib.tasks.control_tasks import night_analysis
 if TYPE_CHECKING:
     from collections.abc import Hashable
 
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
 
 logger = logging.getLogger(__name__)
 

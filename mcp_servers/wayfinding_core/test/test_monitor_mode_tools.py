@@ -15,7 +15,7 @@ ones, so the guard itself is tested and not the profile.
 
 This file uses only the libraries' public API (an MCP server may not import
 more), so its stand-in drivers are plain mocks set through the public driver
-properties of `control`. The lists below repeat those of the library test,
+properties of `observatory`. The lists below repeat those of the library test,
 because the MCP servers may not import the library's test helpers.
 """
 
@@ -55,8 +55,8 @@ QUIET_BUT_NOT_REFUSED_TOOLS = frozenset({"execution_run"})
 
 SAMPLE_ARGUMENTS = {
     "observatory_equipment_set_device_property": {
-        "device_name": "Telescope Simulator",
-        "property_name": "TELESCOPE_TRACK_MODE",
+        "device": "Telescope Simulator",
+        "name": "TELESCOPE_TRACK_MODE",
         "value": "On",
         "element": "TRACK_SIDEREAL",
     },
@@ -65,14 +65,14 @@ SAMPLE_ARGUMENTS = {
     "observatory_guiding_stop": {},
     "observatory_imaging_capture": {"exposure_s": 1.0},
     "observatory_imaging_move_focuser": {"steps": 10},
-    "observatory_imaging_set_filter": {"name": "L"},
+    "observatory_imaging_set_filter": {"filter": "L"},
     "observatory_imaging_stop": {},
     "observatory_mount_stop": {},
     "observatory_mount_move": {"direction": "north"},
     "observatory_mount_park": {},
     "observatory_mount_set_slew_rate": {"rate": 1},
     "observatory_mount_set_tracking": {"on": True},
-    "observatory_mount_slew": {"destination": {"id": "point", "ra_deg": 10.0, "dec_deg": 20.0}},
+    "observatory_mount_slew": {"destination": "M 13"},
     "observatory_mount_unpark": {},
     "execution_run": {},
 }
@@ -105,7 +105,7 @@ DRIVER_ATTRIBUTES = (
     "guide_camera_driver",
     "enclosure_driver",
 )
-"""The `control` driver properties the test replaces."""
+"""The `observatory` driver properties the test replaces."""
 
 
 def refused_tool_names() -> list[str]:
@@ -148,8 +148,8 @@ class Recorder:
         self.indi_session.set_property.return_value = True
         self.indi_session.status = {}
         for name, mock in self.drivers.items():
-            setattr(wayfinder.control, f"_{name}", mock)
-        wayfinder.control._driver = self.indi_session
+            setattr(wayfinder.observatory, f"_{name}", mock)
+        wayfinder.observatory._driver = self.indi_session
 
     def commands_sent(self) -> list[str]:
         """List the movement and capture commands any driver received.
@@ -201,7 +201,7 @@ def server(monkeypatch: pytest.MonkeyPatch) -> tuple[ToolRegistry, Wayfinder, Re
 
     wayfinder = Wayfinder()
     recorder = Recorder(wayfinder)
-    wayfinder.control.safety.set_mode("monitor", note="test of monitor mode")
+    wayfinder.observatory.safety.set_mode("monitor", reason="test of monitor mode")
     # Module paths are given as text: MCP may import only the public API.
     monkeypatch.setattr(
         "wayfindinglib.tasks.control_tasks.hardware_operations.resolve_destination",
@@ -211,7 +211,7 @@ def server(monkeypatch: pytest.MonkeyPatch) -> tuple[ToolRegistry, Wayfinder, Re
         "wayfindinglib.tasks.control_tasks.remote_transfer_tasks.check_remote_connection",
         lambda context: True,
     )
-    context = wayfinder.control._context
+    context = wayfinder.observatory._context
     monkeypatch.setattr(context, "active_guide_camera", lambda: SimpleNamespace(name="Guider"))
     monkeypatch.setattr(context, "guider_plate_scale_arcsec_per_px", lambda: 1.0)
     registry = ToolRegistry(sandbox_paths=True)

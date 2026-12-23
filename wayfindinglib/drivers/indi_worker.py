@@ -56,7 +56,6 @@ from wayfindinglib.drivers.indi.mount_writes import (
     WriteKind,
     classify_write,
 )
-from wayfindinglib.drivers.indi.pyindi_compatibility import INDI_ERRORS
 from wayfindinglib.drivers.request_time import asked_at
 from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError
 
@@ -84,6 +83,11 @@ with no request named, when it is ready for the first one."""
 _FOLLOWED_MOUNTS = "followed mounts"
 """Stands in the place of a request id for the list of mounts that the motion
 watch would stop. The owner keeps it, so a new worker can go on watching."""
+
+_EXTERNAL_RECORD = "external record"
+"""Stands in the place of a request id when the session queued something that
+another program did, such as an alignment. The owner then fetches and stores
+it."""
 
 _REFUSALS = (UnsafeMotionError, PermissionDeniedError)
 """Errors that are an answer for the user, not a failed call. They hold only
@@ -366,12 +370,14 @@ def _worker_main(
             from wayfindinglib.drivers.simulators.indi_simulator import SimulatorIndiInterface
 
             session = SimulatorIndiInterface(config=config)
+            session.on_external_record = lambda: result_queue.put((_EXTERNAL_RECORD, None, None))
         else:
             from wayfindinglib.drivers.indi_interface import IndiInterface
 
             session = RebuildingSession(
                 lambda: IndiInterface(config=config),
                 on_followed_change=lambda names: result_queue.put((_FOLLOWED_MOUNTS, names, None)),
+                on_external_record=lambda: result_queue.put((_EXTERNAL_RECORD, None, None)),
             )
     except Exception:
         # This is the top of the worker process, so any error has to stop
@@ -424,7 +430,10 @@ class RebuildingSession:
     """
 
     def __init__(
-        self, factory: Any, on_followed_change: Callable[[tuple[str, ...]], None] | None = None
+        self,
+        factory: Any,
+        on_followed_change: Callable[[tuple[str, ...]], None] | None = None,
+        on_external_record: Callable[[], None] | None = None,
     ) -> None:
         """Build the first client.
 
@@ -435,8 +444,11 @@ class RebuildingSession:
         on_followed_change : `~collections.abc.Callable`, optional
             Called with the mounts the motion watch would stop, when they
             change.
+        on_external_record : `~collections.abc.Callable`, optional
+            Called when a client queued something another program did.
         """
         self._factory = factory
+        self._on_external_record = on_external_record
         # A stop on its own thread may need a new client while the request
         # thread swaps one in.
         self._swap_lock = threading.RLock()
@@ -454,6 +466,7 @@ class RebuildingSession:
         """
         client = self._factory()
         client.supports_rebuild = True
+        client.on_external_record = self._on_external_record
         if previous is not None:
             client.connection_manager.adopt_state_from(previous.connection_manager)
             client._connection_loss_reported = previous._connection_loss_reported
@@ -541,14 +554,7 @@ class RebuildingSession:
         old = self._client
         if not getattr(old, "stale_client", False):
             return
-        try:
-            old._expected_disconnect = True
-            old.close_callbacks()
-            old.disconnectServer()
-        except INDI_ERRORS as close_error:
-            # The old client is being dropped anyway, so closing it is best
-            # effort.
-            logger.debug("Closing the stale INDI client failed: %s", close_error)
+        old.close_session()
         self._client = self._new_client(old)
         del old
         self._client.connect_to_server()
@@ -804,7 +810,12 @@ class IndiWorkerClient:
     replaces) until the worker responds or `timeout` elapses.
     """
 
-    def __init__(self, testing: bool = False, worker_target: Any = None) -> None:
+    def __init__(
+        self,
+        testing: bool = False,
+        worker_target: Any = None,
+        on_external_record: Callable[[], None] | None = None,
+    ) -> None:
         """Set up the client; the worker process itself starts on first use.
 
         Starting the worker process is deliberately deferred to the first
@@ -827,8 +838,13 @@ class IndiWorkerClient:
             default, `_worker_main`.
             Exists so tests can run the real IPC plumbing against a trivial
             stand-in session instead of real INDI hardware.
+        on_external_record : `~collections.abc.Callable`, optional
+            Called when the worker says that another program did something
+            to store. It runs on the thread that also hands out the answers
+            of stops, so it may only leave a note.
         """
         self._testing = testing
+        self._on_external_record = on_external_record
         self._worker_target = worker_target or _worker_main
         self._context = multiprocessing.get_context("spawn")
         self._command_queue: Queue | None = None
@@ -995,6 +1011,10 @@ class IndiWorkerClient:
             if request_id == _TAKEN:
                 if result_queue is self._result_queue:
                     self._note_taken(result)
+                continue
+            if request_id == _EXTERNAL_RECORD:
+                if self._on_external_record is not None:
+                    self._on_external_record()
                 continue
             if request_id == _FOLLOWED_MOUNTS:
                 if result_queue is self._result_queue:

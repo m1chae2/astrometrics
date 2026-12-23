@@ -1,8 +1,8 @@
-"""Purpose: The results of the `control.remote` calls and of frame guiding.
+"""Purpose: The results of the `observatory.remote` calls and of frame guiding.
 
-Description: `control.remote.query_files`, `get_frame_locations`,
-`sync_frames` and `sync_logs`, and `review.targets.get_frame_guiding` each
-return a model that names its fields. The remote results fill different
+Description: `observatory.remote.query_files`,
+`download_frames` and `download_logs`, and `review.targets.get_frame_guiding`
+each return a model that names its fields. The remote results fill different
 fields in different cases (see the call's description), and leave the
 others out
 when turned into plain data, so the data keeps the keys the dictionary
@@ -14,12 +14,10 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 from wayfindinglib.models.session.sparse_result import SparseResult
 
 __all__ = [
-    "FrameDifference",
+    "FrameDownloadResult",
     "FrameGuidingReport",
-    "FrameLocationReport",
-    "FrameSyncResult",
+    "LogDownloadResult",
     "LogPlan",
-    "LogSyncResult",
     "RemoteFile",
 ]
 
@@ -41,8 +39,8 @@ class RemoteFile(BaseModel):
     size_bytes: int
 
 
-class FrameSyncResult(SparseResult):
-    """The result of `control.remote.sync_frames`.
+class FrameDownloadResult(SparseResult):
+    """The result of `observatory.remote.download_frames`.
 
     Which fields are filled depends on the case:
 
@@ -99,8 +97,8 @@ class LogPlan(BaseModel):
     examples: list[str] | None = None
 
 
-class LogSyncResult(SparseResult):
-    """The result of `control.remote.sync_logs`.
+class LogDownloadResult(SparseResult):
+    """The result of `observatory.remote.download_logs`.
 
     A dry run or a real run fills the plan (`dry_run`, `destination_dir`,
     `guide_logs`, `ekos_analyze_logs`) and a real run adds `ingested`, the
@@ -113,56 +111,6 @@ class LogSyncResult(SparseResult):
     guide_logs: LogPlan | None = None
     ekos_analyze_logs: LogPlan | None = None
     ingested: JsonValue = None
-
-
-class FrameDifference(BaseModel):
-    """Frames that are in one place and not in the next.
-
-    Attributes
-    ----------
-    count : `int`
-        How many frames.
-    examples : `list` [`str`]
-        The last few file names, in order.
-    """
-
-    count: int
-    examples: list[str]
-
-
-class FrameLocationReport(SparseResult):
-    """Where a target's frames are: telescope, drive, library.
-
-    Attributes
-    ----------
-    target_id : `str`
-        The target.
-    remote_folder : `str`, optional
-        The target's folder on the observatory computer, if found.
-    telescope_error, library_error : `str`, optional
-        Why the telescope part or the library part could not be given.
-    counts : `dict` [`str`, `int`], optional
-        Frames in each place: ``telescope``, ``disk``,
-        ``set_aside_on_disk`` and ``library`` (a place that could not be
-        read is `None`).
-    on_telescope_not_on_disk, on_disk_not_on_telescope : `FrameDifference`
-        Frames on one of the two and not the other (optional).
-    on_disk_not_in_library, in_library_not_on_disk : `FrameDifference`
-        Frames on disk and not in the library, and the reverse (optional).
-    note : `str`, optional
-        How the places were matched.
-    """
-
-    target_id: str | None = None
-    remote_folder: str | None = None
-    telescope_error: str | None = None
-    library_error: str | None = None
-    counts: dict[str, int | None] | None = None
-    on_telescope_not_on_disk: FrameDifference | None = None
-    on_disk_not_on_telescope: FrameDifference | None = None
-    on_disk_not_in_library: FrameDifference | None = None
-    in_library_not_on_disk: FrameDifference | None = None
-    note: str | None = None
 
 
 class FrameGuidingReport(SparseResult):

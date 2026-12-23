@@ -157,7 +157,7 @@ def resolve_public_method(root: Any, path: str) -> Any:
         The library object (`Astrometrics` or `Wayfinder`).
     path : `str`
         A dotted path of public names, such as ``"targets.get"`` or
-        ``"control.mount.get_status"``.
+        ``"observatory.get_status"``.
 
     Returns
     -------

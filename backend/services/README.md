@@ -8,7 +8,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 
 | Folder or file | Purpose |
 | --- | --- |
-| `data/` | Targets with their stacks and frames, stars, images, links to a textbook, and copies of deleted records |
+| `data/` | Targets with their stacks and frames, stars, images, links to a textbook, the constellation lines, and copies of deleted records |
 | `processing/` | Adding frames, stacking, the calibration frames, quality measurements and the job list |
 | `analysis/` | Runs astrometry, photometry and spectroscopy as one job |
 | `observatory/` | The telescope, cameras, guiding, night plan, advice and automatic downloads |

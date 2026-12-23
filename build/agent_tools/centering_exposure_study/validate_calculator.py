@@ -2,7 +2,7 @@
 
 Description: For each real ZWO frame the script takes the frame's position and
 time and asks the calculator (the model behind
-`wayfinder.control.mount.get_centering_exposure`) for three things:
+``observatory.mount.slew(center=True)``) for three things:
 
 1. The star count it predicts at a series of exposures, next to the count a
    5-sigma star finder sees in the frame made into that exposure by
@@ -158,7 +158,7 @@ def main() -> None:
     )
 
     use_gaia_tile_cache(study)
-    context = Wayfinder().control._context
+    context = Wayfinder().observatory._context
     if arguments.join_sweep:
         join_sweep(study, context, needs)
         return

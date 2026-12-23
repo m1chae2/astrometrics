@@ -616,15 +616,15 @@ def test_a_wayfinder_runs_the_simulated_session_in_a_separate_process(
 
     monkeypatch.setenv("ASTROMETRICS_CONFIG_PATH", str(tmp_path / "astrometrics.config.toml"))
     wayfinder = Wayfinder(AppConfiguration(), simulated=True, separate_process=True)
-    context = wayfinder.control._context
+    context = wayfinder.observatory._context
     assert context._worker_client is None  # nothing starts until INDI is needed
     try:
-        assert wayfinder.control.equipment.connect() is None
+        assert wayfinder.observatory.equipment.connect() is None
         assert isinstance(context.driver, IndiWorkerProxy)
         assert context._worker_client._process.is_alive()
-        assert "RA" in wayfinder.control._driver.status
+        assert "RA" in wayfinder.observatory._driver.status
     finally:
-        wayfinder.control.close()
+        wayfinder.close()
     assert context._worker_client is None
 
 
@@ -638,8 +638,8 @@ def test_close_without_a_worker_does_nothing_and_can_repeat(
     monkeypatch.setenv("ASTROMETRICS_CONFIG_PATH", str(tmp_path / "astrometrics.config.toml"))
     wayfinder = Wayfinder(AppConfiguration(), simulated=True, separate_process=True)
 
-    wayfinder.control.close()
-    wayfinder.control.close()
+    wayfinder.close()
+    wayfinder.close()
 
 
 def test_the_worker_exits_when_the_backend_closes_its_lifeline() -> None:

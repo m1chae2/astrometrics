@@ -1,6 +1,6 @@
 """Purpose: Tests for shutting observatory control down.
 
-Description: `ObservatoryControl.close()` stops background readers, such as
+Description: `Wayfinder.close()` stops background readers, such as
 the PHD2 event reader, when the program shuts down. These tests check that it
 builds nothing, that it reaches the guiding driver once one exists, and that
 the guiding driver is built only once when several threads ask at once.
@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from wayfindinglib.api.control.context import ControlContext
+from wayfindinglib.api.observatory.context import ControlContext
 
 
 def _context() -> ControlContext:
@@ -78,3 +78,19 @@ def test_the_guiding_driver_is_built_once_under_concurrent_use(monkeypatch: pyte
 
     assert len(built) == 1
     assert results == [built[0]] * 6
+
+
+def test_close_ends_the_connection_this_process_holds() -> None:
+    """A program that ends with an open connection can hang.
+
+    A session in a process of its own is stopped with that process.
+    """
+    context = ControlContext(MagicMock())
+    context.driver = MagicMock()
+    context.close()
+    context.driver.close_session.assert_called_once_with()
+
+    separate = ControlContext(MagicMock(), separate_process=True)
+    separate.driver = MagicMock()
+    separate.close()
+    separate.driver.close_session.assert_not_called()

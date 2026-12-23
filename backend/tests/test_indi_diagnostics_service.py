@@ -1,12 +1,11 @@
 """Purpose: Integration tests for the raw INDI inspection actions.
 
 Description: `IndiDiagnosticsService` serves the three raw INDI actions
-through `control.equipment` (`get_status(include=["indi_devices"])`,
-`get_status(include=["indi_properties"], device_name=...)` and
-`set_device_property`), which use `IndiDiagnostics`
+through `observatory.get_status` (the device names and the raw values) and
+`observatory.equipment.set_device_property`, which use `IndiDiagnostics`
 (`wayfindinglib/drivers/indi/diagnostics.py`). These tests confirm the
 full chain -- `rpc_router.py`'s three actions -> `IndiDiagnosticsService`
--> `control.equipment` -> `IndiDiagnostics` -- returns data end to end
+-> `observatory` -> `IndiDiagnostics` -- returns data end to end
 through the real JSON-RPC endpoint.
 """
 
@@ -94,10 +93,11 @@ def test_telescope_set_indi_property_reaches_the_full_chain(client: TestClient) 
     proves that the request reached `IndiDiagnostics.set_property`. In monitor
     mode the same request is refused.
     """
-    safety = container.wayfinder.control.safety
-    safety.set_mode("controller", note="test", shadow_first=True)
+    safety = container.wayfinder.observatory.safety
+    safety.set_mode("shadow", reason="test")
+    safety.set_mode("control", reason="test")
     try:
         assert isinstance(_unwrap(_set_connection(client).get("result")), bool)
     finally:
-        safety.set_mode("monitor", note="test")
+        safety.set_mode("monitor", reason="test")
     assert _set_connection(client)["error"]["data"]["code"] == "permission_denied"

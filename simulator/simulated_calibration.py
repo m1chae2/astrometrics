@@ -29,19 +29,14 @@ placeholder until the simulator is fitted to real data (the fit in
 follow.
 
 Each record carries a ``source_note`` that says it is for the simulator and
-names the source. They are saved through the public
-``create_guider_calibration`` and ``create_focus_model``. The function
-refuses to run unless the wayfinding library it would write to is inside
-the simulator's folder and is not one of the user's real folders. It only
-reads the library it is given.
+names the source. The library offers the calls that list and save these
+records to the simulator alone (``wayfinder._internal``). Nothing is saved
+unless the wayfinding library is inside the simulator's folder and is not
+one of the user's real folders.
 
-The launcher (`simulator.launch`) cannot call the library's methods on the
-running backend's own objects, and it must not write to the databases while
-the backend runs. So it works the values out first, with
-`build_simulated_calibrations` in a short-lived process before the backend
-starts (``python -m simulator.simulated_calibration --root R``), and then
-sends them to the running backend with the public RPC methods
-(`rpc_calls`).
+The launcher (`simulator.launch`) must not write to the databases while the
+backend runs. So it runs this module in a short-lived process before the
+backend starts (``python -m simulator.simulated_calibration --root R``).
 """
 
 import argparse
@@ -58,7 +53,8 @@ from simulator.errors import GuardError
 from simulator.observatory_guard import real_protected_paths
 
 if TYPE_CHECKING:
-    from wayfindinglib import ObservatoryControl
+    from astrometricslib import AppConfiguration
+    from wayfindinglib import Wayfinder
 
 __all__ = [
     "FocusModelValues",
@@ -67,7 +63,6 @@ __all__ = [
     "build_simulated_calibrations",
     "check_library_is_simulators",
     "record_simulated_calibrations",
-    "rpc_calls",
 ]
 
 #: The guide simulator's rotation setting (``SIM_ROTATION``): its frames are
@@ -88,7 +83,7 @@ class GuiderCalibrationValues:
     """The numbers of one guider calibration, as plain values.
 
     These are the fields of the `GuiderCalibration` record that
-    ``control.guiding.create_guider_calibration`` stores.
+    ``wayfinder._internal.create_guider_calibration`` stores.
     """
 
     id: str
@@ -107,7 +102,7 @@ class FocusModelValues:
     """The numbers of one focus model, as plain values.
 
     These are the fields of the `FocusModel` record that
-    ``control.imaging.create_focus_model`` stores.
+    ``wayfinder._internal.create_focus_model`` stores.
     """
 
     id: str
@@ -132,14 +127,14 @@ class SimulatedCalibrationReport:
 
 
 def check_library_is_simulators(
-    control: ObservatoryControl, simulator_root: Path, protected: Iterable[Path] | None
+    config: AppConfiguration, simulator_root: Path, protected: Iterable[Path] | None
 ) -> None:
     """Refuse a wayfinding library that is not the simulator's own.
 
     Parameters
     ----------
-    control : `ObservatoryControl`
-        The control whose library would be written.
+    config : `AppConfiguration`
+        The settings that name the library that would be written.
     simulator_root : `pathlib.Path`
         The simulator's folder.
     protected : `~collections.abc.Iterable` [`pathlib.Path`] or `None`
@@ -151,7 +146,11 @@ def check_library_is_simulators(
         If the library folder is outside `simulator_root`, or is, holds, or
         is inside a real folder.
     """
-    library = Path(control.library_path).resolve()
+    # The world's settings always name the folder with its full path.
+    text = config.get_value("Wayfinding Library", "path")
+    if not text or not Path(text).is_absolute():
+        raise GuardError("The settings do not name the simulator's wayfinding library.")
+    library = Path(text).resolve()
     root = simulator_root.resolve()
     if not library.is_relative_to(root):
         raise GuardError(f"The wayfinding library {library} is not inside the simulator folder {root}.")
@@ -185,7 +184,7 @@ def _calibration_values(record: object, **changes: object) -> GuiderCalibrationV
     Parameters
     ----------
     record : `object`
-        A calibration from ``control.guiding.query_guider_calibrations`` or
+        A calibration from ``wayfinder._internal.query_guider_calibrations`` or
         ``create_guider_calibration``. Its fields are read, not its class.
     **changes
         Values to use instead of the record's.
@@ -215,7 +214,7 @@ def _focus_model_values(record: object, **changes: object) -> FocusModelValues:
     Parameters
     ----------
     record : `object`
-        A model from ``control.imaging.query_focus_models`` or
+        A model from ``wayfinder._internal.query_focus_models`` or
         ``create_focus_model``. Its fields are read, not its class.
     **changes
         Values to use instead of the record's.
@@ -299,7 +298,7 @@ def _simulator_guider(
 
 
 def build_simulated_calibrations(
-    control: ObservatoryControl,
+    wayfinder: Wayfinder,
     simulator_root: Path,
     protected: Iterable[Path] | None = None,
     guide_rate_fraction: dict[str, float] | None = None,
@@ -307,16 +306,13 @@ def build_simulated_calibrations(
     """Work out the guider calibration and focus model, and save nothing.
 
     The guider values are the simulator's own, and the focus model follows
-    the user's real one when there is one (see the module description). This
-    only reads the library, so the launcher can call it before the backend
-    starts and send the result to the running backend through its RPC
-    methods (`rpc_calls`).
+    the user's real one when there is one (see the module description).
 
     Parameters
     ----------
-    control : `ObservatoryControl`
-        The simulator's control. Its wayfinding library must be inside
-        `simulator_root`.
+    wayfinder : `Wayfinder`
+        The entry point opened on the simulator's library, which must be
+        inside `simulator_root`.
     simulator_root : `pathlib.Path`
         The simulator's folder.
     protected : `~collections.abc.Iterable` [`pathlib.Path`], optional
@@ -342,10 +338,11 @@ def build_simulated_calibrations(
     `GuardError` is raised first if the wayfinding library is not the
     simulator's own.
     """
+    from astrometricslib import ObservatoryConfiguration
     from astrometricslib.exceptions import ConfigurationError
 
-    check_library_is_simulators(control, simulator_root, protected)
-    equipment = control.equipment.get_status(include=["telescope", "camera"])
+    check_library_is_simulators(wayfinder.config, simulator_root, protected)
+    equipment = wayfinder.observatory.get_status(parts=["equipment"]).equipment
     if equipment.telescope is None or equipment.camera is None:
         raise ConfigurationError(
             "No active telescope and camera: there is nothing to calibrate in the simulator."
@@ -354,7 +351,10 @@ def build_simulated_calibrations(
     identifier = f"simulator-{equipment.telescope.id}-{equipment.camera.id}"
 
     plate_scale, angle, ra_rate, dec_rate, guider_source = _simulator_guider(
-        control.guiding.get_status(include=["plate_scale"]).plate_scale_arcsec_per_px, guide_rate_fraction
+        ObservatoryConfiguration(
+            telescope=equipment.telescope, camera=equipment.camera
+        ).guider_plate_scale_arcsec_per_px(equipment.guide_scope, equipment.guide_camera),
+        guide_rate_fraction,
     )
     calibration = GuiderCalibrationValues(
         id=identifier,
@@ -367,7 +367,7 @@ def build_simulated_calibrations(
         **names,
     )
 
-    real_focus = _latest_real(control.imaging.query_focus_models())
+    real_focus = _latest_real(wayfinder._internal.query_focus_models())
     if real_focus is not None:
         focus_source = f"real focus model of {_day(real_focus.calibrated_at)}"
         focus_model = _focus_model_values(
@@ -397,77 +397,28 @@ def build_simulated_calibrations(
     )
 
 
-def rpc_calls(report: SimulatedCalibrationReport) -> list[tuple[str, dict]]:
-    """Turn a report into the backend calls that record it.
-
-    Parameters
-    ----------
-    report : `SimulatedCalibrationReport`
-        From `build_simulated_calibrations`.
-
-    Returns
-    -------
-    calls : `list` [`tuple` [`str`, `dict`]]
-        ``(method, parameters)`` for ``observatory:record_guider_calibration``
-        and then ``observatory:record_focus_model``. Both values are plain
-        JSON. The record time is left out, so each record is dated when
-        it is saved; the real record's date is in its source note.
-    """
-    calibration = report.guider_calibration
-    focus_model = report.focus_model
-    return [
-        (
-            "observatory:record_guider_calibration",
-            {
-                "calibration_id": calibration.id,
-                "camera_id": calibration.camera_id,
-                "telescope_id": calibration.telescope_id,
-                "arcsec_per_pixel": calibration.arcsec_per_pixel,
-                "camera_angle_deg": calibration.camera_angle_deg,
-                "ra_rate_arcsec_per_s": calibration.ra_rate_arcsec_per_s,
-                "dec_rate_arcsec_per_s": calibration.dec_rate_arcsec_per_s,
-                "source_note": calibration.source_note,
-                "replace": True,
-            },
-        ),
-        (
-            "observatory:record_focus_model",
-            {
-                "focus_model_id": focus_model.id,
-                "camera_id": focus_model.camera_id,
-                "telescope_id": focus_model.telescope_id,
-                "backlash_steps": focus_model.backlash_steps,
-                "approach_direction": focus_model.approach_direction,
-                "source_note": focus_model.source_note,
-                "thermal_coefficient_steps_per_c": focus_model.thermal_coefficient_steps_per_c,
-                "filter_offsets": dict(focus_model.filter_offsets),
-                "replace": True,
-            },
-        ),
-    ]
-
-
 def record_simulated_calibrations(
-    control: ObservatoryControl,
+    wayfinder: Wayfinder,
     simulator_root: Path,
     protected: Iterable[Path] | None = None,
+    guide_rate_fraction: dict[str, float] | None = None,
 ) -> SimulatedCalibrationReport:
     """Record a guider calibration and focus model for the simulator.
 
     The values come from `build_simulated_calibrations`. The records are
-    saved in the simulator's own library only, through the public
-    ``create_guider_calibration`` and ``create_focus_model``. The backend's own
-    start-up path uses this; the launcher uses `rpc_calls` instead.
+    saved in the simulator's own library only.
 
     Parameters
     ----------
-    control : `ObservatoryControl`
-        The simulator's control. Its wayfinding library must be inside
-        `simulator_root`.
+    wayfinder : `Wayfinder`
+        The entry point opened on the simulator's library, which must be
+        inside `simulator_root`.
     simulator_root : `pathlib.Path`
         The simulator's folder.
     protected : `~collections.abc.Iterable` [`pathlib.Path`], optional
         The user's real folders. Default: `real_protected_paths`.
+    guide_rate_fraction : `dict` [`str`, `float`], optional
+        As for `build_simulated_calibrations`.
 
     Returns
     -------
@@ -478,19 +429,19 @@ def record_simulated_calibrations(
     -----
     Raises what `build_simulated_calibrations` raises.
     """
-    report = build_simulated_calibrations(control, simulator_root, protected)
+    report = build_simulated_calibrations(wayfinder, simulator_root, protected, guide_rate_fraction)
     calibration = report.guider_calibration
     focus_model = report.focus_model
-    from wayfindinglib import FocusModel, GuiderCalibration
+    from wayfindinglib._internal.observatory import FocusModel, GuiderCalibration
 
-    saved_calibration = control.guiding.create_guider_calibration(
+    saved_calibration = wayfinder._internal.create_guider_calibration(
         GuiderCalibration(**dataclasses.asdict(calibration)), force=True
     )
     focus_fields = dataclasses.asdict(focus_model)
     focus_fields["filter_offsets"] = [
         {"filter": name, "offset_steps": offset} for name, offset in focus_model.filter_offsets.items()
     ]
-    saved_focus_model = control.imaging.create_focus_model(FocusModel(**focus_fields), force=True)
+    saved_focus_model = wayfinder._internal.create_focus_model(FocusModel(**focus_fields), force=True)
     return SimulatedCalibrationReport(
         guider_calibration=_calibration_values(saved_calibration),
         focus_model=_focus_model_values(saved_focus_model),
@@ -500,11 +451,11 @@ def record_simulated_calibrations(
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Print the calls that record the calibrations, for the launcher.
+    """Record the calibrations and say where they came from.
 
     The launcher runs this in a short-lived process with the world's
-    settings in its environment, before the backend starts, so the library
-    copy is only read while nothing else uses it.
+    settings in its environment, before the backend starts, so nothing else
+    uses the library copy.
 
     Parameters
     ----------
@@ -514,9 +465,9 @@ def main(argv: list[str] | None = None) -> int:
     Returns
     -------
     status : `int`
-        0 and one JSON line on standard output: ``{"calls": [[method,
-        params], ...], "guider_source": ..., "focus_source": ...}``. 1 and
-        a message on standard error when the values cannot be worked out.
+        0 and one JSON line on standard output:
+        ``{"guider_source": ..., "focus_source": ...}``. 1 and a message on
+        standard error when the records cannot be made.
     """
     parser = argparse.ArgumentParser(description="Work out the simulator's calibration records.")
     parser.add_argument("--root", type=Path, required=True, help="The simulator's folder.")
@@ -528,7 +479,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     arguments = parser.parse_args(argv)
     from astrometricslib import get_configuration
-    from astrometricslib.exceptions import ConfigurationError
+    from astrometricslib.exceptions import AstrometricsError
     from wayfindinglib import Wayfinder
 
     wayfinder = Wayfinder(get_configuration())
@@ -536,15 +487,14 @@ def main(argv: list[str] | None = None) -> int:
         from simulator.fit.results import fitted_guide_rate_fraction
 
         fraction = fitted_guide_rate_fraction(arguments.fit_results) if arguments.fit_results else None
-        report = build_simulated_calibrations(wayfinder.control, arguments.root, guide_rate_fraction=fraction)
-    except (ConfigurationError, GuardError, OSError, ValueError) as error:
+        report = record_simulated_calibrations(wayfinder, arguments.root, guide_rate_fraction=fraction)
+    except (AstrometricsError, GuardError, OSError, ValueError) as error:
         sys.stderr.write(f"{type(error).__name__}: {error}\n")
         return 1
     finally:
-        wayfinder.control.close()
+        wayfinder.close()
     sys.stdout.write(
         json.dumps({
-            "calls": rpc_calls(report),
             "guider_source": report.guider_source,
             "focus_source": report.focus_source,
         })

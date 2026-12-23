@@ -25,10 +25,6 @@ from simulator.source_choice import (
     write_choice,
 )
 
-CALIBRATION_CALLS = [
-    ("observatory:record_guider_calibration", {"calibration_id": "simulator-a"}),
-    ("observatory:record_focus_model", {"focus_model_id": "simulator-a"}),
-]
 TARGETS = [("M 13", 16.695, 36.46)]
 
 
@@ -64,28 +60,24 @@ class Recorder:
         return answer
 
 
-def test_the_operator_calls_the_three_rpcs_in_order_with_shadow_first() -> None:
-    """Record the guider calibration, the focus model, then take command."""
+def test_the_operator_takes_command_with_shadow_first() -> None:
+    """The app takes command through one call."""
     outcome_data = {
         "applied": {"MOUNT_CONTROL": "authoritative", "AUTOFOCUS": "authoritative"},
         "rejected": {},
     }
     recorder = Recorder({"observatory:enter_controller_mode": outcome_data})
-    outcome = run_operator_step(5100, CALIBRATION_CALLS, TARGETS, recorder)
+    outcome = run_operator_step(5100, TARGETS, recorder)
     methods = [method for method, _ in recorder.calls if method.startswith("observatory:")]
-    assert methods == [
-        "observatory:record_guider_calibration",
-        "observatory:record_focus_model",
-        "observatory:enter_controller_mode",
-    ]
+    assert methods == ["observatory:enter_controller_mode"]
     assert recorder.calls[-1][1] == {"evidence_note": OPERATOR_EVIDENCE_NOTE, "shadow_first": True}
     assert outcome == {"allowed": ["AUTOFOCUS", "MOUNT_CONTROL"], "off": {}, "error": None}
 
 
-def test_the_operator_adds_a_missing_target_before_the_records() -> None:
+def test_the_operator_adds_a_missing_target_first() -> None:
     """The pointed target is added first (frames need a known target)."""
     recorder = Recorder({"observatory:enter_controller_mode": {"applied": {}, "rejected": {}}})
-    run_operator_step(5100, CALIBRATION_CALLS, TARGETS, recorder)
+    run_operator_step(5100, TARGETS, recorder)
     assert recorder.calls[0] == ("target:get", {"target_id": "M 13"})
     assert recorder.calls[1] == ("target:create", {"target_id": "M 13", "ra": "16:41:42", "dec": "+36:27:36"})
 
@@ -96,7 +88,7 @@ def test_the_operator_leaves_an_existing_target_alone() -> None:
         "target:get": {"id": "M 13"},
         "observatory:enter_controller_mode": {"applied": {}, "rejected": {}},
     })
-    run_operator_step(5100, CALIBRATION_CALLS, TARGETS, recorder)
+    run_operator_step(5100, TARGETS, recorder)
     assert "target:create" not in [method for method, _ in recorder.calls]
 
 
@@ -109,7 +101,7 @@ def test_the_operator_logs_what_stays_off(caplog: pytest.LogCaptureFixture) -> N
         }
     })
     with caplog.at_level(logging.INFO, logger="simulator.launch"):
-        outcome = run_operator_step(5100, [], [], recorder)
+        outcome = run_operator_step(5100, [], recorder)
     assert outcome["off"] == {"AUTOFOCUS": "no focus model"}
     text = caplog.text
     assert "OPERATOR STEP" in text
@@ -117,24 +109,10 @@ def test_the_operator_logs_what_stays_off(caplog: pytest.LogCaptureFixture) -> N
     assert "AUTOFOCUS (no focus model)" in text
 
 
-def test_a_failed_record_does_not_stop_the_step() -> None:
-    """A failure is logged and the step goes on to take command."""
-    recorder = Recorder({
-        "observatory:record_guider_calibration": RuntimeError("boom"),
-        "observatory:enter_controller_mode": {"applied": {}, "rejected": {"X": "no record"}},
-    })
-    outcome = run_operator_step(5100, CALIBRATION_CALLS, [], recorder)
-    assert [method for method, _ in recorder.calls][-2:] == [
-        "observatory:record_focus_model",
-        "observatory:enter_controller_mode",
-    ]
-    assert outcome["off"] == {"X": "no record"}
-
-
 def test_a_failed_change_of_mode_is_reported_not_raised() -> None:
     """The outcome says why commands are off; nothing is raised."""
     recorder = Recorder({"observatory:enter_controller_mode": RuntimeError("no")})
-    outcome = run_operator_step(5100, [], [], recorder)
+    outcome = run_operator_step(5100, [], recorder)
     assert outcome["allowed"] == []
     assert outcome["error"] == "RuntimeError: no"
 

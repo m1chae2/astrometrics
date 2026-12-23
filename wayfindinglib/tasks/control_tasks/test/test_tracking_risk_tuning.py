@@ -71,7 +71,7 @@ def test_the_grid_search_stays_inside_the_allowed_ranges() -> None:
 def test_the_tuner_skips_without_a_plate_scale(monkeypatch: pytest.MonkeyPatch) -> None:
     """A setup whose camera or optic is not in the catalog cannot be scored."""
     monkeypatch.setattr(tuning, "_plate_scale", lambda _inputs, _config: None)
-    wayfinder = SimpleNamespace(control=SimpleNamespace(_context=SimpleNamespace()), config=object())
+    wayfinder = SimpleNamespace(observatory=SimpleNamespace(_context=SimpleNamespace()), config=object())
     with pytest.raises(TuningSkippedError, match="catalog"):
         tuning.tune_tracking_blend(TuningInputs(_SETUP, None, None, {"wayfinder": wayfinder}))
 
@@ -80,7 +80,7 @@ def test_the_tuner_skips_without_an_observer_location(monkeypatch: pytest.Monkey
     """Hour angles need the observer's longitude."""
     monkeypatch.setattr(tuning, "_plate_scale", lambda _inputs, _config: 1.0)
     context = SimpleNamespace(observer_location=lambda: None)
-    wayfinder = SimpleNamespace(control=SimpleNamespace(_context=context), config=object())
+    wayfinder = SimpleNamespace(observatory=SimpleNamespace(_context=context), config=object())
     with pytest.raises(TuningSkippedError, match="location"):
         tuning.tune_tracking_blend(TuningInputs(_SETUP, None, None, {"wayfinder": wayfinder}))
 
@@ -92,6 +92,6 @@ def test_the_tuner_skips_without_measured_targets(monkeypatch: pytest.MonkeyPatc
         observer_location=lambda: {"latitude": 45.0, "longitude": -110.0, "elevation": 1500.0},
         records=SimpleNamespace(get_session_alignment_attempts=lambda _night, limit: []),
     )
-    wayfinder = SimpleNamespace(control=SimpleNamespace(_context=context), config=object())
+    wayfinder = SimpleNamespace(observatory=SimpleNamespace(_context=context), config=object())
     with pytest.raises(TuningSkippedError, match="fewer than two"):
         tuning.tune_tracking_blend(TuningInputs(_SETUP, None, None, {"wayfinder": wayfinder}))

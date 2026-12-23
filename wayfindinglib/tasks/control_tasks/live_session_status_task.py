@@ -21,7 +21,7 @@ from wayfindinglib.session_analysis.live_status import summarize_live_session
 from wayfindinglib.tasks.control_tasks.night_history import EKOS_SECTIONS, MAXIMUM_LIMIT, ekos_sections
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
 
 logger = logging.getLogger(__name__)
 
@@ -234,7 +234,7 @@ def get_live_status(
     force : `bool`, optional
         Copy the newest Ekos and KStars logs from the observatory computer
         first. `False` reads the logs already copied (by
-        ``control.remote.sync_logs`` or an earlier call).
+        ``observatory.remote.download_logs`` or an earlier call).
     include : `list` [`str`], optional
         Sections of tonight's Ekos record to add under ``details`` (names
         from `night_history.EKOS_SECTIONS`), each sampled to

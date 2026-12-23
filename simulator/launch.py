@@ -13,16 +13,16 @@ runs unaware of simulation. One session goes like this:
    gone. If another launcher holds it, touch
    nothing and stop with a clear message. Then build the world (a copy of the
    databases and a read-only overlay of the real frames), start the stand-in
-   telescope computer, work out the calibration records, and run the backend
+   telescope computer, record the simulator's calibrations, and run the backend
    as a child with the world's settings and folders. If the world cannot be
    built or started, an offline world (no telescope) is built in its place and
    the reason is passed to the backend, which shows "SIMULATOR FAILED".
 4. Operator step (see "The operator step" in simulator/README.md). Until the
    app can command PHD2 and the camera by itself, the launcher plays the
    operator for one thing: once the backend answers ``/api/ready`` it
-   records the calibrations, then lets the app take command of the simulated
-   devices, through the backend's public RPC methods. The log says so in
-   lines that start with ``OPERATOR STEP``.
+   lets the app take command of the simulated devices, through the backend's
+   public RPC methods. The log says so in lines that start with ``OPERATOR
+   STEP``.
 5. Connection guard. Every few seconds the launcher lists the backend's TCP
    and UDP sockets. One to an address beyond this computer ends the session,
    and so do three failed checks in a row. The guard acts after the fact; the
@@ -334,7 +334,7 @@ def run_fit_process(
 
     Runs ``python -m simulator.fit`` with the world's settings and folders in
     its environment, so it reads the world's library copy and never the real
-    folders (the same way as `work_out_calibrations`). It runs after the copy
+    folders (the same way as `record_calibrations`). It runs after the copy
     is built and before the stand-ins start, so the copy is only read while
     nothing else uses it. A failure is a status: the simulators keep their own
     values and the launch note says why.
@@ -593,25 +593,21 @@ def backend_is_ready(port: int, timeout: float = 2.0) -> bool:
 
 def run_operator_step(
     port: int,
-    calibration_calls: list[tuple[str, dict]],
     targets: list[tuple[str, float, float]],
     call: Callable[..., object] = call_backend,
 ) -> dict:
     """Play the operator once the backend is ready.
 
     In order: add the targets the simulated mount points at (a frame is
-    downloaded only for a target the library knows), record the guider
-    calibration and the focus model, and let the app take command of the
-    simulated devices with ``shadow_first``. Each failure is logged and the
-    step goes on; the rules of the library decide what is allowed.
+    downloaded only for a target the library knows), and let the app take
+    command of the simulated devices with ``shadow_first``. Each failure is
+    logged and the step goes on; the rules of the library decide what is
+    allowed.
 
     Parameters
     ----------
     port : `int`
         The backend's port.
-    calibration_calls : `list` [`tuple` [`str`, `dict`]]
-        ``(method, parameters)`` of the two record methods, from
-        `simulator.simulated_calibration.rpc_calls`.
     targets : `list` [`tuple`]
         ``(name, ra_hours, dec_degrees)`` of the pointed targets.
     call : `~collections.abc.Callable`, optional
@@ -641,12 +637,6 @@ def run_operator_step(
                 logger.info("OPERATOR STEP: added the target %s.", name)
         except RuntimeError, OSError, ValueError:
             logger.warning("OPERATOR STEP: could not add the target %s.", name, exc_info=True)
-    for method, parameters in calibration_calls:
-        try:
-            call(port, method, parameters)
-            logger.info("OPERATOR STEP: %s recorded.", method)
-        except RuntimeError, OSError, ValueError:
-            logger.warning("OPERATOR STEP: %s failed.", method, exc_info=True)
     try:
         result = call(
             port,
@@ -668,13 +658,12 @@ def run_operator_step(
     return {"allowed": allowed, "off": off, "error": None}
 
 
-def work_out_calibrations(world: World, environment: dict[str, str]) -> list[tuple[str, dict]]:
-    """Work out the calibration records in a short-lived process.
+def record_calibrations(world: World, environment: dict[str, str]) -> None:
+    """Record the simulator's calibrations in a short-lived process.
 
     Runs ``python -m simulator.simulated_calibration`` with the world's
-    settings, before the backend starts, so the library copy is read while
-    nothing else uses it. A failure is logged and gives no records; the
-    session goes on.
+    settings, before the backend starts, so nothing else uses the library
+    copy. A failure is logged and leaves no records; the session goes on.
 
     Parameters
     ----------
@@ -682,11 +671,6 @@ def work_out_calibrations(world: World, environment: dict[str, str]) -> list[tup
         The simulated world.
     environment : `dict` [`str`, `str`]
         The backend's environment for this world.
-
-    Returns
-    -------
-    calls : `list` [`tuple` [`str`, `dict`]]
-        ``(method, parameters)`` of the two record methods; empty on failure.
     """
     command = [sys.executable, "-m", "simulator.simulated_calibration", "--root", str(world.root)]
     results_path = world.root / RESULTS_FILE_NAME
@@ -704,20 +688,19 @@ def work_out_calibrations(world: World, environment: dict[str, str]) -> list[tup
         )
         if completed.returncode != 0:
             logger.warning(
-                "OPERATOR STEP: the calibration values could not be worked out: %s",
+                "OPERATOR STEP: the calibrations could not be recorded: %s",
                 completed.stderr.strip() or f"exit code {completed.returncode}",
             )
-            return []
+            return
         report = json.loads(completed.stdout.strip().splitlines()[-1])
     except OSError, ValueError, IndexError, subprocess.TimeoutExpired:
-        logger.warning("OPERATOR STEP: the calibration values could not be worked out.", exc_info=True)
-        return []
+        logger.warning("OPERATOR STEP: the calibrations could not be recorded.", exc_info=True)
+        return
     logger.info(
         "OPERATOR STEP: guider calibration from %s; focus model from %s.",
         report.get("guider_source"),
         report.get("focus_source"),
     )
-    return [(str(method), dict(parameters)) for method, parameters in report["calls"]]
 
 
 class Launcher:
@@ -739,10 +722,10 @@ class Launcher:
         ``world_builder(root, environ)`` gives a `World`. Default:
         `build_world`.
     calibration_runner : `~collections.abc.Callable`, optional
-        ``calibration_runner(world, environment)`` gives the calibration
-        calls. Default: `work_out_calibrations`.
+        ``calibration_runner(world, environment)`` records the calibrations.
+        Default: `record_calibrations`.
     operator : `~collections.abc.Callable`, optional
-        The operator step: ``operator(port, calls, targets)``. Default:
+        The operator step: ``operator(port, targets)``. Default:
         `run_operator_step`.
     guiding_operator : `~collections.abc.Callable`, optional
         The guiding step for the real PHD2: ``guiding_operator(phd2,
@@ -765,7 +748,7 @@ class Launcher:
         port: int | None = None,
         backend_command: list[str] | None = None,
         world_builder: Callable[[Path, dict[str, str]], World] = build_world,
-        calibration_runner: Callable[[World, dict[str, str]], list[tuple[str, dict]]] = work_out_calibrations,
+        calibration_runner: Callable[[World, dict[str, str]], None] = record_calibrations,
         operator: Callable[..., dict] = run_operator_step,
         guiding_operator: Callable[..., GuidingOutcome] = run_guiding_step,
         controller_settings: Mapping[str, float] | None = None,
@@ -870,14 +853,15 @@ class Launcher:
             if self.stop_requested.is_set():
                 return 0
             child_environment = world_environment(self.environ, world, self.environ)
-            calls = self.calibration_runner(world, child_environment) if world.source == SIMULATED else []
+            if world.source == SIMULATED:
+                self.calibration_runner(world, child_environment)
             if self.stop_requested.is_set():
                 return 0
             child = self._start_backend(child_environment)
             operator_thread = None
             if world.source == SIMULATED:
                 operator_thread = threading.Thread(
-                    target=self._operate, args=(child, world, calls), name="launcher-operator", daemon=True
+                    target=self._operate, args=(child, world), name="launcher-operator", daemon=True
                 )
                 operator_thread.start()
             try:
@@ -985,7 +969,7 @@ class Launcher:
             child.kill()
             child.wait()
 
-    def _operate(self, child: subprocess.Popen, world: World, calls: list[tuple[str, dict]]) -> None:
+    def _operate(self, child: subprocess.Popen, world: World) -> None:
         """Wait for ``/api/ready``, then play the operator.
 
         Parameters
@@ -994,8 +978,6 @@ class Launcher:
             The backend.
         world : `World`
             The simulated world.
-        calls : `list` [`tuple` [`str`, `dict`]]
-            The calibration record calls.
         """
         deadline = time.monotonic() + READY_TIMEOUT_SECONDS
         while time.monotonic() < deadline:
@@ -1012,7 +994,7 @@ class Launcher:
         # may read the user's real settings.
         try:
             with offline_identity(world.config_path):
-                self.operator_outcome = self.operator(self.port, calls, world.pointed_targets())
+                self.operator_outcome = self.operator(self.port, world.pointed_targets())
         except Exception:  # the app stays usable for watching; the log says what failed
             logger.exception("OPERATOR STEP failed")
         if world.phd2 is None:

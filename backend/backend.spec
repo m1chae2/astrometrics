@@ -60,8 +60,8 @@ a = Analysis(
          os.path.join('astrometricslib', 'pipelines', 'spectroscopy', 'data')),
         (os.path.join(ROOT, 'wayfindinglib', 'drivers', 'catalog', 'bright_star_catalog.sqlite'),
          os.path.join('wayfindinglib', 'drivers', 'catalog')),
-        (os.path.join(ROOT, 'wayfindinglib', 'drivers', 'catalog', 'constellation_lines.json'),
-         os.path.join('wayfindinglib', 'drivers', 'catalog')),
+        (os.path.join(ROOT, 'backend', 'services', 'data', 'constellation_lines.json'),
+         os.path.join('backend', 'services', 'data')),
     ] + collect_data_files('astroquery') + collect_data_files('photutils') +
         collect_data_files('astropy') + collect_data_files('scipy') +
         SPECTRUM_PACKAGE_FILES,

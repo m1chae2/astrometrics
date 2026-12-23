@@ -37,51 +37,23 @@
       "interim_block": "",
       "note": ""
     },
-    "observatory_equipment_get_status": {
+    "observatory_get_status": {
       "tool_class": "observe",
       "category": "observatory-status",
       "disposition": "keep",
       "interim_block": "",
       "note": ""
     },
-    "observatory_guiding_get_status": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "observatory_imaging_get_status": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "Returns empty filter and focuser sections without hardware access.",
-      "note": ""
-    },
-    "observatory_mount_get_status": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "observatory_remote_sync_frames": {
+    "observatory_remote_download_frames": {
       "tool_class": "ingest",
       "category": "observatory-sync",
       "disposition": "keep",
       "interim_block": "",
       "note": ""
     },
-    "observatory_remote_sync_logs": {
+    "observatory_remote_download_logs": {
       "tool_class": "ingest",
       "category": "observatory-sync",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "observatory_safety_get_status": {
-      "tool_class": "observe",
-      "category": "observatory-status",
       "disposition": "keep",
       "interim_block": "",
       "note": ""

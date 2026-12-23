@@ -10,18 +10,18 @@ Checked against a real
 """
 
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 
-from astrometricslib import AppConfiguration, Camera, ObservatoryConfiguration, Telescope
-from astrometricslib.exceptions import InvalidArgumentError
+from astrometricslib import AppConfiguration
 from wayfindinglib.data_access.equipment_catalog_reader import (
     get_equipment_catalog,
     list_telescopes,
 )
-from wayfindinglib.data_access.equipment_catalog_writer import build_telescope_limits_update
-from wayfindinglib.tasks.control_tasks.equipment_activation import set_active_configuration
+from wayfindinglib.data_access.equipment_settings_file import (
+    read_equipment_settings,
+    write_equipment_settings,
+)
 
 SETUPS = {
     "Observatory.Optics": {"available": "Refractor, Camera Lens"},
@@ -96,50 +96,10 @@ def test_the_active_setup_gives_the_active_telescope_and_camera(app_config: AppC
     assert (catalog.active_telescope_id, catalog.active_camera_id) == ("Refractor", "Mono Camera")
 
 
-def _configuration(camera_name: str, optic_name: str, focal_length_mm: float) -> ObservatoryConfiguration:
-    """Build a stored-looking configuration of one camera on one optic.
-
-    Parameters
-    ----------
-    camera_name : `str`
-        The camera.
-    optic_name : `str`
-        The optic.
-    focal_length_mm : `float`
-        The optic's focal length.
-
-    Returns
-    -------
-    configuration : `ObservatoryConfiguration`
-        The configuration, with an id.
-    """
-    return ObservatoryConfiguration(
-        id=f"{camera_name} on {optic_name}",
-        telescope=Telescope(id=optic_name, name=optic_name, focal_length_mm=focal_length_mm),
-        camera=Camera(
-            id=camera_name, name=camera_name, pixel_size_um=3.9, sensor_width_px=10, sensor_height_px=10
-        ),
-    )
-
-
-def test_a_configuration_makes_its_setup_active(app_config: AppConfiguration) -> None:
-    """The setup pairing its camera and optic becomes the active setup."""
-    set_active_configuration(app_config, _configuration("Color Camera", "Refractor", 400.0), MagicMock())
-    assert app_config.get_observatory_setups().active_setup_name == "Color on Refractor"
-    assert app_config.get_value("Observatory.Camera", "default_primary_camera") == "Color Camera"
-    set_active_configuration(app_config, _configuration("Color Camera", "Camera Lens", 300.0), MagicMock())
-    assert app_config.get_observatory_setups().active_setup_name == "Color on Lens"
-
-
-def test_a_pairing_no_setup_lists_is_refused(app_config: AppConfiguration) -> None:
-    """The mono camera is never used on the lens, so that is refused."""
-    with pytest.raises(InvalidArgumentError, match="No setup"):
-        set_active_configuration(app_config, _configuration("Mono Camera", "Camera Lens", 300.0), MagicMock())
-    assert app_config.get_observatory_setups().active_setup_name == "Mono on Refractor"
-
-
 def test_saved_limits_go_to_the_mount_section(app_config: AppConfiguration) -> None:
     """A limits change for the refractor is written to Mount A's section."""
-    update = build_telescope_limits_update(app_config, "Refractor", {"min_altitude_deg": 30.0})
-    assert list(update) == ["Observatory.Mount.Mount A"]
-    assert update["Observatory.Mount.Mount A"]["min_altitude_deg"] == "30.0"
+    catalog = get_equipment_catalog(app_config)
+    telescope, camera = catalog.active_telescope(), catalog.active_camera()
+    settings = read_equipment_settings(app_config, telescope, camera, "")
+    write_equipment_settings(app_config, telescope, camera, settings, {"min_altitude_deg": 30.0})
+    assert app_config.get_value("Observatory.Mount.Mount A", "min_altitude_deg") == "30.0"

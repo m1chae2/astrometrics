@@ -4048,8 +4048,6 @@ export interface LiveSessionStatus {
  * The weather verdict, the enclosure and who may command the hardware.
  */
 export interface SafetyStatus {
-  /** The sections that were read. */
-  sections?: string[];
   /** Saved safety rules. */
   rule_set?: SafetyRuleSet | null;
   /** Verdict from a fresh weather reading. */
@@ -4060,8 +4058,6 @@ export interface SafetyStatus {
   enclosure_state?: EnclosureState | null;
   /** Which capabilities this app may command. */
   delegation_policy?: DelegationPolicy | null;
-  /** Agreement between this app's advice and what the incumbent did. */
-  divergence?: Record<string, any> | null;
 }
 
 /**
@@ -6632,7 +6628,6 @@ export const RPC_METHODS = [
   "guiding:capture_frame",
   "telescope:connect",
   "telescope:abort_motion",
-  "telescope:apply_promotion_decision",
   "telescope:focus_move",
   "telescope:get_focuser_position",
   "telescope:manual_move",
@@ -6667,8 +6662,6 @@ export const RPC_METHODS = [
   "observatory:set_source",
   "observatory:enter_monitoring_mode",
   "observatory:enter_controller_mode",
-  "observatory:record_guider_calibration",
-  "observatory:record_focus_model",
   "ingestion:start",
   "ingestion:status",
   "ingestion:scan",

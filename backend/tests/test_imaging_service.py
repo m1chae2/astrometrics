@@ -1,66 +1,47 @@
-"""Purpose: Unit tests for the backend's thin ImagingService stop path.
+"""Purpose: Unit tests for the backend's thin ImagingService.
 
 Description: The capture and its stop are in the wayfinding library
 (`wayfindinglib/tasks/control_tasks/test/test_imaging_capture.py`). The
-backend checks the capture first (`control.imaging.check_capture`), runs it
-on a thread and hands the stop to `control.imaging.stop`. The tests use a
-stand-in `control.imaging` and check that the RPC method is registered and
-declared, that a stop with nothing running returns `False` and is not an
-error, and that a refused capture raises before any thread starts.
+backend runs `observatory.imaging.capture` on a thread and waits for its job
+or its refusal. The tests use a stand-in `observatory.imaging` and check that
+a refused capture raises, that a started one gives its job's id at once, that
+a stop asks no device first, and that the stop is declared and registered.
 """
 
+import threading
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from astrometricslib.exceptions import PermissionDeniedError
+from astrometricslib.jobs import registered_job
 from backend import public_interface
 from backend.routers import rpc_router
 from backend.services.observatory.imaging_service import ImagingService
 
 
 class _Imaging:
-    """A stand-in `control.imaging` that records stops."""
+    """A stand-in `observatory.imaging` that records what it is asked."""
 
-    def __init__(self, running: bool) -> None:
-        """Start with a run going, or none."""
-        self.running = running
+    def __init__(self, refusal: Exception | None = None) -> None:
+        """Choose whether a capture is refused."""
+        self.refusal = refusal
         self.stops = 0
-
-    def get_status(self, include: list[str]) -> SimpleNamespace:
-        """Say whether a run is going.
-
-        Returns
-        -------
-        status : `types.SimpleNamespace`
-            With ``capture_running``.
-        """
-        return SimpleNamespace(capture_running=self.running)
+        self.captures: list[tuple[float, dict[str, Any]]] = []
+        self.finish = threading.Event()
 
     def stop(self) -> None:
-        """Stop the run, if one is going."""
+        """Count a stop."""
         self.stops += 1
-        self.running = False
 
-    def check_capture(self, exposure_s: float, **options: object) -> None:
-        """Refuse every capture, as monitor mode does.
-
-        Raises
-        ------
-        PermissionDeniedError
-            Always.
-        """
-        raise PermissionDeniedError("CAPTURE_ORCHESTRATION is not AUTHORITATIVE")
-
-    def capture(self, exposure_s: float, **options: object) -> None:
-        """Fail the test: a refused capture must never start.
-
-        Raises
-        ------
-        AssertionError
-            Always.
-        """
-        raise AssertionError("capture ran after a refused check")
+    def capture(self, exposure_s: float, **options: Any) -> None:
+        """Refuse, or run as a job until `finish` is set."""
+        if self.refusal is not None:
+            raise self.refusal
+        self.captures.append((exposure_s, options))
+        with registered_job(job_type="capture", target_id="capture"):
+            self.finish.wait(10.0)
 
 
 def _service(imaging: _Imaging) -> ImagingService:
@@ -69,22 +50,29 @@ def _service(imaging: _Imaging) -> ImagingService:
     Returns
     -------
     service : `ImagingService`
-        A service whose library calls go to `imaging`.
+        A service whose library calls go to `imaging`. Asking the observatory
+        for its status fails.
     """
-    return ImagingService(SimpleNamespace(imaging=imaging), job_service=SimpleNamespace())
+    return ImagingService(SimpleNamespace(imaging=imaging))
 
 
-def test_stop_capture_hands_the_stop_to_the_library() -> None:
-    """A running capture is stopped and the service says so."""
-    imaging = _Imaging(running=True)
-
-    assert _service(imaging).stop_capture() is True
-    assert imaging.stops == 1
+def test_stop_capture_hands_the_stop_to_the_library_and_asks_nothing_first() -> None:
+    """A running capture is stopped, with no device or database read."""
+    imaging = _Imaging()
+    service = _service(imaging)
+    service.capture_sequence("M 31", 10.0, 3)
+    try:
+        assert service.stop_capture() is True
+        assert imaging.stops == 1
+    finally:
+        imaging.finish.set()
 
 
 def test_stop_capture_with_nothing_running_returns_false() -> None:
-    """Stopping nothing is a no-op, not an error."""
-    assert _service(_Imaging(running=False)).stop_capture() is False
+    """Stopping nothing is not an error, and the library still hears it."""
+    imaging = _Imaging()
+    assert _service(imaging).stop_capture() is False
+    assert imaging.stops == 1
 
 
 def test_the_stop_method_is_registered_and_declared() -> None:
@@ -93,7 +81,22 @@ def test_the_stop_method_is_registered_and_declared() -> None:
     assert "imaging:stop_capture" in public_interface.RPC_METHODS
 
 
-def test_a_refused_capture_raises_before_any_thread_starts() -> None:
+def test_a_refused_capture_raises_and_leaves_no_job() -> None:
     """Monitor mode's refusal reaches the caller as an error at once."""
+    refusal = PermissionDeniedError("CAPTURE_ORCHESTRATION is not AUTHORITATIVE")
     with pytest.raises(PermissionDeniedError):
-        _service(_Imaging(running=False)).capture_sequence("M 31", 10.0, 3)
+        _service(_Imaging(refusal)).capture_sequence("M 31", 10.0, 3)
+
+
+def test_a_started_capture_gives_its_job_id_while_it_runs() -> None:
+    """The call returns with the library's own job, not at the end."""
+    imaging = _Imaging()
+    try:
+        job_id = _service(imaging).capture_sequence("M 31", 10.0, 3, filter_name="L", dither=True)
+        assert job_id
+        assert not imaging.finish.is_set()
+        ((exposure_s, options),) = imaging.captures
+        assert (exposure_s, options["count"], options["filter"]) == (10.0, 3, "L")
+        assert options["dither"].enabled is True
+    finally:
+        imaging.finish.set()

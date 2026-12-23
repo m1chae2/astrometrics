@@ -1,7 +1,7 @@
 """Purpose: Tests for reading the mount's pier side, park and rate switches.
 
 Description: `IndiInterface._read_mount_switches` turns the INDI switch
-properties of a mount into plain values, and `control.mount.status`
+properties of a mount into plain values, and `observatory.mount.status`
 reports them as ``pierSide``, ``parked`` and ``trackMode``. The tests use
 a fake INDI device, so no INDI server is needed.
 """

@@ -262,23 +262,19 @@ def test_the_limits_are_those_of_the_envelope(observatory: Observatory, library:
     ]
 
 
-def test_the_simulator_gets_the_star_width_back_from_the_trailing_limit(
+def test_the_simulator_gets_the_star_width_behind_the_limits(
     observatory: Observatory, library: Library
 ) -> None:
-    """The simulator's widening is the one the limits are worked out with."""
-    from types import SimpleNamespace
+    """It is the width that the guiding limit is worked out with."""
+    from wayfindinglib.api.observatory.internal_calls import InternalCalls
 
-    from simulator.fit.measurements import Measurements, _limits
+    calls = InternalCalls(observatory._context)
+    assert calls.measure_star_width() is None
 
     record_good_history(observatory, library)
     envelope = get_performance_envelope(observatory._context)
-    measurements = Measurements()
 
-    _limits(SimpleNamespace(observatory=observatory), measurements)
-
-    assert measurements.candidates["seeing"][0].values["fwhm_arcsec"] == pytest.approx(
-        envelope.limit_inputs["guiding_rms_limit"]["fwhm_arcsec"], rel=1e-12
-    )
+    assert calls.measure_star_width() == envelope.limit_inputs["guiding_rms_limit"]["fwhm_arcsec"]
 
 
 def test_an_observation_is_measured_during_its_own_exposures(

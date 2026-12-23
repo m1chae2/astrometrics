@@ -9,7 +9,7 @@ their filters whether they are imaging or spectrum frames:
   frames that stand out, with the slow drifts across the newest frames
   (`find_trends`). With the ``"metrics"`` section they also get the frame
   metric set that `quality.frames.record` stores
-  (`folder_frame_measurement`), about 12 s a frame.
+  (`folder_frame_measurement`), about 4 s a frame.
 * Spectrum frames get the spectrum check (`spectral_frame_check`).
 
 `frame_records_of` turns the caller's ``frames=`` argument into frame

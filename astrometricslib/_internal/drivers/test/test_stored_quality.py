@@ -21,7 +21,11 @@ from astrometricslib._internal.drivers.library_tables import (
     forget_checked_databases,
 )
 from astrometricslib._internal.drivers.quality_store import QualityStore
-from astrometricslib._internal.drivers.stored_quality import plain_spectrum_quality
+from astrometricslib._internal.drivers.stored_quality import (
+    SPECTRUM_SIGNAL_TO_NOISE_SQL,
+    plain_spectrum_quality,
+    stored_signal_to_noise,
+)
 from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics, StackQualitySummary
 from astrometricslib.models.target import FrameRecord, Stack, Target
 from astrometricslib.pipelines.shared.quality.metric_registry import get_metric_registry
@@ -238,6 +242,7 @@ def test_the_quality_records_of_an_old_spectrum_become_numbers() -> None:
         "sky_contamination_fraction": {"value": 0.1, **OLD_ENTRY},
         "zero_order_saturated_fraction": {"value": 0.0, **OLD_ENTRY},
         "signal_to_noise": {"value": 40.0, **OLD_ENTRY, "status": "assumed", "reason": "gain assumed"},
+        "signal_to_noise_post_hoc": {"value": 24.0, **OLD_ENTRY},
         "classification_rms": {"value": 0.07, **OLD_ENTRY, "limit": {"value": 0.12}},
         "valid_sample_fraction": {"value": 0.9, **OLD_ENTRY},
         "gaia_xp_comparison": {"status": "not_checked"},
@@ -248,11 +253,46 @@ def test_the_quality_records_of_an_old_spectrum_become_numbers() -> None:
     assert fields == {
         "sky_contaminated_fraction": 0.1,
         "saturated_fraction": 0.0,
-        "signal_to_noise": 40.0,
+        "signal_to_noise": 24.0,
         "classification_rms": 0.07,
         "catalog_comparison": {"spectralTypeNote": "far"},
     }
     assert limit == pytest.approx(0.12)
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [
+        ({"signal_to_noise": {"value": 40.0}, "signal_to_noise_post_hoc": {"value": 24.0}}, 24.0),
+        ({"signal_to_noise": {"value": 40.0}, "signal_to_noise_post_hoc": {"value": None}}, None),
+        ({"signal_to_noise": 40.0}, None),
+        ({"signal_to_noise": 24.0, "signal_to_noise_source": "scatter"}, 24.0),
+        ({}, None),
+    ],
+)
+def test_python_and_sql_read_the_same_signal_to_noise(stored: dict[str, Any], expected: float | None) -> None:
+    """A number of the error bars is never given as the kept one."""
+    assert stored_signal_to_noise(stored) == expected
+    with closing(sqlite3.connect(":memory:")) as connection:
+        connection.execute("CREATE TABLE spectra (signal_to_noise REAL, result_json TEXT)")
+        connection.execute(
+            "INSERT INTO spectra VALUES (?, ?)",
+            (plain_number(stored.get("signal_to_noise")), json.dumps({"quality": stored})),
+        )
+        query = SPECTRUM_SIGNAL_TO_NOISE_SQL.join(("SELECT ", " FROM spectra"))
+        (found,) = connection.execute(query).fetchone()
+    assert found == expected
+
+
+def plain_number(entry: Any) -> float | None:
+    """Give the number of a stored entry, a record or a plain one.
+
+    Returns
+    -------
+    number : `float` or `None`
+        The number.
+    """
+    return entry.get("value") if isinstance(entry, dict) else entry
 
 
 def test_a_spectrum_saves_plain_numbers_and_reads_them_back(

@@ -23,6 +23,7 @@ module are private to the library: no public name reads or writes them.
 
 import json
 import logging
+import math
 import os
 import sqlite3
 from dataclasses import dataclass
@@ -33,6 +34,7 @@ import numpy as np
 
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read_table_file
 from astrometricslib._internal.drivers.library_tables import open_library_database, resolve_spectrum_path
+from astrometricslib._internal.drivers.stored_quality import stored_signal_to_noise
 from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_correction import (
     GRID_STEP_ANGSTROM,
     EquipmentSetup,
@@ -385,7 +387,7 @@ class EquipmentCorrectionStore:
         connection = self._connect()
         try:
             rows = connection.execute(
-                "SELECT c.tilt_per_1000_angstrom, c.ripple, c.signal_to_noise, s.name, s.data_json "
+                "SELECT c.tilt_per_1000_angstrom, c.ripple, s.name, s.data_json "
                 "FROM equipment_a_star_checks c JOIN stellar_objects s ON s.id = c.star_id "
                 "WHERE c.setup_key = ? ORDER BY c.recorded_at DESC, c.check_key DESC",
                 (setup_key,),
@@ -393,11 +395,13 @@ class EquipmentCorrectionStore:
         finally:
             connection.close()
         checks: list[tuple[float, float]] = []
+        # The spectrum's signal-to-noise was judged when the check was stored,
+        # and older rows hold it on another scale, so it is not judged again.
         for row in rows:
             catalog = json.loads(row["data_json"]).get("catalog") or {}
             if is_a_star_check_star(
                 catalog.get("spectral_type"),
-                float(row["signal_to_noise"]),
+                math.inf,
                 False,
                 row["name"] or "",
                 catalog.get("reddening_ebv"),
@@ -535,13 +539,13 @@ class EquipmentCorrectionStore:
             ).fetchone():
                 return []
             rows = connection.execute(
-                "SELECT p.stack_key, p.file_path, p.signal_to_noise, p.is_emission_line_source, "
+                "SELECT p.stack_key, p.file_path, p.is_emission_line_source, "
                 "p.result_json, s.id AS star_id, s.name, s.data_json, "
                 "k.filter AS stack_filter, json_extract(c.data_json, '$.camera.name') AS camera, "
                 "json_extract(c.data_json, '$.telescope.focal_length_mm') AS focal_length_mm "
                 "FROM spectra p JOIN stellar_objects s USING (star_key) JOIN stacks k USING (stack_key) "
                 "JOIN observatory_configurations c ON c.id = k.configuration_id "
-                "WHERE p.file_path IS NOT NULL AND p.signal_to_noise IS NOT NULL"
+                "WHERE p.file_path IS NOT NULL"
             ).fetchall()
         finally:
             connection.close()
@@ -549,13 +553,14 @@ class EquipmentCorrectionStore:
         for row in rows:
             if not setup.matches(row["camera"], row["stack_filter"], row["focal_length_mm"]):
                 continue
-            extraction = json.loads(row["result_json"] or "{}").get("extraction") or {}
+            result = json.loads(row["result_json"] or "{}")
+            extraction = result.get("extraction") or {}
             if not extraction.get("sample_correlation"):
                 continue
             catalog = json.loads(row["data_json"]).get("catalog") or {}
             if is_calibration_star(
                 catalog.get("spectral_type"),
-                float(row["signal_to_noise"]),
+                stored_signal_to_noise(result.get("quality") or {}),
                 bool(row["is_emission_line_source"]),
                 str(row["name"] or ""),
             ):
@@ -652,7 +657,7 @@ class EquipmentCorrectionStore:
             stack_key=int(row["stack_key"]),
             night=str(mid_exposure)[:10],
             catalog_type=str(catalog_type),
-            signal_to_noise=float(row["signal_to_noise"]),
+            signal_to_noise=float(stored_signal_to_noise(result.get("quality") or {}) or 0.0),
             is_emission=bool(row["is_emission_line_source"]),
             reddening_ebv=None if ebv is None else float(ebv),
             airmass=float(airmass),

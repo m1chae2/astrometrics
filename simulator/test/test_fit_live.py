@@ -244,8 +244,10 @@ def test_frames_measure_the_sky_and_star_width_the_fit_aimed_at(
     sky_adu = report.medians["frame.sky_rate_e_per_s_per_px"] / gain_e_per_adu
     scale = 3.76 / 405.0 * 206.3
     target_width_px = TARGET_SEEING_ARCSEC / scale
-    width_px = report.medians["frame.star_width_moffat_px"]
     print(f"CLOSURE sky rate: target {TARGET_SKY_ADU_PER_S:.3f} ADU/s/px, measured {sky_adu:.3f}")
-    print(f"CLOSURE star width: target {target_width_px:.2f} px, measured {width_px:.2f} px")
     assert sky_adu == pytest.approx(TARGET_SKY_ADU_PER_S, rel=SKY_TOLERANCE)
+    if shutil.which(AppConfiguration().get_siril_executable() or "siril-cli") is None:
+        pytest.skip("The sky is right. Siril, which measures the star width, is not installed here.")
+    width_px = report.medians["frame.star_width_moffat_px"]
+    print(f"CLOSURE star width: target {target_width_px:.2f} px, measured {width_px:.2f} px")
     assert width_px == pytest.approx(target_width_px, rel=WIDTH_TOLERANCE)

@@ -7,8 +7,9 @@ from unittest.mock import patch
 import pytest
 
 from astrometricslib.pipelines.astrometry import runner
+from astrometricslib.pipelines.shared.quality.test.star_shape_support import stand_in_measurer
 
-MEASURE = "astrometricslib.pipelines.astrometry.pre_processing.fwhm.measure_image_fwhm"
+MEASURE = "astrometricslib.pipelines.shared.quality.star_shapes.measure_star_shapes"
 
 
 def make_target(stacked_image: str, stored_fwhm: float | None) -> SimpleNamespace:
@@ -36,7 +37,7 @@ def test_the_stored_width_is_reused_for_the_stacked_image(tmp_path: Path) -> Non
     """The same file with a stored width is not measured again."""
     stack = tmp_path / "stack.fits"
     image = SimpleNamespace(path=str(tmp_path / "." / "stack.fits"))
-    with patch(MEASURE, return_value=9.9) as measure:
+    with patch(MEASURE, side_effect=stand_in_measurer(lambda path: 9.9)) as measure:
         width = runner._measure_star_fwhm_px(image, make_target(str(stack), 2.5))
     assert width == pytest.approx(2.5)
     measure.assert_not_called()
@@ -51,6 +52,6 @@ def test_the_image_is_measured_when_nothing_is_stored_or_the_file_differs(tmp_pa
         None,
     ]
     for target in cases:
-        with patch(MEASURE, return_value=9.9) as measure:
+        with patch(MEASURE, side_effect=stand_in_measurer(lambda path: 9.9)) as measure:
             assert runner._measure_star_fwhm_px(image, target) == pytest.approx(9.9)
         measure.assert_called_once()

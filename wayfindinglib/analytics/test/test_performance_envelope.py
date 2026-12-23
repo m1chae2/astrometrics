@@ -155,13 +155,13 @@ def test_the_budget_limits_grow_with_the_tolerance() -> None:
 
 
 def test_the_observatorys_measured_star_width_gives_the_guiding_error_it_achieves() -> None:
-    """Verify the documented cross-check: 5.6 arcsec gives about 1.09 arcsec.
+    """Verify the documented cross-check: 6.7 arcsec gives about 1.09 arcsec.
 
     The observatory's 19 real guide logs show about 0.8 to 1.4 arcseconds on
     good nights, so the default tolerance puts the limit where good nights
     sit, not somewhere arbitrary.
     """
-    envelope = _envelope(measured_image_quality=MeasuredImageQuality(5.59, 361))
+    envelope = _envelope(measured_image_quality=MeasuredImageQuality(6.69, 361))
 
     assert envelope.value("guiding_rms_limit") == pytest.approx(1.09, abs=0.01)
 
@@ -365,7 +365,7 @@ def test_image_quality_records_the_exposure_cut_it_used() -> None:
 
 def test_the_excursion_limit_is_the_larger_of_five_sigma_and_one_guide_pixel() -> None:
     """Verify both ingredients are equipment-derived and the larger wins."""
-    envelope = _envelope(measured_image_quality=MeasuredImageQuality(5.59, 361))
+    envelope = _envelope(measured_image_quality=MeasuredImageQuality(6.69, 361))
     statistical = 5.0 * envelope.value("guiding_rms_limit")
     pixel = envelope.value("guide_plate_scale")
 

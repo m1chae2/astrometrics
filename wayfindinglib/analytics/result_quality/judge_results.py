@@ -64,6 +64,7 @@ from wayfindinglib.analytics.result_quality.rules import (
     RESULT_QUALITY_RULES,
     SKY_NOISE_METRIC,
     STACKED_STAR_WIDTH_METRIC,
+    earlier_rule_forms,
 )
 from wayfindinglib.models.quality.rule import QualityRule
 from wayfindinglib.models.quality.statements import (
@@ -677,7 +678,9 @@ def _judge_trailed_stars(case: _Case) -> list[TargetStatement]:
         One warning, or an empty list.
     """
     reading = case.readings[ELONGATION_METRIC]
-    limit = _limit_value(case.limits, 0, case.rule.name)
+    # A color camera records no filter, and its stars read more stretched.
+    in_color = case.capture_setting is not None and case.capture_setting.filter_name is None
+    limit = _limit_value(case.limits, 1 if in_color and len(case.limits) > 1 else 0, case.rule.name)
     if reading.value <= limit:
         return []
     exposure = case.capture_setting.exposure_s if case.capture_setting else None
@@ -1211,6 +1214,32 @@ def needs_attention(statements: Iterable[TargetStatement]) -> NeedsAttention:
     return NeedsAttention(warning_count=len(severities), worst_severity=worst)
 
 
+def _has_only_versions_of(rule: QualityRule, rows: Sequence[QualityMeasurement]) -> bool:
+    """Tell whether the rows a rule reads are all of the versions it pins.
+
+    Parameters
+    ----------
+    rule : `QualityRule`
+        The rule.
+    rows : `Sequence` [`QualityMeasurement`]
+        The rows of one capture setting.
+
+    Returns
+    -------
+    fits : `bool`
+        `True` when every metric of the rule has rows, all of its version.
+    """
+    for requirement in rule.requires:
+        versions = {
+            row.definition_version
+            for row in rows
+            if row.metric == requirement.name and row.subject.variant is None
+        }
+        if versions != {requirement.definition_version}:
+            return False
+    return True
+
+
 def judge_results(
     measurements: Iterable[QualityMeasurement],
     *,
@@ -1260,6 +1289,7 @@ def judge_results(
         *(key for key in grouped if key not in capture_settings),
     ]
     overrides = limits_override or {}
+    earlier_forms = earlier_rule_forms() if rules is RESULT_QUALITY_RULES else {}
     statements: list[TargetStatement] = []
     for setting_id in setting_ids:
         capture_setting = capture_settings.get(setting_id) if setting_id is not None else None
@@ -1275,6 +1305,11 @@ def judge_results(
                 # rule none of whose metrics appear among them has nothing
                 # to say about them, so it is not asked.
                 continue
+            earlier = earlier_forms.get(rule.name)
+            if earlier is not None and _has_only_versions_of(earlier, rows):
+                # The setting's star values are all of the earlier
+                # definition: judge them by the limits made for it.
+                rule = earlier
             readings: dict[str, _Reading] = {}
             problems: list[_Problem] = []
             optional_problems: list[_Problem] = []

@@ -340,6 +340,7 @@ class GuidingControl(ControlChild):
         from wayfindinglib.analytics import envelope_assembly
         from wayfindinglib.analytics.guide_exposure_ladder import (
             FRAMES_PER_EXPOSURE_TEST,
+            GUIDE_NOISE_BLUR_FRACTION,
             analyze_guide_exposure_ladder,
         )
         from wayfindinglib.tasks.control_tasks import (
@@ -377,7 +378,7 @@ class GuidingControl(ControlChild):
             plate_scale,
             ceiling,
             envelope.value("guiding_rms_limit") if envelope else None,
-            envelope.blur_tolerance_fraction if envelope else 0.10,
+            resolve_parameter(GUIDE_NOISE_BLUR_FRACTION).value,
         )
 
     def _save_calibration(self, calibration: GuiderCalibration) -> None:

@@ -7,20 +7,13 @@ the star's core. The spread of all the light in a large box (the second
 moment) would also count neighbouring stars and faint wings, and reads about
 twice as wide as the core on real stacks.
 
-Lives alongside `source_detection.py` rather than in
-`pipelines/shared/quality/quality_metrics.py` because measuring FWHM
-this way means finding stars first -- the same `SourceDetector` step
-astrometry uses before catalog matching. Anything that just wants "how
-sharp is this image" (stacking's quality grading, the API layer)
-imports this directly, the same way they'd import any other astrometry
-tool.
+The width of a frame or a stack that the library reports and judges comes from
+Siril (`pipelines/shared/quality/star_shapes.py`), not from here. This module
+sizes two things: the circles in which a stack's noise is measured, and the
+star finder's kernel (from the blob width).
 
-Agreement with the other FWHM numbers in the project (checked on the
-2026-10-02 Bubble Nebula stack, 2.4 px by an independent Gaussian fit):
-Siril's PSF fit in the registration file reads about 20% wider (2.8 px),
-because it fits a profile with extended wings. The two agree on trends,
-which is what the quality checks use, and differ by a fixed factor in
-absolute terms.
+It lives beside `source_detection.py` because it finds the stars first, with
+the same `SourceDetector` step that astrometry uses.
 """
 
 import logging
@@ -31,7 +24,6 @@ import numpy as np
 from astropy.stats import gaussian_sigma_to_fwhm, sigma_clipped_stats
 from scipy import optimize
 
-from astrometricslib._internal.drivers.fits_access import collapse_to_2d, read_data
 from astrometricslib.foundation.parameter_context import record_basis
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
@@ -250,31 +242,6 @@ FWHM_MEASUREMENT_MIN_RELATIVE_FLUX = TunedParameter(
     register_entry="AST-D17",
 )
 
-# A star is skipped when the exclusion mask (see `measure_fwhm_from_data`) is
-# set within this many pixels of its centre. A star that clips in a long
-# exposure has a saturated core several pixels across, and the detected
-# centre lies within a pixel or two of the middle of that core. On the M 57
-# stack of 2026-10-03 all 15 stars the check measured sat on such a core (peak
-# 1.35 to 1.45 in the combined image, saturated at 1.00 in the 60 s group) and
-# read a median of 3.40 px, while 5,000 stars off those cores read 2.38 px.
-# Stands for the distance within which a masked pixel spoils the star
-# profile. It follows the star width: the value is a factor times the star
-# width the run measured (3 on the reference setup).
-FWHM_EXCLUDED_CORE_RADIUS_PX = TunedParameter(
-    name="astrometry.fwhm_excluded_core_radius_px",
-    default=factor_for(3, RunBasis.STAR_WIDTH_PX),
-    unit="× star width",
-    description="Distance from a masked pixel within which a star is skipped.",
-    role=ParameterRole.EXCLUSION_CRITERIA,
-    source=ParameterSource.DETERMINED_EACH_RUN,
-    basis=RunBasis.STAR_WIDTH_PX,
-    reference_value=3,
-    equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
-    register_entry="AST-07",
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("Bubble Nebula", "M 57"),
-)
-
 
 @dataclass(frozen=True)
 class _FitSettings:
@@ -326,42 +293,12 @@ def _resolve_fit_settings() -> _FitSettings:
     )
 
 
-def measure_image_fwhm(
-    path: str, n_stars: int | None = None, excluded_mask: np.ndarray | None = None
-) -> float | None:
-    """Measure the average blurriness (FWHM) of stars in an image file.
-
-    Parameters
-    ----------
-    path : `str`
-        The file path to the image.
-    n_stars : `int`, optional
-        How many stars to measure. Defaults to 15.
-    excluded_mask : `numpy.ndarray`, optional
-        A boolean mask of the image's pixels; see `measure_fwhm_from_data`.
-
-    Returns
-    -------
-    fwhm : `float` or `None`
-        The median FWHM in pixels. None if no stars are found or
-        there's an error.
-    """
-    data = read_data(path, first_hdu_only=True)
-    if data is None:
-        return None
-    data = np.asarray(data, dtype=float)
-    data = collapse_to_2d(data)
-
-    return measure_fwhm_from_data(data, n_stars, excluded_mask=excluded_mask)
-
-
-def measure_fwhm_from_data(
-    data: np.ndarray, n_stars: int | None = None, excluded_mask: np.ndarray | None = None
-) -> float | None:
+def measure_fwhm_from_data(data: np.ndarray, n_stars: int | None = None) -> float | None:
     """Measure the average blurriness (FWHM) of stars from a loaded image.
 
-    This does the actual math for `measure_image_fwhm` so the file doesn't
-    have to be read again if the image is already open in memory.
+    It sizes the circles of the stack noise measurement (`aperture_placement`).
+    The star width that a frame or a stack reports comes from Siril
+    (`shared.quality.star_shapes`).
 
     Parameters
     ----------
@@ -369,13 +306,6 @@ def measure_fwhm_from_data(
         The image data array.
     n_stars : `int`, optional
         How many stars to measure. Defaults to 15.
-    excluded_mask : `numpy.ndarray`, optional
-        A boolean mask the shape of `data`. A star with a masked pixel within
-        `FWHM_EXCLUDED_CORE_RADIUS_PX` of its centre is skipped. Use it for a
-        combined stack whose bright cores were taken from a shorter exposure
-        (see `saturated_pixel_mask`): such a stack has no saturated plateau
-        for the check below to see, so those patched stars would otherwise be
-        measured as the brightest stars and read too wide.
 
     Returns
     -------
@@ -392,7 +322,6 @@ def measure_fwhm_from_data(
     minimum_relative_flux = resolve(FWHM_MEASUREMENT_MIN_RELATIVE_FLUX).value
     saturated_plateau_px = resolve(FWHM_SATURATED_PLATEAU_PX).value
     candidate_count = resolve(FWHM_MEASUREMENT_CANDIDATE_COUNT).value
-    excluded_core_radius_px = resolve(FWHM_EXCLUDED_CORE_RADIUS_PX).value
     settings = _resolve_fit_settings()
 
     sources = SourceDetector().detect(data, with_radius=False)
@@ -427,10 +356,6 @@ def measure_fwhm_from_data(
             if core is not None and core.max() >= saturation_cut:
                 continue
         candidates_tried += 1
-        if excluded_mask is not None and _touches_mask(
-            excluded_mask, round(x), round(y), excluded_core_radius_px
-        ):
-            continue
         fwhm = _fit_star_fwhm(data, round(x), round(y), saturation_level, settings)
         if fwhm is not None:
             fwhms.append(fwhm)
@@ -440,28 +365,6 @@ def measure_fwhm_from_data(
     # The caller records the width, because only it knows whether this is a
     # raw frame or a stack (`run_bases.record_star_width`).
     return float(np.median(fwhms))
-
-
-def _touches_mask(mask: np.ndarray, x: int, y: int, radius: int) -> bool:
-    """Say whether any masked pixel lies near a star's centre.
-
-    Parameters
-    ----------
-    mask : `numpy.ndarray`
-        The boolean exclusion mask.
-    x, y : `int`
-        The star's centre, in pixels.
-    radius : `int`
-        How near counts, in pixels (`FWHM_EXCLUDED_CORE_RADIUS_PX`).
-
-    Returns
-    -------
-    touches : `bool`
-        `True` if the mask is set anywhere within
-        `FWHM_EXCLUDED_CORE_RADIUS_PX` of (x, y).
-    """
-    window = mask[max(y - radius, 0) : y + radius + 1, max(x - radius, 0) : x + radius + 1]
-    return bool(window.any())
 
 
 def _cutout(data: np.ndarray, x: int, y: int, radius: int) -> np.ndarray | None:
@@ -646,7 +549,7 @@ def measure_blob_width_from_data(data: np.ndarray, n_stars: int | None = None) -
     That stage was validated with this number. On the Bubble Nebula stack it
     gave 335 catalogue matches and a 1.04 arcsecond residual, against 181
     matches and 5.0 arcseconds when the kernel was sized from the fitted
-    FWHM. Use `measure_fwhm_from_data` for any report of star sharpness.
+    FWHM.
 
     Parameters
     ----------

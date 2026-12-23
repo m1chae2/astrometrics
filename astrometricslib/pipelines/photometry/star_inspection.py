@@ -4,21 +4,43 @@ Description: `measure_star_profile` is the owner behind
 ``astrometrics.quality.blocks.measure_profile``. It reads the photometry
 circle, sky ring and crowding limits the photometry pipeline uses, finds the
 neighbor stars with the astrometry run's star finder, and measures the star
-with `star_profile.measure_star_profile_in_file`. It then adds the stacking
-limit for a trailed frame, so the viewer can say whether the star's shape
-would set the frame aside. Nothing is stored.
+with `star_profile.measure_star_profile_in_file`. It then adds the limit for a
+trailed star, so the viewer can say whether the star is stretched. Nothing is
+stored.
 """
 
 from collections.abc import Sequence
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.star_profile import StarProfileMeasurement
+from astrometricslib.models.tuned_parameter import (
+    HardcodedKind,
+    ParameterRole,
+    ParameterSource,
+    TunedParameter,
+)
 from astrometricslib.pipelines.shared.quality.star_profile import (
     PhotometryGeometry,
     measure_star_profile_in_file,
 )
 
 __all__ = ["measure_star_profile"]
+
+# One clicked star is measured by the library itself, from the light inside a
+# fitted ellipse, and not by Siril. A whole frame is judged on Siril's scale,
+# which reads stretched stars as more stretched, so the limit of a frame
+# (`TRAILED_ELONGATION_LIMIT`) does not fit this number. 1.32 is five times the
+# frame-to-frame spread above the typical star of 675 ZWO ASI 533MM Pro frames.
+STAR_TRAILED_ELONGATION_LIMIT = TunedParameter(
+    name="shared.star_trailed_elongation_limit",
+    default=1.32,
+    unit="ratio",
+    description="Elongation above which one clicked star counts as trailed.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.RELATIVE,
+    register_entry="STK-01",
+)
 
 
 def measure_star_profile(
@@ -67,7 +89,6 @@ def measure_star_profile(
         SKY_ANNULUS_INNER_RADIUS_PX,
         SKY_ANNULUS_OUTER_RADIUS_PX,
     )
-    from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import TRAILED_ELONGATION_LIMIT
 
     if len(position) != 2:
         raise InvalidArgumentError("position must be the star's (x, y) in 1-based pixels.")
@@ -90,5 +111,5 @@ def measure_star_profile(
         find_neighbors=find_star_centers,
         photometry_geometry=geometry,
     )
-    measurement.trailing_elongation_limit = float(resolve(TRAILED_ELONGATION_LIMIT).value)
+    measurement.trailing_elongation_limit = float(resolve(STAR_TRAILED_ELONGATION_LIMIT).value)
     return measurement

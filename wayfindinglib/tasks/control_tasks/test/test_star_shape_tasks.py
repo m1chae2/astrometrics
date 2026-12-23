@@ -97,9 +97,9 @@ def counts(monkeypatch: pytest.MonkeyPatch) -> _Counts:
             Has ``value``.
         """
         counts.envelopes += 1
-        return SimpleNamespace(value=lambda _name: ROUNDNESS_LIMIT)
+        return SimpleNamespace(value=lambda _name: ROUNDNESS_LIMIT, _star_definition_version=2)
 
-    def stack_limit(_astrometrics: Any, _subject: str) -> float:
+    def stack_limit(_astrometrics: Any, _subject: str, _version: int) -> float:
         """Count a read of the stack baseline.
 
         Returns
@@ -518,13 +518,15 @@ def test_indexing_a_frame_does_not_rebuild_the_limit_but_measuring_it_does(
             Has ``value``.
         """
         builds.append(1)
-        return SimpleNamespace(value=lambda _name: ROUNDNESS_LIMIT)
+        return SimpleNamespace(value=lambda _name: ROUNDNESS_LIMIT, _star_definition_version=2)
 
     monkeypatch.setattr(star_shape_tasks.night_analysis, "recorded_sessions", lambda _context: ([], []))
     monkeypatch.setattr(star_shape_tasks.night_analysis, "performance_envelope", envelope)
     context = SimpleNamespace(config=object(), butler=object(), star_shape_cache=VersionedCache())
 
     assert star_shape_tasks.kept_roundness_limit(context, None) == ROUNDNESS_LIMIT
+    # The same limit is not used for stars measured in the earlier way.
+    assert star_shape_tasks.kept_roundness_limit(context, None, 1) is None
     frame = version_inputs.add_frame(TONIGHT, 50)
     star_shape_tasks.kept_roundness_limit(context, None)
     assert len(builds) == 1

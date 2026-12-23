@@ -334,11 +334,12 @@ def _star_shape(
                 "capture_insufficient_data",
                 message=(
                     f"The median star width was {quality.median_star_width_arcsec:.1f} arcsec over "
-                    f"{quality.frames} frames, but this equipment has too few earlier nights to say "
-                    "whether that is usual."
+                    f"{quality.frames} frames, but this equipment has too few earlier nights measured the "
+                    "same way to say whether that is usual."
                 ),
                 reason=(
-                    "This equipment has too few earlier nights to set a limit for star width. "
+                    "This equipment has too few earlier nights, measured the same way, to set a limit for "
+                    "star width. "
                     "Image on more nights with it, then the night can be compared."
                 ),
                 evidence=quality.width_evidence,

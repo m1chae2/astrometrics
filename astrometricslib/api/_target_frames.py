@@ -167,7 +167,7 @@ class TargetFrames:
         stars, the sky and the saturation). A finished picture (``.jpg``,
         ``.png``) is not a frame and is refused.
 
-        Measuring takes about 12 seconds of one processor core for each frame.
+        Measuring takes about 4 seconds of one processor core for each frame.
         It runs in four worker processes, so a script that calls this must
         keep its top-level code under ``if __name__ == "__main__":``. A frame
         that cannot be measured is in the library all the same.

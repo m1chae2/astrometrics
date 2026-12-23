@@ -46,15 +46,14 @@ class StackMeasurements(BaseModel):
     flatness_rms: float | None = Field(default=None, alias="flatnessRms")
     # The same blocks' brightest minus faintest, as a fraction of the sky.
     flatness_peak_to_peak: float | None = Field(default=None, alias="flatnessPeakToPeak")
-    # Median star width (FWHM) in pixels, from a Gaussian fit. `None` if too
-    # few stars could be fitted.
+    # Star width (FWHM) in pixels, from Siril. `None` if too few stars could
+    # be measured.
     fwhm_px: float | None = Field(default=None, alias="fwhmPx")
-    # The `StarWidthEstimator` of ``fwhm_px``: ``"stack Gaussian"``. `None`
+    # The `StarWidthEstimator` of ``fwhm_px``: ``"Siril, stack"``. `None`
     # with no width.
     fwhm_estimator: str | None = Field(default=None, alias="fwhmEstimator")
-    # ``fwhm_px`` on the library's one star-width scale (the per-frame
-    # Gaussian of the brightest stars), in pixels, with the stack Gaussian's
-    # ratio. `None` with no width.
+    # ``fwhm_px`` on the library's one star-width scale (Siril's frame width),
+    # in pixels, with the ratio of stacks. `None` with no width.
     fwhm_on_scale_px: float | None = Field(default=None, alias="fwhmOnScalePx")
     # Share of pixels at exactly zero, a sign of a blank or over-subtracted
     # stack (the empty edge of a registered stack counts).

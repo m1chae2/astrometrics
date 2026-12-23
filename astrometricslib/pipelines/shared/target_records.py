@@ -1057,12 +1057,13 @@ def merge_quality_stamps(existing_target: Target | None, updated_target: Target)
     The frame measurement job stamps each frame it measures with the size and
     change time its file had (``_quality_measured_file_size`` and
     ``_quality_measured_file_modified_ns``) and with the fingerprint of the
-    frame metrics it covered (``_quality_measured_metric_set``). Another
+    frame metrics it covered (``_quality_measured_metric_set``), and gives it
+    the star width and roundness it measured. Another
     program, or another part of this one, may have changed the stored target
     since the job loaded it: new frames, a new stack, edited settings. Saving
     the whole in-memory target would overwrite those changes. This merge
-    function takes the stored target as it is and sets only the three stamp
-    fields on its frames, matching frames by path. A frame the stored target
+    function takes the stored target as it is and sets only those fields on
+    its frames, matching frames by path. A frame the stored target
     does not hold is ignored. A frame whose in-memory stamp is empty leaves
     the stored stamp alone.
 
@@ -1090,6 +1091,10 @@ def merge_quality_stamps(existing_target: Target | None, updated_target: Target)
             frame._quality_measured_file_size = stamped._quality_measured_file_size
             frame._quality_measured_file_modified_ns = stamped._quality_measured_file_modified_ns
             frame._quality_measured_metric_set = stamped._quality_measured_metric_set
+            if stamped.quality._star_width_method is not None:
+                frame.quality.star_width_px = stamped.quality.star_width_px
+                frame.quality.star_roundness = stamped.quality.star_roundness
+                frame.quality._star_width_method = stamped.quality._star_width_method
     return existing_target
 
 

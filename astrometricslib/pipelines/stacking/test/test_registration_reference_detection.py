@@ -80,10 +80,6 @@ def _build_summary(  # ruff: ignore[missing-return-type-private-function]
             "astrometricslib.pipelines.shared.quality.quality_metrics.measure_saturated_pixel_fraction",
             return_value=None,
         ),
-        patch(
-            "astrometricslib.pipelines.astrometry.pre_processing.fwhm.measure_image_fwhm",
-            return_value=None,
-        ),
     ):
         return stacking_tasks._build_stack_quality_summary(
             target,
@@ -176,8 +172,8 @@ def test_the_stack_summary_records_the_camera_profile_of_its_frames() -> None:
     assert unlisted_summary.camera_profile.is_generic_fallback is True
 
 
-def test_registration_facts_fill_the_honestly_named_fields_only() -> None:
-    """Siril's values fill the new fields; the mislabeled ones stay empty."""
+def test_registration_records_the_shift_and_no_star_width() -> None:
+    """Siril's average width is not the frame's star width, so it stays out."""
     frame = FrameRecord(path="/lib/a.fits", capture=FrameCapture(camera="c", exposure_s=1.0))
     other = FrameRecord(path="/lib/b.fits", capture=FrameCapture(camera="c", exposure_s=1.0))
     registration_fact = _registration_fact(
@@ -191,5 +187,5 @@ def test_registration_facts_fill_the_honestly_named_fields_only() -> None:
         ["/lib/a.fits", "/lib/b.fits"],
     )
 
-    measurements = frame.quality
-    assert measurements.star_width_px == pytest.approx(2.83064)
+    assert frame.quality.star_width_px is None
+    assert other.quality._registration_dx_px == pytest.approx(1.0)

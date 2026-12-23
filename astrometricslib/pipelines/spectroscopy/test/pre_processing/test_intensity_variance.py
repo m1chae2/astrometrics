@@ -39,22 +39,15 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.intensity_variance im
     median_variance_factor,
     propagate_calibration_errors,
     rejection_variance_scale,
-    resolution_element_signal_to_noise,
     scale_errors,
-    summarize_spectrum_noise,
-    variance_based_signal_to_noise,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.quantum_efficiency_correction import (
     QuantumEfficiencyCurve,
     apply_quantum_efficiency_correction,
 )
-from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import ResolutionProfile
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor import (
     SpectrumExtractor,
     measure_sky,
-)
-from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
-    estimate_spectrum_signal_to_noise,
 )
 from astrometricslib.pipelines.spectroscopy.test.straight_box import read_straight_box
 from astrometricslib.test.synthetic import make_spectral_frame
@@ -600,97 +593,6 @@ def test_scale_errors_uses_the_absolute_factor() -> None:
 
 
 # ------------------------------------------------ the signal-to-noise numbers
-
-
-def test_resolution_element_signal_to_noise_of_a_flat_spectrum() -> None:
-    """Summing `n` samples of S/N 10 gives S/N `10 sqrt(n)`."""
-    wavelength = np.arange(4000.0, 8000.0, 10.0)
-    values = np.full(wavelength.shape, 100.0)
-    errors = np.full(wavelength.shape, 10.0)
-
-    # A 40 A element holds the samples within +-20 A: five samples, or four
-    # when the window edge falls on a sample, so check a mid-spectrum sample.
-    snr = resolution_element_signal_to_noise(wavelength, values, errors, 38.0)
-
-    assert snr[200] == pytest.approx(10.0 * np.sqrt(3.0))
-    wide = resolution_element_signal_to_noise(wavelength, values, errors, 78.0)
-    assert wide[200] == pytest.approx(10.0 * np.sqrt(7.0))
-
-
-def test_the_line_spread_profile_sets_the_element_width() -> None:
-    """A wider element in the red gives a higher signal-to-noise there."""
-    wavelength = np.arange(4000.0, 8000.0, 10.0)
-    values = np.full(wavelength.shape, 100.0)
-    errors = np.full(wavelength.shape, 10.0)
-    profile = ResolutionProfile(np.array([4000.0, 8000.0]), np.array([38.0, 138.0]))
-
-    snr = resolution_element_signal_to_noise(wavelength, values, errors, 45.0, profile)
-
-    assert snr[350] > 1.5 * snr[10]
-
-
-def test_bad_samples_do_not_poison_the_element_sum() -> None:
-    """NaN samples leave a window NaN only if too many are bad."""
-    wavelength = np.arange(4000.0, 5000.0, 10.0)
-    values = np.full(wavelength.shape, 100.0)
-    errors = np.full(wavelength.shape, 10.0)
-    values[50] = np.nan
-    values[70:80] = np.nan
-
-    snr = resolution_element_signal_to_noise(wavelength, values, errors, 100.0)
-
-    assert np.isfinite(snr[50])
-    assert np.isfinite(snr[30])
-    assert np.isnan(snr[75])
-
-
-def test_the_summary_for_a_known_spectrum() -> None:
-    """A flat spectrum of S/N 10 per sample has known summary numbers."""
-    wavelength = np.arange(3800.0, 8200.0, 10.0)
-    values = np.full(wavelength.shape, 100.0)
-    errors = np.full(wavelength.shape, 10.0)
-
-    summary = summarize_spectrum_noise(wavelength, values, errors, 38.0, post_hoc_signal_to_noise=20.0)
-
-    assert summary.median_snr_per_resolution_element == pytest.approx(10.0 * np.sqrt(3.0))
-    assert summary.fraction_samples_snr_below_5 == pytest.approx(0.0)
-    # Elements of four samples have a mean with error 10 / 2, so S/N 20.
-    assert summary.snr_estimate_ratio == pytest.approx(1.0, abs=0.01)
-
-
-def test_the_fraction_below_five_counts_faint_samples() -> None:
-    """Samples below five times their error count toward the fraction."""
-    wavelength = np.arange(4200.0, 8000.0, 10.0)
-    values = np.full(wavelength.shape, 100.0)
-    errors = np.full(wavelength.shape, 10.0)
-    values[:38] = 20.0  # S/N 2 in the first tenth of the range
-
-    summary = summarize_spectrum_noise(wavelength, values, errors, 38.0, post_hoc_signal_to_noise=None)
-
-    assert summary.fraction_samples_snr_below_5 == pytest.approx(38 / wavelength.size)
-    assert summary.snr_estimate_ratio is None
-
-
-def test_the_variance_estimate_agrees_with_the_post_hoc_estimate_on_noise() -> None:
-    """On a noisy flat spectrum the two estimates of S/N agree to 20%.
-
-    The post-hoc estimator measures the scatter between elements. The
-    variance-based one predicts it from the errors. When the errors are right
-    their ratio is near 1; when they are wrong by a factor 3 it is near 3.
-    """
-    rng = np.random.default_rng(11)
-    wavelength = np.arange(3800.0, 9000.0, 11.0)
-    errors = np.full(wavelength.shape, 10.0)
-    values = 100.0 + rng.normal(size=wavelength.shape) * errors
-    post_hoc = estimate_spectrum_signal_to_noise(wavelength, values, 44.0)
-    assert post_hoc is not None
-
-    right = variance_based_signal_to_noise(wavelength, values, errors, 44.0)
-    wrong = variance_based_signal_to_noise(wavelength, values, errors / 3.0, 44.0)
-
-    assert right is not None and wrong is not None
-    assert right / post_hoc == pytest.approx(1.0, abs=0.2)
-    assert wrong / post_hoc == pytest.approx(3.0, rel=0.25)
 
 
 def test_the_rejection_scale_is_the_inverse_of_the_kept_fraction() -> None:

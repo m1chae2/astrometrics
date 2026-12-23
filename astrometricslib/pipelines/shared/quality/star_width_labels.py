@@ -1,12 +1,12 @@
 """Name the estimator behind each star width a public result gives back.
 
-The library measures star width in several ways: a Gaussian fit to the
-brightest stars, a Moffat fit to many stars, a Gaussian fit on a stack, and a
-few others. The numbers differ for the same stars, so a width is only useful
-with the name of the way it was measured. `StarWidthEstimator` lists the
-estimators that have a measured ratio to the one star-width scale (the
-per-frame Gaussian of the brightest stars); a
-width from one of them can be put on that scale. The other estimators named
+The star width of a frame and of a stack comes from Siril. A few other widths
+serve other jobs: the fit of one clicked star, the quick check of raw frames,
+and the average Siril keeps when it lines frames up. The numbers differ for the
+same stars, so a width is only useful with the name of the way it was measured.
+`StarWidthEstimator` lists the estimators that have a measured ratio to the one
+star-width scale (Siril's frame width); a width from one of them can be put on
+that scale. The other estimators named
 here have no measured ratio, so their widths are compared only with widths
 from the same estimator.
 
@@ -16,15 +16,12 @@ width metric comes from, and why a width has no value on the scale.
 
 from astrometricslib.foundation.run_bases import StarWidthEstimator, star_width_on_scale
 from astrometricslib.pipelines.shared.quality.metrics import (
-    FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC,
-    FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX,
     FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
     FRAME_STAR_WIDTH_MOFFAT_PX,
     FRAME_STAR_WIDTH_REGION_PX,
 )
 
 __all__ = [
-    "EFFECTIVE_WIDTH_ESTIMATOR",
     "RAW_CHECK_WIDTH_ESTIMATOR",
     "SIRIL_REGISTRATION_WIDTH_ESTIMATOR",
     "no_ratio_reason",
@@ -32,9 +29,6 @@ __all__ = [
     "width_metric_not_on_scale_reason",
     "width_metric_on_scale_px",
 ]
-
-EFFECTIVE_WIDTH_ESTIMATOR = "frame Moffat, square pixel blur added"
-"""The effective width: the frame Moffat width with the pixel's blur added."""
 
 RAW_CHECK_WIDTH_ESTIMATOR = "raw check second moment"
 """The raw frame check's width: the second moment of the brightest stars'
@@ -49,15 +43,11 @@ _PIXEL_SCALE_REASON = (
 """Why a width in arcseconds has no value on the scale."""
 
 _ESTIMATOR_BY_METRIC: dict[str, str] = {
-    FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX: StarWidthEstimator.FRAME_GAUSSIAN_BRIGHTEST.value,
-    FRAME_STAR_WIDTH_MOFFAT_PX: StarWidthEstimator.FRAME_MOFFAT.value,
-    FRAME_STAR_WIDTH_MOFFAT_ARCSEC: StarWidthEstimator.FRAME_MOFFAT.value,
-    # The region widths are the same per-star Moffat widths, for the stars of
-    # one region of the field, so they take the frame Moffat ratio too. That
-    # ratio was measured on whole-frame medians; off-axis star
-    # profiles can differ a little, so a corner's scale value is rougher.
-    **dict.fromkeys(FRAME_STAR_WIDTH_REGION_PX.values(), StarWidthEstimator.FRAME_MOFFAT.value),
-    FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC: EFFECTIVE_WIDTH_ESTIMATOR,
+    FRAME_STAR_WIDTH_MOFFAT_PX: StarWidthEstimator.FRAME_SIRIL.value,
+    FRAME_STAR_WIDTH_MOFFAT_ARCSEC: StarWidthEstimator.FRAME_SIRIL.value,
+    # The region widths are the same widths, for the stars of one region of the
+    # field.
+    **dict.fromkeys(FRAME_STAR_WIDTH_REGION_PX.values(), StarWidthEstimator.FRAME_SIRIL.value),
 }
 """The estimator of each stored star-width metric, by metric name."""
 
@@ -150,9 +140,9 @@ def width_metric_on_scale_px(key: str, value: float) -> float | None:
     Returns
     -------
     width : `float` or `None`
-        The width on the scale of the per-frame Gaussian of the brightest
-        stars, in pixels; `None` when the metric is not a star width or has
-        no ratio to the scale (`width_metric_not_on_scale_reason` says why).
+        The width on the scale of Siril's frame width, in pixels; `None` when
+        the metric is not a star width or has no ratio to the scale
+        (`width_metric_not_on_scale_reason` says why).
     """
     estimator = width_metric_estimator(key)
     if estimator is None or width_metric_not_on_scale_reason(key) is not None:

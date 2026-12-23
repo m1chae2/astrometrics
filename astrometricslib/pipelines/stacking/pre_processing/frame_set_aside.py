@@ -45,7 +45,10 @@ The star count, sky level, sky grid and star positions come from
 `raw_frame_check`, the same code that checks frames during an observing
 session. Trailing is judged on the frame's stored star elongation
 (`frame.star_elongation`) and width on its stored star width
-(`frame.star_width_moffat_px`), which the frame measurement makes.
+(`frame.star_width_moffat_px`), which the frame measurement makes with Siril.
+Only values of the present definition are used. A frame that has none, or has
+one that was measured another way, is measured again before any frame is
+judged, so all the frames of a stack are compared on one scale.
 """
 
 import contextvars
@@ -64,7 +67,6 @@ from typing import Any
 
 import numpy as np
 
-from astrometricslib._internal.drivers.camera_profile_store import resolve_camera_profile
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS
 from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib.foundation.config import get_configuration
@@ -90,12 +92,12 @@ from astrometricslib.models.tuned_parameter import (
 )
 from astrometricslib.pipelines.shared.frame_grouping import is_put_back
 from astrometricslib.pipelines.shared.quality import raw_frame_check
-from astrometricslib.pipelines.shared.quality.frame_measurement import measure_image_star_profiles
-from astrometricslib.pipelines.shared.quality.metrics import FRAME_STAR_ELONGATION, FRAME_STAR_WIDTH_MOFFAT_PX
-from astrometricslib.pipelines.shared.quality.star_profile_fitting import (
-    StarProfileResult,
-    usable_top_level_adu,
+from astrometricslib.pipelines.shared.quality.metrics import (
+    FRAME_STAR_ELONGATION,
+    FRAME_STAR_WIDTH_MOFFAT_PX,
+    definition_version_of,
 )
+from astrometricslib.pipelines.shared.quality.star_shapes import StarShapes, measure_star_shapes
 from astrometricslib.pipelines.shared.set_aside_path import SET_ASIDE_FOLDER_NAME
 from astrometricslib.pipelines.stacking.pre_processing.assess_input_quality import (
     SET_ASIDE_EXCLUSION_REASON_PREFIX,
@@ -198,7 +200,7 @@ moon rose. The two clouded frames reached 2.25 and 3.52 times.
 
 TRAILED_ELONGATION_LIMIT = TunedParameter(
     name="stacking.trailed_elongation_limit",
-    default=1.32,
+    default=1.40,
     unit="ratio",
     description="Star elongation above which a frame may have trailed stars.",
     role=ParameterRole.EXCLUSION_CRITERIA,
@@ -206,7 +208,7 @@ TRAILED_ELONGATION_LIMIT = TunedParameter(
     equipment=frozenset({EquipmentKind.MOUNT}),
     register_entry="STK-01",
     status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("M 52", "M 27", "NGC 7331", "M 106", "NGC 2903", "NGC 2403", "NGC 6888", "M 81"),
+    measured_on=("3,124 library frames, 519 of them measured with Siril",),
     allowed_range=(1.1, 2.0),
     # A sample is one session (target, night, capture setting).
     minimum_sample=5,
@@ -214,20 +216,15 @@ TRAILED_ELONGATION_LIMIT = TunedParameter(
 """A frame whose star elongation is above this may have trailed stars.
 
 Elongation is the long width of a star divided by its short width, 1.0 for
-a circle. It is the stored `frame.star_elongation` of the frame (the median
-over up to 196 isolated, unsaturated stars, from their full second moments,
-so a trail at any angle counts). The earlier test used the median ratio of
-the x and y widths alone. It missed trails at
-an angle to the pixel axes: NGC 7331 L_037 (elongation 1.58, by eye a
-trail) read 0.93.
+a circle. It is the stored `frame.star_elongation` of the frame: the middle of
+the 400 brightest unsaturated stars of Siril's list, without the ones that
+Siril calls exactly round, so a trail at any angle counts.
 
-On 21 sessions of the ZWO ASI 533MM Pro (675 frames) the middle of
-all frames is 1.096 and the spread of a frame about its own session's median
-is 0.045 (robust standard deviation). The limit sits five of those spreads
-above the library median, 1.32 (the repository's usual cut for an outlier,
-see `set_aside_tuning.ELONGATION_OUTLIER_SIGMAS`). It is the floor under
-the session-relative limit below, so a very round session is not cut at a
-tiny rise.
+The value was set on 2026-12-22, when Siril took over from the library's own
+fits (which used 1.32). Siril reads stretched stars as more stretched. Of 3,124
+library frames, 1.40 with the two rises below changes the answer of the
+fewest. It is the floor under the session-relative limit below, so a very
+round session is not cut at a tiny rise.
 
 A satellite or aircraft trail does not raise the median elongation, and the
 stacker's pixel rejection removes it, so such a frame stays.
@@ -235,7 +232,7 @@ stacker's pixel rejection removes it, so such a frame stays.
 
 ELONGATION_RISE_ABOVE_MEDIAN = TunedParameter(
     name="stacking.elongation_rise_above_median",
-    default=0.12,
+    default=0.22,
     unit="ratio",
     description="How far above the batch's median elongation a frame must be to count as trailed.",
     role=ParameterRole.EXCLUSION_CRITERIA,
@@ -243,37 +240,33 @@ ELONGATION_RISE_ABOVE_MEDIAN = TunedParameter(
     equipment=frozenset({EquipmentKind.MOUNT}),
     register_entry="STK-01",
     status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("M 52", "M 27", "NGC 7331", "M 106", "NGC 2903", "NGC 2403", "NGC 6888", "M 81"),
+    measured_on=("715 library frames of the ZWO ASI 533MM Pro",),
     allowed_range=(0.05, 0.6),
     # A sample is one session (target, night, capture setting).
     minimum_sample=5,
 )
 """A frame must also be this far above the batch's median elongation.
 
-Some sessions are mildly elongated throughout. The M 27 session of
-2026-09-24 had a median elongation of 1.28 and 15 of its 33 frames above
-1.30. With the fixed limit alone most of them would move. With the rise of
-0.12 the cut-off there is 1.40. On a round session such as NGC 7331 (median
-1.096) the cut-off is the fixed 1.32.
+Some sessions are mildly elongated throughout: the M 27 session of 2026-09-24
+had many frames just above any fixed limit. The rise lets such a session keep
+its ordinary frames.
 
-The rise is `set_aside_tuning.ELONGATION_RISE_SIGMAS` (2.7) robust standard
-deviations of a frame's distance above its own session's median (0.045 over
-the same 675 frames as the fixed limit). It was 0.22 (five spreads) until
-the contact sheets of 2026-11-20 showed visibly elongated stars from about
-+0.12 in sessions whose median is above 1.2 (M 27 of 2026-09-24 frames 057
-and 059, NGC 2903 frame 015), while frames up to +0.11 looked like the
-rest of their session.
+It was 0.12 on the library's own star fits. On Siril's scale, 0.22 with the
+fixed limit of 1.40 changes the answer of 4 of 715 frames, all of them kept
+now and set aside before (2026-12-22).
 """
 
 COLOUR_CAMERA_ELONGATION_RISE_ABOVE_MEDIAN = TunedParameter(
     name="stacking.colour_camera_elongation_rise_above_median",
-    default=0.22,
+    default=0.40,
     unit="ratio",
     description="Elongation rise above the median that counts as trailed for a colour camera.",
     role=ParameterRole.EXCLUSION_CRITERIA,
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.CAMERA}),
     register_entry="STK-02",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("2,409 library frames of the Nikon D5300",),
     allowed_range=(0.05, 0.8),
     # A sample is one session (target, night, capture setting).
     minimum_sample=5,
@@ -283,21 +276,11 @@ COLOUR_CAMERA_ELONGATION_RISE_ABOVE_MEDIAN = TunedParameter(
 A colour sensor puts one red, green or blue filter over each pixel. At
 405 mm the Nikon D5300 sees stars only 2 to 2.5 pixels wide, so each star
 is sampled coarsely and its measured shape scatters more, even when the star
-is round. The star shape of a raw mosaic is measured on 2 x 2 super-pixels
-(see `frame_measurement`), which removes the filter pattern.
+is round.
 
-No stored `frame.star_elongation` rows exist for the colour camera in this
-library, so the tuner cannot yet set this value. It was measured on 257
-Nikon frames with the frame measurement's own code on 2026-11-20 (three
-sessions, 2024). The 167 frames of NGC 6888 (one session) have a median of
-1.16 and a robust spread of 0.019, so five spreads is 0.10, smaller than the
-mono value. The two M 106 sessions (90 frames) scatter far more (medians 1.39
-and 1.36, spreads 0.31): by roundness only two of their frames were judged
-bad, so it is not known whether the scatter is trailing or measurement noise
-in a sparse field. Pooling all three sessions gives 0.17. Until more colour
-sessions are stored, the colour value stays at 0.22. The contact sheets of
-2026-11-20 support it: NGC 6888 frame 113 (+0.20) has round stars, while
-M 106 frame 021 (+0.21) is trailed, so no lower value separates them.
+It was 0.22 on the library's own star fits. On Siril's scale 0.40 changes the
+answer of the fewest of 2,409 Nikon frames: 22 are no longer called trailed and
+17 newly are (2026-12-22).
 """
 
 WIDTH_OUTLIER_RATIO = TunedParameter(
@@ -310,45 +293,81 @@ WIDTH_OUTLIER_RATIO = TunedParameter(
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-65",
     status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("3,172 frames of 32 library targets",),
+    measured_on=("3,124 library frames, 519 of them measured with Siril",),
 )
 """A frame with stars this many times wider than typical is set aside.
 
-The star width is the stored `frame.star_width_moffat_px` (the median Moffat
-width of the frame's isolated stars). The typical width is the median over
+The star width is the stored `frame.star_width_moffat_px` (the middle star of
+Siril's list). The typical width is the median over
 the measured frames of the target that share the frame's camera, optic and
 filter, across all sessions and exposures (`width_comparison_key`), so a
 night with soft stars is found when the target's other nights are sharp. On
 its own, a night is compared with itself, and a uniformly soft target loses
 no frame.
 
-On the stored widths of the library (32 targets, 3,172 frames, 2026-11-29)
-the limit sets aside 6 of the 8 blurry frames of the M 81 night of 2026-01-14
-(widths 3.6 to 4.7 px against a typical 2.2 px), about 1% of the frames of
-single sessions, and, for the Nikon D5300, whole nights shot out of focus.
+The factor was checked again when Siril took over the measurement (2026-12-22):
+1.6 changes the answer of 13 frames of the library, near the least any factor
+between 1.3 and 1.8 changes.
 """
 
 STRETCHED_STAR_WARNING_ELONGATION = TunedParameter(
     name="stacking.stretched_star_warning_elongation",
-    default=1.2,
-    unit="ratio",
+    default=(1.25, 1.33),
+    unit="ratio (one-color camera, color camera)",
     description="Star elongation from which a frame's stars count as stretched, a warning only.",
     role=ParameterRole.RECOMMENDATION,
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="WAY-D07",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("2,841 library frames in a stack",),
 )
 """From this star elongation a frame's stars count as stretched.
 
-It is a warning level and sets nothing aside. Noise alone pushes the value
-of a round star a little above 1, most for faint stars. 1.2 is the point
-where a star is plainly oval to the eye (design estimate, WAY-D07). Two
+It is a warning level and sets nothing aside. The first value is for a camera
+that sees one color, the second for a color camera, whose stars read more
+stretched. They were set on 2026-12-22 so that Siril's numbers flag about as
+many frames as the library's own fits did at 1.2, the point where a star is
+plainly oval to the eye (design estimate, WAY-D07). Two
 rules read it: the wayfinder's trailed-stars rule, and the frame-status rule
 (`frame_status.build_frame_statuses`), which flags a stacked frame whose
 stars are at least this stretched. It sits below the set-aside threshold
 (`set_aside_elongation_limit`, at least `TRAILED_ELONGATION_LIMIT`), so the
 two bound a warning band.
 """
+
+EARLIER_STRETCHED_STAR_WARNING_ELONGATION = 1.2
+EARLIER_TRAILED_ELONGATION_LIMIT = 1.32
+EARLIER_ELONGATION_RISE_ABOVE_MEDIAN = 0.12
+EARLIER_COLOUR_CAMERA_ELONGATION_RISE_ABOVE_MEDIAN = 0.22
+"""The limits that belong to an elongation of definition version 1.
+
+Version 1 came from the library's own star fits. A frame that was never
+measured again keeps that value, and it is judged by the limits it was measured
+for. No stack is made on such values: stacking measures every frame anew.
+"""
+
+
+def stretched_star_warning(colour_camera: bool, *, earlier: bool = False) -> float:
+    """Give the elongation from which a frame's stars count as stretched.
+
+    Parameters
+    ----------
+    colour_camera : `bool`
+        Whether a color camera took the frame.
+    earlier : `bool`, optional
+        Whether the frame's elongation is of definition version 1.
+
+    Returns
+    -------
+    warning : `float`
+        The warning level.
+    """
+    if earlier:
+        return EARLIER_STRETCHED_STAR_WARNING_ELONGATION
+    one_color, color = resolve(STRETCHED_STAR_WARNING_ELONGATION).value
+    return float(color if colour_camera else one_color)
+
 
 UNEVEN_SKY_SIGMAS = TunedParameter(
     name="stacking.uneven_sky_sigmas",
@@ -1008,7 +1027,9 @@ def session_unevenness_limit(unevenness: Sequence[float | None]) -> float | None
     )
 
 
-def set_aside_elongation_limit(elongations: Sequence[float], colour_camera: bool) -> float | None:
+def set_aside_elongation_limit(
+    elongations: Sequence[float], colour_camera: bool, *, earlier: bool = False
+) -> float | None:
     """Find the star elongation above which a frame of a batch is set aside.
 
     Parameters
@@ -1018,6 +1039,9 @@ def set_aside_elongation_limit(elongations: Sequence[float], colour_camera: bool
     colour_camera : `bool`
         Whether the batch was taken with a colour camera, which gets the
         wider `COLOUR_CAMERA_ELONGATION_RISE_ABOVE_MEDIAN`.
+    earlier : `bool`, optional
+        Whether the elongations are of definition version 1, which has limits
+        of its own.
 
     Returns
     -------
@@ -1028,6 +1052,13 @@ def set_aside_elongation_limit(elongations: Sequence[float], colour_camera: bool
     """
     if not elongations:
         return None
+    if earlier:
+        rise = (
+            EARLIER_COLOUR_CAMERA_ELONGATION_RISE_ABOVE_MEDIAN
+            if colour_camera
+            else EARLIER_ELONGATION_RISE_ABOVE_MEDIAN
+        )
+        return max(EARLIER_TRAILED_ELONGATION_LIMIT, statistics.median(elongations) + rise)
     rise_parameter = (
         COLOUR_CAMERA_ELONGATION_RISE_ABOVE_MEDIAN if colour_camera else ELONGATION_RISE_ABOVE_MEDIAN
     )
@@ -1384,7 +1415,9 @@ def describe_many_set_aside(decisions: Sequence[SetAsideDecision], batch_size: i
     return f"{len(decisions)} of {batch_size} frames set aside: {parts}"
 
 
-def stored_frame_values(target_id: str, metric: str) -> dict[str, float]:
+def stored_frame_values(
+    target_id: str, metric: str, definition_version: int | None = None
+) -> dict[str, float]:
     """Read the stored value of one frame metric for each frame of a target.
 
     A frame stored by colour plane has one row per plane, and the median of
@@ -1396,6 +1429,9 @@ def stored_frame_values(target_id: str, metric: str) -> dict[str, float]:
         The target's id.
     metric : `str`
         A frame-level metric name, for example ``frame.star_elongation``.
+    definition_version : `int`, optional
+        Only rows of this definition. A metric whose definition changed needs
+        it, so values measured in two ways are never mixed.
 
     Returns
     -------
@@ -1412,6 +1448,8 @@ def stored_frame_values(target_id: str, metric: str) -> dict[str, float]:
         return {}
     by_frame: dict[str, list[float]] = defaultdict(list)
     for row in rows:
+        if definition_version is not None and row.definition_version != definition_version:
+            continue
         if row.value is not None and math.isfinite(row.value):
             by_frame[row.subject.subject_id].append(row.value)
     return {subject_id: statistics.median(values) for subject_id, values in by_frame.items()}
@@ -1421,7 +1459,8 @@ def stored_star_elongations(target_id: str) -> dict[str, float]:
     """Read the stored star elongation of each frame of a target.
 
     The frame measurement stores ``frame.star_elongation`` for every frame it
-    measures (see `stored_frame_values`).
+    measures (see `stored_frame_values`). A value of an earlier definition is
+    not given, so that frame is measured again.
 
     Parameters
     ----------
@@ -1433,7 +1472,7 @@ def stored_star_elongations(target_id: str) -> dict[str, float]:
     elongations : `dict` [`str`, `float`]
         The newest stored value of each frame, by the frame's subject id.
     """
-    return stored_frame_values(target_id, FRAME_STAR_ELONGATION)
+    return stored_frame_values(target_id, FRAME_STAR_ELONGATION, definition_version_of(FRAME_STAR_ELONGATION))
 
 
 def stored_star_widths(target_id: str) -> dict[str, float]:
@@ -1453,127 +1492,45 @@ def stored_star_widths(target_id: str) -> dict[str, float]:
         The newest stored width of each frame in pixels, by the frame's
         subject id.
     """
-    return stored_frame_values(target_id, FRAME_STAR_WIDTH_MOFFAT_PX)
-
-
-def measure_star_profile_planes(
-    path: str, camera: str | None
-) -> list[tuple[str | None, StarProfileResult, str]]:
-    """Fit the stars of a frame, for a frame with no stored star shape.
-
-    This runs the frame measurement's own star-shape step
-    (`measure_image_star_profiles`), so the numbers have the same definition as
-    the stored ones. It is slow (seconds per frame), which is why stored values
-    are read first.
-
-    Parameters
-    ----------
-    path : `str`
-        The frame's FITS file.
-    camera : `str` or `None`
-        The camera name from the header, for the pixel level above which a
-        pixel is not trusted.
-
-    Returns
-    -------
-    planes : `list` of `tuple`
-        ``(channel name or None, result, mosaic note)`` for each colour plane,
-        as `measure_image_star_profiles` returns them.
-    """
-    try:
-        top_level = usable_top_level_adu(resolve_camera_profile(camera))
-    except AstrometricsError:
-        top_level = None
-    return measure_image_star_profiles(path, top_level)
-
-
-def median_star_elongation(planes: Sequence[tuple[str | None, StarProfileResult, str]]) -> float | None:
-    """Give the median star elongation over a frame's colour planes.
-
-    Parameters
-    ----------
-    planes : `Sequence` of `tuple`
-        What `measure_star_profile_planes` returned.
-
-    Returns
-    -------
-    elongation : `float` or `None`
-        The median over the planes, or `None` if no star could be measured.
-    """
-    return median_or_none(
-        result.elongation
-        for _, result, _ in planes
-        if result.elongation is not None and math.isfinite(result.elongation)
+    return stored_frame_values(
+        target_id, FRAME_STAR_WIDTH_MOFFAT_PX, definition_version_of(FRAME_STAR_WIDTH_MOFFAT_PX)
     )
 
 
-def median_star_width(planes: Sequence[tuple[str | None, StarProfileResult, str]]) -> float | None:
-    """Give the median star width over a frame's colour planes.
-
-    Parameters
-    ----------
-    planes : `Sequence` of `tuple`
-        What `measure_star_profile_planes` returned.
-
-    Returns
-    -------
-    width : `float` or `None`
-        The median Moffat width in pixels over the planes, or `None` if no
-        star could be measured.
-    """
-    return median_or_none(
-        result.width_px
-        for _, result, _ in planes
-        if result.width_px is not None and math.isfinite(result.width_px)
-    )
-
-
-def measure_star_elongation(path: str, camera: str | None) -> float | None:
-    """Measure a frame's star elongation, for a frame with no stored value.
-
-    Parameters
-    ----------
-    path : `str`
-        The frame's FITS file.
-    camera : `str` or `None`
-        The camera name from the header (see `measure_star_profile_planes`).
-
-    Returns
-    -------
-    elongation : `float` or `None`
-        The median over the frame's colour planes, or `None` if no star
-        could be measured.
-    """
-    return median_star_elongation(measure_star_profile_planes(path, camera))
-
-
-def make_set_aside_measurer(target_id: str | None) -> Callable[[str], dict[str, Any]]:
+def make_set_aside_measurer(
+    target_id: str | None, paths: Sequence[str] = ()
+) -> Callable[[str], dict[str, Any]]:
     """Build the function that measures one frame for the set-aside step.
 
     The raw-frame check gives the star count, sky level, sky grid and star
-    positions. The star elongation is the frame's stored
-    ``frame.star_elongation``, or, for a frame with none, measured with the
-    same code (`measure_star_elongation`). The stored values of the target are
-    read once, when this function is built.
+    positions. The star elongation and width are the frame's stored values. The
+    frames of `paths` with no stored value of the present definition are
+    measured here, many in one Siril run, when this function is built.
 
     Parameters
     ----------
     target_id : `str` or `None`
         The target's id. `None` reads no stored values.
+    paths : `Sequence` [`str`], optional
+        The frames that will be measured.
 
     Returns
     -------
     measure : `Callable`
         Takes a frame path and returns the measurement dict, with
-        ``star_elongation`` and ``elongation_source`` (``"stored"``,
-        ``"measured"`` or `None`) and ``star_width_px`` (the stored width, or
-        the width of the fit made here, or `None`) added. A frame whose stars
-        were fitted here also carries ``_star_profiles`` (what the fit gave
-        for each colour plane), which the stacking stage stores so the next
-        stack does not fit the frame again.
+        ``star_elongation``, ``star_width_px`` (each `None` when unknown) and
+        ``elongation_source`` (``"stored"``, ``"measured"`` or `None`) added.
+        A frame whose stars were measured here also carries ``_star_shapes``,
+        which the stacking stage stores, so the next stack does not run Siril
+        on the frame again.
     """
-    stored = stored_star_elongations(target_id) if target_id else {}
-    stored_widths = stored_star_widths(target_id) if target_id else {}
+    elongations = stored_star_elongations(target_id) if target_id else {}
+    widths = stored_star_widths(target_id) if target_id else {}
+    # The width is what every measured frame has; an elongation can be missing
+    # for good, when Siril gives none.
+    shapes = measure_star_shapes([
+        path for path in paths if not target_id or frame_subject_id(path, target_id) not in widths
+    ])
 
     def measure(path: str) -> dict[str, Any]:
         """Measure one frame.
@@ -1581,24 +1538,19 @@ def make_set_aside_measurer(target_id: str | None) -> Callable[[str], dict[str, 
         Returns
         -------
         measurement : `dict`
-            The raw-frame measurement plus the star elongation.
+            The raw-frame measurement plus the star shape.
         """
         measurement = raw_frame_check.measure_raw_frame(path)
-        elongation = stored.get(frame_subject_id(path, target_id)) if target_id else None
-        source = "stored" if elongation is not None else None
-        if elongation is None:
-            planes = measure_star_profile_planes(path, measurement.get("camera"))
-            elongation = median_star_elongation(planes)
-            source = "measured" if elongation is not None else None
-            # Kept so the stage can store what was fitted
-            # (`record_stage_frame_quality`), and the next stack reads it
-            # instead of fitting the frame again.
-            measurement["_star_profiles"] = planes
+        shape: StarShapes | None = shapes.get(path)
+        if shape is not None:
+            elongation, width = shape.elongation, shape.width_px
+            measurement["_star_shapes"] = shape
+        else:
+            subject_id = frame_subject_id(path, target_id) if target_id else ""
+            elongation, width = elongations.get(subject_id), widths.get(subject_id)
+        source = "stored" if shape is None else "measured"
         measurement["star_elongation"] = elongation
-        measurement["elongation_source"] = source
-        width = stored_widths.get(frame_subject_id(path, target_id)) if target_id else None
-        if width is None and source == "measured":
-            width = median_star_width(measurement["_star_profiles"])
+        measurement["elongation_source"] = source if elongation is not None else None
         measurement["star_width_px"] = width
         return measurement
 
@@ -1714,8 +1666,6 @@ def find_frames_to_set_aside(
         measured.
     """
     minimum_frames_to_judge = resolve(MINIMUM_FRAMES_TO_JUDGE).value
-    if measure is None:
-        measure = make_set_aside_measurer(target_id)
     kept_by_hand = {frame.path for frame in frames if is_put_back(frame)}
     report = SetAsideReport()
     batches = split_into_batches(frames)
@@ -1724,6 +1674,11 @@ def find_frames_to_set_aside(
         "Checked",
         sum(len(batch) for batch in batches if len(batch) >= minimum_frames_to_judge),
     )
+    if measure is None:
+        measure = make_set_aside_measurer(
+            target_id,
+            [frame.path for batch in batches if len(batch) >= minimum_frames_to_judge for frame in batch],
+        )
     # Every batch is measured before any is judged, because the width rule
     # compares a batch with the target's other sessions.
     measured_batches: list[tuple[tuple[str, str, str], list[dict[str, Any]]]] = []

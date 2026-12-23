@@ -17,6 +17,7 @@ import pytest
 from astrometricslib.models.quality.gate_result import GateStatus
 from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics
 from astrometricslib.models.test.frame_support import make_frame
+from astrometricslib.pipelines.shared.quality.test.star_shape_support import stand_in_measurer
 from astrometricslib.pipelines.stacking import fwhm_sampling, stage
 from astrometricslib.pipelines.stacking.post_processing.exposure_group_report import (
     EXPOSURE_GROUPS_COMBINED_GATE_NAME,
@@ -25,7 +26,7 @@ from astrometricslib.pipelines.stacking.post_processing.exposure_group_report im
 )
 from astrometricslib.pipelines.stacking.stack_runner import _merge_diagnostics
 
-MEASURE = "astrometricslib.pipelines.astrometry.pre_processing.fwhm.measure_image_fwhm"
+MEASURE = "astrometricslib.pipelines.shared.quality.star_shapes.measure_star_shapes"
 
 
 def make_frames(prefix: str, count: int) -> list[SimpleNamespace]:
@@ -125,33 +126,21 @@ def test_frames_stacked_is_unchanged_without_group_information() -> None:
     assert stage._frames_in_combined_groups(frames, {}) is frames
 
 
-def test_the_sharpness_check_uses_only_combined_frames(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_sharpness_check_uses_only_combined_frames() -> None:
     """Frames of a left-out group are not measured for the expected width."""
-    monkeypatch.setattr(fwhm_sampling, "_fwhm_worker_count", lambda frame_count: 1)
     frames = [*make_frames("kept", 30), *make_frames("dropped", 30)]
     combined = stage._frames_in_combined_groups(
         frames, {"combined_frame_paths": [frame.path for frame in frames[:30]]}
     )
     measured: list[str] = []
 
-    def fake_measure(path: str) -> float:
-        """Record the path and give a fixed width.
-
-        Returns
-        -------
-        width : `float`
-            2 pixels.
-        """
-        measured.append(path)
-        return 2.0
-
     summary = SimpleNamespace(
         stacking_metrics=StackingPipelineQualityMetrics(
             is_spectral=False, frames_submitted=60, frames_stacked=30
         )
     )
-    with patch(MEASURE, side_effect=fake_measure):
-        fwhm_sampling.measure_fwhm_degradation(summary, "stack.fits", combined, stacked_fwhm=2.0)
+    with patch(MEASURE, side_effect=stand_in_measurer(lambda path: 2.0, measured)):
+        fwhm_sampling.measure_fwhm_degradation(summary, "stack.fits", combined)
 
     assert measured
-    assert all(path.startswith("kept") for path in measured)
+    assert all(path.startswith("kept") for path in measured if path != "stack.fits")

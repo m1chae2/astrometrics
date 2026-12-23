@@ -61,12 +61,13 @@ from astrometricslib.parameters import (
     resolve_parameter,
 )
 from astrometricslib.reports import MeasurementStatus
-from wayfindinglib.analytics.capture_history import StoredValue, merge_frame_row
+from wayfindinglib.analytics.capture_history import StoredValue, earlier_star_key, merge_frame_row
 from wayfindinglib.analytics.performance_envelope import (
     BASELINE_SPREAD_MULTIPLIER,
     MINIMUM_BASELINE_SESSIONS,
     robust_median_and_spread,
 )
+from wayfindinglib.analytics.star_definitions import EARLIER_STAR_DEFINITION, PRESENT_STAR_DEFINITION
 from wayfindinglib.models.session.star_shape_review import (
     FrameStarShape,
     ShapeVerdict,
@@ -121,16 +122,17 @@ STACK_CORNER_WIDTH_METRICS = {
 """The stack's corner widths, in pixels. Optional."""
 
 PINNED_FRAME_SHAPE_METRICS = {
-    FRAME_ELONGATION_METRIC: 1,
-    FRAME_ANGLE_METRIC: 2,
-    FRAME_COHERENCE_METRIC: 1,
-    FRAME_CENTER_WIDTH_METRIC: 1,
-    **dict.fromkeys(FRAME_CORNER_WIDTH_METRICS.values(), 1),
+    FRAME_ELONGATION_METRIC: PRESENT_STAR_DEFINITION,
+    FRAME_ANGLE_METRIC: 3,
+    FRAME_COHERENCE_METRIC: 2,
+    FRAME_CENTER_WIDTH_METRIC: 2,
+    **dict.fromkeys(FRAME_CORNER_WIDTH_METRICS.values(), 2),
 }
 """The frame metrics read here, and the definition version of each.
 
-A stored row of another version is not used. A test fails when the registry
-moves past a version, so a change of definition is reviewed here.
+A row of an earlier version is kept apart (`capture_history.earlier_star_key`).
+A test fails when the registry moves past a version, so a change of definition
+is reviewed here.
 """
 
 ROUNDNESS_LIMIT_NAME = "night_star_roundness_low_limit"
@@ -178,10 +180,17 @@ class StoredShapeRows:
     stack : `FrameStarShape` or `None`
         The shape of the target's newest library stack, when it has stored
         star-shape rows and the stack was read.
+    definition_version : `int`
+        How the frames' numbers were measured. When a target holds both
+        kinds, only the present one is kept.
+    stack_definition_version : `int`
+        How the stack's numbers were measured.
     """
 
     frames: Mapping[str, Mapping[str, StoredValue]]
     stack: FrameStarShape | None
+    definition_version: int = PRESENT_STAR_DEFINITION
+    stack_definition_version: int = PRESENT_STAR_DEFINITION
 
 
 def read_stored_shape_rows(astrometrics: Any, target_id: str, include_stack: bool = True) -> StoredShapeRows:
@@ -211,8 +220,45 @@ def read_stored_shape_rows(astrometrics: Any, target_id: str, include_stack: boo
     for metric in PINNED_FRAME_SHAPE_METRICS:
         for row in _query_metric_rows(astrometrics, metric, "frame", target_id):
             merge_frame_row(frames, row, PINNED_FRAME_SHAPE_METRICS, _usable)
-    stack = _read_stack(astrometrics, target_id) if include_stack else None
-    return StoredShapeRows(frames=frames, stack=stack)
+    stack, stack_version = (
+        _read_stack(astrometrics, target_id) if include_stack else (None, PRESENT_STAR_DEFINITION)
+    )
+    version = PRESENT_STAR_DEFINITION
+    if not any(FRAME_ELONGATION_METRIC in values for values in frames.values()) and any(
+        earlier_star_key(FRAME_ELONGATION_METRIC) in values for values in frames.values()
+    ):
+        # No frame was measured since the definition changed.
+        version = EARLIER_STAR_DEFINITION
+    return StoredShapeRows(
+        frames={subject: _of_definition(values, version) for subject, values in frames.items()},
+        stack=stack,
+        definition_version=version,
+        stack_definition_version=stack_version,
+    )
+
+
+def _of_definition(values: Mapping[str, StoredValue], version: int) -> dict[str, StoredValue]:
+    """Keep a frame's numbers of one definition, under the metrics' names.
+
+    Parameters
+    ----------
+    values : `~collections.abc.Mapping`
+        The frame's numbers, the earlier ones under `earlier_star_key`.
+    version : `int`
+        The definition version to keep.
+
+    Returns
+    -------
+    values : `dict`
+        The numbers of that version, by metric.
+    """
+    if version == PRESENT_STAR_DEFINITION:
+        return {metric: values[metric] for metric in PINNED_FRAME_SHAPE_METRICS if metric in values}
+    return {
+        metric: values[earlier_star_key(metric)]
+        for metric in PINNED_FRAME_SHAPE_METRICS
+        if earlier_star_key(metric) in values
+    }
 
 
 def read_star_shape_rows(
@@ -332,7 +378,11 @@ def _read_set_aside_trailed(
     return sorted(found, key=lambda item: (item.timestamp is None, item.timestamp or 0.0))
 
 
-def read_stack_roundness_low_limit(astrometrics: Any, exclude_subject: str | None = None) -> float | None:
+def read_stack_roundness_low_limit(
+    astrometrics: Any,
+    exclude_subject: str | None = None,
+    definition_version: int = PRESENT_STAR_DEFINITION,
+) -> float | None:
     """Work out the stack baseline from the library's stored stacks.
 
     Parameters
@@ -341,12 +391,15 @@ def read_stack_roundness_low_limit(astrometrics: Any, exclude_subject: str | Non
         The science library's high-level interface.
     exclude_subject : `str`, optional
         The stack being judged, which must not set its own limit.
+    definition_version : `int`, optional
+        How the judged stack's elongation was measured. Only stacks measured
+        in the same way count.
 
     Returns
     -------
     limit : `float` or `None`
         See `stack_roundness_low_limit`. `None` when too few stacks have a
-        stored elongation.
+        stored elongation of that kind.
     """
     try:
         result = astrometrics.quality.records.query(
@@ -362,6 +415,7 @@ def read_stack_roundness_low_limit(astrometrics: Any, exclude_subject: str | Non
         and row.value is not None
         and getattr(row.subject, "variant", None) is None
         and row.subject.subject_id != exclude_subject
+        and row.definition_version == definition_version
     ]
     return stack_roundness_low_limit(elongations)
 
@@ -504,13 +558,15 @@ def _query_level_rows(
     return rows
 
 
-def _read_stack(astrometrics: Any, target_id: str) -> FrameStarShape | None:
+def _read_stack(astrometrics: Any, target_id: str) -> tuple[FrameStarShape | None, int]:
     """Read the target's library stack star-shape rows, if it has any.
 
     Returns
     -------
     stack : `FrameStarShape` or `None`
         The shape of the stack with the newest elongation row, or `None`.
+    version : `int`
+        The definition version of that elongation.
     """
     other_metrics = (
         STACK_ANGLE_METRIC,
@@ -523,7 +579,7 @@ def _read_stack(astrometrics: Any, target_id: str) -> FrameStarShape | None:
     )
     elongation_rows = stack_rows[STACK_ELONGATION_METRIC]
     if not elongation_rows:
-        return None
+        return None, PRESENT_STAR_DEFINITION
     newest = max(elongation_rows, key=lambda row: row.measured_at)
     subject = newest.subject.subject_id
     values: dict[str, StoredValue] = {STACK_ELONGATION_METRIC: _stored_value(newest)}
@@ -538,7 +594,7 @@ def _read_stack(astrometrics: Any, target_id: str) -> FrameStarShape | None:
         STACK_CENTER_WIDTH_METRIC,
         STACK_CORNER_WIDTH_METRICS,
     )
-    return _shape_from_values(subject, None, values, names)
+    return _shape_from_values(subject, None, values, names), newest.definition_version
 
 
 def _shape_from_values(

@@ -24,13 +24,11 @@ Both stacks are measured the same way, so the numbers can be compared with
 each other. They are not comparable with numbers from another tool.
 """
 
-import json
 import logging
 import os
 import warnings
 
 import numpy as np
-from skimage.registration import phase_cross_correlation
 
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.drivers.fits_access import collapse_to_2d, read_data
@@ -52,41 +50,13 @@ from astrometricslib.models.tuned_parameter import (
     RunBasis,
     TunedParameter,
 )
-from astrometricslib.pipelines.astrometry.pre_processing.fwhm import measure_fwhm_from_data
+from astrometricslib.pipelines.shared.quality.star_shapes import measure_star_shapes
 from astrometricslib.pipelines.stacking.post_processing.aperture_storage import APERTURE_FILE_NAME
 from astrometricslib.pipelines.stacking.post_processing.stack_image import sky_level_of_plane
 from astrometricslib.pipelines.stacking.post_processing.stack_noise import StackNoiseOutcome
 from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA, robust_sigma
 
 logger = logging.getLogger(__name__)
-
-# The window, in pixels, matched to find how far a stack was trimmed
-# (see `_crop_offset`), and the smallest window worth matching. A star field
-# this size holds hundreds of stars, enough to fix a whole-pixel offset.
-# On the reference setup this stands for 1024 pixels; the code scales it as a
-# multiple of the image size, so it follows the image size the run measures.
-_CROP_MATCH_WINDOW_PIXELS = TunedParameter(
-    name="stacking.crop_match_window_pixels",
-    default=factor_for(1024, RunBasis.IMAGE_SHORT_SIDE_PX),
-    basis=RunBasis.IMAGE_SHORT_SIDE_PX,
-    reference_value=1024,
-    unit="× image size",
-    description="Window matched to find how far a stack was trimmed.",
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.DETERMINED_EACH_RUN,
-    equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
-    register_entry="STK-D57",
-)
-_CROP_MATCH_MINIMUM_PIXELS = TunedParameter(
-    name="stacking.crop_match_minimum_pixels",
-    default=128,
-    unit="pixels",
-    description="Smallest window worth matching to find a trim.",
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.RELATIVE,
-    register_entry="STK-D57",
-)
 
 # The flatness is measured on blocks of this many pixels on a side. A star is
 # a few pixels wide and is ignored by the median of such a block, while
@@ -181,105 +151,6 @@ UNCHANGED_FRACTION = TunedParameter(
 )
 
 
-def _crop_offset(reference: np.ndarray, combined: np.ndarray) -> tuple[int, int] | None:
-    """Find where a cropped image sits inside the larger one it came from.
-
-    The stacking stage trims the noisy edges off the combined stack after it
-    is made, and does not record how much it trimmed from each side. The
-    offset is a whole number of pixels, so matching a window of the two
-    images (phase correlation) recovers it.
-
-    Parameters
-    ----------
-    reference : `numpy.ndarray`
-        The larger 2-D image.
-    combined : `numpy.ndarray`
-        The smaller 2-D image, a crop of `reference` (up to the changes
-        from combining).
-
-    Returns
-    -------
-    offset : `tuple` [`int`, `int`] or `None`
-        The row and column of `combined`'s first pixel in `reference`, or
-        `None` if the images do not fit that way.
-    """
-    extra_rows = reference.shape[0] - combined.shape[0]
-    extra_columns = reference.shape[1] - combined.shape[1]
-    record_basis(RunBasis.IMAGE_SHORT_SIDE_PX, float(min(combined.shape[:2])))
-    window = min(resolve(_CROP_MATCH_WINDOW_PIXELS).value, *combined.shape)
-    if extra_rows < 0 or extra_columns < 0 or window < resolve(_CROP_MATCH_MINIMUM_PIXELS).value:
-        return None
-    row = (combined.shape[0] - window) // 2
-    column = (combined.shape[1] - window) // 2
-    shift, _, _ = phase_cross_correlation(
-        reference[row : row + window, column : column + window],
-        combined[row : row + window, column : column + window],
-        normalization=None,
-    )
-    offset = (round(shift[0]), round(shift[1]))
-    if not (0 <= offset[0] <= extra_rows and 0 <= offset[1] <= extra_columns):
-        return None
-    return offset
-
-
-def combined_stack_excluded_mask(path: str, shape: tuple[int, int]) -> np.ndarray | None:
-    """Find the pixels of a combined stack that came from a shorter exposure.
-
-    A stack built from several exposure groups keeps each group's own stack
-    in a ``groups`` folder beside it, with a manifest naming them. Where the
-    group the stack is built around (the heaviest one) clips, the combined
-    image holds another group's data, so a bright star's core is patched and
-    reads too wide. The stacking stage leaves those stars out of its star
-    width (see `measure_fwhm_from_data`). This rebuilds that mask from the
-    files, so a check run later on the combined file gives the stage's
-    number. Only the heaviest group's clipped pixels are used, which are the
-    pixels that were patched.
-
-    Parameters
-    ----------
-    path : `str`
-        Path of the combined stack's FITS file.
-    shape : `tuple` [`int`, `int`]
-        The shape of the combined image, rows then columns.
-
-    Returns
-    -------
-    mask : `numpy.ndarray` or `None`
-        `True` where that group is saturated, in the combined image's frame.
-        `None` when the stack has no manifest, the group stack is missing, or
-        it cannot be matched to the combined image, so the caller measures
-        the whole image.
-    """
-    from astrometricslib.pipelines.stacking.post_processing.exposure_group_report import GROUPS_FOLDER_NAME
-    from astrometricslib.pipelines.stacking.processing.group_gains import saturated_pixel_mask
-
-    directory = os.path.join(os.path.dirname(path), GROUPS_FOLDER_NAME)
-    stem = os.path.splitext(os.path.basename(path))[0]
-    manifest_path = os.path.join(directory, f"{stem}_manifest.json")
-    try:
-        with open(manifest_path) as manifest_file:
-            groups = [group for group in json.load(manifest_file)["groups"] if group.get("stack_path")]
-        if not groups:
-            return None
-        heaviest = max(groups, key=lambda group: group.get("weight") or 0.0)
-        group_path = heaviest["stack_path"]
-        group_path = group_path if os.path.isabs(group_path) else os.path.join(directory, group_path)
-        group_image = np.asarray(read_data(group_path), dtype=np.float64)
-        mask = saturated_pixel_mask([group_image])
-        if mask.shape == shape:
-            return mask
-        offset = _crop_offset(
-            np.asarray(collapse_to_2d(group_image)),
-            np.asarray(collapse_to_2d(read_data(path).astype(np.float64))),
-        )
-        if offset is None:
-            return None
-        row, column = offset
-        return mask[row : row + shape[0], column : column + shape[1]]
-    except OSError, ValueError, KeyError, TypeError:
-        return None
-
-
 def measure_stack_fwhm(path: str) -> float | None:
     """Measure a stack's star width the way the stacking stage does.
 
@@ -291,13 +162,11 @@ def measure_stack_fwhm(path: str) -> float | None:
     Returns
     -------
     fwhm : `float` or `None`
-        The median star width in pixels, leaving out stars on patched cores
-        when the stack has exposure groups. `None` if it could not be
-        measured.
+        The star width in pixels, from Siril (`star_shapes`). `None` if it
+        could not be measured.
     """
-    image = np.asarray(collapse_to_2d(np.asarray(read_data(path), dtype=np.float64)))
-    fwhm = measure_fwhm_from_data(image, excluded_mask=combined_stack_excluded_mask(path, image.shape))
-    record_star_width(fwhm, StarWidthEstimator.STACK_GAUSSIAN)
+    fwhm = measure_star_shapes([path])[path].width_px
+    record_star_width(fwhm, StarWidthEstimator.STACK_SIRIL)
     return fwhm
 
 
@@ -321,11 +190,11 @@ def _usable_pixels(image: np.ndarray) -> np.ndarray:
 
 
 def measure_stack_array(data: np.ndarray, path: str = "") -> StackMeasurements:
-    """Measure one stacked image held in memory, apart from the aperture noise.
+    """Measure one stacked image held in memory.
 
-    The empty-aperture noise needs the stack's file and its apertures, so
-    `measure_stack` adds it. Pixels that are zero or not finite are left out of
-    the sky, the fine-grain noise and the flatness.
+    The empty-aperture noise and the star width need the stack's file, so
+    `measure_stack` adds them. Pixels that are zero or not finite are left out
+    of the sky, the fine-grain noise and the flatness.
 
     Parameters
     ----------
@@ -337,8 +206,8 @@ def measure_stack_array(data: np.ndarray, path: str = "") -> StackMeasurements:
     Returns
     -------
     measurements : `StackMeasurements`
-        The sky level, fine-grain noise, flatness, star width and zero
-        fraction. ``normalized_noise`` is `None` with a reason.
+        The sky level, fine-grain noise, flatness and zero fraction.
+        ``normalized_noise`` and ``fwhm_px`` are `None` with a reason.
 
     Raises
     ------
@@ -369,7 +238,10 @@ def measure_stack_array(data: np.ndarray, path: str = "") -> StackMeasurements:
         fine_grain_noise_fraction=fine_grain,
         normalized_noise=None,
         zero_fraction=float(np.mean(image == 0)),
-        not_measured={"normalized_noise": "the noise in empty sky is measured on a stack file"},
+        not_measured={
+            "normalized_noise": "the noise in empty sky is measured on a stack file",
+            "fwhm_px": "the star width is measured on a stack file",
+        },
     )
     if fine_grain is None:
         measurements.not_measured["fine_grain_noise_fraction"] = "no pairs of neighbouring sky pixels"
@@ -407,17 +279,6 @@ def measure_stack_array(data: np.ndarray, path: str = "") -> StackMeasurements:
             measurements.flatness_rms = float(np.std(kept) / centre)
             measurements.flatness_peak_to_peak = float((kept.max() - kept.min()) / centre)
 
-    measurements.fwhm_px = measure_fwhm_from_data(
-        image, excluded_mask=combined_stack_excluded_mask(path, image.shape) if path else None
-    )
-    if measurements.fwhm_px is None:
-        measurements.not_measured["fwhm_px"] = "too few stars could be fitted"
-    else:
-        record_star_width(measurements.fwhm_px, StarWidthEstimator.STACK_GAUSSIAN)
-        measurements.fwhm_estimator = StarWidthEstimator.STACK_GAUSSIAN.value
-        measurements.fwhm_on_scale_px = float(
-            star_width_on_scale(measurements.fwhm_px, StarWidthEstimator.STACK_GAUSSIAN)
-        )
     return measurements
 
 
@@ -525,6 +386,15 @@ def measure_stack(
         measurements = measure_stack_array(read_data(path), path)
     except (ProcessingError, OSError, ValueError) as error:
         return StackMeasurements(path=path, not_measured={"all": f"the stack could not be measured: {error}"})
+    measurements.fwhm_px = measure_stack_fwhm(path)
+    if measurements.fwhm_px is None:
+        measurements.not_measured["fwhm_px"] = "too few stars could be measured"
+    else:
+        del measurements.not_measured["fwhm_px"]
+        measurements.fwhm_estimator = StarWidthEstimator.STACK_SIRIL.value
+        measurements.fwhm_on_scale_px = float(
+            star_width_on_scale(measurements.fwhm_px, StarWidthEstimator.STACK_SIRIL)
+        )
     if apertures_path is None:
         apertures_path = os.path.join(os.path.dirname(path), APERTURE_FILE_NAME)
     outcome, notes = measure_empty_aperture_noise(path, apertures_path, is_spectral, drivers)

@@ -52,12 +52,11 @@ from wayfindinglib.analytics.result_quality.capture_overheads import (
 from wayfindinglib.analytics.result_quality.efficiency import (
     CAUSE_SKY,
     CAUSE_SKY_MOON,
-    STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC,
-    STAR_WIDTH_NIGHTLY_SPREAD_KEY,
     FrameObservation,
+    nightly_spread_key,
+    star_width_key,
 )
 from wayfindinglib.analytics.result_quality.guiding_exposure import (
-    STAR_WIDTH_BUDGET_FRACTION,
     TARGET_SHARP_FRACTION,
     GuidingExposureOutcome,
 )
@@ -73,6 +72,7 @@ from wayfindinglib.analytics.result_quality.plain_text import (
 )
 from wayfindinglib.analytics.result_quality.rules import rule_by_name
 from wayfindinglib.analytics.result_quality.science_goal import GoalSource, goal_of_setting
+from wayfindinglib.analytics.star_definitions import most_used_definition
 from wayfindinglib.models.quality.capture_summary import CaptureSettingSummary
 from wayfindinglib.models.quality.efficiency import EfficiencyReference, EfficiencyReferenceKind, ScienceGoal
 from wayfindinglib.models.quality.statements import (
@@ -643,27 +643,30 @@ def seeing_limit_statements(
     detail_goals = {ScienceGoal.EXTENDED_OBJECT, ScienceGoal.SLITLESS_SPECTRAL_RESOLUTION}
     point_goals = {ScienceGoal.FAINT_POINT_SOURCE, ScienceGoal.ASTROMETRIC_PRECISION}
     rule = rule_by_name("seeing_limits_resolution")
-    widths_by_setting: dict[CaptureSetting, list[tuple[str, float]]] = {}
+    found_by_setting: dict[CaptureSetting, list[FrameObservation]] = {}
     for observation in observations:
         if observation.set_aside_reason is None and observation.star_width_effective_arcsec is not None:
-            widths_by_setting.setdefault(observation.capture_setting, []).append((
-                observation.frame_id,
-                observation.star_width_effective_arcsec,
-            ))
+            found_by_setting.setdefault(observation.capture_setting, []).append(observation)
     statements: list[TargetStatement] = []
-    for setting, widths in widths_by_setting.items():
+    for setting, found in found_by_setting.items():
+        # Only frames whose stars were measured in one way are taken together.
+        version = most_used_definition(observation.star_definition_version for observation in found)
+        widths = [
+            (observation.frame_id, observation.star_width_effective_arcsec)
+            for observation in found
+            if observation.star_definition_version == version
+            and observation.star_width_effective_arcsec is not None
+        ]
         setting_goal = goal_of_setting(goal, setting)
         if setting_goal not in detail_goals | point_goals:
             continue
         reference = reference_for(setting)
-        reference_width = (
-            None if reference is None else reference.factors.get(STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC)
-        )
+        reference_width = None if reference is None else reference.factors.get(star_width_key(version))
         if reference is None or reference_width is None:
             continue
         median_width = statistics.median(width for _frame_id, width in widths)
         if setting_goal in detail_goals:
-            spread = reference.factors.get(STAR_WIDTH_NIGHTLY_SPREAD_KEY)
+            spread = reference.factors.get(nightly_spread_key(version))
             margin = (
                 spread
                 if spread is not None
@@ -802,7 +805,7 @@ def guiding_limits_statements(
             f"A window of {result.used_exposure_seconds:g} s is sharp when its guide error on the worse "
             f"axis is at most {result.allowed_guide_rms_arcsec:.2f} arcsec, which widens a "
             f"{result.star_width_arcsec:.2f} arcsec star by at most "
-            f"{resolve_parameter(STAR_WIDTH_BUDGET_FRACTION).value * 100:.0f}%. "
+            f"{result.budget_fraction * 100:.1f}%. "
             f"{used.windows_sharp} of {used.windows_judged} windows on {len(result.nights)} night(s) were."
             + reason_tail
         ),

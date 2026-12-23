@@ -18,6 +18,7 @@ from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.models.target import FrameExclusion
 from astrometricslib.models.test.frame_support import make_frame
+from astrometricslib.pipelines.shared.quality.metric_registry import get_metric_registry
 from wayfindinglib.analytics.star_shape_review import (
     PINNED_FRAME_SHAPE_METRICS,
     STACK_ELONGATION_METRIC,
@@ -231,15 +232,18 @@ def test_frame_angles_are_averaged_as_axes() -> None:
 
 def test_the_pinned_versions_match_the_registered_metrics() -> None:
     """The registry has not moved past a version this review is pinned to."""
-    from astrometricslib.pipelines.shared.quality.metric_registry import get_metric_registry
-
     registry = get_metric_registry()
     for metric, version in PINNED_FRAME_SHAPE_METRICS.items():
         assert registry.get(metric).definition_version == version, metric
 
 
 def _row(
-    metric: str, subject: str, value: float, level: str = "frame", reason: str = "", version: int = 1
+    metric: str,
+    subject: str,
+    value: float,
+    level: str = "frame",
+    reason: str = "",
+    version: int | None = None,
 ) -> Any:
     """Build a stored row as `astrometrics.quality.records.query` returns it.
 
@@ -250,7 +254,7 @@ def _row(
     """
     return SimpleNamespace(
         metric=metric,
-        definition_version=version,
+        definition_version=version or get_metric_registry().get(metric).definition_version,
         subject=SimpleNamespace(subject_id=subject, channel=None, variant=None, level=level),
         status="measured",
         value=value,
@@ -338,7 +342,7 @@ def _library() -> SimpleNamespace:
     rows = [
         _row("frame.star_elongation", "Target/a.fits", 1.4),
         _row("frame.star_elongation", "Target/b.fits", 1.2),
-        _row("frame.star_elongation_angle_deg", "Target/a.fits", 40.0, version=2),
+        _row("frame.star_elongation_angle_deg", "Target/a.fits", 40.0),
         _row("frame.star_elongation_coherence", "Target/a.fits", 0.83),
         _row("frame.star_elongation", "Target/c.fits", 2.1),
     ]

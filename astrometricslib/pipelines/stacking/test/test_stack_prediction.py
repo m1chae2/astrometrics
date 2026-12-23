@@ -102,7 +102,7 @@ def make_target(folder: Path, bad_names: tuple[str, ...] = ("cloud_03", "trail_0
     return Target(id="T 1", frames=frames)
 
 
-def fake_measurer(_target_id: str | None) -> Any:
+def fake_measurer(_target_id: str | None, _paths: list[str]) -> Any:
     """Stand in for the frame measurement the set-aside step makes.
 
     Returns

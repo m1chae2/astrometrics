@@ -25,8 +25,8 @@ from astrometricslib.pipelines.spectroscopy.post_processing import record_qualit
 from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import SpectrumRunRecord
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import analyze_spectrum
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
+    MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE,
     MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION,
-    MINIMUM_PROPAGATED_SIGNAL_TO_NOISE,
 )
 
 
@@ -321,7 +321,7 @@ def _noticed(record: SpectrumRunRecord) -> dict[str, str]:
 
 def test_what_limits_the_trust_in_a_spectrum_is_a_check_that_names_it() -> None:
     """Each condition a quality entry used to carry is a job check now."""
-    minimum = MINIMUM_PROPAGATED_SIGNAL_TO_NOISE.default
+    minimum = MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE.default
     faint = SpectrumRunRecord(star_id="A", name="Vega", signal_to_noise=minimum - 0.1)
     assumed = SpectrumRunRecord(star_id="A", signal_to_noise=minimum, noise_assumptions="gain assumed")
     uncertain = SpectrumRunRecord(

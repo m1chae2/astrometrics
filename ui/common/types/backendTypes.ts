@@ -663,14 +663,14 @@ export interface FrameCopyPulse {
  * frame is flagged (its elongation, the warning level and the set-aside
  * threshold); empty otherwise.
  * date : `str`
- * When the frame was taken, as ``YYYY-MM-DD HH:MM:SS`` (set-aside
- * frames only).
+ * When the frame was taken, as ``YYYY-MM-DD HH:MM:SS``, or empty when
+ * it is not known.
  * camera : `str`
- * The camera name from the frame's header (set-aside frames only).
+ * The camera name from the frame's header.
  * filter : `str`
- * The filter name from the frame's header (set-aside frames only).
+ * The filter name from the frame's header.
  * exposure_s : `float` or `None`
- * The exposure in seconds, for a set-aside frame; `None` otherwise.
+ * The exposure in seconds, or `None` when it is not known.
  * elongation : `float` or `None`
  * For a flagged frame, the elongation of its stars (long axis over
  * short axis); `None` otherwise.

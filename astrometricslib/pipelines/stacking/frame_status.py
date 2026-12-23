@@ -43,7 +43,7 @@ from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.paths import existing_stack_path
 from astrometricslib.models.quality.frame_status import FrameStatus, FrameStatusReport
-from astrometricslib.models.target import FrameExclusion, FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameExclusion, FrameRecord, Target
 from astrometricslib.pipelines.shared.frame_grouping import frame_is_spectral
 from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import (
     MINIMUM_FRAMES_TO_JUDGE,
@@ -101,6 +101,27 @@ def _local_time_text(moment: datetime | None) -> str:
         ``YYYY-MM-DD HH:MM:SS``, or an empty string when it is not known.
     """
     return "" if moment is None else moment.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _capture_fields(capture: FrameCapture) -> dict[str, Any]:
+    """Give what a status says about how its frame was taken.
+
+    Parameters
+    ----------
+    capture : `FrameCapture`
+        The capture values of the frame.
+
+    Returns
+    -------
+    fields : `dict` [`str`, `Any`]
+        The camera, filter, date and exposure of a `FrameStatus`.
+    """
+    return {
+        "camera": capture.camera or "",
+        "filter": "None" if capture.filter is FilterType.NONE else capture.filter.name,
+        "date": _local_time_text(capture.started_at),
+        "exposure_s": capture.exposure_s,
+    }
 
 
 def set_aside_limits_by_path(
@@ -252,11 +273,11 @@ def build_frame_statuses(
                 state=state,
                 reason=reason,
                 elongation=elongation,
+                **_capture_fields(frame.capture),
             )
         )
     for record in set_aside:
         exclusion = record.exclusion or FrameExclusion()
-        capture = record.capture
         restorable = exclusion.original_path is not None
         statuses.append(
             FrameStatus(
@@ -265,10 +286,7 @@ def build_frame_statuses(
                 state="set_aside",
                 kind=exclusion.kind,
                 reason=exclusion.reason,
-                camera=capture.camera or "",
-                filter="None" if capture.filter is FilterType.NONE else capture.filter.name,
-                date=_local_time_text(capture.started_at),
-                exposure_s=capture.exposure_s,
+                **_capture_fields(record.capture),
                 original_path=exclusion.original_path,
                 restorable=restorable,
                 restore_note="" if restorable else _CANNOT_RESTORE_NOTE,

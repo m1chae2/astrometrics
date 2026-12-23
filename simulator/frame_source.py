@@ -2,7 +2,7 @@
 
 Description: The camera simulator draws a frame that does not look like the
 real sky. When the mount points at a target the user has real light frames
-of, taken with the same camera, filter and capture setting, the operator
+of, taken with the same camera, filter, gain and binning, the operator
 (`exposure_driver`) asks this module for a real frame instead. The frame
 reaches the simulated library through the app's normal download, so the
 stacking, measuring and review code runs on real data.
@@ -16,7 +16,9 @@ How a delivery works:
 2. The frames that match the simulated capture are put in the order they
    were taken. A cursor per target and setting gives the next one, and starts
    again at the first when all were used. When some frames have the
-   requested exposure, only those are used.
+   requested exposure, only those are used, and likewise the camera offset.
+   A frame with another offset still helps: it keeps its own header, so the
+   app calibrates it with the dark and flat frames of its own offset.
 3. The chosen frame is copied to a private cache folder with
    `night_replay.copy_frame` (a real copy, never a link, refused inside the
    user's real folders). Then the backend's ``images:delete`` removes the
@@ -296,8 +298,9 @@ def settings_match(simulated: CaptureSetting, real: CaptureSetting, camera: str 
     Returns
     -------
     matches : `bool`
-        `True` when camera, filter, gain, offset and binning all agree. The
-        exposure is not compared here (see `FrameSource`).
+        `True` when camera, filter, gain and binning all agree. The exposure
+        and the offset are preferences, not conditions (see
+        `FrameSource.next_frame`).
     """
     if camera:
         wanted, found = _normalized(camera), _normalized(real.camera)
@@ -306,7 +309,6 @@ def settings_match(simulated: CaptureSetting, real: CaptureSetting, camera: str 
     return (
         _filter_key(simulated.filter_name) == _filter_key(real.filter_name)
         and _close(simulated.gain, real.gain)
-        and _close(simulated.offset, real.offset)
         and simulated.binning == real.binning
     )
 
@@ -465,6 +467,10 @@ class FrameSource:
                 # The library's own name for the camera (its folder), which
                 # the settings use; INSTRUME is the driver's spelling.
                 setting = replace(setting, camera=str(entry["camera"]))
+            if entry.get("filter"):
+                # The library's own filter, too. A capture program can write
+                # a grating as "Spectroscopy", which the wheel calls "SPEC".
+                setting = replace(setting, filter_name=str(entry["filter"]))
             frames.append(RealFrame(path, str(header.get("DATE-OBS", entry.get("date", ""))), setting))
         frames.sort(key=lambda frame: (frame.taken, frame.path))
         self._frames[target] = frames
@@ -484,8 +490,9 @@ class FrameSource:
         -------
         frame : `RealFrame` or `None`
             The next frame in the order taken, wrapping to the first after the
-            last. `None` when no frame has the same camera, filter and
-            capture setting. Frames of the requested exposure are preferred.
+            last. `None` when no frame has the same camera, filter, gain and
+            binning. Frames of the requested exposure are preferred, and
+            among them frames with the same camera offset.
         """
         matching = [
             frame for frame in self.real_frames(target) if settings_match(wanted, frame.setting, self.camera)
@@ -498,6 +505,7 @@ class FrameSource:
                 and abs(frame.setting.exposure_s - wanted.exposure_s) <= EXPOSURE_TOLERANCE_SECONDS
             ]
             matching = same_exposure or matching
+        matching = [frame for frame in matching if _close(wanted.offset, frame.setting.offset)] or matching
         if not matching:
             return None
         key = (

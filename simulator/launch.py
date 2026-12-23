@@ -760,6 +760,8 @@ class Launcher:
         self.environ = dict(os.environ if environ is None else environ)
         self.root = root or real_folders(self.environ).data_home / SIMULATOR_FOLDER_NAME
         self.port = port or int(self.environ.get("ASTROMETRICS_PORT", "5000"))
+        # The backend reads its port here, so `port` has to reach it.
+        self.environ["ASTROMETRICS_PORT"] = str(self.port)
         self.backend_command = backend_command or [sys.executable, "-u", "-m", "backend.main_backend"]
         if world_builder is build_world:
             world_builder = partial(

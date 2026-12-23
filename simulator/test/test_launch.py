@@ -786,3 +786,10 @@ def test_the_worlds_notes_reach_the_backend_as_launch_notes(tmp_path: Path) -> N
     thread.join(timeout=30)
     notes = rig.starts()[0]["environment"][launch.LAUNCH_NOTES_VARIABLE]
     assert "a launch note" in notes.splitlines()
+
+
+def test_the_backend_is_told_the_port(tmp_path: Path) -> None:
+    """The port given to the launcher wins over the one in the environment."""
+    launcher = Launcher(environ={"ASTROMETRICS_PORT": "5000"}, root=tmp_path, port=5100)
+
+    assert launcher.environ["ASTROMETRICS_PORT"] == "5100"

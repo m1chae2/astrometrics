@@ -33,6 +33,7 @@ from scipy.ndimage import shift as subpixel_shift
 from scipy.signal import fftconvolve
 
 from astrometricslib import Astrometrics
+from astrometricslib.foundation.run_bases import StarWidthEstimator, star_width_on_scale
 from astrometricslib.models.quality.image_measurements import FoundStars
 from astrometricslib.models.tuned_parameter import EvidenceStatus
 from astrometricslib.pipelines.astrometry.pre_processing.source_detection import SourceDetector
@@ -806,7 +807,7 @@ def test_measure_stars_gives_the_scores_the_star_width_and_the_circle(
     )
     found = Astrometrics().quality.blocks.measure_stars(str(stack["path"]))
     assert found is not None and found.finder == "astrometry"
-    assert found.star_width_px == pytest.approx(FWHM)
+    assert found.star_width_px == pytest.approx(star_width_on_scale(FWHM, StarWidthEstimator.STACK_SIRIL))
     assert found.aperture_radius_px is not None and found.aperture_radius_px > 0
     assert found.star_count == len(found.stars) > 0
     scores = found.stars[0].point_source

@@ -1,26 +1,22 @@
-"""Purpose: `control.guiding`, the guide camera, pulses and guider models.
+"""Purpose: `observatory.guiding`, the guide camera, pulses and guider models.
 
 Description: Starts and stops this app's own guide loop, takes guide
 exposures, computes the pulse that corrects a measured drift and follows
 the guiding going on now (its root-mean-square (RMS) error, through the
 guiding driver the ``guiding_protocol`` setting picks). It runs the
 guider calibrations (the pulse-to-pixel calibration, the declination
-backlash probe and the guide exposure test). `get_status` reads the saved
-calibration, the saved periodic error model, the guide camera's plate
-scale and the live guiding; guider calibrations are records, read with
-`query_guider_calibrations` and stored with `create_guider_calibration`.
+backlash probe and the guide exposure test). The saved models and the live
+guiding are the ``guiding`` part of `observatory.get_status`.
 Pulses and guide exposures need `AUTOGUIDING` to be `AUTHORITATIVE`. The
 mount's periodic error model is fitted by
-``review.guiding.measure_spectrum``.
+``review.guiding.record_spectrum``.
 """
 
 from typing import Any
 
-from astrometricslib.arguments import Page
 from astrometricslib.exceptions import ConfigurationError, ExternalServiceError
 from astrometricslib.parameters import resolve_parameter
-from wayfindinglib.api.control.context import ControlChild
-from wayfindinglib.models.control_status import GuidingStatus
+from wayfindinglib.api.observatory.context import ControlChild
 from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCalibration
 from wayfindinglib.models.session.correction_result import GuidingCorrection
 from wayfindinglib.models.session.guide_exposure_ladder import GuideExposureLadder
@@ -37,35 +33,7 @@ __all__ = ["GuidingControl"]
 class GuidingControl(ControlChild):
     """Operate the guide camera and the guider's saved models."""
 
-    def get_status(self, include: list[str] | None = None) -> GuidingStatus:
-        """Read the saved guider models, and the guiding going on now.
-
-        Owner:
-            wayfindinglib.tasks.control_tasks.control_status.read_guiding_status
-
-        Parameters
-        ----------
-        include : `list` [`str`], optional
-            Sections to read: ``calibration`` (the pulse-to-pixel
-            calibration), ``spectrum_analysis`` (the mount's periodic error
-            and backlash model), ``plate_scale`` (the guide camera's
-            arcseconds per pixel) and ``live`` (whether guiding runs, its
-            root-mean-square (RMS) error and newest samples). The first
-            three when omitted; they need no device. ``live`` first reads
-            what the guider measured since the last read, through the
-            guiding driver the active telescope's ``guiding_protocol``
-            names. It stores nothing.
-
-        Returns
-        -------
-        status : `GuidingStatus`
-            The sections read. The others stay `None`.
-        """
-        from wayfindinglib.tasks.control_tasks.control_status import read_guiding_status
-
-        return read_guiding_status(self._context, include)
-
-    def start(self, exposure_s: float | None = None, gain: float | None = None) -> None:
+    def start(self, *, exposure_s: float | None = None, gain: float | None = None) -> None:
         """Start this app's guide loop, which runs until `stop`.
 
         The loop runs on a thread of its own. Each cycle takes a guide
@@ -73,8 +41,9 @@ class GuidingControl(ControlChild):
         through the guiding driver the active telescope's
         ``guiding_protocol`` names. Only the ``simulator`` driver runs a
         loop today: PHD2 runs its own, and the ``internal`` driver cannot
-        measure the guide star yet. ``get_status(include=["live"])`` shows
-        the progress. The loop ends by itself if the mount stops tracking.
+        measure the guide star yet.
+        ``observatory.get_status(parts=["guiding"])`` shows the progress. The
+        loop ends by itself if the mount stops tracking.
 
         Owner:
             wayfindinglib.tasks.control_tasks.live_guiding.start_loop
@@ -115,7 +84,7 @@ class GuidingControl(ControlChild):
 
         live_guiding.stop_loop(self._context)
 
-    def capture(self, exposure_s: float, gain: float | None = None) -> None:
+    def capture(self, exposure_s: float, *, gain: float | None = None) -> None:
         """Take one exposure with the guide camera.
 
         Owner:
@@ -136,68 +105,6 @@ class GuidingControl(ControlChild):
         from wayfindinglib.tasks.control_tasks import hardware_operations
 
         hardware_operations.capture_guide_frame(self._context, exposure_s, gain=gain)
-
-    def query_guider_calibrations(self, limit: int | None = None, offset: int = 0) -> Page[GuiderCalibration]:
-        """List every saved guider calibration, oldest first.
-
-        `get_status` reads only the calibration of the active equipment.
-        This reads them all, for every telescope and camera pairing.
-
-        Owner:
-            wayfindinglib.tasks.control_tasks.control_records.query_guider_calibrations
-
-        Parameters
-        ----------
-        limit : `int`, optional
-            The most records to return. Every one when omitted.
-        offset : `int`, optional
-            How many records to skip.
-
-        Returns
-        -------
-        calibrations : `Page` [`GuiderCalibration`]
-            The saved records in order of ``calibrated_at``.
-        """
-        from wayfindinglib.tasks.control_tasks.control_records import query_guider_calibrations
-
-        return query_guider_calibrations(self._context, limit=limit, offset=offset)
-
-    def create_guider_calibration(
-        self, calibration: GuiderCalibration, force: bool = False
-    ) -> GuiderCalibration:
-        """Save a guider calibration that was measured elsewhere.
-
-        Use this when the numbers come from a tool outside this library,
-        such as PHD2's own calibration, or from a copy of an earlier record.
-        The delegation rules treat the record like one measured here.
-        Nothing is sent to a device.
-
-        Owner:
-            wayfindinglib.tasks.control_tasks.control_records.create_guider_calibration
-
-        Parameters
-        ----------
-        calibration : `GuiderCalibration`
-            The record. Its ``source_note`` says where the numbers came
-            from; its id has at most 100 characters.
-        force : `bool`, optional
-            Replace a saved record that has the same id. `False` refuses
-            instead.
-
-        Returns
-        -------
-        calibration : `GuiderCalibration`
-            The saved record.
-
-        Notes
-        -----
-        Raises `InvalidArgumentError` if a number is out of range, the id
-        or source note is empty or too long, or the id is already saved
-        and `force` is false.
-        """
-        from wayfindinglib.tasks.control_tasks.control_records import create_guider_calibration
-
-        return create_guider_calibration(self._context, calibration, force=force)
 
     def _pulse(self, direction: str, duration_ms: float) -> bool:
         """Send one guide pulse to the mount.
@@ -319,8 +226,8 @@ class GuidingControl(ControlChild):
         camera_id, telescope_id : `str`
             The equipment pairing the calibration belongs to.
         arcsec_per_pixel : `float`
-            Guide camera plate scale (the ``plate_scale`` section of
-            `get_status`).
+            Guide camera plate scale (``plate_scale_arcsec_per_px`` of the
+            guiding status).
         ra_pulse_duration_sec, dec_pulse_duration_sec : `float`, optional
             Length of the test pulse on each axis. `None` works it out from
             the plate scale and the mount's guide rate.

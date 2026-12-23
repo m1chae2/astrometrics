@@ -195,7 +195,7 @@ report = wayfinder.planning.sky.get_visibility([target], until=until)
 ranking = wayfinder.planning.sky.get_tonight_advice()
 ```
 
-Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The `until` argument takes ISO 8601 text, a `datetime` or an Astropy `Time`, and a time with no zone counts as UTC. The call `get_tonight_advice` ranks the targets by what the next hour of each would add. The calls store nothing. The other parts of `wayfinder` are `control` (the devices), `execution` (running an observing session) and `review` (how past nights went).
+Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The `until` argument takes ISO 8601 text, a `datetime` or an Astropy `Time`, and a time with no zone counts as UTC. The call `get_tonight_advice` ranks the targets by what the next hour of each would add. The calls store nothing. The other parts of `wayfinder` are `observatory` (the devices), `execution` (running an observing session) and `review` (how past nights went).
 
 ## Results
 
@@ -327,7 +327,8 @@ target = app.astrometrics.targets.get("M 13")
 reply = app.astrometrics.processing.stacking.run(target["id"])
 if reply["status"] == "running":
     app.wait_for_job(reply["jobId"])
-status = app.wayfinder.control.mount.get_status()
+status = app.wayfinder.observatory.get_status(parts=["mount"])
+print(status["mount"])
 ```
 
 A target or star is passed to these calls by its id. A script that changes the library or connects to the telescope on its own, while the app is open, raises `LibraryInUseError`. Its message names the program that holds the library. There are two ways forward: make the same call through `app.astrometrics` or `app.wayfinder`, or close the app and run the script again. With the app closed, the examples on this page that change the library or control the telescope run as written.

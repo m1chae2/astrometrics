@@ -56,7 +56,6 @@ from wayfindinglib.drivers.indi.mount_writes import (
     WriteKind,
     classify_write,
 )
-from wayfindinglib.drivers.indi.pyindi_compatibility import INDI_ERRORS
 from wayfindinglib.drivers.request_time import asked_at
 from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError
 
@@ -84,6 +83,11 @@ with no request named, when it is ready for the first one."""
 _FOLLOWED_MOUNTS = "followed mounts"
 """Stands in the place of a request id for the list of mounts that the motion
 watch would stop. The owner keeps it, so a new worker can go on watching."""
+
+_EXTERNAL_RECORD = "external record"
+"""Stands in the place of a request id when the session queued something that
+another program did, such as an alignment. The owner then fetches and stores
+it."""
 
 _REFUSALS = (UnsafeMotionError, PermissionDeniedError)
 """Errors that are an answer for the user, not a failed call. They hold only
@@ -314,6 +318,7 @@ def _worker_main(
     parent_pid: int,
     lifeline: Connection | None = None,
     stop_queue: Queue | None = None,
+    commands_allowed: tuple[bool, bool] = (True, True),
 ) -> None:
     """Build the real INDI session and serve requests for it, in-process.
 
@@ -349,6 +354,8 @@ def _worker_main(
         `serve_requests`.
     stop_queue : `multiprocessing.Queue`, optional
         Receives the requests that stop something. See `serve_requests`.
+    commands_allowed : `tuple` [`bool`, `bool`], optional
+        What the app may command at the start. See `serve_requests`.
     """
     session = None
     logging.getLogger().addHandler(_ForwardingHandler(result_queue))
@@ -363,12 +370,14 @@ def _worker_main(
             from wayfindinglib.drivers.simulators.indi_simulator import SimulatorIndiInterface
 
             session = SimulatorIndiInterface(config=config)
+            session.on_external_record = lambda: result_queue.put((_EXTERNAL_RECORD, None, None))
         else:
             from wayfindinglib.drivers.indi_interface import IndiInterface
 
             session = RebuildingSession(
                 lambda: IndiInterface(config=config),
                 on_followed_change=lambda names: result_queue.put((_FOLLOWED_MOUNTS, names, None)),
+                on_external_record=lambda: result_queue.put((_EXTERNAL_RECORD, None, None)),
             )
     except Exception:
         # This is the top of the worker process, so any error has to stop
@@ -377,7 +386,9 @@ def _worker_main(
         logger.exception("INDI worker failed to build its session")
 
     try:
-        serve_requests(session, command_queue, result_queue, parent_pid, lifeline, stop_queue)
+        serve_requests(
+            session, command_queue, result_queue, parent_pid, lifeline, stop_queue, commands_allowed
+        )
     finally:
         _close_session_callbacks(session)
 
@@ -419,7 +430,10 @@ class RebuildingSession:
     """
 
     def __init__(
-        self, factory: Any, on_followed_change: Callable[[tuple[str, ...]], None] | None = None
+        self,
+        factory: Any,
+        on_followed_change: Callable[[tuple[str, ...]], None] | None = None,
+        on_external_record: Callable[[], None] | None = None,
     ) -> None:
         """Build the first client.
 
@@ -430,8 +444,11 @@ class RebuildingSession:
         on_followed_change : `~collections.abc.Callable`, optional
             Called with the mounts the motion watch would stop, when they
             change.
+        on_external_record : `~collections.abc.Callable`, optional
+            Called when a client queued something another program did.
         """
         self._factory = factory
+        self._on_external_record = on_external_record
         # A stop on its own thread may need a new client while the request
         # thread swaps one in.
         self._swap_lock = threading.RLock()
@@ -449,6 +466,7 @@ class RebuildingSession:
         """
         client = self._factory()
         client.supports_rebuild = True
+        client.on_external_record = self._on_external_record
         if previous is not None:
             client.connection_manager.adopt_state_from(previous.connection_manager)
             client._connection_loss_reported = previous._connection_loss_reported
@@ -536,14 +554,7 @@ class RebuildingSession:
         old = self._client
         if not getattr(old, "stale_client", False):
             return
-        try:
-            old._expected_disconnect = True
-            old.close_callbacks()
-            old.disconnectServer()
-        except INDI_ERRORS as close_error:
-            # The old client is being dropped anyway, so closing it is best
-            # effort.
-            logger.debug("Closing the stale INDI client failed: %s", close_error)
+        old.close_session()
         self._client = self._new_client(old)
         del old
         self._client.connect_to_server()
@@ -623,6 +634,7 @@ def serve_requests(
     parent_pid: int,
     lifeline: Connection | None = None,
     stop_queue: Queue | None = None,
+    commands_allowed: tuple[bool, bool] = (True, True),
 ) -> None:
     """Read requests and call them on `session` until told to stop.
 
@@ -649,7 +661,15 @@ def serve_requests(
     stop_queue : `multiprocessing.Queue`, optional
         A lane of its own for the requests that stop something. Each of them
         runs on its own thread, so none waits for another call.
+    commands_allowed : `tuple` [`bool`, `bool`], optional
+        Whether the app has the mount, and whether it has any device. The
+        session is told before the first request is read, so no command runs
+        in the wrong mode. It does not come through a queue: a change of the
+        mode uses the faster one and could overtake it, and the old mode
+        would then win.
     """
+    if not all(commands_allowed) and hasattr(session, "set_commands_allowed"):
+        session.set_commands_allowed(*commands_allowed)
     stops = _StopRecord()
     if stop_queue is not None:
         threading.Thread(
@@ -790,7 +810,12 @@ class IndiWorkerClient:
     replaces) until the worker responds or `timeout` elapses.
     """
 
-    def __init__(self, testing: bool = False, worker_target: Any = None) -> None:
+    def __init__(
+        self,
+        testing: bool = False,
+        worker_target: Any = None,
+        on_external_record: Callable[[], None] | None = None,
+    ) -> None:
         """Set up the client; the worker process itself starts on first use.
 
         Starting the worker process is deliberately deferred to the first
@@ -813,8 +838,13 @@ class IndiWorkerClient:
             default, `_worker_main`.
             Exists so tests can run the real IPC plumbing against a trivial
             stand-in session instead of real INDI hardware.
+        on_external_record : `~collections.abc.Callable`, optional
+            Called when the worker says that another program did something
+            to store. It runs on the thread that also hands out the answers
+            of stops, so it may only leave a note.
         """
         self._testing = testing
+        self._on_external_record = on_external_record
         self._worker_target = worker_target or _worker_main
         self._context = multiprocessing.get_context("spawn")
         self._command_queue: Queue | None = None
@@ -885,6 +915,7 @@ class IndiWorkerClient:
                 os.getpid(),
                 lifeline_reader,
                 self._stop_queue,
+                self._commands_allowed,
             ),
             name="IndiWorker",
             daemon=True,
@@ -904,7 +935,7 @@ class IndiWorkerClient:
             self._process.kill()
             self._process.join(timeout=2.0)
         with self._pending_lock:
-            mount_is_ours, any_is_ours = self._commands_allowed
+            mount_is_ours, _ = self._commands_allowed
             again = dict(self._pending_stops) if mount_is_ours else {}
             lost = [self._pending.pop(key) for key in list(self._pending) if key not in again]
             self._pending_stops = dict(again)
@@ -913,9 +944,6 @@ class IndiWorkerClient:
             self._worker_is_ready = False
             self._busy_until = 0.0
         self._start_process()
-        if not (mount_is_ours and any_is_ours):
-            # On the queue of the calls that come next, so it runs before them.
-            self._command_queue.put(("", "set_commands_allowed", self._commands_allowed, {}, 0, ()))
         if mount_is_ours and self._followed_mounts:
             logger.warning("The new INDI worker goes on watching %s.", ", ".join(self._followed_mounts))
             self._stop_queue.put(("", "resume_motion_watch", (list(self._followed_mounts),), {}, 0, ()))
@@ -983,6 +1011,10 @@ class IndiWorkerClient:
             if request_id == _TAKEN:
                 if result_queue is self._result_queue:
                     self._note_taken(result)
+                continue
+            if request_id == _EXTERNAL_RECORD:
+                if self._on_external_record is not None:
+                    self._on_external_record()
                 continue
             if request_id == _FOLLOWED_MOUNTS:
                 if result_queue is self._result_queue:

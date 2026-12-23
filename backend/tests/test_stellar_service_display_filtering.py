@@ -989,7 +989,7 @@ def test_online_catalog_sources_name_the_drivers_that_failed() -> None:
 def test_deep_catalog_status_adds_the_install_command() -> None:
     """The status the UI sees names the command that downloads the catalog."""
     service = _service()
-    service.wayfinder.planning.catalogs.get_deep_status.return_value = DeepCatalogStatus(
+    service.wayfinder.planning.catalogs.query_sources.return_value.deep_catalog = DeepCatalogStatus(
         installed=False, complete=False, star_count=0, pixels_downloaded=0, size_megabytes=0.0
     )
 

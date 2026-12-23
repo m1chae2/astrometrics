@@ -20,7 +20,7 @@ from wayfindinglib.tasks.execution_tasks.session_recorder import ObservationSess
 from wayfindinglib.tasks.execution_tasks.session_runner import abort_session, advance_session
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
     from wayfindinglib.drivers.butler import DiskButler
     from wayfindinglib.models.session.observation_session import ObservationSession
 

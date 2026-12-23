@@ -36,16 +36,17 @@ def _service(offline: bool) -> TelescopeService:
     """
     wayfinder = MagicMock()
     if offline:
-        wayfinder.control.mount.get_status.side_effect = ExternalServiceError("offline", report="status")
+        wayfinder.observatory.get_status.side_effect = ExternalServiceError("offline", report="status")
     else:
-        wayfinder.control.mount.get_status.return_value = SimpleNamespace(
+        wayfinder.observatory.get_status.return_value.mount = SimpleNamespace(
             ra_deg=None,
             dec_deg=None,
             altitude_deg=None,
             azimuth_deg=None,
+            last_alignment_at=None,
             model_dump=lambda **_: {"connectionStatus": "Connected"},
         )
-        wayfinder.control.imaging.get_status.return_value.camera_status = "Idle"
+        wayfinder.observatory.get_status.return_value.imaging.camera_status = "Idle"
     return TelescopeService(wayfinder=wayfinder)
 
 
@@ -56,12 +57,13 @@ def test_the_poll_interval_follows_the_last_poll() -> None:
     service.get_status()
     assert service.poll_interval_seconds == OFFLINE_POLL_SECONDS
 
-    service.wayfinder.control.mount.get_status.side_effect = None
-    service.wayfinder.control.mount.get_status.return_value = SimpleNamespace(
+    service.wayfinder.observatory.get_status.side_effect = None
+    service.wayfinder.observatory.get_status.return_value.mount = SimpleNamespace(
         ra_deg=None,
         dec_deg=None,
         altitude_deg=None,
         azimuth_deg=None,
+        last_alignment_at=None,
         model_dump=lambda **_: {"connectionStatus": "Connected"},
     )
     service.get_status()
@@ -71,7 +73,7 @@ def test_the_poll_interval_follows_the_last_poll() -> None:
 def test_a_disconnected_mount_answer_counts_as_offline() -> None:
     """A mount that answers ``Disconnected`` is offline, too."""
     service = _service(offline=False)
-    service.wayfinder.control.mount.get_status.return_value.model_dump = lambda **_: {
+    service.wayfinder.observatory.get_status.return_value.mount.model_dump = lambda **_: {
         "connectionStatus": "Disconnected"
     }
     service.get_status()
@@ -84,7 +86,7 @@ def test_the_status_call_reuses_a_fresh_poll(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(telescope_module, "time", SimpleNamespace(monotonic=lambda: now[0]))
     service = _service(offline=False)
     polled = service.get_status()
-    mount_status = service.wayfinder.control.mount.get_status
+    mount_status = service.wayfinder.observatory.get_status
 
     now[0] += ONLINE_POLL_SECONDS - 0.1
     assert service.get_recent_status() == polled
@@ -99,7 +101,7 @@ def test_the_status_call_polls_when_nothing_was_polled_yet() -> None:
     """With no earlier poll, the call polls."""
     service = _service(offline=False)
     service.get_recent_status()
-    assert service.wayfinder.control.mount.get_status.call_count == 1
+    assert service.wayfinder.observatory.get_status.call_count == 1
 
 
 def _run_loop(monkeypatch: pytest.MonkeyPatch, telescope_service: MagicMock, iterations: int) -> None:

@@ -64,7 +64,7 @@ def test_documentation_service_api_docs() -> None:
 
     way_doc = service.get_doc_topic("api/wayfindinglib.rst")
     assert "wayfindinglib" in way_doc["title"]
-    assert "ObservatoryControl" in way_doc["content"]
+    assert "Observatory" in way_doc["content"]
 
     stub_doc = service.get_doc_topic("generated/astrometricslib.Astrometrics.rst")
     assert "Astrometrics" in stub_doc["title"]

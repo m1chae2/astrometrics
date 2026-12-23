@@ -137,7 +137,9 @@ def suggest_remediation(tool_name: str, message: str) -> dict[str, Any]:
     if "filter" in text:
         return {
             "suggestion": "Requested filter wheel slot is unknown or unconfigured.",
-            "recommended_tool": "call_mcp_tool('wayfindinglib-core', 'observatory_imaging_status', {})",
+            "recommended_tool": (
+                "call_mcp_tool('astrometrics-backend', 'observatory_get_status', {'parts': ['imaging']})"
+            ),
         }
     if "syntax" in text or "unexpected" in text:
         return {
@@ -707,7 +709,7 @@ async def _telescope_status() -> dict[str, Any]:
 
     The backend's status already holds the pointing, tracking, pier side,
     park state, tracking rate, temperatures, focuser and filter, as
-    `control.mount.status` reads them.
+    `observatory.get_status` reads them.
 
     Returns
     -------

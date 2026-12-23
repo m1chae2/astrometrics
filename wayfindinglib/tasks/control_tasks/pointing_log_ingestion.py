@@ -29,7 +29,7 @@ from wayfindinglib.analytics.pointing_model import fit_pointing_model
 from wayfindinglib.models.session.telemetry import MountPointingModel
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
 
 
 def compute_pointing_model(

@@ -15,22 +15,14 @@ telescope and camera are those of the active setup. Otherwise
 ``[Observatory.Telescope] active_telescope`` and ``[Observatory.Camera]
 default_primary_camera`` name them.
 
-`get_meridian_flip_delay_min` reads the planning code's meridian-flip
-delay, the minutes past the meridian at which a target needs a flip.
+`get_meridian_flip_delay_min` gives planning the minutes past the meridian
+at which a target needs a flip, from the telescope's one flip setting.
 """
 
 import logging
-from typing import Any
 
 from astrometricslib import AppConfiguration, Camera, GuideScope, Telescope
 from astrometricslib.exceptions import ConfigurationError
-from astrometricslib.parameters import (
-    EquipmentKind,
-    ParameterRole,
-    ParameterSource,
-    TunedParameter,
-    resolve_parameter,
-)
 from wayfindinglib.models.equipment_and_site.driver_protocols import (
     CAMERA_PROTOCOLS,
     FILTER_WHEEL_PROTOCOLS,
@@ -58,18 +50,6 @@ ACTIVE_CAMERA_KEY = "default_primary_camera"
 ACTIVE_GUIDE_CAMERA_KEY = "default_guide_camera"
 GUIDE_SCOPE_SECTION = "Observatory.GuideScope"
 ACTIVE_GUIDE_SCOPE_KEY = "active_guide_scope"
-
-DEFAULT_MERIDIAN_FLIP_DELAY_MIN = TunedParameter(
-    name="wayfinding.default_meridian_flip_delay_min",
-    default=5.0,
-    unit="min",
-    description="Meridian-flip delay used when the configuration does not set one.",
-    role=ParameterRole.MEASUREMENT,
-    source=ParameterSource.EQUIPMENT_PROFILE,
-    equipment=frozenset({EquipmentKind.MOUNT, EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
-    register_entry="WAY-D131",
-)
-"""Meridian-flip delay used when the configuration does not set one."""
 
 
 def list_telescopes(config: AppConfiguration) -> list[Telescope]:
@@ -189,7 +169,7 @@ def get_active_guide_camera_id(config: AppConfiguration) -> str | None:
     return config.get_value(CAMERA_SECTION, ACTIVE_GUIDE_CAMERA_KEY)
 
 
-def _validate_protocol(entity_kind: str, entity_name: str, field_name: str, protocol: str) -> None:
+def check_protocol(entity_kind: str, entity_name: str, field_name: str, protocol: str) -> None:
     """Raise a clear error if a configured protocol name has no driver.
 
     Checked at catalog-load time rather than left to fail the first
@@ -233,14 +213,12 @@ def get_equipment_catalog(config: AppConfiguration) -> EquipmentCatalog:
     guide_scopes = list_guide_scopes(config)
 
     for telescope in telescopes:
-        _validate_protocol("Telescope", telescope.name, "mount_protocol", telescope.mount_protocol)
-        _validate_protocol("Telescope", telescope.name, "focuser_protocol", telescope.focuser_protocol)
-        _validate_protocol(
-            "Telescope", telescope.name, "filter_wheel_protocol", telescope.filter_wheel_protocol
-        )
-        _validate_protocol("Telescope", telescope.name, "guiding_protocol", telescope.guiding_protocol)
+        check_protocol("Telescope", telescope.name, "mount_protocol", telescope.mount_protocol)
+        check_protocol("Telescope", telescope.name, "focuser_protocol", telescope.focuser_protocol)
+        check_protocol("Telescope", telescope.name, "filter_wheel_protocol", telescope.filter_wheel_protocol)
+        check_protocol("Telescope", telescope.name, "guiding_protocol", telescope.guiding_protocol)
     for camera in cameras:
-        _validate_protocol("Camera", camera.name, "protocol", camera.protocol)
+        check_protocol("Camera", camera.name, "protocol", camera.protocol)
 
     active_telescope_id = get_active_telescope_id(config)
     if active_telescope_id not in {t.id for t in telescopes}:
@@ -275,26 +253,24 @@ def get_equipment_catalog(config: AppConfiguration) -> EquipmentCatalog:
     )
 
 
-def get_meridian_flip_delay_min(config: Any) -> float:
-    """Return the meridian-flip delay the planning code uses, in minutes.
+def get_meridian_flip_delay_min(config: AppConfiguration | None) -> float:
+    """Return how long after the meridian the mount flips, in minutes.
 
-    Read from ``meridian_flip_delay_min`` in ``[Observatory.Telescope]``.
+    Worked out from ``flip_hour_angle_deg`` of the active telescope, the one
+    meridian-flip setting.
 
     Parameters
     ----------
-    config : `AppConfiguration`
+    config : `AppConfiguration` or `None`
         The application configuration.
 
     Returns
     -------
     delay_min : `float`
-        Minutes past the meridian at which a target needs a flip, or
-        `DEFAULT_MERIDIAN_FLIP_DELAY_MIN` when unset.
+        Minutes past the meridian. That of a telescope with no flip setting
+        when no telescope is active.
     """
-    return float(
-        config.app_config.get(
-            TELESCOPE_SECTION,
-            "meridian_flip_delay_min",
-            fallback=str(resolve_parameter(DEFAULT_MERIDIAN_FLIP_DELAY_MIN).value),
-        )
-    )
+    telescope = get_equipment_catalog(config).active_telescope() if config is not None else None
+    if telescope is None:
+        telescope = Telescope(id="", name="", focal_length_mm=1.0)
+    return telescope.meridian_flip_delay_min

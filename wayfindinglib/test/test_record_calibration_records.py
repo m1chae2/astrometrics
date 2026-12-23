@@ -1,7 +1,7 @@
 """Purpose: Tests for storing a guider calibration and a focus model.
 
-Description: ``control.guiding.create_guider_calibration`` and
-``control.imaging.create_focus_model`` save records measured elsewhere.
+Description: ``wayfinder._internal.create_guider_calibration`` and
+``create_focus_model`` save records for the simulator measured elsewhere.
 They must refuse an id that is already saved unless ``force`` is true, and
 they cap the id, the note and the numbers. The tests use a dictionary in
 place of the library's butler, so nothing is written to a real library.
@@ -13,9 +13,8 @@ from typing import Any
 import pytest
 
 from astrometricslib.exceptions import InvalidArgumentError
-from wayfindinglib import FocusModel, GuiderCalibration
-from wayfindinglib.api.control.guiding import GuidingControl
-from wayfindinglib.api.control.imaging import ImagingControl
+from wayfindinglib._internal.observatory import FocusModel, GuiderCalibration
+from wayfindinglib.api.observatory.internal_calls import InternalCalls
 from wayfindinglib.models.equipment_and_site.focus_model import FilterFocusOffset
 
 
@@ -84,51 +83,39 @@ def _focus_model(**changes: Any) -> FocusModel:
 
 
 @pytest.fixture
-def guiding() -> GuidingControl:
-    """Make a guiding child over a dictionary butler.
+def internal() -> InternalCalls:
+    """Make the internal calls over a dictionary butler.
 
     Returns
     -------
-    guiding : `GuidingControl`
-        The child under test.
+    internal : `InternalCalls`
+        The object under test.
     """
-    return GuidingControl(SimpleNamespace(butler=_Butler()))
+    return InternalCalls(SimpleNamespace(butler=_Butler()))
 
 
-@pytest.fixture
-def imaging() -> ImagingControl:
-    """Make an imaging child over a dictionary butler.
-
-    Returns
-    -------
-    imaging : `ImagingControl`
-        The child under test.
-    """
-    return ImagingControl(SimpleNamespace(butler=_Butler()))
-
-
-def test_a_saved_guider_calibration_id_is_refused_unless_forced(guiding: GuidingControl) -> None:
+def test_a_saved_guider_calibration_id_is_refused_unless_forced(internal: InternalCalls) -> None:
     """A second record with the same id needs ``force=True``."""
-    guiding.create_guider_calibration(_calibration())
+    internal.create_guider_calibration(_calibration())
 
     with pytest.raises(InvalidArgumentError, match="already saved"):
-        guiding.create_guider_calibration(_calibration(arcsec_per_pixel=4.0))
-    assert guiding._context.butler.get(
+        internal.create_guider_calibration(_calibration(arcsec_per_pixel=4.0))
+    assert internal._context.butler.get(
         "guider_calibration", {"id": "cal-1"}
     ).arcsec_per_pixel == pytest.approx(3.8)
 
-    replaced = guiding.create_guider_calibration(_calibration(arcsec_per_pixel=4.0), force=True)
+    replaced = internal.create_guider_calibration(_calibration(arcsec_per_pixel=4.0), force=True)
     assert replaced.arcsec_per_pixel == pytest.approx(4.0)
 
 
-def test_a_saved_focus_model_id_is_refused_unless_forced(imaging: ImagingControl) -> None:
+def test_a_saved_focus_model_id_is_refused_unless_forced(internal: InternalCalls) -> None:
     """A second focus model with the same id needs ``force=True``."""
-    imaging.create_focus_model(_focus_model())
+    internal.create_focus_model(_focus_model())
 
     with pytest.raises(InvalidArgumentError, match="already saved"):
-        imaging.create_focus_model(_focus_model(backlash_steps=60))
+        internal.create_focus_model(_focus_model(backlash_steps=60))
 
-    replaced = imaging.create_focus_model(_focus_model(backlash_steps=60), force=True)
+    replaced = internal.create_focus_model(_focus_model(backlash_steps=60), force=True)
     assert replaced.backlash_steps == 60
 
 
@@ -142,11 +129,11 @@ def test_a_saved_focus_model_id_is_refused_unless_forced(imaging: ImagingControl
         {"dec_rate_arcsec_per_s": 1001.0},
     ],
 )
-def test_guider_calibration_limits(guiding: GuidingControl, changes: dict[str, Any]) -> None:
+def test_guider_calibration_limits(internal: InternalCalls, changes: dict[str, Any]) -> None:
     """Too long an id or note, or an absurd number, is refused."""
     with pytest.raises(InvalidArgumentError):
-        guiding.create_guider_calibration(_calibration(**changes))
-    assert guiding._context.butler.records == {}
+        internal.create_guider_calibration(_calibration(**changes))
+    assert internal._context.butler.records == {}
 
 
 @pytest.mark.parametrize(
@@ -159,8 +146,8 @@ def test_guider_calibration_limits(guiding: GuidingControl, changes: dict[str, A
         {"filter_offsets": [FilterFocusOffset(filter="Ha", offset_steps=100001)]},
     ],
 )
-def test_focus_model_limits(imaging: ImagingControl, changes: dict[str, Any]) -> None:
+def test_focus_model_limits(internal: InternalCalls, changes: dict[str, Any]) -> None:
     """Too long an id or note, or an absurd number, is refused."""
     with pytest.raises(InvalidArgumentError):
-        imaging.create_focus_model(_focus_model(**changes))
-    assert imaging._context.butler.records == {}
+        internal.create_focus_model(_focus_model(**changes))
+    assert internal._context.butler.records == {}

@@ -11,12 +11,10 @@ below the horizon. It is a `ConflictError`. Its message is a sentence for the
 user, and ``details["reason"]`` is one of the `UnsafeMotionReason` values.
 """
 
-from wayfindinglib.data_access.delegation_policy_reader import DelegationPolicyValidationError
 from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError, UnsafeMotionReason
 from wayfindinglib.models.session.observation_session import PlanRevisionConflictError
 
 __all__ = [
-    "DelegationPolicyValidationError",
     "PlanRevisionConflictError",
     "UnsafeMotionError",
     "UnsafeMotionReason",

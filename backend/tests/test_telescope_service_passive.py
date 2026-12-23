@@ -1,11 +1,13 @@
 """Tests for TelescopeService tracking state detection and target inference."""
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
 from astrometricslib.exceptions import HardwareError
+from wayfindinglib._internal.observatory import MountControlStatus, PolarAlignmentStatus
 
 
 def _imaging_status() -> SimpleNamespace:
@@ -86,11 +88,12 @@ def test_get_status_polls_external_guiding() -> None:
     guiding_service_mock.get_status.return_value = {"history": [{"time": 100, "dra": 0.1, "ddec": -0.1}]}
 
     wayfinder_mock = MagicMock()
-    wayfinder_mock.control.mount.get_status.return_value = SimpleNamespace(
+    wayfinder_mock.observatory.get_status.return_value.mount = SimpleNamespace(
         ra_deg=None,
         dec_deg=None,
         altitude_deg=None,
         azimuth_deg=None,
+        last_alignment_at=None,
         model_dump=lambda **_: {
             "ra": "20h 00m 00s",
             "dec": "+22° 00m 00s",
@@ -98,7 +101,7 @@ def test_get_status_polls_external_guiding() -> None:
             "connectionStatus": "Connected",
         },
     )
-    wayfinder_mock.control.imaging.get_status.return_value = _imaging_status()
+    wayfinder_mock.observatory.get_status.return_value.imaging = _imaging_status()
 
     service = TelescopeService(guiding_service=guiding_service_mock, wayfinder=wayfinder_mock)
     status = service.get_status()
@@ -108,19 +111,39 @@ def test_get_status_polls_external_guiding() -> None:
     assert status["guidingHistory"][0]["dra"] == pytest.approx(0.1)
 
 
-def test_only_the_background_poll_stores_what_other_programs_did() -> None:
-    """A status read stores no syncs or guide samples; `poll` does, once."""
+def test_the_status_passes_on_when_the_newest_alignment_was_made() -> None:
+    """The alignment service hears the time, and the reply has the rest."""
     from backend.services.observatory.telescope_service import TelescopeService
 
     alignment = MagicMock()
     alignment.get_attempts.return_value = {}
     wayfinder = MagicMock()
-    wayfinder.control.mount.get_status.side_effect = HardwareError("The mount is off.")
+    made_at = datetime(2026, 10, 3, tzinfo=UTC)
+    mount = MountControlStatus(
+        tracking_status="Tracking",
+        polar_alignment=PolarAlignmentStatus(status="aligned", total_error_arcsec=12.0),
+        last_alignment_at=made_at,
+    )
+    wayfinder.observatory.get_status.return_value = SimpleNamespace(mount=mount, imaging=_imaging_status())
     service = TelescopeService(alignment_service=alignment, wayfinder=wayfinder)
 
-    service.get_status()
-    service.get_recent_status()
-    alignment.poll_external_syncs.assert_not_called()
+    status = service.get_status()
 
-    service.poll()
-    alignment.poll_external_syncs.assert_called_once_with()
+    alignment.note_last_alignment.assert_called_once_with(made_at)
+    assert status["polarAlignment"]["totalErrorArcsec"] == pytest.approx(12.0)
+    assert "lastAlignmentAt" not in status
+    wayfinder.observatory.get_status.assert_called_once_with(parts=["mount", "imaging"])
+
+
+def test_an_offline_mount_leaves_the_kept_alignments_alone() -> None:
+    """A failed read says nothing new about the alignments."""
+    from backend.services.observatory.telescope_service import TelescopeService
+
+    alignment = MagicMock()
+    alignment.get_attempts.return_value = {}
+    wayfinder = MagicMock()
+    wayfinder.observatory.get_status.side_effect = HardwareError("The mount is off.")
+
+    TelescopeService(alignment_service=alignment, wayfinder=wayfinder).poll()
+
+    alignment.note_last_alignment.assert_not_called()

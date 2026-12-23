@@ -191,7 +191,7 @@ def _guide_rate(wayfinder: Wayfinder, measurements: Measurements) -> None:
     """
     records = [
         record
-        for record in wayfinder.control.guiding.query_guider_calibrations()
+        for record in wayfinder._internal.query_guider_calibrations()
         if not record.source_note.startswith(SIMULATOR_NOTE_PREFIX)
     ]
     if records:
@@ -201,7 +201,7 @@ def _guide_rate(wayfinder: Wayfinder, measurements: Measurements) -> None:
             Candidate(
                 "newest real record",
                 {"dec_rate_arcsec_per_s": newest.dec_rate_arcsec_per_s},
-                "wayfinder.control.guiding.query_guider_calibrations",
+                "wayfinder._internal.query_guider_calibrations",
                 {},
                 [],
                 f"Guider calibration {newest.id!r}: the mount's Dec guide speed.",
@@ -281,11 +281,11 @@ def _mount_error(wayfinder: Wayfinder, measurements: Measurements) -> None:
     measurements : `Measurements`
         Receives the candidates.
     """
-    result = wayfinder.review.guiding.measure_unguided_error()
+    result = wayfinder._internal.measure_unguided_error()
     summary = result.summary
     nights = list(summary.nights_used)
     date = nights[-1] if nights else None
-    call = "wayfinder.review.guiding.measure_unguided_error"
+    call = "wayfinder._internal.measure_unguided_error"
     periodic = summary.periodic_error
     if periodic is not None:
         measurements.add(
@@ -336,7 +336,7 @@ def _backlash(wayfinder: Wayfinder, measurements: Measurements) -> None:
     measurements : `Measurements`
         Receives the candidate.
     """
-    analysis = wayfinder.review.guiding.measure_spectrum()
+    analysis = wayfinder._internal.measure_spectrum()
     if analysis.dec_backlash_estimate_ms is None:
         measurements.notes.append(f"Dec backlash: no estimate ({analysis.message or 'no message'}).")
         return
@@ -345,7 +345,7 @@ def _backlash(wayfinder: Wayfinder, measurements: Measurements) -> None:
         Candidate(
             "history fit",
             {"backlash_ms": analysis.dec_backlash_estimate_ms},
-            "wayfinder.review.guiding.measure_spectrum",
+            "wayfinder._internal.measure_spectrum",
             {},
             [],
             "The Dec backlash estimate from the guiding spectrum analysis.",
@@ -587,11 +587,11 @@ def _sky(
         The site's longitude, degrees east, for the meridian fallback.
     """
     moment = datetime.fromtimestamp(epoch_seconds, UTC)
-    prediction = wayfinder.review.performance.predict_sky_rate(ra_deg, dec_deg, time=moment)
+    prediction = wayfinder._internal.predict_sky_rate(ra_deg, dec_deg, time=moment)
     moved = ""
     if prediction.sky_rate_adu_per_s_per_px is None and prediction.setting_key and longitude_deg is not None:
         ra_deg = meridian_ra_degrees(epoch_seconds, longitude_deg)
-        prediction = wayfinder.review.performance.predict_sky_rate(ra_deg, dec_deg, time=moment)
+        prediction = wayfinder._internal.predict_sky_rate(ra_deg, dec_deg, time=moment)
         moved = " The target was below the horizon, so the rate is for its declination on the meridian."
     if prediction.sky_rate_adu_per_s_per_px is None:
         measurements.notes.append(f"Sky rate: {prediction.message}")
@@ -602,7 +602,7 @@ def _sky(
         Candidate(
             "history fit",
             {"sky_rate_adu_per_s_per_px": prediction.sky_rate_adu_per_s_per_px},
-            "wayfinder.review.performance.predict_sky_rate",
+            "wayfinder._internal.predict_sky_rate",
             {"ra_deg": ra_deg, "dec_deg": dec_deg, "time": moment.isoformat()},
             [],
             f"Sky model fitted to {prediction.nights_used} nights"
@@ -625,7 +625,7 @@ def _focus(wayfinder: Wayfinder, measurements: Measurements) -> None:
     measurements : `Measurements`
         Receives the candidate.
     """
-    fit = wayfinder.review.performance.measure_focus_temperature()
+    fit = wayfinder._internal.measure_focus_temperature()
     if fit.coefficient_steps_per_c is None:
         measurements.notes.append(f"Focus drift: {fit.message}")
         return
@@ -634,7 +634,7 @@ def _focus(wayfinder: Wayfinder, measurements: Measurements) -> None:
         Candidate(
             "history fit",
             {"steps_per_c": fit.coefficient_steps_per_c},
-            "wayfinder.review.performance.measure_focus_temperature",
+            "wayfinder._internal.measure_focus_temperature",
             {},
             list(fit.nights_used),
             f"Best focus moves {fit.coefficient_steps_per_c:.2f} focuser steps per degree C.",

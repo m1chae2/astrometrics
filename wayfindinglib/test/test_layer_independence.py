@@ -26,7 +26,7 @@ from wayfindinglib.test.import_probe import (
 
 
 def test_control_and_planning_work_without_loading_execution() -> None:
-    """Using `control` and `planning` loads no Execution module.
+    """Using `observatory` and `planning` loads no Execution module.
 
     The child builds both sub-APIs over one storage, asks Control for a
     safety assessment and has Planning build an empty session for the
@@ -36,13 +36,13 @@ def test_control_and_planning_work_without_loading_execution() -> None:
         """
         from datetime import UTC, datetime
 
-        from wayfindinglib.api.control import ObservatoryControl
+        from wayfindinglib.api.observatory import Observatory
         from wayfindinglib.api.planning import ObservationPlanning
         from wayfindinglib.drivers.butler import DiskButler
 
         butler = DiskButler(app_config=config)
-        control = ObservatoryControl(config=config, butler=butler)
-        assessment = control.safety._assess({}, datetime.now(UTC))
+        observatory = Observatory(config=config, butler=butler)
+        assessment = observatory.safety._assess({}, datetime.now(UTC))
         assert not assessment.permits_observing()
 
         planning = ObservationPlanning(config, butler)
@@ -51,7 +51,7 @@ def test_control_and_planning_work_without_loading_execution() -> None:
         """
     )
 
-    assert {"wayfindinglib.api.control", "wayfindinglib.api.planning"} <= loaded
+    assert {"wayfindinglib.api.observatory", "wayfindinglib.api.planning"} <= loaded
     assert modules_within(loaded, EXECUTION_PACKAGES) == []
 
 

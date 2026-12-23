@@ -93,7 +93,7 @@ def tune_new_position(inputs: TuningInputs) -> TuningResult:
     TuningSkippedError
         If too few slews were recorded or their distances show no two kinds.
     """
-    context = inputs.service("wayfinder").control._context
+    context = inputs.service("wayfinder").observatory._context
     positions = slew_end_positions(context)
     separations = consecutive_separations_deg(positions)
     if not separations:

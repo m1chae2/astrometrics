@@ -1,15 +1,15 @@
-"""Purpose: The state that `ObservatoryControl` and its children share.
+"""Purpose: The state that `Observatory` and its children share.
 
-Description: `ControlContext` holds what every part of `control` needs:
+Description: `ControlContext` holds what every part of `observatory` needs:
 the configuration, the `DiskButler` that stores records, the correction
 settings, the safety monitor, the shared `Astrometrics` handle, the store
 of alignment and guiding records, and the hardware drivers. The drivers
 are built on first use, so building a context never touches hardware.
 
-`ObservatoryControl` builds one context and hands it to each of its seven
+`Observatory` builds one context and hands it to each of its six
 children. The children and the task functions under
 `wayfindinglib.tasks.control_tasks` read the context; none of them holds
-a reference back to `control`. Setting a driver on `control` (as tests
+a reference back to `observatory`. Setting a driver on `observatory` (as tests
 and the backend do) sets it here, so every child sees the change.
 
 The context also answers the small lookups several children need: the
@@ -33,6 +33,7 @@ from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_cat
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.models.session.correction_config import CorrectionConfig
 from wayfindinglib.tasks.control_tasks.capture_runs import CaptureRuns
+from wayfindinglib.tasks.control_tasks.external_alignment import ExternalRecorder, store_external_records
 from wayfindinglib.tasks.control_tasks.live_guiding import LiveGuidingMonitor
 from wayfindinglib.tasks.control_tasks.safety_monitor import SafetyMonitor
 
@@ -98,7 +99,7 @@ class MotionStop:
 
 
 class ControlContext:
-    """Configuration, storage and drivers shared by `control` and its children.
+    """Configuration, storage and drivers the groups of `observatory` share.
 
     Parameters
     ----------
@@ -192,7 +193,7 @@ class ControlContext:
         """Each target's frames in their nights, for the list of nights."""
         self._indi_diagnostics: IndiDiagnostics | None = None
         self.motion_stop = MotionStop()
-        """Counts the calls of `control.mount.stop`, which end a centering
+        """Counts the calls of `observatory.mount.stop`, which end a centering
         loop that began before them."""
         self.mount_commands = 0
         """How many commands this app gave the mount."""
@@ -207,6 +208,8 @@ class ControlContext:
         """The thread of this app's guide loop, while one runs."""
         self.guide_loop_stop: threading.Event | None = None
         """Set to end the guide loop that `guide_loop_thread` runs."""
+        self.external_recorder = ExternalRecorder(lambda: store_external_records(self))
+        """Stores, on its own thread, what other programs did to the mount."""
 
     # -- Shared handles --------------------------------------------------
 
@@ -271,7 +274,9 @@ class ControlContext:
                 if self._separate_process:
                     from wayfindinglib.drivers.indi_worker import IndiWorkerClient, IndiWorkerProxy
 
-                    self._worker_client = IndiWorkerClient(testing=simulated)
+                    self._worker_client = IndiWorkerClient(
+                        testing=simulated, on_external_record=self.external_recorder.note
+                    )
                     self._driver = IndiWorkerProxy(self._worker_client)
                 elif simulated:
                     from wayfindinglib.drivers.simulators.indi_simulator import SimulatorIndiInterface
@@ -281,6 +286,8 @@ class ControlContext:
                     from wayfindinglib.drivers.indi_interface import IndiInterface
 
                     self._driver = IndiInterface(config=self.config)
+                if self._worker_client is None:
+                    self._driver.on_external_record = self.external_recorder.note
                 # A new session has to know the mode before it is used.
                 self._tell_mount_authority(self._driver)
             return self._driver
@@ -609,6 +616,11 @@ class ControlContext:
             self._remote_transfer_settings = None
 
     @property
+    def has_guiding_driver(self) -> bool:
+        """Whether the guiding driver, which connects to a guider, is built."""
+        return self._guiding_driver is not None
+
+    @property
     def guiding_driver(self) -> GuidingDriver:
         """The guiding driver for the active telescope's `guiding_protocol`.
 
@@ -665,7 +677,8 @@ class ControlContext:
         if protocol == "phd2":
             from wayfindinglib.drivers.phd2.phd2_guiding_service import PHD2GuidingService
 
-            return registry[protocol](PHD2GuidingService(self._build_phd2_client()), fallback=pulses)
+            service = PHD2GuidingService(self._build_phd2_client(), on_sample=self.external_recorder.note)
+            return registry[protocol](service, fallback=pulses)
         return registry[protocol](fallback=pulses)
 
     def _build_phd2_client(self) -> PHD2Client:
@@ -716,11 +729,13 @@ class ControlContext:
         """Stop the background work of the drivers built so far, for good.
 
         Builds nothing: a driver that was never asked for has nothing
-        running. This includes the INDI worker process, if one was
-        started, and this app's guide loop. Safe to call more than once.
+        running. This includes the INDI worker process or the connection
+        this process holds itself, and this app's guide loop. Safe to call
+        more than once.
         """
         if self.guide_loop_stop is not None:
             self.guide_loop_stop.set()
+        self.external_recorder.close()
         with self._guiding_driver_lock:
             guiding_driver = self._guiding_driver
             port_forward, self._phd2_port_forward = self._phd2_port_forward, None
@@ -731,8 +746,11 @@ class ControlContext:
         with self._driver_lock:
             worker_client = self._worker_client
             self._worker_client = None
+            driver = self._driver
         if worker_client is not None:
             worker_client.stop()
+        elif not self._separate_process and hasattr(driver, "close_session"):
+            driver.close_session()
 
     @property
     def indi_diagnostics(self) -> IndiDiagnostics | None:
@@ -1042,14 +1060,14 @@ def require_text(**texts: str) -> None:
 
 
 class ControlChild:
-    """Base of the `control` children: each holds the shared context.
+    """Base of the `observatory` children: each holds the shared context.
 
     Parameters
     ----------
     context : `ControlContext`
-        The state shared by `control` and all its children.
+        The state shared by `observatory` and all its children.
     """
 
     def __init__(self, context: ControlContext) -> None:
-        """Keep the shared context. A child holds no reference to `control`."""
+        """Keep the shared context, and no reference to `observatory`."""
         self._context = context

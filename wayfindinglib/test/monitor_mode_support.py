@@ -34,6 +34,7 @@ from wayfindinglib.drivers.interfaces.filter_wheel_driver import FilterWheelDriv
 from wayfindinglib.drivers.interfaces.focuser_driver import FocuserDriver
 from wayfindinglib.drivers.interfaces.guiding_driver import GuidingDriver
 from wayfindinglib.drivers.interfaces.mount_driver import MountDriver, MountStatus
+from wayfindinglib.models.equipment_and_site.enclosure import EnclosureState
 from wayfindinglib.models.planning.observation_package import ExposureRequest, FrameType
 from wayfindinglib.models.policy.safety import SafetyAssessment, SafetyVerdict
 from wayfindinglib.models.session.observation_session import (
@@ -118,8 +119,8 @@ COMMAND_DRIVER_METHODS = frozenset({
 
 SAMPLE_ARGUMENTS: dict[str, dict[str, Any]] = {
     "observatory_equipment_set_device_property": {
-        "device_name": "Telescope Simulator",
-        "property_name": "TELESCOPE_TRACK_MODE",
+        "device": "Telescope Simulator",
+        "name": "TELESCOPE_TRACK_MODE",
         "value": "On",
         "element": "TRACK_SIDEREAL",
     },
@@ -130,7 +131,7 @@ SAMPLE_ARGUMENTS: dict[str, dict[str, Any]] = {
     "observatory_guiding_stop": {},
     "observatory_imaging_capture": {"exposure_s": 1.0},
     "observatory_imaging_move_focuser": {"steps": 10},
-    "observatory_imaging_set_filter": {"name": "L"},
+    "observatory_imaging_set_filter": {"filter": "L"},
     "observatory_imaging_stop": {},
     "observatory_mount_stop": {},
     "observatory_mount_move": {"direction": "north"},
@@ -148,7 +149,7 @@ SAMPLE_ARGUMENTS: dict[str, dict[str, Any]] = {
 its session from `make_night_session`."""
 
 CHILD_PREFIXES = ("mount", "imaging", "guiding", "remote", "safety", "equipment")
-"""The children of `Wayfinder.control` that hold operations."""
+"""The children of `Wayfinder.observatory` that hold operations."""
 
 
 def command_tool_names() -> list[str]:
@@ -213,12 +214,13 @@ def resolve_tool(wayfinder: Any, tool_name: str) -> Any:
     Returns
     -------
     method : `Callable`
-        The bound method, such as ``wayfinder.control.mount.slew``.
+        The bound method, such as ``wayfinder.observatory.mount.slew``.
 
     Raises
     ------
     KeyError
-        If the name matches no child of `control` and is not an execution tool.
+        If the name matches no child of `observatory` and is not an execution
+        tool.
     """
     if tool_name.startswith("execution_"):
         return getattr(wayfinder.execution, tool_name.removeprefix("execution_"))
@@ -226,7 +228,7 @@ def resolve_tool(wayfinder: Any, tool_name: str) -> Any:
         prefix = f"observatory_{child}_"
         if tool_name.startswith(prefix):
             name = tool_name.removeprefix(prefix)
-            child_object = getattr(wayfinder.control, child)
+            child_object = getattr(wayfinder.observatory, child)
             return getattr(child_object, name if hasattr(child_object, name) else f"_{name}")
     raise KeyError(tool_name)
 
@@ -284,25 +286,13 @@ def force_safe_assessment(wayfinder: Any, monkeypatch: Any) -> None:
     wayfinder : `Wayfinder`
         Unused; kept so the callers read the same.
     monkeypatch : `pytest.MonkeyPatch`
-        Wraps the queue's safety read and undoes the change after the test.
+        Undoes the forced verdict after the test.
     """
-    from wayfindinglib.tasks.control_tasks.control_status import read_safety_status as real_status
-
-    def status(context: Any, include: list[str] | None = None, capability: Any = None) -> Any:
-        """Read the real status, with its assessment replaced by "safe".
-
-        Returns
-        -------
-        result : `SafetyStatus`
-            The status.
-        """
-        result = real_status(context, include, capability)
-        if include and "assessment" in include:
-            result.assessment = SafetyAssessment(verdict=SafetyVerdict.SAFE)
-        return result
-
-    # Named by text: the imaging queue reads the name it imported.
-    monkeypatch.setattr("wayfindinglib.tasks.execution_tasks.imaging_queue.read_safety_status", status)
+    # Named by text: the imaging queue asks this function for the verdict.
+    monkeypatch.setattr(
+        "wayfindinglib.tasks.control_tasks.hardware_operations.refresh_safety_assessment",
+        lambda context: SafetyAssessment(verdict=SafetyVerdict.SAFE),
+    )
 
 
 class RecordingDrivers:
@@ -346,6 +336,9 @@ class RecordingDrivers:
         self.indi_session = MagicMock()
         self.indi_session.set_property.return_value = True
         self.indi_session.status = {}
+        self.indi_session.get_device_names.return_value = []
+        self.indi_session.get_polar_alignment_status.return_value = {"status": "idle"}
+        self.indi_session.get_weather_readings.return_value = {}
         self._previous = {name: getattr(context, name) for name in self.REPLACED_ATTRIBUTES}
         self.context._mount_driver = self.drivers["mount"]
         self.context._focuser_driver = self.drivers["focuser"]
@@ -367,6 +360,8 @@ class RecordingDrivers:
             mock.disconnect = AsyncMock(return_value=True)
         for camera in ("camera", "guide_camera"):
             self.drivers[camera].get_last_image = AsyncMock(return_value=None)
+        self.drivers["mount"].get_observer_location = AsyncMock(return_value=None)
+        self.drivers["enclosure"].get_state = AsyncMock(return_value=EnclosureState.UNKNOWN)
         # The guide loop starts only when the mount says it tracks.
         self.drivers["mount"].get_status = AsyncMock(
             return_value=MountStatus(

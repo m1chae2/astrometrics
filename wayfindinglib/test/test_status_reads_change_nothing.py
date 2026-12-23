@@ -1,11 +1,10 @@
 """Purpose: Prove that a status read commands nothing and stores nothing.
 
-Description: Every `get_status` of `Wayfinder.control` is read with every
-section it has, in monitor mode and in controller mode, while another guider
-delivers new samples. Recording drivers show any command or connect, and the
-wayfinding database is compared before and after. Storing the samples is the
-job of `review.alignment.record_external`, which the backend's background
-loop calls.
+Description: Every part of `observatory.get_status` is read, in monitor mode
+and in control mode, while another guider delivers new samples. Recording
+drivers show any command or connect, and the wayfinding database is compared
+before and after. Storing the samples is the job of the recorder that hears
+about them when they arrive (`external_alignment.ExternalRecorder`).
 """
 
 import sqlite3
@@ -18,13 +17,13 @@ from astrometricslib import AppConfiguration
 from wayfindinglib import Wayfinder
 from wayfindinglib.drivers.interfaces.guiding_driver import GuidingReading
 from wayfindinglib.models.equipment_and_site.enclosure import EnclosureState
-from wayfindinglib.models.policy.delegation import ObservatoryCapability
 from wayfindinglib.models.session.telemetry import GuidingSample, GuidingSampleSource
-from wayfindinglib.tasks.control_tasks import control_status
+from wayfindinglib.tasks.control_tasks.control_status import STATUS_PARTS
+from wayfindinglib.tasks.control_tasks.external_alignment import store_external_records
 from wayfindinglib.test import monitor_mode_support as support
 
 
-@pytest.fixture(params=["monitor", "controller"])
+@pytest.fixture(params=["monitor", "control"])
 def wayfinder(request: pytest.FixtureRequest) -> Wayfinder:
     """Build a `Wayfinder` in one of the modes, with recording drivers.
 
@@ -34,7 +33,7 @@ def wayfinder(request: pytest.FixtureRequest) -> Wayfinder:
         Its guider reports one new sample at each read.
     """
     wayfinder = Wayfinder(AppConfiguration())
-    wayfinder.recording = support.RecordingDrivers(wayfinder.control._context)
+    wayfinder.recording = support.RecordingDrivers(wayfinder.observatory._context)
     drivers = wayfinder.recording.drivers
     drivers["guiding"].read_samples = AsyncMock(
         side_effect=lambda: GuidingReading(
@@ -42,6 +41,7 @@ def wayfinder(request: pytest.FixtureRequest) -> Wayfinder:
             source=GuidingSampleSource.PHD2_LIVE,
         )
     )
+    drivers["mount"].get_observer_location = AsyncMock(return_value=None)
     drivers["camera"].get_sensor_temperature_c = AsyncMock(return_value=-10.0)
     drivers["filter_wheel"].get_names = AsyncMock(return_value=["L"])
     drivers["filter_wheel"].get_current_filter = AsyncMock(return_value="L")
@@ -53,26 +53,26 @@ def wayfinder(request: pytest.FixtureRequest) -> Wayfinder:
     session.get_device_properties.return_value = {}
     session.drain_external_syncs.return_value = []
     session.drain_polar_alignment.return_value = None
-    wayfinder.control.safety.set_mode(request.param, note="test of the status reads", shadow_first=True)
+    session.get_polar_alignment_status.return_value = {"status": "idle"}
+    if request.param == "control":
+        wayfinder.observatory.safety.set_mode("shadow")
+    wayfinder.observatory.safety.set_mode(request.param, reason="test of the status reads")
     return wayfinder
 
 
 def _read_everything(wayfinder: Wayfinder) -> None:
-    """Read every section of every status.
+    """Read every part of the status, and check that each answered.
 
     Parameters
     ----------
     wayfinder : `Wayfinder`
         The entry point.
     """
-    control = wayfinder.control
-    control.mount.get_status()
-    control.imaging.get_status(include=list(control_status.IMAGING_SECTIONS))
-    control.guiding.get_status(include=list(control_status.GUIDING_SECTIONS))
-    control.safety.get_status(
-        include=list(control_status.SAFETY_SECTIONS), capability=ObservatoryCapability.AUTOFOCUS
-    )
-    control.equipment.get_status(include=list(control_status.EQUIPMENT_SECTIONS), device_name="Mount")
+    status = wayfinder.observatory.get_status(parts=STATUS_PARTS)
+    # No session log was copied, so only "run" has nothing to say.
+    assert [part for part in STATUS_PARTS if getattr(status, part) is None] == ["run"]
+    assert set(status.device_properties) == {"Mount"}
+    assert status.guiding.live.history
 
 
 def _database(wayfinder: Wayfinder) -> list[str]:
@@ -83,7 +83,7 @@ def _database(wayfinder: Wayfinder) -> list[str]:
     lines : `list` [`str`]
         The database written out as SQL.
     """
-    path = wayfinder.control._context.butler.library_path / "wayfinding.db"
+    path = wayfinder.observatory._context.butler.library_path / "wayfinding.db"
     with closing(sqlite3.connect(path)) as connection:
         return list(connection.iterdump())
 
@@ -104,7 +104,7 @@ def test_status_reads_command_nothing_and_store_nothing(wayfinder: Wayfinder) ->
 
     # Two reads and the recording itself took in one sample each. The same
     # comparison sees the write, so "nothing stored" above means something.
-    wayfinder.review.alignment.record_external()
+    store_external_records(wayfinder.observatory._context)
     stored = set(_database(wayfinder)) - set(before)
     assert sum("INSERT" in line and "phd2_live" in line for line in stored) == 3
 
@@ -112,16 +112,17 @@ def test_status_reads_command_nothing_and_store_nothing(wayfinder: Wayfinder) ->
 def test_a_new_session_is_told_the_mode_before_it_is_used() -> None:
     """A session starts in monitor mode when the saved policy says so."""
     wayfinder = Wayfinder(AppConfiguration(), simulated=True)
-    wayfinder.control.safety.set_mode("monitor", note="test")
-    assert wayfinder.control._context.driver.in_monitor_mode is True
-    wayfinder.control.safety.set_mode("controller", note="test", shadow_first=True)
-    assert wayfinder.control._context.driver.in_monitor_mode is False
+    wayfinder.observatory.safety.set_mode("monitor", reason="test")
+    assert wayfinder.observatory._context.driver.in_monitor_mode is True
+    wayfinder.observatory.safety.set_mode("shadow", reason="test")
+    wayfinder.observatory.safety.set_mode("control", reason="test")
+    assert wayfinder.observatory._context.driver.in_monitor_mode is False
 
 
 def test_a_policy_that_cannot_be_read_counts_as_monitor_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     """The devices can still be read, and nothing is switched on."""
     wayfinder = Wayfinder(AppConfiguration(), simulated=True)
-    context = wayfinder.control._context
+    context = wayfinder.observatory._context
     monkeypatch.setattr(
         context, "delegation_policy", MagicMock(side_effect=sqlite3.OperationalError("locked"))
     )

@@ -2,34 +2,100 @@
 
 Description: Programs such as KStars and Ekos plate solve and sync the
 mount, and run the Polar Alignment Assistant, without asking this app. The
-INDI session sees these as property changes and queues them as records.
-This module empties those queues into the stored alignment records, stores
-the guide samples of another guider with them, and reports the polar
+INDI session sees these as property changes, queues them as records and
+leaves a note with `ExternalRecorder`. The recorder's own thread then
+empties the queues into the stored alignment records, with the guide
+samples of another guider, so neither the thread that listens to the devices
+nor a command ever waits for the database. This module also reports the polar
 alignment, live if one is running and from the last stored run if not.
-
-The work used to sit in the backend's alignment service. It lives here so
-the backend needs neither the INDI session nor the record store.
 """
 
 from __future__ import annotations
 
 import logging
+import sqlite3
+import threading
 import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from astrometricslib.exceptions import AstrometricsError, StorageError
-from wayfindinglib.models.session.telemetry import ExternalAlignmentPoll, PolarAlignmentStatus
+from wayfindinglib.models.session.telemetry import PolarAlignmentStatus
 from wayfindinglib.tasks.control_tasks import live_guiding
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
 
-__all__ = ["poll_external_alignment", "read_polar_alignment"]
+__all__ = ["ExternalRecorder", "read_polar_alignment", "store_external_records"]
 
 logger = logging.getLogger(__name__)
 
+GATHER_SECONDS = 1.0
+"""How long the recorder waits after a note, so records that arrive together
+are stored together. A guider sends about one sample a second."""
 
-def poll_external_alignment(context: ControlContext) -> ExternalAlignmentPoll:
+
+class ExternalRecorder:
+    """Stores what other programs did, on a thread of its own.
+
+    Parameters
+    ----------
+    store : `~collections.abc.Callable`
+        Fetches and stores everything that is waiting.
+    gather_seconds : `float`, optional
+        How long to wait after a note before storing.
+    """
+
+    def __init__(self, store: Callable[[], object], gather_seconds: float = GATHER_SECONDS) -> None:
+        """Keep the work; the thread starts with the first note."""
+        self._store = store
+        self._gather_seconds = gather_seconds
+        self._lock = threading.Lock()
+        self._noted = threading.Event()
+        self._closed = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def note(self) -> None:
+        """Say that something is waiting. Returns at once."""
+        with self._lock:
+            if self._closed.is_set():
+                return
+            self._noted.set()
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._run, name="external-recorder", daemon=True)
+                self._thread.start()
+
+    def _run(self) -> None:
+        """Store after each note; the top of the recorder's thread."""
+        while True:
+            self._noted.wait()
+            if self._closed.wait(self._gather_seconds):
+                return
+            self._noted.clear()
+            try:
+                self._store()
+            except (AstrometricsError, OSError, sqlite3.Error) as error:
+                logger.debug("Could not store what another program did: %s", error)
+            except Exception:  # the top of a background thread: log it, never lose it
+                logger.exception("Storing what another program did failed")
+
+    def close(self, timeout_seconds: float = 2.0) -> None:
+        """Stop the thread for good. Safe to call more than once.
+
+        Parameters
+        ----------
+        timeout_seconds : `float`, optional
+            Longest wait for the thread to end.
+        """
+        with self._lock:
+            self._closed.set()
+            self._noted.set()
+            thread = self._thread
+        if thread is not None:
+            thread.join(timeout=timeout_seconds)
+
+
+def store_external_records(context: ControlContext) -> None:
     """Store the plate-solve syncs and polar alignment runs queued by INDI.
 
     It also stores the guide samples of another guider, such as PHD2. The
@@ -40,21 +106,20 @@ def poll_external_alignment(context: ControlContext) -> ExternalAlignmentPoll:
     context : `ControlContext`
         Supplies the INDI session, the guiding driver and the record store.
 
-    Returns
-    -------
-    poll : `ExternalAlignmentPoll`
-        How many syncs and whether a polar alignment run were stored. A
-        session without these queues (or a storage error) stores nothing.
+    Notes
+    -----
+    A session without these queues (or a storage error) stores nothing. The
+    guide samples are stored only when guiding was read before: this never
+    connects to a guider by itself.
     """
-    try:
-        live_guiding.record_new_samples(context)
-    except AstrometricsError as error:
-        logger.debug("Could not take in the guide samples: %s", error)
+    if context.has_guiding_driver:
+        try:
+            live_guiding.record_new_samples(context)
+        except AstrometricsError as error:
+            logger.debug("Could not take in the guide samples: %s", error)
     driver = context.driver
     if not driver:
-        return ExternalAlignmentPoll()
-    sync_count = 0
-    polar_recorded = False
+        return
     if hasattr(driver, "drain_external_syncs"):
         try:
             sync_records = driver.drain_external_syncs()
@@ -73,7 +138,6 @@ def poll_external_alignment(context: ControlContext) -> ExternalAlignmentPoll:
                     "dec": record.get("dec"),
                     "target_name": target_name,
                 })
-                sync_count += 1
         except (StorageError, ValueError) as error:
             logger.debug("Error polling external syncs: %s", error)
     if hasattr(driver, "drain_polar_alignment"):
@@ -81,10 +145,8 @@ def poll_external_alignment(context: ControlContext) -> ExternalAlignmentPoll:
             polar_record = driver.drain_polar_alignment()
             if polar_record:
                 context.records.record_polar_alignment(polar_record)
-                polar_recorded = True
         except StorageError as error:
             logger.debug("Error polling polar alignment: %s", error)
-    return ExternalAlignmentPoll(sync_count=sync_count, polar_alignment_recorded=polar_recorded)
 
 
 def read_polar_alignment(context: ControlContext) -> PolarAlignmentStatus:

@@ -22,7 +22,7 @@ from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_cat
 from wayfindinglib.models.session.sky_rate_prediction import SkyRatePrediction
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
 
 
 def get_sky_rate_prediction(

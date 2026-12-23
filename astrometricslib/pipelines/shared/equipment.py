@@ -33,10 +33,9 @@ It fills in missing information only: a frame whose header names no camera
 or focal length is matched to it, a header that names no camera is read as
 the default's camera, and a plate-solve scale hint falls back to its pixel
 scale. It also says which stack a screen opens on. It never chooses the
-stack of an analysis run. A settings file written before this key existed
-named a default camera (``[Observatory.Camera] default_primary_camera``);
-`get_default_configuration` turns it into the key once, when exactly one
-stored configuration has that camera.
+stack of an analysis run. Until one is chosen, `get_configuration_in_use`
+answers with the configuration of the setup the settings name as in use, when
+exactly one fits.
 """
 
 import logging
@@ -52,6 +51,9 @@ from astrometricslib._internal.drivers.default_configuration import (
 )
 from astrometricslib._internal.drivers.default_configuration import (
     camera_identities as _camera_identities,
+)
+from astrometricslib._internal.drivers.default_configuration import (
+    get_configuration_in_use as get_configuration_in_use,
 )
 from astrometricslib._internal.drivers.default_configuration import (
     memoized_identity as _memoized_identity,
@@ -520,9 +522,11 @@ def active_telescope_name(config: Any) -> str | None:
     Returns
     -------
     name : `str` or `None`
-        The name, or `None` when the settings name no telescope.
+        The optic of the active setup. Settings without setups name the
+        telescope itself. `None` when they name none.
     """
-    return config.get_value("Observatory.Telescope", "active_telescope")
+    setup = config.get_observatory_setups().active_setup()
+    return setup.optic_name if setup else config.get_value("Observatory.Telescope", "active_telescope")
 
 
 def _settings_configurations(config: Any) -> list[ObservatoryConfiguration]:

@@ -2,7 +2,7 @@
 
 Description: Verifies
 the fetch -> parse -> persist -> refit chain in
-`guiding_log_ingestion.py`, using fake `ObservatoryControl`/
+`guiding_log_ingestion.py`, using fake `Observatory`/
 `ControlRecordStore`/`RemoteTransferDriver` stand-ins rather than a real
 database or SSH-reachable host.
 """
@@ -56,7 +56,7 @@ class _FakeRecordStore:
 
 
 class _FakeObservatory:
-    """A stand-in `ObservatoryControl` recording persisted analyses."""
+    """A stand-in `Observatory` recording persisted analyses."""
 
     def __init__(self, remote_transfer_driver: Any = None) -> None:
         """Initialize with no persisted analysis yet."""

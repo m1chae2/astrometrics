@@ -6,7 +6,6 @@ Description: The owner functions behind the sky object of planning:
   night's twilight and Moon for a span (`visibility_report` does the sums).
 * `get_tonight_advice`: the targets ranked by what the next hour of each would
   add (`tonight_ranking_tasks`).
-* `get_constellation_lines`: the bundled constellation stick figures.
 * `get_panels`: the panel centers of a mosaic grid around an object
   (`mosaic_tasks`).
 
@@ -22,14 +21,14 @@ from pydantic import ValidationError
 from astrometricslib import ObservatoryConfiguration, SkyPosition, StellarObject, Target
 from astrometricslib.arguments import TimeInput, check_include, to_epoch_seconds
 from astrometricslib.exceptions import InvalidArgumentError
+from wayfindinglib.data_access.equipment_settings_file import active_horizon_zones
 from wayfindinglib.models.planning.mosaic import MosaicPanel
-from wayfindinglib.models.planning.sky_catalogs import ConstellationLineSegment
 from wayfindinglib.models.planning.sky_source import SkySource
 from wayfindinglib.models.planning.tonight_ranking import TonightRanking
 from wayfindinglib.models.planning.visibility import HorizonZone, VisibilityReport
 from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
 
-__all__ = ["get_constellation_lines", "get_panels", "get_tonight_advice", "get_visibility"]
+__all__ = ["get_panels", "get_tonight_advice", "get_visibility"]
 
 
 def _as_sky_object(
@@ -120,7 +119,8 @@ def get_visibility(
     minimum_altitude_deg : `float`, optional
         The lowest altitude that counts as clear.
     horizon_zones : `Sequence` [`HorizonZone`], optional
-        Blocked parts of the sky.
+        Blocked parts of the sky. Those saved for the equipment in use when
+        omitted.
     clear_only : `bool`, optional
         Keep only the objects clear of the horizon limit at ``time``.
 
@@ -142,7 +142,9 @@ def get_visibility(
     _check_objects(objects)
     sections = check_include(include, visibility_report.INCLUDE_SECTIONS)
     try:
-        zones = [HorizonZone.model_validate(zone) for zone in horizon_zones]
+        zones = [
+            HorizonZone.model_validate(zone) for zone in horizon_zones or active_horizon_zones(context.config)
+        ]
     except ValidationError as error:
         raise InvalidArgumentError(
             "Each horizon zone needs azimuth_start_deg, azimuth_end_deg and min_clear_altitude_deg.",
@@ -186,25 +188,6 @@ def get_tonight_advice(context: PlanningContext, time: TimeInput | None = None) 
     return rank_tonight(
         moment, astrometrics=context.astrometrics, butler=context.butler, config=context.config
     )
-
-
-def get_constellation_lines(context: PlanningContext) -> list[ConstellationLineSegment]:
-    """Return the constellation stick-figure line segments.
-
-    Parameters
-    ----------
-    context : `PlanningContext`
-        The shared planning state.
-
-    Returns
-    -------
-    lines : `list` [`ConstellationLineSegment`]
-        Every straight piece of every constellation's stick figure (about
-        750 from the bundled file).
-    """
-    return [
-        ConstellationLineSegment.model_validate(row) for row in context.sky_engine.get_constellation_lines()
-    ]
 
 
 def get_panels(

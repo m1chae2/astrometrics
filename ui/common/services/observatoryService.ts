@@ -4,7 +4,7 @@
  * Aligns with the Google TypeScript Style Guide.
  */
 
-import { callBackend, BulkDelegationOutcome, ObservatoryConfigurationChoices } from './backendApi';
+import { callBackend, SafetyModeResult, ObservatoryConfigurationChoices } from './backendApi';
 
 /**
  * Moves every hardware-facing capability toward DELEGATED ("monitoring
@@ -13,7 +13,7 @@ import { callBackend, BulkDelegationOutcome, ObservatoryConfigurationChoices } f
  * @param evidenceNote Optional human-readable note recorded on the transition.
  * @return Which capabilities reached DELEGATED (always all of them).
  */
-export async function enterMonitoringMode(evidenceNote = ''): Promise<BulkDelegationOutcome> {
+export async function enterMonitoringMode(evidenceNote = ''): Promise<SafetyModeResult> {
     return callBackend('observatory:enter_monitoring_mode', { evidence_note: evidenceNote });
 }
 
@@ -28,7 +28,7 @@ export async function enterMonitoringMode(evidenceNote = ''): Promise<BulkDelega
  * @return Which capabilities reached AUTHORITATIVE, and why any that
  *     didn't were rejected.
  */
-export async function enterControllerMode(evidenceNote = ''): Promise<BulkDelegationOutcome> {
+export async function enterControllerMode(evidenceNote = ''): Promise<SafetyModeResult> {
     return callBackend('observatory:enter_controller_mode', { evidence_note: evidenceNote });
 }
 

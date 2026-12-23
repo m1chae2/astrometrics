@@ -381,18 +381,16 @@ def test_a_private_or_non_callable_path_is_refused_through_rpc(client: TestClien
 
 
 def test_a_wayfinder_private_path_is_refused_through_rpc(client: TestClient) -> None:
-    """The Wayfinder's private driver and its properties are not reachable."""
-    for path in ("control._driver", "control.library_path", "control._context.close"):
+    """The Wayfinder's driver and its internal calls are not reachable."""
+    for path in ("observatory._driver", "_internal.predict_sky_rate", "observatory._context.close"):
         assert _rpc_error(client, "wayfinder", path)["data"]["code"] == "invalid_argument"
 
 
 def test_closing_the_backends_devices_is_refused_through_rpc(
     client: TestClient, initialized_container: Container, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``control.close`` is ``permission_denied`` and does not run."""
+    """``close`` is ``permission_denied`` and does not run."""
     closed: list[bool] = []
-    monkeypatch.setattr(
-        type(initialized_container.wayfinder.control), "close", lambda self: closed.append(True)
-    )
-    assert _rpc_error(client, "wayfinder", "control.close")["data"]["code"] == "permission_denied"
+    monkeypatch.setattr(type(initialized_container.wayfinder), "close", lambda self: closed.append(True))
+    assert _rpc_error(client, "wayfinder", "close")["data"]["code"] == "permission_denied"
     assert closed == []

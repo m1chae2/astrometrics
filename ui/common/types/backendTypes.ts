@@ -2693,78 +2693,6 @@ export interface Observation {
 }
 
 /**
- * What one suggestion refresh changed, as lists of observation ids.
- *
- * Parameters
- * ----------
- * added : `list` [`str`]
- * Suggestions created.
- * updated : `list` [`str`]
- * Suggestions whose rows or reason changed.
- * deleted : `list` [`str`]
- * Suggestions removed (goal met, the rule stopped asking, or the night
- * ended).
- * recorded : `list` [`str`]
- * Observations that new frames gave a night or created.
- * checklist_item_ids : `list` [`str`]
- * Checklist items added to tonight's package.
- * notes : `list` [`str`]
- * Plain sentences about anything skipped, such as a target whose report
- * could not be built. Missing data never deletes a suggestion.
- * as_of : `datetime`
- * When the refresh ran (UTC).
- */
-export interface ObservationChange {
-  added?: string[];
-  updated?: string[];
-  deleted?: string[];
-  recorded?: string[];
-  checklistItemIds?: string[];
-  notes?: string[];
-  asOf?: string;
-}
-
-/**
- * One line of the suggestion lifecycle log.
- *
- * Parameters
- * ----------
- * id : `str`
- * A unique id for the line.
- * time : `datetime`
- * When it happened (UTC).
- * event : `SuggestionEvent`
- * What happened.
- * observation_id : `str`
- * The observation it happened to.
- * target_id : `str`
- * The observation's target.
- * rule_name : `str`
- * The rule behind the suggestion, or ``"ranking"``.
- * source_key : `str`
- * What the suggestion came from. Empty for the whole suggestion.
- * cause : `str`
- * Why it happened, such as ``"goal met"`` or ``"night ended"``.
- * evidence_row_ids : `list` [`int`]
- * The stored measurement rows behind the suggestion.
- * values : `dict` [`str`, `float` or `str` or `None`]
- * The numbers that mattered, such as the noise, the goal and the
- * proposed frame count.
- */
-export interface SuggestionLogEntry {
-  id?: string;
-  time?: string;
-  event: SuggestionEvent;
-  observation_id: string;
-  target_id?: string;
-  rule_name?: string;
-  source_key?: string;
-  cause?: string;
-  evidence_row_ids?: number[];
-  values?: Record<string, number | string | null>;
-}
-
-/**
  * A telescope or camera lens, with the safe pointing limits of its mount.
  *
  * The focal length and focal ratio describe the optic. The altitude and
@@ -2813,12 +2741,6 @@ export interface ExposureRequest {
   offset?: number | null;
   /** The binning factor (1 means no binning). None: not set. */
   binning?: number | null;
-  /** For a row the library suggested: what it came from (rule, target, capture setting). */
-  sourceKey?: string;
-  /** For a row the library suggested: why, in plain words. */
-  reason?: string;
-  /** For a suggested row: a short code for its evidence. A dismissal lasts until it changes. */
-  evidenceFingerprint?: string;
 }
 
 /**
@@ -2941,114 +2863,6 @@ export interface TargetDatasetReport {
   context?: ContextReading[];
   contextOmittedReason?: string | null;
   generatedAt?: string;
-}
-
-/**
- * What to image at a chosen time, ranked by the gain from one clock hour.
- *
- * Parameters
- * ----------
- * at : `datetime`
- * The planning time the ranking is for.
- * generated_at : `datetime`
- * When the ranking was computed.
- * lists : `list` [`RankedList`]
- * One list for each use that has candidates.
- * sky : `TonightSkyModel`
- * The sky model the gains assume.
- * notes : `list` [`str`]
- * Remarks for the whole ranking, such as a thin dataset leading a list,
- * targets that were not visible, or kinds of target that are never
- * ranked.
- */
-export interface TonightRanking {
-  at: string;
-  generatedAt?: string;
-  lists?: RankedList[];
-  sky: TonightSkyModel;
-  notes?: string[];
-}
-
-/**
- * A target's chosen depth level and how close its image is.
- *
- * Parameters
- * ----------
- * target_id : `str`
- * The target.
- * level : `DepthLevel`
- * The chosen level (Good when none was chosen).
- * level_label : `str`
- * The chosen level in words.
- * options : `list` [`DepthLevelOption`]
- * Every level, for a dropdown.
- * state : `DepthGoalState`
- * Where the image stands.
- * depth_kind : `DepthKind` or `None`
- * The depth the target is judged by, or ``None`` with no depth goal.
- * depth_unit : `str` or `None`
- * ``"mag"`` (point source) or ``"mag/arcsec2"`` (surface brightness).
- * current_depth : `float` or `None`
- * The newest library stack's depth.
- * goal_depth : `float` or `None`
- * The depth the chosen level needs.
- * reached_level : `DepthLevel` or `None`
- * The deepest level the current depth meets, or ``None`` when it meets
- * none.
- * reached_level_label : `str` or `None`
- * That level in words.
- * time_to_goal_s : `float` or `None`
- * Clock time to reach the chosen level, with overheads, when below it
- * and a forecast could be made.
- * frames_to_goal : `int` or `None`
- * The frames behind that time.
- * exposure_s : `float` or `None`
- * The exposure of each of those frames.
- * best_case : `bool`
- * True when the time is the shortest it could be, because it is not
- * known whether the noise still falls.
- * message : `str`
- * The sentence for a novice.
- * reason : `str`
- * Why there is no depth goal, no depth or no time (empty otherwise).
- */
-export interface DepthGoalStatus {
-  targetId: string;
-  level: DepthLevel;
-  levelLabel: string;
-  options?: DepthLevelOption[];
-  state: DepthGoalState;
-  depthKind?: DepthKind | null;
-  depthUnit?: string | null;
-  currentDepth?: number | null;
-  goalDepth?: number | null;
-  reachedLevel?: DepthLevel | null;
-  reachedLevelLabel?: string | null;
-  timeToGoalS?: number | null;
-  framesToGoal?: number | null;
-  exposureS?: number | null;
-  bestCase?: boolean;
-  message: string;
-  reason?: string;
-}
-
-/**
- * One level a person can choose, with its depth for this target.
- *
- * Parameters
- * ----------
- * level : `DepthLevel`
- * The level.
- * label : `str`
- * The words to show ("Quick look", "Standard" or "Deep").
- * goal_depth : `float` or `None`
- * The depth that reaches the level, in the status' unit. ``None`` when
- * the target has no depth goal.
- */
-export interface DepthLevelOption {
-  level: DepthLevel;
-  label: string;
-  goalDepth?: number | null;
 }
 
 /**
@@ -3957,7 +3771,7 @@ export interface ObservationPerformance {
 export interface Suggestion {
   /** One sentence for the user. */
   reason: string;
-  /** ``measured``, ``partly_measured`` or ``estimate``. */
+  /** ``partly_measured``, or ``estimate`` for a best case. */
   confidence: string;
   /** How much time to add, in seconds. */
   exposure_s?: number | null;
@@ -3969,18 +3783,6 @@ export interface Suggestion {
   noise_reduction_per_hour?: number | null;
   /** ``imaging``, ``photometry`` or ``spectroscopy``. */
   use?: string;
-}
-
-/**
- * What happened to a suggestion.
- */
-export enum SuggestionEvent {
-  CREATED = "created",
-  UPDATED = "updated",
-  DELETED = "deleted",
-  DISMISSED = "dismissed",
-  UNDISMISSED = "undismissed",
-  PROMOTED = "promoted"
 }
 
 /**
@@ -4269,101 +4071,6 @@ export interface ContextReading {
   captureSettingId?: number | null;
   rowCount?: number;
   rowId?: number | null;
-}
-
-/**
- * The ranked candidates of one use.
- *
- * Parameters
- * ----------
- * use : `RankedUse`
- * The use.
- * gain_description : `str`
- * What the gain means for this list, in one sentence.
- * candidates : `list` [`RankedCandidate`]
- * Ranked targets first (best first), then stopped ones at zero, then new
- * targets and those with no forecast, which are not ranked.
- */
-export interface RankedList {
-  use: RankedUse;
-  gainDescription: string;
-  candidates?: RankedCandidate[];
-}
-
-/**
- * The sky the ranking assumed, labeled as a model.
- *
- * Parameters
- * ----------
- * at : `datetime`
- * The time the sky is for.
- * moon_altitude_deg : `float` or `None`
- * The Moon's altitude at the site, in degrees (negative is below the
- * horizon). ``None`` when it could not be worked out.
- * moon_illumination_fraction : `float` or `None`
- * The lit fraction of the Moon's disc, from 0 to 1.
- * settings : `list` [`SkySettingSummary`]
- * The models that were fitted, one for each equipment setting.
- * unavailable : `list` [`str`]
- * One sentence for each equipment setting that has no model, with the
- * reason. A target of such a setting is ranked from its own frames' sky
- * and says so.
- * model_derived : `bool`
- * Always true: the values come from a model, not a measurement.
- * extinction_note : `str`
- * Says that atmospheric extinction is not modeled separately.
- * confidence : `Confidence`
- * Always ``design_estimate`` (shown as tentative).
- * register_entry : `str`
- * The validation register entry behind the model.
- */
-export interface TonightSkyModel {
-  at: string;
-  moonAltitudeDeg?: number | null;
-  moonIlluminationFraction?: number | null;
-  settings?: SkySettingSummary[];
-  unavailable?: string[];
-  modelDerived?: boolean;
-  extinctionNote?: string;
-  confidence?: Confidence;
-  registerEntry?: string;
-}
-
-/**
- * The plain depth levels a person can choose.
- */
-export enum DepthLevel {
-  QUICK_LOOK = "quick_look",
-  GOOD = "good",
-  DEEP = "deep"
-}
-
-/**
- * Where an image stands against its chosen level.
- *
- * ``no_depth_goal`` means the kind of object has no depth goal.
- * ``not_stacked`` means the target has no library stack.
- * ``depth_not_measured`` means the stack has no usable depth. ``reached``
- * means the depth meets the chosen
- * level. ``below_goal`` means it does not, and ``time_to_goal_s`` may say
- * how long it would take. ``will_not_help`` means more frames will not
- * reach the level.
- */
-export enum DepthGoalState {
-  NO_DEPTH_GOAL = "no_depth_goal",
-  NOT_STACKED = "not_stacked",
-  DEPTH_NOT_MEASURED = "depth_not_measured",
-  REACHED = "reached",
-  BELOW_GOAL = "below_goal",
-  WILL_NOT_HELP = "will_not_help"
-}
-
-/**
- * Which measured depth a kind of object is judged by.
- */
-export enum DepthKind {
-  POINT_SOURCE = "point_source",
-  SURFACE_BRIGHTNESS = "surface_brightness"
 }
 
 /**
@@ -4935,115 +4642,6 @@ export enum ScienceGoal {
 }
 
 /**
- * What a target is observed for. Each use has its own ranked list.
- */
-export enum RankedUse {
-  IMAGING = "imaging",
-  PHOTOMETRY = "photometry",
-  SPECTROSCOPY = "spectroscopy"
-}
-
-/**
- * One target in a ranked list.
- *
- * Parameters
- * ----------
- * target_id : `str`
- * The target.
- * use : `RankedUse`
- * The list it belongs to.
- * status : `CandidateStatus`
- * Ranked, stopped, new or no forecast.
- * rank : `int` or `None`
- * Its place in the list, starting at 1. ``None`` for a new target or one
- * with no forecast, because those are not ranked.
- * gain_per_hour_fraction : `float` or `None`
- * How much one clock hour of exposures cuts the stack's noise, as a
- * fraction (0.18 is a fall of 18%). 0 for a stopped target. ``None``
- * when it could not be found.
- * altitude_deg : `float` or `None`
- * The target's altitude at the planning time, in degrees.
- * capture_setting : `CaptureSetting` or `None`
- * The setting the forecast assumes (the one most used so far).
- * frames_in_hour : `int` or `None`
- * How many frames of that setting fit in one clock hour.
- * exposure_s : `float` or `None`
- * The exposure of one of those frames, in seconds.
- * overhead_fraction : `float` or `None`
- * Downloads, dithers and autofocus over exposure time (0.2 means the
- * hour holds 20% less exposure than the clock says).
- * effective_hours_so_far : `float` or `None`
- * Exposure time the stack already holds, in hours.
- * sky_rate_e_per_s_per_px : `float` or `None`
- * The sky rate the forecast assumed for tonight.
- * sky_source : `str`
- * ``"model"`` when the rate came from the sky model, ``"history"`` when
- * it was the target's own past frames, or ``"none"``.
- * thin_dataset : `bool`
- * True when the target has little data, so a large gain per hour is
- * partly just a short history.
- * reason : `str`
- * Why a target is stopped, new or without a forecast, or a remark on a
- * ranked one. Empty when there is nothing to add.
- * confidence : `Confidence`
- * Always ``design_estimate`` today.
- * best_case : `bool`
- * True when the gain is the most it could be, because it is not known
- * whether the noise still falls. Such a target ranks below every target
- * whose gain is known.
- * register_entry : `str`
- * The validation register entry behind the ranking.
- * evidence : `list` [`MeasurementReference`]
- * The stored rows the forecast rests on.
- */
-export interface RankedCandidate {
-  targetId: string;
-  use: RankedUse;
-  status: CandidateStatus;
-  rank?: number | null;
-  gainPerHourFraction?: number | null;
-  altitudeDeg?: number | null;
-  captureSetting?: CaptureSetting | null;
-  framesInHour?: number | null;
-  exposureS?: number | null;
-  overheadFraction?: number | null;
-  effectiveHoursSoFar?: number | null;
-  skyRateEPerSPerPx?: number | null;
-  skySource?: string;
-  thinDataset?: boolean;
-  reason?: string;
-  confidence?: Confidence;
-  bestCase?: boolean;
-  registerEntry?: string;
-  evidence?: MeasurementReference[];
-}
-
-/**
- * How well the sky model is known for one equipment setting.
- *
- * Parameters
- * ----------
- * setting_key : `str`
- * The equipment the model was fitted for (camera, telescope, filter,
- * gain setting, offset and binning).
- * nights_used : `int`
- * Nights of the user's own frames behind the fit.
- * frames_used : `int`
- * Frames behind the fit.
- * held_out_relative_error : `float`
- * The error to expect on a new night, as a fraction of the sky rate.
- * moon_fitted : `bool`
- * Whether enough moonlit nights existed to fit the Moon.
- */
-export interface SkySettingSummary {
-  settingKey: string;
-  nightsUsed: number;
-  framesUsed: number;
-  heldOutRelativeError: number;
-  moonFitted: boolean;
-}
-
-/**
  * One environmental threshold the safety monitor evaluates.
  *
  * `comparison` names how `unsafe_threshold` is applied to the named
@@ -5134,21 +4732,6 @@ export interface LossShare {
   seconds: number;
   recoverableWithTime: boolean;
   modelDerived: boolean;
-}
-
-/**
- * What the ranking could do with a target.
- *
- * `RANKED` has a gain and a rank. `STOPPED` is ranked at zero because its
- * noise barely falls with more time. `NEW` has no data yet and is not ranked.
- * `NO_FORECAST` has data, but something needed for the forecast is missing,
- * and the reason says what.
- */
-export enum CandidateStatus {
-  RANKED = "ranked",
-  STOPPED = "stopped",
-  NEW = "new",
-  NO_FORECAST = "no_forecast"
 }
 
 /**
@@ -5341,9 +4924,6 @@ export const RPC_METHODS = [
   "performance:query_newest_alignments",
   "performance:get_limits",
   "advisory:target_report",
-  "advisory:tonight",
-  "advisory:depth_goal",
-  "advisory:set_depth_goal",
   "history:night_quality",
   "observatory:safety_status",
   "calibration:query",

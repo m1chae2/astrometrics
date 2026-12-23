@@ -11,9 +11,11 @@ time as an observation of its own.
   has not run.
 
 A suggestion that is put into a package becomes planned. An observation that
-is taken out stays planned, with no night. Every change checks the revision
-the caller last read, and is one database transaction. Exposures are checked
-against what the camera can do.
+is taken out stays planned, with no night. A package the library suggested
+does not hold its night: making one for that night replaces it, and changing
+it makes it the user's own, with its observations planned. Every change checks
+the revision the caller last read, and is one database transaction. Exposures
+are checked against what the camera can do.
 """
 
 import uuid
@@ -30,8 +32,7 @@ from wayfindinglib.drivers.butler import PlanRecords
 from wayfindinglib.models.planning.delete_result import DeleteResult
 from wayfindinglib.models.planning.observation import Observation
 from wayfindinglib.models.planning.observation_package import ChecklistItem, ObservationPackage
-from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredPackage
-from wayfindinglib.models.planning.suggestion_log import SuggestionEvent
+from wayfindinglib.models.planning.stored_plan import StoredPackage
 from wayfindinglib.tasks.planning_tasks import planning_context
 from wayfindinglib.tasks.planning_tasks.observation_records import (
     accept_suggestion,
@@ -41,7 +42,6 @@ from wayfindinglib.tasks.planning_tasks.observation_records import (
 )
 from wayfindinglib.tasks.planning_tasks.planning_context import (
     PlanningContext,
-    log_suggestion_event,
     night_text,
     observation_reader,
 )
@@ -123,7 +123,8 @@ def query_packages(
         and (first is None or package.night >= first)
         and (last is None or package.night <= last)
     ]
-    found.sort(key=lambda package: package.night, reverse=True)
+    # A night's own package comes before a suggested one.
+    found.sort(key=lambda package: (package.night, package.state == "planned"), reverse=True)
     if statuses is None:
         page = Page.of(found, offset=offset, limit=limit)
         return Page(
@@ -208,7 +209,7 @@ def _configuration(context: PlanningContext, configuration_id: str) -> Observato
 
 def _set_members(
     records: PlanRecords, package: StoredPackage, observation_ids: list[str], locked: set[str]
-) -> list[StoredObservation]:
+) -> None:
     """Put exactly these observations into a package, in this order.
 
     Parameters
@@ -221,11 +222,6 @@ def _set_members(
         The observations.
     locked : `set` [`str`]
         The observations whose plan is fixed, because they have pictures.
-
-    Returns
-    -------
-    accepted : `list` [`StoredObservation`]
-        The suggestions that became planned.
 
     Raises
     ------
@@ -244,6 +240,9 @@ def _set_members(
     for key in package.observation_ids:
         if key in observation_ids or key not in records.observations:
             continue
+        if records.observations[key].package_id != package.id:
+            # A suggested package only lists its observations.
+            continue
         if key in locked:
             raise ConflictError(
                 f"{records.observations[key].target_id} has pictures of this night, so it stays in the "
@@ -253,7 +252,6 @@ def _set_members(
         left_out = records.observations[key]
         left_out.package_id, left_out.night, left_out.runs = None, None, []
         left_out.revision += 1
-    accepted = []
     for key in observation_ids:
         stored = records.observations.get(key)
         if stored is None:
@@ -278,9 +276,7 @@ def _set_members(
             stored.revision += 1
             if stored.state != "planned":
                 accept_suggestion(stored)
-                accepted.append(stored)
     package.observation_ids = observation_ids
-    return accepted
 
 
 def _locked_ids(context: PlanningContext, observation_ids: Iterable[str]) -> set[str]:
@@ -325,28 +321,19 @@ def _refuse_taken_night(records: PlanRecords, night: str, package_id: str | None
         raise ConflictError(f"The night {night} already has a package.", details={"package_id": holder.id})
 
 
-def _finish(
-    context: PlanningContext, stored: StoredPackage, accepted: list[StoredObservation]
-) -> ObservationPackage:
-    """Log the accepted suggestions and read the changed package.
+def _drop_suggested(records: PlanRecords, night: str) -> None:
+    """Remove the suggested package of a night that now has its own.
 
     Parameters
     ----------
-    context : `PlanningContext`
-        The shared planning state.
-    stored : `StoredPackage`
-        The package as stored.
-    accepted : `list` [`StoredObservation`]
-        The suggestions that became planned.
-
-    Returns
-    -------
-    package : `ObservationPackage`
-        The package.
+    records : `PlanRecords`
+        The stored records, changed in place.
+    night : `str`
+        The night.
     """
-    for observation in accepted:
-        log_suggestion_event(context, SuggestionEvent.PROMOTED, observation, "added to a package")
-    return observation_reader(context).read_package(stored)
+    for package in list(records.packages.values()):
+        if package.night == night and package.state == "suggested":
+            del records.packages[package.id]
 
 
 def create_package(
@@ -391,19 +378,15 @@ def create_package(
     wanted = [observation.id for observation in observations]
     locked = _locked_ids(context, wanted)
 
-    def add(records: PlanRecords) -> list[StoredObservation]:
-        """Add the package and claim its observations.
-
-        Returns
-        -------
-        accepted : `list` [`StoredObservation`]
-            The suggestions that became planned.
-        """
+    def add(records: PlanRecords) -> None:
+        """Add the package and claim its observations."""
         _refuse_taken_night(records, stored.night, None)
         records.packages[stored.id] = stored
-        return _set_members(records, stored, wanted, locked)
+        _set_members(records, stored, wanted, locked)
+        _drop_suggested(records, stored.night)
 
-    return _finish(context, stored, context.butler.change_plan(add))
+    context.butler.change_plan(add)
+    return observation_reader(context).read_package(stored)
 
 
 def add_checklist_items(package: StoredPackage, items: Iterable[ChecklistItem]) -> list[str]:
@@ -502,28 +485,33 @@ def update_package(
         new = [item for item in changes["observations"] or () if item.id not in members]
         if new:
             _check_exposures(context, _configuration(context, package.configuration_id), new)
-    changes_members = "observations" in changes or "night" in changes
+    # Any change of a suggested package accepts it, with its observations.
+    changes_members = "observations" in changes or "night" in changes or package.status == "suggested"
     locked = _locked_ids(context, [*members, *wanted]) if changes_members else set()
 
-    def edit(records: PlanRecords) -> tuple[StoredPackage, list[StoredObservation]]:
+    def edit(records: PlanRecords) -> StoredPackage:
         """Apply the changes to the stored package.
 
         Returns
         -------
-        stored, accepted : `StoredPackage`, `list` [`StoredObservation`]
-            The changed package, and the suggestions that became planned.
+        stored : `StoredPackage`
+            The changed package.
         """
         stored = _stored(records, package)
         if "night" in changes:
             stored.night = night_text(changes["night"])
-            _refuse_taken_night(records, stored.night, stored.id)
-        accepted = _set_members(records, stored, wanted, locked) if changes_members else []
+        _refuse_taken_night(records, stored.night, stored.id)
+        stored.state = "planned"
+        if changes_members:
+            _set_members(records, stored, wanted, locked)
+            _drop_suggested(records, stored.night)
         if "checklist" in changes:
             _set_checklist(stored, checklist)
         stored.revision += 1
-        return stored, accepted
+        return stored
 
-    return _finish(context, *context.butler.change_plan(edit))
+    stored = context.butler.change_plan(edit)
+    return observation_reader(context).read_package(stored)
 
 
 def _stored(records: PlanRecords, package: ObservationPackage) -> StoredPackage:
@@ -582,7 +570,8 @@ def delete_package(context: PlanningContext, package: ObservationPackage) -> Del
     def remove(records: PlanRecords) -> None:
         """Take every observation out, then remove the package."""
         stored = _stored(records, package)
-        _set_members(records, stored, [], locked)
+        if stored.state == "planned":
+            _set_members(records, stored, [], locked)
         del records.packages[stored.id]
 
     context.butler.change_plan(remove)

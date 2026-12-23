@@ -272,9 +272,6 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "performance:get_limits": ("performance_service", "get_limits"),
     # Quality advice. Each kind has its own method so each reply has one type.
     "advisory:target_report": ("advisory_service", "get_target_report"),
-    "advisory:tonight": ("advisory_service", "get_tonight_ranking"),
-    "advisory:depth_goal": ("advisory_service", "get_depth_goal"),
-    "advisory:set_depth_goal": ("advisory_service", "set_depth_goal"),
     "history:night_quality": ("advisory_service", "get_night_quality"),
     "observatory:safety_status": ("advisory_service", "get_safety_status"),
     "calibration:query": ("calibration_service", "query"),
@@ -300,8 +297,6 @@ HEAVY_METHODS = frozenset({
     "performance:get_limits",
     "history:night_quality",
     "advisory:target_report",
-    "advisory:tonight",
-    "advisory:depth_goal",
     "astronomy:list",
     "astronomy:visible",
     "target:get",
@@ -509,7 +504,6 @@ LIBRARY_WRITE_METHODS: dict[str, str | None] = {
     "target:refresh": "targets",
     "target:put_back_frames": "targets",
     "images:delete": "targets",
-    "advisory:set_depth_goal": "targets",
     # Stars
     "astronomy:save": "stars",
     "astronomy:delete": "stars",

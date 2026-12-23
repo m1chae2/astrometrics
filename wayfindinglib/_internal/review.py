@@ -8,7 +8,6 @@ its code lives today, so moving the code later changes this file only.
 
 from wayfindinglib.models.equipment_and_site.calibration import CalibrationAdvisory
 from wayfindinglib.models.planning.target_report import TargetDatasetReport
-from wayfindinglib.models.planning.tonight_ranking import TonightRanking
 from wayfindinglib.models.quality.statements import TargetStatement
 from wayfindinglib.models.session.equipment_performance import (
     GuidingRun,
@@ -30,5 +29,4 @@ __all__ = [
     "ObservationPerformance",
     "TargetDatasetReport",
     "TargetStatement",
-    "TonightRanking",
 ]

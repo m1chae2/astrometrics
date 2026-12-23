@@ -356,7 +356,7 @@ def result_content(result: Any) -> list[Any]:
         text. Anything else becomes indented JSON text;
         a reply too long for `MAXIMUM_REPLY_BYTES` is sent without the
         indentation. The reply is first shortened by `shape_reply`: a
-        target report, a ranking or a night review loses whole references
+        target report or a night review loses whole references
         or candidates (never part of a statement), and the heavy lists
         (`HEAVY_LISTS`, such as a target's frames) are cut, with a second
         text that says what was left out and how to ask for it. A list

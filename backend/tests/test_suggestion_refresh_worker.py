@@ -2,13 +2,14 @@
 
 Description: The worker takes triggers from the measurement announcer, the
 frame sync and the `plan:refresh_suggestions` method. These tests use an
-autospec of the real `PlannerPackages` so a wrong argument fails. They
+autospec of the real `Planner.suggest` so a wrong argument fails. They
 check that many triggers make at most one run going and one waiting, that a
 failing refresh does not stop the worker, that the events carry the counts,
 and that a measurement announcement and a finished sync both start a refresh.
 """
 
 import threading
+import time
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import create_autospec
@@ -16,6 +17,7 @@ from unittest.mock import create_autospec
 import pytest
 
 from astrometricslib import Target
+from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import NotFoundError
 from backend.public_interface import RPC_METHODS
 from backend.routers.rpc_router import rpc_registry
@@ -23,8 +25,7 @@ from backend.services.infrastructure.sync_service import SyncService
 from backend.services.observatory.equipment_service import EquipmentService
 from backend.services.observatory.suggestion_refresh_worker import SuggestionRefreshWorker
 from backend.services.processing.quality_measurement_service import QualityMeasurementService
-from wayfindinglib._internal.planning import ObservationChange
-from wayfindinglib.api.planner.packages import PlannerPackages
+from wayfindinglib.api.planner import Planner
 
 
 class _Sockets:
@@ -39,18 +40,37 @@ class _Sockets:
         self.events.append((action, payload or {}))
 
 
-def _planning() -> SimpleNamespace:
-    """Build a planning stand-in of an autospec of ``packages``.
+def _suggestion(key: str, revision: int = 0, status: str = "suggested") -> SimpleNamespace:
+    """Build what the worker reads of an observation.
 
     Returns
     -------
-    planning : `SimpleNamespace`
+    observation : `types.SimpleNamespace`
         The stand-in.
     """
-    return SimpleNamespace(packages=create_autospec(PlannerPackages, instance=True))
+    return SimpleNamespace(id=key, revision=revision, status=status)
 
 
-def _worker(planning: Any, sockets: _Sockets | None = None) -> SuggestionRefreshWorker:
+class _Planning:
+    """A stand-in planner whose `suggest` is an autospec of the real one."""
+
+    def __init__(self) -> None:
+        """Start with nothing stored."""
+        self.stored: list[SimpleNamespace] = []
+        self.accepted: list[SimpleNamespace] = []
+        self.package: SimpleNamespace | None = None
+        self.suggest = create_autospec(Planner, instance=True).suggest
+        self.suggest.return_value = SimpleNamespace(observations=[])
+        self.observations = SimpleNamespace(
+            query=lambda status: list(self.stored),
+            get=lambda key: next((item for item in self.accepted if item.id == key), None),
+        )
+        self.packages = SimpleNamespace(
+            query=lambda night, status, limit: [] if self.package is None else [self.package]
+        )
+
+
+def _worker(planning: _Planning, sockets: _Sockets | None = None) -> SuggestionRefreshWorker:
     """Build a worker over the planning stand-in; the catalog knows M 81.
 
     Returns
@@ -76,34 +96,34 @@ def _names(call: Any) -> list[str] | None:
     names : `list` [`str`] or `None`
         The ids of the targets refreshed, or `None` for every target.
     """
-    targets = call.args[0]
+    targets = call.kwargs["targets"]
     return None if targets is None else [target.id for target in targets]
 
 
 def test_many_triggers_run_one_refresh_and_one_more() -> None:
     """Triggers during a run join one queued run; two never overlap."""
-    planning = _planning()
+    planning = _Planning()
     started = threading.Event()
     release = threading.Event()
     running = []
     peak = []
 
-    def refresh(targets: list[Target] | None = None) -> ObservationChange:
+    def refresh(night: str, *, targets: list[Target] | None = None) -> SimpleNamespace:
         """Block the first run so more triggers can pile up.
 
         Returns
         -------
-        change : `ObservationChange`
-            An empty change.
+        result : `types.SimpleNamespace`
+            A result with nothing written.
         """
         running.append(1)
         peak.append(len(running))
         started.set()
         release.wait(timeout=5.0)
         running.pop()
-        return ObservationChange()
+        return SimpleNamespace(observations=[])
 
-    planning.packages.record_suggestions.side_effect = refresh
+    planning.suggest.side_effect = refresh
     worker = _worker(planning)
 
     worker.request(["M 81"])
@@ -113,87 +133,92 @@ def test_many_triggers_run_one_refresh_and_one_more() -> None:
     release.set()
 
     assert worker.wait_until_idle()
-    assert planning.packages.record_suggestions.call_count == 2
-    first, second = planning.packages.record_suggestions.call_args_list
+    assert planning.suggest.call_count == 2
+    first, second = planning.suggest.call_args_list
     assert _names(first) == ["M 81"]
     assert _names(second) == ["M 13", "M 57", "NGC 2403"]
     assert max(peak) == 1
 
 
-def test_a_request_with_no_targets_refreshes_everything() -> None:
-    """No target names means all targets, and wins over named ones."""
-    planning = _planning()
-    planning.packages.record_suggestions.return_value = ObservationChange()
+def test_a_request_with_no_targets_suggests_every_target_for_tonight() -> None:
+    """No target names means all targets."""
+    planning = _Planning()
     worker = _worker(planning)
     worker.request(None)
     assert worker.wait_until_idle()
 
-    planning.packages.record_suggestions.assert_called_once_with(None)
+    planning.suggest.assert_called_once_with(observing_night_id(time.time()), targets=None)
 
 
-def test_a_failing_refresh_is_logged_and_the_worker_goes_on(caplog: pytest.LogCaptureFixture) -> None:
-    """A raising refresh does not reach the caller or stop later runs."""
-    planning = _planning()
-    planning.packages.record_suggestions.side_effect = [RuntimeError("boom"), ObservationChange()]
-    worker = _worker(planning)
+@pytest.mark.parametrize("error", [RuntimeError("boom"), NotFoundError("no library")])
+def test_a_failing_refresh_is_logged_and_the_worker_goes_on(
+    caplog: pytest.LogCaptureFixture, error: Exception
+) -> None:
+    """A raising refresh sends no event and does not stop later runs."""
+    planning = _Planning()
+    planning.suggest.side_effect = [error, SimpleNamespace(observations=[])]
+    sockets = _Sockets()
+    worker = _worker(planning, sockets)
 
     worker.request(["M 81"])
     assert worker.wait_until_idle()
     worker.request(["M 13"])
     assert worker.wait_until_idle()
 
-    assert planning.packages.record_suggestions.call_count == 2
+    assert planning.suggest.call_count == 2
     assert "The suggestion refresh failed" in caplog.text
-
-
-def test_a_finished_refresh_announces_the_counts_and_the_checklist() -> None:
-    """A change sends `observations:changed`, then `plan:changed`."""
-    planning = _planning()
-    planning.packages.record_suggestions.return_value = ObservationChange(
-        added=["a"], recorded=["b"], deleted=["d"], checklist_item_ids=["c"]
-    )
-    planning.packages.query.return_value = [SimpleNamespace(id="night-1", revision=4)]
-    sockets = _Sockets()
-    worker = _worker(planning, sockets)
-
-    worker.request(["M 81"])
-    assert worker.wait_until_idle()
-
-    assert sockets.events[0] == (
-        "observations:changed",
-        {
-            "observationId": None,
-            "targetId": None,
-            "kind": "refreshed",
-            "added": 1,
-            "updated": 0,
-            "deleted": 1,
-            "recorded": 1,
-            "checklistItemsAdded": 1,
-            "deletedObservationIds": ["d"],
-        },
-    )
-    assert sockets.events[1] == (
-        "plan:changed",
-        {"packageId": "night-1", "revision": 4, "changed": ["checklist_added"]},
-    )
-
-
-def test_a_library_error_announces_nothing() -> None:
-    """A refresh the library refused sends no event and no old result."""
-    planning = _planning()
-    planning.packages.record_suggestions.side_effect = NotFoundError("no library")
-    sockets = _Sockets()
-    worker = _worker(planning, sockets)
-    worker.request(["M 81"])
-    assert worker.wait_until_idle()
     assert sockets.events == []
 
 
+def test_a_finished_refresh_announces_the_counts_and_the_checklist() -> None:
+    """The counts compare the suggestions before and after the run."""
+    planning = _Planning()
+    planning.stored = [_suggestion("changed"), _suggestion("gone"), _suggestion("accepted")]
+    planning.package = SimpleNamespace(id="night-1", revision=3, checklist=[])
+
+    def refresh(night: str, *, targets: list[Target] | None = None) -> SimpleNamespace:
+        """Change the stored suggestions, as a run does.
+
+        Returns
+        -------
+        result : `types.SimpleNamespace`
+            The observations written.
+        """
+        planning.stored = [_suggestion("changed", 1), _suggestion("new")]
+        planning.accepted = [_suggestion("accepted", 1, "planned")]
+        planning.package = SimpleNamespace(id="night-1", revision=4, checklist=["flats"])
+        return SimpleNamespace(observations=[*planning.stored, _suggestion("night", 0, "complete")])
+
+    planning.suggest.side_effect = refresh
+    sockets = _Sockets()
+    worker = _worker(planning, sockets)
+
+    worker.request(["M 81"])
+    assert worker.wait_until_idle()
+
+    assert sockets.events == [
+        (
+            "observations:changed",
+            {
+                "observationId": None,
+                "targetId": None,
+                "kind": "refreshed",
+                "added": 1,
+                "updated": 1,
+                "deleted": 1,
+                "recorded": 1,
+                "checklistItemsAdded": 1,
+                "deletedObservationIds": ["gone"],
+            },
+        ),
+        ("plan:changed", {"packageId": "night-1", "revision": 4, "changed": ["checklist_added"]}),
+    ]
+
+
 def test_a_refresh_that_changed_nothing_announces_nothing() -> None:
-    """An empty change sends no event."""
-    planning = _planning()
-    planning.packages.record_suggestions.return_value = ObservationChange()
+    """Nothing written sends no event."""
+    planning = _Planning()
+    planning.stored = [_suggestion("same")]
     sockets = _Sockets()
     worker = _worker(planning, sockets)
 

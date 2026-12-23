@@ -1,6 +1,6 @@
 """Purpose: Read what the quality analyses need from the library, in one place.
 
-Description: The target dataset report (Planning), tonight's ranking (Planning)
+Description: The target dataset report (Planning), the suggestions (Planning)
 and the night review (Control) all work on the same kind of input: the stored
 measurements of frames, the capture setting each frame used, the time and
 direction of each frame, the observing site, an efficiency reference for each

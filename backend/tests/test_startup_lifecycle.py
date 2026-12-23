@@ -61,7 +61,7 @@ def test_the_lifespan_starts_the_services_and_stops_them(monkeypatch: pytest.Mon
     monkeypatch.setattr(startup, "periodic_telemetry_loop", idle_loop)
     monkeypatch.setattr(startup, "warm_start_up_caches", lambda: calls.append("warm"))
     monkeypatch.setattr(startup, "warm_night_reviews", lambda: calls.append("warm_nights"))
-    monkeypatch.setattr(startup, "warm_depth_goals", lambda: calls.append("warm_depth") or ["M 31"])
+    monkeypatch.setattr(startup, "choose_targets_to_warm", lambda: calls.append("choose_targets") or ["M 31"])
     monkeypatch.setattr(
         startup, "warm_target_reviews", lambda target_id: calls.append(f"warm_reviews {target_id}")
     )
@@ -77,10 +77,10 @@ def test_the_lifespan_starts_the_services_and_stops_them(monkeypatch: pytest.Mon
         assert "shutdown" not in calls
 
     # The warm-up steps run on worker threads and may finish after shutdown.
-    # The depth goals, then the target reviews, must come before the night
+    # The choice of targets, then their reviews, must come before the night
     # reviews.
     warm_calls = [call for call in calls if call.startswith("warm")]
-    order = ["warm", "warm_depth", "warm_reviews M 31", "warm_nights"]
+    order = ["warm", "choose_targets", "warm_reviews M 31", "warm_nights"]
     # Leaving the app cancels the warm-up, so it may have run only part way.
     assert warm_calls in [order[:count] for count in range(len(order) + 1)]
     stopping = [call for call in calls if call in ("detach", "shutdown")]
@@ -122,10 +122,10 @@ def test_night_review_warm_up_builds_the_newest_nights_and_survives_a_failure(
     assert asked == ["2026-10-03", "2026-10-02", "2026-10-01"]
 
 
-def _depth_goal_container(
+def _warm_up_container(
     pointed_at: str | None, imaged: dict[str, float | None], with_picture: set[str]
 ) -> MagicMock:
-    """Make a stand-in container for the depth goal warm-up tests.
+    """Make a stand-in container for the warm-up tests.
 
     Parameters
     ----------
@@ -179,94 +179,42 @@ def _depth_goal_container(
     return fake_container
 
 
-def test_depth_goal_warm_up_builds_the_pointed_target_then_the_newest_three_at_most(
+@pytest.mark.parametrize(
+    ("pointed_at", "imaged", "expected"),
+    [
+        ("M 57", {"M 13": 10.0, "M 57": 30.0, "M 81": 20.0, "M 27": 40.0}, ["M 57", "M 27", "M 81"]),
+        (None, {"A": 1.0, "B": 3.0, "C": 2.0, "D": None}, ["B", "C", "A"]),
+        ("Unknown field", {"A": 1.0}, ["A"]),
+        (None, {}, []),
+    ],
+)
+def test_the_pointed_target_then_the_newest_are_warmed(
     monkeypatch: pytest.MonkeyPatch,
+    pointed_at: str | None,
+    imaged: dict[str, float | None],
+    expected: list[str],
 ) -> None:
-    """The telescope target comes first, then the newest, at most three."""
-    fake_container = _depth_goal_container(
-        "M 57",
-        {"M 13": 10.0, "M 57": 30.0, "M 81": 20.0, "NGC 7331": 5.0, "M 27": 40.0, "Dark": 50.0},
-        {"M 13", "M 57", "M 81", "NGC 7331", "M 27"},
-    )
-    monkeypatch.setattr(startup, "container", fake_container)
-
-    startup.warm_depth_goals()
-
-    asked = [call.args[0] for call in fake_container.advisory_service.get_depth_goal.call_args_list]
-    assert asked == ["M 57", "M 27", "M 81"]
+    """At most three are chosen, and only targets of the library."""
+    monkeypatch.setattr(startup, "container", _warm_up_container(pointed_at, imaged, set(imaged)))
+    assert startup.choose_targets_to_warm() == expected
 
 
-def test_depth_goal_warm_up_without_a_pointed_target_uses_the_newest_imaged(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """With no pointed target, the three newest imaged are built."""
-    fake_container = _depth_goal_container(
-        None, {"A": 1.0, "B": 3.0, "C": 2.0, "D": None}, {"A", "B", "C", "D"}
-    )
-    monkeypatch.setattr(startup, "container", fake_container)
-
-    startup.warm_depth_goals()
-
-    asked = [call.args[0] for call in fake_container.advisory_service.get_depth_goal.call_args_list]
-    assert asked == ["B", "C", "A"]
+def test_a_target_without_a_picture_is_not_warmed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Image Processing does not open on it."""
+    monkeypatch.setattr(startup, "container", _warm_up_container(None, {"Dark": 50.0, "M 13": 1.0}, {"M 13"}))
+    assert startup.choose_targets_to_warm() == ["M 13"]
 
 
-def test_depth_goal_warm_up_swallows_failures_quietly(
+def test_an_unreadable_library_warms_nothing_quietly(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A failing target is skipped and nothing logs a warning."""
-    fake_container = _depth_goal_container(None, {"A": 3.0, "B": 2.0, "C": 1.0}, {"A", "B", "C"})
-    fake_container.advisory_service.get_depth_goal.side_effect = [
-        RuntimeError("no data"),
-        MagicMock(),
-        MagicMock(),
-    ]
-    monkeypatch.setattr(startup, "container", fake_container)
-
-    with caplog.at_level("DEBUG"):
-        startup.warm_depth_goals()
-
-    assert fake_container.advisory_service.get_depth_goal.call_count == 3
-    assert not [record for record in caplog.records if record.levelname in ("ERROR", "CRITICAL", "WARNING")]
-
-
-def test_depth_goal_warm_up_survives_an_empty_library(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    """An empty or unreadable library builds nothing, quietly."""
-    fake_container = _depth_goal_container(None, {}, set())
-    monkeypatch.setattr(startup, "container", fake_container)
-    startup.warm_depth_goals()
-    fake_container.advisory_service.get_depth_goal.assert_not_called()
-
+    """The first visit is slower, which is no reason for a warning."""
+    fake_container = _warm_up_container(None, {}, set())
     fake_container.target_service.get_camera_index.side_effect = RuntimeError("library closed")
+    monkeypatch.setattr(startup, "container", fake_container)
     with caplog.at_level("DEBUG"):
-        startup.warm_depth_goals()
+        assert startup.choose_targets_to_warm() == []
     assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
-
-
-def test_depth_goal_warm_up_skips_a_pointed_name_that_is_not_a_library_target(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A telescope target name with no library target is skipped, not built."""
-    fake_container = _depth_goal_container("Unknown field", {"A": 1.0}, {"A"})
-    monkeypatch.setattr(startup, "container", fake_container)
-
-    startup.warm_depth_goals()
-
-    asked = [call.args[0] for call in fake_container.advisory_service.get_depth_goal.call_args_list]
-    assert asked == ["A"]
-
-
-def test_depth_goal_warm_up_returns_the_targets_it_chose(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The chosen targets come back, so the reviews warm the same ones."""
-    fake_container = _depth_goal_container(None, {"M 31": 3.0, "M 81": 2.0}, {"M 31", "M 81"})
-    monkeypatch.setattr(startup, "container", fake_container)
-
-    assert startup.warm_depth_goals() == ["M 31", "M 81"]
-
-    fake_container.target_service.get_camera_index.side_effect = RuntimeError("library closed")
-    assert startup.warm_depth_goals() == []
 
 
 def test_target_review_warm_up_makes_the_image_processing_calls(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -349,12 +297,12 @@ def test_the_lifespan_cancels_the_warm_up_task_and_runs_it_in_the_heavy_lane(
         Returns
         -------
         answer : `object`
-            Two chosen targets for the depth goal step, else `None`.
+            Two chosen targets for the choice of targets, else `None`.
         """
         lane_calls.append(" ".join([function.__name__, *map(str, args)]))
         if function.__name__ == "warm_night_reviews":
             await asyncio.sleep(60)
-        if function.__name__ == "warm_depth_goals":
+        if function.__name__ == "choose_targets_to_warm":
             return ["M 31", "M 81"]
         return None
 
@@ -396,7 +344,7 @@ def test_the_lifespan_cancels_the_warm_up_task_and_runs_it_in_the_heavy_lane(
     # goals and before the night reviews.
     assert lane_calls == [
         "warm_start_up_caches",
-        "warm_depth_goals",
+        "choose_targets_to_warm",
         "warm_target_reviews M 31",
         "warm_target_reviews M 81",
         "warm_night_reviews",
@@ -496,11 +444,11 @@ def test_each_warm_up_step_after_the_first_waits_for_a_quiet_lane(
         Returns
         -------
         answer : `object`
-            Two targets for the depth goal step, else `None`.
+            Two targets for the choice of targets, else `None`.
         """
         await asyncio.sleep(0)
         events.append(function.__name__)
-        return ["M 31", "M 81"] if function.__name__ == "warm_depth_goals" else None
+        return ["M 31", "M 81"] if function.__name__ == "choose_targets_to_warm" else None
 
     async def fake_wait() -> bool:
         """Note a wait for a quiet lane.
@@ -525,7 +473,7 @@ def test_each_warm_up_step_after_the_first_waits_for_a_quiet_lane(
         "warm_start_up_caches",
         "ready",
         "wait",
-        "warm_depth_goals",
+        "choose_targets_to_warm",
         "wait",
         "warm_target_reviews",
         "wait",

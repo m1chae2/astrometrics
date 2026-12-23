@@ -428,11 +428,8 @@ export interface ActionRegistry {
     "performance:query_newest_alignments": { payload: Record<string, never>; response: Alignment[] };
     "performance:get_limits": { payload: Record<string, never>; response: EquipmentLimits | null };
 
-    // Quality advice (reads, except the depth goal)
+    // Quality advice (reads)
     "advisory:target_report": { payload: { target: string }; response: import('../types/backendTypes').TargetDatasetReport };
-    "advisory:tonight": { payload: { at?: string }; response: import('../types/backendTypes').TonightRanking };
-    "advisory:depth_goal": { payload: { target: string }; response: import('../types/backendTypes').DepthGoalStatus };
-    "advisory:set_depth_goal": { payload: { target: string; level: 'quick_look' | 'good' | 'deep' }; response: import('../types/backendTypes').DepthGoalStatus };
     "history:night_quality": { payload: { session_id: string }; response: import('../types/backendTypes').NightQuality };
     "observatory:safety_status": { payload: Record<string, never>; response: import('../types/backendTypes').SafetyStatus };
     "calibration:query": { payload: { kind?: 'dark' | 'bias' | 'flat'; detail?: 'counts' | 'target_match' | 'target_frames'; target?: string; camera_id?: string }; response: import('../types/backendTypes').CalibrationQueryResult };
@@ -600,9 +597,7 @@ const IDEMPOTENT_READ_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
     'plan:list_observations',
     'quality:resolve_rows',
     'advisory:target_report',
-    'advisory:tonight',
     'target:get_frame_statuses',
-    'advisory:depth_goal',
     'processing:stack_summary',
     'quality:set_aside_frames',
     'quality:choose_blink_pair',

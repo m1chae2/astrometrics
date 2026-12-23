@@ -7,8 +7,8 @@ first use). The four groups of `Wayfinder.planner` (`packages`, `observations`,
 `sky` and `catalogs`) share one context and pass it to the owners in this
 package.
 
-The small helpers here read a night, make the reader of observations and
-packages, and write a line of the suggestion log. `utc_now` is the one clock
+The small helpers here read a night and make the reader of observations and
+packages. `utc_now` is the one clock
 of the planning owners; tests replace it to control the time.
 """
 
@@ -21,14 +21,11 @@ from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from wayfindinglib.analytics.frame_sharing import SetAsideFrames, TargetFrameReader
 from wayfindinglib.analytics.observation_reading import ObservationReader, PerformanceMeasure, fold_target_id
 from wayfindinglib.drivers.butler import DiskButler, PlanRecords
-from wayfindinglib.models.planning.stored_plan import StoredObservation
-from wayfindinglib.models.planning.suggestion_log import SuggestionEvent, SuggestionLogEntry
 
 __all__ = [
     "PlanningContext",
     "fold_target_id",
     "library_target",
-    "log_suggestion_event",
     "night_text",
     "observation_reader",
     "utc_now",
@@ -82,7 +79,7 @@ class PlanningContext:
     config : `AppConfiguration`
         The application settings.
     butler : `DiskButler`
-        Stores observations, packages and the suggestion log.
+        Stores observations and packages.
     astrometrics : `Astrometrics`, optional
         The science library handle. Built over ``config`` on first use when
         omitted.
@@ -177,41 +174,6 @@ def observation_reader(context: PlanningContext, records: PlanRecords | None = N
         utc_now(),
         context.measure_performance,
     )
-
-
-def log_suggestion_event(
-    context: PlanningContext,
-    event: SuggestionEvent,
-    observation: StoredObservation,
-    cause: str = "",
-    source_key: str = "",
-) -> None:
-    """Write one line of the suggestion log for a user or promotion action.
-
-    Parameters
-    ----------
-    context : `PlanningContext`
-        The shared planning state.
-    event : `SuggestionEvent`
-        What happened.
-    observation : `StoredObservation`
-        The observation it happened to.
-    cause : `str`, optional
-        Why.
-    source_key : `str`, optional
-        The row, when the event is about one row.
-    """
-    suggestion = observation.suggestion
-    entry = SuggestionLogEntry(
-        time=utc_now(),
-        event=event,
-        observation_id=observation.id,
-        target_id=observation.target_id,
-        rule_name="" if suggestion is None else suggestion.rule_name,
-        source_key=source_key or ("" if suggestion is None else suggestion.source_key),
-        cause=cause,
-    )
-    context.butler.put(entry, "package_suggestion_event", {"id": entry.id})
 
 
 def library_target(astrometrics: Any, target_id: str) -> Target:

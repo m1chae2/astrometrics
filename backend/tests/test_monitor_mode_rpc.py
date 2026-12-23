@@ -86,9 +86,7 @@ BACKGROUND_COMMANDS_STARTED_BY_QUEUE = frozenset({"sequencer:begin"})
 own test below, because the queue needs a stored session first."""
 
 READ_ONLY_METHODS = frozenset({
-    "advisory:depth_goal",
     "advisory:target_report",
-    "advisory:tonight",
     "analysis:get_results",
     "analysis:get_stack_identification",
     "astronomy:analyze_periodicity",
@@ -184,7 +182,6 @@ READ_ONLY_METHODS = frozenset({
 no device."""
 
 LOCAL_WRITE_METHODS = frozenset({
-    "advisory:set_depth_goal",
     "analysis:analyze_image",
     "analysis:cancel",
     "analysis:identify_stack",

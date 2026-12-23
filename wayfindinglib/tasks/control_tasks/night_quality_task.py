@@ -20,7 +20,7 @@ is fast.
 
 The inputs (site, references, sky models, frame observations) come from the
 shared builder, ``library_inputs``, the same one the target report and
-tonight's ranking use. The reviewed night is left out of its own efficiency
+the suggestions use. The reviewed night is left out of its own efficiency
 baseline. The focus drift (luminance frames, with the autofocus runs of the
 stored Ekos records) and an exploratory polar-alignment estimate (from the
 field rotation, grouped by guiding run) are worked out for the whole night.

@@ -3,16 +3,14 @@
 Reached as ``wayfinder.planner.sky``.
 
 Description: `get_visibility` says where targets and stars are at one moment
-or over a span, `get_tonight_advice` ranks the targets by what the next hour
-of each would add, and `get_panels` works out the panel centers of a mosaic
-grid. Nothing is stored. Each method is a thin wrapper of one owner function in
+or over a span, and `get_panels` works out the panel centers of a mosaic grid.
+Nothing is stored. Each method is a thin wrapper of one owner function in
 `wayfindinglib.tasks.planning_tasks.sky_answers`.
 """
 
 from astrometricslib import ObservatoryConfiguration, SkyPosition, StellarObject, Target
 from astrometricslib.arguments import TimeInput
 from wayfindinglib.models.planning.framing import MosaicPanel
-from wayfindinglib.models.planning.tonight_ranking import TonightRanking
 from wayfindinglib.models.planning.visibility import HorizonZone, VisibilityReport
 from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
 
@@ -20,7 +18,7 @@ __all__ = ["PlannerSky"]
 
 
 class PlannerSky:
-    """Answers about the sky: visibility, tonight's ranking and mosaics.
+    """Answers about the sky: visibility and mosaics.
 
     Parameters
     ----------
@@ -106,28 +104,6 @@ class PlannerSky:
             horizon_zones or (),
             clear_only,
         )
-
-    def get_tonight_advice(self, *, time: TimeInput | None = None) -> TonightRanking:
-        """Rank the targets by what the next hour of each would add.
-
-        The ranking is worked out on demand and never stored.
-
-        Owner:
-            wayfindinglib.tasks.planning_tasks.sky_answers.get_tonight_advice
-
-        Parameters
-        ----------
-        time : `str`, `datetime` or `Time`, optional
-            The time to rank for. Now when omitted.
-
-        Returns
-        -------
-        ranking : `TonightRanking`
-            The ranked candidate targets.
-        """
-        from wayfindinglib.tasks.planning_tasks.sky_answers import get_tonight_advice
-
-        return get_tonight_advice(self._context, time)
 
     def get_panels(
         self,

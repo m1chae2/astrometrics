@@ -46,7 +46,7 @@ def _guiding_rule(
     purpose: str,
     *,
     plain_wording: str,
-    produces: Literal["package_row", "checklist_item", "none"] = "none",
+    produces: Literal["checklist_item", "none"] = "none",
 ) -> QualityRule:
     """Build one row of the guiding analysis.
 
@@ -79,7 +79,7 @@ def _capture_rule(
     purpose: str,
     *,
     plain_wording: str,
-    produces: Literal["package_row", "checklist_item", "none"] = "none",
+    produces: Literal["checklist_item", "none"] = "none",
 ) -> QualityRule:
     """Build one row of the capture analysis.
 

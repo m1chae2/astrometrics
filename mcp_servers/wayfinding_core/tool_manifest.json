@@ -254,40 +254,12 @@
       "interim_block": "",
       "note": ""
     },
-    "planner_packages_get_depth_goal": {
-      "tool_class": "observe",
-      "category": "planner",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
     "planner_packages_query": {
       "tool_class": "observe",
       "category": "planner",
       "disposition": "keep",
       "interim_block": "",
       "note": ""
-    },
-    "planner_packages_query_suggestion_log": {
-      "tool_class": "observe",
-      "category": "planner",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "planner_packages_record_suggestions": {
-      "tool_class": "change-data",
-      "category": "planner",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "The AI is read-only, so a tool that writes is not offered."
-    },
-    "planner_packages_set_depth_goal": {
-      "tool_class": "change-data",
-      "category": "planner",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Writes a configuration choice to the database, and an AI may not change configuration."
     },
     "planner_packages_update": {
       "tool_class": "change-data",
@@ -303,19 +275,19 @@
       "interim_block": "",
       "note": ""
     },
-    "planner_sky_get_tonight_advice": {
-      "tool_class": "observe",
-      "category": "planner",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
     "planner_sky_get_visibility": {
       "tool_class": "compute",
       "category": "planner",
       "disposition": "keep",
       "interim_block": "",
       "note": ""
+    },
+    "planner_suggest": {
+      "tool_class": "change-data",
+      "category": "planner",
+      "disposition": "withhold",
+      "interim_block": "",
+      "note": "The AI is read-only, so a tool that writes is not offered."
     },
     "review_nights_get": {
       "tool_class": "compute",

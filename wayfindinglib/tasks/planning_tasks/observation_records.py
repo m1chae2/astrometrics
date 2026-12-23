@@ -33,12 +33,10 @@ from wayfindinglib.models.planning.observation import (
     ObservationPlan,
 )
 from wayfindinglib.models.planning.stored_plan import StoredObservation
-from wayfindinglib.models.planning.suggestion_log import SuggestionEvent
 from wayfindinglib.tasks.planning_tasks import planning_context
 from wayfindinglib.tasks.planning_tasks.planning_context import (
     PlanningContext,
     fold_target_id,
-    log_suggestion_event,
     night_text,
     observation_reader,
 )
@@ -405,7 +403,7 @@ def accept_suggestion(stored: StoredObservation) -> None:
     stored.created_at = planning_context.utc_now()
 
 
-def _new_state(stored: StoredObservation, status: str) -> SuggestionEvent | None:
+def _set_state(stored: StoredObservation, status: str) -> None:
     """Change what the user decided about an observation.
 
     Parameters
@@ -414,11 +412,6 @@ def _new_state(stored: StoredObservation, status: str) -> SuggestionEvent | None
         The observation, changed in place.
     status : `str`
         ``"planned"``, ``"dismissed"`` or ``"suggested"``.
-
-    Returns
-    -------
-    event : `SuggestionEvent` or `None`
-        What to log, or `None` when it had that state already.
 
     Raises
     ------
@@ -434,16 +427,15 @@ def _new_state(stored: StoredObservation, status: str) -> SuggestionEvent | None
             details={"status": status},
         )
     if status == stored.state:
-        return None
+        return
     if status == "planned":
         accept_suggestion(stored)
-        return SuggestionEvent.PROMOTED
+        return
     if stored.state == "planned":
         raise ConflictError(
             "Only a suggestion can be dismissed or brought back.", details={"observation_id": stored.id}
         )
     stored.state = "dismissed" if status == "dismissed" else "suggested"
-    return SuggestionEvent.DISMISSED if status == "dismissed" else SuggestionEvent.UNDISMISSED
 
 
 def update_observation(
@@ -488,18 +480,17 @@ def update_observation(
             details={"observation_id": observation.id},
         )
 
-    def edit(records: PlanRecords) -> tuple[StoredObservation, SuggestionEvent | None]:
+    def edit(records: PlanRecords) -> StoredObservation:
         """Apply the changes to the stored observation.
 
         Returns
         -------
-        stored, event : `StoredObservation`, `SuggestionEvent` or `None`
-            The changed observation and what to log.
+        stored : `StoredObservation`
+            The changed observation.
         """
         stored = _stored(records, observation)
-        event = None
         if "status" in changes:
-            event = _new_state(stored, str(changes["status"]))
+            _set_state(stored, str(changes["status"]))
         plan_changes = {name: changes[name] for name in PLAN_FIELDS if name in changes}
         if plan_changes:
             if plan_changes.get("exposures", ()) is None:
@@ -510,15 +501,12 @@ def update_observation(
             stored.configuration_id = None if configuration is None else configuration.id
         if changes_plan and stored.state != "planned":
             accept_suggestion(stored)
-            event = SuggestionEvent.PROMOTED
         if "notes" in changes:
             stored.notes = changes["notes"] or ""
         stored.revision += 1
-        return stored, event
+        return stored
 
-    stored, event = context.butler.change_plan(edit)
-    if event is not None:
-        log_suggestion_event(context, event, stored, "the user asked")
+    stored = context.butler.change_plan(edit)
     return observation_reader(context).read(stored)
 
 

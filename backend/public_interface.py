@@ -340,11 +340,8 @@ RPC_METHODS: tuple[str, ...] = (
     "performance:get",
     "performance:query_newest_alignments",
     "performance:get_limits",
-    # Quality advice (reads, except the depth goal)
+    # Quality advice (reads)
     "advisory:target_report",
-    "advisory:tonight",
-    "advisory:depth_goal",
-    "advisory:set_depth_goal",
     "history:night_quality",
     "observatory:safety_status",
     "calibration:query",

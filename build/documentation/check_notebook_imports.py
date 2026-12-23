@@ -38,7 +38,6 @@ PUBLIC_MODULES = frozenset({
     "wayfindinglib.drivers",
     "wayfindinglib.exceptions",
     "wayfindinglib.logs",
-    "wayfindinglib.reports",
 })
 """The libraries' public modules, besides the package roots."""
 

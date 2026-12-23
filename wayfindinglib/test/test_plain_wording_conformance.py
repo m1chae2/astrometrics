@@ -92,19 +92,9 @@ def test_plain_wording_has_no_unbalanced_braces(rule: QualityRule) -> None:
 
 @pytest.mark.parametrize("rule", ALL_RULES, ids=lambda rule: rule.name)
 def test_produces_follows_the_action(rule: QualityRule) -> None:
-    """Only more_frames makes a package row; calibration makes checklist."""
-    if rule.name == "more_frames":
-        expected = "package_row"
-    elif rule.action_class == ActionClass.CALIBRATION:
-        expected = "checklist_item"
-    else:
-        expected = "none"
+    """Only a calibration rule makes a checklist item."""
+    expected = "checklist_item" if rule.action_class == ActionClass.CALIBRATION else "none"
     assert rule.produces == expected, rule.name
-
-
-def test_exactly_one_rule_makes_a_package_row() -> None:
-    """The suggested package rows come from more_frames and nothing else."""
-    assert [rule.name for rule in ALL_RULES if rule.produces == "package_row"] == ["more_frames"]
 
 
 def test_a_rule_that_makes_nothing_still_says_so() -> None:

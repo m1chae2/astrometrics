@@ -49,6 +49,7 @@ VERBS = frozenset({
     "record",
     "run",
     "render",
+    "suggest",
 })
 """The verbs a method name may be, on their own (guide, Table 1)."""
 

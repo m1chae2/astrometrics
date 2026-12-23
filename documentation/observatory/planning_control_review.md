@@ -45,9 +45,9 @@ In the desktop app, these steps are on the Observatory Manager and the Observati
 
 ## Planning
 
-Planning decides what to image and when. A target name is looked up in the library and, when the library does not know it, in the online SIMBAD database. The library computes when the target is high enough in the sky. The library suggests observations from gaps in the data already collected and ranks targets for tonight by how much one more hour would reduce noise.
+Planning decides what to image and when. A target name is looked up in the library and, when the library does not know it, in the online SIMBAD database. The library computes when the target is high enough in the sky. The library also suggests observations. Each says which exposures to take, why, and how much of the noise one more hour would remove. The most useful come first.
 
-Noise has two parts. Random noise falls as exposure time is added: four times the exposure halves it. The other part is the same in every frame, so more time does not remove it. The library compares the noise of a stack with the noise its frames should give, and the excess is the part that stays. When that part is large, more time barely helps, and the advice is to check the [flats and darks](../basics/images_and_calibration.md#calibration-frames). When it is not known, the forecast is marked as the best case and ranks below the known ones. Only stacks made with the setup in use are ranked, and stars are left out.
+Noise has two parts. Random noise falls as exposure time is added: four times the exposure halves it. The other part is the same in every frame, so more time does not remove it. The library compares the noise of a stack with the noise its frames should give, and the excess is the part that stays. When that part is large, more time barely helps, and the advice is to check the [flats and darks](../basics/images_and_calibration.md#calibration-frames). When it is not known, the forecast is marked as the best case. Only stacks made with the setup in use count. Stars are left out, and so are targets that are too low that night or planned already.
 
 A night has one package, and a target may be in it more than once.
 
@@ -57,7 +57,7 @@ In the desktop app, click New Observation in the Observations panel of the Obser
 :class: python-call
 
 - {py:meth}`wayfinder.planner.sky.get_visibility([target], until=...) <wayfindinglib.api.planner.sky.PlannerSky.get_visibility>` reports when a target is above the horizon.
-- {py:meth}`wayfinder.planner.sky.get_tonight_advice() <wayfindinglib.api.planner.sky.PlannerSky.get_tonight_advice>` ranks the targets for the coming hour.
+- {py:meth}`wayfinder.planner.suggest(night) <wayfindinglib.api.planner.Planner.suggest>` suggests what to photograph, and groups what fits into the night.
 - {py:class}`wayfinder.planner.observations <wayfindinglib.api.planner.observations.PlannerObservations>` plans targets and lists what was planned and photographed.
 - {py:class}`wayfinder.planner.packages <wayfindinglib.api.planner.packages.PlannerPackages>` puts observations in the package of a night.
 :::

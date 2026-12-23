@@ -512,8 +512,8 @@ LATEST_READ_MAXIMUM_ENTRIES = 16
 """How many reads of the newest rows are kept (the least recently used one is
 dropped first). One read of a target with 120 frames is about 4000 rows, a
 few megabytes. The capture history alone keeps four reads (one for each frame
-metric it reads, over the whole library), and the depth goal and the
-star-shape review of the target in view keep more, so a smaller number drops
+metric it reads, over the whole library), and the
+star-shape review of the target in view keeps more, so a smaller number drops
 reads that are asked for again a minute later. Design estimate."""
 
 LATEST_READ_MAXIMUM_CHANGED_SUBJECTS = 500

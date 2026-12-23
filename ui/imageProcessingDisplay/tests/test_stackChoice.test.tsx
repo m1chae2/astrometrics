@@ -68,7 +68,7 @@ vi.mock('../fileBrowser/FileBrowser', () => ({
 vi.mock('../../common/components/SwitchDisplayButton', () => ({ SwitchDisplayButton: () => <span /> }));
 vi.mock('../../common/components/AddTargetModal', () => ({ AddTargetModal: () => null }));
 vi.mock('../../common/components/FitsHeaderModal', () => ({ FitsHeaderModal: () => null }));
-vi.mock('../components/DepthGoalRow', () => ({ DepthGoalRow: () => <div /> }));
+vi.mock('../components/SuggestionRow', () => ({ SuggestionRow: () => <div /> }));
 vi.mock('../components/StackSummaryPanel', () => ({
     StackSummaryPanel: (props: { stackPath?: string | null }) => (
         <div data-testid="stack-summary">{props.stackPath}</div>

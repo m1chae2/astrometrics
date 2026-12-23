@@ -1,6 +1,6 @@
 /**
  * Description: State of the Observatory Manager's night picker.
- * Reads the list of observing nights (`history:nights`), keeps the chosen night, and builds the
+ * Reads the list of observing nights (`performance:query`), keeps the chosen night, and builds the
  * value the panels read (see ObservatoryNightContext). The list is read again when the backend
  * sends `library:guiding_updated`. Every night the library lists is offered, because each one
  * has some data (frames, guiding or an Ekos record).
@@ -47,7 +47,7 @@ export function useObservatoryNightPicker(): ObservatoryNightPicker {
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const nightsQuery = useQuery({
         queryKey: qualityQueryKeys.nights(),
-        queryFn: () => callBackend('history:nights', {}),
+        queryFn: () => callBackend('performance:query', {}),
         retry: false,
     });
     useGuidingUpdatedRefresh([qualityQueryKeys.nights()]);
@@ -55,23 +55,22 @@ export function useObservatoryNightPicker(): ObservatoryNightPicker {
 
     const options = useMemo<SessionPickerOption[]>(
         () => (nights ?? []).map((night) => ({
-            id: night.nightId,
-            label: night.nightDate,
-            detail: (night.targetsImaged ?? []).map(targetText).join(', ') || undefined,
+            id: night.night,
+            label: night.night,
+            detail: (night.target_ids ?? []).map(targetText).join(', ') || undefined,
         })),
         [nights],
     );
 
     const value = useMemo<ObservatoryNightValue>(() => {
         if (selectedId === null) return LIVE_NIGHT_VALUE_OBJECT;
-        const night = (nights ?? []).find((entry) => entry.nightId === selectedId) ?? null;
-        const nightDate = night?.nightDate ?? selectedId;
+        const night = (nights ?? []).find((entry) => entry.night === selectedId) ?? null;
         return {
             isLive: false,
             nightId: selectedId,
-            nightDate,
+            nightDate: selectedId,
             night,
-            liveOnlyReason: liveOnlyReasonForNight(nightDate),
+            liveOnlyReason: liveOnlyReasonForNight(selectedId),
         };
     }, [selectedId, nights]);
 

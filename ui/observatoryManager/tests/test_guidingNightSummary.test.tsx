@@ -1,8 +1,8 @@
 /**
  * @file test_guidingNightSummary.test.tsx
  * @description Tests of the Guiding Trends panel with a night chosen at the top of the view:
- * Live shows the plot, a night shows its summary (numbers, statements, runs), a night with no
- * summary shows the backend's reason, and the panel no longer has a picker of its own.
+ * Live shows the plot, a night shows its summary (numbers, notes, runs), a night with no
+ * guiding says so, and the panel no longer has a picker of its own.
  */
 
 import React from 'react';
@@ -43,12 +43,12 @@ function renderPanel(nightId: string | null, history: unknown[] = [liveSample]) 
 }
 
 /**
- * Makes the backend answer a night review.
- * @param guiding The guiding summary the review returns.
+ * Makes the backend answer how the equipment did on a night.
+ * @param night What the answer holds beside the night's name, or null when nothing is recorded.
  */
-function answerWith(guiding: Record<string, unknown>) {
+function answerWith(night: Record<string, unknown> | null) {
     callBackendMock.mockImplementation((method: string) => {
-        if (method === 'history:night_quality') return Promise.resolve({ nightId: '2026-11-04', guiding });
+        if (method === 'performance:get') return Promise.resolve(night && { night: '2026-11-04', ...night });
         return Promise.resolve(null);
     });
 }
@@ -65,21 +65,21 @@ describe('Guiding Trends for a chosen night', () => {
         expect(callBackendMock).not.toHaveBeenCalled();
     });
 
-    /** A night is read by id; its numbers, statements and runs are shown in place of the plot. */
+    /** A night is read by id; its numbers, notes and runs are shown in place of the plot. */
     it('shows the summary of the chosen night', async () => {
         answerWith({
-            available: true,
-            rmsPerAxisArcsec: 0.85,
-            expectedStarWideningFraction: 0.052,
-            lostFraction: 0.013,
-            excursionCount: 4,
-            statements: [{ rule: 'r1', message: 'raw', plainMessage: 'Guiding was steady.' }],
-            runs: [{ runId: 'a', startedAt: 1_762_300_000, durationS: 2520, rmsPerAxisArcsec: 0.9, altitudeDeg: 55.4, pierSide: 'East' }],
+            guiding_rms_arcsec: 0.85,
+            guiding_lost_fraction: 0.013,
+            guiding_excursions: 4,
+            notes: ['Guiding was steady.'],
+            guiding_runs: [{
+                id: 'a', started_at: '2026-11-05T02:00:00Z', ended_at: '2026-11-05T02:42:00Z',
+                guiding_rms_arcsec: 0.9, altitude_deg: 55.4, pier_side: 'East', written_by_ekos: true,
+            }],
         });
         renderPanel('2026-11-04');
         expect(await screen.findByText('0.85 arcsec')).toBeTruthy();
-        expect(callBackendMock).toHaveBeenCalledWith('history:night_quality', { session_id: '2026-11-04' });
-        expect(screen.getByText('5.2%')).toBeTruthy();
+        expect(callBackendMock).toHaveBeenCalledWith('performance:get', { night: '2026-11-04' });
         expect(screen.getByText('1.3%')).toBeTruthy();
         expect(screen.getByText('4')).toBeTruthy();
         expect(screen.getByText('Guiding was steady.')).toBeTruthy();
@@ -92,32 +92,30 @@ describe('Guiding Trends for a chosen night', () => {
         expect(screen.queryByText('History:')).toBeNull();
     });
 
-    /** A night with no summary shows the reason the backend gives. */
-    it('shows the reason when the night has no guiding summary', async () => {
-        answerWith({ available: false, reason: 'No guiding log was recorded.' });
+    /** A night without guiding says so, whether the backend knows the night or not. */
+    it.each([null, { notes: ['Too few guide samples.'], guiding_runs: [] }])('says when the night has no guiding (%#)', async (night) => {
+        answerWith(night);
         renderPanel('2026-11-02');
-        expect(await screen.findByText('No guiding log was recorded.')).toBeTruthy();
+        expect(await screen.findByText('No guiding is recorded for this night.')).toBeTruthy();
     });
 
     /** With no live samples the panel shows the newest night that has guiding data. */
     it('shows the last night with guiding when there are no live samples', async () => {
         callBackendMock.mockImplementation((method: string) => {
-            if (method === 'history:nights') {
+            if (method === 'performance:query') {
                 return Promise.resolve([
-                    { nightId: '2026-11-05', nightDate: '2026-11-05', hasGuidingData: false },
-                    { nightId: '2026-11-04', nightDate: '2026-11-04', hasGuidingData: true },
-                    { nightId: '2026-11-02', nightDate: '2026-11-02', hasGuidingData: true },
+                    { night: '2026-11-05', guiding_runs: [] },
+                    { night: '2026-11-04', guiding_runs: [{ id: 'a' }] },
+                    { night: '2026-11-02', guiding_runs: [{ id: 'a' }] },
                 ]);
             }
-            if (method === 'history:night_quality') {
-                return Promise.resolve({ nightId: '2026-11-04', guiding: { available: true, rmsPerAxisArcsec: 0.7, statements: [], runs: [] } });
-            }
+            if (method === 'performance:get') return Promise.resolve({ night: '2026-11-04', guiding_rms_arcsec: 0.7 });
             return Promise.resolve(null);
         });
         const view = renderPanel(null, []);
         expect(await screen.findByText('Last night with guiding: 2026-11-04')).toBeTruthy();
         expect(await screen.findByText('0.70 arcsec')).toBeTruthy();
-        expect(callBackendMock).toHaveBeenCalledWith('history:night_quality', { session_id: '2026-11-04' });
+        expect(callBackendMock).toHaveBeenCalledWith('performance:get', { night: '2026-11-04' });
         expect(screen.queryByText('No guiding data yet. The trends appear once guiding starts.')).toBeNull();
         // Live samples arrive: back to the live plot.
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -136,7 +134,7 @@ describe('Guiding Trends for a chosen night', () => {
     /** With no live samples and no night with guiding data, the old message stays. */
     it('keeps the message when no night has guiding data', async () => {
         callBackendMock.mockImplementation((method: string) =>
-            Promise.resolve(method === 'history:nights' ? [{ nightId: 'n', nightDate: '2026-11-03', hasGuidingData: false }] : null));
+            Promise.resolve(method === 'performance:query' ? [{ night: '2026-11-03', guiding_runs: [] }] : null));
         renderPanel(null, []);
         expect(await screen.findByText('No guiding data yet. The trends appear once guiding starts.')).toBeTruthy();
     });

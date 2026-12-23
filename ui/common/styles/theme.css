@@ -264,7 +264,7 @@
   --skeleton-pulse-duration: 1.8s;                 /* one fade from the resting to the lighter shade */
   --skeleton-row-height: 16px;                     /* one table row or text line */
   --skeleton-chart-height: 180px;                  /* plot area */
-  --star-shape-chart-height: 170px;                /* the star stretch by frame chart in Frame Analysis */
+  --star-shape-chart-height: 170px;                /* the frame status timeline in Frame Analysis */
   --updating-bar-height: 2px;                      /* thin bar at a panel's top edge */
   --updating-bar-opacity: 0.55;                    /* understated accent segment of the bar */
   --updating-bar-duration: 2.4s;                   /* one slow slide of the segment */

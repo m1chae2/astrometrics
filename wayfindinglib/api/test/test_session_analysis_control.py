@@ -1,6 +1,6 @@
 """Purpose: End-to-end tests for the session-quality analysis on the facade.
 
-Description: Runs the guiding analysis behind `review.guiding.get_night`
+Description: Runs the guiding analysis behind `observatory.performance.get`
 (`night_analysis.guiding_night_analysis`) against
 a real isolated configuration, a real Butler and a real log database filled
 with synthetic nights. The main thing verified is that a night is judged only
@@ -12,7 +12,6 @@ from datetime import UTC, datetime
 import pytest
 
 from wayfindinglib.api.observatory import Observatory
-from wayfindinglib.api.review import ObservationReview
 from wayfindinglib.api.test.guiding_night_helpers import (
     FIRST_NIGHT,
     record_good_history,
@@ -20,6 +19,7 @@ from wayfindinglib.api.test.guiding_night_helpers import (
 )
 from wayfindinglib.models.quality.statements import StatementKind
 from wayfindinglib.tasks.control_tasks import night_analysis
+from wayfindinglib.tasks.control_tasks.performance_envelope_tasks import get_performance_envelope
 
 
 def test_an_unknown_night_gives_none(observatory: Observatory) -> None:
@@ -67,10 +67,10 @@ def test_a_bad_night_is_not_judged_against_itself(observatory: Observatory) -> N
     record_guiding_night(observatory, 8, snr=28.0, lost=220)
 
     analysis = night_analysis.guiding_night_analysis(observatory._context, night)
-    envelope_before = ObservationReview(observatory).performance.get_envelope(
-        until=datetime.fromtimestamp(FIRST_NIGHT + 6 * 86400.0, UTC)
+    envelope_before = get_performance_envelope(
+        observatory._context, until=datetime.fromtimestamp(FIRST_NIGHT + 6 * 86400.0, UTC)
     )
-    envelope_with_everything = ObservationReview(observatory).performance.get_envelope()
+    envelope_with_everything = get_performance_envelope(observatory._context)
 
     assert [r.rule for r in analysis.recommendations if r.kind == StatementKind.WARNING] != []
     assert envelope_before.thresholds["guide_snr_low_limit"].sample_count == 6
@@ -98,7 +98,7 @@ def test_a_night_on_other_equipment_gets_no_limits(observatory: Observatory) -> 
     """Verify other equipment is not judged by this setup's limits."""
     other = "telescope=other|camera=other|guide_focal_mm=240|guide_scale=3.2"
     night = record_guiding_night(observatory, 0, fingerprint=other)
-    runs = night_analysis.guiding_runs(observatory._context, night)
+    _, runs = night_analysis.recorded_sessions(observatory._context)
     observatory.guiding._save_run(
         runs[0].model_copy(update={"focal_length_mm": 240.0, "pixel_scale_arcsec_per_px": 3.2})
     )

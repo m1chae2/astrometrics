@@ -18,7 +18,6 @@ import pytest
 
 from astrometricslib.drivers import VersionedCache
 from astrometricslib.foundation.storage.data_versions import bump_data_version
-from wayfindinglib.analytics import night_index
 from wayfindinglib.analytics.test.library_version_helpers import attach_library_versions
 from wayfindinglib.analytics.test.night_quality_helpers import (
     REVIEWED,
@@ -30,30 +29,20 @@ from wayfindinglib.analytics.test.night_quality_helpers import (
 from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.review import ObservationReview
 from wayfindinglib.models.session.guiding_run import GuidingRunSummary
-from wayfindinglib.tasks.control_tasks import night_analysis, night_history, night_quality_task
-
-
-@pytest.fixture(autouse=True)
-def _no_guiding(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Replace the guiding analysis, which has its own tests, by no data."""
-    monkeypatch.setattr(night_analysis, "guiding_night_analysis", lambda context, night_id, **_: None)
-    monkeypatch.setattr(night_analysis, "capture_library", lambda *args, **kwargs: [])
-    monkeypatch.setattr(night_index, "read_night_frames", lambda context: [])
-    monkeypatch.setattr(night_index, "subjects_with_background", lambda context, target_ids: frozenset())
+from wayfindinglib.tasks.control_tasks import night_analysis, night_quality_task
 
 
 @pytest.fixture
 def builds(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
-    """Count the real builds of a night review and of the nights list parts.
+    """Count the real builds of a night review.
 
     Returns
     -------
     counts : `dict` [`str`, `int`]
-        ``night_quality`` builds, ``nights`` builds of the finished nights
-        and ``tonight`` builds of the night in progress.
+        The builds, under ``night_quality``.
     """
-    counts = {"night_quality": 0, "nights": 0, "tonight": 0}
-    real_review, real_list = night_quality_task.review_night_quality, night_history._build_night_list
+    counts = {"night_quality": 0}
+    real_review = night_quality_task.review_night_quality
 
     def counted_review(*args: Any, **kwargs: Any) -> Any:
         """Count, then review the night.
@@ -66,19 +55,7 @@ def builds(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
         counts["night_quality"] += 1
         return real_review(*args, **kwargs)
 
-    def counted_list(*args: Any, **kwargs: Any) -> Any:
-        """Count, then list the nights.
-
-        Returns
-        -------
-        nights : `list`
-            The listed nights.
-        """
-        counts["nights" if kwargs["finished"] else "tonight"] += 1
-        return real_list(*args, **kwargs)
-
     monkeypatch.setattr(night_quality_task, "review_night_quality", counted_review)
-    monkeypatch.setattr(night_history, "_build_night_list", counted_list)
     return counts
 
 
@@ -194,58 +171,6 @@ def test_a_change_of_active_equipment_builds_again(
     _ask(review)
 
     assert builds["night_quality"] == 2
-
-
-def test_the_list_of_nights_is_kept_too(review: ObservationReview, builds: dict[str, int]) -> None:
-    """The nights list is built once while the data are unchanged."""
-    review.nights.query()
-    review.nights.query()
-
-    assert builds["nights"] == 1
-
-
-def test_live_guiding_samples_do_not_rebuild_the_list_of_nights(
-    review: ObservationReview, builds: dict[str, int]
-) -> None:
-    """Guiding samples are not read by the list of nights, so it is kept."""
-    first = list(review.nights.query())
-    review._context.records.record_guiding_samples([
-        {"session_id": REVIEWED, "timestamp": 1.0, "dra": 0.1, "ddec": 0.1, "source": "phd2_log"}
-    ])
-    second = list(review.nights.query())
-
-    assert builds["nights"] == 1
-    assert first == second
-
-
-def test_a_new_guiding_run_rebuilds_the_list_of_nights(
-    review: ObservationReview, builds: dict[str, int]
-) -> None:
-    """A new guiding run is read by the list of nights, so it rebuilds."""
-    review.nights.query()
-    review._context.butler.put(
-        GuidingRunSummary(
-            id="guide_log-new.txt#0",
-            session_id="2026-01-01",
-            source_file_name="guide_log-new.txt",
-            written_by_ekos=True,
-            started_at=1.0,
-            ended_at=2.0,
-            pixel_scale_arcsec_per_px=6.445,
-            focal_length_mm=120.0,
-            ra_rate_arcsec_per_s=5.0,
-            dec_rate_arcsec_per_s=7.5,
-            frames_total=10,
-            frames_lost=0,
-            samples_stored=10,
-        ),
-        "guiding_run",
-        {"id": "guide_log-new.txt#0"},
-    )
-    nights = list(review.nights.query())
-
-    assert builds["nights"] == 2
-    assert "2026-01-01" in [night.night_id for night in nights]
 
 
 def test_threads_asking_for_the_same_night_build_it_once(

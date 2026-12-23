@@ -71,7 +71,7 @@ def library(observatory: Observatory, monkeypatch: pytest.MonkeyPatch) -> Librar
         "capture_library",
         lambda context, telescope_name, camera_name, cache, targets=None: synthetic.frames,
     )
-    # The list of nights reads the same frames through the night index.
+    # `observatory.performance` finds the nights through the night index.
     monkeypatch.setattr(
         night_index,
         "read_night_frames",
@@ -85,12 +85,5 @@ def library(observatory: Observatory, monkeypatch: pytest.MonkeyPatch) -> Librar
             )
             for frame in synthetic.frames
         ],
-    )
-    monkeypatch.setattr(
-        night_index,
-        "subjects_with_background",
-        lambda context, target_ids: frozenset(
-            frame.path for frame in synthetic.frames if frame.background_adu is not None
-        ),
     )
     return synthetic

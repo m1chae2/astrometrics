@@ -1,7 +1,7 @@
 """Purpose: Keep the Image Processing reviews of busy targets warm at night.
 
-Description: The Image Processing screen reads three slow things when it opens
-a target: the star-shape review, the frame states and the grouped frame list.
+Description: The Image Processing screen reads two slow things when it opens
+a target: the frame states and the grouped frame list.
 The libraries keep these answers, but a change to the target's data (new
 frames, new quality rows, a finished stack, a frame put back) makes the kept
 answers old. The first visit after a change then waits seconds for them.

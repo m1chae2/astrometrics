@@ -7,9 +7,7 @@ guiding driver the ``guiding_protocol`` setting picks). It runs the
 guider calibrations (the pulse-to-pixel calibration, the declination
 backlash probe and the guide exposure test). The saved models and the live
 guiding are the ``guiding`` part of `observatory.get_status`.
-Pulses and guide exposures need `AUTOGUIDING` to be `AUTHORITATIVE`. The
-mount's periodic error model is fitted by
-``review.guiding.record_spectrum``.
+Pulses and guide exposures need `AUTOGUIDING` to be `AUTHORITATIVE`.
 """
 
 from typing import Any

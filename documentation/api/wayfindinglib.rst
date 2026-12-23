@@ -56,6 +56,9 @@ Observatory API
 .. automodapi:: wayfindinglib.api.observatory.equipment
    :no-inheritance-diagram:
 
+.. automodapi:: wayfindinglib.api.observatory.performance
+   :no-inheritance-diagram:
+
 Observation planning API
 ------------------------
 

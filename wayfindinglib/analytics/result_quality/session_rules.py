@@ -1,6 +1,6 @@
 """Purpose: The rule table of the per-night analyses.
 
-Description: The guiding, capture and sky analyses of one observing night
+Description: The guiding and capture analyses of one observing night
 (`wayfindinglib.session_analysis`) used to have a shape of their own for the
 things they say. They now make `TargetStatement` objects, the same shape the
 target report uses, so there is one advice shape in the library. This module
@@ -8,11 +8,10 @@ holds one `QualityRule` row for each thing they can say. A row gives the
 statement kind, the severity of a warning, the action class, the register
 entry ID behind it and the confidence it gives.
 
-The evidence status of the three analyses is:
+The evidence status of the two analyses is:
 
 * Guiding rules: partly measured.
 * Capture rules: partly measured.
-* Sky rules: design estimate.
 
 A statement built from a row can have a lower confidence than the row when
 its evidence is weaker than the rule assumes (a poor guide signal, limits from
@@ -36,7 +35,6 @@ __all__ = ["SESSION_RULES", "SESSION_RULES_BY_NAME"]
 
 _GUIDING_ENTRY = "WAY-45"
 _CAPTURE_ENTRY = "WAY-46"
-_SKY_ENTRY = "WAY-47"
 
 
 def _guiding_rule(
@@ -102,39 +100,6 @@ def _capture_rule(
         produces=produces,
         purpose=purpose,
         computed_by="recommend_for_capture",
-    )
-
-
-def _sky_rule(
-    name: str,
-    kind: StatementKind,
-    severity: Severity,
-    action_class: ActionClass | None,
-    wording: str,
-    purpose: str,
-    *,
-    plain_wording: str,
-    produces: Literal["package_row", "checklist_item", "none"] = "none",
-) -> QualityRule:
-    """Build one row of the sky analysis.
-
-    Returns
-    -------
-    rule : `QualityRule`
-        The row, backed by (design estimate).
-    """
-    return QualityRule(
-        name=name,
-        statement_kind=kind,
-        action_class=action_class,
-        severity=severity,
-        register_entry=_SKY_ENTRY,
-        confidence=Confidence.DESIGN_ESTIMATE,
-        wording=wording,
-        plain_wording=plain_wording,
-        produces=produces,
-        purpose=purpose,
-        computed_by="recommend_for_sky",
     )
 
 
@@ -310,54 +275,6 @@ SESSION_RULES: tuple[QualityRule, ...] = (
         plain_wording=(
             "Stars were stretched more than usual (roundness {median_roundness:.2f}). Check the guiding and "
             "the polar alignment."
-        ),
-    ),
-    _sky_rule(
-        "sky_insufficient_data",
-        _MISSING,
-        Severity.INFO,
-        None,
-        "Only {nights} nights have measurements with a known pointing; at least {minimum} are needed.",
-        "Parts of the sky cannot be compared without enough nights.",
-        plain_wording=(
-            "Only {nights:.0f} nights have usable sky data, and at least {minimum} are needed to compare "
-            "parts of the sky. Keep imaging and check again."
-        ),
-    ),
-    _sky_rule(
-        "sky_region_poor",
-        _RECOMMENDATION,
-        Severity.ADVICE,
-        ActionClass.SCHEDULING,
-        "{what} {where} than in the rest of the same nights.",
-        "A part of the sky that is measurably worse can be avoided when planning.",
-        plain_wording=(
-            "{what} {where} than on the rest of the same nights, so that part of the sky is expected to give "
-            "worse pictures. Plan around it when you can."
-        ),
-    ),
-    _sky_rule(
-        "minimum_altitude_suggested",
-        _RECOMMENDATION,
-        Severity.ADVICE,
-        ActionClass.SCHEDULING,
-        "Stars were measurably wider below {suggested:g} degrees altitude.",
-        "A higher minimum altitude avoids the low bands where stars were wider.",
-        plain_wording=(
-            "Stars looked wider below {suggested_minimum_altitude_deg:g} degrees above the horizon, so a "
-            "higher minimum altitude would likely help sharp work. Set it in your plans."
-        ),
-    ),
-    _sky_rule(
-        "sky_coverage_gap",
-        _MISSING,
-        Severity.INFO,
-        None,
-        "{count} parts of the sky were reached on too few nights, so they were not judged.",
-        "Says which parts of the sky have no verdict and how more nights would give one.",
-        plain_wording=(
-            "{count} parts of the sky were seen on too few nights to judge, so the "
-            "telescope's performance there cannot be judged yet. Image them on more nights."
         ),
     ),
 )

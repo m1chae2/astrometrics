@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { StarShapesSummary, NOT_MEASURED_NOTE } from '../components/StarShapesSummary';
 import { buildStarShapeChart, describeFrameCounts, zoomXRange, panXRange, pickNightLabels, estimateLabelWidth, FULL_X_RANGE } from '../components/StarShapeChart';
 import type { NightSegment } from '../components/StarShapeChart';
-import type { FrameStatus, FrameStatusReport, StarShapeReview } from '../../common/types/backendTypes';
+import type { FrameStatus, FrameStatusReport } from '../../common/types/backendTypes';
 import { describeFrameStatus } from '../utils/frameStatus';
 
 // Plotly cannot draw in the test environment, so the base plot is a stand-in that shows what it was given.
@@ -25,25 +25,16 @@ vi.mock('../../common/components/plotting/BasePlot', () => ({
 
 const DAY = 86400;
 
-const review = (): StarShapeReview => ({
-    targetId: 'NGC 7331', scope: 'all', frameCount: 3,
-    roundness: { state: 'elongated', sentence: 's' }, direction: { state: 'shared', sentence: 's' },
-    standout: { state: 'found', sentence: 's' }, corners: { state: 'not_validated', sentence: 's' },
-    series: [
-        { path: '/lib/a.fits', timestamp: 1000, elongation: 1.1 },
-        { path: '/lib/b.fits', timestamp: 2000, elongation: 1.2 },
-        { path: '/lib/c.fits', timestamp: 3000, elongation: 1.9 },
-    ],
-    standoutFrames: [{ path: '/lib/c.fits', elongation: 1.9, reason: 'stars stretched' }],
-});
-
 const frame = (name: string, state: string, kind: string | null, date: string): FrameStatus => ({
     path: `/lib/${name}`, name, state, kind, date, reason: kind ? `${kind} reason` : '',
 });
+/** Makes an included frame taken some seconds after 1970. */
+const taken = (name: string, seconds: number): FrameStatus => frame(name, 'stacked', null, new Date(seconds * 1000).toISOString());
+
 const report = (): FrameStatusReport => ({
     stackedAt: 5000,
     frames: [
-        frame('a.fits', 'stacked', null, ''), frame('b.fits', 'stacked', null, ''), frame('c.fits', 'stacked', null, ''),
+        taken('a.fits', 1000), taken('b.fits', 2000), taken('c.fits', 3000),
         frame('d.fits', 'set_aside', 'clouded', '1970-01-01T00:00:05Z'), frame('e.fits', 'set_aside', 'trailed', '1970-01-01T00:00:06Z'),
     ],
 });
@@ -54,26 +45,26 @@ const statusesOf = (frames: FrameStatus[]) => new Map(frames.map((item) => [
 describe('StarShapesSummary', () => {
     it('shows the count line and the chart', () => {
         const frames = report().frames!;
-        render(<StarShapesSummary review={review()} frameReport={report()} frameStatuses={statusesOf(frames)} selectedPath={null} onSelectFrame={() => {}} />);
+        render(<StarShapesSummary frameReport={report()} frameStatuses={statusesOf(frames)} selectedPath={null} onSelectFrame={() => {}} />);
         expect(screen.getByTestId('star-shape-count').textContent).toBe('5 frames: 2 included, 2 set aside (1 cloud, 1 trailed), 1 flagged');
         expect(screen.getByTestId('star-shape-chart')).toBeTruthy();
     });
 
     it('says plainly when there are no frames, and draws no chart', () => {
-        render(<StarShapesSummary review={{ ...review(), series: [] }} selectedPath={null} onSelectFrame={() => {}} />);
+        render(<StarShapesSummary frameReport={{ frames: [] }} selectedPath={null} onSelectFrame={() => {}} />);
         expect(screen.getByTestId('star-shape-status').textContent).toBe(NOT_MEASURED_NOTE);
         expect(screen.queryByTestId('star-shape-chart')).toBeNull();
     });
 
-    it('shows nothing without a review', () => {
-        const { container } = render(<StarShapesSummary review={null} selectedPath={null} onSelectFrame={() => {}} />);
+    it('shows nothing until the frames are read', () => {
+        const { container } = render(<StarShapesSummary frameReport={null} selectedPath={null} onSelectFrame={() => {}} />);
         expect(container.firstChild).toBeNull();
     });
 
     it('picks the frame whose mark is clicked, set-aside frames included', () => {
         const onSelectFrame = vi.fn();
         const frames = report().frames!;
-        render(<StarShapesSummary review={review()} frameReport={report()} frameStatuses={statusesOf(frames)} selectedPath={null} onSelectFrame={onSelectFrame} />);
+        render(<StarShapesSummary frameReport={report()} frameStatuses={statusesOf(frames)} selectedPath={null} onSelectFrame={onSelectFrame} />);
         plotProps.current!.onClick!({ points: [{ customdata: '/lib/d.fits' }] });
         expect(onSelectFrame).toHaveBeenCalledWith('/lib/d.fits');
     });
@@ -82,14 +73,14 @@ describe('StarShapesSummary', () => {
 describe('hover label', () => {
     it('shows no hover label on any trace', () => {
         const frames = report().frames!;
-        render(<StarShapesSummary review={review()} frameReport={report()} frameStatuses={statusesOf(frames)} selectedPath={null} onSelectFrame={() => {}} />);
+        render(<StarShapesSummary frameReport={report()} frameStatuses={statusesOf(frames)} selectedPath={null} onSelectFrame={() => {}} />);
         expect(plotProps.current!.data.every((trace: { hoverinfo: string }) => trace.hoverinfo === 'none')).toBe(true);
     });
 });
 
 describe('buildStarShapeChart', () => {
     const frames = report().frames!;
-    const build = (selected: string | null = null) => buildStarShapeChart(review().series!, new Set(['/lib/c.fits']), selected, frames, statusesOf(frames));
+    const build = (selected: string | null = null) => buildStarShapeChart(frames, selected, statusesOf(frames));
     type Points = { base: number[]; x: number[]; y: number[]; customdata: string[]; text: string[] };
 
     it('makes lanes only for the statuses present, in order', () => {
@@ -129,11 +120,10 @@ describe('buildStarShapeChart', () => {
     });
 
     it('gives every frame its own place, one section per night, with a break between', () => {
-        const night = (start: number, count: number) => Array.from({ length: count }, (_, index) => ({
-            path: `/lib/${start}_${index}.fits`, timestamp: start + index * 60, elongation: 1,
-        }));
+        const night = (start: number, count: number) => Array.from({ length: count }, (_, index) =>
+            taken(`${start}_${index}.fits`, start + index * 60));
         const series = [...night(1000, 10), ...night(1000 + 12 * DAY, 61)];
-        const chart = buildStarShapeChart(series, new Set(), null);
+        const chart = buildStarShapeChart(series, null);
         expect(chart.drawnCount).toBe(71);
         const included = chart.traces[0] as unknown as Points;
         expect(included.base.length).toBe(71);
@@ -146,7 +136,7 @@ describe('buildStarShapeChart', () => {
     });
 
     it('draws a single night as one section with no break', () => {
-        const chart = buildStarShapeChart(review().series!, new Set(), null);
+        const chart = buildStarShapeChart([taken('a.fits', 1000), taken('b.fits', 2000), taken('c.fits', 3000)], null);
         expect(chart.nights.length).toBe(1);
         expect(chart.nightBreaks).toEqual([]);
         expect(new Set((chart.traces[0] as unknown as Points).base).size).toBe(3);
@@ -154,11 +144,11 @@ describe('buildStarShapeChart', () => {
 
     it('keeps a one-frame night visible next to a long one', () => {
         const series = [
-            { path: '/lib/a.fits', timestamp: 1000, elongation: 1 },
-            { path: '/lib/b.fits', timestamp: 1000 + DAY, elongation: 1 },
-            { path: '/lib/c.fits', timestamp: 1000 + DAY + 3600, elongation: 1 },
+            taken('a.fits', 1000),
+            taken('b.fits', 1000 + DAY),
+            taken('c.fits', 1000 + DAY + 3600),
         ];
-        const chart = buildStarShapeChart(series, new Set(), null);
+        const chart = buildStarShapeChart(series, null);
         expect(chart.nights.length).toBe(2);
         expect(chart.nights[0].end - chart.nights[0].start).toBeGreaterThan(0.1);
     });
@@ -175,7 +165,7 @@ describe('frame status timeline zoom', () => {
     const rangeNow = () => plotProps.current!.layout.xaxis.range as [number, number];
 
     it('zooms in around the pointer, never past the full range, and resets on double-click', () => {
-        render(<StarShapesSummary review={review()} frameReport={report()} frameStatuses={statusesOf(report().frames!)} selectedPath={null} onSelectFrame={() => {}} />);
+        render(<StarShapesSummary frameReport={report()} frameStatuses={statusesOf(report().frames!)} selectedPath={null} onSelectFrame={() => {}} />);
         const chart = screen.getByTestId('star-shape-chart');
         // Zooming out at the full range is left to the page.
         expect(fireEvent.wheel(chart, { deltaY: 200 })).toBe(true);
@@ -202,7 +192,7 @@ describe('frame status timeline zoom', () => {
 describe('frame status timeline hover and click', () => {
     it('picks the nearest mark in x and y, so a set-aside mark is its own frame', () => {
         const onSelectFrame = vi.fn();
-        render(<StarShapesSummary review={review()} frameReport={report()} frameStatuses={statusesOf(report().frames!)} selectedPath={null} onSelectFrame={onSelectFrame} />);
+        render(<StarShapesSummary frameReport={report()} frameStatuses={statusesOf(report().frames!)} selectedPath={null} onSelectFrame={onSelectFrame} />);
         const layout = plotProps.current!.layout;
         expect(layout.hovermode).toBe('closest');
         expect(layout.hoverdistance).toBeLessThanOrEqual(10);
@@ -219,7 +209,7 @@ describe('frame status timeline outline', () => {
     const outline = () => (plotProps.current!.layout.shapes as Array<{ type: string; x0: number; x1: number; y0: number; y1: number }>).filter((shape) => shape.type === 'rect');
 
     it('stays on the bar through the click, the viewer load, a re-read of the statuses, a hover', () => {
-        const props = () => ({ review: review(), frameReport: report(), frameStatuses: statusesOf(report().frames!), onSelectFrame: () => {} });
+        const props = () => ({ frameReport: report(), frameStatuses: statusesOf(report().frames!), onSelectFrame: () => {} });
         const view = render(<StarShapesSummary {...props()} selectedPath={null} />);
         expect(outline()).toHaveLength(0);
         // The click sets the selection; the viewer then loads the file and the screen re-reads everything.
@@ -251,7 +241,7 @@ describe('frame status timeline pan', () => {
 
     it('drags to pan, ignores the click that ends a drag, and still picks on a plain click', () => {
         const onSelectFrame = vi.fn();
-        render(<StarShapesSummary review={review()} frameReport={report()} frameStatuses={statusesOf(report().frames!)} selectedPath={null} onSelectFrame={onSelectFrame} />);
+        render(<StarShapesSummary frameReport={report()} frameStatuses={statusesOf(report().frames!)} selectedPath={null} onSelectFrame={onSelectFrame} />);
         const chart = screen.getByTestId('star-shape-chart');
         const rangeNow = () => plotProps.current!.layout.xaxis.range as [number, number];
         fireEvent.wheel(chart, { deltaY: -400 });
@@ -274,7 +264,7 @@ describe('frame status timeline pan', () => {
 
 describe('frame status timeline bars', () => {
     it('draws no text on the plot; the file name and time are not on the plot', () => {
-        const chart = buildStarShapeChart(review().series ?? [], new Set(), '/lib/a.fits', report().frames, statusesOf(report().frames!));
+        const chart = buildStarShapeChart(report().frames!, '/lib/a.fits', statusesOf(report().frames!));
         expect(chart.traces.length).toBeGreaterThan(0);
         for (const trace of chart.traces) {
             expect((trace as { textposition?: string }).textposition).toBe('none');
@@ -285,16 +275,16 @@ describe('frame status timeline bars', () => {
     it('draws back-to-back frames as bars that meet, with a minimum width for short ones', () => {
         const start = 1_000_000;
         const series = [
-            { path: '/lib/a.fits', timestamp: start, elongation: 1 },
-            { path: '/lib/b.fits', timestamp: start + 60, elongation: 1 },
-            { path: '/lib/c.fits', timestamp: start + 600, elongation: 1 },
+            taken('a.fits', start),
+            taken('b.fits', start + 60),
+            taken('c.fits', start + 600),
         ];
         const exposures = new Map([['/lib/a.fits', 60], ['/lib/b.fits', 60], ['/lib/c.fits', 60]]);
-        const bars = buildStarShapeChart(series, new Set(), null, null, new Map(), { exposureS: exposures })
+        const bars = buildStarShapeChart(series, null, new Map(), { exposureS: exposures })
             .traces[0] as unknown as { base: number[]; x: number[] };
         expect(bars.base[0] + bars.x[0]).toBeCloseTo(bars.base[1], 9);
         expect(bars.base[1] + bars.x[1]).toBeLessThan(bars.base[2]);
-        const thin = buildStarShapeChart(series, new Set(), null, null, new Map(), { minWidth: 0.05 })
+        const thin = buildStarShapeChart(series, null, new Map(), { minWidth: 0.05 })
             .traces[0] as unknown as { x: number[] };
         expect(thin.x.every((width) => width >= 0.05)).toBe(true);
     });
@@ -359,7 +349,7 @@ describe('night labels under the time axis', () => {
 
     it('draws the labels flat in the chart', () => {
         const frames = report().frames!;
-        render(<StarShapesSummary review={review()} frameReport={report()} frameStatuses={statusesOf(frames)} selectedPath={null} onSelectFrame={() => {}} />);
+        render(<StarShapesSummary frameReport={report()} frameStatuses={statusesOf(frames)} selectedPath={null} onSelectFrame={() => {}} />);
         const xaxis = plotProps.current!.layout.xaxis;
         expect(xaxis.tickangle).toBe(0);
         expect(xaxis.ticktext.length).toBe(xaxis.tickvals.length);

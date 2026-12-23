@@ -16,7 +16,7 @@ import { PlanetariumInfoCard } from '../components/PlanetariumInfoCard';
 import { AlignmentPointCard } from '../components/AlignmentPointCard';
 import { findAlignmentForSource, isSameTarget } from '../utils/alignmentMatch';
 import { ToastContext } from '../../common/hooks/useToast';
-import type { AlignmentTargetSession } from '../../common/types/backendTypes';
+import type { PlacedAlignment } from '../../common/types/planetariumTypes';
 
 const session = {
   id: 'sess-m31', targetName: 'M 31', meanRaDeg: 10.7, meanDecDeg: 41.3, frameCount: 1103,
@@ -26,7 +26,7 @@ const session = {
     { elapsedS: 0, deltaRaArcsec: 0.5, deltaDecArcsec: 0.2 },
     { elapsedS: 60, deltaRaArcsec: -0.5, deltaDecArcsec: -0.2 },
   ],
-} as unknown as AlignmentTargetSession;
+} as unknown as PlacedAlignment;
 
 const object = {
   id: 'M 31', name: 'M 31', ra: 10.7, dec: 41.3, altitude: 50, azimuth: 120, type: 'target',

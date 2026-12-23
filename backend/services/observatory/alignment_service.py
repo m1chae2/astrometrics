@@ -1,11 +1,10 @@
-"""Purpose: Start and stop mount centering, and serve the alignment records.
+"""Purpose: Start and stop mount centering, and serve its attempts.
 
 Description: Centering the mount on a target by plate solving is
 ``observatory.mount.slew(destination, center=True)`` in the wayfinding
 library, which records each round as an alignment attempt. This service
-only runs that call on a background thread and stops it, lists the
-recorded nights through ``review.alignment.query_nights``, reads the
-stored attempts, grouped by target, with ``review.alignment.query``. The
+only runs that call on a background thread and stops it, and reads the
+newest stored attempts from ``observatory.performance``. The
 library stores what another program (such as Ekos) does by itself, and the
 mount's status says when the newest alignment was made.
 """
@@ -13,15 +12,14 @@ mount's status says when the newest alignment was made.
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
 import astropy.units as u
 from astropy.coordinates import SkyCoord
 
-from astrometricslib import TargetCatalog
-from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, StorageError
+from astrometricslib.exceptions import AstrometricsError
 from backend.services.coordinate_text import parse_coordinate_text
 from backend.services.error_logging import log_failure
 
@@ -29,9 +27,6 @@ logger = logging.getLogger(__name__)
 
 CENTERING_MAX_ITERATIONS = 10
 """Most plate-solve rounds one centering run makes."""
-
-RECENT_ATTEMPTS_SHOWN = 50
-"""How many recorded attempts the live status lists when no run is active."""
 
 SOLVING_ATTEMPT = {
     "status": "solving",
@@ -61,8 +56,7 @@ ATTEMPTS_REREAD_SECONDS = 60.0
 class _KeptRead:
     """The last answer of one read, and when it was made.
 
-    `AlignmentService` keeps one of these for each read it repeats on every
-    poll, and `AlignmentService._reread_if_stale` decides when to read again.
+    `AlignmentService._is_stale` decides when to read again.
     """
 
     def __init__(self) -> None:
@@ -74,31 +68,35 @@ class _KeptRead:
         self.read_at = 0.0
 
 
+def _attempts_of(nights: Iterable[Any]) -> list[Any]:
+    """List the plate solves of some nights.
+
+    Parameters
+    ----------
+    nights : `~collections.abc.Iterable` [`NightPerformance`]
+        The nights.
+
+    Returns
+    -------
+    attempts : `list` [`AlignmentAttempt`]
+        The plate solves, target by target.
+    """
+    return [attempt for night in nights for alignment in night.alignments for attempt in alignment.attempts]
+
+
 class AlignmentService:
     """Run mount centering in the background and report alignment records."""
 
-    def __init__(
-        self,
-        observatory_api: Any,
-        targets: TargetCatalog | None = None,
-        review: Any = None,
-    ) -> None:
-        """Keep the control, the review and the targets.
+    def __init__(self, observatory_api: Any) -> None:
+        """Keep the control.
 
         Parameters
         ----------
         observatory_api : `Any`
-            The Wayfinder's `observatory`, which runs the centering.
-        review : `ObservationReview`, optional
-            The Wayfinder's `review`, which lists the recorded nights and
-            groups attempts by target.
-        targets : `astrometricslib.TargetCatalog`, optional
-            The target library, whose frames show when each target was
-            tracked in a night's view.
+            The Wayfinder's `observatory`, which runs the centering and keeps
+            the stored attempts.
         """
         self._observatory = observatory_api
-        self._review = review
-        self._targets = targets
         self._alignment_thread: threading.Thread | None = None
         # Set by a cancel, so a run that is only just starting does not begin.
         self._cancel_requested = threading.Event()
@@ -110,22 +108,20 @@ class AlignmentService:
         # count is read again.
         self._change_count = 1
         self._kept_attempts = _KeptRead()
+        self._reading_thread: threading.Thread | None = None
         self._last_alignment_at: datetime | None = None
 
     def get_attempts(self) -> dict[str, list[dict]]:
-        """List the live alignment attempts, and the same grouped by target.
+        """List the live alignment attempts.
 
         Since a centering run was started, these are the attempts recorded
         from then on, with a ``solving`` entry while it runs. Before any
-        run, they are the most recent recorded attempts.
+        run, they are the attempts of the newest night that has any.
 
         Returns
         -------
         live : `dict` [`str`, `list` [`dict`]]
             ``alignmentAttempts``: one dict per attempt, oldest first.
-            ``alignmentTargets``: the same attempts grouped into one
-            session per target, with jitter and drift rates, worked out by
-            the library.
 
         Notes
         -----
@@ -133,154 +129,96 @@ class AlignmentService:
         changed: a newer alignment was stored
         (`note_last_alignment`), a centering run started, is running or has
         just ended, or `ATTEMPTS_REREAD_SECONDS` have passed. Otherwise the
-        last read is reused. The ``solving`` entry is added on every call,
-        so it appears and disappears at once.
+        last read is reused. While no run is active the read is made on a
+        thread of its own and the last answer is given meanwhile: the first
+        read of a night may take some seconds, and the telescope status is
+        polled through this method. The ``solving`` entry is added on every
+        call, so it appears and disappears at once.
         """
         active = self.is_active()
-        kept = self._reread_if_stale(self._kept_attempts, self._read_attempts, active)
-        attempts = list(kept["alignmentAttempts"])
+        kept = self._kept_attempts
+        if self._is_stale(kept, active):
+            if active or kept.while_active:
+                self._read_again(kept, active)
+            elif self._reading_thread is None or not self._reading_thread.is_alive():
+                self._reading_thread = threading.Thread(
+                    target=self._read_again, args=(kept, active), name="alignment-attempts", daemon=True
+                )
+                self._reading_thread.start()
+        attempts = list(kept.value or [])
         if active:
             attempts.append(dict(SOLVING_ATTEMPT))
-        return {"alignmentAttempts": attempts, "alignmentTargets": kept["alignmentTargets"]}
+        return {"alignmentAttempts": attempts}
 
-    def _reread_if_stale(self, kept: _KeptRead, read: Callable[[], Any], active: bool) -> Any:
-        """Return a kept read, reading again only when it can have changed.
+    def _is_stale(self, kept: _KeptRead, active: bool) -> bool:
+        """Say whether the kept attempts can have changed since they were read.
 
         Parameters
         ----------
         kept : `_KeptRead`
-            The last answer of this read.
-        read : `~collections.abc.Callable`
-            Makes a fresh read.
+            The last read.
         active : `bool`
             Whether a centering run is active now.
 
         Returns
         -------
-        value : `Any`
-            The kept answer, or the fresh one when it was stale. It is stale
-            when nothing was read yet, something may have been stored since
-            (`note_last_alignment`, a run starting), a run is active or was
-            at the last read, or `ATTEMPTS_REREAD_SECONDS` have passed.
+        stale : `bool`
+            `True` when nothing was read yet, something may have been stored
+            since (`note_last_alignment`, a run starting), a run is active or
+            was at the last read, or `ATTEMPTS_REREAD_SECONDS` have passed.
         """
-        stale = (
+        return (
             not kept.has_value
             or kept.change_count != self._change_count
             or active
             or kept.while_active
             or time.monotonic() - kept.read_at >= ATTEMPTS_REREAD_SECONDS
         )
-        if stale:
-            kept.change_count = self._change_count
-            kept.value = read()
-            kept.has_value = True
-            kept.while_active = active
-            kept.read_at = time.monotonic()
-        return kept.value
 
-    def _read_attempts(self) -> dict[str, list[dict]]:
-        """Read the recorded attempts from the review.
-
-        Returns
-        -------
-        recorded : `dict` [`str`, `list` [`dict`]]
-            ``alignmentAttempts`` and ``alignmentTargets``, as in
-            `get_attempts` but without the ``solving`` entry.
-        """
-        started = self._run_started_at
-        records = self._require_review().alignment.query(
-            limit=RECENT_ATTEMPTS_SHOWN,
-            since=None if started is None else datetime.fromtimestamp(started, UTC),
-        )
-        # The live list names no night, as before the library kept it.
-        attempts = [
-            {**attempt.model_dump(mode="json", by_alias=True), "sessionId": None}
-            for attempt in records.attempts
-        ]
-        return {
-            "alignmentAttempts": attempts,
-            "alignmentTargets": [target.model_dump(mode="json", by_alias=True) for target in records.targets],
-        }
-
-    def _require_review(self) -> Any:
-        """Return the review, or fail clearly if none was given.
-
-        Returns
-        -------
-        review : `ObservationReview`
-            The Wayfinder's review.
-
-        Raises
-        ------
-        InvalidArgumentError
-            If the service was built without a review.
-        """
-        if self._review is None:
-            raise InvalidArgumentError("The alignment service was built without a review.")
-        return self._review
-
-    def list_sessions(self) -> list[dict[str, Any]]:
-        """List the nights that recorded alignment data, newest first.
-
-        Returns
-        -------
-        sessions : `list` [`dict` [`str`, `Any`]]
-            One summary per night, from ``review.alignment.query_nights``,
-            with camelCase keys.
-        """
-        nights = self._require_review().alignment.query_nights(limit=50)
-        return [night.model_dump(mode="json", by_alias=True) for night in nights]
-
-    def get_session_data(self, session_id: str = "") -> dict[str, Any]:
-        """Fetch alignment attempts and polar alignment data for a session.
+    def _read_again(self, kept: _KeptRead, active: bool) -> None:
+        """Read the attempts and keep them.
 
         Parameters
         ----------
-        session_id : `str`, optional
-            Session identifier or date string. Empty by default.
-
-        Returns
-        -------
-        data : `dict` [`str`, `Any`]
-            ``alignmentAttempts`` (a status the model does not know reads
-            as ``aligned``), ``alignmentTargets`` (the attempts grouped by
-            target, with jitter and drift rates, from
-            ``review.alignment.query``) and ``polarAlignment``. ``"all"``
-            reads every night.
+        kept : `_KeptRead`
+            Where to keep them.
+        active : `bool`
+            Whether a centering run is active now.
         """
-        if not session_id:
-            return {"alignmentAttempts": [], "alignmentTargets": [], "polarAlignment": None}
-        night = None if session_id in ("all", "*") else session_id
+        change_count = self._change_count
         try:
-            records = self._require_review().alignment.query(
-                night=night, include=["tracking"] if self._targets is not None else None
-            )
-        except (StorageError, ValueError, TypeError) as exc:
-            logger.debug("Error loading session %s alignment data: %s", session_id, exc)
-            return {"alignmentAttempts": [], "alignmentTargets": [], "polarAlignment": None}
-        polar = records.polar_alignment
-        return {
-            "alignmentAttempts": [
-                attempt.model_dump(mode="json", by_alias=True) for attempt in records.attempts
-            ],
-            "alignmentTargets": [target.model_dump(mode="json", by_alias=True) for target in records.targets],
-            "polarAlignment": polar.model_dump(mode="json", by_alias=True) if polar is not None else None,
-        }
+            kept.value = self._read_attempts()
+        except AstrometricsError as error:
+            # The list is only information; the next poll tries again.
+            logger.debug("Could not read the alignment attempts: %s", error)
+            return
+        kept.change_count = change_count
+        kept.has_value = True
+        kept.while_active = active
+        kept.read_at = time.monotonic()
 
-    def get_cumulative_tracking_data(self, limit: int = 10000) -> dict[str, Any]:
-        """Fetch cumulative tracking attempts across all recorded sessions.
-
-        Parameters
-        ----------
-        limit : `int`, optional
-            Maximum number of alignment attempts to return (default 10000).
+    def _read_attempts(self) -> list[dict]:
+        """Read the recorded attempts from the library.
 
         Returns
         -------
-        data : `dict` [`str`, `Any`]
-            Dictionary containing cumulative attempts and polar alignment.
+        attempts : `list` [`dict`]
+            As in `get_attempts`, but without the ``solving`` entry.
         """
-        return self.get_session_data("all")
+        performance = self._observatory.performance
+        started = self._run_started_at
+        attempts: list[Any] = []
+        if started is not None:
+            nights = performance.query(since=datetime.fromtimestamp(started, UTC))
+            attempts = [item for item in _attempts_of(nights) if (item.timestamp or 0.0) >= started]
+        else:
+            offset: int | None = 0
+            while offset is not None and not attempts:
+                page = performance.query(limit=1, offset=offset)
+                attempts, offset = _attempts_of(page), page.next_offset
+        attempts.sort(key=lambda item: item.timestamp or 0.0)
+        # The live list names no night.
+        return [{**item.model_dump(mode="json", by_alias=True), "sessionId": None} for item in attempts]
 
     def note_last_alignment(self, last_alignment_at: datetime | None) -> None:
         """Take in when the newest alignment was made.

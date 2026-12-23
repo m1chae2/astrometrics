@@ -73,6 +73,7 @@ class Container:
         self.mosaic_service = None
         self.plan_service = None
         self.advisory_service = None
+        self.performance_service = None
         self.analysis_orchestrator = None
         self.job_repository = None
         self.job_service = None
@@ -289,13 +290,9 @@ class Container:
         # 5. Initialize Domain Services with proper DI
         from backend.services.observatory.alignment_service import AlignmentService
 
-        # The service reads the stored attempts through `review.alignment`, and
+        # It reads the stored attempts through `observatory.performance` and
         # runs centering through `observatory.mount`.
-        self.alignment_service = AlignmentService(
-            observatory_api=self.wayfinder.observatory,
-            review=self.wayfinder.review,
-            targets=self.astrometrics.targets,
-        )
+        self.alignment_service = AlignmentService(observatory_api=self.wayfinder.observatory)
         self.telescope_service = TelescopeService(
             guiding_service=self.guiding_service,
             target_service=self.target_service,
@@ -407,9 +404,11 @@ class Container:
 
         from backend.services.observatory.advisory_service import AdvisoryService
 
-        self.advisory_service = AdvisoryService(
-            wayfinder=self.wayfinder, review_rewarmer=self.target_review_rewarmer
-        )
+        self.advisory_service = AdvisoryService(wayfinder=self.wayfinder)
+
+        from backend.services.observatory.performance_service import PerformanceService
+
+        self.performance_service = PerformanceService(observatory_api=self.wayfinder.observatory)
         self.target_imaging_executor = TargetImagingExecutor(
             wayfinder=self.wayfinder, plan_service=self.plan_service
         )

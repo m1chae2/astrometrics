@@ -1,4 +1,4 @@
-"""Purpose: Review the quality of one observing night.
+"""Purpose: Review the pictures of one observing night.
 
 Description: `build_night_quality` is the work behind
 `review.nights.get(night)`. For each target imaged
@@ -6,8 +6,9 @@ that night it states where the time went: frames set aside, and the efficiency
 lost in the frames kept, against the user's own best nights with the same
 equipment (the baseline) or, when there are too few nights, against the
 telescope's physical limit. It also judges the night's measurements with the
-same rules as the target report, counts the warnings with the same
-`needs_attention` function, and summarizes the night's guiding.
+same rules as the target report, and counts the warnings with the same
+`needs_attention` function. How the equipment did, the guiding included, is in
+`performance_records`.
 
 The review reads only what the last sync copied: the quality measurements in
 the science library, the recorded guiding runs and Ekos sessions, and the
@@ -93,13 +94,12 @@ from wayfindinglib.models.quality.statements import TargetStatement
 from wayfindinglib.models.session.ekos_session import EkosSessionContext
 from wayfindinglib.models.session.guiding_run import GuidingRunSummary
 from wayfindinglib.models.session.night_quality import (
-    GuidingNightSummary,
     NightFocusDrift,
     NightPolarAlignment,
     NightQuality,
     NightTargetQuality,
 )
-from wayfindinglib.tasks.control_tasks import night_analysis
+from wayfindinglib.tasks.control_tasks.session_analysis_tasks import measured_night_samples
 
 if TYPE_CHECKING:
     from wayfindinglib.api.observatory.context import ControlContext
@@ -118,41 +118,19 @@ FOCUS_FILTER = FilterType.L
 own best focus, so frames of different filters must not share one fit."""
 
 
-def _guiding_summary(
-    context: ControlContext, night_id: str, targets: Sequence[Target] | None = None
-) -> GuidingNightSummary:
-    """Summarize the night's guiding from the recorded runs.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the recorded guiding runs and Ekos sessions.
-    night_id : `str`
-        The night.
-    targets : `Sequence` [`Target`], optional
-        The library's targets, when the caller has just listed them.
+def _has_session_record(context: ControlContext, night_id: str) -> bool:
+    """Say whether the night has an Ekos record, a guiding run or a sample.
 
     Returns
     -------
-    summary : `GuidingNightSummary`
-        The summary, or one that says there is no guiding data.
+    has_record : `bool`
+        True when something but frames is recorded for the night.
     """
-    analysis = night_analysis.guiding_night_analysis(context, night_id, targets=targets)
-    if analysis is None:
-        return GuidingNightSummary(
-            available=False, reason="No guiding run or sample is recorded for this night."
-        )
-    quality = analysis.input_quality
-    performance = analysis.performance
-    return GuidingNightSummary(
-        available=True,
-        statements=list(analysis.recommendations),
-        rms_per_axis_arcsec=performance.rms_per_axis_arcsec,
-        expected_star_widening_fraction=performance.expected_star_widening_fraction,
-        lost_fraction=quality.lost_fraction,
-        excursion_count=quality.excursion_count,
-        runs=list(performance.runs),
-    )
+    return any(
+        record.session_id == night_id
+        for kind in ("ekos_session_context", "guiding_run")
+        for record in context.butler.get_all(kind)
+    ) or bool(measured_night_samples(context.records, night_id))
 
 
 def _target_statements(
@@ -296,7 +274,7 @@ def _latest_values(rows: Iterable[QualityMeasurement], metric: str) -> dict[str,
     return latest
 
 
-def _focus_drift_for_night(
+def focus_drift_for_night(
     night_rows: Sequence[QualityMeasurement],
     settings: Mapping[int, CaptureSetting],
     epochs: Mapping[str, float],
@@ -543,8 +521,8 @@ def review_night_quality(context: ControlContext, night_id: str) -> NightQuality
     -------
     quality : `NightQuality`
         The targets imaged (those that need attention first), the count of
-        warnings over all of them, the guiding summary, the night's focus drift
-        and polar-alignment estimate, and notes.
+        warnings over all of them, the night's focus drift and polar-alignment
+        estimate, and notes.
 
     Raises
     ------
@@ -559,8 +537,7 @@ def review_night_quality(context: ControlContext, night_id: str) -> NightQuality
     inputs = LibraryInputs(astrometrics, context.butler, context.config)
     # The targets are listed once and handed to every step that needs them.
     targets: dict[str, Target] = inputs.targets()
-    guiding = _guiding_summary(context, night_id, list(targets.values()))
-    if not night_rows and not guiding.available:
+    if not night_rows and not _has_session_record(context, night_id):
         raise NotFoundError(
             f"Night {night_id} has no frame measurements and no guiding data.", details={"night_id": night_id}
         )
@@ -647,7 +624,7 @@ def review_night_quality(context: ControlContext, night_id: str) -> NightQuality
     target_by_frame = {
         row.subject.subject_id: row.subject.target_id for row in night_frame_rows if row.subject.target_id
     }
-    focus_result, focus_statements = _focus_drift_for_night(
+    focus_result, focus_statements = focus_drift_for_night(
         night_rows, capture_settings, epochs, directions, night_contexts, inputs
     )
     polar, polar_notes = _polar_alignment_for_night(
@@ -668,7 +645,6 @@ def review_night_quality(context: ControlContext, night_id: str) -> NightQuality
         night_id=night_id,
         targets=entries,
         needs_attention=needs_attention(all_statements),
-        guiding=guiding,
         night_statements=order_statements(focus_statements),
         focus_drift=NightFocusDrift.model_validate(focus_result, from_attributes=True),
         polar_alignment=NightPolarAlignment.model_validate(polar, from_attributes=True)
@@ -841,5 +817,6 @@ __all__ = [
     "NIGHT_QUALITY_CACHE_KEY",
     "NIGHT_QUALITY_ENTRY",
     "build_night_quality",
+    "focus_drift_for_night",
     "review_night_quality",
 ]

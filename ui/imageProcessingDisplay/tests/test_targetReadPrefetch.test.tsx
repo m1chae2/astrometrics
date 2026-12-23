@@ -1,9 +1,9 @@
 /**
  * @file test_targetReadPrefetch.test.tsx
- * @description Tests the read-ahead of the selected target's star shapes and frame statuses
+ * @description Tests the read-ahead of the selected target's frame statuses
  * (`useTargetReadPrefetch`). Nothing may be asked during start-up. Once the app is ready and the
- * browser is idle, each read is asked once for the selected target only. Opening Image Processing
- * afterwards must show the answers at once with no new call. A new selection is read ahead once,
+ * browser is idle, the read is asked once for the selected target only. Opening Image Processing
+ * afterwards must show the answer at once with no new call. A new selection is read ahead once,
  * after it settles, and a change marked for the selected target while the display is hidden is read
  * ahead again at the next idle moment. The timers are fake, so each test moves time on by hand.
  */
@@ -12,7 +12,6 @@ import { act, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TargetReadPrefetcher, SELECTION_SETTLE_MS } from '../hooks/useTargetReadPrefetch';
-import { useStarShapeReview } from '../hooks/useStarShapeReview';
 import { useFrameStatuses } from '../hooks/useFrameStatuses';
 import { invalidateTargetReads } from '../../common/queries/targetReadQueryKeys';
 import { TARGET_LIST_QUERY_KEY } from '../../common/queries/useTargetListQuery';
@@ -86,12 +85,12 @@ function countCalls(method: string, targetId: string): number {
 }
 
 /**
- * Counts every star-shape and frame-status call, for any target.
+ * Counts every frame-status call, for any target.
  * @return How many were made.
  */
 function countAllReads(): number {
     return callBackendMock.mock.calls.filter(([calledMethod]) =>
-        calledMethod === 'advisory:star_shapes' || calledMethod === 'target:get_frame_statuses').length;
+        calledMethod === 'target:get_frame_statuses').length;
 }
 
 /**
@@ -128,7 +127,6 @@ beforeEach(() => {
     callBackendMock.mockReset();
     callBackendMock.mockImplementation(async (method: string, params: { target?: string; target_id?: string }) => {
         const targetId = params.target ?? params.target_id;
-        if (method === 'advisory:star_shapes') return { target: targetId, frames: [] };
         if (method === 'target:get_frame_statuses') return { stackedAt: 1, frames: [{ path: `/lib/${targetId}.fits`, name: 'a.fits', state: 'included' }] };
         return null;
     });
@@ -146,34 +144,32 @@ describe('useTargetReadPrefetch', () => {
         expect(countAllReads()).toBe(0);
     });
 
-    /** Once ready and idle, each read is asked once, for the selected target only. */
-    it('reads each answer once for the selected target after the app is ready', async () => {
+    /** Once ready and idle, the read is asked once, for the selected target only. */
+    it('reads the answer once for the selected target after the app is ready', async () => {
         mountPrefetcher(makeQueryClient());
         setControls({ isAppReady: true });
         await passTime(500);
-        expect(countCalls('advisory:star_shapes', 'M 81')).toBe(1);
         expect(countCalls('target:get_frame_statuses', 'M 81')).toBe(1);
-        expect(countAllReads()).toBe(2);
-        // Nothing more is asked while the answers are fresh.
+        expect(countAllReads()).toBe(1);
+        // Nothing more is asked while the answer is fresh.
         await passTime(10_000);
-        expect(countAllReads()).toBe(2);
+        expect(countAllReads()).toBe(1);
     });
 
-    /** Opening Image Processing afterwards shows the answers at once, with no new call. */
-    it('lets the display show the read-ahead answers with no new call', async () => {
+    /** Opening Image Processing afterwards shows the answer at once, with no new call. */
+    it('lets the display show the read-ahead answer with no new call', async () => {
         const queryClient = makeQueryClient();
         mountPrefetcher(queryClient);
         setControls({ isAppReady: true });
         await passTime(500);
-        expect(countAllReads()).toBe(2);
+        expect(countAllReads()).toBe(1);
 
-        const latest: { review: unknown; statusCount: number } = { review: null, statusCount: -1 };
+        const latest: { statusCount: number } = { statusCount: -1 };
         /**
-         * Reads both answers the way the display does, and keeps the newest render's values.
+         * Reads the answer the way the display does, and keeps the newest render's value.
          * @return Nothing on screen.
          */
         const DisplayProbe: React.FC = () => {
-            latest.review = useStarShapeReview('M 81');
             latest.statusCount = useFrameStatuses('M 81').statuses.size;
             return null;
         };
@@ -182,11 +178,10 @@ describe('useTargetReadPrefetch', () => {
                 <DisplayActiveContext.Provider value={true}><DisplayProbe /></DisplayActiveContext.Provider>
             </QueryClientProvider>,
         );
-        // The first render already has the answers.
-        expect(latest.review).toMatchObject({ target: 'M 81' });
+        // The first render already has the answer.
         expect(latest.statusCount).toBe(1);
         await passTime(1_000);
-        expect(countAllReads()).toBe(2);
+        expect(countAllReads()).toBe(1);
     });
 
     /** A target without frames on this computer is not read ahead. */
@@ -203,21 +198,20 @@ describe('useTargetReadPrefetch', () => {
         mountPrefetcher(makeQueryClient());
         setControls({ isAppReady: true });
         await passTime(500);
-        expect(countAllReads()).toBe(2);
+        expect(countAllReads()).toBe(1);
 
         setControls({ selectedTarget: 'M 57' });
         await passTime(SELECTION_SETTLE_MS / 2);
         setControls({ selectedTarget: 'M 27' });
         await passTime(SELECTION_SETTLE_MS / 2);
         // Neither click has settled yet.
-        expect(countAllReads()).toBe(2);
+        expect(countAllReads()).toBe(1);
         await passTime(SELECTION_SETTLE_MS);
-        expect(countCalls('advisory:star_shapes', 'M 57')).toBe(0);
-        expect(countCalls('advisory:star_shapes', 'M 27')).toBe(1);
+        expect(countCalls('target:get_frame_statuses', 'M 57')).toBe(0);
         expect(countCalls('target:get_frame_statuses', 'M 27')).toBe(1);
-        expect(countAllReads()).toBe(4);
+        expect(countAllReads()).toBe(2);
         await passTime(10_000);
-        expect(countAllReads()).toBe(4);
+        expect(countAllReads()).toBe(2);
     });
 
     /** A change marked for the selected target while the display is hidden is read ahead again. */
@@ -226,16 +220,15 @@ describe('useTargetReadPrefetch', () => {
         mountPrefetcher(queryClient);
         setControls({ isAppReady: true });
         await passTime(500);
-        expect(countAllReads()).toBe(2);
+        expect(countAllReads()).toBe(1);
 
         await act(async () => { await invalidateTargetReads(queryClient, ['M 81']); });
         // React Query does not read a hidden query again by itself.
-        expect(countAllReads()).toBe(2);
+        expect(countAllReads()).toBe(1);
         await passTime(SELECTION_SETTLE_MS + 500);
-        expect(countCalls('advisory:star_shapes', 'M 81')).toBe(2);
         expect(countCalls('target:get_frame_statuses', 'M 81')).toBe(2);
         await passTime(10_000);
-        expect(countAllReads()).toBe(4);
+        expect(countAllReads()).toBe(2);
     });
 
     /** A change to another target does not read ahead anything. */
@@ -246,6 +239,6 @@ describe('useTargetReadPrefetch', () => {
         await passTime(500);
         await act(async () => { await invalidateTargetReads(queryClient, ['M 57']); });
         await passTime(SELECTION_SETTLE_MS + 500);
-        expect(countAllReads()).toBe(2);
+        expect(countAllReads()).toBe(1);
     });
 });

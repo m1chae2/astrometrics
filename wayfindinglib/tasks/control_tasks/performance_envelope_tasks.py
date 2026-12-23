@@ -23,19 +23,17 @@ if TYPE_CHECKING:
         PerformanceEnvelope,
         TrackingRiskMap,
     )
-    from wayfindinglib.models.session.telemetry import AlignmentTargetSession
+    from wayfindinglib.models.session.telemetry import Alignment
 
 __all__ = ["tracking_risk_map"]
 
 
-def _mount_hour_angles_deg(
-    sessions: list[AlignmentTargetSession], longitude_deg: float
-) -> list[float | None]:
+def _mount_hour_angles_deg(sessions: list[Alignment], longitude_deg: float) -> list[float | None]:
     """Work out where on the mount each target sat while it was observed.
 
     Parameters
     ----------
-    sessions : `list` [`AlignmentTargetSession`]
+    sessions : `list` [`Alignment`]
         Measured targets, each with its plate solves.
     longitude_deg : `float`
         Observer longitude, east positive.

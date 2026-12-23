@@ -1,10 +1,11 @@
 /**
  * @module alignmentMatch
- * @fileoverview Decides whether a picked sky object and a session's alignment point are the same target.
+ * @fileoverview Decides whether a picked sky object and a session's alignment point are the same target,
+ * and picks the parts of an alignment that the sky map draws.
  */
 
-import { PlanetariumSource } from '../../common/types/planetariumTypes';
-import { AlignmentTargetSession } from '../../common/types/backendTypes';
+import { PlacedAlignment, PlanetariumSource } from '../../common/types/planetariumTypes';
+import { Alignment, AlignmentAttempt } from '../../common/types/backendTypes';
 
 /**
  * Reduces a target name to letters and digits in lower case, so "M 31", "M31" and
@@ -35,13 +36,42 @@ export function isSameTarget(first: string, second: string): boolean {
  * Only sessions in the list are searched. The list is empty when no session is chosen in
  * the toolbar, so no alignment data shows then.
  *
- * @param {AlignmentTargetSession[]} sessions The alignment points of the chosen session.
+ * @param {PlacedAlignment[]} sessions The alignment points of the chosen session.
  * @param {PlanetariumSource} source The picked object.
- * @returns {AlignmentTargetSession | null} The matching point, or null.
+ * @returns {PlacedAlignment | null} The matching point, or null.
  */
 export function findAlignmentForSource(
-  sessions: AlignmentTargetSession[],
+  sessions: PlacedAlignment[],
   source: PlanetariumSource,
-): AlignmentTargetSession | null {
+): PlacedAlignment | null {
   return sessions.find((session) => isSameTarget(session.targetName, source.name) || isSameTarget(session.targetName, source.id)) ?? null;
+}
+
+/**
+ * Keeps the alignments that have a place on the sky. One whose plate solves all failed has none.
+ *
+ * @param {Alignment[]} alignments The alignments of a night.
+ * @returns {PlacedAlignment[]} Those that can be drawn.
+ */
+export function placedAlignments(alignments: Alignment[]): PlacedAlignment[] {
+  return alignments.filter((alignment): alignment is PlacedAlignment =>
+    alignment.meanRaDeg != null && alignment.meanDecDeg != null && alignment.initialErrorArcsec != null);
+}
+
+/**
+ * Gives the first measured offset of an alignment: the error right after the slew.
+ *
+ * @param {Alignment} alignment The alignment.
+ * @returns {AlignmentAttempt | undefined} The offset, or undefined when none was measured.
+ */
+export function firstOffsetOf(alignment: Alignment): AlignmentAttempt | undefined {
+  const first = alignment.timeSeries?.[0];
+  if (!first) return undefined;
+  return {
+    status: 'aligned',
+    deltaRaArcsec: first.deltaRaArcsec,
+    deltaDecArcsec: first.deltaDecArcsec,
+    pointingErrorArcsec: first.totalErrorArcsec,
+    timestamp: first.timestamp,
+  };
 }

@@ -148,9 +148,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
             telescope = TelescopeService(
                 guiding_service=GuidingService(wayfinder.observatory),
                 wayfinder=wayfinder,
-                alignment_service=AlignmentService(
-                    observatory_api=wayfinder.observatory, review=wayfinder.review
-                ),
+                alignment_service=AlignmentService(observatory_api=wayfinder.observatory),
             )
             listener = Listener()
             listener.setServer("127.0.0.1", port)

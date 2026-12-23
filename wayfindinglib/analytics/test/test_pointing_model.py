@@ -18,7 +18,7 @@ from wayfindinglib.analytics.pointing_model import (
     hour_angle_deg,
     predict_pointing_error,
 )
-from wayfindinglib.models.session.telemetry import MountPointingModel
+from wayfindinglib.models.session.telemetry import PointingModel
 
 _TRUE_COEFFICIENTS = {"ih": 5.0, "id": -3.0, "me": 20.0, "ma": 10.0, "ch": 2.0, "tf": 1.0}
 _LATITUDE_DEG = 40.0
@@ -59,7 +59,7 @@ def _true_offsets(
     offsets : `tuple` [`float`, `float`]
         The RA and Dec offsets in arcseconds.
     """
-    model = MountPointingModel(
+    model = PointingModel(
         sample_count=0,
         raw_rms_arcsec=0.0,
         residual_rms_arcsec=0.0,
@@ -109,12 +109,12 @@ def _synthetic_attempts(
     return attempts
 
 
-def _fit(attempts: list[dict[str, float]]) -> MountPointingModel:
+def _fit(attempts: list[dict[str, float]]) -> PointingModel:
     """Fit the attempts at the test site.
 
     Returns
     -------
-    model : `MountPointingModel`
+    model : `PointingModel`
         The fit.
     """
     return fit_pointing_model(attempts, latitude_deg=_LATITUDE_DEG, longitude_deg=_LONGITUDE_DEG)
@@ -201,7 +201,7 @@ def test_predict_pointing_error_reproduces_the_synthetic_input() -> None:
 
 def test_predict_pointing_error_is_zero_for_a_zeroed_model() -> None:
     """Verify a model with every term at its default (0.0) predicts none."""
-    zero_model = MountPointingModel(sample_count=0, raw_rms_arcsec=0.0, residual_rms_arcsec=0.0)
+    zero_model = PointingModel(sample_count=0, raw_rms_arcsec=0.0, residual_rms_arcsec=0.0)
 
     predicted_d_ra, predicted_d_dec = predict_pointing_error(
         150.0, 20.0, zero_model, _LATITUDE_DEG, _LONGITUDE_DEG, _START_TIME

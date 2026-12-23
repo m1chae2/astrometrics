@@ -28,16 +28,12 @@ EXPECTED_RULE_NAMES = {
     "spectral_star_clipped",
     "star_width_above_baseline",
     "stars_elongated",
-    "sky_insufficient_data",
-    "sky_region_poor",
-    "minimum_altitude_suggested",
-    "sky_coverage_gap",
 }
 
 
 def test_a_good_night_has_no_within_limits_statement() -> None:
     """No warning means within limits; a constraint is a hardware limit."""
-    for name in ("guiding_within_limit", "capture_within_limits", "sky_within_limits"):
+    for name in ("guiding_within_limit", "capture_within_limits"):
         assert name not in SESSION_RULES_BY_NAME
 
 
@@ -61,14 +57,14 @@ def test_missing_data_needs_a_reason() -> None:
     """A statement about missing data without a reason is refused."""
     with pytest.raises(ValidationError):
         session_statement(
-            "sky_coverage_gap", message="m", plain_message="p", confidence=Confidence.DESIGN_ESTIMATE
+            "guiding_insufficient_data", message="m", plain_message="p", confidence=Confidence.PARTLY_MEASURED
         )
     statement = session_statement(
-        "sky_coverage_gap",
+        "guiding_insufficient_data",
         message="m",
         plain_message="p",
         reason="Image on more nights.",
-        confidence=Confidence.DESIGN_ESTIMATE,
+        confidence=Confidence.PARTLY_MEASURED,
     )
     assert statement.action_class is None
 

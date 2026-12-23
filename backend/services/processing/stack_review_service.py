@@ -175,8 +175,7 @@ class _QuickReads:
         Returns
         -------
         summary : `StackSummary`
-            The summary of the stack, read from the stacking summary saved
-            with it.
+            The summary of the stack, from the stack and its job.
 
         Raises
         ------
@@ -195,7 +194,8 @@ class _QuickReads:
                 details={"target_id": subject.id, "stacks": listing},
             )
         spectral = is_spectrum(stack, configurations)
-        return summarize_stack(subject.id, stack, spectral=spectral)
+        job = self._astrometrics.jobs.get(stack.job_id) if stack.job_id else None
+        return summarize_stack(subject.id, stack, job, spectral=spectral)
 
 
 class StackReviewService(_QuickReads):

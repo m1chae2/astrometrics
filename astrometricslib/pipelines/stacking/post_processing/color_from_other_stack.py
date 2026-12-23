@@ -576,7 +576,7 @@ def choose_color_stack(target: Any, mono_stacked_path: str) -> tuple[ColorStackC
             if focal_length and mono_focal_length
             else float("inf")
         )
-        summary = entry.quality.stacking
+        summary = entry._runs.stacking
         candidates.append((
             distance,
             -summary.stacking_metrics.frames_stacked if summary else 0,

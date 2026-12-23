@@ -83,7 +83,7 @@ Open the Image Processing view and click Analyze Target. When the target has fra
 
 ## Quality checks
 
-Each star carries checks on the frame and after each major step, such as brightness of the zero order, signal strength, agreement of the wavelength scale, and how clearly one reference type beats the others. The quality summary of the stack marks a failed check as failed and a check that could not run as not checked. A spectrum with weak signal is dropped, except for the target star. The comparison with the catalog is a quality check: a disagreement can mean that light from a bright neighbor overlapped the spectrum trail. If an outside catalog cannot be reached, such as Gaia for its dust reddening, the run carries on without it, and the job notes which catalog was missing.
+Each star carries checks on the frame and after each major step, such as brightness of the zero order, signal strength, agreement of the wavelength scale, and how clearly one reference type beats the others. The run lists each check as passed, failed or not checked, and names the spectra that are faint, match no reference well or fit two types almost equally. A spectrum with weak signal is dropped, except for the target star. The comparison with the catalog is a quality check: a disagreement can mean that light from a bright neighbor overlapped the spectrum trail. If an outside catalog cannot be reached, such as Gaia for its dust reddening, the run carries on without it, and the job notes which catalog was missing.
 
 ## Summary
 

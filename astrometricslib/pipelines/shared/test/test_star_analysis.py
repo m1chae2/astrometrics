@@ -10,12 +10,10 @@ from astropy.coordinates import SkyCoord
 
 from astrometricslib.models.catalog_values import _SIMBAD_EPOCH, CatalogValues, _catalog_sky
 from astrometricslib.models.light_curve import Periodogram, Variability
-from astrometricslib.models.quality.measurement import MeasurementStatus
-from astrometricslib.models.quality.quality_entry import QualityEntry
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.stellar_spectrum import (
     SpectrumClassification,
-    StellarSpectrumQuality,
+    SpectrumQuality,
     _features_table,
     build_stellar_spectrum,
 )
@@ -82,7 +80,6 @@ def make_star(own_type: str, rms: float, catalog_type: str = "A0V") -> StellarOb
         _feature_row("H-alpha", "emission", "detected", significance=9.0),
         _feature_row("He II 4686", "emission", "not_seen", significance=1.0),
     ]
-    entry = QualityEntry(value=rms, status=MeasurementStatus.MEASURED, reason="", job_id="job-1")
     spectrum = build_stellar_spectrum(
         np.array([4000.0, 5000.0, 6000.0]),
         np.array([1.0, 2.0, 3.0]),
@@ -93,7 +90,7 @@ def make_star(own_type: str, rms: float, catalog_type: str = "A0V") -> StellarOb
         job_id="job-1",
         classification=SpectrumClassification(spectral_type=own_type),
         features=_features_table(rows, "control_windows"),
-        quality=StellarSpectrumQuality(classification_rms=entry),
+        quality=SpectrumQuality(classification_rms=rms),
     )
     return StellarObject(
         id="S1",
@@ -109,29 +106,11 @@ def make_star(own_type: str, rms: float, catalog_type: str = "A0V") -> StellarOb
     )
 
 
-def test_a_clear_gap_to_the_runner_up_is_reported_as_a_number() -> None:
-    """A 0.04 gap, and A3V is in the same class as an A0V catalog type."""
-    star = make_star("A3V", 0.05)
-    quality = star.spectra[0].quality
-    gap = QualityEntry(value=0.04, status=MeasurementStatus.MEASURED, reason="", job_id="job-1")
-    star.spectra[0] = star.spectra[0].model_copy(
-        update={"quality": quality.model_copy(update={"rms_gap_to_second_best": gap})}
-    )
-    spectrum = summarize_star(star)["spectrum"]
-    assert spectrum["rms_gap_to_second_best"] == pytest.approx(0.04)
+def test_the_match_is_reported_as_numbers_with_no_verdict() -> None:
+    """A3V is in the same class as an A0V catalog type; nothing is judged."""
+    spectrum = summarize_star(make_star("A3V", 0.05))["spectrum"]
+    assert spectrum["own_type_percent_off"] == pytest.approx(5.0)
     assert spectrum["catalog_type_steps_apart"] == pytest.approx(0.0)
-
-
-def test_a_tiny_gap_to_the_runner_up_is_a_number_and_no_confidence_or_probability_is_reported() -> None:
-    """A 0.003 RMS gap is reported as the number, with no verdict or score."""
-    star = make_star("A3V", 0.05)
-    quality = star.spectra[0].quality
-    gap = QualityEntry(value=0.003, status=MeasurementStatus.MEASURED, reason="", job_id="job-1")
-    star.spectra[0] = star.spectra[0].model_copy(
-        update={"quality": quality.model_copy(update={"rms_gap_to_second_best": gap})}
-    )
-    spectrum = summarize_star(star)["spectrum"]
-    assert spectrum["rms_gap_to_second_best"] == pytest.approx(0.003)
     assert not [key for key in spectrum if "confidence" in key or "probability" in key]
     assert not {"no_good_match", "is_ambiguous", "is_class_ambiguous", "differs_from_catalog"} & set(spectrum)
 

@@ -12,9 +12,8 @@ test checks that the list matches the
 folders on disk, so a new pipeline cannot be forgotten.
 
 A pipeline may also declare a ``<PIPELINE>_PRODUCT_METRICS`` tuple: the
-metrics that are fields of a product's ``quality`` group (see
-`QualityProduct`). The registry holds them too, and refuses a product with no
-headline or with more than one.
+metrics that a light curve or a spectrum carries itself, in its ``quality``
+group or in the run's own records. The registry holds them too.
 """
 
 import importlib
@@ -23,7 +22,7 @@ from functools import cache
 from types import MappingProxyType
 
 from astrometricslib.models.quality.check_spec import CheckSpec
-from astrometricslib.models.quality.metric_spec import MetricSpec, QualityProduct
+from astrometricslib.models.quality.metric_spec import MetricSpec
 from astrometricslib.pipelines.shared.quality.metrics import (
     CALIBRATION_FRAME_METRICS,
     DARK_DEFECT_METRICS,
@@ -83,8 +82,7 @@ class MetricRegistry:
     Raises
     ------
     ValueError
-        If two declarations share a name, or a product does not have exactly
-        one headline metric.
+        If two declarations share a name.
     """
 
     def __init__(self, specs: tuple[MetricSpec, ...], checks: tuple[CheckSpec, ...] = ()) -> None:
@@ -99,15 +97,6 @@ class MetricRegistry:
                 by_name[spec.name] = spec
         self._by_name: Mapping[str, MetricSpec] = MappingProxyType(by_name)
         self._checks: Mapping[str, CheckSpec] = MappingProxyType(checks_by_name)
-        headlines = {product: [] for product in QualityProduct}
-        for spec in specs:
-            if spec.is_headline and spec.product is not None:
-                headlines[spec.product].append(spec.name)
-        for product, names in headlines.items():
-            if len(names) > 1:
-                raise ValueError(f"Product {product.value} has more than one headline metric: {names}")
-            if not names and self.product_metrics(product):
-                raise ValueError(f"Product {product.value} has metrics but no headline metric.")
 
     def get(self, name: str) -> MetricSpec | CheckSpec:
         """Return the declaration of a metric or a check.
@@ -154,21 +143,6 @@ class MetricRegistry:
             The names, in declaration order.
         """
         return tuple(self._by_name)
-
-    def product_metrics(self, product: QualityProduct) -> tuple[MetricSpec, ...]:
-        """List the metrics that are fields of one product's quality group.
-
-        Parameters
-        ----------
-        product : `QualityProduct`
-            The product.
-
-        Returns
-        -------
-        specs : `tuple` of `MetricSpec`
-            The product's declarations, in declaration order.
-        """
-        return tuple(spec for spec in self._by_name.values() if spec.product == product)
 
     def all(self) -> tuple[MetricSpec, ...]:
         """List every declaration.

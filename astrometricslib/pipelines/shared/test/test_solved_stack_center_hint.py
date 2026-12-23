@@ -65,7 +65,9 @@ def _target(*stacked_images: str) -> SimpleNamespace:
     target : `SimpleNamespace`
         A target with a ``stacks`` list.
     """
-    return SimpleNamespace(stacks=[SimpleNamespace(stacked_image=path) for path in stacked_images])
+    return SimpleNamespace(
+        stacks=[SimpleNamespace(stacked_image=path, created_at=None) for path in stacked_images]
+    )
 
 
 def test_the_hint_is_the_centre_of_the_matching_solved_stack(tmp_path: Path) -> None:

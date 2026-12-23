@@ -281,7 +281,7 @@ def test_a_kept_stack_learns_an_unknown_setup_and_filter() -> None:
     _record_configuration_stack(target, [_frame(focal_length_mm=None)], "/stack.fits", job_id="job-1")
     entry = target.stacks[0]
     entry.filter = None
-    entry.quality.stacking = _summary(target.id)
+    entry._runs.stacking = _summary(target.id)
     entry._mid_exposure_timestamp = 87.5
     frame = _frame()
     frame.capture.filter = FilterType.L
@@ -291,7 +291,7 @@ def test_a_kept_stack_learns_an_unknown_setup_and_filter() -> None:
     assert target.stacks == [entry]
     assert (entry.configuration_id, entry.filter) == (frame.configuration_id, FilterType.L)
     assert (entry.job_id, entry._mid_exposure_timestamp) == ("job-1", 87.5)
-    assert entry.quality.stacking is not None
+    assert entry._runs.stacking is not None
 
     # What the entry knows is not changed by frames that say something else.
     stacking_tasks._record_unchanged_stack(target, [_frame(focal_length_mm=300.0)], "/stack.fits", False)

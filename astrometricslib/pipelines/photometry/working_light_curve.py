@@ -24,7 +24,7 @@ where the arrays become the approved records.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
@@ -43,10 +43,9 @@ from astrometricslib.models.light_curve import (
     Variability,
     build_light_curve,
 )
-from astrometricslib.models.quality.measurement import MeasurementStatus
 from astrometricslib.models.quality.photometry_quality import InputQualityAssessment, OutputQualityAssessment
 from astrometricslib.models.quality.product_quality import LightCurveQuality
-from astrometricslib.models.quality.quality_entry import QualityEntry
+from astrometricslib.utilities.light_curve_quality import light_curve_quality
 
 __all__ = [
     "NONLINEAR_UNKNOWN",
@@ -880,40 +879,63 @@ def light_curve_columns(
     }
 
 
-def _quality_entry(value: float, unit: str, job_id: str) -> QualityEntry:
-    """Make a measured quality entry.
+def _run_light_curve_quality(
+    state: StarRunState, frames: FrameTable, session_frame_counts: Mapping[str, int]
+) -> LightCurveQuality:
+    """Work out the ``quality`` of the light curve a run measured for a star.
+
+    It counts every session of the star, so a star seen on several nights gets
+    the coverage of all of them.
 
     Parameters
     ----------
-    value : `float`
-        The value.
-    unit : `str`
-        Its unit ("" for none).
-    job_id : `str`
-        The job that made it.
+    state : `StarRunState`
+        The star's state at the end of the run.
+    frames : `FrameTable`
+        The run's frame table, which names the session, setup and filter of
+        each point.
+    session_frame_counts : `~collections.abc.Mapping` [`str`, `int`]
+        How many frames the run measured in each session.
 
     Returns
     -------
-    entry : `QualityEntry`
-        A measured entry with no limit.
+    quality : `LightCurveQuality`
+        The quality of the points this run measured.
     """
-    return QualityEntry(value=value, unit=unit, status=MeasurementStatus.MEASURED, job_id=job_id)
+    curve = state.curve
+    saturated = [] if state.saturated_points is None else state.saturated_points.frame_index.tolist()
+    usable_points = dict.fromkeys((frames.session_id[index] for index in saturated), 0)
+    for index in curve.frame_index.tolist():
+        session_id = frames.session_id[index]
+        usable_points[session_id] = usable_points.get(session_id, 0) + 1
+    own_setups = frames.setup_of(curve.frame_index)
+    setups = []
+    for setup in dict.fromkeys(own_setups):
+        points = curve.keep(np.array([own == setup for own in own_setups], dtype=bool))
+        setups.append((setup, points.values(), points.value_errors()))
+    return light_curve_quality(usable_points, len(saturated), session_frame_counts, setups)
 
 
-def build_photometry_summary(state: StarRunState, job_id: str) -> PhotometrySummary:
+def build_photometry_summary(
+    state: StarRunState, frames: FrameTable, session_frame_counts: Mapping[str, int], job_id: str
+) -> PhotometrySummary:
     """Write what a run measured around one star's light curve.
 
     Parameters
     ----------
     state : `StarRunState`
         The star's state at the end of the run.
+    frames : `FrameTable`
+        The run's frame table.
+    session_frame_counts : `~collections.abc.Mapping` [`str`, `int`]
+        How many frames the run measured in each session.
     job_id : `str`
         The job that made the measurement.
 
     Returns
     -------
     summary : `PhotometrySummary`
-        The sessions, the crowding, the mean flux, the quality group and the
+        The sessions, the crowding, the mean flux, the quality and the
         notes (the error-model assumptions, the saturated points that were
         flagged and the notes the run added). The offsets between setups are
         empty.
@@ -948,21 +970,22 @@ def build_photometry_summary(state: StarRunState, job_id: str) -> PhotometrySumm
             crowded=state.crowded,
         )
     )
-    coverage = None if state.input_quality is None else state.input_quality.coverage_fraction
-    quality = None
-    if coverage is not None:
-        entry = _quality_entry(float(coverage), "fraction", job_id)
-        quality = LightCurveQuality(frame_coverage_fraction=entry)
-    return PhotometrySummary(
+    summary = PhotometrySummary(
         sessions=list(state.sessions),
         crowding=crowding,
         mean_flux=None if state.mean_flux is None else state.mean_flux * u.adu / u.s,
         configuration_offsets=[],
-        quality=quality,
+        quality=_run_light_curve_quality(state, frames, session_frame_counts),
         reason=state.reason,
         notes=notes,
         job_id=job_id,
     )
+    points = state.curve.concatenated_with_saturated(state.saturated_points)
+    seen_in = {frames.session_id[index] for index in points.frame_index.tolist()}
+    summary._session_frame_counts = {
+        session_id: count for session_id, count in session_frame_counts.items() if session_id in seen_in
+    }
+    return summary
 
 
 def build_variability_records(

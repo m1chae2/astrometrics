@@ -56,8 +56,18 @@ from astrometricslib.pipelines.astrometry.metrics import (
     ASTROMETRY_GATE_SOURCE_DETECTION,
     ASTROMETRY_METRICS,
     ASTROMETRY_NOTICE_EXTENDED_DETECTIONS_DROPPED,
+    ASTROMETRY_NOTICE_GAIA_COMPARISON_LIMITED,
     ASTROMETRY_NOTICE_GAIA_TILES_MISSING,
     ASTROMETRY_NOTICE_POINT_SOURCE_TEST_LIMITED,
+)
+from astrometricslib.pipelines.astrometry.processing.gaia_field_matching import (
+    FLAG_GAIA_DEPTH_EXCEEDED,
+    FLAG_GAIA_EPOCH_UNKNOWN,
+    FLAG_GAIA_PROPER_MOTION_UNKNOWN,
+)
+from astrometricslib.pipelines.astrometry.processing.plate_solution_steps import (
+    FLAG_GAIA_MATCH_SKIPPED,
+    FLAG_SCALE_HINT_BINNING_MISMATCH,
 )
 from astrometricslib.pipelines.shared.quality.notices import notice_measurement
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
@@ -482,6 +492,9 @@ def astrometry_run_measurements(
         measurements.append(
             point_source_test_limited_notice_measurement(metrics.point_source_warnings, context, subject)
         )
+    limits = [_FLAG_SENTENCES[flag] for flag in metrics.astrometry_flags if flag in _FLAG_SENTENCES]
+    if limits:
+        measurements.append(gaia_comparison_limited_notice_measurement(limits, context, subject))
 
     gates_by_name = {gate.name: gate for gate in gates}
     for gate_name, limit_source in GATE_LIMIT_SOURCES.items():
@@ -506,6 +519,50 @@ def astrometry_run_measurements(
             )
         )
     return measurements
+
+
+_FLAG_SENTENCES = {
+    FLAG_GAIA_DEPTH_EXCEEDED: "The image shows stars fainter than the Gaia stars it was compared with, so "
+    "the faintest ones have no Gaia name.",
+    FLAG_GAIA_PROPER_MOTION_UNKNOWN: "The stored Gaia stars carry no proper motion, so their positions are "
+    "those of 2016.",
+    FLAG_GAIA_EPOCH_UNKNOWN: "The image has no usable date, so the Gaia positions are those of 2016.",
+    FLAG_GAIA_MATCH_SKIPPED: "Too few Gaia stars could be compared, so the position error was not measured.",
+    FLAG_SCALE_HINT_BINNING_MISMATCH: "The header gives two different pixel sizes for the two axes, so their "
+    "mean was used as the first guess of the scale.",
+}
+"""What each run flag that has no notice of its own means for the results. The
+flags for missing tiles, dropped detections and the point-source test are
+notices above."""
+
+
+def gaia_comparison_limited_notice_measurement(
+    limits: Sequence[str], context: PipelineRunContext, subject: QualitySubject
+) -> QualityMeasurement:
+    """Build the row that says what limits the comparison with Gaia.
+
+    Parameters
+    ----------
+    limits : `Sequence` [`str`]
+        One sentence for each limit.
+    context : `PipelineRunContext`
+        The run's shared facts.
+    subject : `QualitySubject`
+        The run.
+
+    Returns
+    -------
+    measurement : `QualityMeasurement`
+        A failed notice whose value is the number of limits and whose reason
+        is their sentences.
+    """
+    return notice_measurement(
+        _SPEC_BY_NAME[ASTROMETRY_NOTICE_GAIA_COMPARISON_LIMITED],
+        float(len(limits)),
+        context,
+        subject,
+        " ".join(limits),
+    )
 
 
 def gaia_tiles_missing_notice_measurement(

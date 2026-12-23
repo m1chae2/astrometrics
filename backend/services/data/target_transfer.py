@@ -23,7 +23,7 @@ from pydantic.alias_generators import to_camel
 from astrometricslib import FrameRecord, ObservatoryConfiguration, Stack, Target
 from backend.services.coordinate_text import format_position, parse_position
 from backend.services.data.kind_links import KindLink, link_for_kind
-from backend.services.data.stack_kinds import frames_in_stack, stack_setup
+from backend.services.data.stack_kinds import stack_setup
 
 
 class _CamelCaseTransfer(BaseModel):
@@ -65,17 +65,16 @@ class StackTransfer(_CamelCaseTransfer):
     telescope: str = ""
     focal_length_mm: float | None = None
     frames_stacked: int | None = Field(
-        default=None, description="The frames in the stack, or `None` for a stack with no summary."
+        default=None, description="The frames in the stack, or `None` when it is not known."
+    )
+    created_at: datetime | None = Field(
+        default=None, description="When the stack was made, or `None` when it is not known."
     )
     filter: str = ""
     stacked_image: str = ""
     job_id: str = ""
     asteroids: list[dict[str, Any]] = Field(
         default_factory=list, description="The moving objects found with this stack."
-    )
-    quality: dict[str, Any] = Field(
-        default_factory=dict,
-        description="The saved summary of each run made on the stack, by pipeline, or `None` where none was.",
     )
 
 
@@ -201,12 +200,12 @@ def stack_to_transfer(stack: Stack, configurations: Sequence[ObservatoryConfigur
         camera=setup.camera,
         telescope=setup.telescope,
         focal_length_mm=setup.focal_length_mm,
-        frames_stacked=frames_in_stack(stack),
+        frames_stacked=stack.frames_stacked,
         filter=stack.filter.value if stack.filter else "",
         stacked_image=stack.stacked_image,
         job_id=stack.job_id or "",
         asteroids=[candidate.model_dump(by_alias=True) for candidate in stack.asteroids],
-        quality=stack.quality.model_dump(by_alias=True),
+        created_at=stack.created_at,
     )
 
 

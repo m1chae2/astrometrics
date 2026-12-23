@@ -68,8 +68,8 @@ def _newest_stack(target: Target, *, spectral: bool) -> Any | None:
     Returns
     -------
     stack : `Stack` or `None`
-        The stack whose stacking summary is the latest (a stack with no
-        summary counts as oldest, and of two equal ones the later entry
+        The stack made last (a stack with no known time
+        counts as oldest, and of two equal ones the later entry
         wins), or `None` when there is none.
     """
     newest: Any = None
@@ -77,12 +77,7 @@ def _newest_stack(target: Target, *, spectral: bool) -> Any | None:
     for stack in target.stacks:
         if not stack.stacked_image or _is_spectrum(stack) != spectral:
             continue
-        summary = stack.quality.stacking
-        made_at = newest_time
-        if summary is not None:
-            made_at = summary.created_at
-            if made_at.tzinfo is None:
-                made_at = made_at.replace(tzinfo=UTC)
+        made_at = stack.created_at or newest_time
         if newest is None or made_at >= newest_time:
             newest, newest_time = stack, made_at
     return newest

@@ -6,6 +6,7 @@ and its frame, and that every call that answers with a target sends this
 record, never the library's own.
 """
 
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -34,8 +35,9 @@ def _target() -> Target:
         The target. Its second stack has no summary and an unknown setup.
     """
     stack = Stack(configuration_id="zwo", filter=FilterType.L, stacked_image="/s/L.fits", job_id="job-1")
-    stack.quality.stacking = StackQualitySummary(
+    stack._runs.stacking = StackQualitySummary(
         target_id="M 57",
+        created_at=datetime(2026, 12, 1, 22, tzinfo=UTC),
         stacking_metrics=StackingPipelineQualityMetrics(
             is_spectral=False, frames_submitted=20, frames_stacked=12
         ),
@@ -74,7 +76,8 @@ def test_the_app_gets_its_own_names() -> None:
         405.0,
     )
     assert (known["filter"], known["framesStacked"], known["jobId"]) == ("Luminance", 12, "job-1")
-    assert known["quality"]["stacking"]["stackingMetrics"]["framesSubmitted"] == 20
+    assert known["createdAt"] == "2026-12-01T22:00:00+00:00"
+    assert unknown["createdAt"] is None
     assert (unknown["configurationKey"], unknown["framesStacked"], unknown["jobId"]) == (
         "unknown setup",
         None,

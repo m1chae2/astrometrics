@@ -215,7 +215,7 @@ def validate_standards(astrometrics: Astrometrics) -> None:
             rms = spectrum.quality.classification_rms
             print(
                 f"  {target_id} (expect {truth}): match {spectrum.classification.spectral_type}"
-                f" rms {None if rms is None else rms.value}; Balmer {', '.join(balmer)}"
+                f" rms {rms}; Balmer {', '.join(balmer)}"
             )
 
     print("Stored spectra of stars with a catalog type (match vs catalog):")
@@ -229,7 +229,7 @@ def validate_standards(astrometrics: Astrometrics) -> None:
             continue
         total += 1
         rms = spectrum.quality.classification_rms
-        if (rms.value if rms is not None and rms.value is not None else 1.0) <= 0.15:
+        if (rms if rms is not None else 1.0) <= 0.15:
             good += 1
             agree += reference[0] == own_type[0]
     print(

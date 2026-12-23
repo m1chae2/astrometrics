@@ -16,6 +16,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 | `frame_identity.py` | Names a frame and tells whether it was taken through the grating |
 | `stack_labels.py`, `stack_preview_path.py` | Find the star names and the pictures that belong to a stack |
 | `gaia_record_ids.py`, `table_cells.py` | Write a Gaia star's id, and read a number from a catalog table |
+| `light_curve_quality.py` | Works out how good a light curve is from all of its points |
 | `robust_statistics.py` | Measures the spread of values so that a few wild ones hardly matter |
 | `rejection_thresholds.py`, `stack_filter_floor.py` | Keep a small stack from throwing out good pixels or too many frames |
 | `concurrency.py`, `parallel_batch.py` | Decide how many processes the computer can carry, and share the work among them |

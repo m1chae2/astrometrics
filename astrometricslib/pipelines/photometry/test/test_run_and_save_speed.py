@@ -46,6 +46,7 @@ def test_the_variability_test_and_the_stored_records_of_2000_stars_stay_in_the_o
     stars = build_stars_to_store(
         states[:200],
         frames=frames,
+        session_frame_counts={},
         meta={"time_basis": "BJD_TDB"},
         star_list=None,
         job_id="job",

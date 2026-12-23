@@ -33,7 +33,7 @@ def _target(name: str, cameras: list[str], stacked: str = "", spectral: str = ""
                 stacked_image=path,
                 filter=filter_name,
                 configuration_id=None,
-                quality=SimpleNamespace(stacking=None),
+                created_at=None,
             )
             for path, filter_name in ((stacked, "Luminance"), (spectral, "Star Analyzer 200"))
             if path

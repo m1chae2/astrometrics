@@ -21,12 +21,12 @@ import astropy.units as u
 import numpy as np
 from astropy.nddata import StdDevUncertainty
 from astropy.table import QTable
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.astropy_fields import AstropyRecord, QTableField, SpectrumField
 from astrometricslib.models.measured_line_spread import MeasuredLineSpread
-from astrometricslib.models.quality.product_quality import SpectrumQuality
+from astrometricslib.models.quality.product_quality import ProductQuality, QualityLine
 from astrometricslib.models.quality.spectroscopy_quality import CatalogComparison
 from astrometricslib.models.spectrum_records import (
     DifferentialRefractionRecord,
@@ -356,24 +356,51 @@ class SpectrumExtraction(BaseModel):
     sample_correlation: list[float] | None = None
 
 
-class StellarSpectrumQuality(SpectrumQuality):
-    """How far to trust one spectrum.
+class SpectrumQuality(ProductQuality):
+    """How far to trust one spectrum, as plain numbers.
 
-    The fields are the registered quality metrics of a spectrum (the input and
-    stage checks among them), each a `QualityEntry`; the headline is the
-    signal-to-noise ratio from the propagated uncertainty. The comparison with
-    the catalog sits beside them. The limits that turned line statistics into
-    verdicts are in the ``features`` table's metadata
-    (``detection_label_limits``). Holds judgements of trust only, never
-    measurements of the star.
-
-    Attributes
-    ----------
-    catalog_comparison : `CatalogComparison` or `None`
-        Our spectral type and reddening next to the catalog's.
+    A value that is not known is `None`. The comparison with the catalog sits
+    beside the numbers. It holds judgements of trust only, never measurements
+    of the star.
     """
 
+    model_config = ConfigDict(frozen=True, use_attribute_docstrings=True)
+
+    _HEADLINE: ClassVar[str] = "signal_to_noise"
+    _LINES: ClassVar[tuple[QualityLine, ...]] = (
+        QualityLine("signal_to_noise", "Signal to noise", "result", digits=0),
+        QualityLine("saturated_fraction", "Saturated star image", "input", digits=1, unit="%", scale=100.0),
+        QualityLine(
+            "sky_contaminated_fraction", "Contaminated sky", "input", digits=1, unit="%", scale=100.0
+        ),
+        QualityLine("classification_rms", "Difference from match", "result", digits=1, unit="%", scale=100.0),
+    )
+
+    saturated_fraction: float | None = None
+    """Input. The share of the star's direct image (its zero order) that was
+    too bright to measure, from 0 to 1. If it is high, use a shorter
+    exposure."""
+
+    sky_contaminated_fraction: float | None = None
+    """Input. How often another star's light fell in the sky strip beside the
+    spectrum, from 0 to 1. If it is high, rotate the camera."""
+
+    signal_to_noise: float | None = None
+    """Headline, result. How clearly the spectrum stands above its noise, for
+    each resolution element. Higher is better. Add exposure to raise it."""
+
+    classification_rms: float | None = None
+    """Result. How far the best matching reference spectrum is from this one,
+    as a fraction (0.08 is 8%). Lower is a better match."""
+
     catalog_comparison: CatalogComparison | None = None
+    """Our spectral type and color next to the catalog's."""
+
+    # The largest `classification_rms` that counts as a good match for this
+    # spectrum (`poor_fit_limit`): a noisier spectrum has a higher one. The
+    # library stores it, because the tuning tools compare the two again.
+    # `None` when the spectrum has no error bars.
+    _classification_rms_limit: float | None = PrivateAttr(default=None)
 
 
 class StellarSpectrum(AstropyRecord):
@@ -411,7 +438,7 @@ class StellarSpectrum(AstropyRecord):
         How the wavelengths and the brightness were calibrated.
     extraction : `SpectrumExtraction`
         How the light was read off the image.
-    quality : `StellarSpectrumQuality`
+    quality : `SpectrumQuality`
         How far to trust the spectrum.
     reference_spectra : `list` [`ReferenceSpectrum`]
         Up to two reference spectra to draw over the spectrum: the one the
@@ -462,7 +489,7 @@ class StellarSpectrum(AstropyRecord):
     features: QTableField = Field(default_factory=lambda: _empty_features())
     calibration: SpectrumCalibration = Field(default_factory=SpectrumCalibration)
     extraction: SpectrumExtraction = Field(default_factory=SpectrumExtraction)
-    quality: StellarSpectrumQuality = Field(default_factory=StellarSpectrumQuality)
+    quality: SpectrumQuality = Field(default_factory=SpectrumQuality)
     reference_spectra: list[ReferenceSpectrum] = Field(default_factory=list)
 
 
@@ -544,7 +571,7 @@ def build_stellar_spectrum(
     features: QTable | None = None,
     calibration: SpectrumCalibration | None = None,
     extraction: SpectrumExtraction | None = None,
-    quality: StellarSpectrumQuality | None = None,
+    quality: SpectrumQuality | None = None,
     reference_spectra: list[ReferenceSpectrum] | None = None,
     is_response_corrected: bool = True,
     extra_arrays: Mapping[str, np.ndarray] | None = None,

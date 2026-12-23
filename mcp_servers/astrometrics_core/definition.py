@@ -87,12 +87,17 @@ TARGET_READABLE_PROPERTIES = {
         ("field_objects", serialize_field_objects),
         ("wcs", serialize_stack_wcs),
         ("pictures", serialize_plain_property),
+        ("created_at", serialize_plain_property),
+        ("frames_stacked", serialize_plain_property),
+        ("exposure_s", serialize_plain_property),
+        ("quality", serialize_plain_property),
     )
 }
 """The plain properties of a target that ``target_query``'s ``fields`` may
 read, each with its serializer: the ``field_stars``, ``field_objects``,
-``wcs`` and ``pictures`` of each stack entry (``*`` stands for every entry
-of the list). Any other path that is not a field of the record is refused."""
+``wcs``, ``pictures``, ``created_at``, ``frames_stacked``, ``exposure_s`` and
+``quality`` of each stack entry (``*`` stands for every entry of the list).
+Any other path that is not a field of the record is refused."""
 
 CLIENT_LIMITS = {
     "target_query": ClientLimits(

@@ -27,10 +27,8 @@ from backend.services.data.image_paths import (
 from backend.services.data.image_service import ImageService
 from backend.services.data.stack_kinds import (
     default_configuration_id,
-    frames_in_stack,
     is_spectrum,
     known_configurations,
-    stack_created_at,
     stack_setup,
 )
 from backend.services.data.target_camera_index import build_target_camera_index, camera_identity
@@ -618,14 +616,14 @@ class TargetService:
                 continue
             setup = stack_setup(stack, configurations)
             focal_length = setup.focal_length_mm
-            created_at = stack_created_at(stack)
+            created_at = stack.created_at
             entry = ListedStack(
                 configuration_key=setup.key,
                 configuration_id=stack.configuration_id,
                 camera=setup.camera,
                 focal_length_mm=None if focal_length is None else round(float(focal_length)),
                 filter=stack.filter or "",
-                frames_stacked=frames_in_stack(stack),
+                frames_stacked=stack.frames_stacked,
                 stacked_image=path,
                 is_spectrum=is_spectrum(stack, configurations),
                 created_at=None if created_at is None else created_at.isoformat(),

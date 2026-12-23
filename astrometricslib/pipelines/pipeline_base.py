@@ -252,7 +252,7 @@ def _record_summary_on_stack(pipeline_name: str, request: PipelineRequest, summa
         entry = stack_entry_for_path(request.target, request.path)
     if entry is not None:
         field_name = "asteroids" if pipeline_name == "asteroid_detection" else pipeline_name
-        setattr(entry.quality, field_name, summary)
+        setattr(entry._runs, field_name, summary)
 
 
 def run_pipeline(adapter: AnalysisPipeline, request: PipelineRequest) -> dict[str, Any]:
@@ -261,8 +261,8 @@ def run_pipeline(adapter: AnalysisPipeline, request: PipelineRequest) -> dict[st
     This is the one place that calls all four `AnalysisPipeline` methods
     in order, so no pipeline's caller has to know the sequence -- or,
     critically, remember that `validate_output` does not assign the
-    summary itself (`stack.quality.<pipeline_name>`, or
-    `stack.quality.asteroids` for asteroid detection).
+    summary itself (`stack._runs.<pipeline_name>`, or
+    `stack._runs.asteroids` for asteroid detection).
 
     Parameters
     ----------

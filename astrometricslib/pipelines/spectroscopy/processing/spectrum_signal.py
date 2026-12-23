@@ -119,7 +119,7 @@ MINIMUM_PROPAGATED_SIGNAL_TO_NOISE = TunedParameter(
     unit="signal-to-noise",
     description=(
         "A spectrum below this signal-to-noise per resolution element, worked out from its error bars, "
-        "is flagged as faint in its quality group."
+        "is named as faint in the checks of its run."
     ),
     role=ParameterRole.JUDGMENT,
     source=ParameterSource.HARDCODED,

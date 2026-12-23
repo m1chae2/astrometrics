@@ -697,11 +697,16 @@ def _join_photometry(survivor: StellarObject, duplicate: StellarObject) -> None:
     if survivor.photometry is not None and duplicate.photometry is not None:
         sessions = {str(other["session_id"][index]) for index in gained}
         sessions -= {entry.session_id for entry in survivor.photometry.sessions}
+        frame_counts = {
+            **duplicate.photometry._session_frame_counts,
+            **survivor.photometry._session_frame_counts,
+        }
         added = [entry for entry in duplicate.photometry.sessions if entry.session_id in sessions]
         if added:
             survivor.photometry = survivor.photometry.model_copy(
                 update={"sessions": list(survivor.photometry.sessions) + added}
             )
+        survivor.photometry._session_frame_counts = frame_counts
 
 
 def _frame_keys(light_curve: TimeSeries) -> list[tuple[str, str]]:

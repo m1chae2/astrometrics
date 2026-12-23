@@ -30,6 +30,12 @@ from pydantic.alias_generators import to_camel
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.models.astropy_fields import AngleField, AstropyRecord, SkyCoordField
 from astrometricslib.models.moving_object import AsteroidDetectionCandidate
+from astrometricslib.models.quality.product_quality import (
+    ProductQuality,
+    QualityLine,
+    StackQuality,
+    finite_or_none,
+)
 from astrometricslib.models.quality.quality_summary import (
     AsteroidDetectionQualitySummary,
     AstrometryQualitySummary,
@@ -192,11 +198,21 @@ class FrameExclusion(_FramePart):
     original_path: str | None = None
 
 
-class FrameQuality(_FramePart):
-    """What our own code measured from the frame's pixels.
+class FrameQuality(_FramePart, ProductQuality):
+    """How good one frame is, as plain numbers measured from its pixels.
 
-    A value that was not measured is `None`.
+    A value that was not measured is `None`. Spectral frames have no star
+    width. ``headline`` is the star width: a frame whose stars are much wider
+    than its neighbors' is blurred.
     """
+
+    _HEADLINE: ClassVar[str] = "star_width_px"
+    _LINES: ClassVar[tuple[QualityLine, ...]] = (
+        QualityLine("star_width_px", "Star width", "input", unit="px"),
+        QualityLine("star_roundness", "Star roundness", "input", unit="(1 is round)"),
+        QualityLine("sky_level_adu", "Sky level", "input", digits=0, unit="ADU"),
+        QualityLine("saturated_fraction", "Saturated pixels", "input", digits=3, unit="%", scale=100.0),
+    )
 
     # How wide the stars look: Siril's plain full width at half maximum.
     star_width_px: float | None = None
@@ -318,19 +334,41 @@ class FrameRecord(_FramePart):
         return read_stack_wcs(self.path)
 
 
-class StackQualitySummaries(BaseModel):
-    """The quality summaries of the runs made on one stack.
+class StackNoise(BaseModel):
+    """What the stacking run measured of a stack's noise and depth.
 
-    Each is `None` until a run of that kind has been made on the stack.
+    The stack's `quality` shows these numbers. Each is `None` when it could
+    not be measured.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    limiting_magnitude: float | None = None
+    limiting_magnitude_err: float | None = None
+    noise_fraction: float | None = None
+    noise_fraction_err: float | None = None
+    effective_exposure_s: float | None = None
+
+
+class StackRuns(BaseModel):
+    """The library's own record of the runs made on one stack.
+
+    It is private: a stack shows its numbers in `Stack.quality`, and what a
+    run checked is in its job. The library reads it to tell whether a run
+    would do anything new. Each summary is `None` until a run of that kind has
+    been made on the stack.
     """
 
     model_config = ConfigDict(populate_by_name=True)
 
-    stacking: StackQualitySummary | None = Field(default=None, alias="stacking")
-    astrometry: AstrometryQualitySummary | None = Field(default=None, alias="astrometry")
-    spectroscopy: SpectroscopyQualitySummary | None = Field(default=None, alias="spectroscopy")
-    photometry: PhotometryQualitySummary | None = Field(default=None, alias="photometry")
-    asteroids: AsteroidDetectionQualitySummary | None = Field(default=None, alias="asteroids")
+    stacking: StackQualitySummary | None = None
+    astrometry: AstrometryQualitySummary | None = None
+    spectroscopy: SpectroscopyQualitySummary | None = None
+    photometry: PhotometryQualitySummary | None = None
+    asteroids: AsteroidDetectionQualitySummary | None = None
+    # `None` for a stack saved before the library kept these numbers here. They
+    # are then read from the measurements of the job that made the stack.
+    noise: StackNoise | None = None
 
 
 STACK_DETECTION_COLUMNS: tuple[tuple[str, str, str], ...] = (
@@ -401,6 +439,9 @@ class Stack(BaseModel):
     A target has one stack for each equipment setup and filter it was shot
     with. A stack of frames that mix setups, or whose setup is not known,
     names no setup; a target keeps one such stack for each filter.
+
+    ``created_at``, ``frames_stacked`` and ``exposure_s`` say how it was made,
+    and ``quality`` how good it is.
     """
 
     model_config = ConfigDict(populate_by_name=True)
@@ -423,9 +464,9 @@ class Stack(BaseModel):
     stacked_image: str = Field(default="", alias="stackedImage")
     # The moving objects the asteroid search found with this stack.
     asteroids: list[AsteroidDetectionCandidate] = Field(default_factory=list, alias="asteroids")
-    # The summaries of the runs made on this stack. Empty on a record saved
-    # before they were kept.
-    quality: StackQualitySummaries = Field(default_factory=StackQualitySummaries, alias="quality")
+    # What the runs made on this stack recorded. The library saves and reads
+    # it; `quality`, `created_at`, `frames_stacked` and `exposure_s` show it.
+    _runs: StackRuns = PrivateAttr(default_factory=StackRuns)
     # Reads the stars found on this stack from the library, the first time
     # `detections` is used. Set by the library when it reads the target, or
     # when it first saves the stack.
@@ -441,6 +482,67 @@ class Stack(BaseModel):
     table_columns: ClassVar[dict[str, tuple[tuple[str, str, str], ...]]] = {
         "detections": STACK_DETECTION_COLUMNS
     }
+
+    @computed_field(alias="createdAt")
+    @property
+    def created_at(self) -> datetime | None:
+        """When the stacked image was made (UTC), or `None` when not known."""
+        summary = self._runs.stacking
+        if summary is None:
+            return None
+        moment = summary.created_at
+        return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
+
+    @computed_field(alias="framesStacked")
+    @property
+    def frames_stacked(self) -> int | None:
+        """How many frames are in the image, or `None` when not known."""
+        summary = self._runs.stacking
+        return None if summary is None else summary.stacking_metrics.frames_stacked
+
+    @computed_field(alias="exposureS")
+    @property
+    def exposure_s(self) -> float | None:
+        """The total exposure of the frames in the stacked image, in seconds.
+
+        It is added up over the exposure lengths that were combined. `None`
+        when the stacking run recorded no exposure length.
+        """
+        summary = self._runs.stacking
+        groups = [] if summary is None else summary.stacking_metrics.exposure_groups
+        used = [group for group in groups if group.left_out_reason is None]
+        return sum(group.exposure_s * group.frames_stacked for group in used) if used else None
+
+    @computed_field(alias="quality")
+    @property
+    def quality(self) -> StackQuality:
+        """How good the stack is, as plain numbers.
+
+        The numbers come from the stacking run that made the image and from
+        the astrometry run made on it since. Astrometry of an earlier image in
+        the same file does not count.
+        """
+        noise = self._runs.noise or StackNoise()
+        stacking = None if self._runs.stacking is None else self._runs.stacking.stacking_metrics
+        solved = self._runs.astrometry
+        if solved is not None and self._runs.stacking is not None:
+            # A summary with no time zone is in UTC.
+            solved_at = solved.created_at
+            solved_at = solved_at if solved_at.tzinfo is not None else solved_at.replace(tzinfo=UTC)
+            solved = solved if self.created_at is None or solved_at >= self.created_at else None
+        position = None if solved is None else solved.astrometry_metrics
+        set_aside = None
+        if stacking is not None:
+            total = stacking.frames_set_aside_total
+            set_aside = stacking.frames_set_aside if total is None else total
+        return StackQuality(
+            frames_set_aside=set_aside,
+            frame_star_width_px=None if stacking is None else finite_or_none(stacking.median_input_fwhm_px),
+            star_width_px=None if stacking is None else finite_or_none(stacking.stacked_fwhm_px),
+            matched_star_count=None if position is None else position.gaia_match_star_count,
+            position_rms_arcsec=None if position is None else finite_or_none(position.gaia_match_rms_arcsec),
+            **noise.model_dump(),
+        )
 
     @property
     def detections(self) -> QTable:

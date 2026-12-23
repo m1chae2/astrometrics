@@ -139,6 +139,7 @@ INTERNAL_CALLS = frozenset({
     "create_guider_calibration",
     "measure_focus_temperature",
     "measure_spectrum",
+    "measure_star_width",
     "measure_unguided_error",
     "predict_sky_rate",
     "query_focus_models",

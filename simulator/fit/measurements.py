@@ -69,10 +69,6 @@ GOTO_SESSION_GAP_SECONDS = 7200.0
 #: If the median offset is smaller than this fraction of the median error,
 #: the errors scatter in direction and the systematic part is small.
 GOTO_SYSTEMATIC_FRACTION = 0.5
-#: How much wider the equipment's limits let a star get, as a share of its
-#: width. It is the value the library's limits are worked out with
-#: (``wayfinding.default_blur_tolerance_fraction``); a test compares the two.
-ACCEPTED_WIDENING = 0.1
 #: Calibrations whose note starts with this were made for a simulator, not
 #: measured on the real mount.
 SIMULATOR_NOTE_PREFIX = "Simulator"
@@ -497,12 +493,7 @@ def _mount_model(measurements: Measurements, read_nights: Callable[[], list[Any]
 
 
 def _limits(wayfinder: Wayfinder, measurements: Measurements) -> None:
-    """Collect the median star width behind the equipment's trailing limit.
-
-    The limit is the trailing that makes a star wider by the share
-    `ACCEPTED_WIDENING`. Widths add in quadrature, so it is the star width
-    times the square root of ``(1 + ACCEPTED_WIDENING)**2 - 1``, and dividing
-    by that factor gives the star width back.
+    """Collect the usual star width of the equipment.
 
     Parameters
     ----------
@@ -511,22 +502,19 @@ def _limits(wayfinder: Wayfinder, measurements: Measurements) -> None:
     measurements : `Measurements`
         Receives the candidate.
     """
-    limits = wayfinder.observatory.performance.get_limits()
-    if limits is None:
-        measurements.notes.append("Equipment limits: no active telescope and camera.")
-        return
-    if limits.trailing_arcsec is None:
-        measurements.notes.append("Equipment limits: no star width measured yet.")
+    width_arcsec = wayfinder._internal.measure_star_width()
+    if width_arcsec is None:
+        measurements.notes.append("Star width: none measured yet for the active telescope and camera.")
         return
     measurements.add(
         "seeing",
         Candidate(
             "performance envelope",
-            {"fwhm_arcsec": limits.trailing_arcsec / math.sqrt((1.0 + ACCEPTED_WIDENING) ** 2 - 1.0)},
-            "wayfinder.observatory.performance.get_limits",
+            {"fwhm_arcsec": width_arcsec},
+            "wayfinder._internal.measure_star_width",
             {},
             [],
-            "The median measured star width (Moffat full width at half maximum) of the equipment's light "
+            "The median measured star width (full width at half maximum) of the equipment's light "
             "frames; it includes guiding blur and focus error, so it is an upper bound on the seeing.",
             None,
         ),

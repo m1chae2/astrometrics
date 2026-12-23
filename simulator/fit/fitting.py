@@ -46,7 +46,7 @@ Fitted settings (row: INDI property; public call; conversion; without data):
   aggressiveness, hysteresis, minimum move and exposure of the newest PHD2 run;
   PHD2's defaults.
 * ``seeing``: main ``SIM_FOCUSING.SIM_SEEING``, guide ``SIM_SEEING``;
-  ``observatory.performance.get_limits`` (median star width); main as is, guide
+  ``_internal.measure_star_width`` (median star width); main as is, guide
   converted by `simulator.fit.driver_model` and never narrower than
   ``GUIDE_MINIMUM_STAR_FWHM_PIXELS``; default.
 * ``sky_glow``: main ``SIM_SKYGLOW``; ``_internal.predict_sky_rate``

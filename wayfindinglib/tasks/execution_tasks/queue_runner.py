@@ -3,16 +3,14 @@
 Description: `advance_session` runs one cycle: at most one entry. A
 session's queue is worked through by calling it again and again.
 `run_queue` does that until the queue has nothing left to run, the
-session ends or is suspended (for example, because the safety gate does
-not permit observing), or the caller asks it to stop. An entry whose
+run is stopped or held back (for example, because the safety gate does
+not permit observing), or the caller pauses it. An entry whose
 start time is still ahead is waited for, a few seconds at a time.
 """
 
 from __future__ import annotations
 
 import logging
-import threading
-import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -21,7 +19,7 @@ from wayfindinglib.models.session.observation_session import QueueEntryStatus, S
 if TYPE_CHECKING:
     from wayfindinglib.models.session.observation_session import ObservationSession
 
-__all__ = ["POLL_SECONDS", "run_queue"]
+__all__ = ["POLL_SECONDS", "has_pending", "run_queue"]
 
 logger = logging.getLogger(__name__)
 
@@ -31,30 +29,30 @@ POLL_SECONDS = 5.0
 _STOPPING_STATUSES = (SessionStatus.COMPLETED, SessionStatus.ABORTED, SessionStatus.SUSPENDED)
 
 
-def _pending(session: ObservationSession) -> list:
-    """Return the entries still waiting to run.
+def has_pending(session: ObservationSession | None) -> bool:
+    """Say whether an entry still waits to run.
 
     Parameters
     ----------
-    session : `ObservationSession`
+    session : `ObservationSession` or `None`
         The session.
 
     Returns
     -------
-    entries : `list` [`QueuedObservation`]
-        Pending entries that have a start time.
+    has_pending : `bool`
+        `True` when an entry with a start time has not run. Also for a
+        session that is not known yet.
     """
-    return [
-        entry
+    return session is None or any(
+        entry.status == QueueEntryStatus.PENDING and entry.computed_start_time is not None
         for entry in session.queue
-        if entry.status == QueueEntryStatus.PENDING and entry.computed_start_time is not None
-    ]
+    )
 
 
 def run_queue(
     advance_once: Callable[[], ObservationSession],
-    stop: threading.Event,
-    sleep: Callable[[float], None] = time.sleep,
+    is_pausing: Callable[[], bool],
+    wait: Callable[[float], None],
 ) -> ObservationSession | None:
     """Advance a session cycle after cycle until there is nothing to run.
 
@@ -62,19 +60,19 @@ def run_queue(
     ----------
     advance_once : `Callable` [[], `ObservationSession`]
         Runs one cycle and returns the saved session.
-    stop : `threading.Event`
-        Set it to stop after the current cycle.
-    sleep : `Callable` [[`float`], `None`], optional
-        Waits between cycles; tests pass one that returns at once.
+    is_pausing : `Callable` [[], `bool`]
+        Says whether to end after the current cycle.
+    wait : `Callable` [[`float`], `None`]
+        Waits between cycles. It may return early.
 
     Returns
     -------
     session : `ObservationSession` or `None`
-        The session after the last cycle, or `None` if `stop` was set
-        before the first.
+        The session after the last cycle, or `None` if it was paused before
+        the first.
     """
     session = None
-    while not stop.is_set():
+    while not is_pausing():
         before = {entry.id: entry.status for entry in session.queue} if session else {}
         session = advance_once()
         if session.status in _STOPPING_STATUSES:
@@ -82,10 +80,9 @@ def run_queue(
                 "Queue of session %s stopped: %s %s", session.id, session.status, session.status_detail
             )
             break
-        pending = _pending(session)
-        if not pending:
+        if not has_pending(session):
             break
         ran = any(before.get(entry.id) != entry.status for entry in session.queue)
         if not ran:
-            sleep(POLL_SECONDS)
+            wait(POLL_SECONDS)
     return session

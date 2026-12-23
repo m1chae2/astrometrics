@@ -416,7 +416,7 @@ def generate_api_index() -> str:
         (
             "- **[Wayfinding Library (`wayfindinglib`)](api/wayfindinglib.rst)**: Detailed reference "
             "covering `Wayfinder`, `Observatory`, `Planner`, "
-            "`ObservationExecution`, and drivers."
+            "`ObservationReview`, and drivers."
         ),
         (
             "- **[Interactive Notebook Tutorials](notebooks/index.md)**: Practical end-to-end Jupyter "
@@ -643,7 +643,6 @@ def generate_wayfindinglib_docs() -> str:
         "- [Primary Facade: `Wayfinder`](#class-wayfinder)",
         "- [Observatory: `observatory`](#class-observatory)",
         "- [Planner: `planner`](#class-planner)",
-        "- [Observation Execution: `ObservationExecution`](#class-observationexecution)",
         "- [Observation Review: `ObservationReview`](#class-observationreview)",
         "- [Public Modules](#public-modules)",
         "",
@@ -686,19 +685,7 @@ def generate_wayfindinglib_docs() -> str:
         sections.append(format_class_markdown(child_class, display_title=f"planner.{child_name}"))
         sections.append("\n---\n")
 
-    # 4. ObservationExecution
-    sections.append('<a id="class-observationexecution"></a>')
-    exec_cls = getattr(wayfindinglib, "ObservationExecution", None)
-    if exec_cls:
-        sections.append(
-            format_class_markdown(
-                exec_cls,
-                display_title="ObservationExecution",
-            )
-        )
-        sections.append("\n---\n")
-
-    # 5. ObservationReview
+    # 4. ObservationReview
     sections.append('<a id="class-observationreview"></a>')
     review_cls = getattr(wayfindinglib, "ObservationReview", None)
     if review_cls:
@@ -720,7 +707,7 @@ def generate_wayfindinglib_docs() -> str:
             )
             sections.append("\n---\n")
 
-    # 6. Public modules
+    # 5. Public modules
     sections.append('<a id="public-modules"></a>')
     sections.append("## Public Modules\n")
     sections.append(format_public_modules_markdown("wayfindinglib"))

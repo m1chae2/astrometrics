@@ -4,7 +4,7 @@ Description: While the app runs a package, the run keeps an
 `ObservationSession` in memory: one queue entry for each observation that
 still has exposures to take, and the state of each. It is built from the
 stored package before every step and is never stored. What the run did is
-written to the observations (`session_execution`).
+written to the observations (`package_run`).
 """
 
 from datetime import datetime

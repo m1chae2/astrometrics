@@ -1,9 +1,9 @@
 """Purpose: Test starting, pausing and stopping tonight's package.
 
-Description: The service runs the library's execution on a thread. The tests
-use a stand-in execution that waits for the stop signal, and check that Start
-runs tonight's package once, that Pause and Stop end the run, and that a night
-with nothing planned starts nothing.
+Description: The service calls the library's run on a thread. The tests use a
+stand-in observatory that waits for a stop, and check that Start answers once
+the run is a job, that a refusal reaches the app, that Pause and Stop go
+straight to the library, and that a night with nothing planned starts nothing.
 """
 
 import threading
@@ -12,38 +12,63 @@ from typing import Any
 
 import pytest
 
+from astrometricslib.exceptions import ConflictError, PermissionDeniedError
+from astrometricslib.jobs import registered_job
 from backend.services.observatory.target_imaging_executor import TargetImagingExecutor
 
 
-class _Execution:
+class _Observatory:
     """Runs until it is told to stop, and records what it was asked."""
 
     def __init__(self) -> None:
         """Start with no run."""
-        self.runs: list[Any] = []
-        self.aborted: list[tuple[Any, str]] = []
-        self.started = threading.Event()
+        self.calls: list[Any] = []
+        self.refusal: Exception | None = None
+        self.failure: Exception | None = None
+        self.ended = threading.Event()
 
-    def run(self, package: Any, stop: threading.Event) -> Any:
-        """Wait for the stop signal.
+    def run(self, package: Any) -> Any:
+        """Record a job and wait for the end.
 
         Returns
         -------
-        package : `Any`
-            The package.
+        result : `Any`
+            The outcome.
         """
-        self.runs.append(package)
-        self.started.set()
-        stop.wait(timeout=5.0)
-        return package
+        if self.refusal is not None:
+            raise self.refusal
+        self.calls.append(package.id)
+        with registered_job(job_type="observation_run", target_id="tonight"):
+            self.ended.wait(timeout=5.0)
+            if self.failure is not None:
+                raise self.failure
+        return SimpleNamespace(outcome="stopped", reason="")
 
-    def abort(self, package: Any, reason: str) -> None:
+    def pause(self) -> None:
+        """Record the pause."""
+        self.calls.append("pause")
+        self.ended.set()
+
+    def stop(self, *, park: bool) -> None:
         """Record the stop."""
-        self.aborted.append((package, reason))
+        self.calls.append(("stop", park))
+        self.ended.set()
 
 
 @pytest.fixture
-def executor() -> TargetImagingExecutor:
+def observatory() -> _Observatory:
+    """Build the stand-in.
+
+    Returns
+    -------
+    observatory : `_Observatory`
+        The stand-in.
+    """
+    return _Observatory()
+
+
+@pytest.fixture
+def executor(observatory: _Observatory) -> TargetImagingExecutor:
     """Build the service over a package with one observation.
 
     Returns
@@ -51,71 +76,49 @@ def executor() -> TargetImagingExecutor:
     executor : `TargetImagingExecutor`
         The service.
     """
-    package = SimpleNamespace(id="tonight", observations=[object()], status="planned", reason="")
+    package = SimpleNamespace(id="tonight", observations=[object()])
     plan_service = SimpleNamespace(current_package=lambda: package)
-    return TargetImagingExecutor(SimpleNamespace(execution=_Execution()), plan_service)
+    return TargetImagingExecutor(SimpleNamespace(observatory=observatory), plan_service)
 
 
-def _start(executor: TargetImagingExecutor) -> _Execution:
-    """Start the run and wait until its thread works.
-
-    Returns
-    -------
-    execution : `_Execution`
-        The stand-in execution.
-    """
-    execution = executor._wayfinder.execution
-    executor.begin_imaging()
-    assert execution.started.wait(timeout=5.0)
-    return execution
-
-
-def test_start_runs_tonights_package_once(executor: TargetImagingExecutor) -> None:
-    """A second start while it runs does nothing."""
+def test_start_pause_and_stop_reach_the_library(
+    executor: TargetImagingExecutor, observatory: _Observatory
+) -> None:
+    """Start answers while the run goes on; both ends are passed on."""
     assert not executor.is_running()
-    execution = _start(executor)
+    executor.begin_imaging()
     assert executor.is_running()
-    executor.begin_imaging()
     executor.pause_imaging()
+    executor.stop_imaging()
+    executor.stop_imaging(park=True)
     executor._thread.join(timeout=5.0)
-    assert [package.id for package in execution.runs] == ["tonight"]
-    assert execution.aborted == []
+    assert observatory.calls == ["tonight", "pause", ("stop", False), ("stop", True)]
     assert not executor.is_running()
 
 
-def test_stop_ends_the_run_and_says_who_stopped_it(executor: TargetImagingExecutor) -> None:
-    """The reason goes on the package. A second stop adds nothing."""
-    execution = _start(executor)
-    executor.abort_imaging()
-    executor.abort_imaging()
-    executor._thread.join(timeout=5.0)
-    assert [(package.id, reason) for package, reason in execution.aborted] == [("tonight", "Stopped by you.")]
+def test_a_refused_start_reaches_the_app(executor: TargetImagingExecutor, observatory: _Observatory) -> None:
+    """The library's refusal is the reply, and nothing runs."""
+    observatory.refusal = PermissionDeniedError("Ekos controls the equipment.")
+    with pytest.raises(PermissionDeniedError):
+        executor.begin_imaging()
+    assert not executor.is_running()
 
 
 @pytest.mark.parametrize("package", [None, SimpleNamespace(observations=[])])
 def test_a_night_with_nothing_planned_starts_nothing(executor: TargetImagingExecutor, package: Any) -> None:
-    """No package or an empty one starts no thread."""
+    """No package or an empty one is refused, and starts no thread."""
     executor._plan_service = SimpleNamespace(current_package=lambda: package)
-    executor.begin_imaging()
+    with pytest.raises(ConflictError, match="Nothing is planned"):
+        executor.begin_imaging()
     assert executor._thread is None
 
 
 def test_a_run_that_fails_is_logged(
-    executor: TargetImagingExecutor, caplog: pytest.LogCaptureFixture
+    executor: TargetImagingExecutor, observatory: _Observatory, caplog: pytest.LogCaptureFixture
 ) -> None:
     """An error ends the thread and never leaves it."""
-
-    def fail(package: Any, stop: threading.Event) -> None:
-        """Fail.
-
-        Raises
-        ------
-        RuntimeError
-            Always.
-        """
-        raise RuntimeError("bug")
-
-    executor._wayfinder.execution.run = fail
+    observatory.failure = RuntimeError("bug")
     executor.begin_imaging()
+    observatory.ended.set()
     executor._thread.join(timeout=5.0)
-    assert "Imaging loop crashed" in caplog.text
+    assert "The imaging run broke off" in caplog.text

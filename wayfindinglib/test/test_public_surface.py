@@ -1,11 +1,11 @@
 """Purpose: Pin the public surface of wayfindinglib and its sub-APIs.
 
 Description: `Wayfinder` is the only door into this library that code
-outside it should use. `observatory` holds the status and seven groups named by
-topic, `planner` four groups, `review` two, and `execution` is a single
-class. Renaming, adding or removing a public name is a change to the
-library's contract with the backend, the MCP servers and the UI, so it must
-be a deliberate edit to the lists below rather than a side effect of moving
+outside it should use. `observatory` holds the status, the run of a night and
+seven groups named by topic, `planner` four groups and `review` two.
+Renaming, adding or removing a public name is a change to the library's
+contract with the backend, the MCP servers and the UI, so it must be a
+deliberate edit to the lists below rather than a side effect of moving
 code. The tests also check that every export resolves and that the argument
 guards work: `SkyPosition` checks its ranges, and
 `observatory.remote.query_folders` and `query_files` refuse a bad kind and
@@ -28,7 +28,7 @@ import wayfindinglib
 from astrometricslib import AppConfiguration, SkyPosition
 from astrometricslib._internal.public_api_rules import baseline_problems, find_violations, walk_public_api
 from astrometricslib.exceptions import ExternalServiceError, InvalidArgumentError, NotFoundError
-from wayfindinglib import ObservationExecution, ObservationReview
+from wayfindinglib import ObservationReview
 from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.observatory.internal_calls import InternalCalls
 from wayfindinglib.api.planner import Planner
@@ -45,7 +45,6 @@ EXPECTED_EXPORTS = frozenset({
     "HorizonZone",
     "MosaicPanel",
     "Observation",
-    "ObservationExecution",
     "ObservationPackage",
     "ObservationReview",
     "Wayfinder",
@@ -92,12 +91,6 @@ PLANNER_GROUPS = {
 }
 """Each group of `Wayfinder.planner` and its public members."""
 
-EXECUTION_MEMBERS = frozenset({
-    "run",
-    "abort",
-})
-"""The public members of `ObservationExecution`."""
-
 REVIEW_MEMBERS = frozenset({"nights", "targets"})
 """The public members of `ObservationReview`: its two objects."""
 
@@ -120,7 +113,7 @@ OBSERVATORY_GROUPS = {
 }
 """Each group of `Wayfinder.observatory` and its public members."""
 
-OBSERVATORY_MEMBERS = frozenset({"get_status", *OBSERVATORY_GROUPS})
+OBSERVATORY_MEMBERS = frozenset({"get_status", "run", "pause", "stop", *OBSERVATORY_GROUPS})
 """The public members of `Wayfinder.observatory` itself."""
 
 WAYFINDER_METHODS = frozenset({"close"})
@@ -189,11 +182,6 @@ def test_the_planner_offers_exactly_its_pinned_members(observatory: Observatory)
         assert _public_names(getattr(planner, name)) == members, name
 
 
-def test_execution_offers_exactly_its_pinned_members() -> None:
-    """`ObservationExecution` offers exactly the pinned methods."""
-    assert _public_names(ObservationExecution) == EXECUTION_MEMBERS
-
-
 def test_review_offers_exactly_its_pinned_members(observatory: Observatory) -> None:
     """`ObservationReview` offers exactly the pinned methods."""
     assert _public_names(ObservationReview(observatory)) == REVIEW_MEMBERS
@@ -231,8 +219,8 @@ def test_no_background_job_can_skip_registering_a_job() -> None:
                 assert "register_job" not in inspect.signature(method).parameters, name
 
 
-def test_the_observatory_offers_only_its_status_and_its_groups(observatory: Observatory) -> None:
-    """The root offers `get_status` and the seven groups."""
+def test_the_observatory_offers_only_its_pinned_members(observatory: Observatory) -> None:
+    """The root offers its status, the run of a night and seven groups."""
     assert _public_names(observatory) == OBSERVATORY_MEMBERS
 
 

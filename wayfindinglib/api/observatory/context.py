@@ -35,6 +35,7 @@ from wayfindinglib.models.session.correction_config import CorrectionConfig
 from wayfindinglib.tasks.control_tasks.capture_runs import CaptureRuns
 from wayfindinglib.tasks.control_tasks.external_alignment import ExternalRecorder, store_external_records
 from wayfindinglib.tasks.control_tasks.live_guiding import LiveGuidingMonitor
+from wayfindinglib.tasks.control_tasks.observing_run import ObservingRun
 from wayfindinglib.tasks.control_tasks.safety_monitor import SafetyMonitor
 
 if TYPE_CHECKING:
@@ -152,6 +153,8 @@ class ControlContext:
         self.safety_monitor = SafetyMonitor()
         self.live_guiding = LiveGuidingMonitor()
         self.capture_runs = CaptureRuns()
+        self.observing_run = ObservingRun()
+        """The run of the night's package, for its pause and its stop."""
         self._astrometrics = astrometrics
         self._records: ControlRecordStore | None = None
         self._driver = driver
@@ -740,11 +743,12 @@ class ControlContext:
 
         Builds nothing: a driver that was never asked for has nothing
         running. This includes the INDI worker process or the connection
-        this process holds itself, and this app's guide loop. Safe to call
-        more than once.
+        this process holds itself, this app's guide loop, and a capture or a
+        run of a package. Safe to call more than once.
         """
         if self.guide_loop_stop is not None:
             self.guide_loop_stop.set()
+        self.capture_runs.request_stop()
         self.external_recorder.close()
         with self._guiding_driver_lock:
             guiding_driver = self._guiding_driver

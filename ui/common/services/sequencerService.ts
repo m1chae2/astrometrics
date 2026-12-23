@@ -1,7 +1,6 @@
 /**
  * @fileoverview Starts, pauses and stops the app's own run of tonight's package.
- * Ekos runs the observing sessions for now. These calls are kept so that the app can run a night
- * without Ekos.
+ * With these calls the app runs a night without Ekos.
  * Aligns with the Google TypeScript Style Guide.
  */
 
@@ -33,12 +32,13 @@ export async function pauseImagingSession(): Promise<void> {
 }
 
 /**
- * Stops the running imaging session. What was not taken stays planned.
+ * Ends the exposure and the imaging session now. What was not taken stays planned.
  * Rejects when the backend refuses, so the caller can show the reason.
+ * @param park Whether to stop guiding and park the telescope too.
  */
-export async function stopImagingSession(): Promise<void> {
+export async function stopImagingSession(park: boolean): Promise<void> {
     try {
-        await callBackend("sequencer:abort", {});
+        await callBackend("sequencer:stop", { park });
     } catch (err: unknown) {
         console.error('Failed to stop imaging session', err);
         throw err;

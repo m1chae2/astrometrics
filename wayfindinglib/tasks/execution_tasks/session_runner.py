@@ -31,7 +31,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
-from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError
+from astrometricslib.exceptions import AstrometricsError
 from wayfindinglib.models.policy.delegation import DelegationPolicy, DelegationState, ObservatoryCapability
 from wayfindinglib.models.policy.device_state import DeviceState, DeviceSummaryState
 from wayfindinglib.models.policy.safety import SafetyAssessment
@@ -134,6 +134,42 @@ class SessionRunnerDependencies:
     checkpoint: Callable[[ObservationSession], None]
     now: Callable[[], datetime]
     record_id_factory: Callable[[], str] = lambda: ""
+    end_reason: Callable[[], str] = lambda: ""
+    """Says why the run must take nothing more. Empty while it may go on."""
+
+
+def _end_run(
+    session: ObservationSession,
+    deps: SessionRunnerDependencies,
+    reason: str,
+    entry: QueuedObservation | None = None,
+) -> ObservationSession:
+    """Mark a session as stopped, with the entry it was working on.
+
+    Parameters
+    ----------
+    session : `ObservationSession`
+        The session. Changed in place.
+    deps : `SessionRunnerDependencies`
+        Supplies the clock and the checkpoint.
+    reason : `str`
+        Why, as a sentence.
+    entry : `QueuedObservation`, optional
+        The entry that was cut short.
+
+    Returns
+    -------
+    session : `ObservationSession`
+        The same session.
+    """
+    if entry is not None:
+        entry.status = QueueEntryStatus.FAILED
+        entry.status_detail = reason
+        entry.actual_end_time = deps.now()
+    session.status = SessionStatus.ABORTED
+    session.status_detail = reason
+    deps.checkpoint(session)
+    return session
 
 
 def advance_session(session: ObservationSession, deps: SessionRunnerDependencies) -> ObservationSession:
@@ -154,11 +190,14 @@ def advance_session(session: ObservationSession, deps: SessionRunnerDependencies
         The same session, advanced by at most one entry and always
         checkpointed before returning.
     """
+    if reason := deps.end_reason():
+        return _end_run(session, deps, reason)
+
     safety = deps.get_safety_assessment()
     if not safety.permits_observing():
         if session.status in (SessionStatus.RUNNING, SessionStatus.PLANNED):
             session.status = SessionStatus.SUSPENDED
-            session.status_detail = "Safety assessment does not permit observing"
+            session.status_detail = "The weather is not safe for observing."
         deps.checkpoint(session)
         return session
 
@@ -205,9 +244,12 @@ def advance_session(session: ObservationSession, deps: SessionRunnerDependencies
             record = dispose_action(
                 disposition, deps.delegation_policy, session.id, entry.id, deps.record_id_factory()
             )
-        except UnsafeMotionError as refusal:
-            # The mount did not move, so there is nothing to photograph. The
-            # reason stays on the entry, and the queue goes on with the next.
+        except AstrometricsError as refusal:
+            if reason := deps.end_reason():
+                return _end_run(session, deps, reason, entry)
+            # The telescope does not point at the target, so there is nothing
+            # to photograph. The reason stays on the entry, and the queue goes
+            # on with the next.
             logger.warning("Entry %s (%s) not started: %s", entry.id, entry.target_id, refusal.message)
             entry.status = QueueEntryStatus.FAILED
             entry.status_detail = refusal.message
@@ -224,6 +266,8 @@ def advance_session(session: ObservationSession, deps: SessionRunnerDependencies
     asked = sum(request.count for request in entry.exposure_requests)
     # A capture that broke off is not a completed entry.
     entry.status = QueueEntryStatus.COMPLETED if frames_captured >= asked else QueueEntryStatus.FAILED
+    if entry.status == QueueEntryStatus.FAILED and (reason := deps.end_reason()):
+        return _end_run(session, deps, reason, entry)
 
     if session.queue and all(candidate.status in _TERMINAL_ENTRY_STATUSES for candidate in session.queue):
         session.status = SessionStatus.COMPLETED

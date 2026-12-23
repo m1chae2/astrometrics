@@ -29,7 +29,7 @@ In the desktop app, these steps are on the Observatory Manager and the Observati
 - **Slew.** A new target needs its right ascension and declination, entered with Add Target. Select the target in the Target List and click Slew to Target, which also releases a parked mount. Then click Tracking ON. The app never points the telescope below 2 degrees above the horizon, and it refuses a move that it cannot check, with a message that says why. PARK parks the mount, and STOP on the Manual tab of the Telescope Control panel halts a move at once.
 - **Centering.** Start Alignment, on the Mount tab of the Telescope Control panel, takes an image, plate solves it and corrects the pointing. Each row of the table on the Alignment tab of the Alignment and Guiding panel is one round, with the pointing error in arcseconds.
 - **Guiding.** PHD2 or Ekos runs the guiding, and the app follows it. In the Guiding Trends panel and the Guiding target tab of the Alignment and Guiding panel, points near the center and flat lines indicate good guiding. The Guiding section of the Limits tab of the Telescope Control panel holds the exposure and gain of the guide camera.
-- **Capture.** Test Image takes one frame and Start Imaging Session runs the Execution Queue. Pause Session ends the run after the current observation. Neither Pause Session nor Stop Session stops the mount or the guider.
+- **Capture.** Test Image takes one frame and Start Imaging Session runs the Execution Queue. Pause Session ends the run after the current observation. Stop Session offers Stop Exposures, which ends the exposure at once while tracking and guiding go on, and Park Telescope, which also parks the mount.
 - **Download.** Download Frames opens a dialog of the same name, which copies the ticked frames from the folder named by Remote Pictures Path in Settings. For dark, bias and flat frames, use the target name Calibration.
 
 :::{admonition} In Python
@@ -39,7 +39,7 @@ In the desktop app, these steps are on the Observatory Manager and the Observati
 - {py:meth}`wayfinder.observatory.get_status(parts=["mount"]) <wayfindinglib.api.observatory.observatory.Observatory.get_status>` reads what the equipment is doing. Leave `parts` out to read everything.
 - `wayfinder.observatory` also holds the commands, in six groups: `mount`, `imaging`, `guiding`, `safety`, `equipment` and `remote`.
 - {py:meth}`wayfinder.observatory.equipment.update_settings <wayfindinglib.api.observatory.equipment.EquipmentControl.update_settings>` changes the pointing limits, the meridian flip and the blocked parts of the sky.
-- {py:meth}`wayfinder.execution.run <wayfindinglib.ObservationExecution.run>` takes the observations of a night's package.
+- {py:meth}`wayfinder.observatory.run(package) <wayfindinglib.api.observatory.observatory.Observatory.run>` takes the observations of tonight's package. `wayfinder.observatory.pause()` ends the run after the current observation, `wayfinder.observatory.stop()` ends it at once, and `stop(park=True)` also parks the telescope.
 - The [telescope control notebook](../notebooks/wayfinding/control/telescope_control.ipynb) runs these calls.
 :::
 

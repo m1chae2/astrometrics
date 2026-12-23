@@ -278,7 +278,7 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # Running tonight's package
     "sequencer:begin": ("target_imaging_executor", "begin_imaging"),
     "sequencer:pause": ("target_imaging_executor", "pause_imaging"),
-    "sequencer:abort": ("target_imaging_executor", "abort_imaging"),
+    "sequencer:stop": ("target_imaging_executor", "stop_imaging"),
 }
 
 #: Methods that spend seconds of pure Python work on a large library: they

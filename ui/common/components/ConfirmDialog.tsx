@@ -10,6 +10,10 @@ export interface Props {
   items?: string[];
   confirmLabel?: string;
   cancelLabel?: string;
+  /** The label of a second way to go on, shown before the confirm button. */
+  alternativeLabel?: string;
+  /** Called when the user picks the second way. */
+  onAlternative?: () => void;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -25,6 +29,8 @@ export const ConfirmDialog: React.FC<Props> = ({
   items = [],
   confirmLabel = 'Delete',
   cancelLabel = 'Cancel',
+  alternativeLabel,
+  onAlternative,
   onConfirm,
   onCancel,
 }) => {
@@ -43,6 +49,7 @@ export const ConfirmDialog: React.FC<Props> = ({
         )}
         <div className="confirm-actions">
           <Button onClick={onCancel}>{cancelLabel}</Button>
+          {alternativeLabel && <Button variant="danger" onClick={onAlternative}>{alternativeLabel}</Button>}
           <Button variant="danger" onClick={onConfirm}>{confirmLabel}</Button>
         </div>
       </div>

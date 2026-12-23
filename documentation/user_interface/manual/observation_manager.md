@@ -14,9 +14,9 @@ The Execution Queue runs across the top. Below it, the left column holds the Obs
 | --- | --- |
 | Queue cards | One card for each observation in tonight's package, in order. A card shows the target name, the total exposure time, the status and the frame progress. A click shows the observation in the editor. Drag cards to reorder. × takes an observation out after confirmation, and it stays in the Planned list. A card that has pictures cannot be edited or taken out |
 | Status | A chip on each card: Planned, Imaging now, Waiting for download, Complete or Incomplete. Waiting for download means that all pictures are taken but still on the telescope computer. A progress bar reads, for example, 12 of 20 frames. An incomplete card says why. The status is counted from the frames that have arrived in the library, so it is right whether the app or Ekos runs the night |
-| Start Imaging Session | Takes tonight's observations in order with the app's own sequencer. Only the exposures that are missing are taken. It is grayed out while Ekos controls the equipment and when nothing is planned |
-| Pause Session | Ends the run after the observation being taken. Start Imaging Session goes on with the rest |
-| Stop Session | After confirmation, ends the run after the observation being taken. The ones not yet taken stay planned. It does not stop the mount or the guider |
+| Start Imaging Session | Takes tonight's observations in order with the app's own sequencer. Only the exposures that are missing are taken. If a weather sensor reports a danger, no pictures are taken. Without a weather sensor the app does not know the weather, so watch the sky yourself. An observation that cannot be taken, for example because the target is too low, becomes incomplete with the reason on its card, and the next one starts. It is grayed out while Ekos controls the equipment and when nothing is planned |
+| Pause Session | Ends the run after the observation being taken. Start Imaging Session goes on with the rest. Not shown while Ekos controls the equipment |
+| Stop Session | Asks how to stop. Stop Exposures ends the exposure and the run at once, while tracking and guiding go on. A move to the next target is stopped where it is. Park Telescope also stops the guiding, PHD2's too, and parks the mount. If the app cannot tell that parking is safe, it stops the mount where it is and says why. What was not taken stays planned. Not shown while Ekos controls the equipment |
 
 ### The same target twice
 

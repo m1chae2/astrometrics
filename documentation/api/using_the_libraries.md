@@ -194,7 +194,7 @@ until = datetime.now(timezone.utc) + timedelta(hours=8)
 report = wayfinder.planner.sky.get_visibility([target], until=until)
 ```
 
-Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The `until` argument takes ISO 8601 text, a `datetime` or an Astropy `Time`, and a time with no zone counts as UTC. The call stores nothing. The other parts of `wayfinder` are `observatory` (the devices, and how they did on past nights), `execution` (running a night's observations) and `review` (how good the pictures of past nights are).
+Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The `until` argument takes ISO 8601 text, a `datetime` or an Astropy `Time`, and a time with no zone counts as UTC. The call stores nothing. The other parts of `wayfinder` are `observatory` (the devices, how they did on past nights, and running a night's observations) and `review` (how good the pictures of past nights are).
 
 The library also suggests what to photograph. `suggest` writes at most one suggested observation for each target, with the exposures to take, the reason, and how much of the noise one more hour removes. The most useful come first with `order_by="gain"`.
 

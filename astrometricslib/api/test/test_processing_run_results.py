@@ -18,6 +18,12 @@ from astropy.io import fits
 from astrometricslib import Astrometrics, FrameRecord, Target
 from astrometricslib._internal.testing import add_target
 from astrometricslib.foundation.storage import process_locks
+from astrometricslib.models.quality.quality_summary import (
+    ExcludedFrame,
+    ExposureGroupSummary,
+    StackingPipelineQualityMetrics,
+    StackQualitySummary,
+)
 from astrometricslib.models.target import FrameCapture, Stack
 from astrometricslib.pipelines import pipeline_runs, tasks
 from astrometricslib.pipelines.stacking import stage as stacking_stage
@@ -147,6 +153,45 @@ def test_stacking_gives_the_entry_it_made_among_several(
     assert result.stack is target.stacks[0]
     assert (result.job.job_type, result.job.status) == ("stacking", "completed")
     assert _stored_jobs(target.id) == {"first": _WORKED, "second": None}
+
+
+def test_a_stacking_job_keeps_the_frames_it_left_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The job says which frames are missing from the stack, and why."""
+    astrometrics, target = _saved_target(tmp_path, "Run Result frames")
+
+    def restack_first(subject: Target, **_options: Any) -> str:
+        """Stand in for the stacking stage, which leaves its record.
+
+        Returns
+        -------
+        stacked_path : `str`
+            The first setup's stack.
+        """
+        subject.stacks[0]._runs.stacking = StackQualitySummary(
+            target_id=subject.id,
+            stacking_metrics=StackingPipelineQualityMetrics(
+                is_spectral=False,
+                frames_submitted=3,
+                frames_stacked=2,
+                excluded_frames=[ExcludedFrame(path="/f/c.fits", reason="trailed")],
+                exposure_groups=[
+                    ExposureGroupSummary(
+                        exposure_s=30.0, frames_submitted=2, frames_stacked=2, dark_applied=True
+                    )
+                ],
+            ),
+        )
+        return subject.stacks[0].stacked_image
+
+    monkeypatch.setattr(stacking_stage, "stack_frames", restack_first)
+
+    result = astrometrics.processing.stacking.run(target)
+
+    kept = result.job.output_metrics
+    assert (kept["frames_submitted"], kept["frames_stacked"]) == (3, 2)
+    assert kept["frames_left_out"] == [{"path": "/f/c.fits", "reason": "trailed"}]
+    assert [group["exposure_s"] for group in kept["exposure_groups"]] == [30.0]
+    assert (result.stack.frames_stacked, result.stack.exposure_s) == (2, 60.0)
 
 
 def test_an_enhancement_run_returns_its_job_and_saves(

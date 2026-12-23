@@ -147,7 +147,7 @@ _NEVER_RANKED_TYPES = {
 """The kinds of target (`TargetObjectType` values) that are never ranked."""
 
 
-def classify_use(target: Target) -> RankedUse | None:
+def classify_use(target: Target, *, has_photometry: bool = False) -> RankedUse | None:
     """Say which ranked list a target belongs to.
 
     The list follows the target's science goal (`science_goal_for_target`):
@@ -155,13 +155,15 @@ def classify_use(target: Target) -> RankedUse | None:
     photometry list, and all others the imaging list. This is the rule for
     a target with no frames; `classify_uses` gives every list a target with
     frames belongs to (one for each kind of capture setting). Solar-system
-    targets, comets, calibration folders and targets with asteroid-search
-    results are never ranked (``None``).
+    targets, comets, calibration folders and targets with moving objects from
+    an asteroid search are never ranked (``None``).
 
     Parameters
     ----------
     target : `Target`
         The library target.
+    has_photometry : `bool`, optional
+        Whether photometry has been run on the target.
 
     Returns
     -------
@@ -170,9 +172,9 @@ def classify_use(target: Target) -> RankedUse | None:
     """
     if target._designation.value in _NEVER_RANKED_TYPES:
         return None
-    if any(stack.asteroids or stack.quality.asteroids is not None for stack in target.stacks):
+    if any(stack.asteroids for stack in target.stacks):
         return None
-    goal = science_goal_for_target(target)
+    goal = science_goal_for_target(target, has_photometry=has_photometry)
     if goal == ScienceGoal.SLITLESS_SPECTRAL_RESOLUTION:
         return RankedUse.SPECTROSCOPY
     if goal in (ScienceGoal.BRIGHT_STAR_PHOTOMETRY, ScienceGoal.PERIOD_DETECTION):
@@ -201,7 +203,9 @@ def _use_of_goal(goal: ScienceGoal) -> RankedUse:
     return RankedUse.IMAGING
 
 
-def classify_uses(target: Target, settings: Iterable[CaptureSetting]) -> list[RankedUse] | None:
+def classify_uses(
+    target: Target, settings: Iterable[CaptureSetting], *, has_photometry: bool = False
+) -> list[RankedUse] | None:
     """Say every ranked list a target belongs to, one for each kind of setting.
 
     The user decided on 2026-10-24 (issue #95) that the goal is
@@ -217,6 +221,8 @@ def classify_uses(target: Target, settings: Iterable[CaptureSetting]) -> list[Ra
         The library target.
     settings : `Iterable` [`CaptureSetting`]
         The capture settings its frames were taken with.
+    has_photometry : `bool`, optional
+        Whether photometry has been run on the target.
 
     Returns
     -------
@@ -224,10 +230,13 @@ def classify_uses(target: Target, settings: Iterable[CaptureSetting]) -> list[Ra
         The lists in `RankedUse` order, or ``None`` for a target that is
         never ranked.
     """
-    first = classify_use(target)
+    first = classify_use(target, has_photometry=has_photometry)
     if first is None:
         return None
-    found = {_use_of_goal(science_goal_for_setting(target, setting)) for setting in settings}
+    found = {
+        _use_of_goal(science_goal_for_setting(target, setting, has_photometry=has_photometry))
+        for setting in settings
+    }
     if not found:
         return [first]
     return [use for use in RankedUse if use in found]
@@ -671,11 +680,13 @@ def rank_tonight(
 
     setup = setup_in_use(astrometrics)
     wanted = set(candidate_target_ids) if candidate_target_ids is not None else None
+    photometry_target_ids = inputs.targets_with_photometry()
     skipped: dict[str, int] = defaultdict(int)
     candidates: list[RankedCandidate] = []
     for target in targets:
         if wanted is not None and target.id not in wanted:
             continue
+        has_photometry = target.id in photometry_target_ids
         if classify_use(target) is None:
             skipped[_NEVER_RANKED_TYPES.get(target._designation.value, "asteroid searches")] += 1
             continue
@@ -713,7 +724,7 @@ def rank_tonight(
             in_use = {o.frame_id for o in measured}
         observations = [o for o in measured if o.frame_id in in_use]
         if not observations:
-            use = classify_use(target) or RankedUse.IMAGING
+            use = classify_use(target, has_photometry=has_photometry) or RankedUse.IMAGING
             candidates.append(
                 _no_forecast(
                     target.id,
@@ -729,11 +740,15 @@ def rank_tonight(
             continue
         # A target in several lists is scored once for each, on the frames of
         # that use's settings (user decision 2026-10-24, issue #95).
-        for use in classify_uses(target, {o.capture_setting for o in observations}) or []:
+        uses = classify_uses(target, {o.capture_setting for o in observations}, has_photometry=has_photometry)
+        for use in uses or []:
             of_use = [
                 o
                 for o in observations
-                if _use_of_goal(science_goal_for_setting(target, o.capture_setting)) == use
+                if _use_of_goal(
+                    science_goal_for_setting(target, o.capture_setting, has_photometry=has_photometry)
+                )
+                == use
             ]
             frame_ids = {o.frame_id for o in of_use}
             candidates.append(

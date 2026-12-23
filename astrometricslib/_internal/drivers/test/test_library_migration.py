@@ -46,7 +46,6 @@ from astrometricslib.models.target import (
     FrameCapture,
     FrameRecord,
     Stack,
-    StackQualitySummaries,
     Target,
 )
 from astrometricslib.pipelines.shared.provenance_recording import stacked_image_entity_id
@@ -174,16 +173,16 @@ def _stack(name: str, job_id: str | None = None) -> Stack:
     stack : `Stack`
         The stack.
     """
-    quality = StackQualitySummaries()
+    stack = Stack(configuration_id="cam@405mm", filter=name, stacked_image=f"/s/{name}.fits")
     if job_id:
-        quality.stacking = StackQualitySummary(
+        stack._runs.stacking = StackQualitySummary(
             target_id="M 27",
             provenance_activity_id=job_id,
             stacking_metrics=StackingPipelineQualityMetrics(
                 is_spectral=False, frames_submitted=2, frames_stacked=2
             ),
         )
-    return Stack(configuration_id="cam@405mm", filter=name, stacked_image=f"/s/{name}.fits", quality=quality)
+    return stack
 
 
 def _frames(name: str) -> list[FrameRecord]:
@@ -222,7 +221,8 @@ def _add_quality_rows(connection: sqlite3.Connection) -> None:
     """
     connection.execute(
         "CREATE TABLE quality_measurements (row_id INTEGER PRIMARY KEY, subject_level TEXT, "
-        "subject_id TEXT, metric TEXT, value REAL, run_id TEXT, job_id TEXT, measured_at TEXT)"
+        "subject_id TEXT, metric TEXT, value REAL, uncertainty REAL, run_id TEXT, job_id TEXT, "
+        "measured_at TEXT)"
     )
     made = "stacking.frames_stacked_count"
     rows = [
@@ -601,7 +601,7 @@ def test_asteroid_results_move_to_the_searched_stack(library: tuple[str, str], t
     (target,) = TargetStore(database).load(["M 27"])
     found = {stack.filter: [candidate.id for candidate in stack.asteroids] for stack in target.stacks}
     assert found == {"Luminance": [], "R": ["mover"], "G": [], "B": []}
-    summaries = [stack.quality.asteroids for stack in target.stacks if stack.quality.asteroids]
+    summaries = [stack._runs.asteroids for stack in target.stacks if stack._runs.asteroids]
     assert [summary.asteroid_detection_metrics.candidates_detected for summary in summaries] == [1]
 
 

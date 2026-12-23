@@ -100,24 +100,6 @@ def stack_setup(stack: Any, configurations: Iterable[ObservatoryConfiguration]) 
     return StackSetup("unknown setup", "", None)
 
 
-def frames_in_stack(stack: Any) -> int | None:
-    """Count the frames a stack holds, from its stacking summary.
-
-    Parameters
-    ----------
-    stack : `Stack`
-        The stack entry.
-
-    Returns
-    -------
-    count : `int` or `None`
-        The frames that went into the stack, or `None` for a stack with no
-        summary.
-    """
-    summary = stack.quality.stacking
-    return None if summary is None else summary.stacking_metrics.frames_stacked
-
-
 def known_configurations(astrometrics: Any) -> list[ObservatoryConfiguration]:
     """List the stored observatory configurations, which mark the gratings.
 
@@ -158,27 +140,6 @@ def default_configuration_id(astrometrics: Any) -> str | None:
     return default.id if default is not None else None
 
 
-def stack_created_at(stack: Any) -> datetime | None:
-    """Give when a stack was made: its stacking summary's ``created_at``.
-
-    Parameters
-    ----------
-    stack : `Stack`
-        The stack entry.
-
-    Returns
-    -------
-    created_at : `datetime` or `None`
-        The time, with a time zone, or `None` for a stack with no stacking
-        summary.
-    """
-    summary = stack.quality.stacking
-    if summary is None:
-        return None
-    made_at = summary.created_at
-    return made_at if made_at.tzinfo is not None else made_at.replace(tzinfo=UTC)
-
-
 def imaging_stacks(target: Any, configurations: Iterable[ObservatoryConfiguration] = ()) -> list[Any]:
     """List a target's image stacks, in their recorded order.
 
@@ -209,9 +170,9 @@ def newest_stack_path(
 
     The library's analysis runs name their stack. Until the screens let the
     person choose one, a run the app starts without a choice takes the newest
-    stack of the right kind: the one whose stacking summary has the latest
-    ``created_at``. A stack with no stacking summary counts as older than any
-    with one, and of two equally old stacks the one recorded later wins.
+    stack of the right kind: the one with the latest ``created_at``. A stack
+    with no known time counts as older than any with one, and of two equally
+    old stacks the one recorded later wins.
     When the default observatory configuration has a stack of the right kind,
     the newest of those is taken instead of the newest overall. The library
     never uses the default to choose a run's stack; this is the screens' and
@@ -244,7 +205,7 @@ def newest_stack_path(
     newest: Any = None
     newest_time = floor
     for stack in candidates:
-        made_at = stack_created_at(stack) or floor
+        made_at = stack.created_at or floor
         if newest is None or made_at >= newest_time:
             newest, newest_time = stack, made_at
     return str(newest.stacked_image) if newest is not None else None

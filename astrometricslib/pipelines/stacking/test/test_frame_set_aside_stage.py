@@ -25,6 +25,7 @@ from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import (
     SetAsideDecision,
     SetAsideReport,
 )
+from astrometricslib.pipelines.stacking.stack_run_context import StackRun
 
 SIRIL_DRIVER = "astrometricslib._internal.drivers.siril.stacking.ImageProcessing"
 SUMMARY_BUILDER = "astrometricslib.pipelines.stacking.stage._build_stack_quality_summary"
@@ -262,3 +263,45 @@ def test_without_a_recording_context_the_stage_stores_no_frame_quality() -> None
         run_stage(make_target(), MEASURED_AT)
 
     hook.assert_not_called()
+
+
+def test_a_restack_counts_the_frames_earlier_runs_set_aside(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only the frames of the stack's own setup and filter count."""
+
+    def frame(name: str, camera: str = "Cam", filter_name: str = "Luminance") -> FrameRecord:
+        """Build one frame.
+
+        Returns
+        -------
+        frame : `FrameRecord`
+            The frame.
+        """
+        capture = FrameCapture(camera=camera, focal_length_mm=405.0, filter=filter_name)
+        return FrameRecord(path=f"/f/{name}.fits", capture=capture)
+
+    set_aside = [frame("a"), frame("b"), frame("c", camera="Other"), frame("d", filter_name="Red")]
+    listing = "astrometricslib.pipelines.stacking.frame_status.list_set_aside_frames_with_reasons"
+    monkeypatch.setattr(listing, lambda target, config: set_aside)
+    run = StackRun(target=Target(id="M 1"), target_frames=[frame("kept")])
+
+    # No frame was moved by this run, and two were moved before it.
+    assert stacking_tasks._count_set_aside_frames(run) == 2
+
+
+def test_set_aside_frames_that_cannot_be_listed_give_no_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stack then shows the number its own run moved."""
+
+    def fail(target: Target, config: object) -> list[FrameRecord]:
+        """Fail as an unreachable folder does.
+
+        Raises
+        ------
+        OSError
+            Always.
+        """
+        raise OSError("not mounted")
+
+    listing = "astrometricslib.pipelines.stacking.frame_status.list_set_aside_frames_with_reasons"
+    monkeypatch.setattr(listing, fail)
+
+    assert stacking_tasks._count_set_aside_frames(StackRun(target=Target(id="M 1"))) is None

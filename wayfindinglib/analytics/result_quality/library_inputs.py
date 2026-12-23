@@ -73,7 +73,11 @@ from wayfindinglib.analytics.result_quality.efficiency import (
     physical_reference_for,
 )
 from wayfindinglib.analytics.result_quality.observing_values import sky_geometry
-from wayfindinglib.analytics.result_quality.science_goal import GoalSource, goal_of_setting
+from wayfindinglib.analytics.result_quality.science_goal import (
+    PHOTOMETRY_RUN_METRIC,
+    GoalSource,
+    goal_of_setting,
+)
 from wayfindinglib.analytics.result_quality.sky_model import (
     SkyModel,
     SkyRateSample,
@@ -535,6 +539,7 @@ class LibraryInputs:
         default_factory=dict, init=False, repr=False
     )
     _site: SiteProfile | None = field(default=None, init=False, repr=False)
+    _photometry_target_ids: frozenset[str] | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         """Take a site the caller gave."""
@@ -590,6 +595,21 @@ class LibraryInputs:
             self.notes.append(f"The set-aside frames of {target_id} could not be listed: {error}")
             target, listed = None, []
         return set_aside_reasons(rows, listed, target)
+
+    def targets_with_photometry(self) -> frozenset[str]:
+        """List the targets that photometry has been run on, once.
+
+        Returns
+        -------
+        target_ids : `frozenset` [`str`]
+            The ids of the targets with a stored photometry run.
+        """
+        if self._photometry_target_ids is None:
+            rows = self.astrometrics.quality.records.query(metric=PHOTOMETRY_RUN_METRIC)
+            self._photometry_target_ids = frozenset(
+                row.subject.target_id for row in rows if row.subject.target_id
+            )
+        return self._photometry_target_ids
 
     def targets(self) -> dict[str, Target]:
         """List the library's targets once.

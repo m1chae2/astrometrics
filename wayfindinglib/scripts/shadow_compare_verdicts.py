@@ -374,28 +374,27 @@ def _parsed(text: Any) -> Any:
         return {}
 
 
-def old_state_from_summary(summary: Any, stored: Mapping[str, Any] | None = None) -> OldPipelineState | None:
+def old_state_from_summary(stored: Mapping[str, Any] | None) -> OldPipelineState | None:
     """Read the flag and gates of a stored pipeline summary.
 
     Parameters
     ----------
-    summary : `PipelineQualitySummaryBase` or `None`
-        A stored summary with ``gates``.
-    stored : `dict`, optional
-        The same summary as raw stored JSON. A summary saved before the
-        flag fields were removed keeps ``flagged`` and ``flagReasons`` there
-        (the models ignore them). Without them, the state is worked out from
-        the gates.
+    stored : `dict` or `None`
+        The summary as raw stored JSON, with its ``gates``. A summary saved
+        before the flag fields were removed also has ``flagged`` and
+        ``flagReasons``. Without them, the flag is worked out from the gates.
 
     Returns
     -------
     state : `OldPipelineState` or `None`
         What the summary says, or `None` when the pipeline never ran.
     """
-    if summary is None:
+    if stored is None:
         return None
-    gates = {gate.name: (_status_text(gate.status), gate.detail or "") for gate in summary.gates}
-    stored = stored or {}
+    gates = {
+        str(gate.get("name")): (_status_text(gate.get("status")), str(gate.get("detail") or ""))
+        for gate in stored.get("gates") or []
+    }
     if "flagged" in stored or "flagReasons" in stored or "flag_reasons" in stored:
         reasons = stored.get("flagReasons", stored.get("flag_reasons")) or []
         return OldPipelineState(
@@ -405,49 +404,12 @@ def old_state_from_summary(summary: Any, stored: Mapping[str, Any] | None = None
     return OldPipelineState(flagged=flagged, flag_reasons=[], gates=gates)
 
 
-def _newest_stack(target: Any, *, spectral: bool) -> Any | None:
-    """Pick the target's newest stack of one kind.
+def old_states_from_summaries(stored: Mapping[str, Mapping[str, Any]]) -> dict[str, OldPipelineState]:
+    """Collect what the stored summaries of one target say, by pipeline.
 
     Parameters
     ----------
-    target : `Target`
-        The target record.
-    spectral : `bool`
-        `True` for the spectral stacks, `False` for the image stacks.
-
-    Returns
-    -------
-    stack : `Stack` or `None`
-        The stack whose stacking summary is the latest (a stack with no
-        summary counts as oldest, and of two equal ones the later entry
-        wins), or `None` when the target has none of that kind.
-    """
-    newest: Any = None
-    newest_time = datetime.min.replace(tzinfo=UTC)
-    for stack in target.stacks:
-        if _is_grating_filter(stack.filter) != spectral:
-            continue
-        summary = stack.quality.stacking
-        made_at = newest_time
-        if summary is not None:
-            made_at = summary.created_at
-            if made_at.tzinfo is None:
-                made_at = made_at.replace(tzinfo=UTC)
-        if newest is None or made_at >= newest_time:
-            newest, newest_time = stack, made_at
-    return newest
-
-
-def old_states_from_target(
-    target: Any, stored: Mapping[str, Mapping[str, Any]] | None = None
-) -> dict[str, OldPipelineState]:
-    """Collect the stored summaries of one target, by pipeline.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target record.
-    stored : `dict`, optional
+    stored : `dict`
         The target's raw stored summaries by pipeline (see
         `read_stored_summaries`).
 
@@ -456,19 +418,9 @@ def old_states_from_target(
     states : `dict` [`str`, `OldPipelineState`]
         One entry per pipeline that has a stored summary.
     """
-    image_stack = _newest_stack(target, spectral=False)
-    spectral_stack = _newest_stack(target, spectral=True)
-    summaries = {
-        "stacking": image_stack.quality.stacking if image_stack else None,
-        "spectral_stacking": spectral_stack.quality.stacking if spectral_stack else None,
-        "asteroid_detection": image_stack.quality.asteroids if image_stack else None,
-        "astrometry": image_stack.quality.astrometry if image_stack else None,
-        "photometry": image_stack.quality.photometry if image_stack else None,
-        "spectroscopy": spectral_stack.quality.spectroscopy if spectral_stack else None,
-    }
     states = {}
-    for pipeline, summary in summaries.items():
-        state = old_state_from_summary(summary, (stored or {}).get(pipeline))
+    for pipeline, summary in stored.items():
+        state = old_state_from_summary(summary)
         if state is not None:
             states[pipeline] = state
     return states
@@ -897,9 +849,9 @@ def build_report(
 
 def run_comparison(
     wayfinder: Any,
+    stored_summaries: Mapping[str, StoredFlags],
     only_targets: list[str] | None = None,
     new_rows_since: datetime = NEW_ROWS_SINCE,
-    stored_summaries: Mapping[str, StoredFlags] | None = None,
 ) -> tuple[str, list[Difference]]:
     """Compare every target and return the report text.
 
@@ -909,14 +861,13 @@ def run_comparison(
     ----------
     wayfinder : `Wayfinder`
         The library handle.
+    stored_summaries : `dict`
+        Every target's raw stored summaries (see `read_stored_summaries`):
+        their gates, and the removed ``flagged`` and ``flagReasons``.
     only_targets : `list` [`str`], optional
         Limit the run to these target ids.
     new_rows_since : `datetime`, optional
         Rows older than this predate the notice rows (see `NEW_ROWS_SINCE`).
-    stored_summaries : `dict`, optional
-        Every target's raw stored summaries (see `read_stored_summaries`),
-        which hold the removed ``flagged`` and ``flagReasons``. Without them,
-        each flag is worked out from the gates.
 
     Returns
     -------
@@ -935,7 +886,7 @@ def run_comparison(
         if only_targets and target.id not in only_targets:
             continue
         targets_checked += 1
-        old_states = old_states_from_target(target, (stored_summaries or {}).get(target.id))
+        old_states = old_states_from_summaries(stored_summaries.get(target.id, {}))
         for pipeline, state in old_states.items():
             for gate_name, (status, _detail) in state.gates.items():
                 gate_counts[f"{PIPELINE_METRIC_PREFIX[pipeline]}.gate_{gate_name}"][status] += 1
@@ -1008,7 +959,7 @@ def main(argv: list[str] | None = None) -> int:
     wayfinder = Wayfinder()
     database = os.path.join(str(wayfinder.astrometrics.config.get_library_path()), "astrometrics.db")
     text, differences = run_comparison(
-        wayfinder, arguments.target, arguments.new_rows_since, read_stored_summaries(database)
+        wayfinder, read_stored_summaries(database), arguments.target, arguments.new_rows_since
     )
     arguments.report.write_text(text, encoding="utf-8")
     print(f"Wrote {arguments.report}: {len(differences)} differences.")

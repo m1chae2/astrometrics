@@ -40,6 +40,7 @@ from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib._internal.stacking import aperture_identity_from_number
 from astrometricslib.foundation.errors import ConflictError, InvalidArgumentError
 from astrometricslib.models.quality.measurement import MeasurementStatus, SubjectLevel
+from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics, StackQualitySummary
 from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.stacking import odd_even_difference_run
@@ -391,9 +392,16 @@ class _Library:
             fits.PrimaryHDU(np.zeros((8, 8), dtype=np.float32), header=_header()).writeto(
                 frames[reference_index].path
             )
-            metrics = SimpleNamespace(registration_reference_frame=frames[reference_index].path)
             entry = Stack(configuration_id="Cam@400mm", stacked_image=self.stack_path)
-            entry.quality.stacking = SimpleNamespace(stacking_metrics=metrics)
+            entry._runs.stacking = StackQualitySummary(
+                target_id="M 99",
+                stacking_metrics=StackingPipelineQualityMetrics(
+                    is_spectral=False,
+                    frames_submitted=len(frames),
+                    frames_stacked=len(frames),
+                    registration_reference_frame=frames[reference_index].path,
+                ),
+            )
             self.target.stacks.append(entry)
         self.reference = None if reference_index is None else frames[reference_index].path
         self.stacker = stacker or FakeHalfStacker()

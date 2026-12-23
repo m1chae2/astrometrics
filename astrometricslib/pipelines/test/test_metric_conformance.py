@@ -28,6 +28,7 @@ from astrometricslib.models.quality.measurement import (
     SubjectLevel,
 )
 from astrometricslib.models.quality.metric_spec import MetricSpec
+from astrometricslib.models.quality.spectroscopy_quality import StageQualityCheckpoint, metric
 from astrometricslib.pipelines.shared.quality.metric_registry import (
     KNOWN_UNITS,
     PIPELINES_WITH_METRICS,
@@ -189,6 +190,7 @@ def _with_notice_rows(pipeline: str, rows: list[QualityMeasurement]) -> list[Qua
     from astrometricslib.pipelines.shared.applied_camera_profile import record_camera_profile
     from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
     from astrometricslib.pipelines.stacking.post_processing.record_quality import (
+        quality_assumed_notice_measurements,
         stack_turned_measurement,
         stacking_notice_measurements,
     )
@@ -237,7 +239,13 @@ def _with_notice_rows(pipeline: str, rows: list[QualityMeasurement]) -> list[Qua
         turned_row = stack_turned_measurement(
             context, "M99_Stacked.fits", 180, "Turned 180 degrees so north is near the top."
         )
-        return [*rows, *stacking_notice_measurements(summary, context, "M99_Stacked.fits"), turned_row]
+        assumed = [row.model_copy(update={"status": MeasurementStatus.ASSUMED}) for row in rows]
+        return [
+            *rows,
+            *stacking_notice_measurements(summary, context, "M99_Stacked.fits"),
+            *quality_assumed_notice_measurements(assumed, context, context.stack_subject("M99_Stacked.fits")),
+            turned_row,
+        ]
     from astrometricslib.pipelines.shared.quality.notices import camera_without_profile_measurement
 
     notice_rows = [camera_without_profile_measurement("Acme Imager 9000", context, context.run_subject())]
@@ -256,11 +264,15 @@ def _with_notice_rows(pipeline: str, rows: list[QualityMeasurement]) -> list[Qua
     if pipeline == "astrometry":
         from astrometricslib.pipelines.astrometry.post_processing.record_quality import (
             extended_detections_dropped_notice_measurement,
+            gaia_comparison_limited_notice_measurement,
             gaia_tiles_missing_notice_measurement,
             point_source_test_limited_notice_measurement,
         )
 
         notice_rows.append(gaia_tiles_missing_notice_measurement(2, 25, context, context.run_subject()))
+        notice_rows.append(
+            gaia_comparison_limited_notice_measurement(["No date."], context, context.run_subject())
+        )
         notice_rows.append(extended_detections_dropped_notice_measurement(3, context, context.run_subject()))
         notice_rows.append(
             point_source_test_limited_notice_measurement(
@@ -308,8 +320,25 @@ def _with_notice_rows(pipeline: str, rows: list[QualityMeasurement]) -> list[Qua
             equipment_drift_notice_measurement,
             equipment_rejected_notice_measurement,
             reddening_lookup_failed_notice_measurement,
+            spectrum_notice_measurements,
         )
+        from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import SpectrumRunRecord
 
+        doubtful = SpectrumRunRecord(
+            star_id="star-1",
+            stage_quality=[
+                StageQualityCheckpoint(
+                    stage="processing",
+                    metrics=[
+                        metric("classification_rms", 0.3, "", 0.1, higher_is_better=False),
+                        metric("rms_gap_to_next_class", 0.001, "", 0.02),
+                    ],
+                )
+            ],
+            signal_to_noise=5.0,
+            noise_assumptions="gain assumed to be 1 electron per ADU",
+        )
+        notice_rows.extend(spectrum_notice_measurements([doubtful], context, context.run_subject()))
         notice_rows.append(below_feature_limit_notice_measurement(2, context, context.run_subject()))
         notice_rows.append(reddening_lookup_failed_notice_measurement(2, context, context.run_subject()))
         notice_rows.append(

@@ -59,19 +59,6 @@ class UncertaintyKind(StrEnum):
     NONE = "none"
 
 
-class QualityProduct(StrEnum):
-    """A product whose ``quality`` group is read through a generated class.
-
-    A product's registered metrics become the fields of its typed quality
-    class (see `pipelines/shared/quality/quality_class_generator.py`). Frames
-    and stacks join this list when their quality groups are built from the
-    registry.
-    """
-
-    LIGHT_CURVE = "light_curve"
-    SPECTRUM = "spectrum"
-
-
 class MetricPurpose(StrEnum):
     """Why a metric exists."""
 
@@ -130,13 +117,6 @@ class MetricSpec(BaseModel):
         The names of the tuned parameters whose values define how the metric
         is measured. Changing one of those values means a new
         `definition_version`. Empty when the metric uses none.
-    product : `QualityProduct` or `None`
-        The product whose ``quality`` group holds this metric as a field.
-        ``None`` for a metric that is no product's field.
-    is_headline : `bool`
-        ``True`` for the one metric that is its product's headline. Only a
-        metric with a `product` can be the headline, and the registry checks
-        that each product has exactly one.
     limits : `tuple` of `QualityLimit`
         The limits that decisions made from this metric apply to its values
         (or to counts worked out from them), with the source of each. Empty
@@ -166,8 +146,6 @@ class MetricSpec(BaseModel):
     exploratory_question: str = Field(default="", alias="exploratoryQuestion")
     review_date: datetime.date | None = Field(default=None, alias="reviewDate")
     defined_by: tuple[str, ...] = Field(default=(), alias="definedBy")
-    product: QualityProduct | None = None
-    is_headline: bool = Field(default=False, alias="isHeadline")
     limits: tuple[QualityLimit, ...] = ()
 
     @field_validator("defined_by")
@@ -237,24 +215,6 @@ class MetricSpec(BaseModel):
                 raise ValueError("An exploratory metric must have a review date.")
         elif not self.purpose_reason.strip():
             raise ValueError(f"A {self.purpose.value} metric must give a purpose_reason.")
-        return self
-
-    @model_validator(mode="after")
-    def _check_headline_has_product(self) -> Self:
-        """Require a product for a headline metric.
-
-        Returns
-        -------
-        spec : `MetricSpec`
-            This spec, unchanged.
-
-        Raises
-        ------
-        ValueError
-            If the metric is a headline but names no product.
-        """
-        if self.is_headline and self.product is None:
-            raise ValueError("A headline metric must name the product it is the headline of.")
         return self
 
 

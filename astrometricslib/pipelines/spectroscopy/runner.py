@@ -1056,7 +1056,7 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
             request.target.id, self.pipeline_name, SPECTROSCOPY_PIPELINE_VERSION, request.options
         )
         if measurement_context is not None:
-            record_spectroscopy_quality(summary.spectroscopy_metrics, gates, measurement_context)
+            record_spectroscopy_quality(summary.spectroscopy_metrics, gates, measurement_context, records)
 
         from astrometricslib.pipelines.shared.applied_camera_profile import record_camera_profile
 

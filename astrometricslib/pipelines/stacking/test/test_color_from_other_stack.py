@@ -533,7 +533,7 @@ def _recorded_stack(path: Path, camera: str, focal_length_mm: float, frame_count
     if planes > 1:
         fits.PrimaryHDU(pixels).writeto(processed_fits_path_for(str(path)))
     stack = Stack(stacked_image=str(path))
-    stack.quality.stacking = StackQualitySummary(
+    stack._runs.stacking = StackQualitySummary(
         target_id="M 27",
         stacking_metrics=StackingPipelineQualityMetrics(
             is_spectral=False, frames_submitted=100, frames_stacked=frame_count

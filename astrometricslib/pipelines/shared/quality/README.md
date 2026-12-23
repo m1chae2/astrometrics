@@ -22,7 +22,6 @@ Raw frames can also be checked before they enter the library. Each frame is comp
 | `metrics.py`, `metric_registry.py` | Declare the frame measurements and gather those of all pipelines |
 | `record_measurements.py`, `pipeline_measurements.py`, `stored_measurements.py` | Check, store and read the numbers |
 | `notices.py`, `frame_notices.py` | Build the warnings that belong to no check |
-| `quality_class_generator.py` | Writes the quality classes of the models from the declarations |
 | `frame_measurement.py`, `time_budget.py` | Measure one light frame within a time limit |
 | `calibration_frame_measurement.py`, `dark_defect_measurement.py` | Measure a dark or bias frame, and find particle hits and tracks in a dark |
 | `star_profile_fitting.py`, `star_width_labels.py`, `quality_metrics.py` | Measure star widths and shapes and name the method |

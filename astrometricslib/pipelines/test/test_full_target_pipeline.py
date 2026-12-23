@@ -103,7 +103,7 @@ def _solved_astrometry(target: Target, path: str) -> dict[str, Any]:
 
     entry = stack_entry_for_path(target, path)
     if entry is not None:
-        entry.quality.astrometry = AstrometryQualitySummary.model_construct(
+        entry._runs.astrometry = AstrometryQualitySummary.model_construct(
             created_at=datetime.now(UTC),
             upstream_entity_id=None,
             astrometry_metrics=AstrometryPipelineQualityMetrics.model_construct(plate_solve_succeeded=True),

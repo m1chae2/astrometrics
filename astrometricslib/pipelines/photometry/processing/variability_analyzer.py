@@ -159,7 +159,6 @@ from astrometricslib.pipelines.photometry.processing.scintillation_term import (
     build_scintillation_term,
 )
 from astrometricslib.pipelines.photometry.processing.variability_indices import (
-    MINIMUM_POINTS_FOR_INDICES,
     FieldAssessment,
     NoiseModel,
     VariabilityThresholds,
@@ -177,6 +176,7 @@ from astrometricslib.pipelines.photometry.working_light_curve import (
 from astrometricslib.pipelines.shared.neighbor_masking import NeighborField
 from astrometricslib.pipelines.shared.quality.clipped_frames import frame_is_clipped_at_zero
 from astrometricslib.utilities.exceptions import DATA_ERRORS
+from astrometricslib.utilities.light_curve_quality import MINIMUM_POINTS_FOR_INDICES
 
 logger = logging.getLogger(__name__)
 

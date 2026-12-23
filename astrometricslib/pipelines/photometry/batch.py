@@ -2051,6 +2051,7 @@ def build_stars_to_store(
     states: Sequence[StarRunState],
     *,
     frames: FrameTable,
+    session_frame_counts: Mapping[str, int],
     meta: Mapping[str, object],
     star_list: RunStarList | None,
     job_id: str,
@@ -2075,6 +2076,9 @@ def build_stars_to_store(
         The stars to save. A star with no point at all is left out.
     frames : `FrameTable`
         The run's frame table.
+    session_frame_counts : `~collections.abc.Mapping` [`str`, `int`]
+        How many frames the run measured in each session, which the coverage
+        of a light curve is a share of.
     meta : `~collections.abc.Mapping`
         The table meta of the light curves (see `build_time_series`).
     star_list : `RunStarList` or `None`
@@ -2138,7 +2142,7 @@ def build_stars_to_store(
                     if with_light_curve
                     else None
                 ),
-                photometry=build_photometry_summary(state, job_id),
+                photometry=build_photometry_summary(state, frames, session_frame_counts, job_id),
                 variability=build_variability_records(state, frames, q_family),
             )
         )

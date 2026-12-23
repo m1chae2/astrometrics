@@ -26,8 +26,8 @@ export type SortChoice = typeof SORT_ALPHABETICAL | typeof SORT_NEWEST;
 export interface StackListEntry {
     /** The stacked FITS file. */
     stackedImage?: string;
-    /** What each run measured on this stack; the stacking summary says when the stack was made. */
-    quality?: { stacking?: { createdAt?: string } | null };
+    /** When the stack was made, or null when it is not known. */
+    createdAt?: string | null;
 }
 
 /** The slice of a target the list rules read. */
@@ -86,8 +86,8 @@ export const hasProcessedImage = (target: TargetListEntry): boolean =>
     );
 
 /**
- * Finds the newest stack: the one whose stacking summary has the latest time. A stack with no
- * stacking summary is the oldest, and of two equally old stacks the one listed first wins. The
+ * Finds the newest stack: the one that was made last. A stack with no known time
+ * is the oldest, and of two equally old stacks the one listed first wins. The
  * target list's quality badge and any other "the target's stack" read use this stack.
  *
  * @param {ReadonlyArray<T>} stacks - The stacks of a target.
@@ -98,7 +98,7 @@ export const newestStack = <T extends StackListEntry>(stacks: ReadonlyArray<T> |
     let newestTime = Number.NEGATIVE_INFINITY;
     for (const stack of stacks ?? []) {
         if (!stack.stackedImage || stack.stackedImage.trim() === '') continue;
-        const parsed = Date.parse(stack.quality?.stacking?.createdAt ?? '');
+        const parsed = Date.parse(stack.createdAt ?? '');
         const time = Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed;
         if (newest === null || time > newestTime) {
             newest = stack;

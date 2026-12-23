@@ -38,9 +38,9 @@ extracting anything from the images again. For each stored spectrum it:
    source, the redshift (with the new zero-point offset undone, and the
    stored errors carried back to the brightness before the response) with
    `analyze_spectrum` and rebuilds the classification, the line table, the
-   comparison with the catalog and the quality entries that depend on them.
-   The entries it does not measure again (the headline signal-to-noise and
-   the checks of the raw frame) stay as extracted.
+   comparison with the catalog and the quality numbers that depend on them.
+   The numbers it does not measure again (the headline signal-to-noise and
+   those of the raw frame) stay as extracted.
 
 The new record keeps its target, setup and filter, so it is saved back to the
 same stack row of the star. Check first, then apply::
@@ -117,9 +117,6 @@ from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import 
 
 logger = logging.getLogger(__name__)
 
-# The job id the re-analyzed quality entries carry. The spectrum keeps the job
-# that extracted it; only the entries this script measures again name this job.
-RECOMPUTE_JOB_ID = "recompute_spectral_analysis"
 
 # Fewest exact-zero samples in a row, at the start or end of a spectrum,
 # that count as "the trail ran off the image". A real spectrum can dip to
@@ -515,20 +512,18 @@ def recompute_spectrum(
             own_spectral_type=str(analysis.classification["spectral_type"]),
         ),
     ]
-    # Only the entries made again replace the stored ones. The headline
-    # signal-to-noise and the checks of the raw frame stay as extracted.
+    # Only the numbers measured again replace the stored ones. The headline
+    # signal-to-noise and the numbers of the raw frame stay as extracted.
     measured_again = build_spectrum_quality(
         checkpoints,
-        job_id=RECOMPUTE_JOB_ID,
         signal_to_noise=None,
         catalog_comparison=catalog_comparison,
     )
-    updates = {
-        name: getattr(measured_again, name)
-        for name in type(measured_again).model_fields
-        if getattr(measured_again, name) is not None
-    }
+    updates: dict[str, object] = {"classification_rms": measured_again.classification_rms}
+    if catalog_comparison is not None:
+        updates["catalog_comparison"] = catalog_comparison
     quality = spectrum.quality.model_copy(update=updates)
+    quality._classification_rms_limit = measured_again._classification_rms_limit
     calibration = calibration.model_copy(
         update={
             "extinction_correction": (

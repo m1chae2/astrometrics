@@ -202,7 +202,7 @@ def _astrometry_digest(entry: Any) -> str:
     _UnknownInputError
         If the stack has no astrometry result.
     """
-    summary = entry.quality.astrometry
+    summary = entry._runs.astrometry
     if summary is None:
         raise _UnknownInputError("the stack has no astrometry result")
     return _digest([
@@ -423,7 +423,7 @@ class StageCheck:
             The summary, or `None` when there is none.
         """
         entry = self._entry()
-        return None if entry is None else getattr(entry.quality, self.stage)
+        return None if entry is None else getattr(entry._runs, self.stage)
 
     def _common_inputs(self) -> dict[str, str]:
         """Read the dependencies every stage has.
@@ -694,7 +694,7 @@ class SpectroscopyCheck(StageCheck):
         if self._entry() is None or solving is None:
             raise _UnknownInputError("no stack with a plate solution to read")
         # Spectroscopy prefers a star's brightness from its photometry.
-        photometry = solving.quality.photometry
+        photometry = solving._runs.photometry
         return {
             **self._common_inputs(),
             "solving_stack_file": _file_digest(str(solving.stacked_image)),
@@ -824,7 +824,7 @@ class AsteroidCheck(StageCheck):
         )
         searched = list(kept or [])
         entry = self._entry()
-        solved = entry is not None and entry.quality.astrometry is not None
+        solved = entry is not None and entry._runs.astrometry is not None
         record = registration_record_path(self.stack_path)
         return {
             **self._common_inputs(),

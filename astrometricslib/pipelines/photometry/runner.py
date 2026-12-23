@@ -1106,7 +1106,6 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                     centroid_shift_summaries=centroid_shift_summaries,
                     median_flux_error_mag=flux_error_mag,
                     errors_assume_unit_gain=errors_assume_unit_gain,
-                    session_zero_points=payload.get("all_session_zero_points", []),
                     sessions_without_comparison_stars=payload.get("sessions_without_comparison_stars", []),
                     logged_warnings=input_and_run_warnings,
                     dropped_logged_warning_count=payload.get("dropped_logged_warning_count", 0),

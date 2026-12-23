@@ -1,18 +1,14 @@
 """The quality metrics the photometry pipeline declares.
 
-The metrics are the run's variable-candidate count, the Gaia G zero point of
-each frame, the target's catalog amplitude and, on each star's light curve,
-the frame coverage. The checks are the run's gates and notices; each is
-stored with the run's job, with its outcome and limit. Nothing here measures
-anything: `post_processing/record_quality.py` and its sibling record modules
-store the values.
+The one metric is the frame coverage of a star's light curve. The checks are
+the run's gates and notices; each is stored with the run's job, with its
+outcome and limit. Nothing here measures anything:
+`post_processing/record_quality.py` stores the values.
 
 Names follow ``<checkpoint>.<snake_case>``. A gate's check is its name joined
 to the prefix ``gate_``, or a name that says what the stored value is
 (``photometry.gate_registration_corner_displacement``).
 """
-
-import datetime
 
 from astrometricslib.models.quality.check_spec import CheckSpec
 from astrometricslib.models.quality.measurement import SubjectLevel
@@ -28,13 +24,6 @@ from astrometricslib.pipelines.shared.quality.notices import (
     needs_astrometry_spec,
     notice_spec,
 )
-
-PHOTOMETRY_CATALOG_ZERO_POINT_GAIA_G_MAG = "photometry.catalog_zero_point_gaia_g_mag"
-
-# The metrics that come from the catalog zero point work. They are about
-# frames, and a record step with no zero points emits none.
-PHOTOMETRY_ZERO_POINT_METRIC_NAMES: frozenset[str] = frozenset({PHOTOMETRY_CATALOG_ZERO_POINT_GAIA_G_MAG})
-
 
 PHOTOMETRY_GATE_ENSEMBLE_FRAME_REJECTION = "photometry.gate_ensemble_frame_rejection"
 PHOTOMETRY_GATE_CAPTURE_TIMESTAMPS = "photometry.gate_capture_timestamps"
@@ -53,94 +42,6 @@ PHOTOMETRY_NOTICE_SESSION_WITHOUT_COMPARISON_STARS = "photometry.notice_session_
 PHOTOMETRY_NOTICE_LOGGED_WARNINGS = "photometry.notice_logged_warnings"
 PHOTOMETRY_NOTICE_STARS_WITHOUT_LIGHT_CURVE = "photometry.notice_stars_without_light_curve"
 
-
-_ZERO_POINT_REVIEW_DATE = datetime.date(2027, 4, 30)
-_ZERO_POINT_FRAME_ONLY = (SubjectLevel.FRAME,)
-_ZERO_POINT_ESTIMATOR = (
-    "A differential zero point from a fixed star set. The session's stars of the chosen band that lie in "
-    "the central region (within 0.5 of the half-diagonal of the frame from its center) and pass the cuts "
-    "(positive flux, not saturated, peak pixel not above the camera profile's photometric linearity "
-    "limit, flux at least 20 times its own error) in at least 80 percent of the frames form the set; "
-    "fewer than 10 give no value. A star's offset in a frame is its catalog magnitude plus 2.5 log10 of "
-    "its flux in ADU per second. Its reference is the median of its offsets over the session. The session "
-    "level is the median of the references. The value is the level plus the median, over the stars that "
-    "pass in this frame (at least 10), of the offset minus the star's reference. Gaia G is used when its "
-    "set has at least 10 stars, else SIMBAD V. The value is for a star of the field's median color, with "
-    "no color, extinction or aperture correction. The aperture is 4 px in radius with no aperture "
-    "correction, so the value falls as the stars widen: about 0.1 to 0.2 mag at a star width of 3.3 px. "
-    "The frame is not flat-fielded, so the central region carries whatever vignetting is left. The flux "
-    "errors behind the signal-to-noise cut use the camera profile's gain; when no gain is known they "
-    "assume 1 e-/ADU and the row is marked assumed."
-)
-_ZERO_POINT_SAMPLE = (
-    "The session's catalog stars of one band, in the central region of the frame, with an unambiguous "
-    "catalog match, that pass the cuts in at least 80 percent of the session's frames."
-)
-_ZERO_POINT_UNCERTAINTY = (
-    "The standard error of the median of the stars' offset changes in this frame: 1.2533 times the "
-    "robust sigma (1.4826 times the median absolute deviation) over the square root of the star count. "
-    "It is the frame-to-frame precision, because the same stars are used each time. It does not include "
-    "the error of the absolute level from the star sample (see the star sample error metric of the "
-    "same band) or any systematic effect (color, L filter against the catalog band, aperture loss, "
-    "unflattened frame, mixed SIMBAD sources)."
-)
-_ZERO_POINT_QUESTION = (
-    "Does the differential zero point of a frame stay steady over a night, and does it fall when cloud "
-    "or haze passes, once the change of star width with focus and seeing is accounted for? The "
-    "observatory has no night labeled photometric, so the value has not been checked against a truth."
-)
-_ZERO_POINT_COMPUTED_BY = "pipelines.photometry.processing.catalog_zero_point.differential_frame_estimates"
-
-
-def _zero_point_metric(name: str, band_name: str, filter_text: str) -> MetricSpec:
-    """Declare the frame zero point against one catalog band.
-
-    Parameters
-    ----------
-    name : `str`
-        The metric name.
-    band_name : `str`
-        The catalog band, as the meaning line words it.
-    filter_text : `str`
-        The band entry: which catalog magnitude it is tied to.
-
-    Returns
-    -------
-    spec : `MetricSpec`
-        An exploratory frame metric in magnitudes with a standard error.
-    """
-    return MetricSpec(
-        name=name,
-        definition_version=1,
-        unit="mag",
-        checkpoint=Checkpoint.PHOTOMETRY,
-        levels=_ZERO_POINT_FRAME_ONLY,
-        better=Direction.NONE,
-        meaning=(
-            f"The magnitude that one ADU per second has in one frame, tied to {band_name} magnitudes, for a "
-            "star of the field's median color, with no color, extinction or aperture correction."
-        ),
-        estimator=_ZERO_POINT_ESTIMATOR,
-        sample_definition=_ZERO_POINT_SAMPLE,
-        band=filter_text,
-        computed_by=_ZERO_POINT_COMPUTED_BY,
-        uncertainty_kind=UncertaintyKind.STATISTICAL_1_SIGMA,
-        uncertainty_method=_ZERO_POINT_UNCERTAINTY,
-        register_entry="PHO-15",
-        purpose=MetricPurpose.EXPLORATORY,
-        exploratory_question=_ZERO_POINT_QUESTION,
-        review_date=_ZERO_POINT_REVIEW_DATE,
-    )
-
-
-PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
-    _zero_point_metric(
-        PHOTOMETRY_CATALOG_ZERO_POINT_GAIA_G_MAG,
-        "Gaia G",
-        "Gaia G magnitudes (330 to 1050 nm), against the frame's own filter. The L filter and the sensor "
-        "response differ from G, so the offset is not a standard-system zero point.",
-    ),
-)
 
 PHOTOMETRY_CHECKS: tuple[CheckSpec, ...] = (
     CheckSpec(
@@ -252,8 +153,7 @@ _LIGHT_CURVE_PURPOSE_REASON = (
 )
 
 # The judgements about one star's light curve. They are fields of the light
-# curve's ``quality`` group, and the record step does not emit them yet, so
-# they are kept apart from `PHOTOMETRY_METRICS`.
+# curve's ``quality`` group, not rows of a run.
 PHOTOMETRY_PRODUCT_METRICS: tuple[MetricSpec, ...] = (
     MetricSpec(
         name=PHOTOMETRY_FRAME_COVERAGE_FRACTION,

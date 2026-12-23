@@ -1,7 +1,7 @@
 """Tests for the measurements the photometry record step emits.
 
 The gates and the summary stay as they are; the rows are written next to
-them. These tests check that every declared metric and check is emitted once,
+them. These tests check that every declared check is emitted once,
 that a gate keeps its outcome and limit, that a gate's number means one thing
 in every outcome, and that the real `validate_output` stores a run once.
 """
@@ -24,8 +24,6 @@ from astrometricslib.pipelines.photometry.metrics import (
     PHOTOMETRY_GATE_FLUX_UNCERTAINTY,
     PHOTOMETRY_GATE_PHOTOMETRY_WORK,
     PHOTOMETRY_GATE_REGISTRATION_CORNER_DISPLACEMENT,
-    PHOTOMETRY_METRICS,
-    PHOTOMETRY_ZERO_POINT_METRIC_NAMES,
 )
 from astrometricslib.pipelines.photometry.post_processing import record_quality as rq
 from astrometricslib.pipelines.photometry.processing.comparison_ensemble import ComparisonSetResult
@@ -42,21 +40,17 @@ MEASURED_AT = datetime(2026, 10, 22, 22, 0, tzinfo=UTC)
 
 
 def _declared_names() -> set[str]:
-    """Give the name of every run-level metric and check of the pipeline.
+    """Give the name of every check of the pipeline that a run records.
 
-    The zero point metrics are about frames and sessions and are checked in
-    `test_record_zero_point.py`; a run with no zero points emits none.
     A notice check is left out: its row is stored only when the condition
     occurs (see `test_notices.py`).
 
     Returns
     -------
     names : `set` of `str`
-        The declared names, less the zero point metrics.
+        The declared names.
     """
-    return {
-        spec.name for spec in (*PHOTOMETRY_METRICS, *PHOTOMETRY_CHECKS) if ".notice_" not in spec.name
-    } - PHOTOMETRY_ZERO_POINT_METRIC_NAMES
+    return {spec.name for spec in PHOTOMETRY_CHECKS if ".notice_" not in spec.name}
 
 
 def _context(run_id: str = "job-1") -> PipelineRunContext:
@@ -90,18 +84,16 @@ def _healthy_by_name(**input_changes: object) -> dict:
     """
     from dataclasses import replace
 
-    inputs = replace(photometry_fixture_inputs(), session_zero_points=(), **input_changes)
+    inputs = replace(photometry_fixture_inputs(), **input_changes)
     return {
         measurement.metric: measurement
         for measurement in rq.photometry_run_measurements(photometry_fixture_gates(), inputs, _context())
     }
 
 
-def test_a_healthy_run_emits_every_declared_metric_and_check_once() -> None:
-    """One row per declared metric and check, about the run."""
-    from dataclasses import replace
-
-    inputs = replace(photometry_fixture_inputs(), session_zero_points=())
+def test_a_healthy_run_emits_every_declared_check_once() -> None:
+    """One row per declared check, about the run."""
+    inputs = photometry_fixture_inputs()
     measurements = rq.photometry_run_measurements(photometry_fixture_gates(), inputs, _context())
     names = [measurement.metric for measurement in measurements]
 

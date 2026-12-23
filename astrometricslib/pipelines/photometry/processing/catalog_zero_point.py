@@ -319,9 +319,6 @@ class SessionZeroPoints:
         One record per frame the pipeline measured, sorted by exposure start.
     star_set_size : `int`
         The stars in the session's fixed set (0 when there is no band).
-    errors_assume_unit_gain : `bool`
-        Whether the flux errors behind the signal-to-noise cut assumed 1
-        electron per ADU because no gain was known.
     gain_e_per_adu : `float` or `None`
         The camera's gain, in electrons per ADU, or `None` when it is not
         known.
@@ -332,7 +329,6 @@ class SessionZeroPoints:
     band_reason: str
     frames: tuple[FrameZeroPoint, ...]
     star_set_size: int = 0
-    errors_assume_unit_gain: bool = False
     gain_e_per_adu: float | None = None
 
 
@@ -699,7 +695,6 @@ def session_zero_points(
     frame_shape: tuple[int, int],
     *,
     photometric_linearity_limit_adu: float | None,
-    errors_assume_unit_gain: bool = False,
     gain_e_per_adu: float | None = None,
 ) -> SessionZeroPoints:
     """Find the zero point of every frame of a session.
@@ -726,9 +721,6 @@ def session_zero_points(
     photometric_linearity_limit_adu : `float` or `None`
         The camera profile's photometric linearity limit. Without it nothing
         is measured, because bright, nonlinear stars could not be left out.
-    errors_assume_unit_gain : `bool`, optional
-        Whether the flux errors assumed 1 electron per ADU. It is carried to
-        the record step, which marks the rows assumed.
     gain_e_per_adu : `float` or `None`, optional
         The camera's gain. It is carried to the record step, which turns the
         zero point into the frame's sensitivity.
@@ -801,9 +793,7 @@ def session_zero_points(
         estimates = [FrameZeroPointEstimate(None, None, 0, band_reason, None, band_reason)] * frame_count
     order = sorted(range(frame_count), key=timestamps.__getitem__)
     frames = tuple(FrameZeroPoint(paths[column], timestamps[column], estimates[column]) for column in order)
-    return SessionZeroPoints(
-        session_id, band, band_reason, frames, star_set_size, errors_assume_unit_gain, gain_e_per_adu
-    )
+    return SessionZeroPoints(session_id, band, band_reason, frames, star_set_size, gain_e_per_adu)
 
 
 def zero_point_scatter(zero_points_mag: Sequence[float]) -> ZeroPointScatter:

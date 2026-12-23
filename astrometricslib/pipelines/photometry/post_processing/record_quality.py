@@ -61,7 +61,6 @@ from astrometricslib.pipelines.photometry.metrics import (
     PHOTOMETRY_GATE_SESSION_PLATE_SOLVE,
     PHOTOMETRY_GATE_TARGET_CROWDING,
     PHOTOMETRY_GATE_VARIABILITY_DISCRIMINATION,
-    PHOTOMETRY_METRICS,
     PHOTOMETRY_NOTICE_LOGGED_WARNINGS,
     PHOTOMETRY_NOTICE_SESSION_WITHOUT_COMPARISON_STARS,
     PHOTOMETRY_NOTICE_STARS_WITHOUT_LIGHT_CURVE,
@@ -70,7 +69,6 @@ from astrometricslib.pipelines.photometry.post_processing.missing_star_reasons i
     MissingStarReason,
     count_by_code,
 )
-from astrometricslib.pipelines.photometry.post_processing.record_zero_point import zero_point_measurements
 from astrometricslib.pipelines.photometry.post_processing.variability_skill import (
     MINIMUM_DISCRIMINATION_AUC,
     MINIMUM_KNOWN_VARIABLES,
@@ -83,7 +81,6 @@ from astrometricslib.pipelines.photometry.pre_processing.frame_photometry import
     CROWDING_NEIGHBOR_PEAK_FRACTION,
     CentroidShiftSummary,
 )
-from astrometricslib.pipelines.photometry.processing.catalog_zero_point import SessionZeroPoints
 from astrometricslib.pipelines.photometry.processing.comparison_ensemble import (
     MINIMUM_COMPARISON_STARS,
     ComparisonSetResult,
@@ -1048,10 +1045,6 @@ class PhotometryRunInputs:
         The median per-point error of the run's light curves, in magnitudes.
     errors_assume_unit_gain : `bool`
         Whether those errors assumed 1 electron per ADU.
-    session_zero_points : `Sequence` [`SessionZeroPoints`]
-        The catalog zero point of every measured frame, for each session.
-        Empty when none was found (for example, a run with no catalog
-        stars), in which case no zero point measurement is stored.
     sessions_without_comparison_stars : `Sequence`
         The sessions whose light curves kept raw flux, as
         `SessionWithoutComparisonStars` records.
@@ -1068,7 +1061,6 @@ class PhotometryRunInputs:
     centroid_shift_summaries: Sequence[CentroidShiftSummary] = field(default_factory=tuple)
     median_flux_error_mag: float | None = None
     errors_assume_unit_gain: bool = False
-    session_zero_points: Sequence[SessionZeroPoints] = field(default_factory=tuple)
     sessions_without_comparison_stars: Sequence[SessionWithoutComparisonStars] = field(default_factory=tuple)
     logged_warnings: Sequence[LoggedWarning] = field(default_factory=tuple)
     dropped_logged_warning_count: int = 0
@@ -1119,7 +1111,7 @@ GATE_LIMIT_SOURCES: dict[str, GateLimitSource] = {
     ),
 }
 
-_SPEC_BY_NAME = {spec.name: spec for spec in (*PHOTOMETRY_METRICS, *PHOTOMETRY_CHECKS)}
+_SPEC_BY_NAME = {spec.name: spec for spec in PHOTOMETRY_CHECKS}
 
 
 def gate_for_measurement(gate: GateResult, inputs: PhotometryRunInputs) -> GateResult:
@@ -1253,9 +1245,7 @@ def photometry_run_measurements(
         One row for each gate with its outcome
         and limit, and a row for each notice, all about the run. The
         flux-uncertainty value is ``assumed`` when the errors assumed a
-        gain of 1 e-/ADU. The catalog zero points of the frames are not here;
-        `record_photometry_quality` stores them in a call of their own (see
-        `zero_point_measurements`).
+        gain of 1 e-/ADU.
     """
     subject = context.run_subject()
     measurements: list[QualityMeasurement] = []
@@ -1460,16 +1450,8 @@ def record_photometry_quality(
         How many rows were new. It is 0 when anything went wrong, either in
         building the rows or in storing them (both are logged).
     """
-    run_count = build_and_record_measurements(
+    return build_and_record_measurements(
         lambda: photometry_run_measurements(gates, inputs, context),
         f"photometry run on {context.target_id}",
         config=config,
     )
-    # The zero points have a call of their own, so an error in them never
-    # drops the run's other rows.
-    zero_point_count = build_and_record_measurements(
-        lambda: zero_point_measurements(inputs.session_zero_points, context),
-        f"photometry zero points on {context.target_id}",
-        config=config,
-    )
-    return run_count + zero_point_count

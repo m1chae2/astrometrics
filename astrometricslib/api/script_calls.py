@@ -80,7 +80,7 @@ def detect_point_sources(
 ) -> FoundStars:
     """Find stars (point sources) in an image's pixel data.
 
-    This is `quality.blocks.measure_stars` with the astrometry run's finder,
+    This is `visualization.find_stars` with the astrometry run's finder,
     the library's one star search; this function only keeps the script call.
 
     Parameters

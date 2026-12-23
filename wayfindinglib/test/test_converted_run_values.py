@@ -22,7 +22,6 @@ from wayfindinglib.session_analysis.guiding.processing import (
     measure_guiding_performance,
 )
 from wayfindinglib.tasks.control_tasks import focus_model_tasks, live_guiding
-from wayfindinglib.tasks.planning_tasks import tonight_ranking_tasks
 
 CONVERTED: list[tuple[TunedParameter, float | int]] = [
     (envelope_assembly.SESSION_WINDOW_MARGIN_SECONDS, 1800.0),
@@ -37,7 +36,6 @@ CONVERTED: list[tuple[TunedParameter, float | int]] = [
     (live_guiding.TRACKING_CHECKS, 5),
     (live_guiding.TRACKING_RETRY_SECONDS, 0.5),
     (live_guiding.LOST_TRACKING_LIMIT, 3),
-    (tonight_ranking_tasks.THIN_DATASET_SECONDS, 7200.0),
 ]
 
 

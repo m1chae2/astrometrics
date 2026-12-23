@@ -22,7 +22,10 @@ from astrometricslib.models.target import FrameQuality, Stack, StackNoise
 _MADE = datetime(2026, 12, 1, 22, tzinfo=UTC)
 
 APPROVED_FIELDS = {
-    FrameQuality: ("star_width_px", {"star_roundness", "sky_level_adu", "saturated_fraction"}),
+    FrameQuality: (
+        "star_width_px",
+        {"star_roundness", "sky_level_adu", "sky_glow", "sensitivity_mag", "saturated_fraction"},
+    ),
     StackQuality: (
         "limiting_magnitude",
         {
@@ -98,11 +101,15 @@ def test_a_stacks_quality_prints_the_headline_first_then_what_went_in() -> None:
 
 def test_a_frames_quality_prints_only_what_went_in() -> None:
     """A frame has no result, so that part is left out."""
-    text = str(FrameQuality(star_width_px=2.5, saturated_fraction=0.001))
+    text = str(
+        FrameQuality(star_width_px=2.5, sky_glow=1.234, sensitivity_mag=21.3, saturated_fraction=0.001)
+    )
 
     assert text.startswith("Star width")
     assert "Result" not in text
     assert "Saturated pixels       0.100 %" in text
+    assert "Sky glow               1.23 electrons per second in each pixel" in text
+    assert "Sensitivity            21.30 mag (such a star gives 1 electron per second)" in text
     assert "Sky level              not measured" in text
 
 

@@ -261,9 +261,9 @@ class QualityMeasurementService:
         Returns
         -------
         pair : `BlinkPair`
-            The library's answer (`quality.frames.get_blink_partner`).
+            The library's answer (`visualization.get_blink_partner`).
         """
-        return self._astrometrics.quality.frames.get_blink_partner(self._subjects.target(target), path)
+        return self._astrometrics.visualization.get_blink_partner(self._subjects.target(target), path)
 
     def start_frame_measurements(self, target_id: str, limit: int | None = None) -> dict[str, Any]:
         """Start measuring a target's light frames in the background.

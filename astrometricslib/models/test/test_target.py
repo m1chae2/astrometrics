@@ -31,6 +31,8 @@ def test_frame_quality_defaults_to_none_and_round_trips() -> None:
     frame.quality.star_width_px = 2.6
     frame.quality.star_roundness = 0.9
     frame.quality.sky_level_adu = 480.0
+    frame.quality.sky_glow = 1.5
+    frame.quality.sensitivity_mag = 21.0
     frame.quality.saturated_fraction = 0.0
 
     target = Target(id="TestTarget", frames=[frame])
@@ -41,6 +43,8 @@ def test_frame_quality_defaults_to_none_and_round_trips() -> None:
     # before saving.
     assert reloaded_frame.quality.star_width_px == pytest.approx(2.6)
     assert reloaded_frame.quality.sky_level_adu == pytest.approx(480.0)
+    assert reloaded_frame.quality.sky_glow == pytest.approx(1.5)
+    assert reloaded_frame.quality.sensitivity_mag == pytest.approx(21.0)
     assert reloaded_frame.quality.saturated_fraction == pytest.approx(0.0)
 
 

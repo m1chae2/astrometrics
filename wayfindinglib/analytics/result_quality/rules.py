@@ -643,7 +643,6 @@ RESULT_QUALITY_RULES: tuple[QualityRule, ...] = (
             "Recommended additional frames: {frame_count}, using {exposure_phrase}, for roughly "
             "{noise_percent:.0f}% less noise in about {wall_clock_text}."
         ),
-        produces="package_row",
         purpose=(
             "Noise falls as the square root of the exposure, so the next step shows how much "
             "more data is worth."
@@ -897,8 +896,8 @@ DEFERRED_RULES: tuple[DeferredRule, ...] = (
         catalog_item="Best window",
         reason=(
             "The best nights need a model that combines each night's visibility of the target, the Moon "
-            "and the sky history. That nights-by-visibility model is not built. Tonight's ranking "
-            "(get_tonight_advice) covers tonight only."
+            "and the sky history. That nights-by-visibility model is not built. The suggestions "
+            "(planner.suggest) look at one night only."
         ),
         unblocked_by=(
             "A nights, visibility and Moon model that scores the coming nights, with a register entry."

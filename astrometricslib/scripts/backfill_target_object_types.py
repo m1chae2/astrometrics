@@ -2,7 +2,7 @@ r"""Fill in the SIMBAD object type of targets saved before it was recorded.
 
 A target now keeps SIMBAD's main object type code (``catalog.object_type``,
 such as "G" for a galaxy or "GlC" for a globular cluster). The planner uses it
-to pick the right depth goal. Targets saved earlier have none, and read as
+to leave stars out of its suggestions. Targets saved earlier have none, and read as
 "unknown". This script looks them up and fills them in, without touching any
 image.
 

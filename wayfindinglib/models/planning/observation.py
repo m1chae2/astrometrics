@@ -82,19 +82,6 @@ class ExposureRequest(BaseModel):
         alias="binning",
         description="The binning factor (1 means no binning). None: not set.",
     )
-    source_key: str = Field(
-        default="",
-        alias="sourceKey",
-        description="For a row the library suggested: what it came from (rule, target, capture setting).",
-    )
-    reason: str = Field(
-        default="", alias="reason", description="For a row the library suggested: why, in plain words."
-    )
-    evidence_fingerprint: str = Field(
-        default="",
-        alias="evidenceFingerprint",
-        description="For a suggested row: a short code for its evidence. A dismissal lasts until it changes.",
-    )
 
 
 class ObservationPlan(BaseModel):
@@ -136,7 +123,7 @@ class Suggestion(BaseModel):
     """Why the library suggests an observation."""
 
     reason: str = Field(description="One sentence for the user.")
-    confidence: str = Field(description="``measured``, ``partly_measured`` or ``estimate``.")
+    confidence: str = Field(description="``partly_measured``, or ``estimate`` for a best case.")
     exposure_s: float | None = Field(default=None, description="How much time to add, in seconds.")
     limiting_magnitude_now: float | None = Field(
         default=None, description="The faintest star the stack shows now."

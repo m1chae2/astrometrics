@@ -22,8 +22,8 @@ settings by itself::
   the equipment did on each night, and what it normally manages).
 - `planner`: decide what to observe, through four groups: `packages` (the
   observations of each night), `observations` (one target, planned and
-  captured), `sky` (visibility, tonight's ranking, mosaic panels) and
-  `catalogs`.
+  captured), `sky` (visibility, mosaic panels) and `catalogs`. `suggest`
+  writes what the library suggests to observe.
 - `review` (`ObservationReview`): what the data of a target are worth.
 
 What to import from where
@@ -32,14 +32,12 @@ The package root holds `Wayfinder`, one sub-API class
 (`ObservationReview`), the two records a script reads most (`Observation`
 and `ObservationPackage`), and the models the public methods take as input:
 `ExposureRequest`, `DitherConfig`, `Framing`, `ChecklistItem`,
-`MosaicPanel` and `HorizonZone`. Four public modules hold the
+`MosaicPanel` and `HorizonZone`. Three public modules hold the
 rest:
 
 - `wayfindinglib.exceptions`: the errors that belong to this library. The
   shared categories (`NotFoundError`, `InvalidArgumentError` and the rest)
   come from `astrometricslib.exceptions`.
-- `wayfindinglib.reports`: the states and levels of a depth goal
-  (`DepthGoalState` and `DepthLevel`).
 - `wayfindinglib.logs`: readers for the Ekos analyze log (`read_ekos_captures`,
   `ekos_utc_offset_hours` and the `SavedCapture` record they return), and
   `FrameEndDetector`, which says when a camera frame has ended from the

@@ -125,7 +125,7 @@ class FoundStars(BaseModel):
         from ``star_width_px``. `None` for another search.
     stars : `list` [`StarDetection`]
         The stars, brightest first. ``x`` and ``y`` are 1-based pixels (as
-        in FITS and DS9), as in `quality.blocks.measure_profile`. Each has
+        in FITS and DS9), as in `visualization.measure_star`. Each has
         a ``point_source`` score when the point-source test ran.
         ``flux`` is the finder's own brightness: the sum of the
         sky-subtracted pixel values inside the template's footprint (a
@@ -159,7 +159,7 @@ class ChannelStarWidths(BaseModel):
     moment), given as the full width at half maximum (FWHM) of a Gaussian
     star of that spread, and the median over the stars. These widths are for
     comparing the color channels of one image with each other, not one image
-    with another. `quality.blocks.measure_profile` gives widths on the
+    with another. `visualization.measure_star` gives widths on the
     library's one star-width scale.
 
     Parameters

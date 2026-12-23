@@ -15,12 +15,18 @@ import pytest
 
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.models.quality.gate_result import GateResult, GateStatus
-from astrometricslib.models.quality.quality_summary import ExcludedFrame, StackingPipelineQualityMetrics
-from astrometricslib.models.target import FrameCapture, FrameRecord
+from astrometricslib.models.quality.quality_summary import (
+    ExcludedFrame,
+    ExposureGroupSummary,
+    StackingPipelineQualityMetrics,
+)
+from astrometricslib.models.target import STAR_WIDTH_METHOD, FrameCapture, FrameRecord
 from astrometricslib.pipelines.shared.quality.clipped_frames import CLIPPED_FRAME_ZERO_FRACTION
 from astrometricslib.pipelines.stacking.post_processing import assess_output_quality as aoq
 from astrometricslib.pipelines.stacking.post_processing.exposure_group_report import (
+    BRIGHTEST_STAR_CLIPPING_GATE_NAME,
     RAW_FRAME_CLIPPING_GATE_NAME,
+    brightest_star_clipping_gate,
     raw_frame_clipping_gate,
 )
 from astrometricslib.pipelines.stacking.post_processing.stack_quality import (
@@ -39,6 +45,10 @@ from astrometricslib.pipelines.stacking.pre_processing.frame_homogeneity import 
     GAIN_GATE_NAME,
     find_dominant_gain_subset,
     gain_homogeneity_gate,
+)
+from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import (
+    STRETCHED_STARS_GATE_NAME,
+    stretched_stars_gate,
 )
 from astrometricslib.pipelines.stacking.test.test_flat_calibration import write_flat
 
@@ -473,6 +483,108 @@ def test_a_summary_with_clipped_raw_frames_is_flagged_by_the_gate() -> None:
     assert "clipped at zero" in summary.gate(RAW_FRAME_CLIPPING_GATE_NAME).detail
 
 
+def _peak_group(exposure_s: float, peak: float | None, **values: Any) -> ExposureGroupSummary:
+    """Build an exposure group whose brightest star has a given peak.
+
+    Returns
+    -------
+    group : `ExposureGroupSummary`
+        The group.
+    """
+    return ExposureGroupSummary(
+        exposure_s=exposure_s,
+        frames_submitted=5,
+        frames_stacked=5,
+        dark_applied=True,
+        brightest_star_peak_fraction=peak,
+        **values,
+    )
+
+
+def test_many_too_bright_stars_fail_and_the_exposure_is_named() -> None:
+    """Only a group whose brightest star clips is counted."""
+    asked: list[float] = []
+
+    def share(exposure_s: float) -> float:
+        """Give 38% of the stars.
+
+        Returns
+        -------
+        share : `float`
+            The share of clipped stars.
+        """
+        asked.append(exposure_s)
+        return 0.38
+
+    gate = brightest_star_clipping_gate([_peak_group(10.0, 0.4), _peak_group(60.0, 2.0)], share)
+    assert asked == [60.0]
+    assert (gate.name, gate.status) == (BRIGHTEST_STAR_CLIPPING_GATE_NAME, GateStatus.FAILED)
+    assert (gate.measured_value, gate.limit) == (0.38, 0.2)
+    assert "In the 60 s frames, 38% of the stars are too bright" in gate.detail
+    assert "10 s frames" not in gate.detail
+
+
+def test_a_few_too_bright_stars_are_normal() -> None:
+    """Nearly every field has some, so no warning."""
+    assert brightest_star_clipping_gate([_peak_group(60.0, 9.0)], lambda _: 0.19).status is GateStatus.PASSED
+    assert brightest_star_clipping_gate([_peak_group(60.0, 0.9)], lambda _: 0.99).status is GateStatus.PASSED
+
+
+def test_the_brightest_star_is_not_checked_without_a_peak_or_a_count() -> None:
+    """A group that was left out does not count."""
+    groups = [_peak_group(60.0, None), _peak_group(300.0, 5.0, left_out_reason="was left out")]
+    for gate in (
+        brightest_star_clipping_gate(groups, lambda _: 0.9),
+        brightest_star_clipping_gate([_peak_group(60.0, 5.0)], lambda _: None),
+    ):
+        assert (gate.name, gate.status) == (BRIGHTEST_STAR_CLIPPING_GATE_NAME, GateStatus.NOT_CHECKED)
+
+
+def _shaped_frames(*elongations: float, exposure_s: float = 120.0, method: int | None = None) -> list[Any]:
+    """Build frames with measured star shapes.
+
+    Returns
+    -------
+    frames : `list` [`FrameRecord`]
+        One frame for each elongation.
+    """
+    frames = [make_frame(index, "100") for index in range(len(elongations))]
+    for frame, elongation in zip(frames, elongations, strict=True):
+        frame.capture.exposure_s = exposure_s
+        frame.quality.star_roundness = 1.0 / elongation
+        frame.quality._star_width_method = STAR_WIDTH_METHOD if method is None else method
+    return frames
+
+
+def test_stretched_stars_fail_by_the_median_of_each_exposure() -> None:
+    """One bad frame is no warning; a whole exposure length is."""
+    one_bad = _shaped_frames(1.1, 1.1, 1.6)
+    assert stretched_stars_gate(one_bad, is_spectral=False).status is GateStatus.PASSED
+
+    gate = stretched_stars_gate([*one_bad, *_shaped_frames(1.4, 1.5, exposure_s=300.0)], is_spectral=False)
+    assert gate.name == STRETCHED_STARS_GATE_NAME
+    assert gate.status is GateStatus.FAILED
+    assert gate.measured_value == pytest.approx(1.45)
+    assert gate.limit == pytest.approx(1.25)
+    assert "1.45 times longer than wide in the 300 s frames" in gate.detail
+    assert "120 s" not in gate.detail
+
+
+def test_a_color_camera_may_have_slightly_more_stretched_stars() -> None:
+    """Its own warning level is used."""
+    frames = _shaped_frames(1.3, 1.3)
+    gate = stretched_stars_gate(frames, is_spectral=False, colour_camera=lambda path: True)
+    assert (gate.status, gate.limit) == (GateStatus.PASSED, 1.33)
+
+
+def test_stretched_stars_are_not_checked_without_a_present_star_shape() -> None:
+    """A spectrum has none, and an old shape is not compared."""
+    old = _shaped_frames(1.6, method=1)
+    assert stretched_stars_gate(old, is_spectral=False).status is GateStatus.NOT_CHECKED
+    assert stretched_stars_gate(_shaped_frames(1.6), is_spectral=True).status is GateStatus.NOT_CHECKED
+    assert stretched_stars_gate([], is_spectral=False).name == STRETCHED_STARS_GATE_NAME
+
+
 def test_negative_pixel_gate_goes_red_on_siril_warning() -> None:
     """A Siril warning of 99% negative pixels fails; no warning passes."""
     metrics = make_metrics()
@@ -528,6 +640,8 @@ def test_the_real_builder_records_every_stacking_gate() -> None:
         aoq.ZERO_FRACTION_GATE_NAME,
         aoq.NEGATIVE_PIXELS_GATE_NAME,
         RAW_FRAME_CLIPPING_GATE_NAME,
+        BRIGHTEST_STAR_CLIPPING_GATE_NAME,
+        STRETCHED_STARS_GATE_NAME,
     }
     assert all(gate.status is not GateStatus.FAILED for gate in summary.gates)
 

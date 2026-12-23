@@ -15,15 +15,13 @@ functions. They:
   needs them (`warm_start_up_caches`). The ``/api/ready`` route reports
   `sky_catalog_warmup_finished`, and the desktop shell keeps its splash
   screen up until it is set;
-* build the depth goal status of the targets most likely to be opened first,
-  so the first Image Processing visit finds it kept (`warm_depth_goals`).
-  This and the two steps after it start only once the app has stopped asking
-  for heavy work for a short while (`wait_for_quiet_heavy_lane`), so they do
-  not make the app's first screens queue. They still run when no app is
-  connected;
-* read the frame states and the grouped frame list of
-  those same targets, so the Image Processing panels of the first target
-  open from warm caches (`warm_target_reviews`);
+* read the frame states and the grouped frame list of the targets most
+  likely to be opened first (`choose_targets_to_warm`), so the Image
+  Processing panels of the first target open from warm caches
+  (`warm_target_reviews`). This and the step after it start only once the
+  app has stopped asking for heavy work for a short while
+  (`wait_for_quiet_heavy_lane`), so they do not make the app's first screens
+  queue. They still run when no app is connected;
 * work out how the equipment did on each night once the screens have stopped
   asking for heavy work, so
   the Observatory Manager opens at once (`warm_night_performance`);
@@ -295,20 +293,19 @@ def warm_night_performance() -> None:
             )
 
 
-DEPTH_GOAL_WARMUP_COUNT = 3
-"""How many targets `warm_depth_goals` prepares.
+TARGET_WARMUP_COUNT = 3
+"""How many targets `choose_targets_to_warm` chooses.
 
 Design estimate: the target the
 telescope points at, plus the most recently imaged targets. The Image
 Processing screen opens on the most recently imaged target that has a
-picture, and the user usually looks at that one or the one before. One cold
-build takes 1 to 2 s on the real library, so three targets keep the
-background work to a few seconds.
+picture, and the user usually looks at that one or the one before. Three
+targets keep the background work to a few seconds.
 """
 
 
-def _depth_goal_warmup_targets(count: int) -> list[str]:
-    """Choose the targets whose depth goal is most likely to be read first.
+def _likely_first_targets(count: int) -> list[str]:
+    """List the targets that are most likely to be opened first.
 
     The target the telescope points at comes first (when the telemetry loop
     already knows it). The others are the targets with a picture, newest
@@ -323,7 +320,7 @@ def _depth_goal_warmup_targets(count: int) -> list[str]:
     Returns
     -------
     targets : `list` [`str`]
-        Target ids, at most ``count``, in the order to build them.
+        Target ids, at most ``count``, in the order to warm them.
     """
     chosen: list[str] = []
     telescope_state = container.astrometrics_service.get_state().get("telescope", {})
@@ -334,7 +331,7 @@ def _depth_goal_warmup_targets(count: int) -> list[str]:
         if pointed_target is not None:
             chosen.append(str(pointed_target.id))
         else:
-            logger.debug("Depth goal warm-up: %r is not a library target; skipped", pointed_at)
+            logger.debug("Warm-up: %r is not a library target; skipped", pointed_at)
 
     imaged_at = container.target_service.get_camera_index()["targets"]
     with_picture = {
@@ -353,53 +350,33 @@ def _depth_goal_warmup_targets(count: int) -> list[str]:
     return chosen[:count]
 
 
-def warm_depth_goals(target_count: int = DEPTH_GOAL_WARMUP_COUNT) -> list[str]:
-    """Build the depth goal status of the likely first targets, one at a time.
-
-    This runs after the other warm-ups, so it never competes with them. It
-    calls the same function as the ``advisory:depth_goal`` request, so the
-    first request for one of these targets finds the status kept. It only
-    reads. A target that fails, or a library with no targets, is logged at
-    debug level and skipped, since the only cost is a slower first visit.
+def choose_targets_to_warm(target_count: int = TARGET_WARMUP_COUNT) -> list[str]:
+    """Choose the targets whose reviews `warm_target_reviews` warms.
 
     Parameters
     ----------
     target_count : `int`, optional
-        The most targets to build. Defaults to `DEPTH_GOAL_WARMUP_COUNT`.
+        The most targets to choose. Defaults to `TARGET_WARMUP_COUNT`.
 
     Returns
     -------
     targets : `list` [`str`]
-        The targets it chose, in order, so `warm_target_reviews` can warm
-        the same ones. Empty when no target could be chosen.
+        The targets, in the order to warm them. Empty when none could be
+        chosen, which is logged at debug level: the only cost is a slower
+        first visit.
     """
-    with background_log_context("depth-goal-warmup"):
-        started_at = time.monotonic()
+    with background_log_context("target-review-warmup"):
         try:
-            targets = _depth_goal_warmup_targets(target_count)
+            return _likely_first_targets(target_count)
         except Exception:
-            logger.debug("Depth goal warm-up could not choose targets", exc_info=True)
+            logger.debug("The warm-up could not choose targets", exc_info=True)
             return []
-        built = 0
-        for target_id in targets:
-            try:
-                container.advisory_service.get_depth_goal(target_id)
-                built += 1
-            except Exception:
-                logger.debug("Depth goal warm-up skipped %s", target_id, exc_info=True)
-        logger.info(
-            "Depth goals warmed for %d of %d targets in %.1fs",
-            built,
-            len(targets),
-            time.monotonic() - started_at,
-        )
-        return targets
 
 
 def warm_target_reviews(target_id: str, log_level: int = logging.INFO) -> None:
     """Read one target's Image Processing reviews so their caches are warm.
 
-    This runs after `warm_depth_goals`, once for each target it chose, and
+    This runs once for each target `choose_targets_to_warm` chose, and
     again after a target's data changes (`keep_target_reviews_warm`). Each
     target is its own step in the heavy lane, so a user's request waits for
     at most one target. It makes the same two calls the Image Processing

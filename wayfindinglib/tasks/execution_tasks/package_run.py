@@ -138,7 +138,7 @@ class PackageRun:
         Raises
         ------
         InvalidArgumentError
-            If it is for another night, or an observation is only suggested.
+            If it is for another night, or is only suggested.
 
         Notes
         -----
@@ -154,7 +154,13 @@ class PackageRun:
                     details={"observation_id": self._observation_id, "status": observations[0].state},
                 )
         else:
-            night = reader.records.packages[self._package_id].night
+            package = reader.records.packages[self._package_id]
+            night = package.night
+            if package.state != "planned":
+                raise InvalidArgumentError(
+                    "This package is only suggested. Make it the package of the night first, then run it.",
+                    details={"package_id": package.id, "status": package.state},
+                )
         if night is not None and night != self._night:
             raise InvalidArgumentError(
                 f"This plan is for the night of {night}, and tonight is {self._night}. "

@@ -88,9 +88,6 @@ def _resolve(name: str) -> SimpleNamespace | None:
 
 NEW_READS = {
     "advisory:target_report": "get_target_report",
-    "advisory:tonight": "get_tonight_ranking",
-    "advisory:depth_goal": "get_depth_goal",
-    "advisory:set_depth_goal": "set_depth_goal",
     "observatory:safety_status": "get_safety_status",
 }
 """The new reads served by the advisory service, with their methods."""
@@ -112,24 +109,6 @@ def test_target_report_passes_the_target_object() -> None:
     wayfinder.review.targets.get_report.assert_called_once_with(TARGET)
     with pytest.raises(NotFoundError):
         AdvisoryService(wayfinder).get_target_report("M 82")
-
-
-def test_tonight_ranking_passes_the_planning_time() -> None:
-    """The ranking passes only the moment."""
-    wayfinder = _wayfinder()
-    AdvisoryService(wayfinder).get_tonight_ranking("2026-10-24T22:00:00-06:00")
-    wayfinder.planner.sky.get_tonight_advice.assert_called_once_with(time="2026-10-24T22:00:00-06:00")
-
-
-def test_depth_goal_methods_pass_the_target_and_the_level() -> None:
-    """The depth goal read passes the target; the write adds the level."""
-    wayfinder = _wayfinder()
-    service = AdvisoryService(wayfinder)
-    service.get_depth_goal("NGC 7331")
-    assert wayfinder.planner.packages.get_depth_goal.call_args.args[0].id == "NGC 7331"
-    service.set_depth_goal("NGC 7331", "deep")
-    target, level = wayfinder.planner.packages.set_depth_goal.call_args.args
-    assert (target.id, level) == ("NGC 7331", "deep")
 
 
 def test_safety_status_reads_the_safety_part() -> None:

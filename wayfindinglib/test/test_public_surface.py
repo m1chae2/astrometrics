@@ -66,15 +66,11 @@ EXPECTED_MODULE_NAMES = {
         "ekos_utc_offset_hours",
         "read_ekos_captures",
     }),
-    "wayfindinglib.reports": frozenset({
-        "DepthGoalState",
-        "DepthLevel",
-    }),
 }
 """Names each public module of wayfindinglib offers (its `__all__`)."""
 
-PLANNER_MEMBERS = frozenset({"packages", "observations", "sky", "catalogs"})
-"""The four groups of `Wayfinder.planner`; it has no methods of its own."""
+PLANNER_MEMBERS = frozenset({"suggest", "packages", "observations", "sky", "catalogs"})
+"""The public members of `Wayfinder.planner`: `suggest` and four groups."""
 
 PLANNER_GROUPS = {
     "observations": frozenset({"get", "query", "create", "update", "delete"}),
@@ -84,12 +80,8 @@ PLANNER_GROUPS = {
         "create",
         "update",
         "delete",
-        "query_suggestion_log",
-        "record_suggestions",
-        "get_depth_goal",
-        "set_depth_goal",
     }),
-    "sky": frozenset({"get_visibility", "get_tonight_advice", "get_panels"}),
+    "sky": frozenset({"get_visibility", "get_panels"}),
     "catalogs": frozenset({
         "query",
         "query_sources",
@@ -333,9 +325,10 @@ def test_public_methods_follow_the_design_rules_or_are_in_the_baseline(
         )
     finally:
         wayfinder.close()
-    assert len(methods) > 50, "the walk from the root object found too few public methods"
+    assert len(methods) > 40, "the walk from the root object found too few public methods"
     # `review` keeps the calls that judge pictures under their present names
     # until they move to astrometricslib, so its small groups are not folded.
-    exempt = ("wayfinder.observatory", "wayfinder.review")
+    # `planner.sky` keeps its two calls: one topic, as the owner approved.
+    exempt = ("wayfinder.observatory", "wayfinder.planner", "wayfinder.review")
     problems = baseline_problems(find_violations(methods, objects, fold_exempt_parents=exempt), BASELINE)
     assert not problems, "\n\n".join(problems)

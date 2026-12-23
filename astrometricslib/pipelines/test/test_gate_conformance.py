@@ -71,6 +71,10 @@ GATE_REGISTRY: dict[str, dict[str, frozenset[str]]] = {
         "saturated_pixel_fraction": ALL_THREE,
         "zero_pixel_fraction": ALL_THREE,
         "raw_frame_clipping": ALL_THREE,
+        # Not checked when no star's peak was measured.
+        "brightest_star_clipping": ALL_THREE,
+        # Not checked for a spectral stack, or when no star shape was measured.
+        "stretched_stars": ALL_THREE,
         # No Siril warning is the measurement, so it is never "not checked".
         "negative_pixels": frozenset({PASSED, FAILED}),
     },
@@ -102,6 +106,8 @@ GATE_REGISTRY: dict[str, dict[str, frozenset[str]]] = {
         "alias_ambiguity": ALL_THREE,
         # Not checked without a target star or a recorded crowding.
         "target_crowding": ALL_THREE,
+        # Not checked when no period was found.
+        "period_cycles": ALL_THREE,
     },
     "spectroscopy": {
         "spectra_extracted": frozenset({PASSED, FAILED}),

@@ -35,6 +35,7 @@ The first command only lists the work. The second stacks everything again and ca
 | Script | When to use it |
 | --- | --- |
 | `migrate_library` † | Once, after an update that needs a new [library layout](../../documentation/Installation.md#move-the-library-to-the-new-layout). It makes a backup, then deletes stored values the app no longer uses and old asteroid candidates that name no stack |
+| `fill_frame_quality` † | Once, after an update that adds the sky glow and the sensitivity to a frame's quality. It fills both in for older frames from stored measurements, and makes a backup first |
 | `restore_excluded_frames` † | To put back frames that stacking set aside |
 | `backfill_focal_length` † | To write a missing focal length into old frames |
 | `backfill_target_object_types` †, `backfill_target_sizes` † | To fill in the type and size of old targets |

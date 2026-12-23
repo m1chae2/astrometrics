@@ -1,60 +1,47 @@
-"""Purpose: Unit tests for the suggestion refresh.
+"""Purpose: Unit tests for `wayfinder.planner.suggest`.
 
-Description: Verifies `record_suggestions`: rule suggestions created, updated
-and deleted by source key and the noise goal, skipped when a planned
-observation holds the key, never deleted for missing data; dismissals that
-hold until the evidence changes; ranking suggestions that expire; calibration
-items merged into the checklist of tonight's package; nights that Ekos ran;
-and the suggestion log. Uses a temporary database, a fixed clock and an
-in-memory science library, never real data.
+Description: Verifies what `suggest` stores: one suggestion for each target,
+added, changed and removed with the forecast, never removed for missing data;
+dismissals that hold until the evidence changes; targets that are planned
+already; the suggested package of a night; calibration items in the checklist
+of tonight's package; and nights that Ekos ran. The forecast itself is replaced
+by answers the tests set (it has its own tests). Uses a temporary database, a
+fixed clock and an in-memory science library, never real data.
 """
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
-from unittest.mock import patch
+from types import SimpleNamespace
 
 import pytest
 
-from astrometricslib import AppConfiguration, CaptureSetting, Target
-from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject
-from astrometricslib.exceptions import ConflictError, InvalidArgumentError, NotFoundError
-from astrometricslib.reports import (
-    MeasurementReference,
-    MeasurementStatus,
-    QualityMeasurement,
-    SubjectLevel,
-)
+from astrometricslib import AppConfiguration, CaptureSetting, FilterType, JobSummary, Target
+from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from wayfindinglib.analytics.observation_reading import current_night
-from wayfindinglib.analytics.package_suggestions import DEFAULT_NOISE_GOAL
 from wayfindinglib.analytics.test.frame_library_helpers import FakeLibrary, make_frame
 from wayfindinglib.analytics.test.library_version_helpers import attach_library_versions
 from wayfindinglib.api.planner import Planner
 from wayfindinglib.drivers.butler import DiskButler
-from wayfindinglib.models.planning.observation import FrameType, Observation
+from wayfindinglib.models.planning.observation import ExposureRequest, FrameType, Observation
 from wayfindinglib.models.planning.observation_package import ObservationPackage
-from wayfindinglib.models.planning.suggestion_log import ObservationChange, SuggestionEvent
-from wayfindinglib.models.planning.tonight_ranking import (
-    CandidateStatus,
-    RankedCandidate,
-    RankedList,
-    RankedUse,
-    TonightRanking,
-    TonightSkyModel,
-)
+from wayfindinglib.models.planning.stored_plan import SuggestionRecord
 from wayfindinglib.models.quality.statements import (
     ActionClass,
     Confidence,
-    ProposedAction,
     Severity,
     StatementKind,
     TargetStatement,
 )
-from wayfindinglib.tasks.planning_tasks import advisory_tasks, suggestion_tasks, tonight_ranking_tasks
+from wayfindinglib.models.session.observation_run_result import ObservationRunResult
+from wayfindinglib.tasks.planning_tasks import suggestion_refresh, target_report_tasks
+from wayfindinglib.tasks.planning_tasks.suggestion_forecast import ClearSpan, Outlook, Verdict
 
 NOW = datetime(2026, 10, 24, 20, 0, tzinfo=UTC)
 """The fixed clock: two hours before the first test frame (22:00)."""
 
-NOISE_METRIC = "stacking.empty_aperture_noise_normalized"
-DEPTH_METRIC = "stacking.surface_brightness_limit_3sigma_10arcsec_mag_per_arcsec2"
+NIGHT = current_night(NOW)
+DUSK = NOW + timedelta(hours=6)
+DAWN = DUSK + timedelta(hours=10)
 
 
 @pytest.fixture
@@ -111,65 +98,39 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
     return fake
 
 
-def noise_row(value: float, *, measured_at: datetime = NOW, row_id: int = 900) -> QualityMeasurement:
-    """Build the stack noise row of M 81.
+def worth_it(target: str, gain: float = 0.2, count: int = 40, evidence: str = "stack 1") -> Outlook:
+    """Build the answer for a target that gains from more pictures.
 
     Parameters
     ----------
-    value : `float`
-        The normalized noise.
-    measured_at : `datetime`, optional
-        When it was measured.
-    row_id : `int`, optional
-        The row id.
+    target : `str`
+        The target.
+    gain : `float`, optional
+        What an hour removes of the noise.
+    count : `int`, optional
+        The frames of 60 s to take.
+    evidence : `str`, optional
+        The code of the stack.
 
     Returns
     -------
-    row : `QualityMeasurement`
-        The row.
+    outlook : `Outlook`
+        The answer.
     """
-    return QualityMeasurement(
-        metric=NOISE_METRIC,
-        definition_version=3,
-        subject=QualitySubject(level=SubjectLevel.STACK, subject_id="M 81/stack", target_id="M 81"),
-        status=MeasurementStatus.MEASURED,
-        value=value,
-        origin=MeasurementOrigin.MEASURED,
-        run_id="stack-run",
-        measured_at=measured_at,
-        row_id=row_id,
-    )
-
-
-def more_frames(frame_count: int = 40, *, filter_name: str = "L", exposure: float = 60.0) -> TargetStatement:
-    """Build the "take more frames" recommendation.
-
-    Parameters
-    ----------
-    frame_count : `int`, optional
-        The frames asked for.
-    filter_name : `str`, optional
-        The capture setting's filter.
-    exposure : `float`, optional
-        The exposure in seconds.
-
-    Returns
-    -------
-    statement : `TargetStatement`
-        The statement.
-    """
-    return TargetStatement(
-        rule="more_frames",
-        kind=StatementKind.RECOMMENDATION,
-        action_class=ActionClass.CAPTURE_SETTINGS,
-        capture_setting=CaptureSetting(
-            camera="Test Camera", telescope="Test Scope", filter_name=filter_name, exposure_s=exposure
+    return Outlook(
+        target,
+        Verdict.SUGGEST,
+        exposures=ExposureRequest(
+            frame_type=FrameType.LIGHT, filter=FilterType.L, exposure_s=60.0, count=count
         ),
-        message=f"Take {frame_count} more frames.",
-        plain_message=f"Take {frame_count} more frames: we expect less noise.",
-        proposed_action=ProposedAction(exposure_s=exposure, frame_count=frame_count),
-        evidence=[MeasurementReference(row_id=5)],
-        confidence=Confidence.PARTLY_MEASURED,
+        suggestion=SuggestionRecord(
+            reason=f"{count} more pictures of {target} help.",
+            confidence="partly_measured",
+            use="imaging",
+            noise_reduction_per_hour=gain,
+            evidence_fingerprint=evidence,
+        ),
+        stacked_at=NOW,
     )
 
 
@@ -192,97 +153,11 @@ def flats_noisy() -> TargetStatement:
     )
 
 
-def stop_warning() -> TargetStatement:
-    """Build the warning that more frames will not help.
-
-    Returns
-    -------
-    statement : `TargetStatement`
-        The statement.
-    """
-    return TargetStatement(
-        rule="more_frames_will_not_help",
-        kind=StatementKind.WARNING,
-        severity=Severity.ADVICE,
-        action_class=ActionClass.CAPTURE_SETTINGS,
-        message="More frames will not help.",
-        confidence=Confidence.PARTLY_MEASURED,
-    )
-
-
-def missing_data() -> TargetStatement:
-    """Build the note that the "more frames" rule had no data.
-
-    Returns
-    -------
-    statement : `TargetStatement`
-        The statement.
-    """
-    return TargetStatement(
-        rule="more_frames",
-        kind=StatementKind.INSUFFICIENT_DATA,
-        message="No forecast yet.",
-        reason="Measure the frames first.",
-        confidence=Confidence.PARTLY_MEASURED,
-    )
-
-
-class Report:
-    """A stand-in for the target dataset report: only the statements."""
-
-    def __init__(self, statements: list[TargetStatement]) -> None:
-        """Hold the statements.
-
-        Parameters
-        ----------
-        statements : `list` [`TargetStatement`]
-            The statements.
-        """
-        self.statements = statements
-
-
-def ranking(*targets: str, use: RankedUse = RankedUse.IMAGING) -> TonightRanking:
-    """Build a ranking in which each target is ranked, in the order given.
-
-    Parameters
-    ----------
-    *targets : `str`
-        The targets, best first.
-    use : `RankedUse`, optional
-        The list.
-
-    Returns
-    -------
-    ranking : `TonightRanking`
-        The ranking.
-    """
-    return TonightRanking(
-        at=NOW,
-        lists=[
-            RankedList(
-                use=use,
-                gain_description="noise cut in one hour",
-                candidates=[
-                    RankedCandidate(
-                        target_id=target,
-                        use=use,
-                        status=CandidateStatus.RANKED,
-                        rank=index + 1,
-                        gain_per_hour_fraction=0.2 - index * 0.01,
-                    )
-                    for index, target in enumerate(targets)
-                ],
-            )
-        ],
-        sky=TonightSkyModel(at=NOW),
-    )
-
-
 class Fixture:
-    """The planning object under test with the stand-ins the tests change."""
+    """The planner under test with the answers the tests change."""
 
     def __init__(self, planning: Planner, library: FakeLibrary) -> None:
-        """Hold the planning object and the library.
+        """Hold the planner and the library.
 
         Parameters
         ----------
@@ -293,82 +168,88 @@ class Fixture:
         """
         self.planning = planning
         self.library = library
+        self.outlooks: dict[str, Outlook] = {}
+        self.spans: dict[str, ClearSpan] = {}
         self.statements: dict[str, list[TargetStatement]] = {}
-        self.ranking: TonightRanking | None = ranking()
-        self.report_errors: set[str] = set()
+
+
+class FakeForecast:
+    """A stand-in for `SuggestionForecast` that gives a test's answers."""
+
+    def __init__(self, fixture: Fixture, night: str | None) -> None:
+        """Keep the answers.
+
+        Parameters
+        ----------
+        fixture : `Fixture`
+            Holds them.
+        night : `str` or `None`
+            The night asked for.
+        """
+        self._fixture = fixture
+        self.setup = SimpleNamespace(id=fixture.library.equipment.get_default().id)
+        self.sky = None if night is None else SimpleNamespace(dusk=DUSK, dawn=DAWN)
+        targets = fixture.library.targets.query().items
+        self.inputs = SimpleNamespace(targets=lambda: {target.id: target for target in targets}, notes=[])
+
+    def judge(self, target: Target) -> Outlook:
+        """Give the answer the test set, else that data is missing.
+
+        Returns
+        -------
+        outlook : `Outlook`
+            The answer.
+        """
+        missing = Outlook(target.id, Verdict.UNKNOWN, "They have no stack.")
+        return self._fixture.outlooks.get(target.id, missing)
+
+    def clear_span(self, target: Target) -> ClearSpan | None:
+        """Give the clear time the test set, else the whole night.
+
+        Returns
+        -------
+        span : `ClearSpan` or `None`
+            The time, or `None` with no night.
+        """
+        whole = ClearSpan(DUSK, DAWN, DUSK)
+        return None if self.sky is None else self._fixture.spans.get(target.id, whole)
+
+    def clock_time(self, exposures: Sequence[ExposureRequest]) -> timedelta:
+        """Give the exposure time, with nothing lost between frames.
+
+        Returns
+        -------
+        clock_time : `datetime.timedelta`
+            The time.
+        """
+        return timedelta(seconds=sum(row.count * row.exposure_s for row in exposures))
 
 
 @pytest.fixture
 def fixture(isolated_butler: DiskButler, clock: Clock, monkeypatch: pytest.MonkeyPatch) -> Fixture:
-    """Build a planning object whose reports and ranking the test sets.
+    """Build a planner whose forecast and reports the test sets.
 
     Returns
     -------
     fixture : `Fixture`
-        The planning object and its stand-ins. M 81 starts with a noise of
-        3e-4, above the goal.
+        The planner and its stand-ins.
     """
-    library = FakeLibrary({"M 81": [], "M 13": []}, [noise_row(3e-4)], {"M 81": "Sy2", "M 13": "GlC"})
+    library = FakeLibrary({"M 81": [], "M 13": [], "M 57": []})
     library = attach_library_versions(library, isolated_butler.config)
-    planning = Planner(isolated_butler.config, isolated_butler, astrometrics=library)
-    made = Fixture(planning, library)
-
-    def fake_advisory(
-        kind: str, target: str | None = None, *_arguments: object, **_keywords: object
-    ) -> object:
-        """Answer the quality report the refresh reads.
-
-        Parameters
-        ----------
-        kind : `str`
-            ``"quality"``.
-        target : `str`, optional
-            The target of the report.
-        *_args : `object`
-            Ignored.
-        **_kwargs : `object`
-            Ignored.
-
-        Returns
-        -------
-        advice : `object`
-            A `Report`.
-
-        Raises
-        ------
-        NotFoundError
-            For a target in `report_errors`.
-        """
-        if target in made.report_errors:
-            raise NotFoundError(f"no report for {target}")
-        return Report(made.statements.get(target, []))
-
-    def fake_tonight_advice(at: object = None, **_keywords: object) -> object:
-        """Answer the ranking the refresh reads.
-
-        Parameters
-        ----------
-        at : `object`, optional
-            Ignored.
-        **_keywords : `object`
-            Ignored.
-
-        Returns
-        -------
-        ranking : `object`
-            The ranking the test set.
-
-        Raises
-        ------
-        NotFoundError
-            When no ranking is set.
-        """
-        if made.ranking is None:
-            raise NotFoundError("no ranking")
-        return made.ranking
-
-    monkeypatch.setattr(advisory_tasks, "build_advisory", fake_advisory)
-    monkeypatch.setattr(tonight_ranking_tasks, "rank_tonight", fake_tonight_advice)
+    library.jobs = SimpleNamespace(
+        get=lambda job_id: JobSummary(
+            id=job_id, job_type="planning", target_id="suggestions", status="completed"
+        )
+    )
+    made = Fixture(Planner(isolated_butler.config, isolated_butler, astrometrics=library), library)
+    monkeypatch.setattr(
+        suggestion_refresh, "SuggestionForecast", lambda _context, night: FakeForecast(made, night)
+    )
+    monkeypatch.setattr(
+        target_report_tasks,
+        "build_target_dataset_report",
+        lambda target, **_options: SimpleNamespace(statements=made.statements.get(target.id, [])),
+    )
     return made
 
 
@@ -388,26 +269,38 @@ def target_named(name: str) -> Target:
     return Target(id=name)
 
 
-def refresh(fixture: Fixture, *names: str) -> ObservationChange:
-    """Run the suggestion refresh for some targets, or for all.
+def refresh(fixture: Fixture, *names: str, night: str | None = NIGHT) -> ObservationRunResult:
+    """Run `suggest` for some targets, or for all.
 
     Parameters
     ----------
     fixture : `Fixture`
         The fixture.
     *names : `str`
-        The targets, which then count as the ones that gain most tonight; none
-        refreshes every target and the ranking.
+        The targets. Every target when none is named.
+    night : `str` or `None`, optional
+        The night.
 
     Returns
     -------
-    change : `ObservationChange`
-        What the refresh changed.
+    result : `ObservationRunResult`
+        What the run did.
     """
-    if not names:
-        return fixture.planning.packages.record_suggestions(None)
-    with patch.object(suggestion_tasks, "top_target_ids", return_value=set(names)):
-        return fixture.planning.packages.record_suggestions([target_named(name) for name in names])
+    targets = [target_named(name) for name in names] or None
+    return fixture.planning.suggest(night, targets=targets)
+
+
+def judged(fixture: Fixture, *outlooks: Outlook) -> None:
+    """Set the answers of the forecast.
+
+    Parameters
+    ----------
+    fixture : `Fixture`
+        The fixture.
+    *outlooks : `Outlook`
+        The answers. Any other target lacks data.
+    """
+    fixture.outlooks = {outlook.target_id: outlook for outlook in outlooks}
 
 
 def listed(fixture: Fixture, **filters: object) -> list[Observation]:
@@ -521,371 +414,269 @@ def frames(count: int, start: int = 0, target: str = "M 81") -> list:
     return [make_frame(start + index, target_id=target) for index in range(count)]
 
 
-def log_events(fixture: Fixture) -> list[tuple[str, str]]:
-    """Read the suggestion log as event and cause pairs.
-
-    Lines written at the same fake instant have no fixed order, so tests
-    check membership, not position.
-
-    Parameters
-    ----------
-    fixture : `Fixture`
-        The fixture.
-
-    Returns
-    -------
-    events : `list` [`tuple`]
-        The event and cause of each line.
-    """
-    entries = list(fixture.planning.packages.query_suggestion_log())
-    return [(entry.event.value, entry.cause) for entry in reversed(entries)]
+# -- One suggestion for each target ------------------------------------------
 
 
-# -- Rule suggestions -------------------------------------------------------
+def test_a_target_worth_an_hour_gets_one_suggestion(fixture: Fixture) -> None:
+    """It holds the exposures, the reason and the gain."""
+    judged(fixture, worth_it("M 81"))
+    result = refresh(fixture)
+    [observation] = suggested(fixture)
+    assert [item.id for item in result.observations] == [observation.id]
+    assert (observation.status, observation.night, observation.revision) == ("suggested", None, 0)
+    assert observation.plan.exposures[0].count == 40
+    suggestion = observation.suggestion
+    assert suggestion.reason == observation.reason == "40 more pictures of M 81 help."
+    assert (suggestion.noise_reduction_per_hour, suggestion.exposure_s) == (0.2, 2400.0)
+    assert (suggestion.confidence, suggestion.use) == ("partly_measured", "imaging")
+    assert (result.outcome, result.job.target_id) == ("ran", "suggestions")
+    assert observation.job_id == result.job.id
 
 
-def test_one_target_can_be_given_as_a_single_id(fixture: Fixture) -> None:
-    """`target` takes one id or a list of ids."""
-    fixture.statements["M 81"] = [more_frames(40)]
-    change = refresh(fixture, "M 81")
-    [package] = suggested(fixture)
-    assert change.added == [package.id]
+def test_the_gain_gives_the_order(fixture: Fixture) -> None:
+    """The one an hour helps most comes first."""
+    judged(fixture, worth_it("M 81", 0.1), worth_it("M 13", 0.3), worth_it("M 57", 0.2))
+    refresh(fixture)
+    found = listed(fixture, status="suggested", order_by="gain")
+    assert [item.target_id for item in found] == ["M 13", "M 57", "M 81"]
 
 
-def test_a_rule_suggestion_becomes_a_suggested_package_with_a_keyed_row(fixture: Fixture) -> None:
-    """A recommendation above the noise goal makes a suggested package."""
-    fixture.statements["M 81"] = [more_frames(40)]
-    change = refresh(fixture, "M 81")
-    [package] = suggested(fixture)
-    assert change.added == [package.id]
-    assert package.status == "suggested"
-    [row] = package.plan.exposures
-    assert (row.frame_type, row.count, row.exposure_s) == (FrameType.LIGHT, 40, 60.0)
-    assert row.source_key.startswith("more_frames|M 81|")
-    assert row.reason == "Take 40 more frames: we expect less noise."
-    assert row.evidence_fingerprint
-    assert package.suggestion.confidence == "partly_measured"
-    entry = fixture.planning.packages.query_suggestion_log()[0]
-    assert entry.event == SuggestionEvent.CREATED
-    assert sorted(entry.evidence_row_ids) == [5, 900]
-    assert entry.values["noise"] == pytest.approx(3e-4)
-    assert entry.values["noise_goal"] == pytest.approx(DEFAULT_NOISE_GOAL.default)
+def test_a_second_run_with_the_same_answers_changes_nothing(fixture: Fixture) -> None:
+    """Nothing is written, and no second suggestion appears."""
+    judged(fixture, worth_it("M 81"))
+    first = refresh(fixture)
+    second = refresh(fixture)
+    assert second.observations == []
+    assert second.package == first.package
+    assert suggested(fixture)[0].revision == 0
 
 
-def test_a_second_refresh_with_the_same_evidence_changes_nothing(fixture: Fixture) -> None:
-    """Nothing is written when the evidence is the same."""
-    fixture.statements["M 81"] = [more_frames(40)]
+def test_a_new_answer_changes_the_suggestion(fixture: Fixture) -> None:
+    """The same record gets the new exposures."""
+    judged(fixture, worth_it("M 81"))
+    [before] = refresh(fixture).observations
+    judged(fixture, worth_it("M 81", count=120))
+    [after] = refresh(fixture).observations
+    assert (after.id, after.revision) == (before.id, 1)
+    assert after.plan.exposures[0].count == 120
+
+
+def test_missing_data_changes_nothing_and_is_named(fixture: Fixture) -> None:
+    """The suggestion stays, and a note names the target."""
+    judged(fixture, worth_it("M 81"))
+    refresh(fixture)
+    judged(fixture)
+    result = refresh(fixture)
+    assert result.observations == [] and len(suggested(fixture)) == 1
+    assert "They have no stack. Left as they are: M 81, M 13, M 57." in result.notes
+
+
+@pytest.mark.parametrize("verdict", [Verdict.ENOUGH, Verdict.NEVER, Verdict.NOT_UP])
+def test_a_target_that_gains_nothing_loses_its_suggestion(fixture: Fixture, verdict: Verdict) -> None:
+    """The forecast says no, which is not the same as missing data."""
+    judged(fixture, worth_it("M 81"))
+    refresh(fixture)
+    judged(fixture, Outlook("M 81", verdict, "It gains nothing."))
+    refresh(fixture)
+    assert suggested(fixture) == []
+
+
+def test_only_the_named_targets_are_judged(fixture: Fixture) -> None:
+    """After new frames of one target the others stay as they are."""
+    judged(fixture, worth_it("M 81"), worth_it("M 13"))
     refresh(fixture, "M 81")
-    revision = suggested(fixture)[0].revision
-    change = refresh(fixture, "M 81")
-    assert change.is_empty
-    assert suggested(fixture)[0].revision == revision
+    assert [item.target_id for item in listed(fixture)] == ["M 81"]
 
 
-def test_a_changed_proposal_updates_the_row_and_the_package(fixture: Fixture) -> None:
-    """A new frame count updates the row (and the log says so)."""
-    fixture.statements["M 81"] = [more_frames(40)]
-    refresh(fixture, "M 81")
-    fixture.statements["M 81"] = [more_frames(120)]
-    change = refresh(fixture, "M 81")
-    [package] = suggested(fixture)
-    assert change.updated == [package.id]
-    assert package.plan.exposures[0].count == 120
-    assert package.revision == 1
-    assert "updated" in [event for event, _cause in log_events(fixture)]
+def test_a_target_the_library_lost_is_a_note(fixture: Fixture) -> None:
+    """The other targets are still done."""
+    judged(fixture, worth_it("M 81"))
+    result = refresh(fixture, "M 81", "NGC 9999")
+    assert len(result.observations) == 1
+    assert any("NGC 9999" in note for note in result.notes)
 
 
-def test_a_target_below_the_noise_goal_gets_no_suggestion_and_loses_its_old_one(fixture: Fixture) -> None:
-    """A noise at or below the goal deletes the suggestion."""
-    fixture.statements["M 81"] = [more_frames(40)]
-    refresh(fixture, "M 81")
-    fixture.library.rows = [noise_row(DEFAULT_NOISE_GOAL.default * 0.9)]
-    change = refresh(fixture, "M 81")
-    assert len(change.deleted) == 1 and suggested(fixture) == []
-    assert ("deleted", "the noise goal is met") in log_events(fixture)
-    assert refresh(fixture, "M 81").added == []
-
-
-def depth_row(value: float) -> QualityMeasurement:
-    """Build the surface-brightness depth row of the M 81 stack.
-
-    Parameters
-    ----------
-    value : `float`
-        The depth in magnitudes per square arcsecond.
-
-    Returns
-    -------
-    row : `QualityMeasurement`
-        The row.
-    """
-    return noise_row(value).model_copy(update={"metric": DEPTH_METRIC, "definition_version": 1})
-
-
-def test_a_reached_depth_goal_deletes_the_suggestion_even_above_the_noise_goal(fixture: Fixture) -> None:
-    """The depth level replaces the noise goal of a galaxy with a depth."""
-    fixture.statements["M 81"] = [more_frames(40)]
-    refresh(fixture, "M 81")
-    assert len(suggested(fixture)) == 1
-    # The noise stays above the old goal; the depth now reaches Good.
-    fixture.library.rows = [noise_row(3e-4), depth_row(24.8)]
-    change = refresh(fixture, "M 81")
-    assert len(change.deleted) == 1 and suggested(fixture) == []
-    assert ("deleted", "the depth goal is met") in log_events(fixture)
-
-
-def test_a_depth_below_the_goal_keeps_a_suggestion_the_noise_goal_would_end(fixture: Fixture) -> None:
-    """A noise at the old goal does not end a suggestion if depth is short."""
-    fixture.library.rows = [noise_row(DEFAULT_NOISE_GOAL.default * 0.9), depth_row(24.2)]
-    fixture.statements["M 81"] = [more_frames(40)]
-    change = refresh(fixture, "M 81")
-    assert len(change.added) == 1
-
-
-def test_the_chosen_level_sets_the_depth_goal(fixture: Fixture) -> None:
-    """Choosing Deep makes the same depth fall short of the goal."""
-    fixture.library.rows = [noise_row(3e-4), depth_row(24.8)]
-    fixture.statements["M 81"] = [more_frames(40)]
-    assert refresh(fixture, "M 81").added == []
-    fixture.planning.packages.set_depth_goal(target_named("M 81"), "deep")
-    assert len(refresh(fixture, "M 81").added) == 1
-
-
-def test_the_depth_goal_is_set_and_read_through_the_planning_object(fixture: Fixture) -> None:
-    """Setting a level keeps it, validates it and returns the new status."""
-    fixture.library.rows = [depth_row(24.2)]
-    assert fixture.planning.packages.get_depth_goal(target_named("M 81")).level.value == "good"
-    status = fixture.planning.packages.set_depth_goal(target_named("M 81"), "deep")
-    assert status.level.value == "deep" and status.goal_depth == pytest.approx(25.5)
-    assert fixture.planning.packages.get_depth_goal(target_named("M 81")).level.value == "deep"
+def test_a_past_night_is_refused(fixture: Fixture) -> None:
+    """Nothing can be photographed then."""
     with pytest.raises(InvalidArgumentError):
-        fixture.planning.packages.set_depth_goal(target_named("M 81"), "excellent")
-    assert fixture.planning.packages.get_depth_goal(target_named("M 81")).level.value == "deep"
+        refresh(fixture, night="2026-10-01")
 
 
-def test_a_stop_rule_deletes_the_suggestion(fixture: Fixture) -> None:
-    """A rule that says more frames will not help removes the suggestion."""
-    fixture.statements["M 81"] = [more_frames(40)]
-    refresh(fixture, "M 81")
-    fixture.statements["M 81"] = [more_frames(40), stop_warning()]
-    change = refresh(fixture, "M 81")
-    assert len(change.deleted) == 1
-    assert ("deleted", "a rule says more frames will not help") in log_events(fixture)
+# -- Planned already ---------------------------------------------------------
 
 
-def test_missing_data_never_deletes_a_suggestion(fixture: Fixture) -> None:
-    """Missing data leaves the suggestion alone."""
-    fixture.statements["M 81"] = [more_frames(40)]
-    refresh(fixture, "M 81")
-    [package] = suggested(fixture)
-    # The rules had no data this time.
-    fixture.statements["M 81"] = [missing_data()]
-    assert refresh(fixture, "M 81").is_empty
-    # The report could not be built.
-    fixture.report_errors.add("M 81")
-    change = refresh(fixture, "M 81")
-    assert change.is_empty and any("no report" in note for note in change.notes)
-    fixture.report_errors.clear()
-    # The noise is unknown.
-    fixture.statements["M 81"] = [more_frames(40)]
-    fixture.library.rows = []
-    assert refresh(fixture, "M 81").is_empty
-    assert [item.id for item in suggested(fixture)] == [package.id]
+def test_a_target_planned_for_the_night_is_not_suggested(fixture: Fixture) -> None:
+    """Also when the plan was made by hand."""
+    judged(fixture, worth_it("M 81"))
+    refresh(fixture)
+    queue(fixture, tonight_package(fixture), fixture.planning.observations.create(target_named("M 81")))
+    refresh(fixture)
+    assert suggested(fixture) == []
 
 
-def test_no_noise_reading_creates_no_suggestion(fixture: Fixture) -> None:
-    """Without a noise reading nothing is suggested."""
-    fixture.library.rows = []
-    fixture.statements["M 81"] = [more_frames(40)]
-    assert refresh(fixture, "M 81").added == []
+def test_an_accepted_suggestion_is_not_made_again(fixture: Fixture) -> None:
+    """It waits for a night, so asking twice would be noise."""
+    judged(fixture, worth_it("M 81"))
+    [observation] = refresh(fixture).observations
+    accepted = fixture.planning.observations.update(observation, status="planned")
+    assert accepted.suggestion.reason == observation.suggestion.reason
+    refresh(fixture)
+    assert suggested(fixture) == []
 
 
-def test_a_key_held_by_a_planned_package_is_not_suggested(fixture: Fixture) -> None:
-    """A planned package holding the source key blocks a suggestion."""
-    fixture.statements["M 81"] = [more_frames(40)]
-    refresh(fixture, "M 81")
-    [package] = suggested(fixture)
-    queue(fixture, tonight_package(fixture), package)
-    assert listed(fixture, status="planned")[0].id == package.id
-    change = refresh(fixture, "M 81")
-    assert change.added == [] and suggested(fixture) == []
-    assert ("promoted", "added to a package") in log_events(fixture)
-
-
-def test_a_complete_package_holds_its_key_until_a_newer_stack(fixture: Fixture, clock: Clock) -> None:
-    """A complete package blocks its key only until the stack is made again."""
-    fixture.statements["M 81"] = [more_frames(2)]
-    refresh(fixture, "M 81")
-    [package] = suggested(fixture)
-    queue(fixture, tonight_package(fixture), package)
+def test_a_finished_night_counts_when_its_frames_are_in_the_stack(fixture: Fixture, clock: Clock) -> None:
+    """Until then the forecast does not know the new frames."""
+    judged(fixture, worth_it("M 81", count=2))
+    [observation] = refresh(fixture).observations
+    queue(fixture, tonight_package(fixture), observation)
     fixture.library.frames_by_target["M 81"] = frames(2)
-    clock.now = NOW + timedelta(hours=5)
-    assert current(fixture, package).status == "complete"
-    fixture.library.rows.append(noise_row(3e-4, measured_at=NOW))
-    assert refresh(fixture, "M 81").added == []
-    fixture.library.rows = [row for row in fixture.library.rows if row.subject.level != SubjectLevel.STACK]
-    fixture.library.rows.append(noise_row(2.5e-4, measured_at=NOW + timedelta(days=1)))
-    assert len(refresh(fixture, "M 81").added) == 1
+    clock.now = NOW + timedelta(days=1)
+    tomorrow = current_night(clock.now)
+    assert current(fixture, observation).status == "complete"
+    refresh(fixture, night=tomorrow)
+    assert suggested(fixture) == []
+
+    restacked = worth_it("M 81")
+    fixture.outlooks["M 81"] = Outlook(**{**vars(restacked), "stacked_at": clock.now})
+    refresh(fixture, night=tomorrow)
+    assert len(suggested(fixture)) == 1
 
 
 # -- Dismissal ---------------------------------------------------------------
 
 
 def test_a_dismissed_suggestion_stays_hidden_until_the_evidence_changes(fixture: Fixture) -> None:
-    """A dismissal holds until the evidence changes."""
-    fixture.statements["M 81"] = [more_frames(118)]
-    refresh(fixture, "M 81")
-    [package] = suggested(fixture)
-    fixture.planning.observations.update(current(fixture, package), status="dismissed")
+    """Another night or count does not bring it back. A new stack does."""
+    judged(fixture, worth_it("M 81"))
+    [observation] = refresh(fixture).observations
+    fixture.planning.observations.update(observation, status="dismissed")
+    judged(fixture, worth_it("M 81", count=30))
+    refresh(fixture)
+    judged(fixture, Outlook("M 81", Verdict.NOT_UP, "It is too low."))
+    refresh(fixture)
     assert listed(fixture, status="suggested") == []
-    # The same evidence: still dismissed, nothing changes.
-    assert refresh(fixture, "M 81").is_empty
-    assert listed(fixture, status="suggested") == []
-    # A small change in the count (118 to 121) rounds to the same evidence.
-    fixture.statements["M 81"] = [more_frames(121)]
-    refresh(fixture, "M 81")
-    assert listed(fixture, status="suggested") == []
-    # A different proposal is new evidence: the suggestion comes back.
-    fixture.statements["M 81"] = [more_frames(200)]
-    change = refresh(fixture, "M 81")
-    assert change.updated == [package.id]
-    [shown] = listed(fixture, status="suggested")
-    assert shown.plan.exposures[0].count == 200
+    assert len(suggested(fixture)) == 1
+
+    judged(fixture, worth_it("M 81", evidence="stack 2"))
+    refresh(fixture)
+    assert [item.id for item in listed(fixture, status="suggested")] == [observation.id]
 
 
-def test_undismiss_brings_a_suggestion_back(fixture: Fixture) -> None:
-    """Undismiss shows the package again with no new evidence."""
-    fixture.statements["M 81"] = [more_frames(40)]
-    refresh(fixture, "M 81")
-    [package] = suggested(fixture)
-    fixture.planning.observations.update(current(fixture, package), status="dismissed")
-    fixture.planning.observations.update(current(fixture, package), status="suggested")
-    assert [item.id for item in listed(fixture, status="suggested")] == [package.id]
-    events = [event for event, _cause in log_events(fixture)]
-    assert "dismissed" in events and "undismissed" in events
+def test_a_dismissed_suggestion_can_be_brought_back(fixture: Fixture) -> None:
+    """Undo shows it again with no new evidence."""
+    judged(fixture, worth_it("M 81"))
+    [observation] = refresh(fixture).observations
+    dismissed = fixture.planning.observations.update(observation, status="dismissed")
+    fixture.planning.observations.update(dismissed, status="suggested")
+    assert [item.id for item in listed(fixture, status="suggested")] == [observation.id]
 
 
-# -- Ranking suggestions -----------------------------------------------------
+# -- The suggested package ---------------------------------------------------
 
 
-def test_the_top_three_of_each_use_become_tentative_packages_for_tonight(fixture: Fixture) -> None:
-    """Tonight's top three become Tentative packages with no rows."""
-    fixture.ranking = ranking("M 81", "M 13", "NGC 1", "NGC 2")
-    change = refresh(fixture)
-    packages = listed(fixture, status="suggested")
-    assert sorted(package.target_id for package in packages) == ["M 13", "M 81", "NGC 1"]
-    assert len(change.added) == 3
-    for package in packages:
-        assert package.plan.exposures == []
-        assert (package.suggestion.use, package.suggestion.confidence) == ("imaging", "estimate")
-        assert "roughly" in package.suggestion.reason
-    assert [item.target_id for item in listed(fixture, order_by="gain")] == ["M 81", "M 13", "NGC 1"]
-    night = current_night(NOW)
-    keys = {item.suggestion.source_key for item in fixture.planning._context.butler.get_all("observation")}
-    assert f"ranking|M 81|imaging|{night}" in keys
-    assert refresh(fixture).added == []
+def test_the_suggestions_that_fit_become_a_package(fixture: Fixture) -> None:
+    """The most useful go in first, then in the order they set."""
+    judged(
+        fixture,
+        worth_it("M 81", 0.1, count=300),
+        worth_it("M 13", 0.3, count=360),
+        worth_it("M 57", 0.2, count=120),
+    )
+    fixture.spans["M 57"] = ClearSpan(DUSK, DUSK + timedelta(hours=3), DUSK)
+    package = refresh(fixture).package
+    assert (package.status, package.night) == ("suggested", NIGHT)
+    # Ten dark hours: M 13 takes 6 and M 57 2, so the 5 of M 81 do not fit.
+    assert [item.target_id for item in package.observations] == ["M 57", "M 13"]
+    assert all(item.status == "suggested" and item.night is None for item in package.observations)
     assert len(listed(fixture, status="suggested")) == 3
 
 
-def test_a_best_case_is_said_in_the_ranking_suggestion(fixture: Fixture) -> None:
-    """A gain that rests on an unknown floor says that it is the best case."""
-    made = ranking("M 81", "M 13")
-    candidates = made.lists[0].candidates
-    candidates[1] = candidates[1].model_copy(update={"best_case": True})
-    fixture.ranking = made
-    refresh(fixture)
-    reasons = {
-        package.target_id: package.suggestion.reason for package in listed(fixture, status="suggested")
-    }
-    assert "best case" not in reasons["M 81"]
-    assert "best case" in reasons["M 13"]
+def test_no_night_makes_no_package(fixture: Fixture) -> None:
+    """The suggestions alone are written."""
+    judged(fixture, worth_it("M 81"))
+    result = refresh(fixture, night=None)
+    assert result.package is None and len(result.observations) == 1
+    assert fixture.planning.packages.query().total == 0
 
 
-def test_only_a_target_near_the_top_of_the_ranking_gets_a_new_row_package(fixture: Fixture) -> None:
-    """The first three may get one, later also when only they are refreshed."""
-
-    def row_packages() -> list[str]:
-        """List the targets that have a suggested package with rows.
-
-        Returns
-        -------
-        target_ids : `list` [`str`]
-            The targets.
-        """
-        return [p.target_id for p in listed(fixture, status="suggested") if p.plan.exposures]
-
-    fixture.statements = {"M 81": [more_frames()]}
-    fixture.ranking = ranking("NGC 1", "NGC 2", "NGC 3", "M 81")
-    refresh(fixture)
-    fixture.planning.packages.record_suggestions([target_named("M 81")])
-    assert row_packages() == []
-
-    fixture.statements = {}
-    fixture.ranking = ranking("M 81")
-    refresh(fixture)
-    fixture.statements = {"M 81": [more_frames()]}
-    fixture.planning.packages.record_suggestions([target_named("M 81")])
-    assert row_packages() == ["M 81"]
+def test_a_night_you_planned_gets_no_suggested_package(fixture: Fixture) -> None:
+    """The result holds your own package."""
+    tonight = tonight_package(fixture)
+    judged(fixture, worth_it("M 81"))
+    assert refresh(fixture).package.id == tonight.id
+    assert fixture.planning.packages.query(status="suggested").total == 0
 
 
-def test_a_ranking_suggestion_is_removed_when_it_falls_out_of_the_top(fixture: Fixture) -> None:
-    """A target that drops out of tonight's top three loses its suggestion."""
-    fixture.ranking = ranking("M 81", "M 13", "NGC 1")
-    refresh(fixture)
-    fixture.ranking = ranking("M 81", "M 13", "NGC 2")
-    change = refresh(fixture)
-    remaining = {package.target_id for package in listed(fixture, status="suggested")}
-    assert remaining == {"M 81", "M 13", "NGC 2"} and len(change.deleted) == 1
+def test_making_the_package_of_the_night_accepts_the_suggestions(fixture: Fixture) -> None:
+    """The suggested package does not hold the night, and goes."""
+    judged(fixture, worth_it("M 81"))
+    offered = refresh(fixture).package
+    own = fixture.planning.packages.create(NIGHT, offered.observations)
+    assert [item.status for item in own.observations] == ["planned"]
+    assert [package.id for package in fixture.planning.packages.query()] == [own.id]
 
 
-def test_ranking_suggestions_expire_after_their_night(fixture: Fixture, clock: Clock) -> None:
-    """A ranking suggestion is deleted once its night has ended."""
-    fixture.ranking = ranking("M 81")
-    refresh(fixture)
-    clock.now = NOW + timedelta(days=1)
-    change = refresh(fixture, "M 81")
-    assert len(change.deleted) == 1
-    assert listed(fixture, status="suggested") == []
-    assert ("deleted", "the night ended") in log_events(fixture)
-
-
-def test_a_failed_ranking_leaves_ranking_suggestions_alone(fixture: Fixture) -> None:
-    """A failed ranking deletes nothing (missing data)."""
-    fixture.ranking = ranking("M 81")
-    refresh(fixture)
-    fixture.ranking = None
-    change = refresh(fixture)
-    assert change.deleted == [] and any("No ranking" in note for note in change.notes)
+def test_changing_a_suggested_package_accepts_it(fixture: Fixture) -> None:
+    """The package and what is left in it become planned."""
+    judged(fixture, worth_it("M 81"), worth_it("M 13"))
+    offered = refresh(fixture).package
+    kept = fixture.planning.packages.update(offered, observations=offered.observations[:1])
+    assert (kept.id, kept.status) == (offered.id, "planned")
+    assert kept.observations[0].status == "planned"
     assert len(listed(fixture, status="suggested")) == 1
 
 
-def test_ranking_skips_a_target_already_queued_tonight_and_a_held_key(fixture: Fixture) -> None:
-    """A queued target or a held key is not suggested."""
-    held = fixture.planning.observations.create(target_named("M 81"))
+def test_deleting_a_suggested_package_keeps_the_suggestions(fixture: Fixture) -> None:
+    """Only the group goes."""
+    judged(fixture, worth_it("M 81"))
+    fixture.planning.packages.delete(refresh(fixture).package)
+    [observation] = suggested(fixture)
+    assert (observation.status, observation.revision) == ("suggested", 0)
+
+
+def test_a_dismissed_suggestion_leaves_the_suggested_package(fixture: Fixture) -> None:
+    """The package lists only what is still suggested."""
+    judged(fixture, worth_it("M 81"), worth_it("M 13"))
+    offered = refresh(fixture).package
+    fixture.planning.observations.update(offered.observations[0], status="dismissed")
+    assert len(fixture.planning.packages.get(offered.id).observations) == 1
+
+
+# -- Calibration and new frames ----------------------------------------------
+
+
+def test_a_calibration_problem_becomes_one_checklist_item(fixture: Fixture) -> None:
+    """Two targets with the same problem add it once."""
     tonight = tonight_package(fixture)
-    queue(fixture, tonight, held)
-    fixture.ranking = ranking("M 81", "M 13")
+    fixture.statements = {"M 81": [flats_noisy()], "M 13": [flats_noisy()]}
     refresh(fixture)
-    targets = {package.target_id for package in listed(fixture, status="suggested")}
-    assert targets == {"M 13"}
+    refresh(fixture)
+    [item] = fixture.planning.packages.get(tonight.id).checklist
+    assert (item.rule, item.label) == ("master_flat_noisy", "The master flat is noisy.")
 
 
-# -- Calibration suggestions -------------------------------------------------
-
-
-def test_a_calibration_statement_adds_a_checklist_item_merged_by_key(fixture: Fixture) -> None:
-    """A rule that makes a checklist item adds it to tonight's session once."""
-    tonight = tonight_package(fixture)
+def test_a_calibration_problem_without_a_package_leaves_a_note(fixture: Fixture) -> None:
+    """Nothing is added, and the note says why."""
     fixture.statements["M 81"] = [flats_noisy()]
-    fixture.statements["M 13"] = [flats_noisy()]
-    change = refresh(fixture)
-    stored = fixture.planning.packages.get(tonight.id)
-    assert [item.rule for item in stored.checklist] == ["master_flat_noisy"]
-    assert stored.checklist[0].label == "The master flat is noisy."
-    assert change.checklist_item_ids == [stored.checklist[0].item_id]
-    again = refresh(fixture)
-    assert again.checklist_item_ids == []
-    assert len(fixture.planning.packages.get(tonight.id).checklist) == 1
+    assert any("no package" in note for note in refresh(fixture).notes)
+
+
+def test_a_missing_report_does_not_stop_the_run(fixture: Fixture, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The suggestions are written all the same."""
+
+    def fail(*_arguments: object, **_options: object) -> None:
+        """Fail like a target that cannot be read.
+
+        Raises
+        ------
+        NotFoundError
+            Always.
+        """
+        raise NotFoundError("no report")
+
+    monkeypatch.setattr(target_report_tasks, "build_target_dataset_report", fail)
+    judged(fixture, worth_it("M 81"))
+    assert len(refresh(fixture).observations) == 1
 
 
 def test_an_item_stored_without_a_label_reads_back_with_its_rules_purpose(fixture: Fixture) -> None:
@@ -902,47 +693,10 @@ def test_an_item_stored_without_a_label_reads_back_with_its_rules_purpose(fixtur
     assert labels == [purpose, "no_such_rule"]
 
 
-def test_a_calibration_statement_without_a_session_leaves_a_note(fixture: Fixture) -> None:
-    """With no session tonight, nothing is added and the note says why."""
-    fixture.statements["M 81"] = [flats_noisy()]
-    change = refresh(fixture, "M 81")
-    assert change.checklist_item_ids == []
-    assert any("no package" in note for note in change.notes)
-
-
-# -- The log ----------------------------------------------------------------
-
-
-def test_the_suggestion_log_can_be_read_for_one_target(fixture: Fixture) -> None:
-    """The log lists lines newest first and can be narrowed to a target."""
-    fixture.statements["M 81"] = [more_frames(40)]
-    refresh(fixture, "M 81")
-    assert len(list(fixture.planning.packages.query_suggestion_log(target=target_named("M 81")))) == 1
-    assert list(fixture.planning.packages.query_suggestion_log(target=target_named("M 13"))) == []
-
-
-def test_a_write_over_a_changed_suggestion_is_refused(fixture: Fixture) -> None:
-    """A refresh never overwrites or deletes what the user just changed."""
-    fixture.statements["M 81"] = [more_frames(40)]
-    refresh(fixture, "M 81")
-    [shown] = suggested(fixture)
-    butler = fixture.planning._context.butler
-    [as_read] = butler.get_all("observation")
-    fixture.planning.observations.update(shown, status="planned")
-    writer = suggestion_tasks.ObservationWriter(butler, NOW, ObservationChange())
-    with pytest.raises(ConflictError):
-        writer.delete(as_read, "the test asks")
-    with pytest.raises(ConflictError):
-        writer.update(as_read, as_read.revision)
-    assert current(fixture, shown).status == "planned"
-
-
-def test_a_refresh_records_the_nights_that_ekos_ran(fixture: Fixture, clock: Clock) -> None:
-    """Frames with no observation get one, and the result names it."""
+def test_a_night_that_ekos_ran_gets_its_observation(fixture: Fixture, clock: Clock) -> None:
+    """The result names it, and a second run adds nothing."""
     fixture.library.frames_by_target["M 81"] = frames(2)
     clock.now = NOW + timedelta(hours=5)
-    change = refresh(fixture, "M 81")
-    [observation] = listed(fixture)
-    assert change.recorded == [observation.id]
-    assert observation.captured.frame_count == 2
-    assert refresh(fixture, "M 81").is_empty
+    [observation] = refresh(fixture, "M 81").observations
+    assert (observation.night, observation.captured.frame_count) == (NIGHT, 2)
+    assert refresh(fixture, "M 81").observations == []

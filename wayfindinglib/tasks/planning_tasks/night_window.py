@@ -30,7 +30,7 @@ def resolve_night_window(
     """Bracket the astronomically usable window for one calendar night.
 
     Samples solar altitude across a 24-hour window centered on solar
-    midnight for `night_date`, then walks outward from the point of
+    midnight at the site for `night_date`, then walks outward from the point of
     minimum altitude to find where it first crosses the configured
     twilight threshold in each direction -- correctly handling the
     midnight-wrap case by construction, since the search starts from
@@ -56,7 +56,11 @@ def resolve_night_window(
     location = earth_location(site_profile.latitude_deg, site_profile.longitude_deg, site_profile.elevation_m)
 
     step = timedelta(minutes=config.night_window_time_step_min)
-    window_start = datetime(night_date.year, night_date.month, night_date.day, 12, 0, 0)
+    # Local noon of the date by the Sun, in UTC. From noon UTC, a site far to
+    # the west would lose the end of its night.
+    window_start = datetime(night_date.year, night_date.month, night_date.day, 12, 0, 0) - timedelta(
+        hours=site_profile.longitude_deg / 15.0
+    )
     window_end = window_start + timedelta(hours=24)
 
     sample_times: list[datetime] = []

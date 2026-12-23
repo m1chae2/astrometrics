@@ -31,7 +31,7 @@ from wayfindinglib.analytics.observation_reading import current_night
 from wayfindinglib.analytics.test.frame_library_helpers import FakeLibrary, make_frame
 from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.planner import Planner
-from wayfindinglib.drivers.butler import DiskButler
+from wayfindinglib.drivers.butler import DiskButler, PlanRecords
 from wayfindinglib.models.policy.delegation import (
     CapabilityDelegation,
     DelegationPolicy,
@@ -359,6 +359,20 @@ def test_a_package_of_another_night_is_refused(rig: Rig) -> None:
     night = current_night(datetime.now(UTC) + timedelta(days=2))
     package = rig.planner.packages.create(night, [rig.plan("M 106", 1)])
     with pytest.raises(InvalidArgumentError, match=night):
+        rig.run(package)
+    assert rig.slews == []
+
+
+def test_a_package_that_is_only_suggested_is_refused(rig: Rig) -> None:
+    """You make it your own first."""
+    package = rig.tonight(rig.plan("M 106", 1))
+
+    def suggest(records: PlanRecords) -> None:
+        """Store the package as one the library suggested."""
+        records.packages[package.id].state = "suggested"
+
+    rig.butler.change_plan(suggest)
+    with pytest.raises(InvalidArgumentError, match="only suggested"):
         rig.run(package)
     assert rig.slews == []
 

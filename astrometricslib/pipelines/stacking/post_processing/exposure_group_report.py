@@ -15,6 +15,7 @@ stage can put them straight into the quality summary.
 import json
 import logging
 import os
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -25,6 +26,14 @@ from astrometricslib._internal.drivers.fits_access import read_data
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.storage import library_files
 from astrometricslib.models.quality.gate_result import GateResult, failed_gate, passed_gate, unchecked_gate
+from astrometricslib.models.quality.quality_summary import ExposureGroupSummary
+from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
+    HardcodedKind,
+    ParameterRole,
+    ParameterSource,
+    TunedParameter,
+)
 from astrometricslib.pipelines.shared.quality.clipped_frames import CLIPPED_FRAME_ZERO_FRACTION
 from astrometricslib.pipelines.stacking.post_processing.exposure_saturation import (
     DEFAULT_STAR_FWHM_PIXELS,
@@ -51,6 +60,41 @@ RAW_FRAME_CLIPPING_GATE_NAME = "raw_frame_clipping"
 # The name of the gate that fails when a whole exposure group is missing from
 # the combined stack (see `exposure_groups_combined_gate`).
 EXPOSURE_GROUPS_COMBINED_GATE_NAME = "exposure_groups_combined"
+BRIGHTEST_STAR_CLIPPING_GATE_NAME = "brightest_star_clipping"
+
+# Measured on one frame of each of 39 exposures (2026-12-23): 97%, 43%, 38%,
+# 26% and 24% for exposures that are long for a bright or crowded field, 19%
+# and less for the others.
+SATURATED_STAR_SHARE = TunedParameter(
+    name="stacking.saturated_star_share",
+    default=0.2,
+    unit="fraction",
+    description="Largest share of the listed stars that may be clipped before the exposure is too long.",
+    role=ParameterRole.RECOMMENDATION,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.RELATIVE,
+    register_entry="WAY-D05",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("39 exposures of 27 targets, both cameras",),
+)
+
+CLIPPING_PEAK_FRACTION = TunedParameter(
+    name="stacking.clipping_peak_fraction",
+    default=1.0,
+    unit="fraction",
+    description=(
+        "The brightest star's peak, as a fraction of the room between the sky and the ceiling, at which "
+        "the star clips."
+    ),
+    role=ParameterRole.RECOMMENDATION,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.RELATIVE,
+    register_entry="WAY-D05",
+)
+"""The peak at which a star clips. 1 is the ceiling by definition."""
+
+"""The peak a shorter exposure should aim for: bright enough for a good signal,
+with a margin of 20% for a change in seeing or sky. Design estimate."""
 
 
 def measure_group_saturation(frames: list[Any], sample_count: int | None = None) -> list[FrameSaturation]:
@@ -570,6 +614,69 @@ def raw_frame_clipping_gate(diagnostics: dict[str, Any]) -> GateResult:
         detail,
         measured_value=largest,
         limit=clipped_frame_zero_fraction,
+        limit_source=limit_source,
+    )
+
+
+def brightest_star_clipping_gate(
+    groups: Sequence[ExposureGroupSummary], saturated_share_of: Callable[[float], float | None]
+) -> GateResult:
+    """Judge whether the exposure is too long for the stars.
+
+    A clipped star loses the top of its light, so its brightness and color are
+    wrong. Nearly every field has a few such stars, so the check fails only
+    when they are a large share of the stars.
+
+    Parameters
+    ----------
+    groups : `Sequence` [`ExposureGroupSummary`]
+        The stack's exposure groups.
+    saturated_share_of : `Callable` [[`float`], `float` or `None`]
+        Gives the share of the listed stars that are clipped in the frames of
+        an exposure length, or `None` when it is not known. Asked only for a
+        group whose brightest star is clipped.
+
+    Returns
+    -------
+    result : `GateResult`
+        Failed when the share is above the limit in a group. The measured
+        value is the largest share. Not checked when no group has a peak, or
+        no share could be measured.
+    """
+    limit = float(resolve(SATURATED_STAR_SHARE).value)  # type: ignore[arg-type]
+    clipping = float(resolve(CLIPPING_PEAK_FRACTION).value)  # type: ignore[arg-type]
+    limit_source = "a share that sets overlong exposures apart from fields with a few bright stars"
+    peaks = [
+        (group, group.brightest_star_peak_fraction)
+        for group in groups
+        if group.brightest_star_peak_fraction is not None and not group.left_out_reason
+    ]
+    if not peaks:
+        return unchecked_gate(
+            BRIGHTEST_STAR_CLIPPING_GATE_NAME, "no star's peak could be measured in the frames", limit_source
+        )
+    shares = {
+        group.exposure_s: saturated_share_of(group.exposure_s) if peak >= clipping else 0.0
+        for group, peak in peaks
+    }
+    known = {exposure_s: share for exposure_s, share in shares.items() if share is not None}
+    if not known:
+        return unchecked_gate(
+            BRIGHTEST_STAR_CLIPPING_GATE_NAME, "the stars of the frames could not be counted", limit_source
+        )
+    worst = max(known.values())
+    if worst <= limit:
+        return passed_gate(BRIGHTEST_STAR_CLIPPING_GATE_NAME, worst, limit, limit_source)
+    found = " ".join(
+        f"In the {exposure_s:g} s frames, {share:.0%} of the stars are too bright for the camera."
+        for exposure_s, share in known.items()
+        if share > limit
+    )
+    return failed_gate(
+        BRIGHTEST_STAR_CLIPPING_GATE_NAME,
+        f"{found} Their brightness and color are wrong. A shorter exposure would help.",
+        measured_value=worst,
+        limit=limit,
         limit_source=limit_source,
     )
 

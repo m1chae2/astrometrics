@@ -100,7 +100,7 @@ def test_public_call_matches_and_missing_file_is_refused(tmp_path: Path) -> None
     """The public call gives the same count; a missing file is refused."""
     path = tmp_path / "stars.fits"
     _write_image(path, STAR_POSITIONS)
-    through_api = Astrometrics().quality.blocks.measure_stars(str(path))
+    through_api = Astrometrics().visualization.find_stars(str(path))
     assert through_api.star_count == measure_detections_in_file(str(path)).star_count
     with pytest.raises(NotFoundError):
         measure_detections_in_file(str(tmp_path / "missing.fits"))
@@ -116,7 +116,7 @@ def test_circle_is_sized_from_the_image_star_width(tmp_path: Path, monkeypatch: 
         "astrometricslib.pipelines.astrometry.processing.detections.measure_star_shapes",
         stand_in_measurer(lambda path: 4.0),
     )
-    through_api = Astrometrics().quality.blocks.measure_stars(str(path))
+    through_api = Astrometrics().visualization.find_stars(str(path))
     assert through_api.star_width_px == pytest.approx(4.0, rel=0.15)
     factor = float(APERTURE_RADIUS_PX.default)  # the radius per star width
     assert through_api.aperture_radius_px == pytest.approx(factor * through_api.star_width_px)

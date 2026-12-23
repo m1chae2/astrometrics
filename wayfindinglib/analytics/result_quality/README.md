@@ -21,7 +21,6 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 | `judge_results.py` | Applies the rules that compare one measurement with one limit |
 | `report_rules.py` | Applies the rules that need several measurements |
 | `evidence_order.py`, `plain_text.py` | Sort the evidence of a statement and help write its plain text |
-| `exposure_request.py` | Turns "take more frames" into a row of an observation package |
 | `efficiency.py`, `aggregates.py` | Find what each frame is worth and add up the lost time |
 | `science_goal.py` | Chooses what the data is judged for, such as a faint object or a spectrum |
 | `stack_frames.py` | Reads which frames a stack holds and asks what more exposure would do |

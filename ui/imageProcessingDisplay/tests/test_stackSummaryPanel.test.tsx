@@ -305,6 +305,8 @@ describe('StackSummaryPanel', () => {
 describe('stack warning wording', () => {
     it.each([
         ['stacking.gate_raw_frame_clipping', 'Raw frames cut off at zero'],
+        ['stacking.gate_brightest_star_clipping', 'Brightest star too bright for the exposure'],
+        ['stacking.gate_stretched_stars', 'Stretched stars'],
         ['stacking.gate_stack_sharpness', 'Stars wider than expected'],
         ['stacking.gate_rejected_pixel_fraction', 'Many rejected pixels'],
         ['stacking.abandoned_after_s', 'Stacking ran out of time'],

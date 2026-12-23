@@ -1,7 +1,7 @@
 /**
  * @fileoverview Tests for the Data tab's stack block: the stack in use shows its own total exposure
  * (and plate rows only from its own plate solution), as a Final Stack for an image or a Spectral
- * Stack for a spectrum, followed by the Integration Goal.
+ * Stack for a spectrum, followed by the target's suggestion.
  */
 import React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -13,7 +13,7 @@ const headerMock = vi.fn();
 vi.mock('../../common/services/targetService', () => ({
     fetchTargetFrameHeader: (...args: unknown[]) => headerMock(...args),
 }));
-vi.mock('../components/DepthGoalRow', () => ({ DepthGoalRow: () => <div data-testid="depth-goal" /> }));
+vi.mock('../components/SuggestionRow', () => ({ SuggestionRow: () => <div data-testid="suggestion" /> }));
 vi.mock('../components/StackSummaryPanel', () => ({
     StackSummaryPanel: ({ kind }: { kind: string }) => <div data-testid={`summary-${kind}`} />,
 }));
@@ -74,7 +74,7 @@ describe('StackedImagePanel blocks', () => {
         expect(screen.getByTestId('summary-spectral')).toBeInTheDocument();
     });
 
-    it('keeps each value under its own stack and ends with the depth goal', async () => {
+    it('keeps each value under its own stack and ends with the suggestion', async () => {
         answerHeaders({ [FINAL]: entries(7200, true), [SPECTRAL]: entries(600, false) });
         const { container } = renderPanel(false);
         await waitFor(() => expect(screen.getByTestId('final-exposure')).toHaveTextContent('2.0h'));
@@ -84,7 +84,7 @@ describe('StackedImagePanel blocks', () => {
         const order = Array.from(container.querySelectorAll('[data-testid], .stacked-image-panel__row'))
             .map(node => node.getAttribute('data-testid') ?? within(node as HTMLElement).getByText(/Stack:/).textContent);
         expect(order.indexOf('final-exposure')).toBeLessThan(order.indexOf('summary-imaging'));
-        expect(order.indexOf('summary-imaging')).toBeLessThan(order.indexOf('depth-goal'));
+        expect(order.indexOf('summary-imaging')).toBeLessThan(order.indexOf('suggestion'));
     });
 
     it('shows plate rows for a solved spectrum stack and omits lines for a missing header', async () => {

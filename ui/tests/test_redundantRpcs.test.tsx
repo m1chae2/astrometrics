@@ -19,16 +19,10 @@ import { createAppQueryClient } from '../App';
 import { useTargetListLogic } from '../common/hooks/useTargetListLogic';
 import { useTargetFilesLogic } from '../imageProcessingDisplay/hooks/useTargetFilesLogic';
 import { StackedImagePanel } from '../imageProcessingDisplay/components/StackedImagePanel';
-import { DepthGoalRow } from '../imageProcessingDisplay/components/DepthGoalRow';
+import { SuggestionRow } from '../imageProcessingDisplay/components/SuggestionRow';
 import { StackSummaryPanel } from '../imageProcessingDisplay/components/StackSummaryPanel';
 import { useTargetListQuery } from '../common/queries/useTargetListQuery';
 import { useRemoteTargetsQuery } from '../common/queries/useRemoteTargetsQuery';
-
-const depthStatus = {
-  targetId: 'M 31', level: 'good', levelLabel: 'Standard', options: [],
-  state: 'below_goal', depthKind: 'surface_brightness', currentDepth: 24, goalDepth: 24.7,
-  message: 'More time needed.', reason: '',
-};
 
 /** Answers every call with a small, valid result for its method. */
 function answerAll() {
@@ -37,7 +31,7 @@ function answerAll() {
       case 'target:get': return [{ id: 'M 31', name: 'M 31' }, { id: 'M 81', name: 'M 81' }];
       case 'target:get_camera_index': return { cameras: [], targets: {} };
       case 'astronomy:list': return [];
-      case 'advisory:depth_goal': return depthStatus;
+      case 'plan:list_observations': return [];
       case 'processing:stack_summary': return null;
       case 'target:get_files':
         return {
@@ -115,28 +109,28 @@ describe('redundant backend calls', () => {
     expect(count('ingestion:scan')).toBe(1);
   });
 
-  /** The depth goal row keeps its place when the stack path arrives: one read, no second wave. */
-  it('reads the depth goal once when the stack path arrives', async () => {
+  /** The suggestion row keeps its place when the stack path arrives: one read, no second wave. */
+  it('reads the suggestion once when the stack path arrives', async () => {
     const client = createAppQueryClient();
     const wrapper = makeWrapper(client);
-    const props = { exposureTime: 0, targetId: 'M 31', onView: () => {}, depthGoalRefreshKey: '0-idle' };
+    const props = { exposureTime: 0, targetId: 'M 31', onView: () => {}, stackRefreshKey: '0-idle' };
     const stack = { configurationKey: 'ZWO@405mm', stackedImage: '/s/M31_stack.fits', isSpectrum: false };
     const view = render(<StackedImagePanel stack={null} {...props} />, { wrapper });
     await settle();
-    expect(count('advisory:depth_goal')).toBe(1);
+    expect(count('plan:list_observations')).toBe(1);
     view.rerender(<StackedImagePanel stack={stack} stacks={[stack]} {...props} />);
     await settle();
-    expect(count('advisory:depth_goal')).toBe(1);
+    expect(count('plan:list_observations')).toBe(1);
     expect(count('processing:stack_summary')).toBe(1);
   });
 
-  /** Coming back to Image Processing with the same target does not read the depth goal or summary again. */
-  it('does not read depth goal or stack summary again on a revisit', async () => {
+  /** Coming back to Image Processing with the same target does not read the suggestion or summary again. */
+  it('does not read the suggestion or stack summary again on a revisit', async () => {
     const client = createAppQueryClient();
     const Harness: React.FC<{ visible: boolean }> = ({ visible }) => (
       <QueryClientProvider client={client}>
         <Activity mode={visible ? 'visible' : 'hidden'}>
-          <DepthGoalRow targetId="M 31" refreshKey="0-idle" />
+          <SuggestionRow targetId="M 31" />
           <StackSummaryPanel targetId="M 31" stackPath="/s/M31_stack.fits" kind="imaging" refreshKey="0-idle" />
         </Activity>
       </QueryClientProvider>
@@ -147,17 +141,17 @@ describe('redundant backend calls', () => {
     await settle();
     view.rerender(<Harness visible />);
     await settle();
-    expect(count('advisory:depth_goal')).toBe(1);
+    expect(count('plan:list_observations')).toBe(1);
     expect(count('processing:stack_summary')).toBe(1);
   });
 
-  /** A stack finishing changes the key, so the depth goal and summary are read again exactly once. */
-  it('reads the depth goal and summary again when a stack finishes', async () => {
+  /** A stack finishing changes the key, so the summary is read again exactly once. The suggestion waits for its event. */
+  it('reads only the summary again when a stack finishes', async () => {
     const client = createAppQueryClient();
     const wrapper = makeWrapper(client);
     const Both: React.FC<{ keyName: string }> = ({ keyName }) => (
       <>
-        <DepthGoalRow targetId="M 31" refreshKey={keyName} />
+        <SuggestionRow targetId="M 31" />
         <StackSummaryPanel targetId="M 31" stackPath="/s/M31_stack.fits" kind="imaging" refreshKey={keyName} />
       </>
     );
@@ -165,7 +159,7 @@ describe('redundant backend calls', () => {
     await settle();
     view.rerender(<Both keyName="0-idle" />);
     await settle();
-    expect(count('advisory:depth_goal')).toBe(2);
+    expect(count('plan:list_observations')).toBe(1);
     expect(count('processing:stack_summary')).toBe(2);
   });
 

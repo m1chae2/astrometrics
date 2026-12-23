@@ -57,6 +57,7 @@ from astrometricslib.pipelines.photometry.post_processing.missing_star_reasons i
 )
 from astrometricslib.pipelines.photometry.post_processing.record_quality import (
     PhotometryRunInputs,
+    cycles_of_found_periods,
     photometry_run_gates,
     record_photometry_quality,
 )
@@ -64,6 +65,7 @@ from astrometricslib.pipelines.photometry.post_processing.record_target_amplitud
     record_target_amplitude_quality,
     target_crowding,
 )
+from astrometricslib.pipelines.photometry.post_processing.record_zero_point import keep_sensitivities
 from astrometricslib.pipelines.photometry.pre_processing.observation_times import (
     TIME_BASIS_BJD_TDB,
     TIME_BASIS_BJD_TDB_GEOCENTRIC,
@@ -1081,6 +1083,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
             errors_assume_unit_gain=errors_assume_unit_gain,
             errors_assume_zero_read_noise=any(state.errors_assume_zero_read_noise for state in states),
             target_crowding=target_crowding(states, target),
+            period_cycles=cycles_of_found_periods(states),
         )
         for gate in gates:
             summary.record_gate(gate)
@@ -1115,6 +1118,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 ),
                 measurement_context,
             )
+            keep_sensitivities(payload.get("all_session_zero_points", []), target.frames)
             self._record_science_context_measurements(request, result, measurement_context)
 
         from astrometricslib.pipelines.shared.applied_camera_profile import (

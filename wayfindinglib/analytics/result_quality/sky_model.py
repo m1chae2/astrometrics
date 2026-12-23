@@ -4,8 +4,8 @@ Description: The sky background (`frame.sky_rate_e_per_s_per_px`) depends on
 the Moon and on how low the target is. One model, fitted to the sky rates of
 the user's own frames, serves three readers (issue #95): the loss account
 uses it to say how much of the sky-brightness loss the Moon caused, the
-starting point for a new target uses it, and tonight's ranking uses it to
-predict a target's efficiency.
+starting point for a new target uses it, and the suggestions use it to
+predict the sky of new frames.
 
 The model for one capture setting is
 

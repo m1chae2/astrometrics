@@ -11,8 +11,8 @@ server that stops by itself, is logged once as a warning and shown in
 Settings. It never stops the backend. It installs no signal handlers: the
 main server alone decides when the backend ends, and then closes this one.
 
-A test run and a simulated or missing observatory keep the port closed,
-unless ``ASTROMETRICS_PHONE_PORT`` is set.
+The port also opens with the simulated telescope. A test run keeps it
+closed unless ``ASTROMETRICS_PHONE_PORT`` is set.
 """
 
 import asyncio
@@ -27,7 +27,6 @@ from typing import Any
 import uvicorn
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
-from backend.launch_contract import ACTIVE_SOURCE_VARIABLE, REAL, normalize_source
 from backend.services.infrastructure import phone_access, session_auth
 
 logger = logging.getLogger(__name__)
@@ -183,8 +182,6 @@ class PhoneServer:
             return None
         if os.environ.get("ASTROMETRICS_TESTING"):
             return "A test run does not open the phone port."
-        if normalize_source(os.environ.get(ACTIVE_SOURCE_VARIABLE)) != REAL:
-            return "A phone cannot connect while the app runs without the real observatory."
         return None
 
     async def start(self, app: Any, connected: Callable[[], int]) -> None:

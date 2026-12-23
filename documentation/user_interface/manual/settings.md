@@ -25,7 +25,7 @@ The dialog has five tabs on the left: General, Observatory, Equipment, Processin
 
 A phone with the phone key can see the telescope status and the running jobs. It cannot change anything. Once a key exists, this part shows a QR code. Scan it with the phone app, and nothing has to be typed. The host name, the address, the port and the key are listed below the code, to type in by hand instead. The code holds the key, so show it only to people who may watch. The key takes effect at once, without Save.
 
-The phone works only on the home network. The app refuses a connection from anywhere else. No special way of starting the app is needed: while a key exists, the app keeps one extra port open, 5001, for the phone alone. If another program uses the port, this part says so. A firewall on the computer may have to allow connections to it. The key travels over the network without encryption, so use it only on a network you trust.
+The phone also works with the simulated telescope. The phone works only on the home network. The app refuses a connection from anywhere else. No special way of starting the app is needed: while a key exists, the app keeps one extra port open, 5001, for the phone alone. If another program uses the port, this part says so. A firewall on the computer may have to allow connections to it. The key travels over the network without encryption, so use it only on a network you trust.
 
 ## Observatory tab
 

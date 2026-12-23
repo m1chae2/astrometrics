@@ -23,7 +23,7 @@ import pytest
 import websockets
 
 from backend.container import Container
-from backend.launch_contract import ACTIVE_SOURCE_VARIABLE, REAL_CONFIG_HOME_VARIABLE
+from backend.launch_contract import ACTIVE_SOURCE_VARIABLE, REAL_CONFIG_HOME_VARIABLE, SIMULATED
 from backend.routers import monitor_socket
 from backend.services.infrastructure import phone_access, phone_server
 from backend.services.infrastructure.phone_access import PhoneAccessService
@@ -270,16 +270,25 @@ async def test_a_stranger_is_dropped_on_connecting(
     writer.close()
 
 
-@pytest.mark.parametrize(
-    ("variable", "value"), [("ASTROMETRICS_TESTING", "1"), (ACTIVE_SOURCE_VARIABLE, "simulated")]
-)
-async def test_some_runs_do_not_open_the_port_by_themselves(
-    server: PhoneServer, monkeypatch: pytest.MonkeyPatch, variable: str, value: str
+async def test_a_simulated_telescope_opens_the_port_too(
+    server: PhoneServer, port: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Without the named port, tests and simulated launches stay closed."""
+    """The phone also works with the simulated telescope."""
     monkeypatch.delenv("ASTROMETRICS_TESTING", raising=False)
     monkeypatch.delenv(PHONE_PORT_VARIABLE)
-    monkeypatch.setenv(variable, value)
+    monkeypatch.setattr(phone_server, "DEFAULT_PHONE_PORT", port)
+    monkeypatch.setenv(ACTIVE_SOURCE_VARIABLE, SIMULATED)
+    phone_access.create_key()
+    await _start(server)
+    assert server.is_open
+
+
+async def test_a_test_run_does_not_open_the_port_by_itself(
+    server: PhoneServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without the named port, a test run stays closed."""
+    monkeypatch.setenv("ASTROMETRICS_TESTING", "1")
+    monkeypatch.delenv(PHONE_PORT_VARIABLE)
     listen = MagicMock()
     monkeypatch.setattr(phone_server, "_listening_socket", listen)
     phone_access.create_key()

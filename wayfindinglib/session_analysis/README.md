@@ -1,6 +1,6 @@
 # Session analysis
 
-This folder judges how an observing night went. It reads the frames, the guide logs and the Ekos logs, and says what was good, what was not, and what to change. It covers guiding, capture and the position in the sky, and it can also judge the session in progress.
+This folder judges how an observing night went. It reads the frames, the guide logs and the Ekos logs, and says what was good, what was not, and what to change. It covers guiding and capture, and it can also judge the session in progress.
 
 Terms are defined in the [glossary](../../documentation/Glossary.md).
 
@@ -26,9 +26,7 @@ During a session, the live status reads the newest Ekos logs. It says whether gu
 | --- | --- |
 | [`guiding/`](guiding/README.md) | Judges the guiding of one night |
 | [`capture/`](capture/README.md) | Judges the frames of one night |
-| [`sky/`](sky/README.md) | Compares the parts of the sky over all nights |
 | `live_status.py`, `live_status_tuning.py` | Judge the session in progress, and work out its limits from past records |
-| `recurring_issues.py` | Lists the findings that repeat on several nights |
 | `pipeline_base.py`, `rule_support.py` | Hold the steps and helpers that the analyses share |
 
 ## Related pages

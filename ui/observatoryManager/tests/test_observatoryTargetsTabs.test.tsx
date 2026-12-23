@@ -12,7 +12,7 @@ import { render, screen, within } from '@testing-library/react';
 
 vi.mock('../../common/services/backendApi', () => ({
     callBackend: async (method: string) => {
-        if (method === 'history:nights') return [];
+        if (method === 'performance:query') return [];
         if (method === 'calibration:query') return { detail: 'counts', darks: [], biases: [], flats: [], camera_totals: [] };
         if (method === 'observatory:get_active_telescope') return { id: 't1', name: 'Scope', focal_length_mm: 500 };
         if (method === 'observatory:safety_status') return { delegation_policy: { id: 'p', capability_delegations: [] } };

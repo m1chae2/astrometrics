@@ -4,9 +4,8 @@ Description: Ekos writes an analyze log (``ekos-*.analyze``) for each
 session. These two functions read the parts a script usually wants: which
 frames the session saved and when, and how Ekos names its time zones. They
 only read files. The full session record, with its guiding, focus and
-temperature readings, is private to the library; read it through
-`review.nights.query_ekos_sessions` once the log has been
-ingested.
+temperature readings, is private to the library. What it says about the night
+is in ``observatory.performance.get`` once the log has been ingested.
 
 `FrameEndDetector` reads the camera status text the telescope status
 reports and says when a frame has ended, so a program can copy the new

@@ -1,8 +1,8 @@
 /**
  * @file test_planetariumToolbarSessions.test.tsx
  * @description Tests that the Planetarium toolbar still offers its session picker (now the shared
- * SessionPicker): "No Session Selected" first, "All Sessions (Cumulative)" and each dated
- * session with its counts, the picked entry on the button, and the pick reported to the caller.
+ * SessionPicker): "No Session Selected" first, "All Nights (Newest of Each Target)" and each past
+ * night with its counts, the picked entry on the button, and the pick reported to the caller.
  */
 
 import React from 'react';
@@ -13,10 +13,27 @@ import { render, screen, within } from '@testing-library/react';
 vi.mock('../../common/components/PlanningTimeIndicator', () => ({ PlanningTimeIndicator: () => null }));
 
 import { PlanetariumToolbar } from '../components/PlanetariumToolbar';
+import type { Alignment } from '../../common/types/backendTypes';
+
+/**
+ * Makes an alignment with some measured offsets, a few of them plate solves.
+ * @param frameCount The number of offsets.
+ * @param solves The number of plate solves.
+ * @return The alignment.
+ */
+const alignment = (frameCount: number, solves: number): Alignment => ({
+    id: 'a', targetName: 'M 81', frameCount, rmsRaArcsec: 0, rmsDecArcsec: 0, rmsTotalArcsec: 0,
+    driftRaArcsecPerMin: 0, driftDecArcsecPerMin: 0, elapsedS: 0,
+    attempts: Array.from({ length: solves }, () => ({ status: 'aligned' })),
+});
 
 const sessions = [
-    { sessionId: '2026-09-24', sessionDate: '2026-09-24', syncCount: 1, targetCount: 8, polarErrorArcsec: 120 },
-    { sessionId: '2026-09-23', sessionDate: '2026-09-23', syncCount: 2, targetCount: null },
+    {
+        night: '2026-09-24',
+        polar_alignment_error_arcmin: 2,
+        alignments: [...Array.from({ length: 7 }, () => alignment(40, 0)), alignment(41, 1)],
+    },
+    { night: '2026-09-23', alignments: [alignment(2, 2)] },
 ];
 
 /**
@@ -40,14 +57,14 @@ function renderToolbar(selectedSessionId: string | null, onSelectSession = vi.fn
 
 describe('PlanetariumToolbar session picker', () => {
     /** With nothing picked the button reads "No Session Selected" and the menu lists the choices. */
-    it('offers no session, all sessions and each dated session', async () => {
+    it('offers no session, all nights and each night', async () => {
         const user = userEvent.setup();
         renderToolbar(null);
         await user.click(screen.getByRole('button', { name: 'Session: No Session Selected' }));
         const menu = screen.getByRole('group', { name: 'Session' });
         expect(within(menu).getAllByRole('button').map((entry) => entry.textContent)).toEqual([
             'No Session Selected',
-            'All Sessions (Cumulative)',
+            'All Nights (Newest of Each Target)',
             "2026-09-24 (8 targets, 1 sync • PA: 2.0')",
             '2026-09-23 (2 syncs)',
         ]);
@@ -58,7 +75,7 @@ describe('PlanetariumToolbar session picker', () => {
         const user = userEvent.setup();
         const onSelectSession = vi.fn();
         renderToolbar('all', onSelectSession);
-        expect(screen.getByRole('button', { name: 'Session: All Sessions (Cumulative)' })).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Session: All Nights (Newest of Each Target)' })).toBeTruthy();
         await user.click(screen.getByRole('button', { name: /^Session:/ }));
         await user.click(screen.getByRole('button', { name: '2026-09-23 (2 syncs)' }));
         expect(onSelectSession).toHaveBeenLastCalledWith('2026-09-23');

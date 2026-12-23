@@ -1,9 +1,9 @@
 """Purpose: Shared helpers for the rules of the per-night analyses.
 
-Description: The guiding, capture and sky analyses each turn measurements
+Description: The guiding and capture analyses each turn measurements
 into `TargetStatement` objects, the same shape the target report uses. Every
 statement carries a confidence and the limits it was compared with. Three small
-things are the same in all three, so they live here:
+things are the same in both, so they live here:
 
 * A statement is built from its row of the session rule table
   (`session_statement`), so its kind, severity and action class come from the
@@ -38,14 +38,12 @@ from wayfindinglib.models.quality.statements import (
 PIPELINE_REGISTER_ENTRIES = {
     "guiding": "WAY-45",
     "capture": "WAY-46",
-    "sky": "WAY-47",
 }
 """The entry that backs the rules of each per-night analysis."""
 
 PIPELINE_CONFIDENCE = {
     "guiding": Confidence.PARTLY_MEASURED,
     "capture": Confidence.PARTLY_MEASURED,
-    "sky": Confidence.DESIGN_ESTIMATE,
 }
 """The status label of each per-night analysis.
 
@@ -65,7 +63,7 @@ def rule_confidence(pipeline: str, degraded: bool = False) -> Confidence:
     Parameters
     ----------
     pipeline : `str`
-        ``"guiding"``, ``"capture"`` or ``"sky"``.
+        ``"guiding"`` or ``"capture"``.
     degraded : `bool`, optional
         `True` when the evidence is weaker than the rule assumes: the guide
         signal was poor, the limits come from equipment that only partly

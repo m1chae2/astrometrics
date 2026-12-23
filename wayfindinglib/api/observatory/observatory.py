@@ -1,7 +1,7 @@
 """Purpose: `Observatory`, the telescope and everything around it.
 
 Description: `Wayfinder.observatory` is an `Observatory`. `get_status` says
-what is happening now. Six groups, built once with it, do the rest, each on
+what is happening now. Seven groups, built once with it, do the rest, each on
 one topic:
 
 - `mount`: pointing and tracking;
@@ -9,7 +9,8 @@ one topic:
 - `guiding`: the guide camera and the guide loop;
 - `safety`: who is allowed to command;
 - `equipment`: the device connections and the equipment's settings;
-- `remote`: the observatory computer's files and logs.
+- `remote`: the observatory computer's files and logs;
+- `performance`: how the equipment did on past nights, and its usual limits.
 
 The groups share one `ControlContext` (configuration, storage and
 drivers) and hold no reference back to the `Observatory`. The driver
@@ -28,12 +29,13 @@ from wayfindinglib.api.observatory.equipment import EquipmentControl
 from wayfindinglib.api.observatory.guiding import GuidingControl
 from wayfindinglib.api.observatory.imaging import ImagingControl
 from wayfindinglib.api.observatory.mount import MountControl
+from wayfindinglib.api.observatory.performance import EquipmentPerformance
 from wayfindinglib.api.observatory.remote import RemoteControl
 from wayfindinglib.api.observatory.safety import SafetyControl
 from wayfindinglib.models.control_status import ObservatoryStatus
 
 if TYPE_CHECKING:
-    from astrometricslib import AppConfiguration, Astrometrics
+    from astrometricslib import AppConfiguration, Astrometrics, FrameRecord
     from wayfindinglib.drivers.butler import DiskButler
     from wayfindinglib.drivers.interfaces.camera_driver import CameraDriver
     from wayfindinglib.drivers.interfaces.enclosure_driver import EnclosureDriver
@@ -45,12 +47,13 @@ if TYPE_CHECKING:
     from wayfindinglib.drivers.interfaces.switch_driver import SwitchDriver
     from wayfindinglib.drivers.interfaces.weather_driver import WeatherDriver
     from wayfindinglib.models.session.correction_config import CorrectionConfig
+    from wayfindinglib.models.session.equipment_performance import ObservationPerformance
 
 __all__ = ["Observatory"]
 
 
 class Observatory:
-    """Read the observatory's status and command it through six groups.
+    """Read the observatory's status and command it through seven groups.
 
     Parameters
     ----------
@@ -92,6 +95,8 @@ class Observatory:
         Weather, the enclosure, and who is allowed to act.
     equipment : `EquipmentControl`
         The equipment profile and device connections.
+    performance : `EquipmentPerformance`
+        How the equipment did on past nights, and its usual limits.
     """
 
     mount: MountControl
@@ -100,6 +105,7 @@ class Observatory:
     remote: RemoteControl
     safety: SafetyControl
     equipment: EquipmentControl
+    performance: EquipmentPerformance
 
     def __init__(
         self,
@@ -112,7 +118,7 @@ class Observatory:
         separate_process: bool = False,
         open_port_forwards: bool = False,
     ) -> None:
-        """Build the shared context and the six children."""
+        """Build the shared context and the seven groups."""
         if config is None:
             from astrometricslib import get_configuration
 
@@ -133,6 +139,7 @@ class Observatory:
         self.remote = RemoteControl(self._context)
         self.safety = SafetyControl(self._context)
         self.equipment = EquipmentControl(self._context)
+        self.performance = EquipmentPerformance(self._context)
 
     def get_status(
         self,
@@ -192,6 +199,37 @@ class Observatory:
         from wayfindinglib.tasks.control_tasks.control_status import read_observatory_status
 
         return read_observatory_status(self._context, parts)
+
+    def _measure_observation(
+        self,
+        night: str,
+        target_id: str,
+        frames: Sequence[FrameRecord],
+        other_frames: Sequence[FrameRecord],
+    ) -> ObservationPerformance | None:
+        """Say how the equipment did during one observation's exposures.
+
+        `Wayfinder` hands this to the planner, which fills in
+        `Observation.performance` with it and so needs no hardware code.
+
+        Owner:
+            wayfindinglib.tasks.control_tasks.performance_records.measure_observation
+
+        Parameters
+        ----------
+        night, target_id : `str`
+            The observing night and the target.
+        frames, other_frames : `~collections.abc.Sequence` [`FrameRecord`]
+            The observation's frames, and those of the night's others.
+
+        Returns
+        -------
+        performance : `ObservationPerformance` or `None`
+            The values, or `None` with no dated frame.
+        """
+        from wayfindinglib.tasks.control_tasks.performance_records import measure_observation
+
+        return measure_observation(self._context, night, target_id, frames, other_frames)
 
     @property
     def _driver(self) -> Any:

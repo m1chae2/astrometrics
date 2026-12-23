@@ -25,7 +25,6 @@ from backend.services.data.target_service import TargetService
 from backend.services.infrastructure import heavy_lane, target_review_rewarm
 from backend.services.infrastructure.sync_service import SyncService
 from backend.services.infrastructure.target_review_rewarm import TargetReviewRewarmer
-from backend.services.observatory.advisory_service import AdvisoryService
 from backend.services.processing.image_processing_service import ImageProcessingService
 from backend.services.processing.quality_measurement_service import QualityMeasurementService
 
@@ -391,21 +390,18 @@ def test_putting_frames_back_asks_for_a_re_read() -> None:
 
 
 def test_the_image_processing_reads_note_the_target_the_app_asked_about() -> None:
-    """The three Image Processing reads note the target the app asked about."""
+    """The two Image Processing reads note the target the app asked about."""
     rewarmer = MagicMock()
     astrometrics = MagicMock()
     astrometrics.targets.get.return_value = None
     service = TargetService(config=MagicMock(), astrometrics=astrometrics, review_rewarmer=rewarmer)
     service.subjects = MagicMock()
-    advisory = AdvisoryService(wayfinder=MagicMock(), review_rewarmer=rewarmer)
 
     service.get_frame_statuses("M 31")
     service.get_frame_stats_grouped("M 81")
-    advisory.get_star_shape_review("M 13")
-    advisory.get_star_shape_review("M 57", night="2026-11-26")
 
     noted = [call.args[0] for call in rewarmer.note_requested.call_args_list]
-    assert noted == ["M 31", "M 81", "M 13"]
+    assert noted == ["M 31", "M 81"]
 
 
 def test_announced_quality_rows_ask_for_a_re_read() -> None:

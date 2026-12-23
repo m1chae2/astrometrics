@@ -1,8 +1,8 @@
 """Purpose: Pin the public surface of wayfindinglib and its sub-APIs.
 
 Description: `Wayfinder` is the only door into this library that code
-outside it should use. `observatory` holds the status and six groups named by
-topic, `planner` four groups, `review` five, and `execution` is a single
+outside it should use. `observatory` holds the status and seven groups named by
+topic, `planner` four groups, `review` two, and `execution` is a single
 class. Renaming, adding or removing a public name is a change to the
 library's contract with the backend, the MCP servers and the UI, so it must
 be a deliberate edit to the lists below rather than a side effect of moving
@@ -106,26 +106,15 @@ EXECUTION_MEMBERS = frozenset({
 })
 """The public members of `ObservationExecution`."""
 
-REVIEW_MEMBERS = frozenset({"nights", "targets", "guiding", "performance", "alignment"})
-"""The public members of `ObservationReview`: its five objects."""
+REVIEW_MEMBERS = frozenset({"nights", "targets"})
+"""The public members of `ObservationReview`: its two objects."""
 
 REVIEW_CHILDREN = {
-    "nights": {
-        "query",
-        "get",
-        "get_target_changes",
-        "get_capture",
-        "get_sky_coverage",
-        "get_recurring_issues",
-        "query_ekos_sessions",
-        "get_ekos_session",
-        "get_live_status",
-    },
+    "nights": {"get", "get_capture"},
     "targets": {"get_report", "get_result", "get_star_shapes", "get_frame_guiding"},
-    "guiding": {"get_night", "query_runs", "measure_spectrum", "record_spectrum", "measure_unguided_error"},
-    "performance": {"get_envelope", "predict_sky_rate", "measure_focus_temperature"},
-    "alignment": {"query", "query_nights", "get_pointing_model", "get_polar_alignment"},
 }
+"""Each object of `Wayfinder.review` and its public members. They judge
+pictures, so they stay until that work moves to astrometricslib."""
 
 
 OBSERVATORY_GROUPS = {
@@ -135,6 +124,7 @@ OBSERVATORY_GROUPS = {
     "safety": {"set_mode"},
     "equipment": {"connect", "get_settings", "update_settings", "set_device_property"},
     "remote": {"query_folders", "query_files", "download_frames", "download_logs"},
+    "performance": {"get", "query", "get_limits"},
 }
 """Each group of `Wayfinder.observatory` and its public members."""
 
@@ -249,7 +239,7 @@ def test_no_background_job_can_skip_registering_a_job() -> None:
 
 
 def test_the_observatory_offers_only_its_status_and_its_groups(observatory: Observatory) -> None:
-    """The root offers `get_status` and the six groups."""
+    """The root offers `get_status` and the seven groups."""
     assert _public_names(observatory) == OBSERVATORY_MEMBERS
 
 
@@ -357,7 +347,8 @@ def test_public_methods_follow_the_design_rules_or_are_in_the_baseline(
     finally:
         wayfinder.close()
     assert len(methods) > 50, "the walk from the root object found too few public methods"
-    problems = baseline_problems(
-        find_violations(methods, objects, fold_exempt_parents=("wayfinder.observatory",)), BASELINE
-    )
+    # `review` keeps the calls that judge pictures under their present names
+    # until they move to astrometricslib, so its small groups are not folded.
+    exempt = ("wayfinder.observatory", "wayfinder.review")
+    problems = baseline_problems(find_violations(methods, objects, fold_exempt_parents=exempt), BASELINE)
     assert not problems, "\n\n".join(problems)

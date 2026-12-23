@@ -93,7 +93,7 @@ def test_night_review_warm_up_builds_the_newest_nights_and_survives_a_failure(
     """The newest nights are reviewed, newest first, despite one failure."""
     asked: list[str] = []
 
-    def get(night: str, required: bool = False) -> MagicMock:
+    def get(night: str) -> MagicMock:
         """Record a night review (one night fails).
 
         Returns
@@ -112,8 +112,8 @@ def test_night_review_warm_up_builds_the_newest_nights_and_survives_a_failure(
         return MagicMock()
 
     fake_container = MagicMock()
-    nights = [MagicMock(night_id=night) for night in ("2026-10-01", "2026-10-02", "2026-10-03")]
-    fake_container.wayfinder.review.nights.query.return_value = nights
+    nights = [MagicMock(night=night) for night in ("2026-10-03", "2026-10-02", "2026-10-01", "2026-09-30")]
+    fake_container.performance_service.query.return_value = nights
     fake_container.wayfinder.review.nights.get.side_effect = get
     monkeypatch.setattr(startup, "container", fake_container)
 
@@ -270,13 +270,12 @@ def test_depth_goal_warm_up_returns_the_targets_it_chose(monkeypatch: pytest.Mon
 
 
 def test_target_review_warm_up_makes_the_image_processing_calls(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The target's star shapes, frame states and grouped frames are read."""
+    """The target's frame states and grouped frames are read."""
     fake_container = MagicMock()
     monkeypatch.setattr(startup, "container", fake_container)
 
     startup.warm_target_reviews("M 31")
 
-    fake_container.advisory_service.get_star_shape_review.assert_called_once_with("M 31")
     fake_container.target_service.get_frame_statuses.assert_called_once_with("M 31")
     fake_container.target_service.get_frame_stats_grouped.assert_called_once_with("M 31")
 
@@ -286,7 +285,6 @@ def test_target_review_warm_up_swallows_failures_quietly(
 ) -> None:
     """A failing call is skipped, the others run, and nothing warns."""
     fake_container = MagicMock()
-    fake_container.advisory_service.get_star_shape_review.side_effect = RuntimeError("no frames")
     fake_container.target_service.get_frame_statuses.side_effect = RuntimeError("drive not mounted")
     monkeypatch.setattr(startup, "container", fake_container)
 
@@ -326,7 +324,7 @@ def test_the_cache_warm_ups_log_a_failure_as_a_warning(
     """A failed background warm-up is a warning, not an error."""
     fake_container = MagicMock()
     fake_container.wayfinder.planner.catalogs.query_sources.side_effect = RuntimeError("no catalog")
-    fake_container.wayfinder.review.nights.query.side_effect = RuntimeError("no nights")
+    fake_container.performance_service.query.side_effect = RuntimeError("no nights")
     monkeypatch.setattr(startup, "container", fake_container)
     fake_container.stellar_service.warm_catalog_summary_cache.side_effect = RuntimeError("cache")
 

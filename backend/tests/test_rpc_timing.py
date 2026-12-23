@@ -134,8 +134,8 @@ def test_a_heavy_call_splits_its_wait_from_its_run(
     async def two_calls() -> None:
         """Run two heavy calls at once, so the second waits."""
         await asyncio.gather(
-            rpc_router.run_in_lane("advisory:star_shapes", slow),
-            rpc_router.run_in_lane("advisory:star_shapes", slow),
+            rpc_router.run_in_lane("performance:query", slow),
+            rpc_router.run_in_lane("performance:query", slow),
         )
 
     asyncio.run(two_calls())

@@ -98,7 +98,7 @@ export const ObservatoryManager: React.FC = () => {
     const nightPicker = useObservatoryNightPicker();
     const { isLive, nightId, nightDate, night, liveOnlyReason } = nightPicker.value;
 
-    // The night's review gives each target's frame count and warnings for the list's second line.
+    // The review of the night's pictures gives each target's frame count and warnings for the list's second line.
     const nightQualityQuery = useQuery({
         queryKey: qualityQueryKeys.nightQuality(nightId ?? ''),
         queryFn: () => callBackend('history:night_quality', { session_id: nightId as string }),
@@ -173,7 +173,7 @@ export const ObservatoryManager: React.FC = () => {
 
     // The targets imaged on the chosen night, and the list the panel shows for it.
     const nightTargetKeys = React.useMemo(
-        () => new Set((night?.targetsImaged ?? []).map(normalizeTargetId)),
+        () => new Set((night?.target_ids ?? []).map(normalizeTargetId)),
         [night],
     );
     const nightTargetQuality = React.useMemo(() => {

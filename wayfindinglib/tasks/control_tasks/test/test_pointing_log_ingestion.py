@@ -10,7 +10,7 @@ fits them with the active rig's observer latitude, using fake
 
 from typing import Any
 
-from wayfindinglib.models.session.telemetry import MountPointingModel
+from wayfindinglib.models.session.telemetry import PointingModel
 from wayfindinglib.tasks.control_tasks import pointing_log_ingestion
 
 _ATTEMPTS = [
@@ -94,7 +94,7 @@ def test_compute_pointing_model_uses_all_history_without_session_id() -> None:
 
     model = pointing_log_ingestion.compute_pointing_model(observatory, records)
 
-    assert isinstance(model, MountPointingModel)
+    assert isinstance(model, PointingModel)
     assert model.sample_count == len(_ATTEMPTS)
     assert records.last_session_id is None
 
@@ -118,7 +118,7 @@ def test_compute_pointing_model_falls_back_to_default_latitude_when_unconfigured
 
     model = pointing_log_ingestion.compute_pointing_model(observatory, records)
 
-    assert isinstance(model, MountPointingModel)
+    assert isinstance(model, PointingModel)
 
 
 def test_compute_pointing_model_never_persists_anything() -> None:
@@ -126,7 +126,7 @@ def test_compute_pointing_model_never_persists_anything() -> None:
 
     Regression guard for the rule that the polar-misalignment terms are
     never stored:
-    `MountPointingModel` must never gain a persisted-standing-state shape
+    `PointingModel` must never gain a persisted-standing-state shape
     the way `GuidingSpectrumAnalysis` has, since its terms describe
     tonight's setup, not the mount.
     """

@@ -5,6 +5,9 @@
  * Separated from backendTypes.ts to prevent overwrites by the Python codegen script.
  */
 
+/** An alignment that has a place on the sky. One whose plate solves all failed has none. */
+export type PlacedAlignment = import('./backendTypes').Alignment & { meanRaDeg: number; meanDecDeg: number; initialErrorArcsec: number };
+
 /**
  * PlanetariumSource Interface
  *
@@ -38,7 +41,7 @@ export interface PlanetariumSource {
   /** Associated alignment attempt metadata when type === 'alignment'. */
   alignmentAttempt?: import('./backendTypes').AlignmentAttempt;
   /** The library's per-target alignment session when type === 'alignment'. */
-  alignmentSession?: import('./backendTypes').AlignmentTargetSession;
+  alignmentSession?: PlacedAlignment;
   /**
    * The star color class to draw this star in ('O' to 'M', 'C', 'W', or 'none' for gray).
    * Set only on the stars shown in the "By spectral class" mode; other

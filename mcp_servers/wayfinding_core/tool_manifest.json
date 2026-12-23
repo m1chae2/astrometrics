@@ -142,6 +142,27 @@
       "interim_block": "",
       "note": "Commanding a device (mount, cameras, focuser, filter wheel, enclosure) is out of scope."
     },
+    "observatory_performance_get": {
+      "tool_class": "compute",
+      "category": "observatory-status",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "observatory_performance_get_limits": {
+      "tool_class": "compute",
+      "category": "observatory-status",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "observatory_performance_query": {
+      "tool_class": "compute",
+      "category": "observatory-status",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
     "observatory_remote_query_files": {
       "tool_class": "observe",
       "category": "observatory-sync",
@@ -296,69 +317,6 @@
       "interim_block": "",
       "note": ""
     },
-    "review_alignment_get_pointing_model": {
-      "tool_class": "compute",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "review_alignment_get_polar_alignment": {
-      "tool_class": "compute",
-      "category": "observatory-status",
-      "disposition": "drop",
-      "interim_block": "",
-      "note": "The backend shows polar alignment, and an AI reads the stored runs through review_alignment_query."
-    },
-    "review_alignment_query": {
-      "tool_class": "compute",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "review_alignment_query_nights": {
-      "tool_class": "compute",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "review_guiding_get_night": {
-      "tool_class": "compute",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "review_guiding_measure_spectrum": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "review_guiding_measure_unguided_error": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "review_guiding_query_runs": {
-      "tool_class": "compute",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "review_guiding_record_spectrum": {
-      "tool_class": "change-data",
-      "category": "observatory-status",
-      "disposition": "drop",
-      "interim_block": "",
-      "note": "Recomputes and stores the mount's model, which the user does not want an AI to trigger."
-    },
     "review_nights_get": {
       "tool_class": "compute",
       "category": "observatory-status",
@@ -368,69 +326,6 @@
     },
     "review_nights_get_capture": {
       "tool_class": "compute",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "review_nights_get_ekos_session": {
-      "tool_class": "compute",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "review_nights_get_recurring_issues": {
-      "tool_class": "compute",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "review_nights_get_sky_coverage": {
-      "tool_class": "compute",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "review_nights_get_target_changes": {
-      "tool_class": "compute",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "review_nights_query": {
-      "tool_class": "compute",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "review_nights_query_ekos_sessions": {
-      "tool_class": "compute",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "review_performance_get_envelope": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "review_performance_measure_focus_temperature": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "review_performance_predict_sky_rate": {
-      "tool_class": "observe",
       "category": "observatory-status",
       "disposition": "keep",
       "interim_block": "",

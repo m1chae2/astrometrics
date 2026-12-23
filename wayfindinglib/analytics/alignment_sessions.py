@@ -21,9 +21,8 @@ well the mount tracked each one:
 - **Average position.** Right ascension (RA) is averaged on the circle,
   so solves at 359 and 1 degrees average to 0 degrees, not 180.
 
-It is a pure function of its input. Code outside the library calls it as
-`wayfindinglib.group_alignment_attempts`. The grouping lives here rather
-than on the `AlignmentTargetSession` model, because models are plain
+It is a pure function of its input. The grouping lives here rather
+than on the `Alignment` model, because models are plain
 schemas with no behavior, and a model that called this module would form
 an import cycle with it.
 """
@@ -32,6 +31,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from collections.abc import Sequence
 
 from astrometricslib.parameters import (
     EquipmentKind,
@@ -43,12 +43,12 @@ from astrometricslib.parameters import (
 )
 from wayfindinglib.analytics.line_fit import significant_slope
 from wayfindinglib.models.session.telemetry import (
+    Alignment,
     AlignmentAttempt,
-    AlignmentTargetSession,
     AlignmentTrackPoint,
 )
 
-__all__ = ["group_alignment_attempts", "mean_position_deg", "pooled_jitter_arcsec"]
+__all__ = ["drift_rates", "group_alignment_attempts", "mean_position_deg"]
 
 SAME_TARGET_RADIUS_DEG = TunedParameter(
     name="wayfinding.same_target_radius_deg",
@@ -259,14 +259,11 @@ def _split_runs(attempts: list[AlignmentAttempt]) -> list[list[AlignmentAttempt]
     runs : `list` [`list` [`AlignmentAttempt`]]
         The runs, oldest first.
     """
+    longest_gap = resolve_parameter(RUN_GAP_SECONDS).value
     runs = [[attempts[0]]]
     for previous, current in itertools.pairwise(attempts):
         gap = (current.timestamp or 0.0) - (previous.timestamp or 0.0)
-        if (
-            previous.timestamp is not None
-            and current.timestamp is not None
-            and gap > resolve_parameter(RUN_GAP_SECONDS).value
-        ):
+        if previous.timestamp is not None and current.timestamp is not None and gap > longest_gap:
             runs.append([current])
         else:
             runs[-1].append(current)
@@ -320,33 +317,31 @@ def _jitter(runs: list[list[AlignmentAttempt]]) -> tuple[float, float, float]:
     return elapsed, math.sqrt(sum_var_ra / degrees_of_freedom), math.sqrt(sum_var_dec / degrees_of_freedom)
 
 
-def _drift(points: list[AlignmentTrackPoint], elapsed_s: float) -> tuple[float, float]:
+def drift_rates(
+    times_s: Sequence[float], ra_offsets: Sequence[float], dec_offsets: Sequence[float]
+) -> tuple[float, float]:
     """Fit lines to the offsets against time, keeping real drifts only.
 
     Parameters
     ----------
-    points : `list` [`AlignmentTrackPoint`]
-        The target's solves.
-    elapsed_s : `float`
-        Time spent tracking; not used for the decision, which rests on the
-        slope's standard error (`DRIFT_SIGNIFICANCE_SIGMAS`).
+    times_s : `~collections.abc.Sequence` [`float`]
+        When each offset was measured, in seconds.
+    ra_offsets, dec_offsets : `~collections.abc.Sequence` [`float`]
+        The offsets in arcseconds.
 
     Returns
     -------
     drift_ra, drift_dec : `float`
         The slopes in arcseconds per minute, each 0 when it is within
         `DRIFT_SIGNIFICANCE_SIGMAS` standard errors of zero or cannot be
-        fitted (fewer than three solves).
+        fitted (fewer than three points).
     """
     sigmas = float(resolve_parameter(DRIFT_SIGNIFICANCE_SIGMAS).value)
-    minutes = [p.elapsed_s / 60.0 for p in points]
-    return (
-        significant_slope(minutes, [p.delta_ra_arcsec for p in points], sigmas),
-        significant_slope(minutes, [p.delta_dec_arcsec for p in points], sigmas),
-    )
+    minutes = [time_s / 60.0 for time_s in times_s]
+    return significant_slope(minutes, ra_offsets, sigmas), significant_slope(minutes, dec_offsets, sigmas)
 
 
-def _summarize(group: list[AlignmentAttempt], index: int) -> AlignmentTargetSession:
+def _summarize(group: list[AlignmentAttempt], index: int) -> Alignment:
     """Work out one target's statistics.
 
     Parameters
@@ -358,18 +353,15 @@ def _summarize(group: list[AlignmentAttempt], index: int) -> AlignmentTargetSess
 
     Returns
     -------
-    session : `AlignmentTargetSession`
+    session : `Alignment`
         The target's summary.
     """
     first, last = group[0], group[-1]
     fallback_name = f"Target Session #{index + 1}" if len(group) > 1 else f"Sync #{index + 1}"
     mean_ra, mean_dec = mean_position_deg([(a.ra, a.dec) for a in group])
 
-    tracking = [
-        a
-        for a in group
-        if a.status != "warning" and _total_error(a) <= resolve_parameter(SLEW_ERROR_ARCSEC).value
-    ]
+    slew_error = resolve_parameter(SLEW_ERROR_ARCSEC).value
+    tracking = [a for a in group if a.status != "warning" and _total_error(a) <= slew_error]
     elapsed, rms_ra, rms_dec = _jitter(_split_runs(tracking or group))
     if elapsed <= 0:
         elapsed = (len(group) - 1) * resolve_parameter(ASSUMED_CADENCE_SECONDS).value
@@ -391,9 +383,13 @@ def _summarize(group: list[AlignmentAttempt], index: int) -> AlignmentTargetSess
                 timestamp=timestamp,
             )
         )
-    drift_ra, drift_dec = _drift(points, elapsed)
+    drift_ra, drift_dec = drift_rates(
+        [point.elapsed_s for point in points],
+        [point.delta_ra_arcsec for point in points],
+        [point.delta_dec_arcsec for point in points],
+    )
 
-    return AlignmentTargetSession(
+    return Alignment(
         id=f"session_cluster_{index}",
         target_name=first.target_name or fallback_name,
         mean_ra_deg=mean_ra,
@@ -413,7 +409,7 @@ def _summarize(group: list[AlignmentAttempt], index: int) -> AlignmentTargetSess
     )
 
 
-def group_alignment_attempts(attempts: list[AlignmentAttempt]) -> list[AlignmentTargetSession]:
+def group_alignment_attempts(attempts: list[AlignmentAttempt]) -> list[Alignment]:
     """Group plate solves into one session per target, with statistics.
 
     Parameters
@@ -423,30 +419,9 @@ def group_alignment_attempts(attempts: list[AlignmentAttempt]) -> list[Alignment
 
     Returns
     -------
-    sessions : `list` [`AlignmentTargetSession`]
+    sessions : `list` [`Alignment`]
         One per target, in the order the targets were first solved. Empty
         when no solve has a position.
     """
     groups = _group_by_target(_usable(attempts))
     return [_summarize(group, index) for index, group in enumerate(groups)]
-
-
-def pooled_jitter_arcsec(sessions: list[AlignmentTargetSession]) -> float | None:
-    """Combine the jitter of several targets, weighted by their solve counts.
-
-    Parameters
-    ----------
-    sessions : `list` [`AlignmentTargetSession`]
-        Target sessions, for example one night's.
-
-    Returns
-    -------
-    jitter_arcsec : `float` or `None`
-        The square root of the solve-weighted mean of the squared jitter
-        over targets with two or more solves, or `None` if there are none.
-    """
-    tracked = [s for s in sessions if s.frame_count >= 2]
-    frames = sum(s.frame_count for s in tracked)
-    if frames == 0:
-        return None
-    return math.sqrt(sum(s.frame_count * s.rms_total_arcsec**2 for s in tracked) / frames)

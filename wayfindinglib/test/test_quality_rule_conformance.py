@@ -50,7 +50,6 @@ KNOWN_COMPUTING_MODULES = {
     "report_rules": "batch 6a",
     "recommend_for_guiding": "issue 95 wave D1",
     "recommend_for_capture": "issue 95 wave D1",
-    "recommend_for_sky": "issue 95 wave D1",
 }
 
 # The items of the decision catalog (issue #93) and the rule or

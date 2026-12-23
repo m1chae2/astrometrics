@@ -924,7 +924,6 @@ export interface TelescopePulse {
   focuserPosition?: number;
   guidingHistory?: Record<string, any>[];
   alignmentAttempts?: any[];
-  alignmentTargets?: AlignmentTargetSession[];
   alignmentActive?: boolean;
   polarAlignment?: Record<string, any> | null;
   cameraTemperature?: string | null;
@@ -995,29 +994,7 @@ export interface PolarAlignmentStatus {
 }
 
 /**
- * Summary of a past observing session's alignment and polar telemetry.
- */
-export interface AlignmentSessionSummary {
-  sessionId: string;
-  sessionDate: string;
-  syncCount?: number;
-  targetCount?: number | null;
-  startTime?: number | null;
-  endTime?: number | null;
-  avgErrorArcsec?: number | null;
-  polarErrorArcsec?: number | null;
-  polarAltErrorArcsec?: number | null;
-  polarAzErrorArcsec?: number | null;
-  /** Average right ascension of the night's solves, wrapped at 0/360 degrees. */
-  meanRaDeg?: number | null;
-  /** Average declination of the night's solves. */
-  meanDecDeg?: number | null;
-  /** Tracking jitter over the night's targets, weighted by their solve counts. */
-  rmsJitterArcsec?: number | null;
-}
-
-/**
- * One plate solve in a target's run, timed from the run's first solve.
+ * One measured offset of a target, timed from its first one.
  */
 export interface AlignmentTrackPoint {
   elapsedS: number;
@@ -1028,29 +1005,29 @@ export interface AlignmentTrackPoint {
 }
 
 /**
- * The plate solves on one target, with their tracking statistics.
+ * How one target was pointed at and tracked over a night.
  *
- * Solves are grouped by target name, or, without a name, by being within
- * half a degree of each other. A group can hold several runs: a gap of
- * more than two hours starts a new run.
+ * ``attempts`` holds the plate solves made on the target. ``time_series``
+ * holds every measured offset: those solves, and the guide star's offsets
+ * while the target was photographed. A gap of more than two hours starts a
+ * new run.
  *
- * Jitter is the root-mean-square (RMS) scatter of the solves around the
+ * Jitter is the root-mean-square (RMS) scatter of the offsets around the
  * run's own average offset, so a deliberate framing offset is not counted
  * as tracking error. Drift is the slope of a straight-line fit of the
  * offsets against time.
- *
- * `review.alignment.query` builds these from a list of
- * `AlignmentAttempt` records.
  */
-export interface AlignmentTargetSession {
+export interface Alignment {
   id: string;
   targetName: string;
-  /** Average right ascension, wrapped at 0/360 degrees. */
-  meanRaDeg: number;
-  meanDecDeg: number;
+  /** Average right ascension, wrapped at 0/360 degrees. `None` when every solve failed. */
+  meanRaDeg?: number | null;
+  /** Average declination. `None` when every solve failed. */
+  meanDecDeg?: number | null;
+  /** How many offsets were measured. */
   frameCount: number;
   /** Pointing error of the first solve, after the slew. */
-  initialErrorArcsec: number;
+  initialErrorArcsec?: number | null;
   rmsRaArcsec: number;
   rmsDecArcsec: number;
   /** Tracking jitter: RMS scatter around each run's mean offset. */
@@ -1061,14 +1038,16 @@ export interface AlignmentTargetSession {
   endTime?: number | null;
   /** Time spent tracking, summed over runs (gaps excluded). */
   elapsedS: number;
+  /** Every offset, oldest first. */
   timeSeries?: AlignmentTrackPoint[];
+  /** The plate solves, oldest first. */
   attempts?: AlignmentAttempt[];
 }
 
 /**
  * Decomposed geometric mount pointing model terms from plate solves.
  */
-export interface MountPointingModel {
+export interface PointingModel {
   sampleCount: number;
   rawRmsArcsec: number;
   residualRmsArcsec: number;
@@ -1134,34 +1113,23 @@ export interface TrackingRiskMap {
 }
 
 /**
- * Every limit for the equipment in use now.
- *
- * Attributes
- * ----------
- * equipment_fingerprint : `str`
- * Identifies the equipment the limits were worked out for (see
- * `build_equipment_fingerprint`).
- * blur_tolerance_fraction : `float`
- * The one policy choice behind the physical-budget limits: the most
- * that guiding error and trailing may widen a star image, as a
- * fraction of its width.
- * thresholds : `dict` [`str`, `QualityLimit`]
- * Every limit, by name. A limit whose value is `None` could not be
- * worked out; its derivation says why.
- * limit_inputs : `dict` [`str`, `dict` [`str`, `float` or `str` or `None`]]
- * For each limit, by name, the numbers it was worked out from, so
- * anyone can redo it. `QualityLimit` has no place for them.
- * tracking_risk : `TrackingRiskMap` or `None`
- * How risky each part of the sky is for tracking with this
- * equipment. Filled in by `review.performance.get_envelope`;
- * `None` in the envelopes the night analyses use internally.
+ * What the default equipment normally manages.
  */
-export interface PerformanceEnvelope {
-  equipmentFingerprint: string;
-  blurToleranceFraction: number;
-  thresholds?: Record<string, QualityLimit>;
-  limitInputs?: Record<string, Record<string, number | string | null>>;
-  trackingRisk?: TrackingRiskMap | null;
+export interface EquipmentLimits {
+  /** The guiding error for each axis from which stars look wider than they should. */
+  guiding_rms_arcsec?: number | null;
+  /** How far a star may move during one exposure before it looks wider than it should. */
+  trailing_arcsec?: number | null;
+  /** A guide error above this is a jump, such as a wrong star. */
+  guide_excursion_arcsec?: number | null;
+  /** Losing a larger share of the guide frames than this is unusual. */
+  guiding_lost_fraction?: number | null;
+  /** Focus again after the focuser temperature changed this much. */
+  refocus_interval_c?: number | null;
+  /** How risky each part of the sky is for tracking. */
+  tracking_risk?: TrackingRiskMap | null;
+  /** What each limit rests on. */
+  notes?: string[];
 }
 
 /**
@@ -3309,7 +3277,7 @@ export interface Observation {
   plan?: ObservationPlan;
   /** What was taken. `None` with no frames. */
   captured?: CapturedFrames | null;
-  /** How the equipment did. `None` until it is measured. */
+  /** How the equipment did. `None` until frames were taken, and while they are taken. */
   performance?: ObservationPerformance | null;
   /** Why the library suggested it. Kept after you accept it. */
   suggestion?: Suggestion | null;
@@ -3692,8 +3660,6 @@ export interface DepthLevelOption {
  * Each target imaged that night, those that need attention first.
  * needs_attention : `NeedsAttention`
  * The count and worst severity of the warnings of every target.
- * guiding : `GuidingNightSummary`
- * The guiding summary.
  * night_statements : `list` [`TargetStatement`]
  * Statements about the whole night that belong to no one target, such
  * as the focus drift (one focuser serves every target), in priority
@@ -3716,7 +3682,6 @@ export interface NightQuality {
   nightId: string;
   targets?: NightTargetQuality[];
   needsAttention: NeedsAttention;
-  guiding: GuidingNightSummary;
   nightStatements?: TargetStatement[];
   focusDrift?: NightFocusDrift | null;
   polarAlignment?: NightPolarAlignment | null;
@@ -3725,205 +3690,42 @@ export interface NightQuality {
 }
 
 /**
- * What the stored star shapes say about one target.
+ * How the equipment did over one observing night.
  *
- * Parameters
- * ----------
- * target_id : `str`
- * The target.
- * scope : `str`
- * What was judged: ``"stack"`` (the stack's own numbers, when it has
- * them), ``"frames"`` (the median of the frames), ``"night"`` or
- * ``"frame_list"``.
- * frame_count : `int`
- * Frames with a stored elongation.
- * typical_elongation : `float` or `None`
- * The median elongation of those frames, the session's typical value.
- * `None` when no frame has one.
- * roundness : `ShapeVerdict`
- * Round or elongated: the frames against the equipment's own history,
- * a stack against the library's other stacks.
- * direction : `ShapeVerdict`
- * Whether the stretch points one way, and what that suggests.
- * standout : `ShapeVerdict`
- * Whether the stacker set frames aside as trailed, with
- * ``standout_frames`` listing them.
- * corners : `ShapeVerdict`
- * The corner and center widths. Always reported as not validated.
- * standout_frames : `list` [`StandoutFrame`]
- * The frames set aside as trailed, oldest first.
- * series : `list` [`FrameStarShape`]
- * Every frame with a stored elongation, oldest first, for a chart.
- * notes : `list` [`str`]
- * Anything that limited the review, such as a missing history.
+ * It has every field of `ObservationPerformance`, for the whole night. The
+ * frames counted are those of the default equipment.
  */
-export interface StarShapeReview {
-  targetId: string;
-  scope: string;
-  frameCount: number;
-  typicalElongation?: number | null;
-  roundness: ShapeVerdict;
-  direction: ShapeVerdict;
-  standout: ShapeVerdict;
-  corners: ShapeVerdict;
-  standoutFrames?: StandoutFrame[];
-  series?: FrameStarShape[];
+export interface NightPerformance {
+  /** Typical guiding error for each axis, without single jumps. Look at this first. */
+  guiding_rms_arcsec?: number | null;
+  /** Share of the guide frames that were lost, from 0 to 1. */
+  guiding_lost_fraction?: number | null;
+  /** How far off the target the first slew ended. For a night, the average of all its plate solves. */
+  pointing_error_arcsec?: number | null;
+  /** How fast the target moved while it was tracked. 0 when no drift shows. */
+  tracking_drift_arcsec_per_min?: number | null;
+  /** Largest change of the focuser temperature since the last focus. */
+  focus_change_c?: number | null;
+  /** Time between its exposures not spent on another observation. For a night, all the time from its first to its last picture that was not spent on a picture that is kept. */
+  time_lost_s?: number | null;
+  /** Remarks, one sentence or two each. */
   notes?: string[];
-}
-
-/**
- * One recorded observing night and what data it has.
- *
- * Attributes
- * ----------
- * night_id : `str`
- * The night, named for the local date on which it began, such as
- * ``"2026-09-24"``. Pass it as ``session_id`` to the other history
- * questions.
- * night_date : `datetime.date`
- * The same date as a date.
- * targets_imaged : `list` [`str`]
- * Ids of the library targets with light frames from the active
- * equipment on this night, sorted. Empty when there are no frames.
- * frame_count : `int`
- * Light frames from the active equipment on this night.
- * has_frame_data : `bool`
- * Whether the night has light frames from the active equipment.
- * has_guiding_data : `bool`
- * Whether at least one guiding run is recorded for the night.
- * has_sky_data : `bool`
- * Whether at least one of the night's frames has a stored sky
- * background measurement. Sky brightness and transparency checks
- * need it.
- * has_ekos_record : `bool`
- * Whether an Ekos session record is stored for the night.
- */
-export interface NightListEntry {
-  nightId: string;
-  nightDate: string;
-  targetsImaged?: string[];
-  frameCount?: number;
-  hasFrameData?: boolean;
-  hasGuidingData?: boolean;
-  hasSkyData?: boolean;
-  hasEkosRecord?: boolean;
-}
-
-/**
- * A slew that ended in tracking at a new place in the sky.
- *
- * Attributes
- * ----------
- * time : `float`
- * When the mount began tracking after the slew.
- * night_id : `str`
- * The observing night of the Ekos session it came from.
- * ra_deg, dec_deg : `float` or `None`
- * Where the mount pointed, in degrees. `None` when the position could
- * not be worked out; `note` says why.
- * target_id : `str` or `None`
- * The nearest library target inside the match radius. `None` when no
- * library target is that close.
- * separation_deg : `float` or `None`
- * How far the pointing is from `target_id`'s position, in degrees.
- * `None` when there is no matched target.
- * source : `str`
- * The id of the Ekos session record the change was read from.
- * note : `str` or `None`
- * Why a field is missing, in plain words. `None` when nothing is
- * missing.
- */
-export interface TargetChange {
-  time: number;
-  nightId: string;
-  raDeg?: number | null;
-  decDeg?: number | null;
-  targetId?: string | null;
-  separationDeg?: number | null;
-  source: string;
-  note?: string | null;
-}
-
-/**
- * The state of the current observing session.
- *
- * Attributes
- * ----------
- * analyze_file, kstars_log_file : `str` or `None`
- * The files the status was read from.
- * as_of : `float`
- * Time of the latest record in the analyze file.
- * time_since_last_record_s : `float` or `None`
- * How long ago that was by the wall clock. A large value means Ekos
- * has stopped writing (or the file was not refreshed).
- * guider_state : `str` or `None`
- * The guider's latest state, such as ``"Guiding"``.
- * guider_state_since : `float` or `None`
- * When it entered that state.
- * declination_deg : `float` or `None`
- * The mount's latest declination.
- * temperature_c : `float` or `None`
- * The latest camera sensor temperature Ekos logged, in degrees C.
- * pier_side : `str` or `None`
- * The side of the pier the mount was on at the latest position
- * record: ``"East"`` or ``"West"``.
- * captures_completed, captures_aborted : `int`
- * Exposures that finished and exposures that were cancelled, in the
- * session this analyze file records.
- * dither_settings : `DitherSettings`
- * How the session has been dithering, worked out from the dithers
- * in the KStars log. These are observed values, not the Ekos setting.
- * unavailable : `list` [`str`]
- * Things the app cannot report from these logs, so a client does not
- * have to guess.
- * details : `dict` [`str`, `Any`]
- * The Ekos record sections the caller asked for (autofocus runs,
- * aborted captures, state events and so on), empty if none were.
- * recent_guiding : `GuidingWindowSummary`
- * Guiding accuracy over the requested window.
- * exposures : `list` [`ExposureSummary`]
- * The most recent finished exposures, oldest first.
- * excursions : `list` [`GuidingExcursion`]
- * Every excursion in the file.
- * dithers : `list` [`DitherEvent`]
- * Every dither in the KStars log.
- * last_autofocus_at : `float` or `None`
- * When the latest successful autofocus ended.
- * last_autofocus_temperature_c : `float` or `None`
- * The temperature at that time.
- * flags : `list` [`str`]
- * The session-level problems, one sentence each, most recent first.
- * plain_flags : `list` [`str`]
- * The same problems in everyday words, one sentence each. Their order
- * and count can differ from ``flags``.
- * plain_verdict : `str`
- * How the session is going, in one or two everyday sentences built from
- * ``plain_flags``. It is a rough reading of Ekos' own records.
- */
-export interface LiveSessionStatus {
-  analyze_file: string;
-  kstars_log_file?: string | null;
-  as_of: number;
-  time_since_last_record_s?: number | null;
-  guider_state?: string | null;
-  guider_state_since?: number | null;
-  declination_deg?: number | null;
-  temperature_c?: number | null;
-  pier_side?: string | null;
-  captures_completed?: number;
-  captures_aborted?: number;
-  dither_settings?: DitherSettings;
-  unavailable?: string[];
-  details?: Record<string, any>;
-  recent_guiding: GuidingWindowSummary;
-  exposures?: ExposureSummary[];
-  excursions?: GuidingExcursion[];
-  dithers?: DitherEvent[];
-  last_autofocus_at?: number | null;
-  last_autofocus_temperature_c?: number | null;
-  flags?: string[];
-  plain_flags?: string[];
-  plain_verdict?: string;
+  /** The local date on which the night began, ``YYYY-MM-DD``. */
+  night: string;
+  /** The equipment that took the frames. `None` when the default equipment took none. */
+  configuration_id?: string | null;
+  /** The targets it photographed. */
+  target_ids?: string[];
+  /** Guide frames with an error too large to be normal, such as a wrong star. */
+  guiding_excursions?: number | null;
+  /** From the last polar alignment run of the night. */
+  polar_alignment_error_arcmin?: number | null;
+  /** Oldest first. */
+  guiding_runs?: GuidingRun[];
+  /** How each target was pointed at and tracked. */
+  alignments?: Alignment[];
+  /** How the mount's pointing is off over the sky. `None` with too few plate solves. */
+  pointing_model?: PointingModel | null;
 }
 
 /**
@@ -4728,17 +4530,19 @@ export interface CapturedFrames {
  * How the equipment did during an observation's own exposures.
  */
 export interface ObservationPerformance {
-  /** Guiding error for each axis. */
+  /** Typical guiding error for each axis, without single jumps. Look at this first. */
   guiding_rms_arcsec?: number | null;
-  /** Share of the time the guide star was lost, from 0 to 1. */
+  /** Share of the guide frames that were lost, from 0 to 1. */
   guiding_lost_fraction?: number | null;
-  /** How far off the target the first slew ended. */
+  /** How far off the target the first slew ended. For a night, the average of all its plate solves. */
   pointing_error_arcsec?: number | null;
+  /** How fast the target moved while it was tracked. 0 when no drift shows. */
   tracking_drift_arcsec_per_min?: number | null;
-  /** Change of the focuser temperature since the last focus. */
+  /** Largest change of the focuser temperature since the last focus. */
   focus_change_c?: number | null;
-  /** Time between its exposures not spent on another observation. */
+  /** Time between its exposures not spent on another observation. For a night, all the time from its first to its last picture that was not spent on a picture that is kept. */
   time_lost_s?: number | null;
+  /** Remarks, one sentence or two each. */
   notes?: string[];
 }
 
@@ -5205,41 +5009,6 @@ export interface NightTargetQuality {
 }
 
 /**
- * How the night's guiding went, in a few numbers.
- *
- * Parameters
- * ----------
- * available : `bool`
- * Whether the night has guiding data to summarize.
- * reason : `str`
- * Why it is not available. Empty when it is.
- * statements : `list` [`TargetStatement`]
- * What the guiding analysis says about the night: its warnings,
- * advice and missing-data notes. Each names its rule.
- * rms_per_axis_arcsec : `float` or `None`
- * The robust guiding error per axis, in arcseconds.
- * expected_star_widening_fraction : `float` or `None`
- * How much that error widens a star, as a fraction of its width.
- * lost_fraction : `float` or `None`
- * The share of guide frames lost.
- * excursion_count : `int` or `None`
- * Samples with an error far beyond the limit.
- * runs : `list` [`GuidingRunPerformance`]
- * The guiding runs of the night, with the error of each, so the stretches
- * where guiding failed can be seen.
- */
-export interface GuidingNightSummary {
-  available: boolean;
-  reason?: string;
-  statements?: TargetStatement[];
-  rmsPerAxisArcsec?: number | null;
-  expectedStarWideningFraction?: number | null;
-  lostFraction?: number | null;
-  excursionCount?: number | null;
-  runs?: GuidingRunPerformance[];
-}
-
-/**
  * How star width followed the focuser temperature over a night.
  *
  * This is the plain form of the focus drift fit (`fit_focus_drift`), kept
@@ -5324,234 +5093,57 @@ export interface NightPolarAlignment {
 }
 
 /**
- * One plain verdict with the numbers behind it.
- *
- * Parameters
- * ----------
- * state : `str`
- * The verdict's state, one of `VERDICT_STATES`.
- * sentence : `str`
- * One short sentence in plain English, for the screen.
- * numbers : `dict` [`str`, `float` or `None`]
- * The numbers the sentence rests on, by name.
+ * One stretch of guiding, with its error and the guider's settings.
  */
-export interface ShapeVerdict {
-  state: string;
-  sentence: string;
-  numbers?: Record<string, number | null>;
-}
-
-/**
- * A frame the stacker's set-aside check set aside for stretched stars.
- *
- * The review lists it as the set-aside check decided; it does not judge the
- * frame again.
- *
- * Parameters
- * ----------
- * path : `str`
- * The frame's path before it was set aside (its path now when that is
- * not known).
- * timestamp : `float` or `None`
- * When the frame was taken, in seconds since the Unix epoch.
- * elongation : `float` or `None`
- * The frame's stored elongation, when there is one.
- * reason : `str`
- * The set-aside check's sentence saying what it measured.
- */
-export interface StandoutFrame {
-  path: string;
-  timestamp?: number | null;
-  elongation?: number | null;
-  reason?: string;
-}
-
-/**
- * The stored star-shape numbers of one frame (or of one stack).
- *
- * Parameters
- * ----------
- * path : `str`
- * The frame's path, or the stack's subject id.
- * timestamp : `float` or `None`
- * When the frame was taken, in seconds since the Unix epoch. `None`
- * for a stack.
- * elongation : `float` or `None`
- * Long axis divided by short axis (1 is round).
- * angle_deg : `float` or `None`
- * Direction of the long axis, from 0 up to but not including 180
- * degrees.
- * direction_coherence : `float` or `None`
- * From 0 (the stars point every which way) to 1 (they all point the
- * same way), from the stored coherence measurement.
- * center_width_px : `float` or `None`
- * Median star width at the center of the field, in pixels.
- * corner_widths_px : `dict` [`str`, `float`]
- * Median star width in each corner, in pixels, by corner name.
- * elongation_row_id : `int` or `None`
- * The id of the stored elongation row, so a statement can cite it.
- * standout : `bool`
- * Whether the stacker set this frame aside as trailed.
- */
-export interface FrameStarShape {
-  path: string;
-  timestamp?: number | null;
-  elongation?: number | null;
-  angleDeg?: number | null;
-  directionCoherence?: number | null;
-  centerWidthPx?: number | null;
-  cornerWidthsPx?: Record<string, number>;
-  elongationRowId?: number | null;
-  standout?: boolean;
-}
-
-/**
- * How a session has been dithering, as seen in the KStars log.
- *
- * Attributes
- * ----------
- * dither_count, failed_count : `int`
- * Dithers started, and how many gave up.
- * last_amplitude_px, median_amplitude_px : `float` or `None`
- * The latest and the typical requested move, in guide-camera pixels.
- * exposures_per_dither : `float` or `None`
- * Finished exposures divided by dithers: roughly how many frames
- * between dithers. `None` with no dithers.
- */
-export interface DitherSettings {
-  dither_count?: number;
-  failed_count?: number;
-  last_amplitude_px?: number | null;
-  median_amplitude_px?: number | null;
-  exposures_per_dither?: number | null;
-}
-
-/**
- * Guiding accuracy over a recent stretch of time.
- *
- * Attributes
- * ----------
- * window_s : `float`
- * The length of the stretch, ending at the latest record.
- * sample_count : `int`
- * Guiding measurements inside it.
- * ra_rms_arcsec, dec_rms_arcsec, total_rms_arcsec : `float` or `None`
- * Root-mean-square guide error along RA, along Dec, and combined.
- * `None` when there are no samples.
- */
-export interface GuidingWindowSummary {
-  window_s: number;
-  sample_count: number;
-  ra_rms_arcsec?: number | null;
-  dec_rms_arcsec?: number | null;
-  total_rms_arcsec?: number | null;
-}
-
-/**
- * One finished exposure and how guiding behaved during it.
- *
- * Attributes
- * ----------
- * frame_name : `str`
- * The saved file's name.
- * completed_at : `float`
- * When the exposure finished.
- * exposure_s : `float`
- * Its length.
- * star_count : `int`
- * Stars Ekos found in the frame.
- * half_flux_radius_px : `float` or `None`
- * Median star half-flux radius, in pixels.
- * eccentricity : `float` or `None`
- * Median star eccentricity (0 is round).
- * guide_rms_first_seconds_arcsec : `float` or `None`
- * Guide error (total, root-mean-square) in the first stretch of the
- * exposure, where a dither's after-effects show.
- * guide_rms_rest_arcsec : `float` or `None`
- * Guide error over the rest of the exposure.
- * follows_dither : `bool`
- * Whether a dither finished shortly before this exposure began.
- * flags : `list` [`str`]
- * One sentence per problem found. Empty for a clean frame.
- * plain_flags : `list` [`str`]
- * The same problems in everyday words, one sentence each, in the same
- * order as ``flags``.
- */
-export interface ExposureSummary {
-  frame_name: string;
-  completed_at: number;
-  exposure_s: number;
-  star_count: number;
-  half_flux_radius_px?: number | null;
-  eccentricity?: number | null;
-  guide_rms_first_seconds_arcsec?: number | null;
-  guide_rms_rest_arcsec?: number | null;
-  follows_dither?: boolean;
-  flags?: string[];
-  plain_flags?: string[];
-}
-
-/**
- * A stretch where the guide error ran far above its normal level.
- *
- * Attributes
- * ----------
- * started_at, ended_at : `float`
- * First and last measurement of the excursion.
- * peak_error_arcsec : `float`
- * The largest total guide error inside it.
- * axis : `str`
- * ``"RA"`` or ``"Dec"``, whichever carried the larger error.
- * kind : `str`
- * ``"jump"`` if the error arrived at full size in one step (the
- * field moved suddenly), ``"drift"`` if it built up over time.
- * drift_rate_arcsec_per_s : `float` or `None`
- * How fast the error grew along that axis, from a straight-line fit.
- * `None` with fewer than three measurements.
- * matches_stopped_ra_axis : `bool` or `None`
- * For an RA excursion: whether the drift rate is within 25% of the
- * rate a motionless mount drifts at the current declination
- * (15.04 arcsec per second times the cosine of the declination).
- * `None` for Dec excursions or when the declination is unknown.
- * reacquire_count : `int`
- * How many times the guider re-locked during the excursion.
- */
-export interface GuidingExcursion {
-  started_at: number;
-  ended_at: number;
-  peak_error_arcsec: number;
-  axis: string;
-  kind?: string;
-  drift_rate_arcsec_per_s?: number | null;
-  matches_stopped_ra_axis?: boolean | null;
-  reacquire_count?: number;
-}
-
-/**
- * One dither, read from the KStars log.
- *
- * Attributes
- * ----------
- * timestamp : `float`
- * When the dither began.
- * amplitude_px : `float`
- * The requested move, in guide-camera pixels.
- * succeeded : `bool` or `None`
- * `True` if the guide star reached its new position, `False` if the
- * guider gave up after its allowed tries, `None` if the log ends
- * before the dither does.
- * settle_s : `float` or `None`
- * The wait the guider applied after the move, before the next
- * exposure could start.
- * duration_s : `float` or `None`
- * Time from the start of the dither to its completion message.
- */
-export interface DitherEvent {
-  timestamp: number;
-  amplitude_px: number;
-  succeeded?: boolean | null;
-  settle_s?: number | null;
-  duration_s?: number | null;
+export interface GuidingRun {
+  /** The guide log's file name and the run's place in it. */
+  id: string;
+  started_at: string;
+  /** `None` when the log stops before the run ends. */
+  ended_at?: string | null;
+  /** Typical guiding error for each axis. `None` for a very short run. */
+  guiding_rms_arcsec?: number | null;
+  /** Share of the guide frames that were lost, from 0 to 1. */
+  guiding_lost_fraction?: number | null;
+  /** How far the guider moved the mount north each minute, on average. */
+  net_dec_correction_arcsec_per_min?: number | null;
+  /** Altitude when the run began. */
+  altitude_deg?: number | null;
+  /** Azimuth when the run began. */
+  azimuth_deg?: number | null;
+  /** Declination when the run began. */
+  declination_deg?: number | null;
+  /** ``East`` or ``West``. */
+  pier_side?: string | null;
+  /** True for the Ekos guider, false for PHD2. */
+  written_by_ekos: boolean;
+  guide_exposure_s?: number | null;
+  /** Of the guide camera. */
+  pixel_scale_arcsec_per_px?: number | null;
+  /** Of the guide scope. */
+  focal_length_mm?: number | null;
+  /** Calibrated guide speed in right ascension. */
+  ra_rate_arcsec_per_s?: number | null;
+  /** Calibrated guide speed in declination. */
+  dec_rate_arcsec_per_s?: number | null;
+  ra_algorithm?: string | null;
+  dec_algorithm?: string | null;
+  /** Share of each error that is corrected, from 0 to 1. */
+  ra_aggressiveness?: number | null;
+  /** Share of each error that is corrected, from 0 to 1. */
+  dec_aggressiveness?: number | null;
+  /** Weight of the previous correction. */
+  ra_hysteresis?: number | null;
+  /** Weight of the previous correction. */
+  dec_hysteresis?: number | null;
+  /** Smallest error that is corrected. */
+  ra_minimum_move_px?: number | null;
+  /** Smallest error that is corrected. */
+  dec_minimum_move_px?: number | null;
+  /** Longest correction pulse. */
+  maximum_ra_duration_ms?: number | null;
+  /** Longest correction pulse. */
+  maximum_dec_duration_ms?: number | null;
 }
 
 /**
@@ -6047,48 +5639,6 @@ export interface SkySettingSummary {
 }
 
 /**
- * Processing: the guiding error of one run.
- *
- * Attributes
- * ----------
- * run_id : `str`
- * The run's identifier.
- * started_at : `float`
- * When the run began, in seconds since the Unix epoch.
- * duration_s : `float` or `None`
- * Length of the run.
- * samples : `int`
- * Samples in the run that were not excursions.
- * rms_per_axis_arcsec : `float` or `None`
- * Robust guiding error per axis, in arcseconds.
- * lost_fraction : `float` or `None`
- * Share of the run's frames that were lost.
- * net_dec_correction_arcsec_per_min : `float` or `None`
- * The run's net Dec correction rate (see `GuidingPerformance`).
- * altitude_deg : `float` or `None`
- * Altitude when the run began.
- * azimuth_deg : `float` or `None`
- * Azimuth when the run began.
- * declination_deg : `float` or `None`
- * Declination when the run began.
- * pier_side : `str` or `None`
- * Side of the pier the telescope was on.
- */
-export interface GuidingRunPerformance {
-  runId: string;
-  startedAt: number;
-  durationS?: number | null;
-  samples?: number;
-  rmsPerAxisArcsec?: number | null;
-  lostFraction?: number | null;
-  netDecCorrectionArcsecPerMin?: number | null;
-  altitudeDeg?: number | null;
-  azimuthDeg?: number | null;
-  declinationDeg?: number | null;
-  pierSide?: string | null;
-}
-
-/**
  * One environmental threshold the safety monitor evaluates.
  *
  * `comparison` names how `unsafe_threshold` is applied to the named
@@ -6281,11 +5831,7 @@ export const RPC_METHODS = [
   "telescope:set_indi_property",
   "telescope:alignment_start",
   "telescope:alignment_stop",
-  "telescope:list_alignment_sessions",
-  "telescope:get_session_alignment",
-  "telescope:get_cumulative_tracking_data",
   "telescope:sync_logs",
-  "telescope:get_performance_envelope",
   "observatory:list_cameras",
   "observatory:get_equipment_configuration",
   "observatory:list_configurations",
@@ -6386,15 +5932,15 @@ export const RPC_METHODS = [
   "plan:edit_observation",
   "plan:refresh_suggestions",
   "plan:tick_checklist_item",
+  "performance:query",
+  "performance:get",
+  "performance:query_newest_alignments",
+  "performance:get_limits",
   "advisory:target_report",
   "advisory:tonight",
-  "advisory:star_shapes",
   "advisory:depth_goal",
   "advisory:set_depth_goal",
-  "history:nights",
   "history:night_quality",
-  "history:target_changes",
-  "history:live_session_status",
   "observatory:safety_status",
   "calibration:query",
   "sequencer:begin",

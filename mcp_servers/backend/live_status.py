@@ -25,8 +25,6 @@ LIVE_TOOL_SPECS: list[tuple[str, str, dict[str, Any], ToolFunction]] = []
 """The live status tools: name, description, argument schema and function.
 `mcp_servers.backend.definition.build_registry` registers them."""
 
-_INCLUDE = {"type": "array", "items": {"type": "string"}}
-
 
 def _make_tool(name: str, description: str, properties: dict[str, Any]) -> None:
     """Register one live status tool.
@@ -78,39 +76,15 @@ _make_tool(
                 "enum": ["run", "mount", "imaging", "guiding", "safety", "equipment", "remote"],
             },
             "description": (
-                "run: the session in progress, from the newest log. mount: position, tracking, pier side, "
-                "parked state and polar alignment. imaging: camera, filter wheel, focuser and the saved "
-                "focus model. guiding: the guiding now, with its RMS error and newest samples, and the "
-                "saved guider calibration. safety: who may command, the weather verdict and the enclosure. "
+                "run: the session in progress, from the newest log: the guiding of the last minutes, the "
+                "latest exposures with any that look ruined, each dither, and exposure counts. mount: "
+                "position, tracking, pier side, parked state and polar alignment. imaging: camera, filter "
+                "wheel, focuser and the saved focus model. guiding: the guiding now, with its RMS error and "
+                "newest samples, and the saved guider calibration. safety: who may command, the weather "
+                "verdict and the enclosure. "
                 "equipment: the telescope and cameras in use with their limits, the site and the connected "
                 "devices. remote: whether the observatory computer answers. All of them when omitted. "
                 "For the raw values of one device use app_status."
-            ),
-        },
-    },
-)
-_make_tool(
-    "review_nights_get_live_status",
-    (
-        "Report how the current observing session is going, right now: it reads the newest Ekos analyze log "
-        "and KStars text log, and reports the guiding accuracy over the last few minutes, the latest "
-        "exposures with any that look ruined, each dither and whether it worked, guiding excursions, "
-        "the pier side, the camera temperature, and exposure counts. With include it adds sections of "
-        "tonight's Ekos "
-        "record, such as autofocus_runs, aborted_captures, guide_state_events, mount_state_events, "
-        "align_events and mount_positions. The log records when a capture aborted but not why."
-    ),
-    {
-        "window_min": {"type": "number", "description": "Length of the recent-guiding window, in minutes."},
-        "force": {
-            "type": "boolean",
-            "description": "Copy the newest logs from the observatory computer first.",
-        },
-        "include": {
-            **_INCLUDE,
-            "description": (
-                "Sections to add: captures, aborted_captures, autofocus_runs, align_events, "
-                "guide_state_events, mount_state_events, temperatures and mount_positions."
             ),
         },
     },

@@ -280,7 +280,7 @@ class AutoDownloadService:
         ----------
         target : `str`
             The target that was synced.
-        result : `FrameSyncResult` or `None`
+        result : `FrameDownloadResult` or `None`
             What the sync returned; `None` when it failed.
         """
         added = int(getattr(result, "transferred", 0) or 0)

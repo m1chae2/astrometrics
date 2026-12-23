@@ -25,7 +25,7 @@ from backend.services.data.stellar_service import StellarService
 from backend.services.infrastructure.handoff_service import HandoffService
 from backend.services.observatory.advisory_service import AdvisoryService
 from backend.services.observatory.mosaic_service import MosaicService
-from wayfindinglib.api.control.safety import SafetyControl
+from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.planning.packages import PlanningPackages
 from wayfindinglib.api.planning.sky import PlanningSky
 from wayfindinglib.api.review import ReviewNights, ReviewTargets
@@ -38,10 +38,10 @@ def _wayfinder() -> SimpleNamespace:
     -------
     wayfinder : `types.SimpleNamespace`
         With ``planning``, ``review`` (its ``nights`` and ``targets``),
-        ``control`` holding ``safety``, and ``astrometrics``, whose target
+        ``observatory``, and ``astrometrics``, whose target
         and star lookups give the `TARGET` and `STAR` stand-ins.
     """
-    control = SimpleNamespace(safety=create_autospec(SafetyControl, instance=True))
+    observatory = create_autospec(Observatory, instance=True)
     review = SimpleNamespace(
         nights=create_autospec(ReviewNights, instance=True),
         targets=create_autospec(ReviewTargets, instance=True),
@@ -54,7 +54,9 @@ def _wayfinder() -> SimpleNamespace:
         targets=SimpleNamespace(get=lambda target_id: TARGETS.get(target_id), resolve=_resolve),
         stars=SimpleNamespace(get=lambda star_id: STAR if star_id == "star-1" else None),
     )
-    return SimpleNamespace(planning=planning, review=review, control=control, astrometrics=astrometrics)
+    return SimpleNamespace(
+        planning=planning, review=review, observatory=observatory, astrometrics=astrometrics
+    )
 
 
 TARGET = Target(id="M 81", name="M 81")
@@ -175,11 +177,12 @@ def test_live_status_does_not_refresh_the_logs() -> None:
     assert status.details["captures"] == {"total": 10, "shown": 4, "items": [0, 3, 6, 9]}
 
 
-def test_safety_status_asks_only_for_the_policy() -> None:
-    """The safety read includes only the delegation policy."""
+def test_safety_status_reads_the_safety_part() -> None:
+    """Who may command is in the safety part of the status."""
     wayfinder = _wayfinder()
-    AdvisoryService(wayfinder).get_safety_status()
-    wayfinder.control.safety.get_status.assert_called_once_with(include=["delegation_policy"])
+    status = AdvisoryService(wayfinder).get_safety_status()
+    wayfinder.observatory.get_status.assert_called_once_with(parts=["safety"])
+    assert status is wayfinder.observatory.get_status.return_value.safety
 
 
 def test_mosaic_preview_passes_the_rotation() -> None:

@@ -28,7 +28,7 @@ from wayfindinglib.drivers.phd2.guide_log_parser import parse_phd2_guide_log
 from wayfindinglib.models.session.telemetry import MEASURED_GUIDING_SAMPLE_SOURCES, GuidingSpectrumAnalysis
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
 
 _REFIT_SAMPLE_LIMIT = 50000
 """Most samples one refit reads. A long night holds about 10,000."""

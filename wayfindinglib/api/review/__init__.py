@@ -17,8 +17,8 @@ objects, each reached by name:
   the mount's pointing, the nights that recorded them, the pointing model
   and the polar alignment.
 
-Review reads the same records and context as `control`, so it is built
-from the `Wayfinder`'s `ObservatoryControl` and shares its context. Each
+Review reads the same records and context as `observatory`, so it is built
+from the `Wayfinder`'s `Observatory` and shares its context. Each
 method is a thin wrapper of one owner function, which its docstring names.
 The advice that looks ahead is in `planning`.
 """

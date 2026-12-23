@@ -1,7 +1,7 @@
-"""Raw INDI device/property inspection, split out of `ObservatoryControl`.
+"""Raw INDI device/property inspection, split out of `Observatory`.
 
 `get_indi_devices`/`indi_properties`/`set_indi_property` never belonged
-on the generic `ObservatoryControl` facade -- no ASCOM Alpaca equivalent
+on the generic `Observatory` facade -- no ASCOM Alpaca equivalent
 exists for "list every arbitrary property on every device," since this
 is inherently INDI-specific (`Wayfinding_Library_Architecture.md`
 Section 6.2).

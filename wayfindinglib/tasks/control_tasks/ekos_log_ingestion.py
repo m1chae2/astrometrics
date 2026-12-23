@@ -52,7 +52,7 @@ from wayfindinglib.models.session.guide_log import GuidingSection
 from wayfindinglib.models.session.guiding_run import GuidingRunSummary
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
 
 logger = logging.getLogger(__name__)
 

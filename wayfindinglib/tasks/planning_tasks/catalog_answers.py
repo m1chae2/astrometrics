@@ -6,9 +6,8 @@ Description: The owner functions behind ``wayfinder.planning.catalogs``:
 * `query_sources`: the targets and stars near a point, from the library,
   SIMBAD and the online catalog drivers, in the shape the Planetarium draws
   (`sky_sources` gathers them).
-* `get_deep_status`, `predict_deep_catalog` and `record_deep_catalog`: how
-  much of the local copy of the Gaia catalog is installed, a guess of its
-  finished size from a sample, and the download itself
+* `predict_deep_catalog` and `record_deep_catalog`: a guess of the finished
+  size of the local copy of the Gaia catalog, and the download itself
   (`wayfindinglib.drivers.catalog`).
 """
 
@@ -16,6 +15,7 @@ from collections.abc import Sequence
 
 from astrometricslib.arguments import Page, check_include, check_limit
 from astrometricslib.exceptions import InvalidArgumentError
+from wayfindinglib.drivers.catalog import deep_star_store
 from wayfindinglib.models.planning.deep_catalog import (
     DeepCatalogBuildReport,
     DeepCatalogEstimate,
@@ -27,7 +27,6 @@ from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
 
 __all__ = [
     "SOURCE_PLACES",
-    "get_deep_status",
     "predict_deep_catalog",
     "query_catalogs",
     "query_sources",
@@ -164,25 +163,8 @@ def query_sources(
         total_stars=total_stars,
         stars_truncated=truncated,
         failed_catalogs=failed_catalogs,
+        deep_catalog=DeepCatalogStatus.model_validate(deep_star_store.read_catalog_status(context.config)),
     )
-
-
-def get_deep_status(context: PlanningContext) -> DeepCatalogStatus:
-    """Report how much of the deep-star catalog is installed.
-
-    Parameters
-    ----------
-    context : `PlanningContext`
-        The shared planning state.
-
-    Returns
-    -------
-    status : `DeepCatalogStatus`
-        What is on disk. Reads the disk only.
-    """
-    from wayfindinglib.drivers.catalog import deep_star_store
-
-    return DeepCatalogStatus.model_validate(deep_star_store.read_catalog_status(context.config))
 
 
 def _given(**settings: object) -> dict[str, object]:

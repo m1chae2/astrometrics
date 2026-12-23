@@ -1,6 +1,6 @@
 """Purpose: The record of one capture run with the main camera.
 
-Description: `control.imaging.capture` takes one or more exposures,
+Description: `observatory.imaging.capture` takes one or more exposures,
 optionally after turning the filter wheel and with dithering between
 frames. `CaptureResult` says what it did.
 """
@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class CaptureResult(BaseModel):
-    """What one `control.imaging.capture` call took.
+    """What one `observatory.imaging.capture` call took.
 
     Attributes
     ----------

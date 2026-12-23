@@ -18,7 +18,7 @@ from astrometricslib.pipelines.stacking.frame_queries import query_frames
 from wayfindinglib.tasks.control_tasks.frame_guiding import link_frames_to_guiding
 
 
-def _control(rows: list[dict[str, float]], library: object = None) -> SimpleNamespace:
+def _observatory(rows: list[dict[str, float]], library: object = None) -> SimpleNamespace:
     """Build a stand-in control with fixed guiding rows.
 
     Parameters
@@ -75,7 +75,7 @@ def _link(frames: list[FrameRecord], rows: list[dict[str, float]], chosen: objec
         The module's report, as plain data.
     """
     target = Target(id="T 1", frames=frames)
-    return link_frames_to_guiding(_control(rows), target, chosen).model_dump()
+    return link_frames_to_guiding(_observatory(rows), target, chosen).model_dump()
 
 
 def _frame(number: int, start: float) -> FrameRecord:
@@ -161,7 +161,7 @@ def test_image_quality_is_put_on_the_same_row_as_the_guide_error() -> None:
     diagnostics = SimpleNamespace(frames=SimpleNamespace(measure=measure))
     library = SimpleNamespace(quality=diagnostics)
     rows = _samples(1000.0, 20, 1.0) + _samples(1060.0, 20, 4.0)
-    report = link_frames_to_guiding(_control(rows, library), target, include=["quality"]).model_dump()
+    report = link_frames_to_guiding(_observatory(rows, library), target, include=["quality"]).model_dump()
     first, second = report["frames"]
     assert asked["files"] == ["T_1_001.fits", "T_1_002.fits"]
     assert first["star_count"] == 900
@@ -174,9 +174,9 @@ def test_a_page_cut_short_or_an_unknown_part_is_refused() -> None:
     """A frame page cut short by `limit`, or an unknown part, raises."""
     target = Target(id="T 1", frames=[_frame(1, 1000.0)])
     with pytest.raises(InvalidArgumentError, match="cut short"):
-        link_frames_to_guiding(_control([]), target, Page(items=(), total=2, next_offset=0))
+        link_frames_to_guiding(_observatory([]), target, Page(items=(), total=2, next_offset=0))
     with pytest.raises(InvalidArgumentError, match="include"):
-        link_frames_to_guiding(_control([]), target, include=["noise"])
+        link_frames_to_guiding(_observatory([]), target, include=["noise"])
 
 
 def test_a_frame_choice_picks_the_frames() -> None:
@@ -186,6 +186,6 @@ def test_a_frame_choice_picks_the_frames() -> None:
     frames = [_frame(1, 1000.0), _frame(2, 1060.0)]
     target = Target(id="T 1", frames=frames)
     chosen = query_frames(target, None, since=datetime.fromtimestamp(1030.0, UTC))
-    report = link_frames_to_guiding(_control([]), target, chosen).model_dump()
+    report = link_frames_to_guiding(_observatory([]), target, chosen).model_dump()
     assert [row["file"] for row in report["frames"]] == ["T_1_002.fits"]
     assert report["frames_matching"] == 1

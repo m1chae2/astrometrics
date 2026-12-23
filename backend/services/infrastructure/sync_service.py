@@ -1,7 +1,7 @@
 """Purpose: Start frame and log syncs from the observatory computer.
 
 Description: Copying frames and logs from the computer at the telescope
-is `control.remote` in the wayfinding library: it decides the remote
+is `observatory.remote` in the wayfinding library: it decides the remote
 folder, the library layout and the calibration folders, and records the
 pointing error of each new plate-solved frame. This service only runs a
 frame sync on a background thread (so ``telescope:is_syncing`` can report
@@ -19,7 +19,6 @@ from astrometricslib import Target
 from astrometricslib.exceptions import AstrometricsError
 from backend.services.infrastructure import thread_management
 from backend.services.infrastructure.background_logging import background_log_context
-from wayfindinglib import ObservatoryControl
 
 if TYPE_CHECKING:
     from backend.services.processing.quality_measurement_service import MeasurementAnnouncer
@@ -54,19 +53,19 @@ class SyncService:
 
     def __init__(
         self,
-        observatory_api: ObservatoryControl,
+        observatory_api: Any,
         measurement_announcer: MeasurementAnnouncer | None = None,
         suggestion_trigger: Callable[[list[str]], None] | None = None,
         socket_manager: Any = None,
         targets: Any = None,
         review_trigger: Callable[[list[str]], None] | None = None,
     ) -> None:
-        """Keep the observatory control.
+        """Keep the observatory.
 
         Parameters
         ----------
-        observatory_api : `ObservatoryControl`
-            The Wayfinder's `control`, which copies the files.
+        observatory_api : `Any`
+            The Wayfinder's `observatory`, which copies the files.
         measurement_announcer : `MeasurementAnnouncer`, optional
             Told what the sync's measurement runs stored, so it can announce
             the quality rows. Nothing is announced without it.
@@ -110,15 +109,15 @@ class SyncService:
 
         Returns
         -------
-        result : `FrameSyncResult`
+        result : `FrameDownloadResult`
             The library's result.
         """
         remote = self._observatory.remote
         if object_id.strip().lower() in CALIBRATION_FOLDER_NAMES:
-            return remote.sync_frames(kind=object_id.strip().lower(), dry_run=dry_run)
+            return remote.download_frames(kind=object_id.strip().lower(), dry_run=dry_run)
         target = self._targets.get(object_id) if self._targets is not None else None
         # A remote folder with no library target yet: the copy creates it.
-        return remote.sync_frames(target or Target(id=object_id), dry_run=dry_run)
+        return remote.download_frames(target or Target(id=object_id), dry_run=dry_run)
 
     def start_sync(
         self,
@@ -131,8 +130,8 @@ class SyncService:
         The copy is recorded as a ``remote_sync`` job for the target, so it
         shows in the job list with its log and its "N of M frames
         transferred" progress, whoever started it: the app's sync button,
-        the automatic download or the AI's ``observatory_remote_sync_frames``
-        tool.
+        the automatic download or the AI's
+        ``observatory_remote_download_frames`` tool.
 
         Parameters
         ----------
@@ -276,7 +275,7 @@ class SyncService:
         ----------
         object_id : `str`
             The target (or calibration folder) that was synced.
-        sync_result : `FrameSyncResult`
+        sync_result : `FrameDownloadResult`
             What the frame sync returned.
         """
         summaries = getattr(sync_result, "measurements", None)
@@ -414,9 +413,9 @@ class SyncService:
             plain data.
         """
         if dry_run:
-            plan = self._observatory.remote.sync_logs(dry_run=True)
+            plan = self._observatory.remote.download_logs(dry_run=True)
             return {"status": "plan", "plan": _plain(plan)}
-        result = self._observatory.remote.sync_logs()
+        result = self._observatory.remote.download_logs()
         guide_logs = result.guide_logs
         downloaded = (guide_logs.to_download or 0) if guide_logs and guide_logs.supported else 0
         ingested = result.ingested if isinstance(result.ingested, dict) else {}

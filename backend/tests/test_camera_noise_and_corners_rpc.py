@@ -14,9 +14,9 @@ import pytest
 
 from backend.services.observatory.equipment_service import EquipmentService
 from backend.services.observatory.mosaic_service import MosaicService
-from wayfindinglib._internal.control import EquipmentStatus
+from wayfindinglib._internal.observatory import EquipmentStatus, ObservatoryStatus
 from wayfindinglib._internal.planning import MosaicPanel
-from wayfindinglib.api.control.equipment import EquipmentControl
+from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.planning.sky import PlanningSky
 
 
@@ -24,11 +24,13 @@ def test_list_cameras_reads_the_camera_profiles_section_and_keeps_the_noise() ->
     """The camera list reads `camera_profiles` and keeps the noise."""
     noise_entry = {"gain": 0, "gainEPerAdu": {"value": 0.78, "status": "measured"}}
     profiles = [{"name": "ASI533", "pixelSizeUm": 3.76, "sensorNoise": [noise_entry]}]
-    equipment = create_autospec(EquipmentControl, instance=True)
-    equipment.get_status.return_value = EquipmentStatus(camera_profiles=profiles)
-    service = EquipmentService(SimpleNamespace(equipment=equipment), configurations=None)
+    observatory = create_autospec(Observatory, instance=True)
+    observatory.get_status.return_value = ObservatoryStatus(
+        equipment=EquipmentStatus(camera_profiles=profiles)
+    )
+    service = EquipmentService(observatory, configurations=None)
     assert service.list_camera_profiles() == profiles
-    equipment.get_status.assert_called_once_with(include=["camera_profiles"])
+    observatory.get_status.assert_called_once_with(parts=["equipment"])
 
 
 def test_mosaic_preview_returns_the_panels_with_their_corners() -> None:

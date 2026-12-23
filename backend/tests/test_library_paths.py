@@ -21,7 +21,7 @@ from backend.library_paths import BLOCKED_METHODS, LibraryPathError, list_public
         ("astrometrics", "targets.frames.query"),
         ("astrometrics", "processing.stacking.run"),
         ("astrometrics", "jobs.query"),
-        ("wayfinder", "control.mount.get_status"),
+        ("wayfinder", "observatory.get_status"),
         ("wayfinder", "review.nights.get_live_status"),
         ("wayfinder", "planning.sky.get_visibility"),
     ],
@@ -56,10 +56,10 @@ def test_a_public_method_resolves(initialized_container: Container, library: str
         ("astrometrics", "targets.get; import os"),
         ("wayfinder", "astrometrics.targets.get"),  # the Wayfinder's own handle is not a sub-API
         ("wayfinder", "config.get_logs_path"),
-        ("wayfinder", "control._driver"),
-        ("wayfinder", "control._context"),
-        ("wayfinder", "control.library_path"),  # a property: reading it would run code
-        ("wayfinder", "control.mount._context.close"),
+        ("wayfinder", "observatory._driver"),
+        ("wayfinder", "observatory._context"),
+        ("wayfinder", "_internal.predict_sky_rate"),  # for the simulator only
+        ("wayfinder", "observatory.mount._context.close"),
     ],
 )
 def test_a_path_that_is_not_a_public_call_is_refused(
@@ -79,11 +79,11 @@ def test_a_path_that_is_not_text_is_refused(initialized_container: Container) ->
 
 
 def test_close_is_blocked_on_purpose(initialized_container: Container) -> None:
-    """``control.close`` is public but blocked, with a reason."""
+    """``close`` is public but blocked, with a reason."""
     assert "close" in BLOCKED_METHODS
-    assert callable(initialized_container.wayfinder.control.close)
+    assert callable(initialized_container.wayfinder.close)
     with pytest.raises(LibraryPathError, match="blocked") as refused:
-        resolve_public_method(initialized_container.wayfinder, "control.close")
+        resolve_public_method(initialized_container.wayfinder, "close")
     assert refused.value.blocked
 
 
@@ -93,11 +93,10 @@ def test_the_listed_names_are_the_callable_ones(initialized_container: Container
     assert {"targets", "processing", "jobs"} <= set(top)
     assert "config" not in top
     assert not any(name.startswith("_") for name in top)
-    control = list_public_names(initialized_container.wayfinder.control)
-    assert {"mount", "imaging", "guiding"} <= set(control)
-    assert "close" not in control
-    assert "library_path" not in control
-    mount = list_public_names(initialized_container.wayfinder.control.mount)
-    assert "get_status" in mount
+    observatory = list_public_names(initialized_container.wayfinder.observatory)
+    assert {"get_status", "mount", "imaging", "guiding"} <= set(observatory)
+    assert "close" not in list_public_names(initialized_container.wayfinder)
+    mount = list_public_names(initialized_container.wayfinder.observatory.mount)
+    assert "slew" in mount
     for name in mount:
-        resolve_public_method(initialized_container.wayfinder.control.mount, name)
+        resolve_public_method(initialized_container.wayfinder.observatory.mount, name)

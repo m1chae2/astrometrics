@@ -18,7 +18,6 @@ import pytest
 
 from astrometricslib.drivers import VersionedCache
 from astrometricslib.foundation.storage.data_versions import bump_data_version
-from wayfindinglib import ObservatoryControl
 from wayfindinglib.analytics import night_index
 from wayfindinglib.analytics.test.library_version_helpers import attach_library_versions
 from wayfindinglib.analytics.test.night_quality_helpers import (
@@ -28,6 +27,7 @@ from wayfindinglib.analytics.test.night_quality_helpers import (
     make_rows,
     make_target,
 )
+from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.review import ObservationReview
 from wayfindinglib.models.session.guiding_run import GuidingRunSummary
 from wayfindinglib.tasks.control_tasks import night_analysis, night_history, night_quality_task
@@ -83,7 +83,7 @@ def builds(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
 
 
 @pytest.fixture
-def review(control: ObservatoryControl) -> ObservationReview:
+def review(observatory: Observatory) -> ObservationReview:
     """Give a review over a made-up library with no science database yet.
 
     Returns
@@ -93,10 +93,10 @@ def review(control: ObservatoryControl) -> ObservationReview:
         version can be worked out.
     """
     target = make_target(STAR, 5)
-    control._context._astrometrics = attach_library_versions(
-        FakeLibrary([target], make_rows(target, REVIEWED)), control._context.config
+    observatory._context._astrometrics = attach_library_versions(
+        FakeLibrary([target], make_rows(target, REVIEWED)), observatory._context.config
     )
-    return ObservationReview(control)
+    return ObservationReview(observatory)
 
 
 def _ask(review: ObservationReview) -> Any:

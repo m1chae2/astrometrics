@@ -4,7 +4,7 @@ Description: Verifies
 that `pointing_log_ingestion.compute_pointing_model`
 reads local alignment attempts (session-scoped or all-history) and
 fits them with the active rig's observer latitude, using fake
-`ObservatoryControl`/`ControlRecordStore` stand-ins -- no remote fetch, no
+`Observatory`/`ControlRecordStore` stand-ins -- no remote fetch, no
 `RemoteTransferDriver` dependency (see module docstring).
 """
 

@@ -54,7 +54,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping, Sequence
 
     from astrometricslib import Target
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
     from wayfindinglib.models.equipment_and_site.performance_envelope import PerformanceEnvelope
     from wayfindinglib.models.session.capture_frame import CaptureFrame
     from wayfindinglib.models.session.capture_quality import CaptureSessionAnalysis

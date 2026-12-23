@@ -14,20 +14,21 @@ def test_wayfinder_initialization() -> None:
     """Verify Wayfinder interface instantiates and configures its sub-APIs."""
     config = AppConfiguration()
     wayfinder = Wayfinder(config)
-    assert wayfinder.control is not None
+    assert wayfinder.observatory is not None
     assert wayfinder.planning is not None
     assert wayfinder.execution is not None
     assert wayfinder.review is not None
 
 
 def test_wayfinder_composes_the_three_root_function_astrometrics() -> None:
-    """Verify Wayfinder composes .control/.planning/.execution interfaces."""
-    from wayfindinglib import ObservationExecution, ObservationPlanning, ObservationReview, ObservatoryControl
+    """Verify Wayfinder holds observatory, planning and execution."""
+    from wayfindinglib import ObservationExecution, ObservationPlanning, ObservationReview
+    from wayfindinglib.api.observatory import Observatory
 
     config = AppConfiguration()
     wayfinder = Wayfinder(config)
 
-    assert isinstance(wayfinder.control, ObservatoryControl)
+    assert isinstance(wayfinder.observatory, Observatory)
     assert isinstance(wayfinder.planning, ObservationPlanning)
     assert isinstance(wayfinder.execution, ObservationExecution)
     assert isinstance(wayfinder.review, ObservationReview)

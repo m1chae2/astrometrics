@@ -8,7 +8,7 @@ library's own names::
 
     app = AstrometricsApp()
     app.astrometrics.targets.get("M 13")
-    app.wayfinder.control.mount.get_status()
+    app.wayfinder.observatory.get_status(parts=["mount"])
 
 Each attribute step only extends a path. Calling the last step sends the
 path and the arguments to the backend (the ``library:call`` method), which
@@ -53,14 +53,15 @@ def to_json_value(value: Any) -> Any:
     Parameters
     ----------
     value : `object`
-        A plain value, a library model, a NumPy value or array, a date, a
-        path, or lists and dictionaries of these.
+        A plain value, a library model, a sky position, a NumPy value or
+        array, a date, a path, or lists and dictionaries of these.
 
     Returns
     -------
     data : `object`
         The same content as JSON-ready data. A model becomes a dictionary
-        (its ``model_dump(mode="json")``), an array or NumPy number its
+        (its ``model_dump(mode="json")``), a sky position its
+        ``ra_deg`` and ``dec_deg``, an array or NumPy number its
         ``tolist()``, a date its ISO text and a path its text.
 
     Raises
@@ -72,6 +73,8 @@ def to_json_value(value: Any) -> Any:
         return value
     if hasattr(value, "model_dump"):
         return value.model_dump(mode="json")
+    if hasattr(value, "icrs"):  # an astropy SkyCoord
+        return {"ra_deg": float(value.icrs.ra.deg), "dec_deg": float(value.icrs.dec.deg)}
     if hasattr(value, "tolist"):
         return value.tolist()
     if isinstance(value, datetime.date | datetime.time):

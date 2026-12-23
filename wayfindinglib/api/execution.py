@@ -8,8 +8,8 @@ faults and lost guide stars are private steps of a run.
 Callers never import `wayfindinglib.tasks.execution_tasks` directly.
 
 Execution is the one part of the library that uses both of the others:
-it runs what planning wrote, through the hardware `control` drives. The
-steps of an imaging queue are built on the work behind `control`
+it runs what planning wrote, through the hardware `observatory` drives. The
+steps of an imaging queue are built on the work behind `observatory`
 (`tasks.execution_tasks.imaging_queue`).
 """
 
@@ -30,8 +30,8 @@ from wayfindinglib.tasks.execution_tasks.meridian_flip import MeridianFlipSteps,
 from wayfindinglib.tasks.execution_tasks.session_recorder import ObservationSessionRecorder
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control import ObservatoryControl
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory import Observatory
+    from wayfindinglib.api.observatory.context import ControlContext
 
 # Declares this module's own public surface. Without it, sphinx-automodapi
 # documents every imported name too, which is what produced the
@@ -55,7 +55,7 @@ class ObservationExecution:
     astrometrics : `Astrometrics`, optional
         The science library handle shared with the rest of the
         `Wayfinder`. Built over `config` on first use when omitted.
-    control : `ObservatoryControl`, optional
+    observatory : `Observatory`, optional
         The `Wayfinder`'s hardware sub-API. `run` and `create_recorder`
         use its context.
     """
@@ -66,7 +66,7 @@ class ObservationExecution:
         butler: DiskButler | None = None,
         *,
         astrometrics: Astrometrics | None = None,
-        control: ObservatoryControl | None = None,
+        observatory: Observatory | None = None,
     ) -> None:
         """Store the configuration, storage, science handle and control."""
         if config is None:
@@ -79,7 +79,7 @@ class ObservationExecution:
         self._config = config
         self._butler = butler or DiskButler(app_config=config)
         self._shared_astrometrics = astrometrics
-        self._control = control
+        self._observatory = observatory
 
     @property
     def _astrometrics(self) -> Astrometrics:
@@ -95,21 +95,21 @@ class ObservationExecution:
         return self._shared_astrometrics
 
     def _control_context(self) -> ControlContext:
-        """Return the shared control context, or refuse without `control`.
+        """Return the shared control context, or refuse without `observatory`.
 
         Returns
         -------
         context : `ControlContext`
-            The context of the `Wayfinder`'s `control`.
+            The context of the `Wayfinder`'s `observatory`.
 
         Raises
         ------
         ConfigurationError
-            If this object was built without `control`.
+            If this object was built without `observatory`.
         """
-        if self._control is None:
+        if self._observatory is None:
             raise ConfigurationError("Execution needs the Wayfinder's control, which drives the hardware.")
-        return self._control._context
+        return self._observatory._context
 
     # -- Queue advancement -------------------------------------------------
 
@@ -143,7 +143,7 @@ class ObservationExecution:
         Notes
         -----
         Raises `ConfigurationError` if this object was built without
-        `control`.
+        `observatory`.
         """
         from wayfindinglib.tasks.execution_tasks.session_execution import run_session
 
@@ -259,7 +259,7 @@ class ObservationExecution:
     ) -> ObservationSessionRecorder:
         """Build the recorder that saves guiding and weather telemetry.
 
-        The recorder reads the INDI session of the `Wayfinder`'s `control`
+        The recorder reads the INDI session of the `Wayfinder`'s `observatory`
         and opens its own connection to the PHD2 event server (the guiding
         program's data feed).
 
@@ -285,7 +285,7 @@ class ObservationExecution:
         Notes
         -----
         Raises `ConfigurationError` if this object was built without
-        `control`.
+        `observatory`.
         """
         from wayfindinglib.tasks.execution_tasks.session_execution import build_recorder
 

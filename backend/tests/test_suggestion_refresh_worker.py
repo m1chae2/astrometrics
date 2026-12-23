@@ -234,7 +234,7 @@ def test_a_failing_trigger_never_breaks_the_announcement() -> None:
 def test_a_finished_target_sync_asks_for_a_refresh_and_a_calibration_sync_does_not() -> None:
     """A target sync triggers a refresh for it; a Flat folder sync does not."""
     triggers: list[list[str]] = []
-    remote = SimpleNamespace(sync_frames=lambda target=None, kind=None, dry_run=False: {})
+    remote = SimpleNamespace(download_frames=lambda target=None, kind=None, dry_run=False: {})
     service = SyncService(SimpleNamespace(remote=remote), suggestion_trigger=triggers.append)
 
     service._trigger_suggestions("M 81")
@@ -248,7 +248,7 @@ def test_the_sync_thread_triggers_after_the_library_sync() -> None:
     from backend.services.infrastructure import thread_management
 
     triggers: list[list[str]] = []
-    remote = SimpleNamespace(sync_frames=lambda target=None, kind=None, dry_run=False: {})
+    remote = SimpleNamespace(download_frames=lambda target=None, kind=None, dry_run=False: {})
     service = SyncService(SimpleNamespace(remote=remote), suggestion_trigger=triggers.append)
 
     service.start_sync("M 42")
@@ -258,19 +258,25 @@ def test_the_sync_thread_triggers_after_the_library_sync() -> None:
 
 
 def test_the_telescope_methods_pass_limits_through_an_autospec() -> None:
-    """The limits reach the library; the read asks for the telescope."""
-    from wayfindinglib.api.control.equipment import EquipmentControl
+    """The limits reach the library, and the read shows them."""
+    from astrometricslib import Telescope
+    from wayfindinglib.api.observatory.equipment import EquipmentControl
 
     equipment = create_autospec(EquipmentControl, instance=True)
-    equipment.get_active.return_value = SimpleNamespace(telescope=SimpleNamespace(id="scope-1"))
-    equipment.get_status.return_value = SimpleNamespace(telescope="scope")
-    service = EquipmentService(SimpleNamespace(equipment=equipment), configurations=None)
+    scope = Telescope(id="scope-1", name="Scope", focal_length_mm=400.0)
+    active = SimpleNamespace(telescope=scope)
+    configurations = SimpleNamespace(
+        get_default=lambda: active, set_default=lambda _: pytest.fail("the equipment did not change")
+    )
+    service = EquipmentService(SimpleNamespace(equipment=equipment), configurations=configurations)
 
     assert service.set_active_telescope("scope-1", {"min_altitude_deg": 25.0}) is True
-    equipment.set_pointing_limits.assert_called_once_with(min_altitude_deg=25.0)
-    equipment.set_active.assert_not_called()
-    assert service.get_active_telescope() == "scope"
-    equipment.get_status.assert_called_once_with(include=["telescope"])
+    equipment.get_settings.assert_called_once_with(active)
+    equipment.update_settings.assert_called_once_with(
+        equipment.get_settings.return_value, min_altitude_deg=25.0
+    )
+    equipment.get_settings.return_value.model_dump.return_value = {"min_altitude_deg": 25.0}
+    assert service.get_active_telescope() == scope.model_copy(update={"min_altitude_deg": 25.0})
     for method in ("observatory:get_active_telescope", "observatory:set_active_telescope"):
         assert method in RPC_METHODS
         assert rpc_registry._handlers[method][0] == "equipment_service"

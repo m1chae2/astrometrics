@@ -51,7 +51,7 @@ _NIGHT_OF_ANALYZE_LOG_START = 1790217108.442
 
 
 class _FakeObservatory:
-    """A stand-in `ObservatoryControl` that remembers saved session records."""
+    """A stand-in `Observatory` that remembers saved session records."""
 
     def __init__(self, guide_plate_scale: float | None = 6.39, remote_transfer_driver: Any = None) -> None:
         """Initialize with a fixed configured guide plate scale."""

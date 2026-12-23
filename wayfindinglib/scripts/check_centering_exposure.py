@@ -219,7 +219,7 @@ def compare_frames(wayfinder: Any, target_id: str, count: int) -> tuple[list[Fra
     direction = target_direction(target)
     if direction is None:
         return [], [f"Target {target_id} has no verified position."]
-    context = wayfinder.control._context
+    context = wayfinder.observatory._context
     lights = [
         frame
         for frame in target.frames

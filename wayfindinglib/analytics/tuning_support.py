@@ -138,7 +138,7 @@ def records_of(wayfinder: Any) -> Any:
         If the records cannot be reached.
     """
     try:
-        return wayfinder.control._context.records
+        return wayfinder.observatory._context.records
     except (AttributeError, OSError, ValueError) as error:
         raise TuningSkippedError(f"the wayfinding records cannot be reached: {error}") from error
 
@@ -162,6 +162,6 @@ def butler_of(wayfinder: Any) -> Any:
         If the storage cannot be reached.
     """
     try:
-        return wayfinder.control._context.butler
+        return wayfinder.observatory._context.butler
     except (AttributeError, OSError, ValueError) as error:
         raise TuningSkippedError(f"the wayfinding storage cannot be reached: {error}") from error

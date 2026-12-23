@@ -1,257 +1,239 @@
-"""Purpose: The `get_status` reads of the `control` children.
+"""Purpose: The work behind `observatory.get_status`.
 
-Description: `control.equipment`, `control.imaging`, `control.guiding` and
-`control.safety` each offer one `get_status(include=[...])` read. These are
-the functions behind them. Each one checks the asked-for sections, fills
-only those, and leaves the others as `None`. A section that touches a
-device reads it now; the others read saved records. No section switches a
-device on, sends a command or writes to the database. `control.mount` has
-one fixed reply, `hardware_operations.mount_status`.
+Description: One function reads each part of the observatory's status, and
+`read_observatory_status` calls those of the parts asked for. A value that
+comes from a device is read now; the others are saved records. No part
+switches a device on, sends a command or writes to the database.
 """
 
 from __future__ import annotations
 
-import dataclasses
-from typing import TYPE_CHECKING
+import logging
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
-from astrometricslib.exceptions import InvalidArgumentError
-from wayfindinglib.models.control_status import EquipmentStatus, GuidingStatus, ImagingStatus, SafetyStatus
+from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
+from wayfindinglib.models.control_status import (
+    EquipmentStatus,
+    GuidingStatus,
+    ImagingStatus,
+    MountControlStatus,
+    ObservatoryStatus,
+    SafetyStatus,
+)
 from wayfindinglib.tasks.control_tasks import hardware_operations
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control.context import ControlContext
-    from wayfindinglib.models.policy.delegation import ObservatoryCapability
+    from wayfindinglib.api.observatory.context import ControlContext
+    from wayfindinglib.models.session.live_session_status import LiveSessionStatus
 
-__all__ = [
-    "EQUIPMENT_SECTIONS",
-    "GUIDING_SECTIONS",
-    "IMAGING_SECTIONS",
-    "SAFETY_SECTIONS",
-    "read_equipment_status",
-    "read_guiding_status",
-    "read_imaging_status",
-    "read_safety_status",
-]
+__all__ = ["STATUS_PARTS", "read_observatory_status"]
 
-EQUIPMENT_SECTIONS = (
-    "telescope",
-    "camera",
-    "guide_scope",
-    "guide_camera",
-    "camera_profiles",
-    "configuration",
-    "observer_location",
-    "commissioning_runs",
-    "indi_devices",
-    "indi_properties",
+logger = logging.getLogger(__name__)
+
+STATUS_PARTS = (
+    "run",
+    "mount",
+    "imaging",
+    "guiding",
+    "safety",
+    "equipment",
+    "remote",
+    "device_properties",
 )
-"""Sections `control.equipment.get_status` can read."""
-
-DEFAULT_EQUIPMENT_SECTIONS = EQUIPMENT_SECTIONS[:7]
-"""Sections read when `include` is omitted: the profile and the site.
-The commissioning records can be long, so they are read only on request."""
-
-IMAGING_SECTIONS = ("filters", "current_filter", "focuser", "camera", "focus_model", "capture")
-"""Sections `control.imaging.get_status` can read."""
-
-GUIDING_SECTIONS = ("calibration", "spectrum_analysis", "plate_scale", "live")
-"""Sections `control.guiding.get_status` can read."""
-
-SAVED_GUIDING_SECTIONS = ("calibration", "spectrum_analysis", "plate_scale")
-"""The guiding sections read when none are named. They need no device."""
-
-SAFETY_SECTIONS = (
-    "rule_set",
-    "assessment",
-    "enclosure",
-    "enclosure_state",
-    "delegation_policy",
-    "divergence",
-)
-"""Sections `control.safety.get_status` can read."""
+"""The parts of the observatory's status."""
 
 
-def read_equipment_status(
-    context: ControlContext, include: list[str] | None = None, device_name: str | None = None
-) -> EquipmentStatus:
-    """Read the equipment profile, the site and the device connections.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the configuration, the storage and the INDI session.
-    include : `list` [`str`], optional
-        Sections to read (`EQUIPMENT_SECTIONS`). When omitted, every
-        section but ``commissioning_runs`` and the two INDI sections, plus
-        ``indi_properties`` when `device_name` is given.
-    device_name : `str`, optional
-        The INDI device whose properties ``indi_properties`` reads.
+def _read_run(context: ControlContext) -> LiveSessionStatus | None:
+    """Read how the session in progress goes, from the logs copied here.
 
     Returns
     -------
-    status : `EquipmentStatus`
-        The sections read. The others stay `None`. The INDI sections are
-        empty when the active mount does not use INDI.
-
-    Raises
-    ------
-    InvalidArgumentError
-        If ``indi_properties`` is asked for without `device_name`, or
-        `device_name` is given without ``indi_properties``.
+    status : `LiveSessionStatus` or `None`
+        `None` when no readable log was copied yet.
     """
-    from wayfindinglib.tasks.control_tasks import equipment_activation
+    from wayfindinglib.tasks.control_tasks.live_session_status_task import get_live_status
 
-    if include is None:
-        include = [*DEFAULT_EQUIPMENT_SECTIONS, *(["indi_properties"] if device_name is not None else [])]
-    sections = hardware_operations.check_sections(include, EQUIPMENT_SECTIONS)
-    if ("indi_properties" in sections) != (device_name is not None):
-        raise InvalidArgumentError('The "indi_properties" section and device_name go together.')
-    status = EquipmentStatus(sections=sections)
-    if "telescope" in sections:
-        status.telescope = context.active_telescope()
-    if "camera" in sections:
-        status.camera = context.active_camera()
-    if "guide_scope" in sections:
-        status.guide_scope = context.active_guide_scope()
-    if "guide_camera" in sections:
-        status.guide_camera = context.active_guide_camera()
-    if "camera_profiles" in sections:
-        status.camera_profiles = equipment_activation.list_camera_profiles(
-            context.config, context.astrometrics
-        )
-    if "configuration" in sections:
-        status.configuration = equipment_activation.get_equipment_configuration(context.config)
-    if "observer_location" in sections:
-        status.observer_location = context.observer_location()
-    if "commissioning_runs" in sections:
-        status.commissioning_runs = context.butler.get_all("commissioning_run")
-    diagnostics = context.indi_diagnostics if {"indi_devices", "indi_properties"} & set(sections) else None
-    if "indi_devices" in sections:
-        status.indi_devices = diagnostics.get_devices() if diagnostics else []
-    if device_name is not None:
-        status.indi_properties = diagnostics.get_properties(device_name) if diagnostics else {}
-    return status
+    try:
+        return get_live_status(context)
+    except NotFoundError:
+        return None
 
 
-def read_imaging_status(context: ControlContext, include: list[str] | None = None) -> ImagingStatus:
+def _read_mount(context: ControlContext) -> MountControlStatus:
+    """Read the mount, with its polar alignment and newest alignment.
+
+    Returns
+    -------
+    status : `MountControlStatus`
+        The mount's reading.
+    """
+    from wayfindinglib.tasks.control_tasks.external_alignment import read_polar_alignment
+
+    newest = context.records.newest_alignment_time()
+    return hardware_operations.mount_status(context).model_copy(
+        update={
+            "polar_alignment": read_polar_alignment(context),
+            "last_alignment_at": None if newest is None else datetime.fromtimestamp(newest, UTC),
+        }
+    )
+
+
+def _read_imaging(context: ControlContext) -> ImagingStatus:
     """Read the filter wheel, the focuser, the camera and the focus model.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the drivers and the storage.
-    include : `list` [`str`], optional
-        Sections to read (`IMAGING_SECTIONS`): ``filters``,
-        ``current_filter``, ``focuser`` and ``camera`` read the devices,
-        ``focus_model`` the saved model and ``capture`` whether a capture
-        run this app started is going. All of them when omitted.
 
     Returns
     -------
     status : `ImagingStatus`
-        The sections read. The others stay `None`.
+        The reading.
     """
-    sections = hardware_operations.check_sections(include, IMAGING_SECTIONS)
-    status = ImagingStatus(sections=sections)
-    if "filters" in sections:
-        status.filter_names = hardware_operations.filter_names(context)
-    if "current_filter" in sections:
-        status.current_filter = hardware_operations.current_filter(context)
-    if "focuser" in sections:
-        status.focuser_position = hardware_operations.focuser_position(context)
-    if "camera" in sections:
-        status.camera_temperature, status.camera_status = hardware_operations.camera_reading(context)
-    if "focus_model" in sections:
-        status.focus_model = context.active_focus_model()
-    if "capture" in sections:
-        status.capture_running = context.capture_runs.is_running()
-    return status
+    temperature, camera_status = hardware_operations.camera_reading(context)
+    return ImagingStatus(
+        filter_names=hardware_operations.filter_names(context),
+        current_filter=hardware_operations.current_filter(context),
+        focuser_position=hardware_operations.focuser_position(context),
+        camera_temperature=temperature,
+        camera_status=camera_status,
+        focus_model=context.active_focus_model(),
+        capture_running=context.capture_runs.is_running(),
+    )
 
 
-def read_guiding_status(context: ControlContext, include: list[str] | None = None) -> GuidingStatus:
+def _read_guiding(context: ControlContext) -> GuidingStatus:
     """Read the saved guider models, and the guiding going on now.
 
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the storage, the guiding driver and the live monitor.
-    include : `list` [`str`], optional
-        Sections to read (`GUIDING_SECTIONS`). The three saved ones when
-        omitted. ``live`` first reads what the guider measured since the
-        last read (`live_guiding.poll`). It stores nothing.
+    It first takes in what the guider measured since the last read
+    (`live_guiding.poll`), and stores none of it.
 
     Returns
     -------
     status : `GuidingStatus`
-        The sections read. The others stay `None`.
+        The reading.
     """
     from wayfindinglib.tasks.control_tasks import live_guiding
 
-    sections = hardware_operations.check_sections(
-        include if include is not None else list(SAVED_GUIDING_SECTIONS), GUIDING_SECTIONS
+    live_guiding.poll(context)
+    return GuidingStatus(
+        calibration=context.active_guider_calibration(),
+        spectrum_analysis=context.active_guiding_spectrum_analysis(),
+        plate_scale_arcsec_per_px=context.guider_plate_scale_arcsec_per_px(),
+        live=context.live_guiding.status(),
     )
-    status = GuidingStatus(sections=sections)
-    if "calibration" in sections:
-        status.calibration = context.active_guider_calibration()
-    if "spectrum_analysis" in sections:
-        status.spectrum_analysis = context.active_guiding_spectrum_analysis()
-    if "plate_scale" in sections:
-        status.plate_scale_arcsec_per_px = context.guider_plate_scale_arcsec_per_px()
-    if "live" in sections:
-        live_guiding.poll(context)
-        status.live = context.live_guiding.status()
-    return status
 
 
-def read_safety_status(
-    context: ControlContext,
-    include: list[str] | None = None,
-    capability: ObservatoryCapability | None = None,
-) -> SafetyStatus:
-    """Read the safety rules, weather verdict, enclosure and policy.
+def _value_or_none(read: Callable[[], Any]) -> Any:
+    """Read one device value, or give `None` when the device cannot answer.
 
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the storage and the drivers.
-    include : `list` [`str`], optional
-        Sections to read (`SAFETY_SECTIONS`). Every section but
-        ``divergence`` when omitted, plus ``divergence`` when `capability`
-        is given.
-    capability : `ObservatoryCapability`, optional
-        The capability whose agreement evidence ``divergence`` summarizes.
+    Returns
+    -------
+    value : `Any`
+        The value.
+    """
+    try:
+        return read()
+    except (AstrometricsError, OSError, *hardware_operations.INDI_ERRORS) as error:
+        logger.debug("A safety device did not answer: %s", error)
+        return None
+
+
+def _read_safety(context: ControlContext) -> SafetyStatus:
+    """Read who may command, the safety rules, the weather and the enclosure.
+
+    The screens ask this to know which buttons work, so a weather sensor or
+    an enclosure that does not answer leaves only its own value empty.
 
     Returns
     -------
     status : `SafetyStatus`
-        The sections read. The others stay `None`.
+        The reading.
+    """
+    from wayfindinglib.data_access.safety_policy_reader import get_safety_rule_set
+
+    return SafetyStatus(
+        rule_set=get_safety_rule_set(context.butler),
+        assessment=_value_or_none(lambda: hardware_operations.refresh_safety_assessment(context)),
+        enclosure=context.active_enclosure(),
+        enclosure_state=_value_or_none(lambda: hardware_operations.enclosure_state(context)),
+        delegation_policy=context.delegation_policy(),
+    )
+
+
+def _read_equipment(context: ControlContext) -> EquipmentStatus:
+    """Read the equipment in use, the site and the connected devices.
+
+    Returns
+    -------
+    status : `EquipmentStatus`
+        The reading. ``indi_devices`` is empty when the active mount does
+        not use INDI.
+    """
+    from wayfindinglib.tasks.control_tasks import equipment_activation
+
+    diagnostics = context.indi_diagnostics
+    return EquipmentStatus(
+        telescope=context.active_telescope(),
+        camera=context.active_camera(),
+        guide_scope=context.active_guide_scope(),
+        guide_camera=context.active_guide_camera(),
+        camera_profiles=equipment_activation.list_camera_profiles(context.config, context.astrometrics),
+        configuration=equipment_activation.get_equipment_configuration(context.config),
+        observer_location=context.observer_location(),
+        commissioning_runs=context.butler.get_all("commissioning_run"),
+        indi_devices=diagnostics.get_devices() if diagnostics else [],
+    )
+
+
+def _read_device_properties(context: ControlContext) -> dict[str, dict[str, Any]]:
+    """Read every raw value of every connected INDI device.
+
+    Returns
+    -------
+    properties : `dict` [`str`, `dict`]
+        Device name to its values. Empty when the active mount does not use
+        INDI.
+    """
+    diagnostics = context.indi_diagnostics
+    if diagnostics is None:
+        return {}
+    return {name: diagnostics.get_properties(name) for name in diagnostics.get_devices()}
+
+
+def read_observatory_status(context: ControlContext, parts: Sequence[str] | None = None) -> ObservatoryStatus:
+    """Read what is happening at the observatory now.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the drivers, the storage and the configuration.
+    parts : `~collections.abc.Sequence` [`str`], optional
+        The parts to read (`STATUS_PARTS`). Every part but
+        ``device_properties`` when omitted.
+
+    Returns
+    -------
+    status : `ObservatoryStatus`
+        The parts read. The others are `None`.
 
     Raises
     ------
     InvalidArgumentError
-        If ``divergence`` is asked for without `capability`, or
-        `capability` is given without ``divergence``.
+        If `parts` names a part that does not exist.
     """
-    from wayfindinglib.data_access.safety_policy_reader import get_safety_rule_set
-    from wayfindinglib.tasks.control_tasks.capability_promotion import summarize_divergence_evidence
+    from wayfindinglib.tasks.control_tasks.remote_sync import read_remote_status
 
-    if include is None:
-        include = [name for name in SAFETY_SECTIONS if name != "divergence" or capability is not None]
-    sections = hardware_operations.check_sections(include, SAFETY_SECTIONS)
-    if ("divergence" in sections) != (capability is not None):
-        raise InvalidArgumentError('The "divergence" section and capability go together.')
-    status = SafetyStatus(sections=sections)
-    if "rule_set" in sections:
-        status.rule_set = get_safety_rule_set(context.butler)
-    if "assessment" in sections:
-        status.assessment = hardware_operations.refresh_safety_assessment(context)
-    if "enclosure" in sections:
-        status.enclosure = context.active_enclosure()
-    if "enclosure_state" in sections:
-        status.enclosure_state = hardware_operations.enclosure_state(context)
-    if "delegation_policy" in sections:
-        status.delegation_policy = context.delegation_policy()
-    if capability is not None:
-        summary = summarize_divergence_evidence(capability, context.butler.get_all("divergence_record"))
-        status.divergence = {**dataclasses.asdict(summary), "agreement_rate": summary.agreement_rate}
-    return status
+    wanted = [part for part in STATUS_PARTS if part != "device_properties"] if parts is None else list(parts)
+    unknown = [part for part in wanted if part not in STATUS_PARTS]
+    if isinstance(parts, str) or unknown:
+        raise InvalidArgumentError(f"parts may name: {', '.join(STATUS_PARTS)}.")
+    readers: dict[str, Callable[[ControlContext], Any]] = {
+        "run": _read_run,
+        "mount": _read_mount,
+        "imaging": _read_imaging,
+        "guiding": _read_guiding,
+        "safety": _read_safety,
+        "equipment": _read_equipment,
+        "remote": read_remote_status,
+        "device_properties": _read_device_properties,
+    }
+    return ObservatoryStatus(**{part: readers[part](context) for part in wanted})

@@ -110,7 +110,7 @@ class LibraryCallService:
             ``"astrometrics"`` or ``"wayfinder"``.
         path : `str`
             The dotted path of the method below that object, such as
-            ``"targets.get"`` or ``"control.mount.get_status"``.
+            ``"targets.get"`` or ``"observatory.get_status"``.
         args : `list`, optional
             The positional arguments, as JSON values.
         kwargs : `dict`, optional

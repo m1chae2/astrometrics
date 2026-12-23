@@ -26,14 +26,15 @@ def _service(syncing: bool, jobs: list[object]) -> tuple[TelescopeService, Magic
         The fake job service.
     """
     wayfinder = MagicMock()
-    wayfinder.control.mount.get_status.return_value = SimpleNamespace(
+    wayfinder.observatory.get_status.return_value.mount = SimpleNamespace(
         ra_deg=None,
         dec_deg=None,
         altitude_deg=None,
         azimuth_deg=None,
+        last_alignment_at=None,
         model_dump=lambda **_: {"targetName": "M 31"},
     )
-    wayfinder.control.imaging.get_status.return_value.camera_status = "Idle"
+    wayfinder.observatory.get_status.return_value.imaging.camera_status = "Idle"
     sync_service = MagicMock()
     sync_service.is_syncing.return_value = syncing
     job_service = MagicMock()
@@ -94,11 +95,12 @@ def test_finished_quality_job_is_ignored() -> None:
 def test_status_without_sources_is_inactive() -> None:
     """A service with no copy sources reports no copy."""
     wayfinder = MagicMock()
-    wayfinder.control.mount.get_status.return_value = SimpleNamespace(
+    wayfinder.observatory.get_status.return_value.mount = SimpleNamespace(
         ra_deg=None,
         dec_deg=None,
         altitude_deg=None,
         azimuth_deg=None,
+        last_alignment_at=None,
         model_dump=lambda **_: {"targetName": "M 31"},
     )
     assert TelescopeService(wayfinder=wayfinder).get_status()["frameCopy"]["active"] is False

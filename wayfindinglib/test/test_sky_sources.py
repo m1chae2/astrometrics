@@ -1,6 +1,6 @@
 """Tests for the Planetarium's sky sources (`planning_tasks/sky_sources`).
 
-`ObservationPlanning.query_sources` turns library targets, library stars and
+``planner.catalogs.query_sources`` turns library targets, library stars and
 online catalog objects into `SkySource` records, and applies the map's
 magnitude limits. These tests run the stars through a real star catalog over
 an empty temporary library, with a stand-in for the region search that finds

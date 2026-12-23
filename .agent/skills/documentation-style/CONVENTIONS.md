@@ -66,7 +66,8 @@ US spelling throughout: catalog, color, center, neighbor, behavior, gray, normal
 | quality check | a pass or fail test that a pipeline runs on its own result | gate, checkpoint, tier |
 | flag | a soft warning string | |
 | session | frames of one target from one continuous run with the same setup | night, run (as synonyms) |
-| observing session | the planned, ordered list of packages for one night (the app's Observation Manager term) | session (alone, in planning text) |
+| observation | one target, planned and photographed in one night | session (for one target's frames) |
+| observation package | the ordered list of observations for one night (the app's Observation Manager term) | observing session, night plan |
 | plate solution | the mapping from pixel positions to sky positions; WCS may follow in parentheses once | sky solution, sky map |
 | point source | a star-like dot in an image | dot |
 | night | calendar time only | |

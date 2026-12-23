@@ -140,11 +140,11 @@ INSERT INTO TABLE_NAME (id, data_json) VALUES (hex(randomblob(8)), '{}');
 _ROW_SCRIPTS = {
     name: _ROW_SCRIPT.replace("TABLE_NAME", name)
     for name in (
-        "wayfinding_observation_sessions",
+        "observations",
         "ekos_session_contexts",
         "site_profiles",
         "guiding_runs",
-        "observation_packages",
+        "night_packages",
         "target_depth_goals",
     )
 }
@@ -199,9 +199,9 @@ def test_a_bulk_load_of_guiding_samples_builds_again(setup: SimpleNamespace) -> 
 def test_a_write_to_a_table_the_report_does_not_read_does_not_build_again(setup: SimpleNamespace) -> None:
     """A package or depth goal in the same file leaves the report alone."""
     setup.ask()
-    _write_row(setup.database_file, "observation_packages")
+    _write_row(setup.database_file, "night_packages")
     _write_row(setup.database_file, "target_depth_goals")
-    _write_row(setup.database_file, "wayfinding_observation_sessions")
+    _write_row(setup.database_file, "observations")
     setup.ask()
 
     assert setup.state.builds == 1

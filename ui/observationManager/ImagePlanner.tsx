@@ -1,14 +1,14 @@
 /**
  * @file ImagePlanner.tsx
  * @description The Image Planner panel: choose frame type, count, filter, exposure and delay, add the
- * row to the package's list, or take one test image. The filter list is the observatory's configured
+ * row to the observation's list, or take one test image. The filter list is the observatory's configured
  * filters, shown by their short names (L, SPEC). Test image is a device command, so the
  * parent can grey it (with a visible reason) while Ekos controls the equipment.
  */
 import React, { useState, useEffect } from 'react';
 import { NumberInput } from '../common/components/NumberInput';
 import { PlanItem } from './context/PlanningContext';
-import { filterLabel } from './packageModel';
+import { filterLabel } from './observationModel';
 import { FilterType } from '../common/types/backendTypes';
 import { PopoverSelect } from '../common/components/PopoverSelect';
 import { ControlColumn, ParameterRow } from '../common/components/ControlLayoutComponents';

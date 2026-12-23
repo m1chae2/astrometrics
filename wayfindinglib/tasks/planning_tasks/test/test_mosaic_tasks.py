@@ -1,57 +1,15 @@
-"""Purpose: Unit tests for mosaic panels and mosaic creation.
+"""Purpose: Unit tests for mosaic panels.
 
 Description: Verifies `calculate_panels` spreads panels symmetrically
-around the center using the equipment's field of view, and that
-`create_mosaic` adds one distinct panel target per panel and, when asked,
-one package each. A small in-memory stand-in replaces the science
-library's target catalog.
+around the center using the equipment's field of view and turns the grid with
+the camera.
 """
 
 import pytest
-from astropy.coordinates import SkyCoord
 
-from astrometricslib import Camera, ObservatoryConfiguration, Target, Telescope
+from astrometricslib import Camera, ObservatoryConfiguration, Telescope
 from astrometricslib.exceptions import InvalidArgumentError
-from wayfindinglib.models.planning.observation_package import ExposureRequest, FrameType
-from wayfindinglib.tasks.planning_tasks.mosaic_tasks import calculate_panels, create_mosaic
-
-
-class _FakeTargetCatalog:
-    """Makes targets and keeps them in a dictionary, as the library does."""
-
-    def __init__(self) -> None:
-        """Start with no targets."""
-        self.targets: dict[str, Target] = {}
-
-    def get(self, target_id: str) -> Target | None:
-        """Find a target it made.
-
-        Returns
-        -------
-        target : `Target` or `None`
-            The target, or `None`.
-        """
-        return self.targets.get(target_id.replace("_", " "))
-
-    def create(self, name: str, *, sky: SkyCoord) -> Target:
-        """Make a target. Its id has spaces for underscores.
-
-        Returns
-        -------
-        target : `Target`
-            The new target.
-        """
-        target = Target(id=name.replace("_", " "), sky=sky)
-        self.targets[target.id] = target
-        return target
-
-
-class _FakeAstrometrics:
-    """Holds only the target catalog stand-in."""
-
-    def __init__(self) -> None:
-        """Build the target catalog stand-in."""
-        self.targets = _FakeTargetCatalog()
+from wayfindinglib.tasks.planning_tasks.mosaic_tasks import calculate_panels
 
 
 def _equipment() -> ObservatoryConfiguration:
@@ -65,21 +23,6 @@ def _equipment() -> ObservatoryConfiguration:
     telescope = Telescope(id="t1", name="Test Scope", focal_length_mm=450.0, focal_ratio=6.0)
     camera = Camera(id="c1", name="Test Cam", pixel_size_um=3.76, sensor_width_px=3008, sensor_height_px=3008)
     return ObservatoryConfiguration(telescope=telescope, camera=camera)
-
-
-def _parent() -> Target:
-    """Build the parent target the mosaic covers.
-
-    Returns
-    -------
-    target : `Target`
-        NGC 7000.
-    """
-    return Target(
-        id="NGC 7000",
-        name="North America",
-        sky=SkyCoord("20h 58m 47s", "+44° 19′ 48″", unit=("hourangle", "deg")),
-    )
 
 
 def test_panels_straddle_the_center_using_the_equipment_field_of_view() -> None:
@@ -98,34 +41,6 @@ def test_a_bad_grid_is_refused() -> None:
         calculate_panels(None, 180.0, 0.0, 0, 2, 0.0, _equipment())
     with pytest.raises(InvalidArgumentError):
         calculate_panels(None, 180.0, 0.0, 1, 2, 100.0, _equipment())
-
-
-def test_create_mosaic_adds_one_target_and_package_per_panel() -> None:
-    """A 2x2 grid gives four distinct panel targets and four packages."""
-    astrometrics = _FakeAstrometrics()
-    panels = calculate_panels(None, 314.695833, 44.33, 2, 2, 10.0, _equipment())
-    exposure_requests = [ExposureRequest(frame_type=FrameType.LIGHT, exposure_s=300.0, count=10)]
-
-    plan = create_mosaic(astrometrics, _parent(), panels, exposure_requests, None, packages=True)
-
-    assert len(set(plan.target_ids)) == 4
-    assert plan.target_ids[0] == "NGC 7000 P1 1"
-    assert [package.target_id for package in plan.packages] == plan.target_ids
-    assert all(package.exposure_requests == exposure_requests for package in plan.packages)
-    panel_target = astrometrics.targets.targets["NGC 7000 P1 1"]
-    assert panel_target.sky.ra.deg == pytest.approx(panels[0].ra_deg)
-    assert panel_target.sky.dec.deg == pytest.approx(panels[0].dec_deg)
-
-
-def test_create_mosaic_can_skip_the_packages() -> None:
-    """With packages=False only the panel targets are made."""
-    astrometrics = _FakeAstrometrics()
-    panels = calculate_panels(None, 180.0, 0.0, 1, 2, 0.0, _equipment())
-    plan = create_mosaic(astrometrics, _parent(), panels, None, None, packages=False)
-    assert plan.packages == []
-    assert len(plan.target_ids) == 2
-    again = create_mosaic(astrometrics, _parent(), panels, None, None, packages=False)
-    assert again.target_ids == plan.target_ids
 
 
 def _grid_offsets_deg(

@@ -1,201 +1,107 @@
-"""Purpose: Read and change the stored observation packages.
+"""Purpose: Read and change the stored night packages.
 
-Description: The owner functions behind ``wayfinder.planning.packages``. A
-package is a reusable imaging request for one target: its exposure rows,
-dithering, altitude limit and priority.
+Description: The owner functions behind ``wayfinder.planner.packages``. A
+package is one night's group of observations, in the order they are to be
+taken. A night has at most one. A target may be in it more than once, each
+time as an observation of its own.
 
-* `get_package`, `get_package_for_target`, `query_packages` and
-  `query_suggestion_log` read.
-* `create_package` and `create_mosaic_packages` record new packages.
-* `update_package` changes a package in one revision-checked write: plain
-  field changes, a reopen (``status="PLANNED"`` on a complete package) and a
-  dismissal of a suggestion or of some of its rows. `restore_package` takes a
-  dismissal back and `delete_package` removes a package.
-* `get_depth_goal` and `set_depth_goal` read and choose a target's depth level.
+* `get_package` and `query_packages` read.
+* `create_package` makes the package of a night, `update_package` changes its
+  observations, checklist or night, and `delete_package` removes a plan that
+  has not run.
 
-A new or changed exposure row starts counting frames from now. Reopening a
-complete package stores, for each light row, the frames already captured, so
-they do not complete it again.
+A suggestion that is put into a package becomes planned. An observation that
+is taken out stays planned, with no night. Every change checks the revision
+the caller last read, and is one database transaction. Exposures are checked
+against what the camera can do.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from datetime import UTC, date
 from typing import Any
 
 from pydantic import ValidationError
 
-from astrometricslib import Target
-from astrometricslib.arguments import Page, check_limit
-from astrometricslib.exceptions import ConflictError, InvalidArgumentError, NotFoundError
-from wayfindinglib.analytics.frame_counting import TargetFrameReader, count_request_frames
-from wayfindinglib.models.planning.depth_goal import DepthGoalStatus, DepthLevel
-from wayfindinglib.models.planning.mosaic import MosaicPanel, MosaicPlan
-from wayfindinglib.models.planning.observation_package import (
-    DismissedRow,
-    DitherConfig,
-    ExposureRequest,
-    FrameType,
-    ObservationPackage,
-    PackageStatus,
-)
-from wayfindinglib.models.planning.suggestion_log import SuggestionEvent, SuggestionLogEntry
-from wayfindinglib.models.session.observation_session import PlanRevisionConflictError
+from astrometricslib import ObservatoryConfiguration
+from astrometricslib.arguments import Page, TimeInput, check_limit
+from astrometricslib.exceptions import ConfigurationError, ConflictError, InvalidArgumentError, NotFoundError
+from wayfindinglib.drivers.butler import PlanRecords
+from wayfindinglib.models.planning.delete_result import DeleteResult
+from wayfindinglib.models.planning.observation import Observation
+from wayfindinglib.models.planning.observation_package import ChecklistItem, ObservationPackage
+from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredPackage
+from wayfindinglib.models.planning.suggestion_log import SuggestionEvent
 from wayfindinglib.tasks.planning_tasks import planning_context
+from wayfindinglib.tasks.planning_tasks.observation_records import (
+    accept_suggestion,
+    check_revision,
+    wanted_dates,
+    wanted_statuses,
+)
 from wayfindinglib.tasks.planning_tasks.planning_context import (
     PlanningContext,
-    equipment_names,
-    fold_target_id,
-    load_package,
     log_suggestion_event,
+    night_text,
+    observation_reader,
 )
 
 __all__ = [
-    "PACKAGE_FIELDS",
-    "create_mosaic_packages",
+    "add_checklist_items",
     "create_package",
     "delete_package",
-    "get_depth_goal",
     "get_package",
-    "get_package_for_target",
-    "list_packages",
     "query_packages",
-    "query_suggestion_log",
-    "restore_package",
-    "set_depth_goal",
     "update_package",
 ]
 
-PACKAGE_FIELDS = (
-    "name",
-    "exposure_requests",
-    "dither_config",
-    "minimum_altitude_deg",
-    "priority",
-    "quality_weighting_enabled",
-    "notes",
-    "framing",
-)
-"""The package fields `update_package` sets directly."""
-
-UPDATE_KEYS = (*PACKAGE_FIELDS, "status", "dismissed", "dismissed_rows")
-"""Every change `update_package` accepts."""
+UPDATE_FIELDS = ("observations", "checklist", "night")
+"""Everything that `update_package` changes."""
 
 
-def _page(items: list[Any], limit: int | None, offset: int) -> Page[Any]:
-    """Cut a page of matches after checking the paging arguments.
-
-    Parameters
-    ----------
-    items : `list`
-        Every match, in order.
-    limit : `int` or `None`
-        Most matches to return; `None` returns every match.
-    offset : `int`
-        How many matches to skip.
-
-    Returns
-    -------
-    page : `Page`
-        The page.
-    """
-    check_limit(limit, 1, None)
-    check_limit(offset, 0, None, name="offset", allow_none=False)
-    return Page.of(items, offset=offset, limit=limit)
-
-
-def get_package(
-    context: PlanningContext, package_id: str, required: bool = False
-) -> ObservationPackage | None:
-    """Read one stored package by id.
+def get_package(context: PlanningContext, package_id: str) -> ObservationPackage | None:
+    """Read one package.
 
     Parameters
     ----------
     context : `PlanningContext`
         The shared planning state.
     package_id : `str`
-        The package id.
-    required : `bool`, optional
-        Raise `NotFoundError` instead of returning `None`.
+        Its id.
 
     Returns
     -------
     package : `ObservationPackage` or `None`
-        The package, or `None` when no package has that id.
+        The package, or `None` when none has that id.
     """
-    if required:
-        return load_package(context, package_id)
-    return context.butler.get("observation_package", {"id": package_id})
-
-
-def list_packages(
-    context: PlanningContext,
-    status: PackageStatus | str | None = None,
-    target: Target | None = None,
-    dismissed: bool | None = False,
-) -> list[ObservationPackage]:
-    """List the stored packages that match, newest first.
-
-    Parameters
-    ----------
-    context : `PlanningContext`
-        The shared planning state.
-    status : `PackageStatus` or `str`, optional
-        Only this status.
-    target : `Target`, optional
-        Only this target's packages (matched ignoring case, ``_`` as space).
-    dismissed : `bool` or `None`, optional
-        `False` (default) leaves dismissed suggestions out, `True` keeps only
-        them, `None` keeps both.
-
-    Returns
-    -------
-    packages : `list` [`ObservationPackage`]
-        The matching packages.
-
-    Raises
-    ------
-    InvalidArgumentError
-        If ``status`` is not a package status.
-    """
-    wanted_status = None
-    if status is not None:
-        try:
-            wanted_status = PackageStatus(status)
-        except ValueError as error:
-            raise InvalidArgumentError(
-                f"status must be one of: {', '.join(item.value for item in PackageStatus)}.",
-                details={"status": str(status)},
-            ) from error
-    wanted_target = None if target is None else fold_target_id(target.id)
-    packages = [
-        package
-        for package in context.butler.get_all("observation_package")
-        if (wanted_status is None or package.status == wanted_status)
-        and (wanted_target is None or fold_target_id(package.target_id) == wanted_target)
-        and (dismissed is None or package.is_dismissed == dismissed)
-    ]
-    packages.sort(key=lambda package: package.created_at, reverse=True)
-    return packages
+    reader = observation_reader(context)
+    stored = reader.records.packages.get(package_id)
+    return None if stored is None else reader.read_package(stored)
 
 
 def query_packages(
     context: PlanningContext,
-    status: PackageStatus | str | None = None,
-    target: Target | None = None,
-    dismissed: bool | None = False,
+    night: str | date | None = None,
+    status: str | Sequence[str] | None = None,
+    since: TimeInput | None = None,
+    until: TimeInput | None = None,
     limit: int | None = None,
     offset: int = 0,
 ) -> Page[ObservationPackage]:
-    """List the stored packages, newest first, as a page.
+    """List packages, newest night first.
 
     Parameters
     ----------
     context : `PlanningContext`
         The shared planning state.
-    status, target, dismissed
-        The filters of `list_packages`.
+    night : `str` or `datetime.date`, optional
+        Only this night's.
+    status : `str` or `~collections.abc.Sequence` [`str`], optional
+        Only these statuses.
+    since, until : `TimeInput`, optional
+        Only nights in this range.
     limit : `int`, optional
-        Most packages to return; `None` returns every match.
+        The most to return. `None` returns every match.
     offset : `int`, optional
         How many matches to skip.
 
@@ -204,343 +110,263 @@ def query_packages(
     packages : `Page` [`ObservationPackage`]
         The matching packages.
     """
-    return _page(list_packages(context, status, target, dismissed), limit, offset)
-
-
-def get_package_for_target(context: PlanningContext, target: Target) -> ObservationPackage | None:
-    """Pick the one package that stands for a target.
-
-    Parameters
-    ----------
-    context : `PlanningContext`
-        The shared planning state.
-    target : `Target`
-        The target.
-
-    Returns
-    -------
-    package : `ObservationPackage` or `None`
-        The newest planned package, else the newest suggested package that is
-        not dismissed, else `None`. A complete package is never picked.
-    """
-    for status in (PackageStatus.PLANNED, PackageStatus.SUGGESTED):
-        found = list_packages(context, status, target, False)
-        if found:
-            return found[0]
-    return None
-
-
-def query_suggestion_log(
-    context: PlanningContext, target: Target | None = None, limit: int | None = None, offset: int = 0
-) -> Page[SuggestionLogEntry]:
-    """List the suggestion lifecycle log, newest first.
-
-    Parameters
-    ----------
-    context : `PlanningContext`
-        The shared planning state.
-    target : `Target`, optional
-        Only this target's lines.
-    limit : `int`, optional
-        Most lines to return; `None` returns every match.
-    offset : `int`, optional
-        How many matches to skip.
-
-    Returns
-    -------
-    entries : `Page` [`SuggestionLogEntry`]
-        The log lines.
-    """
-    wanted = None if target is None else fold_target_id(target.id)
-    entries = [
-        entry
-        for entry in context.butler.get_all("package_suggestion_event")
-        if wanted is None or fold_target_id(entry.target_id) == wanted
+    statuses = wanted_statuses(status)
+    check_limit(limit, 0, None)
+    check_limit(offset, 0, None, name="offset", allow_none=False)
+    first, last = wanted_dates(since, until)
+    wanted_night = None if night is None else night_text(night)
+    reader = observation_reader(context)
+    found = [
+        package
+        for package in reader.records.packages.values()
+        if (wanted_night is None or package.night == wanted_night)
+        and (first is None or package.night >= first)
+        and (last is None or package.night <= last)
     ]
-    entries.sort(key=lambda entry: entry.time, reverse=True)
-    return _page(entries, limit, offset)
+    found.sort(key=lambda package: package.night, reverse=True)
+    if statuses is None:
+        page = Page.of(found, offset=offset, limit=limit)
+        return Page(
+            items=[reader.read_package(package) for package in page.items],
+            total=page.total,
+            next_offset=page.next_offset,
+        )
+    packages = [package for package in map(reader.read_package, found) if package.status in statuses]
+    return Page.of(packages, offset=offset, limit=limit)
 
 
-def create_package(
-    context: PlanningContext,
-    target: Target,
-    exposures: Sequence[ExposureRequest] = (),
-    dither_config: DitherConfig | None = None,
-    minimum_altitude_deg: float | None = None,
-    priority: int = 0,
-    quality_weighting_enabled: bool = False,
-    notes: str = "",
-) -> ObservationPackage:
-    """Record a reusable imaging request for a target.
+def _check_exposures(
+    context: PlanningContext, configuration: ObservatoryConfiguration, observations: Iterable[Observation]
+) -> None:
+    """Refuse exposures that the camera cannot take.
 
     Parameters
     ----------
     context : `PlanningContext`
         The shared planning state.
-    target : `Target`
-        The library target.
-    exposures : `Sequence` [`ExposureRequest`], optional
-        The exposure rows. Empty is allowed. Each row starts counting frames
-        now unless it carries its own ``counted_from``.
-    dither_config : `DitherConfig`, optional
-        How the package dithers.
-    minimum_altitude_deg : `float`, optional
-        The lowest altitude the package may be imaged at.
-    priority : `int`, optional
-        Higher is placed first.
-    quality_weighting_enabled : `bool`, optional
-        Let the target's dataset report raise the priority when placed.
-    notes : `str`, optional
-        Free text.
-
-    Returns
-    -------
-    package : `ObservationPackage`
-        The stored package.
+    configuration : `ObservatoryConfiguration`
+        The night's equipment.
+    observations : `~collections.abc.Iterable` [`Observation`]
+        The observations to check.
 
     Raises
     ------
     InvalidArgumentError
-        If ``target`` is not a `Target` or a value is not valid.
+        If the camera has no such gain, offset, binning or filter.
     """
-    if not isinstance(target, Target):
-        raise InvalidArgumentError(
-            "create takes a Target; look a name up with astrometrics.targets.get first."
-        )
-    moment = planning_context.utc_now()
-    try:
-        rows = [ExposureRequest.model_validate(row) for row in exposures]
-        package = ObservationPackage(
-            id=str(uuid.uuid4()),
-            name=target.id,
-            target_id=target.id,
-            exposure_requests=[
-                row if row.counted_from is not None else row.model_copy(update={"counted_from": moment})
-                for row in rows
-            ],
-            dither_config=dither_config,
-            minimum_altitude_deg=minimum_altitude_deg,
-            priority=priority,
-            quality_weighting_enabled=quality_weighting_enabled,
-            notes=notes,
-        )
-    except ValidationError as error:
-        raise InvalidArgumentError("A package value is not valid.", details={"error": str(error)}) from error
-    context.butler.put(package, "observation_package", {"id": package.id})
-    return package
-
-
-def create_mosaic_packages(
-    context: PlanningContext,
-    target: Target,
-    panels: Sequence[MosaicPanel],
-    exposures: Sequence[ExposureRequest] = (),
-    dither_config: DitherConfig | None = None,
-) -> MosaicPlan:
-    """Add one library target per mosaic panel, and one package each.
-
-    Parameters
-    ----------
-    context : `PlanningContext`
-        The shared planning state.
-    target : `Target`
-        The target the mosaic covers.
-    panels : `Sequence` [`MosaicPanel`]
-        The panels, as ``sky.get_panels`` gives them.
-    exposures : `Sequence` [`ExposureRequest`], optional
-        The exposure rows every panel's package shares. With none, only the
-        panel targets are added and no package is recorded.
-    dither_config : `DitherConfig`, optional
-        The dithering every panel's package shares.
-
-    Returns
-    -------
-    plan : `MosaicPlan`
-        The panel target ids and the recorded packages.
-
-    Raises
-    ------
-    InvalidArgumentError
-        If ``dither_config`` comes without ``exposures``.
-    """
-    from wayfindinglib.tasks.planning_tasks.mosaic_tasks import create_mosaic
-
-    if not exposures and dither_config is not None:
-        raise InvalidArgumentError("dither_config is used only with exposures, for the panels' packages.")
-    plan = create_mosaic(
-        context.astrometrics, target, list(panels), list(exposures), dither_config, bool(exposures)
+    rows = [row for observation in observations for row in observation.plan.exposures]
+    if not rows:
+        return
+    from wayfindinglib.analytics.result_quality.allowed_capture_values import (
+        allowed_capture_values_for_camera,
     )
-    for package in plan.packages:
-        context.butler.put(package, "observation_package", {"id": package.id})
-    return plan
 
-
-def _stamped_rows(old_rows: list[ExposureRequest], new_rows: list[ExposureRequest]) -> list[ExposureRequest]:
-    """Give each edited row its counting time and baseline.
-
-    A row that matches an old row in frame type, filter, length, gain, offset
-    and binning keeps the old row's counting time and baseline; a new or
-    changed row starts counting now. A suggested row keeps its source key,
-    reason and fingerprint.
-
-    Parameters
-    ----------
-    old_rows : `list` [`ExposureRequest`]
-        The rows before the edit.
-    new_rows : `list` [`ExposureRequest`]
-        The rows after the edit.
-
-    Returns
-    -------
-    rows : `list` [`ExposureRequest`]
-        The new rows with their counting fields set.
-    """
-
-    def match_key(row: ExposureRequest) -> tuple:
-        """Name the fields that decide which frames a row counts.
-
-        Parameters
-        ----------
-        row : `ExposureRequest`
-            The row.
-
-        Returns
-        -------
-        key : `tuple`
-            Frame type, filter, length, gain, offset and binning.
-        """
-        return (row.frame_type, row.filter, row.exposure_s, row.gain, row.offset, row.binning)
-
-    old_by_key = {match_key(row): row for row in old_rows}
-    moment = planning_context.utc_now()
-    stamped = []
-    for row in new_rows:
-        old = old_by_key.get(match_key(row))
-        if old is None:
-            stamped.append(row.model_copy(update={"counted_from": moment, "baseline_captured": 0}))
-            continue
-        stamped.append(
-            row.model_copy(
-                update={
-                    "counted_from": old.counted_from,
-                    "baseline_captured": old.baseline_captured,
-                    "source_key": row.source_key or old.source_key,
-                    "reason": row.reason or old.reason,
-                    "evidence_fingerprint": row.evidence_fingerprint or old.evidence_fingerprint,
-                }
-            )
+    allowed = allowed_capture_values_for_camera(
+        context.astrometrics,
+        configuration.camera.id,
+        [stored.setting for stored in context.astrometrics.quality.records.get_capture_settings()],
+    )
+    reasons = list(
+        dict.fromkeys(
+            reason
+            for row in rows
+            for reason in allowed.check(row.gain, row.offset, row.binning, row.filter).reasons
         )
-    return stamped
+    )
+    if reasons:
+        raise InvalidArgumentError(" ".join(reasons), details={"reasons": reasons})
 
 
-def _rows_with_baseline(context: PlanningContext, package: ObservationPackage) -> list[ExposureRequest]:
-    """Store how many frames are already captured for each light row.
-
-    Used when a complete package is reopened. When the frames cannot be
-    counted, the row counts from now instead.
+def _configuration(context: PlanningContext, configuration_id: str) -> ObservatoryConfiguration:
+    """Read the equipment of a stored package.
 
     Parameters
     ----------
     context : `PlanningContext`
         The shared planning state.
-    package : `ObservationPackage`
-        The package being reopened.
+    configuration_id : `str`
+        Its id.
 
     Returns
     -------
-    rows : `list` [`ExposureRequest`]
-        The rows with their baselines (or new counting times) set.
-    """
-    from wayfindinglib.tasks.planning_tasks.suggestion_tasks import newest_session_with
-
-    moment = planning_context.utc_now()
-    session = newest_session_with(package.id, context.butler.get_all("observation_session"))
-    target_frames = TargetFrameReader(context.astrometrics).read(package.target_id) if session else None
-    rows = []
-    for row in package.exposure_requests:
-        if row.frame_type != FrameType.LIGHT:
-            rows.append(row)
-        elif session is None or target_frames is None or (target_frames.note and not target_frames.frames):
-            rows.append(row.model_copy(update={"counted_from": moment, "baseline_captured": 0}))
-        else:
-            count = count_request_frames(
-                row.model_copy(update={"baseline_captured": 0}),
-                target_frames,
-                equipment_names(context, session),
-                package.created_at,
-            )
-            rows.append(row.model_copy(update={"baseline_captured": count.captured}))
-    return rows
-
-
-def _dismissed(
-    package: ObservationPackage, dismiss: bool, source_keys: Sequence[str] | None
-) -> ObservationPackage:
-    """Dismiss or bring back a suggested package, or some of its rows.
-
-    Parameters
-    ----------
-    package : `ObservationPackage`
-        The package as stored. It is not changed.
-    dismiss : `bool`
-        `True` to dismiss, `False` to take a dismissal back.
-    source_keys : `Sequence` [`str`] or `None`
-        The rows to act on, or `None` for the whole package.
-
-    Returns
-    -------
-    edited : `ObservationPackage`
-        A copy with the dismissal changed.
+    configuration : `ObservatoryConfiguration`
+        The equipment.
 
     Raises
     ------
     NotFoundError
-        If a source key names no row (or no dismissed row).
+        If the library no longer has it.
     """
-    edited = package.model_copy(deep=True)
-    suggestion = edited.suggestion
-    if suggestion is None:
-        return edited
-    if source_keys is None:
-        if dismiss and not suggestion.evidence_fingerprint:
-            suggestion.evidence_fingerprint = package.id[:16]
-        suggestion.dismissed_fingerprint = suggestion.evidence_fingerprint if dismiss else ""
-        return edited
-    for source_key in source_keys:
-        if dismiss:
-            row = next((row for row in edited.exposure_requests if row.source_key == source_key), None)
-            if row is None:
-                raise NotFoundError(
-                    f"No row {source_key!r} in the package.",
-                    details={"package_id": package.id, "source_key": source_key},
-                )
-            edited.exposure_requests = [item for item in edited.exposure_requests if item is not row]
-            suggestion.dismissed_rows.append(
-                DismissedRow(source_key=source_key, fingerprint=row.evidence_fingerprint, request=row)
-            )
+    configuration = context.astrometrics.equipment.get(configuration_id)
+    if configuration is None:
+        raise NotFoundError(
+            "The equipment of this package is no longer in the library.",
+            details={"configuration_id": configuration_id},
+        )
+    return configuration
+
+
+def _set_members(
+    records: PlanRecords, package: StoredPackage, observation_ids: list[str], locked: set[str]
+) -> list[StoredObservation]:
+    """Put exactly these observations into a package, in this order.
+
+    Parameters
+    ----------
+    records : `PlanRecords`
+        The stored records, changed in place.
+    package : `StoredPackage`
+        The package, changed in place.
+    observation_ids : `list` [`str`]
+        The observations.
+    locked : `set` [`str`]
+        The observations whose plan is fixed, because they have pictures.
+
+    Returns
+    -------
+    accepted : `list` [`StoredObservation`]
+        The suggestions that became planned.
+
+    Raises
+    ------
+    InvalidArgumentError
+        If an observation is given twice.
+    NotFoundError
+        If an observation is not stored.
+    ConflictError
+        If an observation is in another package or was taken on another
+        night, or one that has pictures is left out.
+    """
+    if len(set(observation_ids)) != len(observation_ids):
+        raise InvalidArgumentError(
+            "The same observation is there twice. To take a target again, create another observation of it."
+        )
+    for key in package.observation_ids:
+        if key in observation_ids or key not in records.observations:
             continue
-        held = next((item for item in suggestion.dismissed_rows if item.source_key == source_key), None)
-        if held is None:
-            raise NotFoundError(
-                f"No dismissed row {source_key!r} in the package.",
-                details={"package_id": package.id, "source_key": source_key},
+        if key in locked:
+            raise ConflictError(
+                f"{records.observations[key].target_id} has pictures of this night, so it stays in the "
+                "package.",
+                details={"observation_id": key},
             )
-        suggestion.dismissed_rows = [item for item in suggestion.dismissed_rows if item is not held]
-        edited.exposure_requests.append(held.request)
-    return edited
+        left_out = records.observations[key]
+        left_out.package_id, left_out.night, left_out.runs = None, None, []
+        left_out.revision += 1
+    accepted = []
+    for key in observation_ids:
+        stored = records.observations.get(key)
+        if stored is None:
+            raise NotFoundError(f"No observation {key!r}.", details={"observation_id": key})
+        if stored.package_id not in (None, package.id):
+            raise ConflictError(
+                f"{stored.target_id} is in the package of another night.", details={"observation_id": key}
+            )
+        if key in locked:
+            if stored.night != package.night or stored.configuration_id != package.configuration_id:
+                raise ConflictError(
+                    f"{stored.target_id} was taken on another night or with other equipment. To take more, "
+                    "plan the target again.",
+                    details={"observation_id": key},
+                )
+        elif stored.package_id is None or stored.night != package.night:
+            stored.configuration_id = package.configuration_id
+            stored.night = package.night
+            stored.runs = []
+        if stored.package_id is None:
+            stored.package_id = package.id
+            stored.revision += 1
+            if stored.state != "planned":
+                accept_suggestion(stored)
+                accepted.append(stored)
+    package.observation_ids = observation_ids
+    return accepted
 
 
-def _store(context: PlanningContext, edited: ObservationPackage, loaded_revision: int) -> ObservationPackage:
-    """Store an edited package if the stored revision did not move.
+def _locked_ids(context: PlanningContext, observation_ids: Iterable[str]) -> set[str]:
+    """Find which observations have pictures. This reads the frames.
 
     Parameters
     ----------
     context : `PlanningContext`
         The shared planning state.
-    edited : `ObservationPackage`
-        The edited package. Its revision is set here.
-    loaded_revision : `int`
-        The revision the edit started from.
+    observation_ids : `~collections.abc.Iterable` [`str`]
+        The observations to look at.
+
+    Returns
+    -------
+    locked : `set` [`str`]
+        The ones whose plan is fixed.
+    """
+    reader = observation_reader(context)
+    found = (reader.records.observations.get(key) for key in set(observation_ids))
+    return {stored.id for stored in found if stored is not None and reader.is_locked(stored)}
+
+
+def _refuse_taken_night(records: PlanRecords, night: str, package_id: str | None) -> None:
+    """Refuse a second package for a night.
+
+    Parameters
+    ----------
+    records : `PlanRecords`
+        The stored records.
+    night : `str`
+        The night.
+    package_id : `str` or `None`
+        The package that wants it, or `None` for a new one.
+
+    Raises
+    ------
+    ConflictError
+        If another package has the night.
+    """
+    holder = records.package_for_night(night)
+    if holder is not None and holder.id != package_id:
+        raise ConflictError(f"The night {night} already has a package.", details={"package_id": holder.id})
+
+
+def _finish(
+    context: PlanningContext, stored: StoredPackage, accepted: list[StoredObservation]
+) -> ObservationPackage:
+    """Log the accepted suggestions and read the changed package.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+    stored : `StoredPackage`
+        The package as stored.
+    accepted : `list` [`StoredObservation`]
+        The suggestions that became planned.
+
+    Returns
+    -------
+    package : `ObservationPackage`
+        The package.
+    """
+    for observation in accepted:
+        log_suggestion_event(context, SuggestionEvent.PROMOTED, observation, "added to a package")
+    return observation_reader(context).read_package(stored)
+
+
+def create_package(
+    context: PlanningContext,
+    night: str | date,
+    observations: Sequence[Observation] = (),
+    configuration: ObservatoryConfiguration | None = None,
+) -> ObservationPackage:
+    """Make the package of one night.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+    night : `str` or `datetime.date`
+        The observing night.
+    observations : `~collections.abc.Sequence` [`Observation`], optional
+        The observations, in the order to take them.
+    configuration : `ObservatoryConfiguration`, optional
+        The equipment. The default one when omitted.
 
     Returns
     -------
@@ -549,77 +375,105 @@ def _store(context: PlanningContext, edited: ObservationPackage, loaded_revision
 
     Raises
     ------
-    PlanRevisionConflictError
-        If the package changed while the edit was made.
+    ConfigurationError
+        If no equipment is given and there is no default.
     """
-    edited.revision = loaded_revision + 1
-    if not context.butler.put_package_if_revision(edited, loaded_revision):
-        stored = context.butler.get("observation_package", {"id": edited.id})
-        raise PlanRevisionConflictError(
-            "The package changed while this edit was being made. Read it again and redo the edit.",
-            details={
-                "current_revision": stored.revision if stored is not None else None,
-                "expected_revision": loaded_revision,
-            },
-        )
-    return edited
+    equipment = configuration or context.astrometrics.equipment.get_default()
+    if equipment is None:
+        raise ConfigurationError("A package needs a telescope and a camera. Choose them in Settings first.")
+    _check_exposures(context, equipment, observations)
+    stored = StoredPackage(
+        id=str(uuid.uuid4()),
+        night=night_text(night),
+        configuration_id=equipment.id,
+        created_at=planning_context.utc_now(),
+    )
+    wanted = [observation.id for observation in observations]
+    locked = _locked_ids(context, wanted)
+
+    def add(records: PlanRecords) -> list[StoredObservation]:
+        """Add the package and claim its observations.
+
+        Returns
+        -------
+        accepted : `list` [`StoredObservation`]
+            The suggestions that became planned.
+        """
+        _refuse_taken_night(records, stored.night, None)
+        records.packages[stored.id] = stored
+        return _set_members(records, stored, wanted, locked)
+
+    return _finish(context, stored, context.butler.change_plan(add))
 
 
-def _loaded(context: PlanningContext, package: ObservationPackage) -> ObservationPackage:
-    """Read the stored package and check the caller's revision against it.
+def add_checklist_items(package: StoredPackage, items: Iterable[ChecklistItem]) -> list[str]:
+    """Add checklist items, leaving out the ones already on the list.
 
     Parameters
     ----------
-    context : `PlanningContext`
-        The shared planning state.
-    package : `ObservationPackage`
-        The package as the caller last read it.
+    package : `StoredPackage`
+        The package, changed in place.
+    items : `~collections.abc.Iterable` [`ChecklistItem`]
+        The items. One with the rule and capture setting of an item on the
+        list is left out.
 
     Returns
     -------
-    stored : `ObservationPackage`
-        The stored package.
-
-    Raises
-    ------
-    PlanRevisionConflictError
-        If the caller's revision is not the stored one.
-
-    Notes
-    -----
-    Raises `NotFoundError` if the package is no longer stored.
-    Raises `PlanRevisionConflictError` if the caller's revision is not the
-    stored one.
+    item_ids : `list` [`str`]
+        The items added.
     """
-    stored = load_package(context, package.id)
-    if package.revision != stored.revision:
-        raise PlanRevisionConflictError(
-            f"The package is at revision {stored.revision}, not {package.revision}. "
-            "Read it again and redo the edit.",
-            details={"current_revision": stored.revision, "expected_revision": package.revision},
-        )
-    return stored
+    added = []
+    for item in items:
+        if any(
+            old.rule == item.rule and old.capture_setting == item.capture_setting for old in package.checklist
+        ):
+            continue
+        package.checklist.append(item.model_copy(deep=True))
+        added.append(item.item_id)
+    return added
+
+
+def _set_checklist(package: StoredPackage, checklist: Sequence[ChecklistItem]) -> None:
+    """Make a package's checklist match the one the caller gave.
+
+    An item left out is removed. One whose ``ticked_at`` changed is ticked:
+    the time joins its ``tick_history``.
+
+    Parameters
+    ----------
+    package : `StoredPackage`
+        The package, changed in place.
+    checklist : `~collections.abc.Sequence` [`ChecklistItem`]
+        The whole new checklist.
+    """
+    wanted = {item.item_id: item for item in checklist}
+    package.checklist = [old for old in package.checklist if old.item_id in wanted]
+    known = set()
+    for old in package.checklist:
+        known.add(old.item_id)
+        item = wanted[old.item_id]
+        old.note = item.note
+        if item.ticked_at is not None and item.ticked_at != old.ticked_at:
+            moment = item.ticked_at
+            old.ticked_at = moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+            old.tick_history.append(old.ticked_at)
+    add_checklist_items(package, [item for item in checklist if item.item_id not in known])
 
 
 def update_package(
     context: PlanningContext, package: ObservationPackage, changes: dict[str, Any]
 ) -> ObservationPackage:
-    """Change a stored package in one revision-checked write.
-
-    Plain changes set the fields in `PACKAGE_FIELDS`; a value of `None`
-    clears a field that may be empty. ``status="PLANNED"`` reopens a complete
-    package (it may come with plain changes). ``dismissed=True`` dismisses a
-    suggestion until its evidence changes, and ``dismissed_rows=[keys]``
-    dismisses those rows and takes them out; neither mixes with other changes.
+    """Change a package's observations, checklist or night.
 
     Parameters
     ----------
     context : `PlanningContext`
         The shared planning state.
     package : `ObservationPackage`
-        The package as the caller last read it.
+        The package as last read.
     changes : `dict` [`str`, `Any`]
-        Field name -> new value.
+        New values, by name (see `UPDATE_FIELDS`). ``observations`` and
+        ``checklist`` are the whole new lists.
 
     Returns
     -------
@@ -629,188 +483,107 @@ def update_package(
     Raises
     ------
     InvalidArgumentError
-        If nothing or an unknown name is given, or the changes clash.
-    ConflictError
-        If the package is in the wrong state for a reopen or a dismissal.
-
-    Notes
-    -----
-    Raises `InvalidArgumentError` if nothing or an unknown name is given, a
-    dismissal is mixed with other changes, a status change is not a reopen, or
-    a value is not valid.
-    Raises `ConflictError` if a reopen is asked of a package that is not
-    complete, or a dismissal of one that is not a library suggestion.
-    Raises `PlanRevisionConflictError` if the package's revision is not the
-    stored one.
+        If nothing or an unknown name is given, or a checklist item is not
+        valid.
     """
-    unknown = sorted(set(changes) - set(UPDATE_KEYS))
+    unknown = sorted(set(changes) - set(UPDATE_FIELDS))
     if unknown or not changes:
         raise InvalidArgumentError(
-            f"Give one or more of: {', '.join(UPDATE_KEYS)}.", details={"unknown": unknown}
+            f"Give one or more of: {', '.join(UPDATE_FIELDS)}.", details={"unknown": unknown}
         )
-    dismissing = "dismissed" in changes or "dismissed_rows" in changes
-    if dismissing and len(changes) > 1:
-        raise InvalidArgumentError("dismissed and dismissed_rows cannot be combined with other changes.")
-    if "dismissed" in changes and changes["dismissed"] is not True:
-        raise InvalidArgumentError("dismissed takes True; restore brings a dismissed suggestion back.")
-    reopen = "status" in changes
-    if reopen and PackageStatus(changes["status"]) != PackageStatus.PLANNED:
-        raise InvalidArgumentError(
-            "Only status='PLANNED' can be set, to reopen a complete package.",
-            details={"status": str(changes["status"])},
-        )
-    stored = _loaded(context, package)
-    if dismissing:
-        if stored.status != PackageStatus.SUGGESTED or stored.suggestion is None:
-            raise ConflictError(
-                "Only a suggested package can be dismissed.",
-                details={"package_id": stored.id, "status": stored.status.value},
-            )
-        rows = changes.get("dismissed_rows")
-        edited = _dismissed(stored, True, None if rows is None else list(rows))
-        stored_package = _store(context, edited, stored.revision)
-        log_suggestion_event(
-            context, SuggestionEvent.DISMISSED, stored_package, "the user asked", ",".join(rows or [])
-        )
-        return stored_package
-    if reopen and stored.status != PackageStatus.COMPLETE:
-        raise ConflictError(
-            "Only a complete package can be reopened.",
-            details={"package_id": stored.id, "status": stored.status.value},
-        )
-    updates = {name: value for name, value in changes.items() if name in PACKAGE_FIELDS}
-    if reopen:
-        updates["status"] = PackageStatus.PLANNED
-        updates["completed_at"] = None
     try:
-        edited = ObservationPackage.model_validate({**stored.model_dump(), **updates})
+        checklist = [ChecklistItem.model_validate(item) for item in changes.get("checklist") or ()]
     except ValidationError as error:
-        raise InvalidArgumentError("A package value is not valid.", details={"error": str(error)}) from error
-    if "exposure_requests" in updates:
-        edited.exposure_requests = _stamped_rows(stored.exposure_requests, edited.exposure_requests)
-    if reopen:
-        edited.exposure_requests = _rows_with_baseline(context, edited)
-    stored_package = _store(context, edited, stored.revision)
-    if reopen:
-        log_suggestion_event(context, SuggestionEvent.REOPENED, stored_package, "the user reopened it")
-    return stored_package
+        raise InvalidArgumentError("A checklist item is not valid.", details={"error": str(error)}) from error
+    members = [observation.id for observation in package.observations]
+    wanted = members
+    if "observations" in changes:
+        wanted = [observation.id for observation in changes["observations"] or ()]
+        new = [item for item in changes["observations"] or () if item.id not in members]
+        if new:
+            _check_exposures(context, _configuration(context, package.configuration_id), new)
+    changes_members = "observations" in changes or "night" in changes
+    locked = _locked_ids(context, [*members, *wanted]) if changes_members else set()
+
+    def edit(records: PlanRecords) -> tuple[StoredPackage, list[StoredObservation]]:
+        """Apply the changes to the stored package.
+
+        Returns
+        -------
+        stored, accepted : `StoredPackage`, `list` [`StoredObservation`]
+            The changed package, and the suggestions that became planned.
+        """
+        stored = _stored(records, package)
+        if "night" in changes:
+            stored.night = night_text(changes["night"])
+            _refuse_taken_night(records, stored.night, stored.id)
+        accepted = _set_members(records, stored, wanted, locked) if changes_members else []
+        if "checklist" in changes:
+            _set_checklist(stored, checklist)
+        stored.revision += 1
+        return stored, accepted
+
+    return _finish(context, *context.butler.change_plan(edit))
 
 
-def restore_package(
-    context: PlanningContext, package: ObservationPackage, source_keys: Sequence[str] | None = None
-) -> ObservationPackage:
-    """Bring back a dismissed suggestion, or some of its dismissed rows.
+def _stored(records: PlanRecords, package: ObservationPackage) -> StoredPackage:
+    """Find the stored copy of a package and check its revision.
 
     Parameters
     ----------
-    context : `PlanningContext`
-        The shared planning state.
+    records : `PlanRecords`
+        The stored records.
     package : `ObservationPackage`
         The package as the caller last read it.
-    source_keys : `Sequence` [`str`], optional
-        Bring back only these rows.
 
     Returns
     -------
-    package : `ObservationPackage`
-        The stored package.
-
-    Raises
-    ------
-    ConflictError
-        If the package is not a library suggestion.
-
-    Notes
-    -----
-    Raises `ConflictError` if the package is not a library suggestion.
-    Raises `NotFoundError` if a key names no dismissed row.
-    Raises `PlanRevisionConflictError` if the package's revision is not the
-    stored one.
-    """
-    stored = _loaded(context, package)
-    if stored.status != PackageStatus.SUGGESTED or stored.suggestion is None:
-        raise ConflictError(
-            "Only a suggested package can be brought back.",
-            details={"package_id": stored.id, "status": stored.status.value},
-        )
-    edited = _dismissed(stored, False, None if source_keys is None else list(source_keys))
-    stored_package = _store(context, edited, stored.revision)
-    log_suggestion_event(
-        context, SuggestionEvent.UNDISMISSED, stored_package, "the user asked", ",".join(source_keys or [])
-    )
-    return stored_package
-
-
-def delete_package(context: PlanningContext, package: ObservationPackage) -> None:
-    """Remove a stored package.
-
-    Parameters
-    ----------
-    context : `PlanningContext`
-        The shared planning state.
-    package : `ObservationPackage`
-        The package as the caller last read it.
+    stored : `StoredPackage`
+        The stored copy.
 
     Raises
     ------
     NotFoundError
-        If the package is not stored.
-
-    Notes
-    -----
-    Raises `NotFoundError` if the package is not stored.
-    Raises `PlanRevisionConflictError` if the package's revision is not the
-    stored one.
+        If it is no longer stored.
     """
-    _loaded(context, package)
-    if not context.butler.delete_package(package.id):
+    stored = records.packages.get(package.id)
+    if stored is None:
         raise NotFoundError(f"No observation package {package.id!r}.", details={"package_id": package.id})
+    check_revision("package", stored.revision, package.revision)
+    return stored
 
 
-def get_depth_goal(context: PlanningContext, target: Target) -> DepthGoalStatus:
-    """Say how close a target's image is to its chosen depth level.
-
-    Parameters
-    ----------
-    context : `PlanningContext`
-        The shared planning state.
-    target : `Target`
-        The target.
-
-    Returns
-    -------
-    status : `DepthGoalStatus`
-        The chosen level, the newest stack's depth, the level it reaches, and
-        the time to reach the chosen level.
-    """
-    from wayfindinglib.tasks.planning_tasks.depth_goal_tasks import cached_depth_goal_status
-
-    return cached_depth_goal_status(
-        target.id,
-        config=context.config,
-        astrometrics=context.astrometrics,
-        butler=context.butler,
-    )
-
-
-def set_depth_goal(context: PlanningContext, target: Target, level: DepthLevel | str) -> DepthGoalStatus:
-    """Choose a target's depth level and return the new status.
+def delete_package(context: PlanningContext, package: ObservationPackage) -> DeleteResult:
+    """Remove a package. Its observations stay planned, with no night.
 
     Parameters
     ----------
     context : `PlanningContext`
         The shared planning state.
-    target : `Target`
-        The target.
-    level : `DepthLevel` or `str`
-        ``"quick_look"``, ``"good"`` or ``"deep"``.
+    package : `ObservationPackage`
+        The package as last read.
 
     Returns
     -------
-    status : `DepthGoalStatus`
-        The status for the new level.
-    """
-    from wayfindinglib.tasks.planning_tasks.depth_goal_tasks import coerce_level, store_chosen_level
+    result : `DeleteResult`
+        The id removed.
 
-    store_chosen_level(context.butler, target.id, coerce_level(level))
-    return get_depth_goal(context, target)
+    Raises
+    ------
+    ConflictError
+        If one of its observations has pictures.
+    """
+    locked = _locked_ids(context, [observation.id for observation in package.observations])
+    if locked:
+        raise ConflictError(
+            "This package has run, so it cannot be deleted.", details={"observation_ids": sorted(locked)}
+        )
+
+    def remove(records: PlanRecords) -> None:
+        """Take every observation out, then remove the package."""
+        stored = _stored(records, package)
+        _set_members(records, stored, [], locked)
+        del records.packages[stored.id]
+
+    context.butler.change_plan(remove)
+    return DeleteResult(items=[package.id])

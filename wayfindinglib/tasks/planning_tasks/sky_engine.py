@@ -3,7 +3,7 @@
 Description: `SkyEngine` holds what the planning sums need about the sky:
 the observatory site (as an astropy `EarthLocation`), the meridian-flip
 delay, the science library handle, the catalog drivers and the
-constellation line data. `ObservationPlanning` builds one, the first time
+constellation line data. `Planner` builds one, the first time
 it is needed, and passes it to the functions in this package
 (`coordinate_operations`, `resolution_operations`, `catalog_operations`,
 `visibility_operations`, `visibility_report`

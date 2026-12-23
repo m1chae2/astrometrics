@@ -1,8 +1,8 @@
 /**
  * @file test_observationManagerDisplay.test.tsx
  * @description Tests of the whole Observation Manager display with the backend mocked: the layout
- * (queue on top; no Target Status, Mosaic Planner or Calibration Library), the package library
- * reading, Visible Targets starting a package, and package edits saving with the revision.
+ * (queue on top; no Target Status, Mosaic Planner or Calibration Library), the observation
+ * lists, Visible Targets planning a target, edits saving with the revision, and tonight's package.
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -11,22 +11,13 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderWithProviders } from '../../common/tests/testUtils';
 import { ObservationManager } from '../ObservationManager';
-import { FilterType, FrameType, ObservationPackage } from '../../common/types/backendTypes';
+import { FilterType, FrameType, Observation, ObservationPackage } from '../../common/types/backendTypes';
 
 const callBackendMock = vi.fn();
 
 vi.mock('../../common/services/backendApi', async (importOriginal) => ({
     ...(await importOriginal<object>()),
     callBackend: (...args: unknown[]) => callBackendMock(...args),
-}));
-const queueState = vi.hoisted(() => ({ queue: [] as unknown[], removeFromQueue: vi.fn() }));
-vi.mock('../hooks/useExecutionQueue', () => ({
-    useExecutionQueue: () => ({
-        queue: queueState.queue, removeFromQueue: queueState.removeFromQueue, addToQueue: vi.fn(), updateQueueItem: vi.fn(), reorderQueue: vi.fn(),
-    }),
-}));
-vi.mock('../../common/queries/useExecutionQueueQuery', () => ({
-    useExecutionQueueQuery: () => ({ isLoading: false, data: [] }),
 }));
 vi.mock('../hooks/useTargetVisibility', () => ({
     useTargetVisibility: () => ({
@@ -40,18 +31,18 @@ vi.mock('../../common/hooks/useTargetListLogic', () => ({
 }));
 vi.mock('../../common/utils/appBootReadiness', () => ({ useReportModeReady: vi.fn() }));
 
-const plannedPackage: ObservationPackage = {
-    id: 'p1', name: 'M 81', target_id: 'M 81', revision: 4,
-    exposure_requests: [{ frameType: FrameType.LIGHT, filter: FilterType.L, count: 20, exposureS: 60 }],
+const planned: Observation = {
+    id: 'p1', target_id: 'M 81', revision: 4, status: 'planned',
+    plan: { exposures: [{ frameType: FrameType.LIGHT, filter: FilterType.L, count: 20, exposureS: 60 }] },
 };
 
-/** Answers the library reads and package writes of the mocked backend. */
+/** Answers the reads and writes of the mocked backend. */
 function answerBackend(overrides: Record<string, (params: any) => unknown> = {}) {
     callBackendMock.mockImplementation(async (action: string, params: any) => {
         if (overrides[action]) return overrides[action](params);
-        if (action === 'plan:list_packages') return params.status === 'PLANNED' ? [plannedPackage] : [];
-        if (action === 'plan:create_package') return { id: 'p9', name: params.target, target_id: params.target, revision: 0, exposure_requests: [] };
-        if (action === 'plan:edit_package') return { ...plannedPackage, revision: 5, exposure_requests: params.exposure_requests ?? [] };
+        if (action === 'plan:list_observations') return !params.target && params.status.includes('planned') ? [planned] : [];
+        if (action === 'plan:create_observation') return { id: 'p9', target_id: params.target, revision: 0, status: 'planned' };
+        if (action === 'plan:edit_observation') return { ...planned, revision: 5, plan: { exposures: params.exposures ?? [] } };
         return null;
     });
 }
@@ -65,7 +56,7 @@ function renderDisplay() {
 }
 
 describe('ObservationManager display', () => {
-    beforeEach(() => { callBackendMock.mockReset(); localStorage.clear(); queueState.queue = []; });
+    beforeEach(() => { callBackendMock.mockReset(); localStorage.clear(); });
 
     it('puts the Execution Queue above the columns and drops the removed panels', async () => {
         answerBackend();
@@ -81,197 +72,199 @@ describe('ObservationManager display', () => {
         expect(screen.getByText('Last Image stub')).toBeInTheDocument();
     });
 
-    it('opens the first package by default so the editor is never empty', async () => {
+    it('opens the first observation by default so the editor is never empty', async () => {
         answerBackend();
         renderDisplay();
-        await waitFor(() => expect(screen.queryByText('Choose a package or New package')).not.toBeInTheDocument());
-        expect(await screen.findByRole('button', { name: 'M 81, planned package' })).toBeInTheDocument();
+        await waitFor(() => expect(screen.queryByText('Choose an observation or New Observation')).not.toBeInTheDocument());
+        expect(await screen.findByRole('button', { name: 'M 81, planned' })).toBeInTheDocument();
     });
 
-    it('keeps the empty prompt when the library has no packages', async () => {
-        answerBackend({ 'plan:list_packages': () => [] });
+    it('keeps the empty prompt when there are no observations', async () => {
+        answerBackend({ 'plan:list_observations': () => [] });
         renderDisplay();
-        await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('plan:list_packages', expect.anything(), expect.anything()));
-        expect(screen.getAllByText('Choose a package or New package').length).toBeGreaterThan(0);
+        await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('plan:list_observations', expect.anything(), expect.anything()));
+        expect(screen.getAllByText('Choose an observation or New Observation').length).toBeGreaterThan(0);
     });
 
-    it('lists the library packages and opens one in the editor', async () => {
+    it('lists the observations and opens one in the editor', async () => {
         answerBackend();
         renderDisplay();
-        await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned package' }));
-        expect(screen.queryByText('Choose a package or New package')).not.toBeInTheDocument();
-        expect(callBackendMock).toHaveBeenCalledWith('plan:list_packages', { status: 'PLANNED' }, expect.anything());
+        await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned' }));
+        expect(screen.queryByText('Choose an observation or New Observation')).not.toBeInTheDocument();
+        expect(callBackendMock).toHaveBeenCalledWith('plan:list_observations', { status: ['planned', 'running'] }, expect.anything());
     });
 
-    it('saves a row edit through plan:edit_package with the expected revision', async () => {
+    it('saves a row edit through plan:edit_observation with the expected revision', async () => {
         answerBackend();
         renderDisplay();
-        await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned package' }));
+        await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned' }));
         await userEvent.click(screen.getByRole('button', { name: 'Remove row 1' }));
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
-            'plan:edit_package',
-            { package_id: 'p1', exposure_requests: [], expected_revision: 4 },
+            'plan:edit_observation',
+            { observation_id: 'p1', exposures: [], expected_revision: 4 },
             expect.anything()
         ));
     });
 
     it('shows a refused save as an alert', async () => {
-        answerBackend({ 'plan:edit_package': () => { throw new Error('revision conflict'); } });
+        answerBackend({ 'plan:edit_observation': () => { throw new Error('revision conflict'); } });
         renderDisplay();
-        await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned package' }));
+        await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned' }));
         await userEvent.click(screen.getByRole('button', { name: 'Remove row 1' }));
         expect(await screen.findByRole('alert')).toHaveTextContent('revision conflict');
     });
 
-    it('starts a new package when a Visible Targets row is clicked', async () => {
+    it('plans the target when a Visible Targets row is clicked', async () => {
         answerBackend();
         renderDisplay();
         await userEvent.click(await screen.findByText('M 31'));
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
-            'plan:create_package', { target: 'M 31' }, expect.anything()
+            'plan:create_observation', { target: 'M 31' }, expect.anything()
         ));
     });
 
     it('shows an unknown target refusal as an alert', async () => {
-        answerBackend({ 'plan:create_package': () => { throw new Error('unknown target'); } });
+        answerBackend({ 'plan:create_observation': () => { throw new Error('unknown target'); } });
         renderDisplay();
         await userEvent.click(await screen.findByText('M 31'));
         expect(await screen.findByRole('alert')).toHaveTextContent('unknown target');
     });
 
-    it('opens the planned package of a clicked target and makes no create call', async () => {
-        const planned = { ...plannedPackage, id: 'pp', target_id: 'M_31', name: 'M 31 planned' };
-        answerBackend({
-            'plan:list_packages': (params) => (params.status === 'PLANNED' ? [planned] : []),
-            'plan:package_for_target': () => planned,
-        });
+    it('opens the plan of a clicked target and makes no create call', async () => {
+        const waiting = { ...planned, id: 'pp', target_id: 'M_31' };
+        answerBackend({ 'plan:list_observations': (params) => (params.status.includes('planned') ? [waiting] : []) });
         renderDisplay();
-        await screen.findByRole('button', { name: 'M_31, planned package' });
+        await screen.findByRole('button', { name: 'M_31, planned' });
         await userEvent.click(screen.getByText('M 31', { selector: 'td' }));
-        await waitFor(() => expect(screen.queryByText('Choose a package or New package')).not.toBeInTheDocument());
-        expect(callBackendMock).toHaveBeenCalledWith('plan:package_for_target', { target: 'M 31' }, expect.anything());
-        expect(callBackendMock.mock.calls.some(([action]) => action === 'plan:create_package')).toBe(false);
-        await userEvent.click(screen.getByRole('button', { name: 'Delete package' }));
+        await waitFor(() => expect(screen.queryByText('Choose an observation or New Observation')).not.toBeInTheDocument());
+        expect(callBackendMock).toHaveBeenCalledWith(
+            'plan:list_observations', { target: 'M 31', status: ['planned', 'suggested'] }, expect.anything()
+        );
+        expect(callBackendMock.mock.calls.some(([action]) => action === 'plan:create_observation')).toBe(false);
+        await userEvent.click(screen.getByRole('button', { name: 'Delete Observation' }));
         await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
-            'plan:edit_package', expect.objectContaining({ package_id: 'pp' }), expect.anything()
+            'plan:edit_observation', expect.objectContaining({ observation_id: 'pp' }), expect.anything()
         ));
     });
 
-    it('opens the suggested package when the target has no planned one', async () => {
-        const suggested = { ...plannedPackage, id: 'ps', target_id: 'm 31', name: 'M 31 suggested' };
+    it('opens the suggestion when the target is not planned', async () => {
+        const suggested = { ...planned, id: 'ps', target_id: 'm 31', status: 'suggested' };
         answerBackend({
-            'plan:list_packages': (params) => (params.status === 'SUGGESTED' ? [suggested] : []),
-            'plan:package_for_target': () => suggested,
+            'plan:list_observations': (params) => (params.target || params.status === 'suggested' ? [suggested] : []),
         });
         renderDisplay();
         await userEvent.click(await screen.findByRole('tab', { name: /Suggested/ }));
-        await screen.findByRole('button', { name: 'm 31, suggested package' });
+        await screen.findByRole('button', { name: 'm 31, suggested' });
         await userEvent.click(screen.getByText('M 31', { selector: 'td' }));
-        await waitFor(() => expect(screen.queryByText('Choose a package or New package')).not.toBeInTheDocument());
-        expect(callBackendMock.mock.calls.some(([action]) => action === 'plan:create_package')).toBe(false);
+        await waitFor(() => expect(screen.queryByText('Choose an observation or New Observation')).not.toBeInTheDocument());
+        expect(callBackendMock.mock.calls.some(([action]) => action === 'plan:create_observation')).toBe(false);
     });
 
-    it('creates a package for a target that has none', async () => {
+    it('plans a target that has no plan', async () => {
         answerBackend();
         renderDisplay();
-        await screen.findByRole('button', { name: 'M 81, planned package' });
+        await screen.findByRole('button', { name: 'M 81, planned' });
         await userEvent.click(screen.getByText('M 31', { selector: 'td' }));
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
-            'plan:create_package', { target: 'M 31' }, expect.anything()
+            'plan:create_observation', { target: 'M 31' }, expect.anything()
         ));
     });
 
-    it('makes only one package when the same target is clicked twice before the first answer', async () => {
-        let releaseLookup: (value: null) => void = () => undefined;
-        const lookupAnswer = new Promise<null>((resolve) => { releaseLookup = resolve; });
-        answerBackend({ 'plan:package_for_target': () => lookupAnswer });
+    it('plans a target only once when the same target is clicked twice before the first answer', async () => {
+        let releaseLookup: (value: Observation[]) => void = () => undefined;
+        const lookupAnswer = new Promise<Observation[]>((resolve) => { releaseLookup = resolve; });
+        answerBackend({
+            'plan:list_observations': (params) => {
+                if (params.target) return lookupAnswer;
+                return params.status.includes('planned') ? [planned] : [];
+            },
+        });
         renderDisplay();
-        await screen.findByRole('button', { name: 'M 81, planned package' });
+        await screen.findByRole('button', { name: 'M 81, planned' });
         const row = screen.getByText('M 31', { selector: 'td' });
         await userEvent.click(row);
         await userEvent.click(row);
-        releaseLookup(null);
+        releaseLookup([]);
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
-            'plan:create_package', { target: 'M 31' }, expect.anything()
+            'plan:create_observation', { target: 'M 31' }, expect.anything()
         ));
-        const createCalls = callBackendMock.mock.calls.filter(([action]) => action === 'plan:create_package');
+        const createCalls = callBackendMock.mock.calls.filter(([action]) => action === 'plan:create_observation');
         expect(createCalls).toHaveLength(1);
     });
 
-    describe('single selection', () => {
-        const queuedSequence = {
-            id: 's1', target_name: 'M 51', total_duration: 600, status: 'pending',
-            items: [{ count: 5, exposure: 30, filter: 'L', delay: 0 }],
+    describe('tonight', () => {
+        const queued: Observation = { ...planned, id: 's1', target_id: 'M 51', night: '2026-10-25' };
+        const tonight: ObservationPackage = {
+            id: 'n1', night: '2026-10-25', configuration_id: 'c', status: 'planned', revision: 2, observations: [queued],
         };
 
         /** Elements that currently show the selected state. */
         const selectedElements = (container: HTMLElement) => container.querySelectorAll('[data-selected="true"]');
 
-        it('selecting a queue card unselects the library card and shows it in the editor', async () => {
-            queueState.queue = [queuedSequence];
-            answerBackend();
+        it('adds the open observation to tonight', async () => {
+            answerBackend({ 'plan:add_to_tonight': () => ({ ...tonight, observations: [queued, planned] }) });
             const { container } = renderDisplay();
-            await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned package' }));
-            expect(selectedElements(container)).toHaveLength(1);
+            await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned' }));
+            await userEvent.click(screen.getByRole('button', { name: 'Add to Tonight' }));
+            await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
+                'plan:add_to_tonight', { observation_id: 'p1' }, expect.anything()
+            ));
+            await waitFor(() => expect(container.querySelectorAll('.imaging-card')).toHaveLength(2));
+        });
+
+        it('shows a refused addition as an alert', async () => {
+            answerBackend({ 'plan:add_to_tonight': () => { throw new Error('gain setting 100 only'); } });
+            renderDisplay();
+            await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned' }));
+            await userEvent.click(screen.getByRole('button', { name: 'Add to Tonight' }));
+            expect(await screen.findByRole('alert')).toHaveTextContent('gain setting 100 only');
+        });
+
+        it('shows a picked queue card in the editor and unselects the list', async () => {
+            answerBackend({ 'plan:current_package': () => tonight });
+            const { container } = renderDisplay();
+            await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned' }));
             await userEvent.click(screen.getByRole('button', { name: 'Edit M 51' }));
             const selected = selectedElements(container);
             expect(selected).toHaveLength(1);
             expect(selected[0]).toHaveClass('imaging-card');
-            expect(screen.getByRole('button', { name: 'M 81, planned package' })).not.toHaveAttribute('data-selected');
-            expect(screen.queryByText('Choose a package or New package')).not.toBeInTheDocument();
+            await userEvent.click(screen.getByRole('button', { name: 'Remove row 1' }));
+            await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
+                'plan:edit_observation', { observation_id: 's1', exposures: [], expected_revision: 4 }, expect.anything()
+            ));
         });
 
-        it('selecting a library package unselects the queue card', async () => {
-            queueState.queue = [queuedSequence];
-            answerBackend();
+        it('takes an observation out with the revision last read', async () => {
+            answerBackend({
+                'plan:current_package': () => tonight,
+                'plan:edit_package': () => ({ ...tonight, observations: [], revision: 3 }),
+            });
             const { container } = renderDisplay();
-            await userEvent.click(screen.getByRole('button', { name: 'Edit M 51' }));
-            expect(selectedElements(container)[0]).toHaveClass('imaging-card');
-            await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned package' }));
-            const selected = selectedElements(container);
-            expect(selected).toHaveLength(1);
-            expect(selected[0]).toHaveAttribute('aria-label', 'M 81, planned package');
-        });
-
-        it('clicking a queue card loads it in the editor and selects only that card', async () => {
-            queueState.queue = [queuedSequence];
-            answerBackend();
-            const { container } = renderDisplay();
-            await userEvent.click(screen.getByText('M 51'));
-            const selected = selectedElements(container);
-            expect(selected).toHaveLength(1);
-            expect(selected[0]).toHaveClass('imaging-card');
-        });
-
-        it('removing the selected queue card clears the selection', async () => {
-            queueState.queue = [queuedSequence];
-            answerBackend();
-            const { container } = renderDisplay();
-            await userEvent.click(screen.getByRole('button', { name: 'Edit M 51' }));
-            await userEvent.click(screen.getByRole('button', { name: 'Remove M 51' }));
-            await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
-            expect(queueState.removeFromQueue).toHaveBeenCalledWith('s1');
-            expect(selectedElements(container)).toHaveLength(0);
-            expect(screen.getAllByText('Choose a package or New package').length).toBeGreaterThan(0);
+            await userEvent.click(await screen.findByRole('button', { name: 'Remove M 51' }));
+            await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
+            await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
+                'plan:edit_package', { package_id: 'n1', observation_ids: [], expected_revision: 2 }, expect.anything()
+            ));
+            await waitFor(() => expect(container.querySelectorAll('.imaging-card')).toHaveLength(0));
         });
     });
 
     describe('Delete', () => {
-        /** Opens the library package and clicks Delete package in the Image List header. */
+        /** Opens the observation and clicks Delete Observation in the Image List header. */
         async function openAndClickDelete() {
-            await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned package' }));
-            await userEvent.click(screen.getByRole('button', { name: 'Delete package' }));
+            await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned' }));
+            await userEvent.click(screen.getByRole('button', { name: 'Delete Observation' }));
         }
 
-        it('does nothing when the confirmation is cancelled and returns focus to Delete package', async () => {
+        it('does nothing when the confirmation is cancelled and returns focus to Delete Observation', async () => {
             answerBackend();
             renderDisplay();
             await openAndClickDelete();
             await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
             expect(callBackendMock.mock.calls.some(([, params]) => params?.delete)).toBe(false);
-            await waitFor(() => expect(screen.getByRole('button', { name: 'Delete package' })).toHaveFocus());
-            expect(screen.queryByText('Choose a package or New package')).not.toBeInTheDocument();
+            await waitFor(() => expect(screen.getByRole('button', { name: 'Delete Observation' })).toHaveFocus());
+            expect(screen.queryByText('Choose an observation or New Observation')).not.toBeInTheDocument();
         });
 
         it('deletes with the expected revision and clears the selection', async () => {
@@ -280,20 +273,20 @@ describe('ObservationManager display', () => {
             await openAndClickDelete();
             await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
             await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
-                'plan:edit_package',
-                { package_id: 'p1', delete: true, expected_revision: 4 },
+                'plan:edit_observation',
+                { observation_id: 'p1', delete: true, expected_revision: 4 },
                 expect.anything()
             ));
-            await waitFor(() => expect(screen.getAllByText('Choose a package or New package').length).toBeGreaterThan(0));
+            await waitFor(() => expect(screen.getAllByText('Choose an observation or New Observation').length).toBeGreaterThan(0));
         });
 
         it('shows a refused delete as an alert and keeps the selection', async () => {
-            answerBackend({ 'plan:edit_package': () => { throw new Error('revision conflict'); } });
+            answerBackend({ 'plan:edit_observation': () => { throw new Error('revision conflict'); } });
             renderDisplay();
             await openAndClickDelete();
             await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
             expect(await screen.findByRole('alert')).toHaveTextContent('revision conflict');
-            expect(screen.queryByText('Choose a package or New package')).not.toBeInTheDocument();
+            expect(screen.queryByText('Choose an observation or New Observation')).not.toBeInTheDocument();
         });
     });
 });

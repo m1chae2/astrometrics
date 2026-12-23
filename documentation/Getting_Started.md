@@ -27,7 +27,7 @@ When the Targets list reads No targets in the catalog, the library has no frames
 ## Adding a target
 
 1. Choose Observation Manager from the view list.
-2. Click Add Target in the Observation Packages panel.
+2. Click Add Target in the Observations panel.
 3. In the Add New Target dialog, enter a Target Name, such as `M42`. The RA and DEC boxes are optional. They hold the target's right ascension (RA) and declination (DEC), its sky coordinates, which the [glossary](Glossary.md) defines.
 4. Click Add Target.
 

@@ -1,0 +1,220 @@
+"""Purpose: `PlannerObservations`, the observations of the planner.
+
+Reached as ``wayfinder.planner.observations``.
+
+Description: An observation is one target, planned and captured. `get` and
+`query` read observations; their frames, counts and status are worked out on
+each read. `create` plans a target, `update` changes the plan or the status,
+and `delete` removes one that has no pictures. Every change checks the
+revision the observation object carries. Each method is a thin wrapper of one
+owner function in `wayfindinglib.tasks.planning_tasks.observation_records`.
+"""
+
+from collections.abc import Sequence
+from datetime import date
+from typing import Any, Literal
+
+from astrometricslib import ObservatoryConfiguration, Target
+from astrometricslib.arguments import Page, TimeInput
+from wayfindinglib.models.planning.delete_result import DeleteResult
+from wayfindinglib.models.planning.framing import Framing
+from wayfindinglib.models.planning.observation import DitherConfig, ExposureRequest, Observation
+from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
+
+__all__ = ["PlannerObservations"]
+
+
+class PlannerObservations:
+    """The planned, suggested and captured observations.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The settings and storage the planner's groups share.
+    """
+
+    def __init__(self, context: PlanningContext) -> None:
+        self._context = context
+
+    def get(self, observation_id: str) -> Observation | None:
+        """Read one observation by its id.
+
+        Owner:
+            wayfindinglib.tasks.planning_tasks.observation_records.get_observation
+
+        Parameters
+        ----------
+        observation_id : `str`
+            The observation's id.
+
+        Returns
+        -------
+        observation : `Observation` or `None`
+            The observation, or `None` when none has that id.
+        """
+        from wayfindinglib.tasks.planning_tasks.observation_records import get_observation
+
+        return get_observation(self._context, observation_id)
+
+    def query(
+        self,
+        *,
+        target: Target | None = None,
+        night: str | date | None = None,
+        status: str | Sequence[str] | None = None,
+        since: TimeInput | None = None,
+        until: TimeInput | None = None,
+        order_by: Literal["newest", "time", "gain"] | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> Page[Observation]:
+        """List observations.
+
+        Owner:
+            wayfindinglib.tasks.planning_tasks.observation_records.query_observations
+
+        Parameters
+        ----------
+        target : `Target`, optional
+            Only this target's. A night may have more than one.
+        night : `str` or `datetime.date`, optional
+            Only those of this observing night, such as ``"2026-12-22"``.
+        status : `str` or `~collections.abc.Sequence` [`str`], optional
+            Only these statuses: ``suggested``, ``dismissed``, ``planned``,
+            ``running``, ``complete`` or ``incomplete``.
+        since, until : `TimeInput`, optional
+            Only nights in this range. An observation with no night counts by
+            the day it was made.
+        order_by : `str`, optional
+            ``"newest"`` (the default) gives the newest night first,
+            ``"time"`` the order they were taken in, and ``"gain"`` the ones
+            an hour helps most first.
+        limit : `int`, optional
+            The most observations to return. `None` returns every match.
+        offset : `int`, optional
+            How many matches to skip.
+
+        Returns
+        -------
+        observations : `Page` [`Observation`]
+            The matching observations.
+        """
+        from wayfindinglib.tasks.planning_tasks.observation_records import query_observations
+
+        return query_observations(self._context, target, night, status, since, until, order_by, limit, offset)
+
+    def create(
+        self,
+        target: Target,
+        exposures: Sequence[ExposureRequest] = (),
+        *,
+        dither: DitherConfig | None = None,
+        minimum_altitude_deg: float | None = None,
+        start_at: TimeInput | None = None,
+        framing: Framing | None = None,
+        configuration: ObservatoryConfiguration | None = None,
+        notes: str = "",
+    ) -> Observation:
+        """Plan one target. It has no night until it is put in a package.
+
+        A target that is planned already may be planned again.
+
+        Owner:
+            wayfindinglib.tasks.planning_tasks.observation_records.create_observation
+
+        Parameters
+        ----------
+        target : `Target`
+            The library target.
+        exposures : `~collections.abc.Sequence` [`ExposureRequest`], optional
+            The exposures to take, in order.
+        dither : `DitherConfig`, optional
+            How to shift the pointing between exposures. Not at all when
+            omitted.
+        minimum_altitude_deg : `float`, optional
+            The lowest altitude to photograph the target at.
+        start_at : `TimeInput`, optional
+            A fixed start. As soon as possible when omitted.
+        framing : `Framing`, optional
+            Where the camera points.
+        configuration : `ObservatoryConfiguration`, optional
+            The equipment. The default one when omitted.
+        notes : `str`, optional
+            Your own text.
+
+        Returns
+        -------
+        observation : `Observation`
+            The stored observation.
+        """
+        from wayfindinglib.tasks.planning_tasks.observation_records import create_observation
+
+        return create_observation(
+            self._context,
+            target,
+            exposures,
+            dither,
+            minimum_altitude_deg,
+            start_at,
+            framing,
+            configuration,
+            notes,
+        )
+
+    def update(self, observation: Observation, **changes: Any) -> Observation:
+        """Change an observation's plan, notes or status.
+
+        Owner:
+            wayfindinglib.tasks.planning_tasks.observation_records.update_observation
+
+        Parameters
+        ----------
+        observation : `Observation`
+            The observation as last read; its revision must be the stored
+            one.
+        **changes : `Any`
+            The plan: ``exposures``, ``dither``, ``minimum_altitude_deg``,
+            ``start_at``, ``framing`` and ``configuration``. Changing the
+            plan of a suggestion accepts it. ``notes``. ``status``:
+            ``"planned"`` accepts a suggestion, ``"dismissed"`` hides it
+            until its evidence changes, and ``"suggested"`` brings it back.
+
+        Returns
+        -------
+        observation : `Observation`
+            The stored observation.
+
+        Notes
+        -----
+        Raises `ConflictError` if the observation changed since it was read,
+        or its plan is changed after it has pictures. To take more, create
+        another observation of the target.
+        """
+        from wayfindinglib.tasks.planning_tasks.observation_records import update_observation
+
+        return update_observation(self._context, observation, changes)
+
+    def delete(self, observation: Observation) -> DeleteResult:
+        """Remove a planned or suggested observation. No frame is touched.
+
+        Owner:
+            wayfindinglib.tasks.planning_tasks.observation_records.delete_observation
+
+        Parameters
+        ----------
+        observation : `Observation`
+            The observation as last read; its revision must be the stored
+            one.
+
+        Returns
+        -------
+        result : `DeleteResult`
+            The id removed.
+
+        Notes
+        -----
+        Raises `ConflictError` if it has pictures.
+        """
+        from wayfindinglib.tasks.planning_tasks.observation_records import delete_observation
+
+        return delete_observation(self._context, observation)

@@ -7,15 +7,15 @@
  * a grid around the chosen target, lists them as numbers with their units, and
  * hands the panel corners the library returns to the sky map to outline. The
  * words that say what the rotation means also come from the library. The UI
- * does no framing math. "Send framing to package" writes the framing into the
- * target's observation package.
+ * does no framing math. "Send framing to observation" writes the framing into the
+ * target's planned observation.
  */
 
 import React, { useEffect, useId, useMemo, useState, useRef } from 'react';
 import type { FramingPanelCorners } from '../layers/FramingOverlay';
 import { useMosaicPreview } from '../hooks/useMosaicPreview';
 import { useDisplayEnabled } from '../../common/hooks/useDisplayEnabled';
-import { useTargetPackage } from '../hooks/useTargetPackage';
+import { useTargetObservation } from '../hooks/useTargetObservation';
 import { Button } from '../../common/components/Button';
 import { NumberInput } from '../../common/components/NumberInput';
 import { InfoButton } from '../../common/components/InfoButton';
@@ -117,7 +117,7 @@ function parseNumber(text: string, fallback: number): number {
 }
 
 /**
- * The framing panel: grid inputs, panel numbers, and Send framing to package.
+ * The framing panel: grid inputs, panel numbers, and Send framing to observation.
  *
  * Nothing is shown while it is closed.
  *
@@ -141,7 +141,7 @@ export const FramingPanel: React.FC<FramingPanelProps> = ({ targetName, center, 
 
   const preview = useMosaicPreview(center, { rows, cols, overlap }, rotationDeg, isOpen);
   const observationEnabled = useDisplayEnabled('Observation Manager');
-  const { isWorking, refusal, sendFramingToPackage, dismissRefusal } = useTargetPackage(targetName, true);
+  const { isWorking, refusal, sendFraming, dismissRefusal } = useTargetObservation(targetName, true);
 
   const panels = useMemo(() => preview.data ?? [], [preview.data]);
   const hasPanels = isOpen && center !== null && panels.length > 0;
@@ -173,10 +173,10 @@ export const FramingPanel: React.FC<FramingPanelProps> = ({ targetName, center, 
   const reasonId = `${idPrefix}-send-reason`;
   const refusalId = `${idPrefix}-send-refusal`;
 
-  /** Writes the framing into the target's package. */
+  /** Writes the framing into the target's plan. */
   const handleSend = (): void => {
     if (sendBlockedReason !== null || center === null) return;
-    void sendFramingToPackage({
+    void sendFraming({
       centerRaDeg: center.ra,
       centerDecDeg: center.dec,
       rotationDeg,
@@ -286,7 +286,7 @@ export const FramingPanel: React.FC<FramingPanelProps> = ({ targetName, center, 
           aria-disabled={sendBlockedReason !== null || isWorking}
           aria-describedby={sendBlockedReason !== null ? reasonId : undefined}
         >
-          Send framing to package
+          Send framing to observation
         </Button>
         )}
         {observationEnabled && sendBlockedReason !== null && <p id={reasonId} className="framing-panel__reason">{sendBlockedReason}</p>}

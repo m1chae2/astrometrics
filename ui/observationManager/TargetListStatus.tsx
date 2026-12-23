@@ -10,7 +10,7 @@ import '../common/styles/tables.css';
 import '../common/styles/panels.css';
 import { SectionPanel } from '../common/components/SectionPanel';
 
-import './packageLibrary.css';
+import './observationLibrary.css';
 import { useTargetVisibility } from './hooks/useTargetVisibility';
 import { Button } from '../common/components/Button';
 
@@ -27,20 +27,20 @@ export function formatSetTime(setUtc: string | null | undefined): string {
 
 /** Props of the Visible Targets panel. */
 export interface TargetListStatusProps {
-    /** Called with the target id when the user clicks a row (starts a new package for it). */
-    onNewPackage?: (targetId: string) => void;
+    /** Called with the target id when the user clicks a row (plans it). */
+    onNewObservation?: (targetId: string) => void;
 }
 
 /**
- * Component to display a table of visible celestial targets. A row click starts a new package.
+ * Component to display a table of visible celestial targets. A row click plans the target.
  */
-export const TargetListStatus: React.FC<TargetListStatusProps> = ({ onNewPackage }) => {
+export const TargetListStatus: React.FC<TargetListStatusProps> = ({ onNewObservation }) => {
     const { visibleTargets, loading, error, retry } = useTargetVisibility();
     return (
         <SectionPanel title="Visible Targets" className="visible-targets-panel flex-auto">
             <div className="visible-targets-content" aria-busy={loading && visibleTargets.length === 0}>
                 {error && !loading && (
-                    <div className="package-library__error" role="alert">
+                    <div className="observation-library__error" role="alert">
                         <span>Could not load the visible targets.</span>
                         <Button size="small" onClick={retry}>Try again</Button>
                     </div>
@@ -58,13 +58,13 @@ export const TargetListStatus: React.FC<TargetListStatusProps> = ({ onNewPackage
                         {visibleTargets.map((target, idx) => (
                             <tr
                                 key={idx}
-                                className={onNewPackage ? 'visible-targets__row' : undefined}
-                                tabIndex={onNewPackage ? 0 : undefined}
-                                onClick={onNewPackage ? () => onNewPackage(target.id) : undefined}
-                                onKeyDown={onNewPackage ? (event) => {
+                                className={onNewObservation ? 'visible-targets__row' : undefined}
+                                tabIndex={onNewObservation ? 0 : undefined}
+                                onClick={onNewObservation ? () => onNewObservation(target.id) : undefined}
+                                onKeyDown={onNewObservation ? (event) => {
                                     if (event.key === 'Enter' || event.key === ' ') {
                                         event.preventDefault();
-                                        onNewPackage(target.id);
+                                        onNewObservation(target.id);
                                     }
                                 } : undefined}
                             >

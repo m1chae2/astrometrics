@@ -1,15 +1,15 @@
 """Purpose: Turn the id a client sends into the library object a method takes.
 
 Description: A client sends only JSON, so it names a target, a star, a stack
-(by the path of its file), an observing session, an observation package, an
+(by the path of its file), an observation, a night's observation package, an
 observatory configuration or a job by its id. The library's public methods
 work on the objects themselves (`Target`, `StellarObject`, `Stack`,
-`ObservationSession`, `ObservationPackage`, `ObservatoryConfiguration`,
+`Observation`, `ObservationPackage`, `ObservatoryConfiguration`,
 `JobSummary`). This module is the one place that
 turns an id into its object for the MCP tools. It looks the id up through the
 libraries' public API (``targets.get``, ``stars.get``,
 ``equipment.get``, ``jobs.get``,
-``planning.sessions.query``, ``planning.packages.get``).
+``planner.observations.get``, ``planner.packages.get``).
 
 `SUBJECT_KINDS` is the table: one row per object type, keyed by the type's
 library and class name, so no private class is imported. A new subject type
@@ -21,7 +21,7 @@ name, by alias and by the names their noise profiles list.
 object alone, or with `str` and `None` beside it, or a list of them), and
 `resolve_subject` does the lookup. A *sky object* (a parameter typed
 ``Target | StellarObject``, such as the objects of
-``planning.sky.get_visibility``) is named by any name the library or SIMBAD
+``planner.sky.get_visibility``) is named by any name the library or SIMBAD
 knows (``targets.resolve``), or sent as ``{"id", "ra_deg", "dec_deg"}`` for a
 point with a known position. An id that names nothing raises
 `NotFoundError` with ``report="error"``, because the client asked for it.
@@ -159,47 +159,43 @@ def _find_job(api_root: Any, job_id: str) -> Any:
     return _astrometrics(api_root).jobs.get(job_id)
 
 
-def _find_session(api_root: Any, session_id: str) -> Any:
-    """Look up a recorded observing session by id or by its night.
-
-    Parameters
-    ----------
-    api_root : `Wayfinder`
-        The server's API object.
-    session_id : `str`
-        The session's id, or its observing night such as ``"2026-09-24"``.
-
-    Returns
-    -------
-    session : `ObservationSession` or `None`
-        The session, or `None`.
-    """
-    return next(
-        (
-            session
-            for session in api_root.planning.sessions.query()
-            if session_id in (session.id, session.night_date.isoformat())
-        ),
-        None,
-    )
-
-
 def _find_package(api_root: Any, package_id: str) -> Any:
-    """Look up an observation package by id.
+    """Look up a night's package by its id or its night.
 
     Parameters
     ----------
     api_root : `Wayfinder`
         The server's API object.
     package_id : `str`
-        The package's id.
+        The package's id, or its observing night such as ``"2026-09-24"``.
 
     Returns
     -------
     package : `ObservationPackage` or `None`
-        The package, dismissed ones included, or `None`.
+        The package, or `None`.
     """
-    return api_root.planning.packages.get(package_id)
+    packages = api_root.planner.packages
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", package_id):
+        return next(iter(packages.query(night=package_id)), None)
+    return packages.get(package_id)
+
+
+def _find_observation(api_root: Any, observation_id: str) -> Any:
+    """Look up an observation by its id.
+
+    Parameters
+    ----------
+    api_root : `Wayfinder`
+        The server's API object.
+    observation_id : `str`
+        The observation's id.
+
+    Returns
+    -------
+    observation : `Observation` or `None`
+        The observation, or `None`.
+    """
+    return api_root.planner.observations.get(observation_id)
 
 
 def _find_sky_object(api_root: Any, name: str) -> Any:
@@ -354,7 +350,7 @@ SUBJECT_KINDS: dict[tuple[str, str], SubjectKind] = {
         ),
         SubjectKind("astrometricslib", "Camera", "camera", _find_camera),
         SubjectKind("astrometricslib", "JobSummary", "job", _find_job),
-        SubjectKind("wayfindinglib", "ObservationSession", "observing session", _find_session),
+        SubjectKind("wayfindinglib", "Observation", "observation", _find_observation),
         SubjectKind("wayfindinglib", "ObservationPackage", "observation package", _find_package),
     )
 }

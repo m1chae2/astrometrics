@@ -8,17 +8,18 @@ its code lives today, so moving the code later changes this file only.
 
 from wayfindinglib.models.planning.deep_catalog import DeepCatalogEstimate, DeepCatalogStatus
 from wayfindinglib.models.planning.depth_goal import DepthGoalStatus
-from wayfindinglib.models.planning.mosaic import MosaicPanel, MosaicPlan
-from wayfindinglib.models.planning.observation_package import (
+from wayfindinglib.models.planning.framing import Framing, MosaicPanel
+from wayfindinglib.models.planning.observation import (
+    CapturedFrames,
     DitherConfig,
     ExposureRequest,
     FrameType,
-    PackageSuggestion,
+    ObservationPlan,
+    Suggestion,
 )
-from wayfindinglib.models.planning.sequence_plan import SequenceItem, SequencePlan
-from wayfindinglib.models.planning.sequence_summary import SequenceSummary
+from wayfindinglib.models.planning.observation_package import ChecklistItem
 from wayfindinglib.models.planning.sky_source import SkySource
-from wayfindinglib.models.planning.suggestion_log import PackageChange, SuggestionLogEntry
+from wayfindinglib.models.planning.suggestion_log import ObservationChange, SuggestionLogEntry
 from wayfindinglib.models.planning.visibility import (
     HorizonZone,
     MeridianStatus,
@@ -27,16 +28,9 @@ from wayfindinglib.models.planning.visibility import (
     VisibilityReport,
     VisibilitySpan,
 )
-from wayfindinglib.models.session.observation_session import (
-    ChecklistItem,
-    Framing,
-    PlanChange,
-    PlanChangeItem,
-    QueueRequest,
-    StartTimeMode,
-)
 
 __all__ = [
+    "CapturedFrames",
     "ChecklistItem",
     "DeepCatalogEstimate",
     "DeepCatalogStatus",
@@ -48,19 +42,12 @@ __all__ = [
     "HorizonZone",
     "MeridianStatus",
     "MosaicPanel",
-    "MosaicPlan",
     "NightConditions",
     "ObjectVisibility",
-    "PackageChange",
-    "PackageSuggestion",
-    "PlanChange",
-    "PlanChangeItem",
-    "QueueRequest",
-    "SequenceItem",
-    "SequencePlan",
-    "SequenceSummary",
+    "ObservationChange",
+    "ObservationPlan",
     "SkySource",
-    "StartTimeMode",
+    "Suggestion",
     "SuggestionLogEntry",
     "VisibilityReport",
     "VisibilitySpan",

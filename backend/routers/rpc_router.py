@@ -258,21 +258,20 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # flat and bias frames. With `save` true it writes the camera profile in
     # the config (after a backup), so the AI's read-only profile withholds it.
     "calibration:measure_sensor_noise": ("calibration_service", "measure_sensor_noise"),
-    # Mosaics
+    # The panels of a mosaic
     "mosaic:preview": ("mosaic_service", "preview_mosaic"),
-    "mosaic:create": ("mosaic_service", "create_mosaic"),
-    # Night plan and observation packages. `plan:list_packages` lists the
-    # package library and `plan:current_session` reads tonight's session.
-    # `plan:tick_checklist_item` writes and sends the `plan:changed` event;
-    # `plan:edit_package` and `plan:create_package` send `packages:changed`;
-    # a stale `expected_revision` answers with the `conflict` error and the
-    # current revision in its details. Writes, so the AI's read-only profile
-    # withholds them.
-    "plan:current_session": ("plan_service", "current_session"),
-    "plan:list_packages": ("plan_service", "list_packages"),
-    "plan:package_for_target": ("plan_service", "package_for_target"),
-    "plan:create_package": ("plan_service", "create_package"),
+    # The plan of a night. `plan:current_package` reads tonight's package and
+    # `plan:list_observations` the observations, planned, suggested and past.
+    # A write to the package sends the `plan:changed` event, a write to an
+    # observation `observations:changed`; a stale `expected_revision` answers
+    # with the `conflict` error and the current revision in its details.
+    "plan:current_package": ("plan_service", "current_package"),
     "plan:edit_package": ("plan_service", "edit_package"),
+    "plan:add_to_tonight": ("plan_service", "add_to_tonight"),
+    "plan:list_observations": ("plan_service", "list_observations"),
+    "plan:create_observation": ("plan_service", "create_observation"),
+    "plan:plan_again": ("plan_service", "plan_again"),
+    "plan:edit_observation": ("plan_service", "edit_observation"),
     "plan:refresh_suggestions": ("plan_service", "refresh_suggestions"),
     "plan:tick_checklist_item": ("plan_service", "tick_checklist_item"),
     # Quality advice and night history. Reads only; each kind has its own
@@ -288,16 +287,10 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "history:live_session_status": ("advisory_service", "get_live_session_status"),
     "observatory:safety_status": ("advisory_service", "get_safety_status"),
     "calibration:query": ("calibration_service", "query"),
-    # Sequencer queue
-    "sequencer:get_queue": ("target_imaging_executor", "get_queue"),
-    "sequencer:create_plan": ("target_imaging_executor", "create_plan"),
-    "sequencer:add": ("target_imaging_executor", "enqueue_sequence"),
-    "sequencer:remove": ("target_imaging_executor", "remove_from_queue"),
-    "sequencer:reorder": ("target_imaging_executor", "reorder"),
+    # Running tonight's package
     "sequencer:begin": ("target_imaging_executor", "begin_imaging"),
     "sequencer:pause": ("target_imaging_executor", "pause_imaging"),
     "sequencer:abort": ("target_imaging_executor", "abort_imaging"),
-    "sequencer:modify": ("target_imaging_executor", "modify_queue_item"),
 }
 
 #: Methods that spend seconds of pure Python work on a large library: they
@@ -513,7 +506,7 @@ rpc_registry = RPCHandlerRegistry()
 #: `None` means the method sends no event of its own here: a background job
 #: that announces its result when it ends (see `startup.publish_running_jobs`),
 #: or a write whose service already sends a more exact event
-#: (``plan:changed``, ``packages:changed``, ``quality:measured``,
+#: (``plan:changed``, ``observations:changed``, ``quality:measured``,
 #: ``library:frames_updated``).
 LIBRARY_WRITE_METHODS: dict[str, str | None] = {
     # Targets and their frames
@@ -524,7 +517,6 @@ LIBRARY_WRITE_METHODS: dict[str, str | None] = {
     "target:refresh": "targets",
     "target:put_back_frames": "targets",
     "images:delete": "targets",
-    "mosaic:create": "targets",
     "advisory:set_depth_goal": "targets",
     # Stars
     "astronomy:save": "stars",
@@ -543,8 +535,11 @@ LIBRARY_WRITE_METHODS: dict[str, str | None] = {
     "quality:record_frame_measurements": None,
     "calibration:measure_sensor_noise": None,
     # Planning and control records (the services send their own events)
-    "plan:create_package": None,
     "plan:edit_package": None,
+    "plan:add_to_tonight": None,
+    "plan:create_observation": None,
+    "plan:plan_again": None,
+    "plan:edit_observation": None,
     "plan:refresh_suggestions": None,
     "plan:tick_checklist_item": None,
 }

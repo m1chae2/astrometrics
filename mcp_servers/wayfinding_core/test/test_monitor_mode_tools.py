@@ -247,16 +247,16 @@ def test_every_refused_command_has_sample_arguments() -> None:
 async def test_every_command_tool_is_refused_or_quiet_in_monitor_mode(server: tuple, tool_name: str) -> None:
     """A command tool answers `permission_denied` and sends nothing.
 
-    `execution.run` records instead of refusing. Its queue cannot be
+    `execution.run` records instead of refusing. Its package cannot be
     built from the public API without an active rig, so here it only proves
-    that an unknown session sends nothing; the library test runs a real
-    queue. A tool whose argument JSON cannot carry fails early. All must
+    that an unknown package sends nothing; the library test runs a real
+    package. A tool whose argument JSON cannot carry fails early. All must
     send nothing.
     """
     registry, _wayfinder, recorder = server
     arguments = dict(SAMPLE_ARGUMENTS[tool_name])
     if tool_name in QUIET_BUT_NOT_REFUSED_TOOLS:
-        arguments["session"] = "no-such-session"
+        arguments["package"] = "no-such-package"
 
     content = await registry.execute(tool_name, arguments)
 

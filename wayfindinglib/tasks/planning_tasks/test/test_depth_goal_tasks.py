@@ -18,7 +18,7 @@ from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.reports import MeasurementStatus, QualityMeasurement, SubjectLevel
 from wayfindinglib.analytics.result_quality.noise_forecast import BEST_CASE_TEXT, StackDepth
-from wayfindinglib.analytics.test.frame_counting_helpers import FakeLibrary
+from wayfindinglib.analytics.test.frame_library_helpers import FakeLibrary
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.models.planning.depth_goal import DepthGoalState, DepthLevel
 from wayfindinglib.tasks.planning_tasks import depth_goal_tasks as tasks

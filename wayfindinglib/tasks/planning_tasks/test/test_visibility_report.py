@@ -1,4 +1,4 @@
-"""Tests for the visibility report behind `ObservationPlanning.get_visibility`.
+"""Tests for the visibility report behind ``planner.sky.get_visibility``.
 
 The report is checked against facts that can be worked out by hand: an
 object that crosses the meridian a known time after the start, a blocked

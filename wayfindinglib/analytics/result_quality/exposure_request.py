@@ -25,7 +25,7 @@ declare ``package_row`` gives no row.
 
 from astrometricslib import CaptureSetting, FilterType
 from wayfindinglib.analytics.result_quality.all_rules import ALL_RULES
-from wayfindinglib.models.planning.observation_package import ExposureRequest, FrameType
+from wayfindinglib.models.planning.observation import ExposureRequest, FrameType
 from wayfindinglib.models.quality.statements import TargetStatement
 
 __all__ = ["exposure_request_from_statement", "normalize_filter_name"]

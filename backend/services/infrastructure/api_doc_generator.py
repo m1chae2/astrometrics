@@ -401,7 +401,7 @@ def generate_api_index() -> str:
         ")",
         "",
         "# Check visibility from your observatory location",
-        "report = wayfinder.planning.sky.get_visibility([target])",
+        "report = wayfinder.planner.sky.get_visibility([target])",
         'print(f"Altitude now: {report.objects[0].altitude_deg:.1f} degrees")',
         "```",
         "",
@@ -416,7 +416,7 @@ def generate_api_index() -> str:
         ),
         (
             "- **[Wayfinding Library (`wayfindinglib`)](api/wayfindinglib.rst)**: Detailed reference "
-            "covering `Wayfinder`, `Observatory`, `ObservationPlanning`, "
+            "covering `Wayfinder`, `Observatory`, `Planner`, "
             "`ObservationExecution`, and drivers."
         ),
         (
@@ -643,7 +643,7 @@ def generate_wayfindinglib_docs() -> str:
         "",
         "- [Primary Facade: `Wayfinder`](#class-wayfinder)",
         "- [Observatory: `observatory`](#class-observatory)",
-        "- [Observation Planning: `ObservationPlanning`](#class-observationplanning)",
+        "- [Planner: `planner`](#class-planner)",
         "- [Observation Execution: `ObservationExecution`](#class-observationexecution)",
         "- [Observation Review: `ObservationReview`](#class-observationreview)",
         "- [Public Modules](#public-modules)",
@@ -677,27 +677,15 @@ def generate_wayfindinglib_docs() -> str:
         sections.append(format_class_markdown(child_class, display_title=f"observatory.{child_name}"))
         sections.append("\n---\n")
 
-    # 3. ObservationPlanning
-    sections.append('<a id="class-observationplanning"></a>')
-    plan_cls = getattr(wayfindinglib, "ObservationPlanning", None)
-    if plan_cls:
-        sections.append(
-            format_class_markdown(
-                plan_cls,
-                display_title="ObservationPlanning",
-            )
-        )
+    # 3. Planner
+    sections.append('<a id="class-planner"></a>')
+    planner_cls = importlib.import_module("wayfindinglib.api.planner").Planner
+    sections.append(format_class_markdown(planner_cls, display_title="planner"))
+    sections.append("\n---\n")
+    # The methods live on the four groups, such as `planner.sky`.
+    for child_name, child_class in _class_hints(planner_cls).items():
+        sections.append(format_class_markdown(child_class, display_title=f"planner.{child_name}"))
         sections.append("\n---\n")
-        # The methods live on the four objects, such as `planning.sky`; the
-        # class annotations name each object's class.
-        for child_name, child_class in _class_hints(plan_cls).items():
-            sections.append(
-                format_class_markdown(
-                    child_class,
-                    display_title=f"planning.{child_name}",
-                )
-            )
-            sections.append("\n---\n")
 
     # 4. ObservationExecution
     sections.append('<a id="class-observationexecution"></a>')

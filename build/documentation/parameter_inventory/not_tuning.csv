@@ -600,7 +600,7 @@ wayfindinglib/analytics/result_quality/sky_model.py,MOON_PHASE_LINEAR_COEFFICIEN
 wayfindinglib/analytics/result_quality/sky_model.py,MOON_PHASE_MAGNITUDE_OFFSET,Krisciunas and Schaefer literature constant
 wayfindinglib/analytics/result_quality/sky_model.py,MOON_PHASE_QUARTIC_COEFFICIENT,Krisciunas and Schaefer literature constant
 wayfindinglib/analytics/result_quality/sky_model.py,RAYLEIGH_OFFSET,Literature scattering constant
-wayfindinglib/analytics/session_progress.py,IMAGING_NOW_WINDOW_SECONDS,Display window; plumbing
+wayfindinglib/analytics/observation_reading.py,IMAGING_NOW_WINDOW_SECONDS,Display window; plumbing
 wayfindinglib/analytics/tracking_risk.py,DEC_STEP_DEG,Grid spacing for risk map; resolution only
 wayfindinglib/analytics/tracking_risk.py,HA_STEP_DEG,Grid spacing for risk map; resolution only
 wayfindinglib/analytics/unguided_mount_error.py,_GRID_OVERSAMPLING,numerical grid resolution
@@ -611,18 +611,17 @@ wayfindinglib/api/observatory/internal_calls.py,InternalCalls.query_guider_calib
 wayfindinglib/api/observatory/imaging.py,ImagingControl.capture.count,Frame count; 1 means one frame
 wayfindinglib/api/observatory/imaging.py,ImagingControl.capture.delay_s,Delay between frames; 0 means none
 wayfindinglib/api/observatory/internal_calls.py,InternalCalls.query_focus_models.offset,Query paging offset; 0 means from the first item
-wayfindinglib/api/execution.py,ObservationExecution.create_recorder.snapshot_interval_s,Recording cadence; plumbing
-wayfindinglib/api/planning/catalogs.py,PlanningCatalogs.query.offset,Paging start that callers pass; 0 is the first match
-wayfindinglib/api/planning/catalogs.py,PlanningCatalogs.query_sources.radius_deg,Search radius a caller passes; 1 degree is only a starting view
-wayfindinglib/api/planning/packages.py,PlanningPackages.create.priority,0 is the neutral priority; the caller sets the order
-wayfindinglib/api/planning/packages.py,PlanningPackages.query.offset,Paging start that callers pass; 0 is the first match
-wayfindinglib/api/planning/packages.py,PlanningPackages.query_suggestion_log.offset,Paging start that callers pass; 0 is the first match
-wayfindinglib/api/planning/sessions.py,PlanningSessions.query.offset,Paging start that callers pass; 0 is the first match
-wayfindinglib/api/planning/sky.py,PlanningSky.get_panels.cols,Grid size the caller chooses; 1 is a single panel
-wayfindinglib/api/planning/sky.py,PlanningSky.get_panels.overlap_pct,0 means no overlap; the caller passes the overlap
-wayfindinglib/api/planning/sky.py,PlanningSky.get_panels.rotation_deg,0 means no rotation; the caller passes the angle
-wayfindinglib/api/planning/sky.py,PlanningSky.get_panels.rows,Grid size the caller chooses; 1 is a single panel
-wayfindinglib/api/planning/sky.py,PlanningSky.get_visibility.minimum_altitude_deg,0 is the horizon; callers pass the site limit
+wayfindinglib/api/execution.py,ObservationExecution._create_recorder.snapshot_interval_s,Recording cadence; plumbing
+wayfindinglib/api/planner/catalogs.py,PlannerCatalogs.query.offset,Paging start that callers pass; 0 is the first match
+wayfindinglib/api/planner/catalogs.py,PlannerCatalogs.query_sources.radius_deg,Search radius a caller passes; 1 degree is only a starting view
+wayfindinglib/api/planner/observations.py,PlannerObservations.query.offset,Paging start that callers pass; 0 is the first match
+wayfindinglib/api/planner/packages.py,PlannerPackages.query.offset,Paging start that callers pass; 0 is the first match
+wayfindinglib/api/planner/packages.py,PlannerPackages.query_suggestion_log.offset,Paging start that callers pass; 0 is the first match
+wayfindinglib/api/planner/sky.py,PlannerSky.get_panels.cols,Grid size the caller chooses; 1 is a single panel
+wayfindinglib/api/planner/sky.py,PlannerSky.get_panels.overlap_pct,0 means no overlap; the caller passes the overlap
+wayfindinglib/api/planner/sky.py,PlannerSky.get_panels.rotation_deg,0 means no rotation; the caller passes the angle
+wayfindinglib/api/planner/sky.py,PlannerSky.get_panels.rows,Grid size the caller chooses; 1 is a single panel
+wayfindinglib/api/planner/sky.py,PlannerSky.get_visibility.minimum_altitude_deg,0 is the horizon; callers pass the site limit
 wayfindinglib/api/review/alignment.py,ReviewAlignment.query_nights.offset,Pagination start; 0 means from the first row
 wayfindinglib/api/review/guiding.py,ReviewGuiding.query_runs.offset,Pagination start; 0 means from the first row
 wayfindinglib/api/review/nights.py,ReviewNights.query.offset,Pagination start; 0 means from the first row
@@ -788,16 +787,14 @@ wayfindinglib/tasks/control_tasks/session_analysis_tasks.py,_SAMPLE_READ_LIMIT,R
 wayfindinglib/tasks/control_tasks/target_changes.py,POSITION_WINDOW_SECONDS,Poll window; plumbing
 wayfindinglib/tasks/execution_tasks/queue_runner.py,POLL_SECONDS,Queue poll interval
 wayfindinglib/tasks/execution_tasks/session_execution.py,build_recorder.snapshot_interval_s,Recording cadence; plumbing
-wayfindinglib/tasks/execution_tasks/session_recorder.py,ObservationSessionRecorder.__init__.snapshot_interval_seconds,Recording cadence; plumbing
+wayfindinglib/tasks/execution_tasks/session_recorder.py,WeatherRecorder.__init__.snapshot_interval_seconds,Recording cadence; plumbing
 wayfindinglib/tasks/planning_tasks/catalog_answers.py,query_catalogs.offset,Paging start that callers pass; 0 is the first match
 wayfindinglib/tasks/planning_tasks/catalog_answers.py,query_sources.radius_deg,Search radius a caller passes; 1 degree is only a starting view
 wayfindinglib/tasks/planning_tasks/depth_goal_tasks.py,DEPTH_GOAL_CACHE_MAXIMUM_ENTRIES,Plumbing: cache size
 wayfindinglib/tasks/planning_tasks/mosaic_tasks.py,calculate_panels.rotation_deg,0 means no rotation; the caller passes the angle
-wayfindinglib/tasks/planning_tasks/package_records.py,create_package.priority,0 is the neutral priority; the caller sets the order
+wayfindinglib/tasks/planning_tasks/observation_records.py,query_observations.offset,Paging start that callers pass; 0 is the first match
 wayfindinglib/tasks/planning_tasks/package_records.py,query_packages.offset,Paging start that callers pass; 0 is the first match
-wayfindinglib/tasks/planning_tasks/package_records.py,query_suggestion_log.offset,Paging start that callers pass; 0 is the first match
-wayfindinglib/tasks/planning_tasks/scheduling.py,_DEFAULT_STEP_MINUTES,Unused in file; step default dead
-wayfindinglib/tasks/planning_tasks/session_records.py,query_sessions.offset,Paging start that callers pass; 0 is the first match
+wayfindinglib/tasks/planning_tasks/suggestion_refresh.py,query_suggestion_log.offset,Paging start that callers pass; 0 is the first match
 wayfindinglib/tasks/planning_tasks/sky_answers.py,get_panels.cols,Grid size the caller chooses; 1 is a single panel
 wayfindinglib/tasks/planning_tasks/sky_answers.py,get_panels.overlap_pct,0 means no overlap; the caller passes the overlap
 wayfindinglib/tasks/planning_tasks/sky_answers.py,get_panels.rotation_deg,0 means no rotation; the caller passes the angle

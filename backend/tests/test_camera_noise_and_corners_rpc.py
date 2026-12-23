@@ -17,7 +17,7 @@ from backend.services.observatory.mosaic_service import MosaicService
 from wayfindinglib._internal.observatory import EquipmentStatus, ObservatoryStatus
 from wayfindinglib._internal.planning import MosaicPanel
 from wayfindinglib.api.observatory import Observatory
-from wayfindinglib.api.planning.sky import PlanningSky
+from wayfindinglib.api.planner.sky import PlannerSky
 
 
 def test_list_cameras_reads_the_camera_profiles_section_and_keeps_the_noise() -> None:
@@ -46,9 +46,9 @@ def test_mosaic_preview_returns_the_panels_with_their_corners() -> None:
         panel_id="P1_1",
         corners=corners,
     )
-    planning = SimpleNamespace(sky=create_autospec(PlanningSky, instance=True))
+    planning = SimpleNamespace(sky=create_autospec(PlannerSky, instance=True))
     planning.sky.get_panels.return_value = [panel]
-    result = MosaicService(SimpleNamespace(planning=planning)).preview_mosaic(
+    result = MosaicService(SimpleNamespace(planner=planning)).preview_mosaic(
         10.0, 20.0, {"rows": 1, "cols": 1, "overlap": 0}, rotation_deg=15.0
     )
     assert [c.model_dump() for c in result[0].corners] == corners

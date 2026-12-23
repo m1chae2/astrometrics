@@ -13,7 +13,7 @@ The Execution Queue runs across the top. Below it, the left column holds the Obs
 | Control | Action |
 | --- | --- |
 | Queue cards | One card for each observation in tonight's package, in order. A card shows the target name, the total exposure time, the status and the frame progress. A click shows the observation in the editor. Drag cards to reorder. × takes an observation out after confirmation, and it stays in the Planned list. A card that has pictures cannot be edited or taken out |
-| Status | A chip on each card: Planned, Imaging now, Complete or Incomplete. A progress bar reads, for example, 12 of 20 frames. An incomplete card says why. The status is counted from the frames that have arrived in the library, so it is right whether the app or Ekos runs the night |
+| Status | A chip on each card: Planned, Imaging now, Waiting for download, Complete or Incomplete. Waiting for download means that all pictures are taken but still on the telescope computer. A progress bar reads, for example, 12 of 20 frames. An incomplete card says why. The status is counted from the frames that have arrived in the library, so it is right whether the app or Ekos runs the night |
 | Start Imaging Session | Takes tonight's observations in order with the app's own sequencer. Only the exposures that are missing are taken. It is grayed out while Ekos controls the equipment and when nothing is planned |
 | Pause Session | Ends the run after the observation being taken. Start Imaging Session goes on with the rest |
 | Stop Session | After confirmation, ends the run after the observation being taken. The ones not yet taken stay planned. It does not stop the mount or the guider |

@@ -123,7 +123,7 @@ def test_only_the_users_own_packages_are_kept(
     assert own.plan.exposures[0].count == 5
     assert own.plan.dither.every_n_frames == 2
     assert (own.notes, accepted.notes) == ("Low in the north.", "Globular.")
-    assert accepted.suggestion.source_key == "rules|M 13"
+    assert accepted.suggestion.reason == "Too noisy."
     # The night with 3 of its 5 frames is the first that needs the plan.
     assert (own.night, accepted.night) == ("2026-10-24", None)
     assert not _tables(butler) & set(migrate_plans.OLD_TABLES)

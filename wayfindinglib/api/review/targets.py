@@ -1,8 +1,8 @@
 """Purpose: `ReviewTargets`, judgments of a target's data (``review.targets``).
 
 Description: Judges the data of a target that exist already. The report is
-worked out on demand and never stored. The advice that looks ahead (tonight's
-ranking) is in `planner`.
+worked out on demand and never stored. The advice that looks ahead
+(`planner.suggest`) is in `planner`.
 """
 
 from __future__ import annotations

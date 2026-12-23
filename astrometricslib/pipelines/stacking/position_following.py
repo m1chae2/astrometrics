@@ -1,7 +1,7 @@
 """Purpose: Follow positions from one image to another, by records or stars.
 
 Description: `map_positions` is the owner behind
-``astrometrics.quality.frames.map_positions``. It follows each position with
+``astrometrics.visualization.map_positions``. It follows each position with
 the plate solutions and the stack records first
 (`pipelines.shared.position_mapping.map_position`), which read only headers
 and small files. When they give only a guess between two different frames of
@@ -42,7 +42,7 @@ def map_positions(
 ) -> MappedPositions:
     """Find where positions of one image lie on another image.
 
-    The owner of ``astrometrics.quality.frames.map_positions``. The plate
+    The owner of ``astrometrics.visualization.map_positions``. The plate
     solutions and the stack records are tried first (`map_position`), since
     they read only headers and small files. When they give only a guess
     (``"same pixel"`` between two different files) and the two images are

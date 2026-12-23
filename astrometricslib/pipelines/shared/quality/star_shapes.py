@@ -171,6 +171,8 @@ class StarShapes:
         `star_count` that Siril did not call exactly round.
     listed_star_count : `int`
         All the stars of Siril's list, the saturated ones included.
+    saturated_star_count : `int`
+        Those of `listed_star_count` that are clipped.
     reason : `str`
         Why values are missing, or an empty string.
     stars : `tuple` [`ListedStar`, ...]
@@ -189,6 +191,7 @@ class StarShapes:
     star_count: int = 0
     stretched_star_count: int = 0
     listed_star_count: int = 0
+    saturated_star_count: int = 0
     reason: str = ""
     stars: tuple[ListedStar, ...] = ()
     shape_px: tuple[int, int] | None = None
@@ -264,11 +267,13 @@ def summarize_star_list(star_list: StarList | None) -> StarShapes:
     unsaturated = sorted(
         (star for star in star_list.stars if not star.is_saturated), key=lambda star: star.peak, reverse=True
     )
+    saturated_count = len(star_list.stars) - len(unsaturated)
     stars = tuple(unsaturated[: resolve(STAR_SHAPE_STAR_COUNT).value])
     if len(stars) < minimum_star_count:
         return StarShapes(
             star_count=len(stars),
             listed_star_count=len(star_list.stars),
+            saturated_star_count=saturated_count,
             reason=(
                 f"Siril found {len(star_list.stars)} stars, {len(stars)} of them not saturated; at least "
                 f"{minimum_star_count} are needed"
@@ -304,6 +309,7 @@ def summarize_star_list(star_list: StarList | None) -> StarShapes:
         star_count=len(stars),
         stretched_star_count=len(stretched),
         listed_star_count=len(star_list.stars),
+        saturated_star_count=saturated_count,
         reason=reason,
         stars=stars,
         shape_px=star_list.shape_px,

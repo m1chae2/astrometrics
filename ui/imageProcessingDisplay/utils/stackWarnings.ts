@@ -28,6 +28,8 @@ const STACK_WARNING_TITLES: Record<string, string> = {
     'stacking.gate_exposure_group_linearity': 'Exposure group left out',
     'stacking.gate_exposure_groups_combined': 'Exposure group not combined',
     'stacking.gate_raw_frame_clipping': 'Raw frames cut off at zero',
+    'stacking.gate_brightest_star_clipping': 'Brightest star too bright for the exposure',
+    'stacking.gate_stretched_stars': 'Stretched stars',
     'stacking.gate_rejected_pixel_fraction': 'Many rejected pixels',
     'stacking.gate_stack_sharpness': 'Stars wider than expected',
     'stacking.gate_spectral_registration': 'Spectral frames may be misaligned',

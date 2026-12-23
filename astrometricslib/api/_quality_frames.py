@@ -1,11 +1,10 @@
 """Purpose: `QualityFrames` and `QualityStacks`, the live quality checks.
 
 Description: `QualityFrames` is ``astrometrics.quality.frames``. It measures
-raw frames (in the library or not), records a target's frame measurements,
-picks a typical frame to blink a frame against, and follows positions from
-one image to another. `QualityStacks` is ``astrometrics.quality.stacks``. It
-measures a stack and compares it with another. Each method is a thin wrapper
-of one owner function, which its docstring names.
+raw frames (in the library or not) and records a target's frame measurements.
+`QualityStacks` is ``astrometrics.quality.stacks``. It gives a text that
+changes when the library's stack data do. Each method is a thin wrapper of one
+owner function, which its docstring names.
 """
 
 import os
@@ -18,14 +17,11 @@ from astrometricslib.foundation.arguments import check_include
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.jobs.runner import background_job
-from astrometricslib.models.quality.blink_pair import BlinkPair
 from astrometricslib.models.quality.frame_measurement_summary import FrameMeasurementSummary
-from astrometricslib.models.quality.position_mapping import MappedPositions
-from astrometricslib.models.quality.quality_reports import FrameQualityReport, StackQualityReport
+from astrometricslib.models.quality.quality_reports import FrameQualityReport
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.shared.api_arguments import TargetLookup
 from astrometricslib.pipelines.shared.frame_choice import FrameChoice
-from astrometricslib.pipelines.shared.position_mapping import RecordCache
 
 __all__ = ["QualityFrames", "QualityStacks"]
 
@@ -55,7 +51,7 @@ def _check_target(target: Target) -> Target:
 
 
 class QualityFrames:
-    """Measure and record raw frames, and follow positions between images.
+    """Measure and record raw frames.
 
     Parameters
     ----------
@@ -81,7 +77,6 @@ class QualityFrames:
         self._targets = targets
         self._calibration_library_provider = calibration_library
         self._drivers = drivers
-        self._record_cache = RecordCache()
 
     def _calibration_library(self) -> Any:
         """Give the calibration library, which holds the bias frames.
@@ -272,114 +267,18 @@ class QualityFrames:
             save_target=None if targets is None else lambda: save_quality_stamps(targets, target),
         )
 
-    def get_blink_partner(self, target: Target, path: str) -> BlinkPair:
-        """Pick a typical frame and a reference star to blink a frame against.
-
-        Owner:
-            astrometricslib.pipelines.stacking.pre_processing.blink_pair.find_blink_partner
-
-        Nothing is stored. The typical frame is the frame of the same session
-        (the batch the set-aside step judges the frame in) whose stored
-        ``frame.star_elongation`` and ``frame.sky_unevenness`` lie closest to
-        the session medians. The reference star is a bright, isolated,
-        unsaturated star near the frame center, chosen with the rules of the
-        star-shape measurement. Its position in the typical frame is found by
-        matching the two frames' stars. The frame may be one in the stack or
-        one the stacker set aside.
-
-        Parameters
-        ----------
-        target : `Target`
-            The target.
-        path : `str`
-            The frame to examine.
-
-        Returns
-        -------
-        pair : `BlinkPair`
-            Fields: ``found``, ``reason``, ``path``, ``typical_path``,
-            ``star_x`` and ``star_y`` (the star in ``path``),
-            ``typical_star_x`` and ``typical_star_y`` (the same star in the
-            typical frame), all in 1-based pixels, then ``turned``,
-            ``votes``, ``session_frame_count`` and the frame size ``width``
-            and ``height``. When nothing could be found, ``found`` is
-            `False` and ``reason`` says why.
-
-        Notes
-        -----
-        Raises `NotFoundError` if the frame file does not exist.
-        """
-        from astrometricslib.pipelines.stacking.pre_processing.blink_pair import find_blink_partner
-
-        return find_blink_partner(_check_target(target), path, self._config)
-
-    def map_positions(
-        self, from_path: str, to_path: str, *, points: Sequence[tuple[float, float]] | None = None
-    ) -> MappedPositions:
-        """Find where positions of one image lie on another image.
-
-        Owner:
-            astrometricslib.pipelines.stacking.position_following.map_positions
-
-        Nothing is stored. The viewer uses this to follow a measured star
-        when the image on screen changes. It tries, in order: the sky
-        position (both images plate solved), a stack's registration record
-        (frame to stack, stack to frame, frame to frame, or those chained
-        through the sky for frames of two stacks), and, between two frames
-        of one size that nothing else links, matching the frames' bright
-        stars the way the set-aside check's pointing check does (trying the
-        second frame as it is and turned half a revolution). The first two
-        read only headers and small files, so they are fast; star matching
-        reads both frames' pixels. When nothing applies, the same pixel is
-        given as a guess. The answer says which method was used.
-
-        Parameters
-        ----------
-        from_path, to_path : `str`
-            The two FITS images.
-        points : `Sequence` [`tuple` [`float`, `float`]], optional
-            The ``(x, y)`` positions on the first image, in 1-based pixels
-            (as in FITS and DS9). The center of the first image when left
-            out.
-
-        Returns
-        -------
-        mapping : `MappedPositions`
-            ``method`` (``"sky"``, ``"stack alignment"``, ``"stack alignment
-            + sky"``, ``"star matching"``, ``"same pixel"`` or ``"none"``),
-            ``note``, and ``points``, each with ``x``, ``y``, ``mapped_x``
-            and ``mapped_y`` (1-based pixels on the second image, `None`
-            when the position cannot be followed, such as a frame Siril left
-            out of its stack) and ``inside``.
-
-        Notes
-        -----
-        Raises `NotFoundError` if an image file does not exist.
-        """
-        from astrometricslib.pipelines.stacking.position_following import map_positions
-
-        roots = [
-            os.path.join(str(self._config.get_library_path()), "stacks"),
-            str(self._config.get_stacks_path()),
-        ]
-        roots = list(dict.fromkeys(os.path.realpath(root) for root in roots))
-        return map_positions(from_path, to_path, points, roots, self._record_cache)
-
 
 class QualityStacks:
-    """Measure stacks and record the noise of stacks of parts of a stack.
+    """Say when the library's stack data have changed.
 
     Parameters
     ----------
     config : `AppConfiguration`
         The application settings.
-    drivers : `Drivers`, optional
-        The outside services, for plate solves and the stacker.
     """
 
-    def __init__(self, config: AppConfiguration, drivers: Drivers | None = None) -> None:
+    def __init__(self, config: AppConfiguration) -> None:
         self._config = config
-        self._drivers = drivers
 
     def get_data_version(self) -> str:
         """Give a short text that changes whenever the library's stack data do.
@@ -402,76 +301,3 @@ class QualityStacks:
         from astrometricslib.pipelines.shared.data_version_texts import get_stack_data_version
 
         return get_stack_data_version(self._config)
-
-    @background_job("diagnostics", grace_period_seconds=20.0)
-    def measure(
-        self,
-        target_or_path: Target | str,
-        *,
-        stack: str | None = None,
-        include: Sequence[str] | None = None,
-        compare_to: str | None = None,
-    ) -> StackQualityReport:
-        """Measure a stack, and optionally compare it with another stack.
-
-        Owner:
-            astrometricslib.pipelines.stacking.post_processing.stack_measurement.measure_stack
-
-        The comparison measures both stacks the same way: the sky level (the
-        median of the usable pixels), the noise in empty sky, how flat the
-        sky is across the frame, and star width. The noise is the number the
-        target report stores (``stacking.empty_aperture_noise_normalized``),
-        measured in the apertures the library stack chose. Each stack's
-        reference frame and trimmed edges come from its registration record;
-        the report says when they could not be recovered. A number that
-        cannot be measured is reported as not measured, with the reason. A
-        failed plate solve can take about ten minutes. A fine-grain pixel
-        noise is kept and labelled. The result gives the numbers, the change
-        in each, and a plain sentence for each. It does not pick a winner,
-        because that depends on what the change was for. New flats should
-        lower the flatness number and leave the noise alone; more frames
-        should lower the noise and leave the flatness alone.
-
-        Parameters
-        ----------
-        target_or_path : `Target` or `str`
-            A target, whose current stack to measure, or a stack's FITS file
-            (a path ending in ``.fit``, ``.fits`` or ``.fts``).
-        stack : `str`, optional
-            For a target: the path of another of its stacks, such as its
-            spectral stack (whose empty-sky noise is then reported as not
-            measured). The target's main imaging stack when left out.
-            Refused with a path.
-        include : `Sequence` [`str`], optional
-            Measurements to make: ``"fwhm"`` (median star width of the
-            brightest stars), ``"rejected_fraction"`` (from the rejection
-            map beside the stack) and ``"registration"`` (one row per frame
-            from the ``_Registration.seq`` file beside the stack).
-        compare_to : `str`, optional
-            ``"previous"`` compares with the stack the last restack kept in
-            the ``_previous`` folder. Any other text is the path of a stack
-            to compare with. The other stack is ``before``; this one is
-            ``after``.
-
-        Returns
-        -------
-        report : `StackQualityReport`
-            The measurements asked for and the comparison. The star width
-            names its estimator (``fwhm_estimator``, ``"stack Gaussian"``)
-            and gives ``fwhm_on_scale_px``, the width on the library's one
-            star-width scale; each compared stack does the same. The
-            registration rows carry Siril's own width
-            (``registration_fwhm_estimator``), which has no ratio to that
-            scale.
-
-        Notes
-        -----
-        Raises `InvalidArgumentError` if a section is unknown or ``stack`` is
-        given with a path, and `NotFoundError` if a stack file does not
-        exist or the target has no stack.
-        """
-        from astrometricslib.pipelines.stacking.post_processing.stack_measurement import measure_stack
-
-        return measure_stack(
-            target_or_path, stack=stack, include=include, compare_to=compare_to, drivers=self._drivers
-        )

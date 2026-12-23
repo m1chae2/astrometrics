@@ -1,13 +1,12 @@
 """Purpose: Read what the quality analyses need from the library, in one place.
 
-Description: The target dataset report and tonight's ranking (Planning), and
-the focus drift of a night (Control), work on the same kind of input: the
-stored measurements of frames, the capture setting each frame used, the time
-and direction of each frame, the observing site, an efficiency reference for
-each setting and a sky model for each piece of equipment. Before this module
-each of them read these in its own way, and the copies drifted apart. This
-module is the one builder. It is Foundation code, so Planning and Control can
-both call it without importing each other.
+Description: The target dataset report and the suggestions (Planning), and the
+focus drift of a night (Control), work on the same kind of input: the stored
+measurements of frames, the capture setting each frame used, the time and
+direction of each frame, the observing site, an efficiency reference for each
+setting and a sky model for each piece of equipment. This module is the one
+builder. It is Foundation code, so Planning and Control can both call it
+without importing each other.
 
 What is here:
 

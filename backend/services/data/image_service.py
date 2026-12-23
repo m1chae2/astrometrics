@@ -479,7 +479,7 @@ class ImageService:
         Returns
         -------
         result : `dict`
-            The library's answer (`quality.frames.map_positions`, for one
+            The library's answer (`visualization.map_positions`, for one
             point): ``x`` and ``y`` (1-based, on the second image), ``method``
             ("sky", "stack alignment", "stack alignment + sky", "star
             matching", "same pixel" or "none") and ``note``. When the
@@ -493,7 +493,7 @@ class ImageService:
         library's `NotFoundError`.
         """
         source, destination = self._resolve(from_path), self._resolve(to_path)
-        mapping = self._astrometrics.quality.frames.map_positions(
+        mapping = self._astrometrics.visualization.map_positions(
             source, destination, points=[(float(x), float(y))]
         )
         (point,) = mapping.points
@@ -541,7 +541,7 @@ class ImageService:
         `InvalidArgumentError` (`image_paths.resolve_allowed_image`).
         """
         resolved = self._resolve(path)
-        result = self._astrometrics.quality.blocks.measure_profile(
+        result = self._astrometrics.visualization.measure_star(
             resolved,
             (x, y),
             radius_px=radius_px,
@@ -570,7 +570,7 @@ class ImageService:
         Returns
         -------
         detections : `dict`
-            The measurement (`quality.blocks.measure_stars`): the stars (each
+            The measurement (`visualization.find_stars`): the stars (each
             with ``x``, ``y`` in 1-based pixels, ``flux``, ``merged`` and
             its ``point_source`` scores), their count, the kernel width used,
             the image's star width and the photometry circle radius.
@@ -585,7 +585,7 @@ class ImageService:
             resolved,
             self._detection_cache,
             self._detection_cache_lock,
-            lambda: self._astrometrics.quality.blocks.measure_stars(resolved).model_dump(),
+            lambda: self._astrometrics.visualization.find_stars(resolved).model_dump(),
         )
 
     @staticmethod

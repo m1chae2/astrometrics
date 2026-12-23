@@ -261,6 +261,8 @@ STACKING_GATE_LIGHT_TEMPERATURE_SPREAD = "stacking.gate_light_temperature_spread
 STACKING_GATE_EXPOSURE_GROUP_LINEARITY = "stacking.gate_exposure_group_linearity"
 STACKING_GATE_EXPOSURE_GROUPS_COMBINED = "stacking.gate_exposure_groups_combined"
 STACKING_GATE_RAW_FRAME_CLIPPING = "stacking.gate_raw_frame_clipping"
+STACKING_GATE_BRIGHTEST_STAR_CLIPPING = "stacking.gate_brightest_star_clipping"
+STACKING_GATE_STRETCHED_STARS = "stacking.gate_stretched_stars"
 STACKING_GATE_REJECTED_PIXEL_FRACTION = "stacking.gate_rejected_pixel_fraction"
 STACKING_GATE_STACK_SHARPNESS = "stacking.gate_stack_sharpness"
 STACKING_GATE_SPECTRAL_REGISTRATION = "stacking.gate_spectral_registration"
@@ -889,6 +891,18 @@ _GATE_CHECKS: tuple[CheckSpec, ...] = (
         (SubjectLevel.STACK,),
     ),
     CheckSpec(
+        STACKING_GATE_BRIGHTEST_STAR_CLIPPING,
+        "fraction",
+        "Whether a large share of the stars is too bright for the exposure of the frames.",
+        (SubjectLevel.STACK,),
+    ),
+    CheckSpec(
+        STACKING_GATE_STRETCHED_STARS,
+        "",
+        "Whether the stars of the frames that were stacked are stretched.",
+        (SubjectLevel.STACK,),
+    ),
+    CheckSpec(
         STACKING_GATE_REJECTED_PIXEL_FRACTION,
         "fraction",
         "Whether the stacker threw out too large a share of pixel values.",
@@ -1458,6 +1472,8 @@ GATE_METRIC_BY_NAME: dict[str, str] = {
     "exposure_group_linearity": STACKING_GATE_EXPOSURE_GROUP_LINEARITY,
     "exposure_groups_combined": STACKING_GATE_EXPOSURE_GROUPS_COMBINED,
     "raw_frame_clipping": STACKING_GATE_RAW_FRAME_CLIPPING,
+    "brightest_star_clipping": STACKING_GATE_BRIGHTEST_STAR_CLIPPING,
+    "stretched_stars": STACKING_GATE_STRETCHED_STARS,
     "rejected_pixel_fraction": STACKING_GATE_REJECTED_PIXEL_FRACTION,
     "stack_sharpness": STACKING_GATE_STACK_SHARPNESS,
     "spectral_registration": STACKING_GATE_SPECTRAL_REGISTRATION,

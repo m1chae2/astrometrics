@@ -22,7 +22,8 @@ warnings that are not gates: the sessions that had no comparison stars
 warning the run logged (`logged_warnings_notice_measurement`).
 """
 
-from collections.abc import Sequence
+import math
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from astrometricslib.foundation.parameters import resolve
@@ -55,6 +56,7 @@ from astrometricslib.pipelines.photometry.metrics import (
     PHOTOMETRY_GATE_DETECTABLE_AMPLITUDE,
     PHOTOMETRY_GATE_ENSEMBLE_FRAME_REJECTION,
     PHOTOMETRY_GATE_FLUX_UNCERTAINTY,
+    PHOTOMETRY_GATE_PERIOD_CYCLES,
     PHOTOMETRY_GATE_PHOTOMETRY_WORK,
     PHOTOMETRY_GATE_REGISTRATION_CORNER_DISPLACEMENT,
     PHOTOMETRY_GATE_SCATTER_POPULATION,
@@ -90,10 +92,16 @@ from astrometricslib.pipelines.photometry.processing.comparison_ensemble import 
     MINIMUM_COMPARISON_STARS,
     ComparisonSetResult,
 )
+from astrometricslib.pipelines.photometry.processing.periodicity_search import (
+    CYCLES_FOR_DETECTION,
+    VERDICT_DETECTED,
+    VERDICT_POSSIBLE,
+)
 from astrometricslib.pipelines.photometry.processing.variability_indices import (
     MINIMUM_STARS_FOR_NOISE_MODEL,
 )
 from astrometricslib.pipelines.photometry.run_warnings import LoggedWarning, SessionWithoutComparisonStars
+from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 from astrometricslib.pipelines.shared.quality.notices import notice_measurement
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     GateLimitSource,
@@ -260,6 +268,7 @@ VARIABILITY_DISCRIMINATION_GATE_NAME = "variability_discrimination"
 DETECTABLE_AMPLITUDE_GATE_NAME = "detectable_amplitude"
 FLUX_UNCERTAINTY_GATE_NAME = "flux_uncertainty"
 TARGET_CROWDING_GATE_NAME = "target_crowding"
+PERIOD_CYCLES_GATE_NAME = "period_cycles"
 
 # How the comparison_ensemble gate words the limit on the size of a set. The
 # stored measurement of that gate always uses it, whichever test failed.
@@ -293,6 +302,7 @@ def photometry_run_gates(
     errors_assume_unit_gain: bool = False,
     errors_assume_zero_read_noise: bool = False,
     target_crowding: TargetCrowding | None = None,
+    period_cycles: Mapping[str, float] | None = None,
 ) -> list[GateResult]:
     """Build the gates for one photometry run.
 
@@ -366,11 +376,14 @@ def photometry_run_gates(
     target_crowding : `TargetCrowding`, optional
         What the reference frame says about the run's target star. `None`
         when the run has no single target star.
+    period_cycles : `Mapping` [`str`, `float`], optional
+        How many times each period that was found fits in the observed time,
+        by star (see `cycles_of_found_periods`).
 
     Returns
     -------
     gates : `list` [`GateResult`]
-        Twelve gates, in a fixed order.
+        Thirteen gates, in a fixed order.
     """
     minimum_ensemble_rejection_count_to_flag = resolve(MINIMUM_ENSEMBLE_REJECTION_COUNT_TO_FLAG).value
     minimum_ensemble_rejection_fraction_to_flag = resolve(MINIMUM_ENSEMBLE_REJECTION_FRACTION_TO_FLAG).value
@@ -603,6 +616,7 @@ def photometry_run_gates(
         _flux_uncertainty_gate(median_flux_error_mag, errors_assume_unit_gain, errors_assume_zero_read_noise)
     )
     gates.append(_target_crowding_gate(target_crowding))
+    gates.append(_period_cycles_gate(period_cycles or {}))
     return gates
 
 
@@ -917,6 +931,70 @@ def _target_crowding_gate(target: TargetCrowding | None) -> GateResult:
     return passed_gate(TARGET_CROWDING_GATE_NAME, ratio, fraction, source)
 
 
+def cycles_of_found_periods(states: Sequence[StarRunState]) -> dict[str, float]:
+    """Give how often each period that a run found repeats in its data.
+
+    Parameters
+    ----------
+    states : `Sequence` [`StarRunState`]
+        The stars of the run.
+
+    Returns
+    -------
+    cycles : `dict` [`str`, `float`]
+        The full cycles seen, by star: the fewest of a star with a period on
+        several setups. A star with no period is left out.
+    """
+    cycles: dict[str, float] = {}
+    for state in states:
+        for view in (state, *state.setup_states.values()):
+            search = view.periodogram
+            if (
+                search is not None
+                and search.verdict in (VERDICT_DETECTED, VERDICT_POSSIBLE)
+                and search.cycles_observed is not None
+            ):
+                cycles[state.star_id] = min(search.cycles_observed, cycles.get(state.star_id, math.inf))
+    return cycles
+
+
+def _period_cycles_gate(period_cycles: Mapping[str, float]) -> GateResult:
+    """Judge whether each period that was found repeats often enough.
+
+    The search only tries periods that fit at least twice in the observed
+    time. Below `CYCLES_FOR_DETECTION` cycles it calls a period possible, never
+    detected; this gate says so among the run's warnings.
+
+    Parameters
+    ----------
+    period_cycles : `Mapping` [`str`, `float`]
+        The cycles seen of each period, by star.
+
+    Returns
+    -------
+    gate : `GateResult`
+        ``not_checked`` when no period was found, ``failed`` when one was seen
+        for too few cycles (the value is the fewest), otherwise ``passed``.
+    """
+    limit = float(resolve(CYCLES_FOR_DETECTION).value)  # type: ignore[arg-type]
+    source = "the cycles a period needs before the search calls it detected (method choice)"
+    if not period_cycles:
+        return unchecked_gate(PERIOD_CYCLES_GATE_NAME, "the run found no period", source)
+    fewest = min(period_cycles.values())
+    short = {star_id: cycles for star_id, cycles in period_cycles.items() if cycles < limit}
+    if not short:
+        return passed_gate(PERIOD_CYCLES_GATE_NAME, fewest, limit, source)
+    named = ", ".join(f"{star_id} ({cycles:.1f} cycles)" for star_id, cycles in short.items())
+    return failed_gate(
+        PERIOD_CYCLES_GATE_NAME,
+        f"The data cover too few cycles of a period, so it may just be a trend: {named}. "
+        f"{limit:g} cycles show it repeats, so observe longer or on more nights.",
+        fewest,
+        limit,
+        source,
+    )
+
+
 def _flux_uncertainty_gate(
     median_error_mag: float | None, assumes_unit_gain: bool, assumes_zero_read_noise: bool
 ) -> GateResult:
@@ -1040,6 +1118,9 @@ GATE_LIMIT_SOURCES: dict[str, GateLimitSource] = {
     FLUX_UNCERTAINTY_GATE_NAME: GateLimitSource(PHOTOMETRY_GATE_FLUX_UNCERTAINTY, LimitTier.PHYSICAL_BUDGET),
     TARGET_CROWDING_GATE_NAME: GateLimitSource(
         PHOTOMETRY_GATE_TARGET_CROWDING, LimitTier.DESIGN_ESTIMATE, "PHO-D35"
+    ),
+    PERIOD_CYCLES_GATE_NAME: GateLimitSource(
+        PHOTOMETRY_GATE_PERIOD_CYCLES, LimitTier.DESIGN_ESTIMATE, "PHO-12"
     ),
 }
 

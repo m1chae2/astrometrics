@@ -2,7 +2,7 @@
 
 A frame pixel goes onto its stack (with the crop offset) and back. A frame
 Siril left out of the stack, and a spectral stack, cannot be followed and say
-why. ``quality.frames.map_positions`` checks that both files exist, gives
+why. ``visualization.map_positions`` checks that both files exist, gives
 1-based answers and says which method it used.
 """
 
@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
-from astrometricslib.api.quality import QualityRecords
+from astrometricslib.api.visualization import Visualization
 from astrometricslib.foundation.errors import NotFoundError, ProcessingError
 from astrometricslib.pipelines.shared.position_mapping import (
     RecordCache,
@@ -102,12 +102,12 @@ def test_a_frame_left_out_gives_a_none_answer_with_the_reason(tmp_path: Path) ->
     assert "register" in mapping.note
 
 
-def test_the_quality_method_checks_the_files_and_searches_the_stacks_folders(tmp_path: Path) -> None:
-    """The quality method refuses a missing file and finds the record."""
+def test_the_public_call_checks_the_files_and_searches_the_stacks_folders(tmp_path: Path) -> None:
+    """The public call refuses a missing file and finds the record."""
     config = MagicMock()
     config.get_library_path.return_value = tmp_path
     config.get_stacks_path.return_value = tmp_path / "stacks"
-    quality = QualityRecords(config, MagicMock())
+    visualization = Visualization(config, MagicMock())
     frame = tmp_path / "lights" / "f.fits"
     stack = tmp_path / "stacks" / "t" / "T_Stacked.fits"
     _write_image(frame)
@@ -115,8 +115,8 @@ def test_the_quality_method_checks_the_files_and_searches_the_stacks_folders(tmp
     _write_record(stack, [frame], (5.0, 3.0), (2, 1))
 
     with pytest.raises(NotFoundError):
-        quality.frames.map_positions(str(tmp_path / "none.fits"), str(stack), points=[(1.0, 1.0)])
-    mapping = quality.frames.map_positions(str(frame), str(stack), points=[(10.0, 20.0)])
+        visualization.map_positions(str(tmp_path / "none.fits"), str(stack), points=[(1.0, 1.0)])
+    mapping = visualization.map_positions(str(frame), str(stack), points=[(10.0, 20.0)])
 
     assert mapping.method == "stack alignment"
     (point,) = mapping.points
@@ -135,7 +135,7 @@ def test_two_unlinked_frames_of_one_size_are_matched_by_their_stars(tmp_path: Pa
     config = MagicMock()
     config.get_library_path.return_value = tmp_path
     config.get_stacks_path.return_value = tmp_path / "stacks"
-    quality = QualityRecords(config, MagicMock())
+    visualization = Visualization(config, MagicMock())
     first, second = tmp_path / "a.fits", tmp_path / "b.fits"
     _write_image(first)
     _write_image(second)
@@ -145,8 +145,8 @@ def test_two_unlinked_frames_of_one_size_are_matched_by_their_stars(tmp_path: Pa
     with patch(
         "astrometricslib.pipelines.stacking.position_following.match_frame_positions", return_value=match
     ) as matcher:
-        mapping = quality.frames.map_positions(str(first), str(second), points=[(5.0, 6.0)])
-        same = quality.frames.map_positions(str(first), str(first))
+        mapping = visualization.map_positions(str(first), str(second), points=[(5.0, 6.0)])
+        same = visualization.map_positions(str(first), str(first))
 
     assert mapping.method == "star matching"
     assert (mapping.points[0].mapped_x, mapping.points[0].mapped_y) == (7.0, 8.0)

@@ -13,15 +13,12 @@ tools:
   - mcp__astrometricslib-core__jobs_get_log
   - mcp__astrometricslib-core__jobs_query
   - mcp__astrometricslib-core__processing_astrometry_solve
+  - mcp__astrometricslib-core__processing_stacking_compare
   - mcp__astrometricslib-core__quality_blocks_measure_aperture
-  - mcp__astrometricslib-core__quality_blocks_measure_profile
   - mcp__astrometricslib-core__quality_blocks_measure_sky
   - mcp__astrometricslib-core__quality_blocks_measure_sky_corners
   - mcp__astrometricslib-core__quality_blocks_measure_sky_gradient
-  - mcp__astrometricslib-core__quality_blocks_measure_stars
   - mcp__astrometricslib-core__quality_blocks_measure_widths
-  - mcp__astrometricslib-core__quality_frames_get_blink_partner
-  - mcp__astrometricslib-core__quality_frames_map_positions
   - mcp__astrometricslib-core__quality_frames_measure
   - mcp__astrometricslib-core__quality_records_get
   - mcp__astrometricslib-core__quality_records_get_capture_settings
@@ -29,7 +26,6 @@ tools:
   - mcp__astrometricslib-core__quality_records_get_metrics
   - mcp__astrometricslib-core__quality_records_get_paths
   - mcp__astrometricslib-core__quality_records_query
-  - mcp__astrometricslib-core__quality_stacks_measure
   - mcp__astrometricslib-core__star_get
   - mcp__astrometricslib-core__star_query
   - mcp__astrometricslib-core__target_frames_query
@@ -37,7 +33,11 @@ tools:
   - mcp__astrometricslib-core__target_query
   - mcp__astrometricslib-core__target_resolve
   - mcp__astrometricslib-core__typegen_contract_validator
+  - mcp__astrometricslib-core__visualization_find_stars
+  - mcp__astrometricslib-core__visualization_get_blink_partner
   - mcp__astrometricslib-core__visualization_get_star_overlay
+  - mcp__astrometricslib-core__visualization_map_positions
+  - mcp__astrometricslib-core__visualization_measure_star
   - mcp__astrometricslib-core__visualization_plot_asteroids
   - mcp__astrometricslib-core__visualization_plot_astrometry
   - mcp__astrometricslib-core__visualization_plot_focus
@@ -58,11 +58,8 @@ tools:
   - mcp__wayfindinglib-core__planner_observations_get
   - mcp__wayfindinglib-core__planner_observations_query
   - mcp__wayfindinglib-core__planner_packages_get
-  - mcp__wayfindinglib-core__planner_packages_get_depth_goal
   - mcp__wayfindinglib-core__planner_packages_query
-  - mcp__wayfindinglib-core__planner_packages_query_suggestion_log
   - mcp__wayfindinglib-core__planner_sky_get_panels
-  - mcp__wayfindinglib-core__planner_sky_get_tonight_advice
   - mcp__wayfindinglib-core__planner_sky_get_visibility
   - mcp__wayfindinglib-core__review_targets_get_report
   - mcp__astrometrics-backend__app_controls

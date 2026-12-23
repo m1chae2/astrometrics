@@ -2,7 +2,8 @@
  * @file ObservationLibraryPanel.tsx
  * @description The observations, in the left column of the Observation Manager.
  * Tabs Suggested, Planned and Complete (with counts); each card shows the target name and its night, and
- * a small chip: how sure a suggestion is, or that a past night is missing exposures. Picking a card loads
+ * a small chip: how sure a suggestion is, or that a past night is missing exposures. A suggestion also
+ * shows its reason and how much an hour helps; the ones that help most come first. Picking a card loads
  * the editor. "New Observation" opens a target search; "Add Target" adds a target that is not in the
  * library yet; "Refresh suggestions", at the top of the Suggested tab, asks the library to refresh the
  * suggestions. A suggestion card has Dismiss (with an Undo notice); a complete card has Plan Again. A
@@ -20,6 +21,7 @@ import { Observation } from '../common/types/backendTypes';
 import { ObservationLibraryLists } from './hooks/useObservationLibrary';
 import { NewObservationSearch } from './NewObservationSearch';
 import { confidenceLabel } from './observationModel';
+import { suggestionGainText } from '../common/utils/suggestionText';
 import './observationLibrary.css';
 import { Button } from '../common/components/Button';
 
@@ -227,8 +229,8 @@ interface ObservationRowProps {
 }
 
 /**
- * One card: the target name and the night on a single line; for a suggestion a confidence chip and a
- * Dismiss button; for a past observation a Plan Again button, and a chip when exposures are missing. The
+ * One card: the target name and the night on a single line; for a suggestion a confidence chip, the
+ * reason, how much an hour helps and a Dismiss button; for a past observation a Plan Again button, and a chip when exposures are missing. The
  * buttons sit beside the card, not inside it.
  * @param props See {@link ObservationRowProps}.
  * @return The card element.
@@ -240,8 +242,11 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
     const confidenceWord = suggestion && statusWord === 'suggested' ? confidenceLabel(suggestion.confidence) : null;
     const isIncomplete = observation.status === 'incomplete';
     const title = observation.night ? `${observation.target_id}, ${observation.night}` : observation.target_id;
+    const explanation = suggestion && statusWord === 'suggested'
+        ? `${suggestion.reason} ${suggestionGainText(suggestion)}`.trim()
+        : null;
     const accessibleName = confidenceWord
-        ? `${title}, ${statusWord}, ${confidenceWord} confidence`
+        ? `${title}, ${statusWord}, ${confidenceWord} confidence. ${explanation}`
         : `${title}, ${isIncomplete ? 'incomplete' : statusWord}`;
     const chip = confidenceWord
         ? <StatusChip status="info" label={confidenceWord} />
@@ -259,7 +264,9 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
                 onClick={onSelect}
                 ariaLabel={accessibleName}
                 className="observation-row"
-            />
+            >
+                {explanation && <div className="observation-row__explanation">{explanation}</div>}
+            </Card>
             {statusWord === 'suggested' && onDismiss && (
                 <Button
                     size="small"

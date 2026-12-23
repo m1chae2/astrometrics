@@ -1,4 +1,4 @@
-"""What `quality.blocks.measure_profile` returns: one star's profile.
+"""What `visualization.measure_star` returns: one star's profile.
 
 The result holds the radial profile of a star (brightness above the sky
 against distance from the star's center), the Moffat and Gaussian curves

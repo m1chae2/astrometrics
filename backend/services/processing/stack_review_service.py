@@ -384,7 +384,7 @@ class StackReviewService(_QuickReads):
             target with no previous stack gives a report with no comparison and
             a note that says so.
         """
-        stacks = self._astrometrics.quality.stacks
+        stacking = self._astrometrics.processing.stacking
 
         def compare() -> Any:
             """Measure the chosen stack against the previous one.
@@ -396,7 +396,7 @@ class StackReviewService(_QuickReads):
 
             """
             target = self._subjects.target(target_id)
-            return stacks.measure(target, stack=stack_path, include=[], compare_to="previous")
+            return stacking.compare(target, stack=stack_path)
 
         return self._start(compare)
 

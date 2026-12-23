@@ -274,7 +274,7 @@ def run_stack(
             unchanged[0] if unchanged else "",
             (
                 "To make its picture, use processing.enhancement.run. To compare this stack with the "
-                "previous one, use quality.stacks.measure.",
+                "previous one, use processing.stacking.compare.",
             ),
         )
 

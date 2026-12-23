@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from astrometricslib.models.light_curve import Periodogram
 from astrometricslib.models.quality.gate_result import GateResult, GateStatus
 from astrometricslib.models.quality.quality_summary import ExcludedFrame
 from astrometricslib.models.target import Target
@@ -131,16 +132,17 @@ def good_run(**changes: Any) -> dict[str, GateResult]:
         "median_flux_error_mag": 0.02,
         "errors_assume_unit_gain": False,
         "target_crowding": rg.TargetCrowding("Star_1", False, 40.0, 0.01),
+        "period_cycles": {"Star_1": 12.0},
     }
     inputs.update(changes)
     return {gate.name: gate for gate in rg.photometry_run_gates(**inputs)}
 
 
 def test_a_healthy_run_passes_every_gate() -> None:
-    """Nothing wrong gives twelve passes and no failure."""
+    """Nothing wrong gives thirteen passes and no failure."""
     gates = good_run()
 
-    assert len(gates) == 12
+    assert len(gates) == 13
     assert {gate.status for gate in gates.values()} == {GateStatus.PASSED}
 
 
@@ -642,3 +644,25 @@ def test_the_target_crowding_gate_is_not_checked_without_a_target_star() -> None
     assert good_run(target_crowding=None)[rg.TARGET_CROWDING_GATE_NAME].status is GateStatus.NOT_CHECKED
     unrecorded = rg.TargetCrowding("Star_1", None)
     assert good_run(target_crowding=unrecorded)[rg.TARGET_CROWDING_GATE_NAME].status is GateStatus.NOT_CHECKED
+
+
+def test_a_period_seen_for_too_few_cycles_gives_a_warning() -> None:
+    """The warning names the star; three cycles are enough."""
+    gate = good_run(period_cycles={"Star_1": 2.1, "Star_2": 9.0})[rg.PERIOD_CYCLES_GATE_NAME]
+    assert gate.status is GateStatus.FAILED
+    assert (gate.measured_value, gate.limit) == (2.1, 3.0)
+    assert "Star_1 (2.1 cycles)" in gate.detail
+    assert "Star_2" not in gate.detail
+    assert good_run(period_cycles={"Star_1": 3.0})[rg.PERIOD_CYCLES_GATE_NAME].status is GateStatus.PASSED
+    assert good_run(period_cycles={})[rg.PERIOD_CYCLES_GATE_NAME].status is GateStatus.NOT_CHECKED
+
+
+def test_only_the_periods_that_were_found_are_counted() -> None:
+    """A search that found nothing is left out; the fewest cycles count."""
+    found, nothing = make_state("Star_1"), make_state("Star_2")
+    found.periodogram = Periodogram(verdict="possible", cycles_observed=8.0)
+    second_setup = make_state("Star_1")
+    second_setup.periodogram = Periodogram(verdict="detected", cycles_observed=4.0)
+    found.setup_states = {("setup", "L"): second_setup}
+    nothing.periodogram = Periodogram(verdict="not_detected", cycles_observed=2.0)
+    assert rg.cycles_of_found_periods([found, nothing]) == {"Star_1": 4.0}

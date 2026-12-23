@@ -57,6 +57,7 @@ from astrometricslib.pipelines.astrometry.processing.point_source_test import (
 )
 from astrometricslib.pipelines.astrometry.processing.star_detection import find_run_stars, find_unique_stars
 from astrometricslib.pipelines.shared.quality.test.star_shape_support import stand_in_measurer
+from astrometricslib.pipelines.stacking.building_blocks import find_image_stars
 
 FWHM = 3.0
 SIZE = 450
@@ -807,11 +808,9 @@ def test_a_changed_point_source_setting_makes_the_saved_list_stale(
     )
 
 
-def test_measure_stars_gives_the_scores_the_star_width_and_the_circle(
-    stack: dict, private_cache: Path
-) -> None:
-    """`measure_stars` of a path gives the saved search with scores."""
-    found = Astrometrics().quality.blocks.measure_stars(str(stack["path"]))
+def test_find_stars_gives_the_scores_the_star_width_and_the_circle(stack: dict, private_cache: Path) -> None:
+    """`find_stars` of a path gives the saved search with scores."""
+    found = Astrometrics().visualization.find_stars(str(stack["path"]))
     assert found is not None and found.finder == "astrometry"
     assert found.star_width_px == pytest.approx(star_width_on_scale(FWHM, StarWidthEstimator.STACK_SIRIL))
     assert found.aperture_radius_px is not None and found.aperture_radius_px > 0
@@ -823,7 +822,7 @@ def test_measure_stars_gives_the_scores_the_star_width_and_the_circle(
 
 def test_an_array_search_also_carries_the_scores(stack: dict) -> None:
     """A pixel array is searched at once and its stars carry scores."""
-    found = Astrometrics().quality.blocks.measure_stars(stack["raw"])
+    found = find_image_stars(stack["raw"])
     assert found is not None
     assert found.star_width_px is None and found.aperture_radius_px is None
     assert all(star.point_source is not None for star in found.stars)

@@ -1026,7 +1026,7 @@
   color: var(--text-muted);
 }
 
-.depth-goal-row {
+.suggestion-row {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -1035,19 +1035,8 @@
   font-size: var(--compact-font-size);
 }
 
-.depth-goal-row__choice {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.depth-goal-row__message,
-.depth-goal-row--muted {
+.suggestion-row__text {
   color: var(--text-muted);
-}
-
-.depth-goal-row--error {
-  color: var(--danger-red);
 }
 
 /* -------------------------------------------------------------------------- */

@@ -67,8 +67,8 @@ Paths are relative to the repository root. The documentation site has seven grou
 
 ## Observatory control (wayfindinglib)
 
-- [Wayfinding public API](wayfindinglib/api/README.md): `Wayfinder`, its three sub-APIs and the public modules (`exceptions`, `reports`, `logs`). Code: wayfindinglib/.
-- [Wayfinding models](wayfindinglib/models/README.md): observations, packages, framing, the suggestion log and camera noise.
+- [Wayfinding public API](wayfindinglib/api/README.md): `Wayfinder`, its three sub-APIs and the public modules (`exceptions`, `logs`, `drivers`). Code: wayfindinglib/.
+- [Wayfinding models](wayfindinglib/models/README.md): observations, packages, framing and camera noise.
 - Observation planning. Code: wayfindinglib/api/planner/, wayfindinglib/tasks/planning_tasks/.
 - Observation execution. Code: wayfindinglib/tasks/execution_tasks/.
 - Observatory control, safety and the safe state. Code: wayfindinglib/tasks/control_tasks/, wayfindinglib/drivers/.

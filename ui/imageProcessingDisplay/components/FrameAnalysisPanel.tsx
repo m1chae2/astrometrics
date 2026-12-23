@@ -246,7 +246,7 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
                     selectedFile={selectedFile}
                     onView={handleSelectFile}
                     onShowHeader={onShowHeader}
-                    depthGoalRefreshKey={`${reloadKey}-${isProcessing ? 'busy' : 'idle'}`}
+                    stackRefreshKey={`${reloadKey}-${isProcessing ? 'busy' : 'idle'}`}
                     stacks={stacks}
                     onChooseStack={onChooseStack}
                   />

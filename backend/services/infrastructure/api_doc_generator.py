@@ -31,7 +31,6 @@ PUBLIC_LIBRARY_MODULES = {
     "wayfindinglib": (
         "wayfindinglib",
         "wayfindinglib.exceptions",
-        "wayfindinglib.reports",
         "wayfindinglib.drivers",
     ),
 }

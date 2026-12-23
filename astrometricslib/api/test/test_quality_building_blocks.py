@@ -22,6 +22,7 @@ from astrometricslib.api._quality_building_blocks import QualityBlocks
 from astrometricslib.api.quality import QualityRecords
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
 from astrometricslib.pipelines.shared.image_scaling import measure_sky_background
+from astrometricslib.pipelines.stacking.building_blocks import find_image_stars
 from astrometricslib.utilities.robust_statistics import robust_sigma, sigma_clipped_values
 
 SKY = 1000.0
@@ -105,7 +106,7 @@ def test_a_missing_file_and_a_flat_list_are_refused(records: QualityBlocks, tmp_
 def test_find_stars_gives_each_star_in_one_based_pixels(records: QualityBlocks, image_path: Path) -> None:
     """Verify the found stars sit at the made ones, counted from 1."""
     for finder in ("astrometry", "daofind"):
-        found = records.measure_stars(str(image_path), finder=finder, fwhm_px=3.5, threshold_sigma=10.0)
+        found = find_image_stars(str(image_path), finder=finder, fwhm_px=3.5, threshold_sigma=10.0)
 
         assert found is not None and found.finder == finder
         assert found.star_count == len(STARS) == len(found.stars)
@@ -117,7 +118,7 @@ def test_find_stars_gives_each_star_in_one_based_pixels(records: QualityBlocks, 
 
 def test_the_default_finder_is_the_astrometry_finder(records: QualityBlocks, image_path: Path) -> None:
     """Verify the default search is the astrometry run's."""
-    found = records.measure_stars(str(image_path))
+    found = find_image_stars(str(image_path))
 
     assert found is not None
     assert found.finder == "astrometry"
@@ -135,7 +136,7 @@ def test_detect_point_sources_is_the_astrometry_search(image_path: Path) -> None
     pipelines._config = AppConfiguration()
 
     found = detect_point_sources(pipelines, data, threshold_sigma=10.0, fwhm=3.5)
-    expected = QualityBlocks().measure_stars(data, fwhm_px=3.5, threshold_sigma=10.0)
+    expected = find_image_stars(data, fwhm_px=3.5, threshold_sigma=10.0)
 
     assert expected is not None
     assert found == expected
@@ -144,15 +145,15 @@ def test_detect_point_sources_is_the_astrometry_search(image_path: Path) -> None
 def test_find_stars_refuses_a_width_of_zero(records: QualityBlocks) -> None:
     """Verify a star width that is not above zero is refused."""
     with pytest.raises(InvalidArgumentError):
-        records.measure_stars(_image(), fwhm_px=0.0, threshold_sigma=5.0)
+        find_image_stars(_image(), fwhm_px=0.0, threshold_sigma=5.0)
     with pytest.raises(InvalidArgumentError):
-        records.measure_stars(_image(), finder="sextractor")  # type: ignore[arg-type]
+        find_image_stars(_image(), finder="sextractor")  # type: ignore[arg-type]
 
 
 def test_star_widths_measures_the_made_star_width(records: QualityBlocks) -> None:
     """Verify the width of the found stars is the made Gaussian's FWHM."""
     image = _image()
-    found = records.measure_stars(image, fwhm_px=3.5, threshold_sigma=10.0)
+    found = find_image_stars(image, fwhm_px=3.5, threshold_sigma=10.0)
     assert found is not None
 
     widths = records.measure_widths(image, [(star.x, star.y) for star in found.stars])
@@ -296,12 +297,10 @@ def test_a_raw_mosaic_is_refused_unless_debayered(records: QualityBlocks, tmp_pa
     with pytest.raises(InvalidArgumentError, match="BAYERPAT"):
         records.measure_sky(str(path))
     with pytest.raises(InvalidArgumentError, match="BAYERPAT"):
-        records.measure_stars(str(path))
+        find_image_stars(str(path))
 
     sky = records.measure_sky(str(path), debayer=True)
-    found = records.measure_stars(
-        str(path), finder="daofind", fwhm_px=3.5, threshold_sigma=10.0, debayer=True
-    )
+    found = find_image_stars(str(path), finder="daofind", fwhm_px=3.5, threshold_sigma=10.0, debayer=True)
 
     assert sky is not None and len(sky.channels) == 3
     assert sky.level == pytest.approx(SKY, abs=2.0)

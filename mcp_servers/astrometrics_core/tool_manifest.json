@@ -149,6 +149,13 @@
       "interim_block": "",
       "note": "Reads every frame of the target and takes minutes, so the app runs it as a background job; an AI lists set-aside frames with target_frames_query."
     },
+    "processing_stacking_compare": {
+      "tool_class": "compute",
+      "category": "image-processing",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
     "processing_stacking_record_sensor_noise": {
       "tool_class": "compute",
       "category": "image-processing",
@@ -169,13 +176,6 @@
       "disposition": "drop",
       "interim_block": "",
       "note": "A building block for scripts: clips numbers the caller already has. Of no use to an AI client."
-    },
-    "quality_blocks_measure_profile": {
-      "tool_class": "compute",
-      "category": "image-processing",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
     },
     "quality_blocks_measure_robust_sigma": {
       "tool_class": "unclassified",
@@ -205,28 +205,7 @@
       "interim_block": "",
       "note": ""
     },
-    "quality_blocks_measure_stars": {
-      "tool_class": "compute",
-      "category": "image-processing",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
     "quality_blocks_measure_widths": {
-      "tool_class": "compute",
-      "category": "image-processing",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "quality_frames_get_blink_partner": {
-      "tool_class": "compute",
-      "category": "image-processing",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "quality_frames_map_positions": {
       "tool_class": "compute",
       "category": "image-processing",
       "disposition": "keep",
@@ -309,13 +288,6 @@
       "disposition": "drop",
       "interim_block": "",
       "note": "Gives an opaque cache token for stack-level measurements, which is of no use to an AI client."
-    },
-    "quality_stacks_measure": {
-      "tool_class": "compute",
-      "category": "image-processing",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
     },
     "star_get": {
       "tool_class": "observe",
@@ -443,6 +415,20 @@
       "interim_block": "",
       "note": ""
     },
+    "visualization_find_stars": {
+      "tool_class": "compute",
+      "category": "image-processing",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "visualization_get_blink_partner": {
+      "tool_class": "compute",
+      "category": "image-processing",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
     "visualization_get_sky_picture": {
       "tool_class": "observe",
       "category": "image-processing",
@@ -452,6 +438,20 @@
     },
     "visualization_get_star_overlay": {
       "tool_class": "observe",
+      "category": "image-processing",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "visualization_map_positions": {
+      "tool_class": "compute",
+      "category": "image-processing",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "visualization_measure_star": {
+      "tool_class": "compute",
       "category": "image-processing",
       "disposition": "keep",
       "interim_block": "",

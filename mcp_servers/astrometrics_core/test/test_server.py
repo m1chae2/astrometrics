@@ -63,7 +63,7 @@ def test_the_main_sub_apis_are_reflected(registry: ToolRegistry) -> None:
         "visualization_plot_image",
         "jobs_get_checks",
         "star_query",
-        "quality_stacks_measure",
+        "processing_stacking_compare",
         "quality_records_query",
         "quality_records_get_metrics",
         "calibration_query",
@@ -215,7 +215,7 @@ def test_the_quality_root_replaces_the_diagnostics_tools(registry: ToolRegistry)
     """Quality tools are named ``quality_*``; none is ``diagnostics_*``."""
     names = set(registry.tools)
     assert not [name for name in names if name.startswith("diagnostics_")]
-    assert {"quality_frames_measure", "quality_stacks_measure"} <= names
+    assert {"quality_frames_measure", "processing_stacking_compare"} <= names
     assert "quality_check_spectral_frames" not in names
 
 

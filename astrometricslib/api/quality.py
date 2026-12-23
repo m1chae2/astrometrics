@@ -9,13 +9,11 @@ reached by name:
   declared metrics (`get_metrics`, `get_metric`), and the capture settings
   the rows point at.
 * ``frames`` (`QualityFrames`, in `_quality_frames.py`): measure raw frames,
-  record a target's frame measurements, pick a frame to blink against, and
-  follow positions from one image to another.
-* ``stacks`` (`QualityStacks`, in `_quality_frames.py`): measure a stack,
-  and compare it with another.
+  and record a target's frame measurements.
+* ``stacks`` (`QualityStacks`, in `_quality_frames.py`): a text that changes
+  when the stack data do.
 * ``blocks`` (`QualityBlocks`, in `_quality_building_blocks.py`): the small
-  measurements a script combines, including one star's profile, the stars a
-  finder detects and the star widths by color.
+  measurements a script combines, such as the star widths by color.
 
 Frame state (statuses, the set-aside frames and putting them back) lives on
 ``astrometrics.targets.frames``. Each method is a thin wrapper of one owner
@@ -433,7 +431,7 @@ class QualityRecords:
         """The stored measurements and the metric declarations."""
         self.frames = QualityFrames(config, targets, calibration_library, drivers)
         """Measure and record raw frames; follow positions across images."""
-        self.stacks = QualityStacks(config, drivers)
-        """Measure stacks and compare them."""
+        self.stacks = QualityStacks(config)
+        """Say when the stack data have changed."""
         self.blocks = QualityBlocks(config)
         """The small measurements a script combines."""

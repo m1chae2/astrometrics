@@ -6,7 +6,7 @@ Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 
 ## Judging the stack
 
-- **Checks.** The pipeline checks for blank areas, saturated stars, many rejected pixels and stars wider than the frames predict. A failed check is a warning.
+- **Checks.** The pipeline checks for blank areas, saturated stars, a star too bright for the exposure, many rejected pixels and stars wider than the frames predict. A failed check is a warning.
 - **Noise.** The noise is measured in empty patches of sky. The same patches serve every later stack of the target with the same equipment, so two stacks can be compared. A stack much noisier than its frames predict holds noise that more frames do not remove.
 - **Two halves.** Two stacks, each of half the frames, are subtracted. What they share cancels and the random noise stays.
 - **Frames.** Each frame gets its weight, and its turn and shift are recorded. They show drift and poor polar alignment.

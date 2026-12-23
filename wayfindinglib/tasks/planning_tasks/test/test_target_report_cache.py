@@ -1,6 +1,6 @@
 """Tests for the cache in front of `build_target_dataset_report`.
 
-The report takes seconds to build and the depth goal display asks for it
+The report takes seconds to build and may be asked for
 twice. These tests check that a second request is answered from memory, and
 that a change to the science library (a new frame, a quality measurement, a
 frame set aside, a star), to the wayfinding records, or to the active
@@ -145,7 +145,6 @@ _ROW_SCRIPTS = {
         "site_profiles",
         "guiding_runs",
         "night_packages",
-        "target_depth_goals",
     )
 }
 """A script for each table that makes it and adds one row."""
@@ -197,10 +196,9 @@ def test_a_bulk_load_of_guiding_samples_builds_again(setup: SimpleNamespace) -> 
 
 
 def test_a_write_to_a_table_the_report_does_not_read_does_not_build_again(setup: SimpleNamespace) -> None:
-    """A package or depth goal in the same file leaves the report alone."""
+    """A package or observation in the same file leaves the report alone."""
     setup.ask()
     _write_row(setup.database_file, "night_packages")
-    _write_row(setup.database_file, "target_depth_goals")
     _write_row(setup.database_file, "observations")
     setup.ask()
 

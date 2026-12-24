@@ -8,6 +8,9 @@ for ``app`` and the harness for ``driver``, and that an interactive start
 empties the stand-in folders only inside the world.
 """
 
+import os
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -359,3 +362,21 @@ def test_an_unknown_capture_mode_is_refused(tmp_path: Path) -> None:
     """Only ``driver`` and ``app`` are modes."""
     with pytest.raises(ValueError, match="capture"):
         ExposureDriver(1, tmp_path, None, tmp_path / "s.json", 1.0, "M 13", 0.0, 0.0, capture="both")
+
+
+def test_the_driver_loads_without_the_science_library() -> None:
+    """The app waits for this program, and the library loads slowly."""
+    code = (
+        "import sys, simulator.exposure_driver\n"
+        "print([name for name in ('astrometricslib', 'wayfindinglib', 'matplotlib') if name in sys.modules])"
+    )
+    repository = Path(launch.__file__).resolve().parents[1]
+    completed = subprocess.run(
+        [sys.executable, "-c", code],
+        env={**os.environ, "PYTHONPATH": str(repository)},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    assert completed.stdout.strip() == "[]"

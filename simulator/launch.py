@@ -455,6 +455,7 @@ def build_world(
             indi_port,
             phd2_port,
             copy_library=True,
+            reuse_library_copy=True,
             real_library=folders,
             guider=guider,
             controller_settings=controller_settings,

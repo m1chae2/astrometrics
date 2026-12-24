@@ -111,6 +111,14 @@ def test_saved_measurements_come_back_unchanged_with_the_same_key(tmp_path: Path
     assert read_saved(tmp_path, "another key") == {}
 
 
+def test_the_sky_rate_is_used_again_only_in_the_same_night(tmp_path: Path) -> None:
+    """The other measurements stay valid the next night."""
+    saved = {"sky rate": Measurements(notes=["sky"]), "step": Measurements(notes=["step"])}
+    write_saved(tmp_path, "key", saved, NOW)
+    assert read_saved(tmp_path, "key", NOW + 60.0) == saved
+    assert read_saved(tmp_path, "key", NOW + DAY) == {"step": saved["step"]}
+
+
 @pytest.mark.parametrize("content", ["", "[]", '{"key": "key"}', '{"key": "key", "steps": {"a": 1}}'])
 def test_a_damaged_file_is_not_used(tmp_path: Path, content: Any) -> None:
     """The fit then measures again."""

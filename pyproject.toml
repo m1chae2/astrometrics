@@ -347,6 +347,7 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "build/tpm/seal_guard.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # list-form call of `ss`, read only
 "simulator/observatory.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "print"] # list-form start of the stand-in processes, always through the supervisor; also a command-line program
 "simulator/test/test_phd2_live.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path", "print"] # starts real indiserver and PHD2 processes in list form, in a temporary world; with `-s` it reports the guiding outcome
+"simulator/test/test_exposure_driver_capture.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # imports one module in a fresh Python, in list form
 "simulator/test/test_steps.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # starts small sleeping Python programs in list form
 "simulator/test/test_device_settings.py" = ["suspicious-subprocess-import"] # builds the finished-process objects of a fake INDI tool; starts nothing
 "simulator/test/test_fit_live.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path", "print"] # reads INDI properties with indi_getprop in list form (127.0.0.1 only) from a temporary world; with `-s` it reports the closure numbers

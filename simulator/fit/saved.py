@@ -11,9 +11,10 @@ If a database changes during the copy, the key is already the old one, and
 the next start measures again. The fit process gets the key and never opens
 the real folders.
 
-Only complete measurements are saved: when a call failed, the next start tries
-again. The predicted sky rate depends on the time of the start, so it is never
-saved (see `simulator.fit.measurements`).
+A step that failed is not saved, so the next start tries it again. The
+predicted sky rate depends on the time, but it changes by only a few percent
+in a night. So it is used again during the same observing night and worked out
+anew in the next one.
 """
 
 import hashlib
@@ -26,7 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from astrometricslib.arguments import observing_night_id
-from simulator.fit.measurements import Candidate, Measurements
+from simulator.fit.measurements import SKY_RATE_STEP, Candidate, Measurements
 
 if TYPE_CHECKING:
     from simulator.real_folders import RealFolders
@@ -107,8 +108,8 @@ def source_key(real: RealFolders, now: float | None = None, repository: Path = R
     return digest.hexdigest()
 
 
-def write_saved(root: Path, key: str, saved: dict[str, Measurements]) -> None:
-    """Save the measurements of a complete fit.
+def write_saved(root: Path, key: str, saved: dict[str, Measurements], now: float | None = None) -> None:
+    """Save the measurements of a fit.
 
     Parameters
     ----------
@@ -118,14 +119,17 @@ def write_saved(root: Path, key: str, saved: dict[str, Measurements]) -> None:
         From `source_key`.
     saved : `dict` [`str`, `Measurements`]
         What each collection step found, by the step's name.
+    now : `float`, optional
+        The time, in seconds since 1970. Default: now.
     """
-    document = {"key": key, "steps": {label: asdict(found) for label, found in saved.items()}}
+    night = observing_night_id(time.time() if now is None else now)
+    document = {"key": key, "night": night, "steps": {label: asdict(found) for label, found in saved.items()}}
     temporary = root / f".{SAVED_FILE_NAME}.writing"
     temporary.write_text(json.dumps(document), encoding="utf-8")
     os.replace(temporary, root / SAVED_FILE_NAME)
 
 
-def read_saved(root: Path, key: str) -> dict[str, Measurements]:
+def read_saved(root: Path, key: str, now: float | None = None) -> dict[str, Measurements]:
     """Read the saved measurements, if they are still valid.
 
     Parameters
@@ -134,17 +138,21 @@ def read_saved(root: Path, key: str) -> dict[str, Measurements]:
         The simulator's folder.
     key : `str`
         From `source_key`.
+    now : `float`, optional
+        The time, in seconds since 1970. Default: now.
 
     Returns
     -------
     saved : `dict` [`str`, `Measurements`]
         What each collection step found, by the step's name. Empty when there
-        is no file, it cannot be read, or its key is another one.
+        is no file, it cannot be read, or its key is another one. The sky rate
+        is left out when it was saved in another observing night.
     """
     try:
         document = json.loads((root / SAVED_FILE_NAME).read_text(encoding="utf-8"))
         if document["key"] != key:
             return {}
+        is_same_night = document["night"] == observing_night_id(time.time() if now is None else now)
         return {
             label: Measurements(
                 candidates={
@@ -154,6 +162,7 @@ def read_saved(root: Path, key: str) -> dict[str, Measurements]:
                 notes=list(found["notes"]),
             )
             for label, found in document["steps"].items()
+            if is_same_night or label != SKY_RATE_STEP
         }
     except OSError, ValueError, KeyError, TypeError, AttributeError:
         return {}

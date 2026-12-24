@@ -177,11 +177,11 @@ def run_fit(
     settings = load_world_settings(settings_path)
     setup = world_setup_from_settings(settings, dec_degrees)
     saved = read_saved(root, source_key) if source_key else {}
-    was_saved = bool(saved)
+    already_saved = len(saved)
     measurements = collect_measurements(
         wayfinder, ra_hours * 15.0, dec_degrees, epoch_seconds, site_longitude(settings), saved
     )
-    if source_key and saved and not was_saved:
+    if source_key and len(saved) > already_saved:
         write_saved(root, source_key, saved)
     result = fit_world(measurements, setup)
     write_results(root / RESULTS_FILE_NAME, result, fingerprint_library_copy(root), _inputs(setup, ra_hours))

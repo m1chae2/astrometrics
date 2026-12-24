@@ -610,6 +610,10 @@ class SimulatedObservatory:
         `True` for the app: `prepare` copies the real databases and mounts
         an overlay of the real frames and stacks (see `library_copy`), and
         `stop` removes them. The real library is only read.
+    reuse_library_copy : `bool`, optional
+        `True` for an interactive session (the launcher): the finished
+        database copies are kept in the root folder and used again while the
+        real databases are unchanged. Default: `False`.
     existing_world : `bool`, optional
         `True` when the root folder was already built, for example by
         `library_copy.prepare_library_copy` in another program. `start` then
@@ -648,6 +652,7 @@ class SimulatedObservatory:
         replay_staged: bool = False,
         auto_start_replay: bool = True,
         copy_library: bool = False,
+        reuse_library_copy: bool = False,
         real_library: Any = None,
         existing_world: bool = False,
         guider: GuiderKind = GuiderKind.MOCK,
@@ -668,6 +673,7 @@ class SimulatedObservatory:
         self.replay_staged = replay_staged
         self.auto_start_replay = auto_start_replay
         self.copy_library = copy_library
+        self.reuse_library_copy = reuse_library_copy
         self.real_library = real_library
         self.existing_world = existing_world
         self.guider = GuiderKind(guider)
@@ -737,7 +743,9 @@ class SimulatedObservatory:
             raise SimulationUnavailableError(f"Refusing to start the simulator: {error}") from error
         _make_folders(self.root)
         if self.copy_library:
-            self.copy_report = library_copy.prepare_library_copy(self.root, real=self.real_library)
+            self.copy_report = library_copy.prepare_library_copy(
+                self.root, real=self.real_library, reuse=self.reuse_library_copy
+            )
             self.config_path.write_text(self._copy_settings_text(), encoding="utf-8")
         else:
             self._write_settings()
@@ -876,7 +884,7 @@ class SimulatedObservatory:
                 dead = [name for name, process in self._processes.items() if process.poll() is not None]
             if dead:
                 raise SimulationUnavailableError(f"The simulator process {', '.join(dead)} ended early.")
-            time.sleep(0.5)
+            time.sleep(0.1)
         raise SimulationUnavailableError(f"The simulated telescope was not ready after {timeout:.0f} s.")
 
     def _launch(

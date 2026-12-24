@@ -43,7 +43,9 @@ Usage::
         [--exposure-seconds 60] [--target "M 13"] [--capture driver|app] \
         [--ra-hours 16.695] [--dec-degrees 36.46] [--config <settings.toml>]
 
-The script stops on SIGTERM or SIGINT.
+The script stops on SIGTERM or SIGINT. The start of the app waits until it has
+connected the simulators, so it loads the science library only in the functions
+that need it, after that.
 """
 
 import argparse
@@ -59,7 +61,6 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from astropy.coordinates import SkyCoord
 from astropy.io import fits
 
 from backend.public_interface import AstrometricsApp
@@ -74,7 +75,6 @@ from simulator.fit.results import fitted_device_settings, fitted_go_to_scatter
 from simulator.frame_source import FrameSource
 from simulator.goto_scatter import GotoScatter, GotoScatterSettings
 from simulator.guide_log_replay import ReplayItem, load_replay_items, render_line, replay
-from simulator.library_copy import nearest_target_id
 
 #: The devices of the INDI simulators and the property that connects each.
 DEVICES = ("Telescope Simulator", "CCD Simulator", "Focuser Simulator", "Filter Simulator", "Guide Simulator")
@@ -244,6 +244,8 @@ class BackendTargetFinder:
         reply = self._fetch_targets()
         if not isinstance(reply, list):
             raise RuntimeError("target:get did not return a list.")
+        from astropy.coordinates import SkyCoord
+
         targets: list[tuple[str, float, float]] = []
         for entry in reply:
             try:
@@ -272,6 +274,8 @@ class BackendTargetFinder:
         The call raises `RuntimeError` or `OSError` when the backend's list
         cannot be had (see `_refresh`).
         """
+        from simulator.library_copy import nearest_target_id
+
         if self._fetched_at is None or self._clock() - self._fetched_at > TARGET_LIST_SECONDS:
             self._refresh()
         found = nearest_target_id(self._targets, ra_hours, dec_degrees)

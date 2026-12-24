@@ -31,7 +31,7 @@ from simulator.launch import (
     acquire_world_lock,
     release_world_lock,
 )
-from simulator.observatory import unavailable_reason
+from simulator.observatory import SimulatedObservatory, unavailable_reason
 from simulator.source_choice import (
     ACTIVE_PORTS_VARIABLE,
     ACTIVE_ROOT_VARIABLE,
@@ -598,6 +598,55 @@ def test_a_stop_while_the_world_is_built_ends_the_step_and_starts_no_backend(
     thread.join(timeout=20)
     assert outcome == [0]
     assert time.monotonic() - started < 15
+    assert not rig.record.exists()
+    assert lock_is_free(rig.root)
+
+
+def test_a_stop_while_the_telescope_comes_up_takes_the_stand_ins_down(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real wait ends at once, the stand-ins stop, no backend starts."""
+    events: list[str] = []
+
+    class NeverReady(SimulatedObservatory):
+        """An observatory without programs that never gets ready."""
+
+        def prepare(self) -> None:
+            """Do nothing."""
+
+        def start(self) -> None:
+            """Note the start."""
+            events.append("started")
+
+        def is_ready(self) -> bool:
+            """Say no.
+
+            Returns
+            -------
+            ready : `bool`
+                `False`.
+            """
+            events.append("waiting")
+            return False
+
+        def stop(self) -> None:
+            """Note the stop."""
+            events.append("stopped")
+
+    monkeypatch.setattr(launch, "SimulatedObservatory", NeverReady)
+    rig = Rig(tmp_path, "wait", SIMULATED)
+    launcher = rig.launcher()
+    launcher.world_builder = partial(
+        launch.build_world, fitter=lambda *arguments: None, should_stop=launcher.stop_requested.is_set
+    )
+    outcome: list[int] = []
+    thread = threading.Thread(target=lambda: outcome.append(launcher.run()))
+    thread.start()
+    assert wait_for(lambda: "waiting" in events)
+    launcher.request_stop()
+    thread.join(timeout=10)
+    assert outcome == [0]
+    assert events[-1] == "stopped"
     assert not rig.record.exists()
     assert lock_is_free(rig.root)
 

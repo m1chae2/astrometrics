@@ -833,18 +833,21 @@ def test_a_failing_call_is_a_note_and_other_rows_still_run() -> None:
     assert any("nothing recorded" in note for note in measurements.notes)
 
 
-def test_saved_steps_are_not_measured_again_but_the_sky_rate_is() -> None:
-    """The second collection gives the same rows and asks only for the sky."""
+def test_saved_steps_are_not_measured_again() -> None:
+    """The same rows come back; only a step that is missing runs."""
     saved: dict[str, Measurements] = {}
     first = collect_measurements(_fake_wayfinder(), 250.4, 36.46, 1_790_000_000.0, saved=saved)
-    assert "sky rate" not in saved
+    unused = _fake_wayfinder()
+    assert collect_measurements(unused, 250.4, 36.46, 1_790_000_000.0, saved=saved) == first
+    assert unused.calls == []
+    del saved["sky rate"]
     wayfinder = _fake_wayfinder()
     second = collect_measurements(wayfinder, 250.4, 36.46, 1_790_000_000.0, saved=saved)
     assert second == first
     assert wayfinder.calls == ["predict_sky_rate"]
 
 
-def test_a_failed_step_leaves_nothing_to_save() -> None:
+def test_a_failed_step_is_not_saved() -> None:
     """A call that failed once must be tried again at the next start."""
     wayfinder = _fake_wayfinder()
 
@@ -861,7 +864,8 @@ def test_a_failed_step_leaves_nothing_to_save() -> None:
     wayfinder._internal.measure_spectrum = fail
     saved: dict[str, Measurements] = {}
     collect_measurements(wayfinder, 250.4, 36.46, 1_790_000_000.0, saved=saved)
-    assert saved == {}
+    assert "Dec backlash" not in saved
+    assert "sky rate" in saved
 
 
 def test_collect_passes_no_job_switch() -> None:

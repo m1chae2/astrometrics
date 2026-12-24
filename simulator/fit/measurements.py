@@ -18,7 +18,7 @@ candidate, and the row falls back one step.
 
 Each step's findings can be given back from an earlier start
 (`simulator.fit.saved`), so the recorded nights are read again only after a
-change. The sky rate is always worked out, because it depends on the time.
+change, and the sky rate once in a night.
 
 Read this file with the library's guiding vocabulary in mind: a run is one
 stretch of guiding, a night is an observing night, and every length is in
@@ -34,8 +34,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
-
-from astrometricslib.exceptions import AstrometricsError
 
 if TYPE_CHECKING:
     from wayfindinglib import Wayfinder
@@ -73,7 +71,7 @@ GOTO_SESSION_GAP_SECONDS = 7200.0
 #: If the median offset is smaller than this fraction of the median error,
 #: the errors scatter in direction and the systematic part is small.
 GOTO_SYSTEMATIC_FRACTION = 0.5
-#: The one step that depends on the time of the start, so it is never saved.
+#: The one step that depends on the time (see `simulator.fit.saved`).
 SKY_RATE_STEP = "sky rate"
 #: Calibrations whose note starts with this were made for a simulator, not
 #: measured on the real mount.
@@ -181,6 +179,10 @@ def _guard(measurements: Measurements, label: str, work: Callable[[], None]) -> 
     worked : `bool`
         `False` when the step failed.
     """
+    # Here, because it loads the whole library and the exposure driver, which
+    # imports this module only for its names, must start fast.
+    from astrometricslib.exceptions import AstrometricsError
+
     try:
         work()
     except (AstrometricsError, OSError, ValueError, AttributeError, KeyError) as error:
@@ -678,9 +680,8 @@ def collect_measurements(
         horizon is moved to the meridian for the sky rate.
     saved : `dict` [`str`, `Measurements`], optional
         What the steps found at an earlier start, by the step's name. A step
-        that is in it does not run. The dictionary is brought up to date: the
-        steps that ran are added, or it is emptied when one of them failed, so
-        it is never saved with a gap. The sky rate is not in it.
+        that is in it does not run. The steps that ran without a failure are
+        added to it.
 
     Returns
     -------
@@ -712,16 +713,11 @@ def collect_measurements(
         (SKY_RATE_STEP, lambda found: _sky(wayfinder, found, moment, ra_deg, dec_deg, longitude_deg)),
         ("focus temperature slope", lambda found: _focus(wayfinder, found)),
     ]
-    complete = True
     for label, work in steps:
         found = known.get(label)
         if found is None:
             found = Measurements()
-            worked = _guard(found, label, functools.partial(work, found))
-            if label != SKY_RATE_STEP:
+            if _guard(found, label, functools.partial(work, found)):
                 known[label] = found
-                complete = complete and worked
         result.merge(found)
-    if not complete:
-        known.clear()
     return result

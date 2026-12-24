@@ -158,14 +158,14 @@ export class BasePlatform {
   }
 
   /**
-   * Says how to start the backend and where its log is, for the "backend not running" dialog.
+   * Says what to do and where the log is, for the "Astrometrics could not start" dialog.
    * The default is the Linux advice.
    *
    * @returns {string}
    */
   backendStartAdvice() {
-    return 'Start it with build/linux/run_backend.sh start ' +
-      '(check ~/.local/state/astrometrics/logs/run/backend.log if it stops), then retry.';
+    return 'You can retry, or quit and start it again. If it still does not start, ' +
+      'the log files in ~/.local/state/astrometrics/logs/run say why.';
   }
 
   /**

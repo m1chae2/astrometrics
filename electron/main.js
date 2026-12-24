@@ -212,9 +212,6 @@ protocol.registerSchemesAsPrivileged([APP_SCHEME_PRIVILEGES]);
 // ui/common/utils/appBootReadiness.ts); this is just a floor under that.
 const SPLASH_MIN_DURATION_MS = 500;
 
-/** After this long the splash says that the start goes on, so that it does not look stuck. */
-const SPLASH_LONG_START_MS = 15000;
-
 /**
  * Creates and shows the splash window immediately on app launch.
  *
@@ -239,19 +236,6 @@ function createSplashWindow() {
   });
   splashWindow.loadFile(getAppPath('electron', 'splash.html'));
   splashShownAt = Date.now();
-  setTimeout(() => setSplashStatus('The backend is still starting…'), SPLASH_LONG_START_MS);
-}
-
-/**
- * Changes the line of text on the splash window, if it is still open.
- *
- * @param {string} text
- */
-function setSplashStatus(text) {
-  if (!splashWindow || splashWindow.isDestroyed()) return;
-  splashWindow.webContents
-    .executeJavaScript(`document.getElementById('status').textContent = ${JSON.stringify(text)};`)
-    .catch((err) => log.debug('Could not change the splash text:', err));
 }
 
 /**
@@ -315,16 +299,18 @@ async function openMainWindowWhenBackendIsWarm() {
   // is only slow to start is not an error: offer to keep waiting.
   while (!isWarm && ['unreachable', 'exited', 'starting'].includes(backendManager.warmUpFailureReason)) {
     const isStarting = backendManager.warmUpFailureReason === 'starting';
+    // The address is for whoever reads the log; the user can do nothing with it.
+    if (!isStarting) log.warn(`Nothing answered on ${backendBaseUrl()}.`);
     if (splashWindow && !splashWindow.isDestroyed()) splashWindow.hide();
     const { response } = await dialog.showMessageBox({
       type: isStarting ? 'info' : 'error',
-      title: isStarting ? 'Astrometrics backend still starting' : 'Astrometrics backend not running',
+      title: 'Astrometrics',
       message: isStarting
-        ? 'The Astrometrics backend is still starting.'
-        : 'The Astrometrics backend is not running.',
+        ? 'Astrometrics is taking longer than usual to start.'
+        : 'Astrometrics could not start.',
       detail: isStarting
-        ? 'This is much longer than usual. You can keep waiting, or quit and start again.'
-        : `Nothing answered on ${backendBaseUrl()}. ${platform.backendStartAdvice(app.isPackaged)}`,
+        ? 'You can keep waiting, or quit and start it again.'
+        : platform.backendStartAdvice(app.isPackaged),
       buttons: [isStarting ? 'Keep waiting' : 'Retry', 'Quit'],
       defaultId: 0,
       cancelId: 1,

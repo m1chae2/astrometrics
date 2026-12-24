@@ -25,23 +25,11 @@
             user-select: none;
             -webkit-user-drag: none;
         }
-        #status {
-            /* Below the progress bar of the picture; main.js changes the text during a long start. */
-            position: absolute;
-            left: 0;
-            right: 0;
-            bottom: 14px;
-            margin: 0;
-            text-align: center;
-            font: 12px system-ui, sans-serif;
-            color: #b8b8b8;
-        }
     </style>
 </head>
 <body>
     <!-- The path is relative to where this file is loaded in Electron -->
     <!-- Usually ../assets/loading.gif if loaded from electron folder -->
-    <img src="../assets/loading.gif" alt="Loading...">
-    <p id="status" role="status">Starting Astrometrics…</p>
+    <img src="../assets/loading.gif" alt="Astrometrics is starting">
 </body>
 </html>

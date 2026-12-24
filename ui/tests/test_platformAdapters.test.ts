@@ -62,12 +62,11 @@ describe('Electron Platform Adapters', () => {
       vi.unstubAllEnvs();
     });
 
-    /** Verifies the advice names the Windows launcher and the Windows log folder */
-    it('gives Windows advice for a backend that is not running', () => {
+    /** Verifies the advice names the Windows log folder, in words a user knows */
+    it('gives Windows advice for an app that could not start', () => {
       const advice = platform.backendStartAdvice();
-      expect(advice).toContain('run_astrometrics.ps1');
-      expect(advice).toContain('%LOCALAPPDATA%\\Astrometrics');
-      expect(advice).not.toContain('State');
+      expect(advice).toContain('%LOCALAPPDATA%\\Astrometrics\\logs\\run ');
+      expect(advice).not.toMatch(/backend/i);
     });
 
     /** Verifies a tray click must open the menu by code on Windows */
@@ -120,11 +119,11 @@ describe('Electron Platform Adapters', () => {
       expect(args[args.length - 1]).toBe('-Url');
     });
 
-    /** Verifies the installed app's advice points to the Start menu and its own log */
-    it('gives installed-app advice for a backend that is not running', () => {
+    /** Verifies the installed app's advice points to its own log folder */
+    it('gives installed-app advice for an app that could not start', () => {
       const advice = platform.backendStartAdvice(true);
-      expect(advice).toContain('Start menu');
-      expect(advice).not.toContain('run_astrometrics.ps1');
+      expect(advice).toContain('%LOCALAPPDATA%\\Astrometrics\\logs ');
+      expect(advice).not.toMatch(/backend/i);
     });
 
     /** Verifies the installed app's Jump List starts its own program with --mode */
@@ -384,11 +383,12 @@ describe('Electron Platform Adapters', () => {
   });
 
   describe('Linux tray and advice', () => {
-    /** Verifies Linux shows the tray menu by itself and gives the Linux start advice */
-    it('needs no tray click code and points to run_backend.sh', () => {
+    /** Verifies Linux shows the tray menu by itself and names the Linux log folder, in words a user knows */
+    it('needs no tray click code and points to the log folder', () => {
       const linux = new LinuxPlatform();
       expect(linux.needsTrayClickToOpenMenu()).toBe(false);
-      expect(linux.backendStartAdvice()).toContain('build/linux/run_backend.sh start');
+      expect(linux.backendStartAdvice()).toContain('~/.local/state/astrometrics/logs/run ');
+      expect(linux.backendStartAdvice()).not.toMatch(/backend/i);
     });
   });
 

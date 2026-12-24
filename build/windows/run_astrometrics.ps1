@@ -111,7 +111,7 @@ try {
     } else {
         $env:PYTHONPATH = $Root
         $env:PYTHONFAULTHANDLER = "1"
-        $env:ASTROMETRICS_BIND_HOST = if ($Lan) { "0.0.0.0" } else { "127.0.0.1" }
+        if ($Lan) { $env:ASTROMETRICS_BIND_HOST = "0.0.0.0" }
         $backend = Start-Process $Python -ArgumentList "-u", "-m", "backend.main_backend" `
             -WorkingDirectory $Root -WindowStyle Hidden -PassThru `
             -RedirectStandardOutput (Join-Path $LogDir "backend.log") `

@@ -9,6 +9,8 @@ text the screens show (`format_right_ascension`, `format_declination` and
 position of a target.
 """
 
+import re
+
 import numpy as np
 from astropy import units
 from astropy.coordinates import Angle, SkyCoord
@@ -162,6 +164,30 @@ def parse_position(ra: str, dec: str) -> SkyCoord:
         unit=units.deg,
         frame="icrs",
     )
+
+
+_ANGLE = re.compile(r"^\s*([+-])?(\d+)°\s*(\d+)′\s*(\d+(?:\.\d+)?)″\s*$")
+
+
+def angle_degrees(value: object) -> float | None:
+    """Read an angle that `format_angle` wrote, such as ``45° 12′ 30.0″``.
+
+    Parameters
+    ----------
+    value : `object`
+        The text the status holds.
+
+    Returns
+    -------
+    degrees : `float` or `None`
+        The angle in decimal degrees, or `None` for a placeholder.
+    """
+    match = _ANGLE.match(value) if isinstance(value, str) else None
+    if match is None:
+        return None
+    sign, degrees, minutes, seconds = match.groups()
+    angle = int(degrees) + int(minutes) / 60 + float(seconds) / 3600
+    return -angle if sign == "-" else angle
 
 
 def format_angle(angle_deg: float | None) -> str:

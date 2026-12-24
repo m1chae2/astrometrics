@@ -27,7 +27,7 @@ def _client(frames: Path, stacks: Path | None) -> TestClient:
         "/static/frames",
         FallbackStaticFiles(directory=str(frames), fallback_directory=str(stacks) if stacks else None),
     )
-    return TestClient(app)
+    return TestClient(app, client=("127.0.0.1", 50000))
 
 
 def test_a_file_in_the_frames_folder_is_served(tmp_path: Path) -> None:

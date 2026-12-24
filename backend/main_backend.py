@@ -50,6 +50,7 @@ from astrometricslib.jobs import DbLogHandler, SkipJobStoredRecords, close_inter
 from backend import startup
 from backend.container import container
 from backend.routers import rpc_router, startup_routes, static_files, websockets
+from backend.services.infrastructure import phone_motion
 from backend.services.infrastructure.heavy_lane import (
     note_lane_ready,
     run_background,
@@ -57,6 +58,7 @@ from backend.services.infrastructure.heavy_lane import (
     wait_for_quiet_heavy_lane,
 )
 from backend.services.infrastructure.host_check import HostCheckMiddleware
+from backend.services.infrastructure.phone_access import OutsideCallerGate
 from backend.services.infrastructure.rpc_timing import VERBOSE, VERBOSE_LEVEL_NAME
 from backend.services.infrastructure.session_auth import ALLOWED_ORIGINS, LAN_ORIGIN_REGEX
 from backend.services.infrastructure.socket_manager import SocketLoggingHandler
@@ -193,6 +195,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     try:
         yield
     finally:
+        # A held arrow is stopped before the mount's services go.
+        await phone_motion.finish_stops()
         app.state.telemetry_task.cancel()
         # A warm-up step that has not started yet must not start while the
         # services are stopping. One that is running ends on its own.
@@ -257,6 +261,8 @@ app.add_middleware(
 # Added last, so it runs first: a request that names a host this backend does
 # not serve (DNS rebinding) is refused before anything else sees it.
 app.add_middleware(HostCheckMiddleware)
+# Outermost of all: another computer gets a phone's two sockets and no more.
+app.add_middleware(OutsideCallerGate)
 
 
 #: HTTP status for each error code on the plain HTTP routes. The RPC route
@@ -407,7 +413,11 @@ def main() -> None:
     and ``ASTROMETRICS_PORT`` environment variables, defaulting to
     ``127.0.0.1:5000``.
     """
-    host = os.environ.get("ASTROMETRICS_BIND_HOST", "127.0.0.1")
+    # Without a named host, listen on the network so a phone can connect
+    # (`OutsideCallerGate` refuses the rest). A test run stays local.
+    host = os.environ.get("ASTROMETRICS_BIND_HOST") or (
+        "127.0.0.1" if os.environ.get("ASTROMETRICS_TESTING") else "0.0.0.0"  # ruff: ignore[hardcoded-bind-all-interfaces]
+    )
     port = int(os.environ.get("ASTROMETRICS_PORT", "5000"))
     register_thread_dump_signal()
     startup.bind_helper_programs_to_backend_lifetime()
@@ -416,7 +426,9 @@ def main() -> None:
     # poll the app window sent just before it closed) get a few seconds to
     # finish. After that they are cancelled so the services below can stop,
     # which is also what frees any call waiting on the INDI worker.
-    uvicorn.run(app, host=host, port=port, access_log=False, timeout_graceful_shutdown=3)
+    # proxy_headers off: the address of a connection decides who may have the
+    # session token, so no header may replace it. No proxy sits in front.
+    uvicorn.run(app, host=host, port=port, access_log=False, proxy_headers=False, timeout_graceful_shutdown=3)
 
 
 if __name__ == "__main__":

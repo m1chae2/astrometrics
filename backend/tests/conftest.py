@@ -70,7 +70,7 @@ def client() -> TestClient:
     from backend.main_backend import app
     from backend.services.infrastructure.session_auth import SESSION_TOKEN
 
-    return TestClient(app, headers={"Authorization": f"Bearer {SESSION_TOKEN}"})
+    return TestClient(app, headers={"Authorization": f"Bearer {SESSION_TOKEN}"}, client=("127.0.0.1", 50000))
 
 
 @pytest.fixture

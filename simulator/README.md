@@ -16,7 +16,7 @@ Terms are defined in the [glossary](../documentation/Glossary.md).
 ## Design rules
 
 - **The real library is never written.** A session is refused if its settings name a real folder.
-- **Nothing leaves this computer.** The session ends if a connection to another computer is found.
+- **Nothing leaves this computer.** The session ends if the app's backend has a connection to another computer. A phone that connects to the app is let through.
 - **A failed simulator never falls back to the real telescope.** The app then runs with no telescope and shows SIMULATOR FAILED.
 - **Drawn frames are marked.** Their noise and depth do not describe a real sky, so their quality measurements carry a warning.
 - **The app does not depend on this folder.** A change to the app must also help a real observatory.

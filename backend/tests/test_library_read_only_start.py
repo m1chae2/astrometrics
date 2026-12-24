@@ -19,6 +19,7 @@ from astrometricslib import get_configuration
 from astrometricslib.exceptions import LibraryInUseError
 from backend.container import Container
 from backend.services.infrastructure.library_claim import LibraryClaim
+from backend.tests.library_holder import end_holder
 
 HOLDER_PROGRAM = textwrap.dedent(
     """
@@ -81,8 +82,7 @@ def test_the_claim_names_the_holder_and_is_taken_once_it_exits(
     assert isinstance(refusal, LibraryInUseError)
     assert str(other_program_holding_the_library.holder_process_id) in str(refusal)
 
-    other_program_holding_the_library.kill()
-    other_program_holding_the_library.wait()
+    end_holder(other_program_holding_the_library)
     assert claim.try_claim() is True
     assert claim.read_only is False
     assert claim.refusal() is None

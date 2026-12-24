@@ -144,6 +144,13 @@ RPC_METHODS: tuple[str, ...] = (
     "handoff:list_devices",
     "handoff:send_alert",
     "handoff:share_file",
+    # A phone's access (the key shown in Settings). `get_access`
+    # reads; `create_key` makes or replaces the key; `remove_key` deletes it.
+    # All answer {key, hostName, address, port}. A phone uses `/ws/events` and
+    # `/ws/rpc` with that key (see `PHONE_RPC_METHODS`).
+    "phone:get_access",
+    "phone:create_key",
+    "phone:remove_key",
     # Guiding
     "guiding:status",
     "guiding:start",
@@ -455,8 +462,8 @@ class Route:
 ROUTES: tuple[Route, ...] = (
     Route("rpc", "/api/rpc", "http", "Answers every RPC method in RPC_METHODS."),
     Route("ready", "/api/ready", "http", "Says whether start-up warm-up has finished."),
-    Route("sessionToken", "/api/session-token", "http", "Gives the WebSocket token to the app."),
-    Route("pairingInfo", "/api/pairing-info", "http", "Tells a companion phone how to connect."),
+    Route("sessionToken", "/api/session-token", "http", "Gives the token to the app on this computer."),
+    Route("pairingInfo", "/api/pairing-info", "http", "Tells a companion phone where to connect."),
     Route("root", "/", "http", "Says the backend is running."),
     Route("eventsSocket", "/ws/events", "websocket", "Streams live events and telemetry to the app."),
     Route(
@@ -473,6 +480,26 @@ ROUTES: tuple[Route, ...] = (
         optional=True,
     ),
     Route("staticLibrary", "/static", "files", "Serves files by their path in the library folder."),
+)
+
+
+#: The RPC methods a phone may call. Every other method is refused. The list
+#: grows as the phone app grows.
+PHONE_RPC_METHODS: tuple[str, ...] = (
+    "handoff:get_state",
+    "jobs:query",
+    "observatory:get_source",
+    "observatory:safety_status",
+    "target:get",
+    "telescope:abort_motion",
+    "telescope:alignment_start",
+    "telescope:alignment_stop",
+    "telescope:manual_move",
+    "telescope:park",
+    "telescope:set_slew_rate",
+    "telescope:set_tracking",
+    "telescope:status",
+    "telescope:unpark",
 )
 
 

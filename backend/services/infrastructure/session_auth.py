@@ -14,10 +14,19 @@ because the only ways to obtain it are a CORS-protected HTTP request
 origin) or the ``ASTROMETRICS_SESSION_TOKEN`` environment variable that
 a local launcher such as Electron passes to its own renderer. The
 origin check is defense in depth for the ordinary browser case.
+
+The token allows telescope control and settings changes, so
+``/api/session-token`` gives it to this computer only (`is_loopback_peer` and
+`may_read_token`). A phone uses its own key instead (see
+`backend.services.infrastructure.phone_access`).
 """
 
+import ipaddress
 import os
 import secrets
+from urllib.parse import urlsplit
+
+from backend.services.infrastructure.host_check import detect_lan_ip
 
 
 def _resolve_session_token() -> str:
@@ -92,6 +101,109 @@ def is_origin_allowed(origin: str | None, allowed_origins: list[str]) -> bool:
     if origin is None or origin == "null":
         return True
     return origin in allowed_origins
+
+
+#: The private (RFC 1918 and IPv6 unique local) and link-local networks. The
+#: list is explicit: `ipaddress.is_private` also counts other ranges.
+_LOCAL_NETWORKS = tuple(
+    ipaddress.ip_network(network)
+    for network in (
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "169.254.0.0/16",
+        "fc00::/7",
+        "fe80::/10",
+    )
+)
+
+
+def _peer_address(peer_host: str | None) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """Read a connection's address, with an IPv4-mapped one as plain IPv4.
+
+    Returns
+    -------
+    address : `ipaddress.IPv4Address`, `ipaddress.IPv6Address` or `None`
+        The address, or `None` when the text is not one.
+    """
+    try:
+        address = ipaddress.ip_address(peer_host or "")
+    except ValueError:
+        return None
+    return getattr(address, "ipv4_mapped", None) or address
+
+
+def is_loopback_peer(peer_host: str | None) -> bool:
+    """Report whether a connection comes from this computer itself.
+
+    Give it the address of the connection, never a value from a header: a
+    caller can write anything into a header.
+
+    Parameters
+    ----------
+    peer_host : `str` or `None`
+        The other end's address, ``request.client.host``.
+
+    Returns
+    -------
+    is_loopback : `bool`
+        `True` for 127.0.0.0/8, ``::1`` and the IPv4-mapped form of the
+        former.
+    """
+    address = _peer_address(peer_host)
+    return address is not None and address.is_loopback
+
+
+def is_local_peer(peer_host: str | None) -> bool:
+    """Report whether a connection comes from this computer or its network.
+
+    Give it the address of the connection, never a value from a header.
+
+    Parameters
+    ----------
+    peer_host : `str` or `None`
+        The other end's address.
+
+    Returns
+    -------
+    is_local : `bool`
+        `True` for a loopback, private or link-local address, also in its
+        IPv4-mapped form. Public addresses and 100.64.0.0/10 are not local.
+    """
+    address = _peer_address(peer_host)
+    if address is None:
+        return False
+    return address.is_loopback or any(address in network for network in _LOCAL_NETWORKS)
+
+
+def may_read_token(peer_host: str | None, origin: str | None) -> bool:
+    """Report whether a request may be given the session token.
+
+    The connection must come from this computer. When a web page sends it,
+    the page must be one of the app's own or be served by this computer: the
+    CORS rules also let pages from other computers on the local network read
+    replies, and such a page opened here has a loopback address.
+
+    Parameters
+    ----------
+    peer_host : `str` or `None`
+        The other end's address, ``request.client.host``.
+    origin : `str` or `None`
+        The request's ``Origin`` header, if it sent one.
+
+    Returns
+    -------
+    is_allowed : `bool`
+        `True` if the token may be sent.
+    """
+    if not is_loopback_peer(peer_host):
+        return False
+    if is_origin_allowed(origin, ALLOWED_ORIGINS):
+        return True
+    page_host = urlsplit(origin or "").hostname
+    # `run_astrometrics.sh --lan` loads the window from this computer's own
+    # network address.
+    return page_host == "localhost" or is_loopback_peer(page_host) or page_host == detect_lan_ip()
 
 
 def is_token_valid(token: str | None) -> bool:

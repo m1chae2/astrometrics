@@ -20,7 +20,7 @@ set -euo pipefail
 #                                        print what was written (use when the backend hangs)
 #   ./run_backend.sh install           - create or update .venv from uv.lock (build/linux/setup_venv.sh)
 #                                        environment (does NOT start the backend)
-#   ./run_backend.sh --lan start       - start backend and bind to 0.0.0.0 so it's reachable on the LAN
+#   ./run_backend.sh --lan start       - start backend with all of it open to the LAN
 #
 # The backend runs in a systemd user scope with a memory limit (see
 # backend_memory_limit.sh; override with ASTROMETRICS_BACKEND_MEMORY_MAX and
@@ -98,9 +98,10 @@ STOPPING_MARKER="$PID_DIR/backend.stopping"
 STOP_WAIT_POLLS=120
 HEALTH_WAIT_POLLS=360
 
-# Default bind host; can be overridden by passing --lan on the command line which
-# sets the bind host to 0.0.0.0 so the server is reachable on the local network.
-BIND_HOST="127.0.0.1"
+# Empty by default: the backend then listens on the network and answers other
+# computers only as a phone (see OutsideCallerGate). --lan, or a host in
+# ASTROMETRICS_BIND_HOST, opens all of it to that address.
+BIND_HOST="${ASTROMETRICS_BIND_HOST:-}"
 
 # Parse global flags (only --lan supported currently). Remove recognized
 # flags from the positional parameters so the case statement sees only the
@@ -119,6 +120,8 @@ for a in "$@"; do
       ;;
   esac
 done
+# The address this script's own health checks use.
+CHECK_HOST="${BIND_HOST:-127.0.0.1}"
 # Replace positional parameters with filtered args
 set -- "${NEW_ARGS[@]:-}"
 
@@ -146,7 +149,7 @@ launch_backend() {
       # socket open without ever answering, and an un-timed-out curl would
       # hang here indefinitely instead of detecting "unhealthy" and healing
       # it below.
-      if curl -s --max-time 2 "http://$BIND_HOST:5000/" >/dev/null; then
+      if curl -s --max-time 2 "http://$CHECK_HOST:5000/" >/dev/null; then
         echo "Backend already running and healthy (pid $existing_pid). Leaving it alone -- use 'restart' to replace it."
         BACKEND_ALREADY_RUNNING=1
         return 0
@@ -173,7 +176,7 @@ launch_backend() {
   rm -rf "$LOG_DIR"/* || true
   rm -rf "$ROOT_DIR/backend/logs"/* || true
 
-  echo "Starting backend (module: $BACKEND_MODULE) binding to $BIND_HOST..."
+  echo "Starting backend (module: $BACKEND_MODULE) binding to ${BIND_HOST:-the default}..."
   # Pass the bind host via environment variable that the Python entrypoint reads
   # Force PYTHONPATH to include ROOT_DIR so we use local source instead of installed packages
   export PYTHONPATH="$ROOT_DIR:${PYTHONPATH:-}"
@@ -214,10 +217,10 @@ wait_for_backend_healthy() {
       # --max-time: an unresponsive-but-connectable backend would otherwise
       # hang this curl call indefinitely, which would also block the "did
       # the process die" check a few lines below from ever running again.
-      if curl -s --max-time 2 "http://$BIND_HOST:5000/" >/dev/null; then
+      if curl -s --max-time 2 "http://$CHECK_HOST:5000/" >/dev/null; then
           echo -e "\033[0;32mBackend started successfully (pid $backend_pid).\033[0m"
           echo "Logs: $LOG_FILE"
-          echo "Listening on http://$BIND_HOST:5000"
+          echo "Listening on http://$CHECK_HOST:5000"
           return 0
       fi
 
@@ -235,7 +238,7 @@ wait_for_backend_healthy() {
   done
 
   # Timed out
-  echo -e "\033[0;31mERROR: Backend process is alive but timed out answering health check (http://$BIND_HOST:5000/).\033[0m"
+  echo -e "\033[0;31mERROR: Backend process is alive but timed out answering health check (http://$CHECK_HOST:5000/).\033[0m"
   echo "It might be hanging or stuck. Check logs:"
   echo "$LOG_FILE"
   return 1
@@ -408,7 +411,7 @@ Commands:
   install             Create or update .venv from uv.lock (runs build/linux/setup_venv.sh)
 
 Global OPTIONS:
-  --lan               Bind the server to 0.0.0.0 so it is reachable from other machines on the LAN. Use as:
+  --lan               Open the whole backend (not only a phone's sockets) to the LAN. Use as:
                       ./scripts/run_backend.sh --lan start
   -h, --help, help    Show this help message
 

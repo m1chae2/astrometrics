@@ -22,7 +22,9 @@ def client() -> TestClient:
     client : `~fastapi.testclient.TestClient`
         A client for the backend app.
     """
-    return TestClient(main_backend.app, headers={"Authorization": f"Bearer {SESSION_TOKEN}"})
+    return TestClient(
+        main_backend.app, headers={"Authorization": f"Bearer {SESSION_TOKEN}"}, client=("127.0.0.1", 50000)
+    )
 
 
 def test_a_foreign_host_is_refused(client: TestClient) -> None:

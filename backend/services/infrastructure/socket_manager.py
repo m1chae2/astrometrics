@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+from collections.abc import Callable
 
 from fastapi import WebSocket, WebSocketDisconnect
 
@@ -15,6 +16,8 @@ class SocketManager:
     def __init__(self) -> None:
         """Start with no clients and keep the event loop, if there is one."""
         self.active_connections: list[WebSocket] = []
+        # Told of each event without being waited for (the phones).
+        self._listeners: list[Callable[[dict, str], None]] = []
         self._loop = None
         try:
             self._loop = asyncio.get_event_loop()
@@ -36,10 +39,25 @@ class SocketManager:
             self.active_connections.remove(websocket)
             logger.info("Client disconnected. Active connections: %s", len(self.active_connections))
 
+    def add_listener(self, listener: Callable[[dict, str], None]) -> None:
+        """Also hand every event to `listener`, with its JSON text.
+
+        It is called on the event loop and must return at once.
+        """
+        self._listeners.append(listener)
+
+    def remove_listener(self, listener: Callable[[dict, str], None]) -> None:
+        """Stop handing events to `listener`."""
+        if listener in self._listeners:
+            self._listeners.remove(listener)
+
     async def broadcast(self, message: dict) -> None:
         """Broadcast a JSON message to all connected clients."""
         payload = json.dumps(message)
         dead_connections = []
+
+        for listener in self._listeners:
+            listener(message, payload)
 
         for connection in self.active_connections:
             try:

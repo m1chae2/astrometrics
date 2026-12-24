@@ -271,6 +271,11 @@ export interface ActionRegistry {
     "telescope:alignment_stop": { payload: Record<string, never>; response: boolean };
     "telescope:sync_logs": { payload: Record<string, never>; response: { status: string; guideLogsDownloaded: number; guidingSamplesIngested: number; fitsSolvesRecorded: number; message: string } };
 
+    // A phone's access
+    "phone:get_access": { payload: Record<string, never>; response: import('./phoneAccessService').PhoneAccess };
+    "phone:create_key": { payload: Record<string, never>; response: import('./phoneAccessService').PhoneAccess };
+    "phone:remove_key": { payload: Record<string, never>; response: import('./phoneAccessService').PhoneAccess };
+
     // Guiding
     "guiding:status": { payload: Record<string, never>; response: LiveGuidingStatus };
     "guiding:start": { payload: { exposure: number; gain: number }; response: boolean };

@@ -61,6 +61,7 @@ class Container:
         self.auto_download_service = None
         self.notification_service = None
         self.handoff_service = None
+        self.phone_access_service = None
         self.app_selection_service = None
         self.settings_service = None
         self.observatory_source_service = None
@@ -360,6 +361,11 @@ class Container:
             targets=self.astrometrics.targets,
             review_trigger=self.target_review_rewarmer.request,
         )
+
+        # A phone's access: its key and how to reach this computer.
+        from backend.services.infrastructure.phone_access import PhoneAccessService
+
+        self.phone_access_service = PhoneAccessService()
 
         # The telescope status reports a running copy of new frames.
         self.telescope_service.set_frame_copy_sources(self.sync_service, self.job_service)

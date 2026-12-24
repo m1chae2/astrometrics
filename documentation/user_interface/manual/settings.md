@@ -17,6 +17,19 @@ The dialog has five tabs on the left: General, Observatory, Equipment, Processin
 | Reindex Library | Scans all local folders of lights, darks, flats and biases, and updates the index files |
 | Keep Log Lines (days) | Retention of info and debug log lines. 0 keeps them indefinitely |
 | Keep Warnings and Errors (days) | Retention of warning and error log lines. 0 keeps them indefinitely |
+| Create key | Makes a phone key. Shown when there is no key |
+| New key | Makes a new phone key. The old key stops working |
+| Remove key | Deletes the phone key. No phone can connect until a new key is made |
+
+### Phone
+
+A phone app can watch and control the telescope from your home network. Create a key, then scan the QR code with the phone app. The key takes effect at once, without Save. Show the code only to people who may move the telescope.
+
+The phone can see the telescope status and the running jobs. It can move the mount with the arrows, stop it, change tracking, park, unpark, and start or stop an alignment on the target picked on the computer. It cannot change the library or the settings. The phone also warns you when the mount stops tracking, or the telescope is lost, although nobody asked. Another program, such as Ekos, can turn tracking off without the app knowing why, so that gives a warning too.
+
+The connection is not encrypted, so use it only on a network you trust. The app listens on port 5000, and a firewall on the computer may have to allow it. Other computers get nothing from that port without the key, and with it only what the phone app uses. The simulated telescope works with the phone too.
+
+If the phone stops answering while you hold an arrow, the computer stops the move within a few seconds. This needs the computer to still reach the telescope.
 
 ## Observatory tab
 

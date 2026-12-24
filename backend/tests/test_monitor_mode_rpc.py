@@ -124,6 +124,7 @@ READ_ONLY_METHODS = frozenset({
     "observatory:list_configurations",
     "observatory:get_source",
     "observatory:safety_status",
+    "phone:get_access",
     "processing:stack_summary",
     # Reads frames and calibration choices as a background job; stacks, moves
     # and stores nothing.
@@ -194,6 +195,8 @@ LOCAL_WRITE_METHODS = frozenset({
     "images:delete",
     "ingestion:reindex",
     "ingestion:start",
+    "phone:create_key",
+    "phone:remove_key",
     "target:put_back_frames",
     "observatory:enter_controller_mode",
     "observatory:enter_monitoring_mode",

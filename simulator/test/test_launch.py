@@ -799,8 +799,7 @@ def test_the_backend_is_told_the_port(tmp_path: Path) -> None:
 def test_the_indi_port_is_the_preferred_one_only_when_free() -> None:
     """A taken preferred port gives another one."""
     with socket.socket() as taken:
-        # ruff: ignore[hardcoded-bind-all-interfaces] -- indiserver listens there
-        taken.bind(("0.0.0.0", 0))
+        taken.bind(("127.0.0.1", 0))
         taken.listen()
         busy = taken.getsockname()[1]
         assert launch.choose_indi_port(busy) != busy

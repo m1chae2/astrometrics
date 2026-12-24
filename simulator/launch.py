@@ -395,8 +395,9 @@ def run_fit_process(
 def choose_indi_port(preferred: int | None) -> int:
     """Give the INDI server its preferred port, or else any free one.
 
-    ``indiserver`` listens on every network interface, so the preferred port
-    must be free on all of them.
+    The check opens the port on this computer's own address only. That fails
+    when another server holds it there or on every interface, as
+    ``indiserver`` does.
 
     Parameters
     ----------
@@ -412,8 +413,7 @@ def choose_indi_port(preferred: int | None) -> int:
         with socket.socket() as probe:
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
-                # ruff: ignore[hardcoded-bind-all-interfaces] -- only a check
-                probe.bind(("0.0.0.0", preferred))
+                probe.bind(("127.0.0.1", preferred))
             except OSError:
                 logger.info("Port %d is in use; the simulator's INDI server gets another one.", preferred)
             else:

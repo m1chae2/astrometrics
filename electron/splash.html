@@ -25,11 +25,108 @@
             user-select: none;
             -webkit-user-drag: none;
         }
+        [hidden] {
+            display: none !important;
+        }
+        /* The message panel copies the picture's panel. The colors and sizes are those of theme.css,
+           which this page cannot load before the app is up. */
+        #message {
+            box-sizing: border-box;
+            width: 100%;
+            height: 100%;
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+            border-radius: 12px;
+            background-color: #222;
+            color: #eaeaea;
+            font: 14px/20px system-ui, 'Ubuntu Sans', 'Ubuntu', 'Segoe UI', sans-serif;
+            text-align: center;
+            user-select: none;
+        }
+        h1 {
+            margin: auto 0 8px;
+            font-size: 17px;
+            line-height: 24px;
+        }
+        p {
+            margin: 0 0 auto;
+            color: #aaa;
+        }
+        #buttons {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            -webkit-app-region: no-drag;
+        }
+        button {
+            height: 36px;
+            border: 1px solid #44444a;
+            border-radius: 6px;
+            background-color: #242426;
+            color: #fff;
+            font: inherit;
+            font-weight: 500;
+        }
+        button:hover {
+            background-color: #2e2e32;
+        }
+        button:first-child {
+            border-color: #3584e440;
+            background-color: #244a70;
+        }
+        button:first-child:hover {
+            background-color: #2b5984;
+        }
+        button:focus-visible {
+            outline: 2px solid #3584e4;
+            outline-offset: 2px;
+        }
     </style>
 </head>
 <body>
     <!-- The path is relative to where this file is loaded in Electron -->
     <!-- Usually ../assets/loading.gif if loaded from electron folder -->
-    <img src="../assets/loading.gif" alt="Astrometrics is starting">
+    <img id="picture" src="../assets/loading.gif" alt="Astrometrics is starting">
+    <main id="message" role="alertdialog" aria-labelledby="heading" aria-describedby="detail" hidden>
+        <h1 id="heading"></h1>
+        <p id="detail"></p>
+        <div id="buttons"></div>
+    </main>
+    <script>
+        /**
+         * Shows a message in place of the picture. Called by start_message.js.
+         *
+         * @returns {Promise<string>} The id of the pressed button. Escape counts as Quit.
+         */
+        function askUser({ heading, detail, buttons }) {
+            const show = (isMessage) => {
+                document.getElementById('message').hidden = !isMessage;
+                document.getElementById('picture').hidden = isMessage;
+            };
+            document.getElementById('heading').textContent = heading;
+            document.getElementById('detail').textContent = detail;
+            return new Promise((resolve) => {
+                const choose = (id) => {
+                    document.onkeydown = null;
+                    // Waiting again brings the moving bar back.
+                    if (id === 'retry') show(false);
+                    resolve(id);
+                };
+                const elements = buttons.map(({ id, label }) => {
+                    const element = document.createElement('button');
+                    element.textContent = label;
+                    element.onclick = () => choose(id);
+                    return element;
+                });
+                document.getElementById('buttons').replaceChildren(...elements);
+                document.onkeydown = (event) => {
+                    if (event.key === 'Escape') choose('quit');
+                };
+                show(true);
+                elements[0].focus();
+            });
+        }
+    </script>
 </body>
 </html>

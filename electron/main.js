@@ -3,7 +3,7 @@
  * Orchestrates application lifecycle, window management, and backend services.
  */
 import { createLastFocusedWindowTracker } from './last_focused_window.js';
-import { app, ipcMain, protocol, BrowserWindow, Notification, Tray, Menu, nativeImage, session, nativeTheme, screen, dialog, powerMonitor, shell } from 'electron';
+import { app, ipcMain, protocol, BrowserWindow, Notification, Tray, Menu, nativeImage, session, nativeTheme, screen, powerMonitor, shell } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import process from 'process';
@@ -17,7 +17,8 @@ import { BackendManager } from './backend_manager.js';
 import { createTrayMenu } from './tray_menu.js';
 import { getPlatform } from './platforms/index.js';
 import { loadWindowState, trackWindowState } from './window_state.js';
-import { backendBaseUrl, backendPort } from './backend_client.js';
+import { backendPort } from './backend_client.js';
+import { askOnSplash, startMessage } from './start_message.js';
 import { startPerfMetrics } from './perf_metrics.js';
 import { checkGpuAtStartup } from './gpu_startup_check.js';
 import { APP_SCHEME_PRIVILEGES, chooseUiSource, createAppProtocolHandler } from './app_protocol.js';
@@ -295,32 +296,23 @@ async function openMainWindowWhenBackendIsWarm() {
   isOpeningMainWindow = true;
   let isWarm = await backendManager.waitUntilWarm();
   // A backend that is missing or dead cannot be fixed by opening the window
-  // anyway, so say so and offer a retry instead of showing an empty app. One that
-  // is only slow to start is not an error: offer to keep waiting.
-  while (!isWarm && ['unreachable', 'exited', 'starting'].includes(backendManager.warmUpFailureReason)) {
-    const isStarting = backendManager.warmUpFailureReason === 'starting';
-    // The address is for whoever reads the log; the user can do nothing with it.
-    if (!isStarting) log.warn(`Nothing answered on ${backendBaseUrl()}.`);
-    if (splashWindow && !splashWindow.isDestroyed()) splashWindow.hide();
-    const { response } = await dialog.showMessageBox({
-      type: isStarting ? 'info' : 'error',
-      title: 'Astrometrics',
-      message: isStarting
-        ? 'Astrometrics is taking longer than usual to start.'
-        : 'Astrometrics could not start.',
-      detail: isStarting
-        ? 'You can keep waiting, or quit and start it again.'
-        : platform.backendStartAdvice(app.isPackaged),
-      buttons: [isStarting ? 'Keep waiting' : 'Retry', 'Quit'],
-      defaultId: 0,
-      cancelId: 1,
-    });
-    if (response !== 0) {
+  // anyway, so say so instead of showing an empty app. One that is only slow to
+  // start is not an error: offer to keep waiting.
+  let message = isWarm ? null : startMessage(backendManager.warmUpFailureReason);
+  while (message) {
+    if (!splashWindow || splashWindow.isDestroyed()) createSplashWindow();
+    const choice = await askOnSplash(splashWindow, message);
+    if (choice === 'quit') {
       app.quit();
       return;
     }
-    if (splashWindow && !splashWindow.isDestroyed()) splashWindow.show();
+    if (choice === 'logs') {
+      // The folder of this program's own log also holds the backend's, in "run".
+      await shell.openPath(path.dirname(log.transports.file.getFile().path));
+      continue;
+    }
     isWarm = await backendManager.waitUntilWarm();
+    message = isWarm ? null : startMessage(backendManager.warmUpFailureReason);
   }
   createMainWindow();
 }

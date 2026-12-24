@@ -158,17 +158,6 @@ export class BasePlatform {
   }
 
   /**
-   * Says what to do and where the log is, for the "Astrometrics could not start" dialog.
-   * The default is the Linux advice.
-   *
-   * @returns {string}
-   */
-  backendStartAdvice() {
-    return 'You can retry, or quit and start it again. If it still does not start, ' +
-      'the log files in ~/.local/state/astrometrics/logs/run say why.';
-  }
-
-  /**
    * Says whether a click on the tray icon must open the menu by code. The default is yes
    * (macOS and Windows); Linux shows the menu by itself.
    *

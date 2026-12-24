@@ -62,13 +62,6 @@ describe('Electron Platform Adapters', () => {
       vi.unstubAllEnvs();
     });
 
-    /** Verifies the advice names the Windows log folder, in words a user knows */
-    it('gives Windows advice for an app that could not start', () => {
-      const advice = platform.backendStartAdvice();
-      expect(advice).toContain('%LOCALAPPDATA%\\Astrometrics\\logs\\run ');
-      expect(advice).not.toMatch(/backend/i);
-    });
-
     /** Verifies a tray click must open the menu by code on Windows */
     it('needs a tray click to open the menu', () => {
       expect(platform.needsTrayClickToOpenMenu()).toBe(true);
@@ -117,13 +110,6 @@ describe('Electron Platform Adapters', () => {
       expect(program).toMatch(/powershell\.exe$/);
       expect(args).toContain(path.join('C:/src/astrometrics', 'build', 'windows', 'run_astrometrics.ps1'));
       expect(args[args.length - 1]).toBe('-Url');
-    });
-
-    /** Verifies the installed app's advice points to its own log folder */
-    it('gives installed-app advice for an app that could not start', () => {
-      const advice = platform.backendStartAdvice(true);
-      expect(advice).toContain('%LOCALAPPDATA%\\Astrometrics\\logs ');
-      expect(advice).not.toMatch(/backend/i);
     });
 
     /** Verifies the installed app's Jump List starts its own program with --mode */
@@ -382,13 +368,11 @@ describe('Electron Platform Adapters', () => {
     });
   });
 
-  describe('Linux tray and advice', () => {
-    /** Verifies Linux shows the tray menu by itself and names the Linux log folder, in words a user knows */
-    it('needs no tray click code and points to the log folder', () => {
+  describe('Linux tray', () => {
+    /** Verifies Linux shows the tray menu by itself */
+    it('needs no tray click code', () => {
       const linux = new LinuxPlatform();
       expect(linux.needsTrayClickToOpenMenu()).toBe(false);
-      expect(linux.backendStartAdvice()).toContain('~/.local/state/astrometrics/logs/run ');
-      expect(linux.backendStartAdvice()).not.toMatch(/backend/i);
     });
   });
 

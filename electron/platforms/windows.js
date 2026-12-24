@@ -118,19 +118,6 @@ export class WindowsPlatform extends BasePlatform {
   }
 
   /**
-   * Says what to do and where the log is, for the "Astrometrics could not start" dialog.
-   *
-   * @param {boolean} [isPackaged=false] Whether this is the installed app, which starts the
-   *   backend itself, or a copy of the source code, started by `run_astrometrics.ps1`.
-   * @returns {string}
-   */
-  backendStartAdvice(isPackaged = false) {
-    const logFolder = isPackaged ? 'logs' : 'logs\\run';
-    return 'You can retry, or quit and start it again. If it still does not start, ' +
-      `the log files in %LOCALAPPDATA%\\Astrometrics\\${logFolder} say why.`;
-  }
-
-  /**
    * Says that a click on the tray icon must open the menu by code: Windows does not show the
    * menu by itself.
    *

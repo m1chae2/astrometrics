@@ -6,13 +6,10 @@ the backend was running could open a WebSocket and read telemetry or run
 backend methods.
 """
 
-from types import SimpleNamespace
-
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from backend.container import Container
 from backend.services.infrastructure import session_auth
 
 ALLOWED_ORIGINS = [
@@ -126,8 +123,6 @@ def test_pairing_info_endpoint_returns_metadata(client: TestClient) -> None:
     assert session_auth.SESSION_TOKEN not in response.text
     assert "session_token" not in data
     assert "rpc" in data["endpoints"]
-    # The phone's port is closed in this test, so it is not offered.
-    assert "phone" not in data["endpoints"]
     assert "ws_terminal" not in data["endpoints"]
 
 
@@ -180,15 +175,10 @@ def test_the_server_ignores_forwarding_headers(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(main_backend.uvicorn, "run", lambda app, **options: started.update(options))
     monkeypatch.setattr(main_backend, "register_thread_dump_signal", lambda: False)
     monkeypatch.setattr(main_backend.startup, "bind_helper_programs_to_backend_lifetime", lambda: False)
+    monkeypatch.delenv("ASTROMETRICS_BIND_HOST", raising=False)
     main_backend.main()
     assert started["proxy_headers"] is False
-
-
-def test_pairing_info_points_at_the_phone_port_while_it_is_open(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch, initialized_container: Container
-) -> None:
-    """The phone entry names the phone's own port."""
-    server = SimpleNamespace(is_open=True, port=5099)
-    monkeypatch.setattr(initialized_container, "phone_server", server)
-    endpoints = client.get("/api/pairing-info").json()["endpoints"]
-    assert endpoints["phone"].endswith(":5099")
+    assert started["host"] == "127.0.0.1"  # a test run stays local
+    monkeypatch.delenv("ASTROMETRICS_TESTING", raising=False)
+    main_backend.main()
+    assert started["host"] == "0.0.0.0"  # ruff: ignore[hardcoded-bind-all-interfaces]

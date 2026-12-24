@@ -1,16 +1,17 @@
-"""Purpose: Tests for the phone's sockets, ``/ws/events`` and ``/ws/rpc``.
+"""Purpose: Tests for what another computer and a phone can reach.
 
-Description: Only the phone key opens them, and only from the local network. A
-phone gets the desktop's messages, but only some events and methods. Its
-motion calls keep their order, a stop never waits, and an arrow it no longer
-holds is stopped for it.
+Description: Another computer on the local network gets only
+``/ws/events`` and ``/ws/rpc``, and only with the phone key. A phone gets the
+desktop's messages, but only some events and methods. Its motion calls keep
+their order, a stop never waits, and an arrow it no longer holds is stopped
+for it.
 """
 
 import asyncio
 import json
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -20,6 +21,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from astrometricslib.exceptions import PermissionDeniedError
+from backend import main_backend
 from backend.container import Container
 from backend.launch_contract import REAL_CONFIG_HOME_VARIABLE
 from backend.routers import phone_socket
@@ -42,7 +44,8 @@ def key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
         The phone key, without dashes.
     """
     monkeypatch.setenv(REAL_CONFIG_HOME_VARIABLE, str(tmp_path))
-    monkeypatch.setattr(phone_socket, "WRONG_KEY_DELAY_SECONDS", 0.05)
+    monkeypatch.setattr(phone_access, "WRONG_KEY_DELAY_SECONDS", 0.05)
+    monkeypatch.delenv("ASTROMETRICS_BIND_HOST", raising=False)
     monkeypatch.setattr(phone_socket, "CHECK_SECONDS", 0.02)
     return phone_access.create_key()
 
@@ -97,6 +100,16 @@ def desktop(initialized_container: Container, monkeypatch: pytest.MonkeyPatch) -
     )
 
 
+async def _app(scope: dict, receive: Callable, send: Callable) -> None:
+    """Serve the backend's app without its start-up work."""
+    if scope["type"] != "lifespan":
+        await main_backend.app(scope, receive, send)
+        return
+    while (kind := (await receive())["type"]) != "lifespan.shutdown":
+        await send({"type": f"{kind}.complete"})
+    await send({"type": "lifespan.shutdown.complete"})
+
+
 def _client(peer: str = "192.168.1.20") -> TestClient:
     """Give a client like a phone on the network: no token, no Origin.
 
@@ -105,7 +118,7 @@ def _client(peer: str = "192.168.1.20") -> TestClient:
     client : `~fastapi.testclient.TestClient`
         A client with that address.
     """
-    return TestClient(phone_socket.phone_app, client=(peer, 50000))
+    return TestClient(_app, client=(peer, 50000), base_url="http://192.168.1.9:5000")
 
 
 def _bearer(secret: str) -> dict[str, str]:
@@ -186,21 +199,55 @@ def _refused(client: TestClient, url: str, headers: dict[str, str]) -> int:
 
 @pytest.mark.parametrize("path", ["/ws/events", "/ws/rpc"])
 def test_only_the_key_from_the_local_network_opens_a_socket(path: str, key: str) -> None:
-    """A wrong key, the session token, a web page and a stranger fail."""
+    """A wrong key, no key, the session token and a stranger fail."""
     client = _client()
-    assert _refused(client, path, _bearer("2222-2222-2222")) == 4401
-    assert _refused(client, path, _bearer(session_auth.SESSION_TOKEN)) == 4401
-    assert _refused(client, f"{path}?token={key}", {}) == 4401
-    assert _refused(client, path, {**_bearer(key), "Origin": "http://localhost:5173"}) == 4403
+    token = session_auth.SESSION_TOKEN
+    assert _refused(client, path, _bearer("2222-2222-2222")) == 4403
+    assert _refused(client, path, {}) == 4403
+    assert _refused(client, path, _bearer(token)) == 4403
+    assert _refused(client, f"{path}?token={token}", {}) == 4403
+    assert _refused(client, f"{path}?token={key}", {}) == 4403
+    forwarded = {"X-Forwarded-For": "127.0.0.1", "Host": "localhost", "Origin": "http://localhost:5173"}
+    assert _refused(client, f"{path}?token={token}", forwarded) == 4403
     assert _refused(_client("8.8.8.8"), path, _bearer(key)) == 4403
+    phone_access.remove_key()
+    assert _refused(client, path, _bearer(key)) == 4403
 
 
-def test_the_phone_serves_nothing_else(key: str) -> None:
-    """Plain requests and other addresses find nothing."""
+def test_another_computer_reaches_nothing_else(key: str) -> None:
+    """Routes, static files and other sockets are refused, key or not."""
     client = _client()
-    for path in ("/", "/api/rpc", "/api/session-token", "/static/x", "/ws/rpc"):
-        assert client.get(path, headers=_bearer(key)).status_code == 404
-    _refused(client, "/ws/monitor", _bearer(key))
+    spoofed = {"X-Forwarded-For": "127.0.0.1", "Host": "localhost", **_bearer(session_auth.SESSION_TOKEN)}
+    paths = ("/", "/api/ready", "/api/rpc", "/api/session-token", "/api/pairing-info", "/static/x", "/ws/rpc")
+    for path in paths:
+        for headers in (_bearer(key), spoofed):
+            assert client.get(path, headers=headers).status_code == 403
+            assert client.post(path, headers=headers, json={}).status_code == 403
+    assert _refused(client, "/ws/monitor", _bearer(key)) == 4403
+
+
+def test_the_desktop_is_unchanged_and_lan_mode_stays_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Local callers pass; ``--lan`` lets another computer use the token."""
+    url = f"/ws/rpc?token={session_auth.SESSION_TOKEN}"
+    local = TestClient(main_backend.app, client=("127.0.0.1", 50000))
+    with local.websocket_connect(url) as connection:
+        assert "error" not in _ask(connection, 1, "handoff:get_state")
+    assert local.get("/").status_code == 200
+    monkeypatch.setenv("ASTROMETRICS_BIND_HOST", "0.0.0.0")  # ruff: ignore[hardcoded-bind-all-interfaces]
+    with _client().websocket_connect(url, headers={"Host": "192.168.1.9:5000"}) as connection:
+        assert "error" not in _ask(connection, 1, "handoff:get_state")
+
+
+@pytest.mark.parametrize("path", ["/ws/events", "/ws/rpc"])
+def test_a_long_message_closes_the_socket(path: str, key: str) -> None:
+    """A phone may send 4096 bytes at most."""
+    with _client() as client, client.websocket_connect(path, headers=_bearer(key)) as connection:
+        if path == "/ws/events":
+            connection.receive_text()
+        connection.send_text("x" * 4097)
+        with pytest.raises(WebSocketDisconnect) as closed:
+            connection.receive_text()
+    assert closed.value.code == 1009
 
 
 def test_so_many_phones_connect_at_once(key: str, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -222,6 +269,12 @@ def test_a_removed_or_replaced_key_closes_the_socket(path: str, change: object, 
         with pytest.raises(WebSocketDisconnect) as closed:
             connection.receive_text()
     assert closed.value.code == 4401
+
+
+def test_a_phone_on_this_computer_gets_the_phone_limits(key: str) -> None:
+    """The key, not the address, makes a caller a phone."""
+    with _client("127.0.0.1") as client, client.websocket_connect("/ws/rpc", headers=_bearer(key)) as socket:
+        assert _ask(socket, 1, "system:get_config")["error"]["code"] == "permission_denied"
 
 
 def test_a_phone_gets_some_events_only(desktop: SimpleNamespace, key: str) -> None:

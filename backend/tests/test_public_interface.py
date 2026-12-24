@@ -16,12 +16,12 @@ from pathlib import Path
 
 import pytest
 from fastapi.routing import APIRoute, APIWebSocketRoute
-from starlette.routing import Mount, WebSocketRoute
+from starlette.routing import Mount
 
 from backend.main_backend import app
-from backend.public_interface import PHONE_ROUTES, PHONE_RPC_METHODS, ROUTES, RPC_METHODS, UI_EVENTS
-from backend.routers import phone_socket
+from backend.public_interface import PHONE_RPC_METHODS, ROUTES, RPC_METHODS, UI_EVENTS
 from backend.routers.rpc_router import rpc_registry
+from backend.services.infrastructure.phone_access import PHONE_PATHS
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
@@ -106,15 +106,9 @@ def test_every_required_route_is_mounted() -> None:
     assert required <= _mounted_routes()
 
 
-def test_the_phone_server_mounts_exactly_its_declared_routes() -> None:
-    """The phone's server serves `PHONE_ROUTES` and nothing else."""
-    mounted = {
-        ("websocket" if isinstance(route, WebSocketRoute) else type(route).__name__, route.path)
-        for route in phone_socket._routes.routes
-    }
-    assert mounted == {(route.kind, route.path) for route in PHONE_ROUTES}
-    # The paths are the desktop's on purpose; the ports and keys differ.
-    assert {route.path for route in PHONE_ROUTES} <= {route.path for route in ROUTES}
+def test_the_phone_uses_declared_sockets_and_methods() -> None:
+    """What another computer may reach is part of the app's own interface."""
+    assert set(PHONE_PATHS) <= {route.path for route in ROUTES if route.kind == "websocket"}
     assert set(PHONE_RPC_METHODS) <= set(RPC_METHODS)
 
 

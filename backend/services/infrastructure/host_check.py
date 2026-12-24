@@ -11,7 +11,8 @@ any name it does not expect.
 `HostCheckMiddleware` accepts:
 
 * ``localhost``, ``127.0.0.1`` and ``[::1]``, with any port;
-* when the backend is bound to a network address (``run_backend.sh --lan``),
+* in the network mode (``run_backend.sh --lan``), and for a phone that
+  `backend.services.infrastructure.phone_access.OutsideCallerGate` let in,
   also a private-network address (such as 192.168.x.x or 10.x.x.x), a name
   ending in ``.local``, and this computer's own host name;
 * ``testserver``, the host name the test client uses, only when
@@ -54,7 +55,10 @@ def _strip_port(host_header: str) -> str:
 
 
 def is_lan_mode() -> bool:
-    """Report whether the backend is bound to a network address.
+    """Report whether the user asked for the network mode.
+
+    The backend listens on the network without it too, but then answers other
+    computers only as a phone.
 
     Returns
     -------
@@ -144,7 +148,8 @@ class HostCheckMiddleware:
         host_header = next(
             (value.decode("latin-1") for name, value in scope["headers"] if name == b"host"), None
         )
-        if is_host_allowed(host_header):
+        # A phone the outer gate let in names this computer's network address.
+        if is_host_allowed(host_header) or scope.get("astrometrics.phone_call"):
             await self.app(scope, receive, send)
             return
         if scope["type"] == "websocket":

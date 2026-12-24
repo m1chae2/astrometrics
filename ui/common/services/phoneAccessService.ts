@@ -14,12 +14,6 @@ export interface PhoneAccess {
     address: string | null;
     /** The port the phone connects to. */
     port: number;
-    /** The SHA-256 of the certificate the phone trusts, or null before there is one. */
-    fingerprint: string | null;
-    /** True while a phone can connect. */
-    isOpen: boolean;
-    /** Why a phone cannot connect, as a sentence, or null. */
-    problem: string | null;
 }
 
 /**

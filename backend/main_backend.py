@@ -49,7 +49,7 @@ from astrometricslib.exceptions import AstrometricsError, ErrorInfo, StorageNotM
 from astrometricslib.jobs import DbLogHandler, SkipJobStoredRecords, close_interrupted_jobs, new_request_id
 from backend import startup
 from backend.container import container
-from backend.routers import phone_socket, rpc_router, startup_routes, static_files, websockets
+from backend.routers import rpc_router, startup_routes, static_files, websockets
 from backend.services.infrastructure import phone_motion
 from backend.services.infrastructure.heavy_lane import (
     note_lane_ready,
@@ -58,6 +58,7 @@ from backend.services.infrastructure.heavy_lane import (
     wait_for_quiet_heavy_lane,
 )
 from backend.services.infrastructure.host_check import HostCheckMiddleware
+from backend.services.infrastructure.phone_access import OutsideCallerGate
 from backend.services.infrastructure.rpc_timing import VERBOSE, VERBOSE_LEVEL_NAME
 from backend.services.infrastructure.session_auth import ALLOWED_ORIGINS, LAN_ORIGIN_REGEX
 from backend.services.infrastructure.socket_manager import SocketLoggingHandler
@@ -191,13 +192,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # Reads a changed target's Image Processing reviews again during the
     # night. It waits for the start-up warm-up before reading anything.
     app.state.review_rewarm_task = asyncio.create_task(startup.keep_target_reviews_warm())
-    # The phone's own port opens only while a phone key exists. A failure to
-    # open it is shown in Settings and never stops the backend.
-    await container.phone_server.start(phone_socket.phone_app, phone_socket.connected_phones)
     try:
         yield
     finally:
-        await container.phone_server.close()
         # A held arrow is stopped before the mount's services go.
         await phone_motion.finish_stops()
         app.state.telemetry_task.cancel()
@@ -264,6 +261,8 @@ app.add_middleware(
 # Added last, so it runs first: a request that names a host this backend does
 # not serve (DNS rebinding) is refused before anything else sees it.
 app.add_middleware(HostCheckMiddleware)
+# Outermost of all: another computer gets a phone's two sockets and no more.
+app.add_middleware(OutsideCallerGate)
 
 
 #: HTTP status for each error code on the plain HTTP routes. The RPC route
@@ -414,7 +413,11 @@ def main() -> None:
     and ``ASTROMETRICS_PORT`` environment variables, defaulting to
     ``127.0.0.1:5000``.
     """
-    host = os.environ.get("ASTROMETRICS_BIND_HOST", "127.0.0.1")
+    # Without a named host, listen on the network so a phone can connect
+    # (`OutsideCallerGate` refuses the rest). A test run stays local.
+    host = os.environ.get("ASTROMETRICS_BIND_HOST") or (
+        "127.0.0.1" if os.environ.get("ASTROMETRICS_TESTING") else "0.0.0.0"  # ruff: ignore[hardcoded-bind-all-interfaces]
+    )
     port = int(os.environ.get("ASTROMETRICS_PORT", "5000"))
     register_thread_dump_signal()
     startup.bind_helper_programs_to_backend_lifetime()

@@ -13,7 +13,6 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from backend import startup
-from backend.container import container
 from backend.services.infrastructure import session_auth
 from backend.services.infrastructure.host_check import detect_lan_ip
 
@@ -63,19 +62,12 @@ async def pairing_info(request: Request) -> dict[str, Any]:
     Returns
     -------
     info : `dict`
-        The app name and version, the host and port, and the addresses of
-        the RPC route and, while the phone's port is open, of that port. It
-        holds no secret.
+        The app name and version, the host and port, and the address of the
+        RPC route. It holds no secret.
     """
     host_header = request.headers.get("host", "")
-    server = container.phone_server
     host = host_header.split(":")[0] if host_header else detect_lan_ip()
     port = request.url.port or 5000
-
-    endpoints = {"rpc": f"http://{host}:{port}/api/rpc"}
-    if server is not None and server.is_open:
-        # The phone's own port, at the address a phone can reach.
-        endpoints["phone"] = f"wss://{detect_lan_ip()}:{server.port}"
 
     return {
         "app": "Astrometrics",
@@ -83,7 +75,7 @@ async def pairing_info(request: Request) -> dict[str, Any]:
         "host": host,
         "port": port,
         "lan_ip": detect_lan_ip(),
-        "endpoints": endpoints,
+        "endpoints": {"rpc": f"http://{host}:{port}/api/rpc"},
     }
 
 

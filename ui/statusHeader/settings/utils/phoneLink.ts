@@ -10,18 +10,16 @@ import { PhoneAccess } from '../../../common/services/phoneAccessService';
  *
  * @param access The connection details. The address is left out when it is not known.
  * @param key The phone key, as XXXX-XXXX-XXXX.
- * @param fingerprint The SHA-256 of the computer's certificate, which the phone checks.
  * @return The `astrometrics-phone://connect` link.
  */
-export function buildPhoneLink(access: Pick<PhoneAccess, 'hostName' | 'address' | 'port'>, key: string, fingerprint: string): string {
+export function buildPhoneLink(access: Pick<PhoneAccess, 'hostName' | 'address' | 'port'>, key: string): string {
     const values: [string, string][] = [
-        ['v', '2'],
+        ['v', '1'],
         ['name', access.hostName.replace(/\.local$/, '')],
         ['host', access.hostName],
         ...(access.address ? [['address', access.address] as [string, string]] : []),
         ['port', String(access.port)],
         ['key', key],
-        ['fp', fingerprint],
     ];
     const query = values.map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join('&');
     return `astrometrics-phone://connect?${query}`;

@@ -98,7 +98,10 @@ async def _answer_call(
 
 
 async def serve_rpc_socket(
-    websocket: WebSocket, dispatch: Callable | None = None, send_timeout: float | None = None
+    websocket: WebSocket,
+    dispatch: Callable | None = None,
+    send_timeout: float | None = None,
+    max_bytes: int | None = None,
 ) -> None:
     """Accept the connection and answer calls until the app disconnects.
 
@@ -115,13 +118,20 @@ async def serve_rpc_socket(
         Runs each call in the order received. Default: `dispatch_rpc`.
     send_timeout : `float`, optional
         Seconds to wait for the client to take a reply. Default: no limit.
+    max_bytes : `int`, optional
+        The longest message taken; a longer one closes the connection with
+        code 1009. Default: no limit beyond the server's own.
     """
     await websocket.accept()
     slots = asyncio.Semaphore(MAX_IN_FLIGHT_CALLS)
     tasks: set[asyncio.Task[None]] = set()
     try:
         while True:
-            call = _parse_call(await websocket.receive_text())
+            text = await websocket.receive_text()
+            if max_bytes is not None and len(text.encode()) > max_bytes:
+                await websocket.close(code=1009)
+                break
+            call = _parse_call(text)
             if call is None:
                 continue
             await slots.acquire()

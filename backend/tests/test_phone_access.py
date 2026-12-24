@@ -97,15 +97,13 @@ def test_the_rpc_calls_create_replace_and_remove_the_key(
     client: TestClient, settings_folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The three calls answer the same record."""
-    monkeypatch.setenv("ASTROMETRICS_PHONE_PORT", "5099")
+    monkeypatch.setenv("ASTROMETRICS_PORT", "5099")
     monkeypatch.setattr(phone_access, "detect_lan_ip", lambda: "192.168.1.9")
 
     before = _call(client, "phone:get_access")
     assert before["key"] is None
     assert before["address"] == "192.168.1.9"
     assert before["port"] == 5099
-    assert before["isOpen"] is False
-    assert before["problem"] is None
     assert before["hostName"].endswith(".local")
 
     first = _call(client, "phone:create_key")["key"]
@@ -119,17 +117,10 @@ def test_the_rpc_calls_create_replace_and_remove_the_key(
     assert not (settings_folder / "phone_access.json").exists()
 
 
-def test_a_closed_port_and_no_address_are_reported(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A test run says why it is closed; a loopback address is not given."""
-    monkeypatch.delenv("ASTROMETRICS_PHONE_PORT", raising=False)
+def test_a_loopback_address_is_not_given(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A computer with no network has no address for a phone."""
     monkeypatch.setattr(phone_access, "detect_lan_ip", lambda: "127.0.0.1")
-    created = _call(client, "phone:create_key")
-    assert created["isOpen"] is False
-    assert created["problem"] == "A test run does not open the phone port."
-    assert created["port"] == 5001
-    assert created["address"] is None
+    assert _call(client, "phone:get_access")["address"] is None
 
 
 def test_the_phone_calls_need_the_session_token(client: TestClient) -> None:

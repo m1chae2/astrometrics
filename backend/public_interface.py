@@ -11,8 +11,6 @@ It has two parts:
 * `ROUTES`, the few HTTP and WebSocket routes for what RPC cannot carry:
   the event and request WebSockets, the image and FITS file folders, and the
   start-up routes.
-* `PHONE_ROUTES`, the two WebSockets a phone uses, served on a port of its
-  own.
 * The launcher contract: the names and the choice file that a program which
   starts the backend (a launcher, such as ``simulator.launch``) shares with
   it. The code is in `backend.launch_contract`, which imports only the
@@ -53,7 +51,6 @@ from backend.launch_contract import (
     SourceChoice,
     choice_file_path,
     normalize_source,
-    phone_port,
     read_choice,
     write_choice,
 )
@@ -88,7 +85,6 @@ __all__ = [
     "UiEvent",
     "choice_file_path",
     "normalize_source",
-    "phone_port",
     "read_choice",
     "route_path",
     "write_choice",
@@ -150,8 +146,8 @@ RPC_METHODS: tuple[str, ...] = (
     "handoff:share_file",
     # A phone's access (the key shown in Settings). `get_access`
     # reads; `create_key` makes or replaces the key; `remove_key` deletes it.
-    # All answer {key, hostName, address, port, isOpen, problem}. The port is
-    # the phone's own port (see `PHONE_ROUTES`).
+    # All answer {key, hostName, address, port}. A phone uses `/ws/events` and
+    # `/ws/rpc` with that key (see `PHONE_RPC_METHODS`).
     "phone:get_access",
     "phone:create_key",
     "phone:remove_key",
@@ -462,7 +458,7 @@ class Route:
     optional: bool = False
 
 
-#: Every route the app mounts (`PHONE_ROUTES` are on another port).
+#: Every route the app mounts.
 ROUTES: tuple[Route, ...] = (
     Route("rpc", "/api/rpc", "http", "Answers every RPC method in RPC_METHODS."),
     Route("ready", "/api/ready", "http", "Says whether start-up warm-up has finished."),
@@ -486,24 +482,6 @@ ROUTES: tuple[Route, ...] = (
     Route("staticLibrary", "/static", "files", "Serves files by their path in the library folder."),
 )
 
-
-#: Every route of the phone's own server, which runs inside the backend on
-#: its own port (5001) while a phone key exists. It answers only the local
-#: network, and serves nothing else. The main app does not serve these.
-PHONE_ROUTES: tuple[Route, ...] = (
-    Route(
-        "phoneEventsSocket",
-        "/ws/events",
-        "websocket",
-        "Sends a phone the state, handoff and library events; needs the phone key.",
-    ),
-    Route(
-        "phoneRpcSocket",
-        "/ws/rpc",
-        "websocket",
-        "Answers the methods in PHONE_RPC_METHODS; needs the phone key.",
-    ),
-)
 
 #: The RPC methods a phone may call. Every other method is refused. The list
 #: grows as the phone app grows.

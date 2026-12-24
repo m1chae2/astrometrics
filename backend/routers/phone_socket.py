@@ -1,20 +1,13 @@
-"""Purpose: The two WebSockets of a phone, ``/ws/events`` and ``/ws/rpc``.
+"""Purpose: What a phone gets on ``/ws/events`` and ``/ws/rpc``.
 
-Description: This is all the phone's own server serves (`phone_app`, run over
-TLS by `backend.services.infrastructure.phone_server`). The messages are those
-of the desktop's sockets: events from the `SocketManager` and requests run by
-``dispatch_rpc``. A phone gets less of both: only the events in `PHONE_EVENTS`
-and only the methods in ``PHONE_RPC_METHODS``. Its motion calls also follow
-the rules of `backend.services.infrastructure.phone_motion`.
-
-A phone connects with the header ``Authorization: Bearer <phone key>`` (see
-`backend.services.infrastructure.phone_access`). The key is never read from
-the address, so it cannot end up in a log. A handshake with an ``Origin``
-header is refused, because only a web page sends one. The session token does
-not open these sockets, and the phone key opens nothing else. A wrong key is
-answered after a short wait, at most `MAXIMUM_CONNECTIONS` phones are
-connected at once, and a phone whose key was replaced or removed is closed
-with code 4401.
+Description: A phone uses the desktop's two sockets (see
+`backend.routers.websockets`), with the header
+``Authorization: Bearer <phone key>``. It gets less of both: only the events
+in `PHONE_EVENTS` and only the methods in ``PHONE_RPC_METHODS``. Its motion
+calls also follow the rules of
+`backend.services.infrastructure.phone_motion`. At most
+`MAXIMUM_CONNECTIONS` phones are connected at once, and a phone whose key was
+replaced or removed is closed with code 4401.
 """
 
 import asyncio
@@ -25,17 +18,13 @@ from collections.abc import Callable
 from typing import Any
 
 from fastapi import WebSocket, WebSocketDisconnect
-from starlette.applications import Starlette
-from starlette.responses import PlainTextResponse
-from starlette.routing import WebSocketRoute
-from starlette.types import Receive, Scope, Send
 
 from astrometricslib.exceptions import ConflictError, PermissionDeniedError, to_error_info
 from backend.container import container
 from backend.public_interface import PHONE_RPC_METHODS
 from backend.routers.rpc_router import RpcOutcome, dispatch_rpc
 from backend.routers.rpc_socket import serve_rpc_socket
-from backend.services.infrastructure import phone_access, session_auth
+from backend.services.infrastructure import phone_access
 from backend.services.infrastructure.phone_motion import MOTION_METHODS, RENEWED, SUPERSEDED, PhoneMotion
 
 logger = logging.getLogger(__name__)
@@ -46,33 +35,35 @@ PHONE_EVENTS = frozenset({"system_state_update", "handoff", "library:changed"})
 #: The most phones connected at once, counted per socket.
 MAXIMUM_CONNECTIONS = 8
 
-#: Seconds to wait before refusing a wrong key.
-WRONG_KEY_DELAY_SECONDS = 1.0
-
 #: Seconds between checks for a replaced key.
 CHECK_SECONDS = 1.0
 
 #: Seconds to wait for a phone to take a message before giving it up.
 SEND_TIMEOUT_SECONDS = 10.0
 
-#: Close codes: the key is wrong or gone, a web page asked, too many phones.
+#: The most bytes in one message from a phone.
+MAXIMUM_MESSAGE_BYTES = 4096
+
+#: Close codes: the key is wrong or gone, too long a message, too many phones.
 CLOSE_UNAUTHORIZED = 4401
-CLOSE_FORBIDDEN = 4403
+CLOSE_TOO_LONG = 1009
 CLOSE_TOO_MANY = 4429
 
 _connections = {"events": 0, "rpc": 0}
-_delayed_refusals = 0
 
 
-def connected_phones() -> int:
-    """Give the number of phone connections open now.
+def is_phone(websocket: WebSocket) -> bool:
+    """Report whether a handshake is a phone's, not the desktop's.
 
     Returns
     -------
-    count : `int`
-        The open sockets.
+    is_phone : `bool`
+        `True` for a caller the gate marked as a phone, and for any caller
+        with the phone key.
     """
-    return sum(_connections.values())
+    return bool(websocket.scope.get(phone_access.PHONE_CALL)) or phone_access.is_key_valid(
+        phone_access.bearer_key(websocket.headers)
+    )
 
 
 async def _close(websocket: WebSocket, code: int = 1000) -> None:
@@ -96,22 +87,8 @@ async def _admit(websocket: WebSocket, kind: str) -> str | None:
     key : `str` or `None`
         The phone's key, or `None` when the handshake was refused.
     """
-    global _delayed_refusals
-    if websocket.headers.get("origin") is not None:
-        await websocket.close(code=CLOSE_FORBIDDEN)
-        return None
-    if _delayed_refusals >= MAXIMUM_CONNECTIONS:
-        await websocket.close(code=CLOSE_TOO_MANY)
-        return None
-    scheme, _, supplied = websocket.headers.get("authorization", "").partition(" ")
-    if scheme.lower() != "bearer" or not phone_access.is_key_valid(supplied.strip()):
-        logger.info("Refused a phone connection without the right phone key")
-        # The wait slows down guessing.
-        _delayed_refusals += 1
-        try:
-            await asyncio.sleep(WRONG_KEY_DELAY_SECONDS)
-        finally:
-            _delayed_refusals -= 1
+    key = phone_access.bearer_key(websocket.headers)
+    if not phone_access.is_key_valid(key):
         await websocket.close(code=CLOSE_UNAUTHORIZED)
         return None
     if _connections[kind] >= MAXIMUM_CONNECTIONS:
@@ -120,7 +97,7 @@ async def _admit(websocket: WebSocket, kind: str) -> str | None:
         await websocket.accept()
         await websocket.close(code=CLOSE_TOO_MANY)
         return None
-    return phone_access.normalize_key(supplied)
+    return key
 
 
 async def _key_gone(key: str) -> None:
@@ -162,8 +139,10 @@ class _Outbox:
 
 async def _discard_input(websocket: WebSocket) -> None:
     """Read and drop what the phone sends (its pings), until it leaves."""
-    while (await websocket.receive())["type"] != "websocket.disconnect":
-        pass
+    while (message := await websocket.receive())["type"] != "websocket.disconnect":
+        if len((message.get("text") or "").encode()) > MAXIMUM_MESSAGE_BYTES:
+            await websocket.close(code=CLOSE_TOO_LONG)
+            return
 
 
 async def _run_until_one_ends(*works: Any) -> None:
@@ -183,7 +162,7 @@ async def _run_until_one_ends(*works: Any) -> None:
                 logger.warning("A phone connection failed", exc_info=result)
 
 
-async def events_socket(websocket: WebSocket) -> None:
+async def serve_events(websocket: WebSocket) -> None:
     """Send a phone the current state, then the events it may see.
 
     Parameters
@@ -252,7 +231,7 @@ def _phone_dispatch(key: str, motion: PhoneMotion) -> Callable:
     return dispatch
 
 
-async def rpc_socket(websocket: WebSocket) -> None:
+async def serve_rpc(websocket: WebSocket) -> None:
     """Answer a phone's requests until it leaves or its key is gone.
 
     Parameters
@@ -267,44 +246,13 @@ async def rpc_socket(websocket: WebSocket) -> None:
     motion = PhoneMotion(dispatch_rpc)
     try:
         await _run_until_one_ends(
-            serve_rpc_socket(websocket, _phone_dispatch(key, motion), SEND_TIMEOUT_SECONDS), _key_gone(key)
+            serve_rpc_socket(
+                websocket, _phone_dispatch(key, motion), SEND_TIMEOUT_SECONDS, MAXIMUM_MESSAGE_BYTES
+            ),
+            _key_gone(key),
         )
     finally:
         # First, so the stops do not wait for a socket that may be stalled.
         motion.close()
         _connections["rpc"] -= 1
         await _close(websocket, 1000 if phone_access.read_key() == key else CLOSE_UNAUTHORIZED)
-
-
-_routes = Starlette(
-    routes=[WebSocketRoute("/ws/events", events_socket), WebSocketRoute("/ws/rpc", rpc_socket)]
-)
-
-
-async def phone_app(scope: Scope, receive: Receive, send: Send) -> None:
-    """Serve the phone's sockets to the local network; refuse all else.
-
-    A connection from an address that is not local is refused before its
-    key or anything else is looked at.
-
-    Parameters
-    ----------
-    scope : `~starlette.types.Scope`
-        The ASGI connection scope.
-    receive : `~starlette.types.Receive`
-        The ASGI receive channel.
-    send : `~starlette.types.Send`
-        The ASGI send channel.
-    """
-    client = scope.get("client")
-    # A lifespan scope has no client. The server does not send one.
-    if scope["type"] != "lifespan" and not session_auth.is_local_peer(client[0] if client else None):
-        if scope["type"] == "websocket":
-            await send({"type": "websocket.close", "code": CLOSE_FORBIDDEN})
-        else:
-            await PlainTextResponse("Local network only.", status_code=403)(scope, receive, send)
-        return
-    # Nothing reads the query, and the server logs the address of a
-    # handshake. A key put there by mistake must not reach the log.
-    scope["query_string"] = b""
-    await _routes(scope, receive, send)

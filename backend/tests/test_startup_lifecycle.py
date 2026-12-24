@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -48,8 +48,6 @@ def test_the_lifespan_starts_the_services_and_stops_them(monkeypatch: pytest.Mon
     """Entering the app starts everything in order; leaving stops it."""
     calls: list[str] = []
     fake_container = MagicMock()
-    fake_container.phone_server = AsyncMock()
-    fake_container.phone_server.close.side_effect = lambda: calls.append("phone-closed")
     fake_container.init_resources.side_effect = lambda: calls.append("init")
     fake_container.shutdown_resources.side_effect = lambda: calls.append("shutdown")
 
@@ -84,9 +82,8 @@ def test_the_lifespan_starts_the_services_and_stops_them(monkeypatch: pytest.Mon
     order = ["warm", "choose_targets", "warm_reviews M 31", "warm_nights"]
     # Leaving the app cancels the warm-up, so it may have run only part way.
     assert warm_calls in [order[:count] for count in range(len(order) + 1)]
-    fake_container.phone_server.start.assert_awaited_once()
-    stopping = [call for call in calls if call in ("phone-closed", "detach", "shutdown")]
-    assert stopping == ["phone-closed", "detach", "shutdown"]
+    stopping = [call for call in calls if call in ("detach", "shutdown")]
+    assert stopping == ["detach", "shutdown"]
 
 
 def _warm_up_container(
@@ -277,7 +274,6 @@ def test_the_lifespan_cancels_the_warm_up_task_and_runs_it_in_the_heavy_lane(
     monkeypatch.setattr(main_backend, "run_background", fake_run_heavy)
     monkeypatch.setattr(main_backend, "wait_for_quiet_heavy_lane", no_wait)
     fake_container = MagicMock()
-    fake_container.phone_server = AsyncMock()
 
     async def idle_loop(**_unused: object) -> None:
         """Stand in for the telemetry loop."""
@@ -322,7 +318,7 @@ def test_the_lifespan_starts_the_review_re_reads_and_cancels_them_at_shutdown(
     async def idle_loop(**_unused: object) -> None:
         """Stand in for the telemetry loop and the warm-up."""
 
-    monkeypatch.setattr(main_backend, "container", MagicMock(phone_server=AsyncMock()))
+    monkeypatch.setattr(main_backend, "container", MagicMock())
     monkeypatch.setattr(main_backend, "attach_log_handlers", lambda: None)
     monkeypatch.setattr(main_backend, "attach_database_log_handler", lambda: None)
     monkeypatch.setattr(main_backend, "detach_log_handlers", lambda: None)

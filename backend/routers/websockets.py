@@ -4,7 +4,8 @@ Description: ``/ws/events`` streams live events and telemetry to every app
 window. ``/ws/rpc`` carries app requests (see `backend.routers.rpc_socket`).
 All check the caller's origin and session token first
 (`authorize_websocket`), because browsers do not apply CORS to a WebSocket
-handshake.
+handshake. A phone uses the same two addresses with its own key, and gets
+less (`backend.routers.phone_socket`).
 """
 
 import asyncio
@@ -14,6 +15,7 @@ import logging
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from backend.container import container
+from backend.routers import phone_socket
 from backend.routers.rpc_socket import serve_rpc_socket
 from backend.services.infrastructure import session_auth
 
@@ -64,6 +66,9 @@ async def events_websocket(websocket: WebSocket) -> None:
     websocket : `~fastapi.WebSocket`
         The client connection, registered with the `SocketManager`.
     """
+    if phone_socket.is_phone(websocket):
+        await phone_socket.serve_events(websocket)
+        return
     if not await authorize_websocket(websocket):
         return
 
@@ -98,6 +103,9 @@ async def rpc_websocket(websocket: WebSocket) -> None:
     websocket : `~fastapi.WebSocket`
         The client connection.
     """
+    if phone_socket.is_phone(websocket):
+        await phone_socket.serve_rpc(websocket)
+        return
     if not await authorize_websocket(websocket):
         return
     await serve_rpc_socket(websocket)

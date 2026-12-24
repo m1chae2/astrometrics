@@ -62,7 +62,6 @@ class Container:
         self.notification_service = None
         self.handoff_service = None
         self.phone_access_service = None
-        self.phone_server = None
         self.app_selection_service = None
         self.settings_service = None
         self.observatory_source_service = None
@@ -363,13 +362,10 @@ class Container:
             review_trigger=self.target_review_rewarmer.request,
         )
 
-        # A phone's access: its key, and the server it connects to.
+        # A phone's access: its key and how to reach this computer.
         from backend.services.infrastructure.phone_access import PhoneAccessService
-        from backend.services.infrastructure.phone_server import PhoneServer
 
-        # The server is started and closed in the app's lifespan.
-        self.phone_server = PhoneServer()
-        self.phone_access_service = PhoneAccessService(self.phone_server)
+        self.phone_access_service = PhoneAccessService()
 
         # The telescope status reports a running copy of new frames.
         self.telescope_service.set_frame_copy_sources(self.sync_service, self.job_service)

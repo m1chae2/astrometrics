@@ -56,7 +56,7 @@ export const PhoneAccessControl: React.FC = () => {
                 <p className="settings__help-text">
                     Use a phone on your home network to watch the telescope and running jobs, and to move and
                     control the telescope. Anyone who has the code can do the same. The connection is
-                    encrypted.
+                    not encrypted, so use it only on a network you trust.
                 </p>
             )}
             {access && !access.key && (
@@ -66,24 +66,18 @@ export const PhoneAccessControl: React.FC = () => {
             )}
             {access?.key && (
                 <>
-                    {access.isOpen && access.fingerprint ? (
-                        <>
-                            <p className="settings__help-text">Scan this code with the phone app.</p>
-                            {/* No title: it would show a tooltip, and the label must not hold the key. */}
-                            <QRCodeSVG
-                                className="settings__qr"
-                                value={buildPhoneLink(access, access.key, access.fingerprint)}
-                                size={180}
-                                level="M"
-                                marginSize={4}
-                                bgColor="var(--white)"
-                                fgColor="var(--black)"
-                                aria-label="QR code that sets up the phone app"
-                            />
-                        </>
-                    ) : (
-                        <p className="settings__help-text">{access.problem}</p>
-                    )}
+                    <p className="settings__help-text">Scan this code with the phone app.</p>
+                    {/* No title: it would show a tooltip, and the label must not hold the key. */}
+                    <QRCodeSVG
+                        className="settings__qr"
+                        value={buildPhoneLink(access, access.key)}
+                        size={180}
+                        level="M"
+                        marginSize={4}
+                        bgColor="var(--white)"
+                        fgColor="var(--black)"
+                        aria-label="QR code that sets up the phone app"
+                    />
                     <p className="settings__help-text">A new key makes the old code stop working. A firewall on this computer may have to allow port {access.port}.</p>
                     <div className="settings__action-row">
                         <Button fit disabled={busy} onClick={() => change(createPhoneKey)}>New key</Button>

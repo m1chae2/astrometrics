@@ -43,7 +43,6 @@ dependencies = [
     "astroalign", # star-field registration (no shared WCS needed) for spectral_star_registration.py
     "astropy",
     "astroquery",
-    "cryptography", # makes the certificate of the phone's encrypted connection
     "fastapi",
     # FastAPI 0.165 calls opentelemetry._logs.get_logger with the library
     # version and provider as positional arguments; opentelemetry-api 1.46

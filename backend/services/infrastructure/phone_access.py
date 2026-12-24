@@ -1,10 +1,11 @@
-"""Purpose: Keep the phone key, the secret a phone connects with.
+"""Purpose: Keep the phone key, and keep other computers out.
 
-Description: A phone app uses some of the desktop's own calls and events,
-over TLS, on a port of its own (see `backend.routers.phone_socket` and
-`backend.services.infrastructure.phone_server`). It proves itself with the
-phone key. The key is its own secret: it is not the session token, and it
-opens nothing else.
+Description: A phone app uses some of the desktop's own calls and events, on
+the backend's own sockets (see `backend.routers.phone_socket`). It proves
+itself with the phone key. The key is its own secret: it is not the session
+token, and it opens nothing else. The backend listens on the network, so
+`OutsideCallerGate` refuses everything else that another computer asks for.
+The connection is not encrypted: it is for a network the user trusts.
 
 The key has 12 characters from an alphabet without look-alikes (no 0, O, 1, I
 or L), so a person can read it from the screen and type it. It is kept in
@@ -14,6 +15,7 @@ the user creates one. A missing or damaged file means there is no key, and
 then every phone is refused.
 """
 
+import asyncio
 import json
 import os
 import secrets
@@ -21,14 +23,14 @@ import socket
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
+
+from starlette.datastructures import Headers
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from backend.launch_contract import choice_file_path
-from backend.services.infrastructure import phone_certificate
-from backend.services.infrastructure.host_check import detect_lan_ip
-
-if TYPE_CHECKING:
-    from backend.services.infrastructure.phone_server import PhoneServer
+from backend.services.infrastructure import session_auth
+from backend.services.infrastructure.host_check import detect_lan_ip, is_lan_mode
 
 #: Name of the key file, inside the settings folder.
 KEY_FILE_NAME = "phone_access.json"
@@ -39,6 +41,16 @@ KEY_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 
 #: Characters in a key. 12 of them from 31 give about 59 bits.
 KEY_LENGTH = 12
+
+#: The only paths another computer may open, both WebSockets.
+PHONE_PATHS = ("/ws/events", "/ws/rpc")
+
+#: Marks, in the ASGI scope, a phone on another computer that the gate let in.
+PHONE_CALL = "astrometrics.phone_call"
+
+#: Seconds to wait before refusing a wrong key, and how many may wait at once.
+WRONG_KEY_DELAY_SECONDS = 1.0
+MAXIMUM_DELAYED_REFUSALS = 8
 
 
 def key_file_path(environ: Mapping[str, str] | None = None) -> Path:
@@ -177,22 +189,84 @@ def remove_key(environ: Mapping[str, str] | None = None) -> None:
     key_file_path(environ).unlink(missing_ok=True)
 
 
-class PhoneAccessService:
-    """Answer the app's questions about phone access (the ``phone:`` calls).
+def bearer_key(headers: Mapping[str, str]) -> str:
+    """Give the key in a request's ``Authorization: Bearer`` header.
 
-    These calls run on worker threads, so they hand the server's work to the
-    backend's event loop and wait for it.
+    Parameters
+    ----------
+    headers : `~collections.abc.Mapping` [`str`, `str`]
+        The request's headers. The key is never read from the address, so it
+        cannot end up in a log.
+
+    Returns
+    -------
+    key : `str`
+        The key without dashes, or ``""`` when the header holds none.
+    """
+    scheme, _, supplied = headers.get("authorization", "").partition(" ")
+    return normalize_key(supplied) if scheme.lower() == "bearer" else ""
+
+
+class OutsideCallerGate:
+    """Refuse other computers everything but a phone's two sockets.
+
+    It judges by the connection's address, never by a header. A caller on
+    this computer passes. So does every caller when the user started the
+    network mode (``--lan``). Any other caller needs a local network address,
+    one of `PHONE_PATHS` as a WebSocket, and the phone key.
     """
 
-    def __init__(self, server: PhoneServer) -> None:
-        """Keep the phone's server.
+    def __init__(self, app: ASGIApp) -> None:
+        """Wrap the application.
 
         Parameters
         ----------
-        server : `PhoneServer`
-            The server that is open while a key exists.
+        app : `~starlette.types.ASGIApp`
+            The application to protect.
         """
-        self._server = server
+        self.app = app
+        self._delayed_refusals = 0
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Pass an allowed connection on, and refuse all others.
+
+        Parameters
+        ----------
+        scope : `~starlette.types.Scope`
+            The ASGI connection scope.
+        receive : `~starlette.types.Receive`
+            The ASGI receive channel.
+        send : `~starlette.types.Send`
+            The ASGI send channel.
+        """
+        peer = (scope.get("client") or (None,))[0]
+        if scope["type"] == "lifespan" or session_auth.is_loopback_peer(peer) or is_lan_mode():
+            await self.app(scope, receive, send)
+            return
+        if scope["type"] == "websocket" and scope["path"] in PHONE_PATHS and session_auth.is_local_peer(peer):
+            if is_key_valid(bearer_key(Headers(scope=scope))):
+                scope[PHONE_CALL] = True
+                # The server logs the address of a handshake. A key put in
+                # the query by mistake must not reach the log.
+                scope["query_string"] = b""
+                await self.app(scope, receive, send)
+                return
+            # The wait slows down guessing.
+            if self._delayed_refusals < MAXIMUM_DELAYED_REFUSALS:
+                self._delayed_refusals += 1
+                try:
+                    await asyncio.sleep(WRONG_KEY_DELAY_SECONDS)
+                finally:
+                    self._delayed_refusals -= 1
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 4403})
+            return
+        await send({"type": "http.response.start", "status": 403, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+
+class PhoneAccessService:
+    """Answer the app's questions about phone access (the ``phone:`` calls)."""
 
     def get_access(self) -> dict[str, Any]:
         """Say what a phone needs to connect.
@@ -202,27 +276,20 @@ class PhoneAccessService:
         access : `dict`
             ``key`` (``XXXX-XXXX-XXXX``, or `None` when there is none),
             ``hostName`` (this computer's ``.local`` name), ``address`` (its
-            address on the local network, or `None`), ``port`` (the phone's
-            port), ``fingerprint`` (of the certificate the phone trusts, or
-            `None` before there is one), ``isOpen`` (whether a phone can
-            connect now) and ``problem`` (why not, when there is a key,
-            else `None`).
+            address on the local network, or `None`) and ``port`` (the
+            backend's port).
         """
         key = read_key()
         address = detect_lan_ip()
-        is_open = self._server.is_open
         return {
             "key": format_key(key) if key else None,
             "hostName": f"{socket.gethostname().split('.')[0]}.local",
             "address": None if address.startswith("127.") else address,
-            "port": self._server.port,
-            "fingerprint": phone_certificate.fingerprint(),
-            "isOpen": is_open,
-            "problem": None if is_open or not key else self._server.problem,
+            "port": int(os.environ.get("ASTROMETRICS_PORT", "5000")),
         }
 
     def create_key(self) -> dict[str, Any]:
-        """Make or replace the key, and open the port if it is closed.
+        """Make or replace the key.
 
         Returns
         -------
@@ -230,11 +297,10 @@ class PhoneAccessService:
             As `get_access`.
         """
         create_key()
-        self._server.open_from_thread()
         return self.get_access()
 
     def remove_key(self) -> dict[str, Any]:
-        """Delete the key, drop the phones and close the port.
+        """Delete the key, which drops the phones within a second.
 
         Returns
         -------
@@ -242,5 +308,4 @@ class PhoneAccessService:
             As `get_access`.
         """
         remove_key()
-        self._server.close_from_thread()
         return self.get_access()

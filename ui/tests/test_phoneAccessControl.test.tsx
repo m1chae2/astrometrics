@@ -15,9 +15,9 @@ vi.mock('../common/services/phoneAccessService', () => ({
 }));
 
 const WITHOUT_KEY = {
-    key: null, hostName: 'obs.local', address: '192.168.1.9', port: 5001, fingerprint: 'a-b_c', isOpen: false, problem: null,
+    key: null, hostName: 'obs.local', address: '192.168.1.9', port: 5000,
 };
-const WITH_KEY = { ...WITHOUT_KEY, key: 'ABCD-EFGH-2345', isOpen: true };
+const WITH_KEY = { ...WITHOUT_KEY, key: 'ABCD-EFGH-2345' };
 
 describe('PhoneAccessControl', () => {
     beforeEach(() => vi.mocked(getPhoneAccess).mockResolvedValue(WITHOUT_KEY));
@@ -41,14 +41,5 @@ describe('PhoneAccessControl', () => {
         expect(screen.getByText(/old code stop working/)).toBeTruthy();
         fireEvent.click(screen.getByRole('button', { name: 'Remove key' }));
         expect(await screen.findByRole('button', { name: 'Create key' })).toBeTruthy();
-    });
-
-    it('shows the problem and no code while the phone port is closed', async () => {
-        const problem = 'Port 5001 is used by another program.';
-        vi.mocked(getPhoneAccess).mockResolvedValue({ ...WITH_KEY, isOpen: false, problem, address: null });
-        render(<PhoneAccessControl />);
-        expect(await screen.findByText(problem)).toBeTruthy();
-        expect(screen.queryByRole('img')).toBeNull();
-        expect(screen.getByRole('button', { name: 'New key' })).toBeTruthy();
     });
 });

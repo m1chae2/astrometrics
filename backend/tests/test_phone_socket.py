@@ -414,6 +414,7 @@ def test_an_abort_does_not_wait_and_drops_what_is_queued(desktop: SimpleNamespac
     release.set()
     replies = {reply["id"]: reply for reply in (json.loads(rpc.receive_text()) for _ in range(2))}
     assert replies[2]["error"]["code"] == "conflict"
+    assert replies[2]["error"]["details"] == {"superseded": True}
     assert _moves(desktop) == ["abort", True, "abort"]
     desktop.telescope.park_telescope.assert_not_called()
 

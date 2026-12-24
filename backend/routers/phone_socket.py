@@ -224,7 +224,9 @@ def _phone_dispatch(key: str, motion: PhoneMotion) -> Callable:
                 return RpcOutcome(result=True, body=encode(True) if encode else None)
             if outcome != SUPERSEDED:
                 return outcome
-            refusal = ConflictError("A stop arrived before this could be done.")
+            # Marked, because a refusal for the user's attention, such as a
+            # telescope too close to the horizon, is a conflict too.
+            refusal = ConflictError("A stop arrived before this could be done.", details={"superseded": True})
         info = to_error_info(refusal)
         return RpcOutcome(error=info, rpc_code=info.rpc_code)
 

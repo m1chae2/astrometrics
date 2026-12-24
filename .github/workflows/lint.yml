@@ -62,8 +62,11 @@ jobs:
               - 'package-lock.json'
               - '.github/workflows/lint.yml'
 
+  # Ruff and the import layers share one job: each needs only seconds, and a
+  # job of its own waits for a runner first. Both checks run even when the
+  # other fails.
   ruff:
-    name: Ruff Check
+    name: Ruff Check and Import Layers
     needs: changes
     if: needs.changes.outputs.python == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -84,45 +87,23 @@ jobs:
           python-version: '3.15'
           activate-environment: true
 
-      # ruff at the version in uv.lock (dev group), the same one the
-      # pre-commit hook and a developer's .venv run.
-      - name: Install ruff
-        run: uv sync --locked --only-group dev
+      - name: Install ruff, import-linter and the network clients it checks
+        # The tools come at the version in uv.lock (dev group), the same one
+        # the pre-commit hook and a developer's .venv run.
+        # The "only the outside-service gateway imports network clients"
+        # contract lists requests, httpx, astroquery and pyvo as root
+        # packages, so they must be installed for import-linter to find them.
+        run: uv sync --locked --extra mcp --no-default-groups --group dev
 
       - name: Run ruff check
         run: ruff check .
 
       - name: Run ruff format check
+        if: success() || failure()
         run: ruff format --check .
 
-  import-layers:
-    name: Import Layers
-    needs: changes
-    if: needs.changes.outputs.python == 'true' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up uv and Python
-        # uv pinned as in .github/actions/setup-python-env/action.yml.
-        # activate-environment makes .venv on Python 3.15 and puts it first on
-        # PATH, so `python` and the tools installed below come from it.
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version-file: '.tool-versions'
-          python-version: '3.15'
-          activate-environment: true
-
-      - name: Install import-linter and the network clients it checks
-        # The "only the outside-service gateway imports network clients"
-        # contract lists requests, httpx, astroquery and pyvo as root
-        # packages, so they must be installed for import-linter to find them.
-        # All of them, and import-linter itself, come from uv.lock.
-        run: uv sync --locked --extra mcp --no-default-groups --group dev
-
       - name: Check import layers
+        if: success() || failure()
         run: lint-imports
 
   pyrefly:

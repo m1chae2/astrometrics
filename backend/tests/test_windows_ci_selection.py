@@ -1,12 +1,12 @@
 """Purpose: Test which Python tests the Windows workflow runs, and when.
 
 Description: The "windows CI" workflow (``.github/workflows/windows.yml``)
-runs only the tests marked ``windows_sensitive`` on a pull request, and the
-whole suite on a push to main, by hand and once a week. The root
+runs only the tests marked ``windows_sensitive`` on a pull request and a push
+to main, and the whole suite once a week and by hand. The root
 ``conftest.py`` adds the marker by reading each test file's text. These tests
-run on Linux and check that the workflow keeps a whole-suite run, that a pull
-request runs only the marked tests, and that the marker picks the tests of the
-per-system modules but leaves out most of the suite.
+run on Linux and check that the workflow keeps a whole-suite run, that every
+other start runs only the marked tests, and that the marker picks the tests of
+the per-system modules but leaves out most of the suite.
 """
 
 import os
@@ -30,9 +30,19 @@ PLATFORM_MODULE_TESTS = [
     "astrometricslib/_internal/drivers/test/test_file_staging.py",
     "backend/tests/test_startup_lifecycle.py",
     "mcp_servers/gaps/test/test_gap_database_path.py",
+    "backend/tests/test_deletion_archive.py",
+    "backend/tests/test_image_service_delete.py",
+    "astrometricslib/_internal/drivers/siril/test/test_siril_star_lists.py",
+    "astrometricslib/pipelines/spectroscopy/test/pre_processing/test_extractor_c_equivalence.py",
 ]
-"""Tests of the per-system modules and of Windows-only code paths, which a
-pull request must run on Windows."""
+"""Tests of the per-system modules, of Windows-only code paths and of code that
+broke on Windows before, which every change must run on Windows."""
+
+WHOLE_SUITE_CONDITION = "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
+"""When the workflow runs every test."""
+
+SHORT_SET_CONDITION = "github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'"
+"""When it runs the short set: on a pull request or a push to main."""
 
 INCIDENTAL_TESTS = [
     "astrometricslib/pipelines/astrometry/test/processing/test_point_source_test.py",
@@ -44,7 +54,7 @@ INCIDENTAL_TESTS = [
 ]
 """Tests that only use a scratch folder, `multiprocessing`, `as_posix`,
 `image_paths`, `shutil.which`, `newline=` or an XDG variable, or that mock
-`subprocess`. A pull request leaves them to the Linux run."""
+`subprocess`. Only the weekly run has them on Windows."""
 
 SEARCHED_FOLDERS = ["astrometricslib", "wayfindinglib", "backend/tests", "mcp_servers"]
 """Folders whose test files the share check counts."""
@@ -107,10 +117,9 @@ def root_conftest(pytestconfig: pytest.Config) -> types.ModuleType:
     pytest.fail("The root conftest.py is not loaded.")
 
 
-def test_the_whole_suite_runs_on_main_by_hand_and_weekly() -> None:
-    """Check that a push to main, a manual or weekly start runs every test."""
+def test_the_whole_suite_runs_by_hand_and_weekly() -> None:
+    """Check that a manual or weekly start runs every test."""
     triggers = _workflow_triggers()
-    assert "main" in triggers["push"]["branches"]
     assert "workflow_dispatch" in triggers
     assert triggers["schedule"] and all("cron" in entry for entry in triggers["schedule"])
 
@@ -118,19 +127,21 @@ def test_the_whole_suite_runs_on_main_by_hand_and_weekly() -> None:
     assert "workflow_dispatch" in job_condition
     assert "schedule" in job_condition
 
-    full_runs = [step for step in _pytest_steps() if step.get("if") == "github.event_name != 'pull_request'"]
+    full_runs = [step for step in _pytest_steps() if step.get("if") == WHOLE_SUITE_CONDITION]
     assert len(full_runs) == 1
     assert "windows_sensitive" not in full_runs[0]["run"]
     assert '-m "not trio"' in full_runs[0]["run"]
 
 
-def test_a_pull_request_runs_only_the_windows_sensitive_tests() -> None:
-    """Check that a pull request runs only the marked tests."""
-    pull_request_runs = [
-        step for step in _pytest_steps() if step.get("if") == "github.event_name == 'pull_request'"
-    ]
-    assert len(pull_request_runs) == 1
-    assert '-m "windows_sensitive and not trio and not spawns_processes"' in pull_request_runs[0]["run"]
+def test_a_pull_request_and_a_push_run_only_the_windows_sensitive_tests() -> None:
+    """Check that a pull request and a push run only the marked tests."""
+    triggers = _workflow_triggers()
+    assert "main" in triggers["push"]["branches"]
+    assert "main" in triggers["pull_request"]["branches"]
+
+    short_runs = [step for step in _pytest_steps() if step.get("if") == SHORT_SET_CONDITION]
+    assert len(short_runs) == 1
+    assert '-m "windows_sensitive and not trio and not spawns_processes"' in short_runs[0]["run"]
     assert all("if" in step for step in _pytest_steps()), "every pytest step must say which starts it runs on"
 
 
@@ -172,7 +183,7 @@ def test_the_extra_test_files_exist(root_conftest: types.ModuleType) -> None:
 def test_the_marker_leaves_out_most_tests(root_conftest: types.ModuleType) -> None:
     """Check that the selection is not empty and is well under the whole suite.
 
-    A pattern that matched almost every file would make the pull-request
+    A pattern that matched almost every file would make the short
     run as slow as the whole suite again.
     """
     test_files = []

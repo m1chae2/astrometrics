@@ -18,6 +18,10 @@ test of a `point_source_worker_pool` block and stops at its end. A detection
 below the fit's signal-to-noise floor is not fitted and keeps the prior. The
 astrometry run's single search carries the close-pair list's scores to its
 solving list.
+
+photutils fills a missing sample of a star shape by interpolating the whole
+sample grid, which takes most of the time of these tests. `quick_gap_filling`
+interpolates only the samples around the gap.
 """
 
 import functools
@@ -29,6 +33,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from astropy.io import fits
+from photutils.psf import epsf_builder
 from scipy.ndimage import shift as subpixel_shift
 from scipy.signal import fftconvolve
 
@@ -243,6 +248,51 @@ def _light_settings(patch: pytest.MonkeyPatch, **overrides: float) -> None:
         patch.setattr(point_source_module, attribute, parameter.model_copy(update={"default": value}))
 
 
+def _fill_from_nearby(
+    fill: Callable[..., np.ndarray], data: np.ndarray, mask: np.ndarray, **options: str
+) -> np.ndarray:
+    """Fill each missing sample from the samples around it.
+
+    Parameters
+    ----------
+    fill : `~collections.abc.Callable`
+        The function of photutils, which works on a whole grid.
+    data, mask : `numpy.ndarray`
+        The samples, and `True` where one is missing.
+    **options : `str`
+        Passed on to ``fill``.
+
+    Returns
+    -------
+    filled : `numpy.ndarray`
+        The samples without gaps.
+    """
+    if np.count_nonzero(mask) > 20:
+        return fill(data, mask, **options)
+    filled = np.array(data, dtype=float)
+    reach = 10
+    for row, column in np.argwhere(mask):
+        top, left = max(row - reach, 0), max(column - reach, 0)
+        near = np.s_[top : row + reach + 1, left : column + reach + 1]
+        filled[row, column] = fill(data[near], mask[near], **options)[row - top, column - left]
+    return filled
+
+
+@pytest.fixture(scope="module", autouse=True)
+def quick_gap_filling() -> Iterator[Callable[..., np.ndarray]]:
+    """Make photutils fill the gaps of a star shape from nearby samples.
+
+    Yields
+    ------
+    fill : `~collections.abc.Callable`
+        The function of photutils.
+    """
+    fill = epsf_builder._interpolate_missing_data
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(epsf_builder, "_interpolate_missing_data", functools.partial(_fill_from_nearby, fill))
+        yield fill
+
+
 @pytest.fixture(scope="module")
 def light_patch() -> Iterator[pytest.MonkeyPatch]:
     """Give a monkeypatch that lasts for the whole module.
@@ -294,6 +344,20 @@ def _probabilities(scored: dict, kind: str, minimum_snr: float = 0.0) -> np.ndar
         i for i, item in enumerate(scored["truth"]) if item["kind"] == kind and item["snr"] >= minimum_snr
     ]
     return scored["scores"].probability[picks]
+
+
+def test_the_quick_gap_filling_agrees_with_photutils(
+    quick_gap_filling: Callable[..., np.ndarray],
+) -> None:
+    """The values differ by less than the noise of a sample (0.002 here)."""
+    star = _moffat((117, 117), 58.3, 57.6, fwhm=4 * FWHM)
+    star += np.random.default_rng(2).normal(0.0, 0.002 * star.max(), star.shape)
+    mask = np.zeros(star.shape, dtype=bool)
+    mask[[60, 0, 116, 40], [57, 50, 116, 116]] = True
+    whole = quick_gap_filling(star, mask, method="cubic")
+    quick = epsf_builder._interpolate_missing_data(star, mask, method="cubic")
+    assert np.array_equal(quick[~mask], star[~mask])
+    assert np.allclose(quick[mask], whole[mask], rtol=0.0, atol=1e-3 * star.max())
 
 
 def test_a_grid_of_star_shapes_is_built_when_every_cell_has_clean_stars(scored: dict) -> None:
@@ -986,10 +1050,17 @@ def test_a_short_clean_star_list_in_small_blocks_gives_one_set_of_numbers(
 
 @pytest.mark.spawns_processes
 def test_real_worker_processes_give_the_numbers_of_one_worker(
-    serial_run: dict, monkeypatch: pytest.MonkeyPatch
+    light_patch: pytest.MonkeyPatch,
+    quick_gap_filling: Callable[..., np.ndarray],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Two spawned processes give the very numbers of one worker."""
-    serial = serial_run["scores"]
+    """Two spawned processes give the very numbers of one worker.
+
+    A spawned process does not have the quick gap filling, so this process
+    goes without it here too.
+    """
+    monkeypatch.setattr(epsf_builder, "_interpolate_missing_data", quick_gap_filling)
+    serial = _score_scene(1, monkeypatch)
     parallel = _score_scene(2, monkeypatch)
     assert np.array_equal(parallel.probability, serial.probability)
     assert np.array_equal(parallel.cfit, serial.cfit, equal_nan=True)

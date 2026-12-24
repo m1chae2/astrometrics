@@ -103,19 +103,19 @@ LINUX_ONLY_TEST_PATHS = {
 }
 
 
-# Tests that a pull request runs on Windows. The "windows CI" workflow runs
-# only these (`-m windows_sensitive`) on a pull request, and the whole suite
-# on a push to main, by hand and once a week. A test gets the
+# Tests that every change runs on Windows. The "windows CI" workflow runs
+# only these (`-m windows_sensitive`) on a pull request and a push to main,
+# and the whole suite once a week and by hand. A test gets the
 # `windows_sensitive` marker when its file mentions something that behaves
 # differently on Windows. The rule reads the file's text, so a new test of
 # these things is picked up without anyone adding it to a list. A pattern
 # names code that does the Windows-relevant work itself (a per-system module,
 # a platform check, `Popen`, `os.replace`, `platformdirs`), not code that only
 # uses a scratch folder, mocks `subprocess`, or builds a path with `as_posix`;
-# those run on Linux alone on a pull request. Reason -> what in the file's text
+# those run on Windows only once a week. Reason -> what in the file's text
 # counts. A test marked `spawns_processes` (it starts
 # real worker processes, slow on a two-core Windows runner) is left out of the
-# pull request run (`not spawns_processes`) and still runs in the full suite.
+# short run (`not spawns_processes`) and still runs in the full suite.
 WINDOWS_SENSITIVE_PATTERNS = {
     "it tests a per-system module or the Windows set-up": (
         r"_system_windows|_system_posix|foundation\.system\b|foundation import system\b"
@@ -144,6 +144,18 @@ WINDOWS_SENSITIVE_EXTRA_TEST_PATHS = {
         "it checks whether a path lies inside a folder, which depends on drive letters and separators"
     ),
     "backend/tests/test_static_mounts.py": "it turns folder paths into web addresses",
+    "backend/tests/test_deletion_archive.py": (
+        "the delete list must name files whose paths have no drive letter"
+    ),
+    "backend/tests/test_image_service_delete.py": (
+        "the delete list must name files whose paths have no drive letter"
+    ),
+    "astrometricslib/_internal/drivers/siril/test/test_siril_star_lists.py": (
+        "it stages frames for Siril, by a hard link on Windows and a symbolic link on Linux"
+    ),
+    "astrometricslib/pipelines/spectroscopy/test/pre_processing/test_extractor_c_equivalence.py": (
+        "Windows builds the compiled spectrum fit with its own compiler"
+    ),
 }
 
 

@@ -1,10 +1,12 @@
 """Purpose: Build the status that ``/ws/monitor`` sends to a phone.
 
 Description: A phone may see two things: the telescope status, with a stop
-that nobody asked for (`MountStopWatch`), and the running jobs. This module
-picks those fields, turns placeholders into `None`, and drops any text that
-could hold a file path. It only reads what the backend already holds (the last
-telescope poll) and the job list. It never asks the telescope for anything.
+that nobody asked for (`MountStopWatch`), and the running jobs. The status
+also names the INDI server the desktop uses, read from the settings, so the
+phone app can connect to it itself. This module picks those fields, turns
+placeholders into `None`, and drops any text that could hold a file path. It
+only reads what the backend already holds (the last telescope poll, the
+settings) and the job list. It never asks the telescope for anything.
 Several phones share one read of the job list per second, and nothing is read
 while no phone is connected.
 """
@@ -12,10 +14,12 @@ while no phone is connected.
 import asyncio
 import math
 import re
+import socket
 import time
 from collections.abc import Callable
 from typing import Any
 
+from astrometricslib.drivers import is_loopback_host
 from backend.services.coordinate_text import angle_degrees
 
 #: The protocol version a phone app checks.
@@ -245,10 +249,35 @@ def _number(value: object) -> float | None:
     return number if number - number == 0 else None
 
 
+def indi_server(hostname: str, port: int) -> dict[str, Any]:
+    """Name the desktop's INDI server as a phone can reach it.
+
+    No name is looked up.
+
+    Parameters
+    ----------
+    hostname : `str`
+        The telescope hostname of the settings.
+    port : `int`
+        The INDI port of the settings.
+
+    Returns
+    -------
+    server : `dict`
+        ``host`` and ``port``. ``host`` is `None` when the server is on this
+        computer: the phone then uses the address it reaches the desktop at.
+    """
+    name = hostname.strip().lower().rstrip(".")
+    own = socket.gethostname().lower()
+    is_this_computer = not name or is_loopback_host(name) or name in (own, f"{own}.local")
+    return {"host": None if is_this_computer else hostname.strip(), "port": port}
+
+
 def telescope_summary(
     status: dict[str, Any] | None,
     stop: dict[str, Any] | None = None,
     now_seconds: float | None = None,
+    server: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Turn the last telescope status into the phone's telescope part.
 
@@ -261,6 +290,8 @@ def telescope_summary(
         A stop nobody asked for, from `MountStopWatch.current`.
     now_seconds : `float`, optional
         Unix time now, to judge the age of the guiding sample.
+    server : `dict` or `None`, optional
+        The desktop's INDI server, from `indi_server`.
 
     Returns
     -------
@@ -288,6 +319,7 @@ def telescope_summary(
         "outsideTemperatureCelsius": _weather(held.get("temperature"), "°C"),
         "humidityPercent": _weather(held.get("humidity"), "%"),
         "stop": stop,
+        "indiServer": server if is_connected else None,
     }
 
 
@@ -341,6 +373,7 @@ class MonitorFeed:
         read_jobs: Callable[[], list[Any]],
         read_telescope: Callable[[], dict[str, Any] | None],
         read_stop: Callable[[], dict[str, Any] | None] = lambda: None,
+        read_indi_server: Callable[[], tuple[str, int] | None] = lambda: None,
     ) -> None:
         """Keep the readers.
 
@@ -354,10 +387,14 @@ class MonitorFeed:
         read_stop : callable, optional
             Gives the stop nobody asked for, or `None`, without asking the
             telescope.
+        read_indi_server : callable, optional
+            Gives the hostname and port of the INDI server in the settings,
+            or `None`.
         """
         self._read_jobs = read_jobs
         self._read_telescope = read_telescope
         self._read_stop = read_stop
+        self._read_indi_server = read_indi_server
         self._jobs: list[dict[str, Any]] = []
         self._jobs_read_at = float("-inf")
         self._lock = asyncio.Lock()
@@ -375,8 +412,13 @@ class MonitorFeed:
                 jobs = await asyncio.to_thread(self._read_jobs)
                 self._jobs = [job_summary(job) for job in jobs]
                 self._jobs_read_at = time.monotonic()
+        address = self._read_indi_server()
         return {
             "version": MONITOR_VERSION,
-            "telescope": telescope_summary(self._read_telescope(), self._read_stop()),
+            "telescope": telescope_summary(
+                self._read_telescope(),
+                self._read_stop(),
+                server=None if address is None else indi_server(*address),
+            ),
             "jobs": self._jobs,
         }

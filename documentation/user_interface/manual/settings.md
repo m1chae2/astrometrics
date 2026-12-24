@@ -23,9 +23,17 @@ The dialog has five tabs on the left: General, Observatory, Equipment, Processin
 
 ### Phone
 
-A phone with the phone key can see the telescope status and the running jobs. The status includes where the mount points, the guiding error and the outside weather. The phone also shows a warning when the mount stops tracking, or the telescope is lost, although nobody asked. A program other than the app, such as Ekos, can turn tracking off without the app knowing why, so that also gives a warning. The phone cannot change anything. Once a key exists, this part shows a QR code. Scan it with the phone app, and nothing has to be typed. The host name, the address, the port and the key are listed below the code, to type in by hand instead. The code holds the key, so show it only to people who may watch. The key takes effect at once, without Save.
+A phone with the phone key can see the telescope status and the running jobs. The status includes where the mount points, the guiding error and the outside weather. The phone also shows a warning when the mount stops tracking, or the telescope is lost, although nobody asked. A program other than the app, such as Ekos, can turn tracking off without the app knowing why, so that also gives a warning. The key only lets the phone watch. Once a key exists, this part shows a QR code. Scan it with the phone app, and nothing has to be typed. The host name, the address, the port and the key are listed below the code, to type in by hand instead. The code holds the key, so show it only to people who may watch. The key takes effect at once, without Save.
 
 The phone also works with the simulated telescope. The phone works only on the home network. The app refuses a connection from anywhere else. No special way of starting the app is needed: while a key exists, the app keeps one extra port open, 5001, for the phone alone. If another program uses the port, this part says so. A firewall on the computer may have to allow connections to it. The key travels over the network without encryption, so use it only on a network you trust.
+
+The phone app can also control the telescope. While the telescope is connected, the app tells the phone where its INDI server is (the program that runs the telescope equipment), and the phone connects to that server itself. The computer and the phone then both talk to it. The key does not protect this connection: an INDI server has no password, so any device on the network can reach it.
+
+The simulated telescope uses INDI port 7630, or another free port if a program already uses 7630. A firewall on the computer must allow connections to port 7630 as well as to 5001.
+
+```{warning}
+If the phone drops off the network while you hold a move button, the telescope may keep moving. This happens when the telescope's driver (the program that talks to the mount) has no time limit of its own. Stop it from the computer or at the mount.
+```
 
 ## Observatory tab
 

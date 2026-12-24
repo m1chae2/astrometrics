@@ -13,10 +13,12 @@ runs unaware of simulation. One session goes like this:
    gone. If another launcher holds it, touch
    nothing and stop with a clear message. Then build the world (a copy of the
    databases and a read-only overlay of the real frames), start the stand-in
-   telescope computer, record the simulator's calibrations, and run the backend
-   as a child with the world's settings and folders. If the world cannot be
-   built or started, an offline world (no telescope) is built in its place and
-   the reason is passed to the backend, which shows "SIMULATOR FAILED".
+   telescope computer (its INDI server gets port 7630 if that is free, so a
+   firewall rule for a phone can name it), record the simulator's
+   calibrations, and run the backend as a child with the world's settings and
+   folders. If the world cannot be built or started, an offline world (no
+   telescope) is built in its place and the reason is passed to the backend,
+   which shows "SIMULATOR FAILED".
 4. Operator step (see "The operator step" in simulator/README.md). Until the
    app can command PHD2 and the camera by itself, the launcher plays the
    operator for one thing: once the backend answers ``/api/ready`` it
@@ -26,8 +28,10 @@ runs unaware of simulation. One session goes like this:
 5. Connection guard. Every few seconds the launcher lists the backend's TCP
    and UDP sockets. One to an address beyond this computer ends the session,
    and so do three failed checks in a row. A phone that connects to the
-   app's view-only phone port is let through. The guard acts after the
-   fact; the offline settings are what prevent traffic. The backend also
+   app's view-only phone port is let through. A phone that connects to the
+   simulator's INDI server is not looked at: that server is the launcher's
+   child, not the backend's. The guard acts after the fact; the offline
+   settings are what prevent traffic. The backend also
    gets ``ASTROMETRICS_OFFLINE=1`` as a backstop.
 6. When the backend ends, the launcher stops the stand-ins, removes the
    library copy and releases the lock. Exit code 75 (`RESTART_EXIT_CODE`)
@@ -50,6 +54,7 @@ import json
 import logging
 import os
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -120,6 +125,9 @@ logger = logging.getLogger("simulator.launch")
 #: Environment variable that chooses who plays PHD2: ``mock`` (the stand-in)
 #: or ``phd2`` (the real program). Unset: the real PHD2 when it can run.
 GUIDER_VARIABLE = "ASTROMETRICS_SIMULATOR_GUIDER"
+#: The INDI port of the simulator a person runs, so that a firewall rule for a
+#: phone can name it.
+SIMULATOR_INDI_PORT = 7630
 #: Name of the simulator's folder, beside the real data folder.
 SIMULATOR_FOLDER_NAME = "astrometrics-simulator"
 #: Name of the lock file, inside the simulator folder.
@@ -384,12 +392,42 @@ def run_fit_process(
     return None
 
 
+def choose_indi_port(preferred: int | None) -> int:
+    """Give the INDI server its preferred port, or else any free one.
+
+    ``indiserver`` listens on every network interface, so the preferred port
+    must be free on all of them.
+
+    Parameters
+    ----------
+    preferred : `int` or `None`
+        The port to try first, or `None` for any free port.
+
+    Returns
+    -------
+    port : `int`
+        `preferred`, or a free port from `choose_free_port`.
+    """
+    if preferred is not None:
+        with socket.socket() as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                # ruff: ignore[hardcoded-bind-all-interfaces] -- only a check
+                probe.bind(("0.0.0.0", preferred))
+            except OSError:
+                logger.info("Port %d is in use; the simulator's INDI server gets another one.", preferred)
+            else:
+                return preferred
+    return choose_free_port()
+
+
 def build_world(
     root: Path,
     environ: dict[str, str],
     controller_settings: Mapping[str, float] | None = None,
     backend_port: int | None = None,
     fitter: Callable[[Path, Path, dict[str, str], dict[str, str]], str | None] = run_fit_process,
+    preferred_indi_port: int | None = None,
 ) -> World:
     """Build the simulated world and start its stand-ins.
 
@@ -416,6 +454,8 @@ def build_world(
         ``fitter(root, config_path, variables, environ)`` runs the fit and
         gives a status note, or `None` when ``fit_results.json`` was written.
         Default: `run_fit_process`.
+    preferred_indi_port : `int`, optional
+        The INDI server's port if it is free. Default: any free port.
 
     Returns
     -------
@@ -425,7 +465,8 @@ def build_world(
     """
     folders = real_folders(environ)
     guider, guider_port, notes = choose_guider(environ)
-    indi_port, phd2_port = choose_free_port(), guider_port or choose_free_port()
+    indi_port = choose_indi_port(preferred_indi_port)
+    phd2_port = guider_port or choose_free_port()
     runner: SimulatedObservatory | None = None
     try:
         builder = SimulatedObservatory(
@@ -765,8 +806,13 @@ class Launcher:
         self.environ["ASTROMETRICS_PORT"] = str(self.port)
         self.backend_command = backend_command or [sys.executable, "-u", "-m", "backend.main_backend"]
         if world_builder is build_world:
+            # Only the usual folder gets the fixed INDI port. Its lock keeps a
+            # second such session out; other folders (tests) run side by side.
             world_builder = partial(
-                build_world, controller_settings=controller_settings, backend_port=self.port
+                build_world,
+                controller_settings=controller_settings,
+                backend_port=self.port,
+                preferred_indi_port=SIMULATOR_INDI_PORT if root is None else None,
             )
         self.world_builder = world_builder
         self.calibration_runner = calibration_runner

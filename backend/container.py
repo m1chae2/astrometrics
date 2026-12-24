@@ -376,6 +376,10 @@ class Container:
             read_jobs=self.job_service.get_active_jobs,
             read_telescope=self.telescope_service.get_last_status,
             read_stop=self.telescope_service.get_unasked_stop,
+            read_indi_server=lambda: (
+                self.config_service.get_telescope_hostname(),
+                self.config_service.get_indi_port(),
+            ),
         )
 
         # The telescope status reports a running copy of new frames.

@@ -7,6 +7,7 @@ replaced or removed. The telescope is never asked for anything.
 """
 
 import asyncio
+import socket
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -187,6 +188,7 @@ def test_the_first_message_has_the_protocol_fields(backend: Backend, phone: Test
             "outsideTemperatureCelsius": 0.0,
             "humidityPercent": 45.0,
             "stop": None,
+            "indiServer": None,
         },
         "jobs": [
             {
@@ -549,3 +551,32 @@ def test_the_real_feed_never_asks_the_telescope(
     snapshot = asyncio.run(initialized_container.phone_monitor_feed.snapshot())
     assert snapshot["telescope"]["targetName"] == "M 31"
     ask.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("hostname", "host"),
+    [
+        ("localhost", None),
+        ("127.0.0.1", None),
+        ("", None),
+        (socket.gethostname(), None),
+        (f"{socket.gethostname().upper()}.local", None),
+        ("stellarmate.local", "stellarmate.local"),
+        ("192.168.1.30", "192.168.1.30"),
+    ],
+)
+def test_the_indi_server_is_named_for_the_phone(hostname: str, host: str | None) -> None:
+    """A server on the desktop itself has no host; any other keeps its name."""
+    assert phone_monitor.indi_server(hostname, 7630) == {"host": host, "port": 7630}
+
+
+def test_the_indi_server_is_given_only_while_connected() -> None:
+    """A disconnected telescope gives the phone no server to connect to."""
+    held = dict(CONNECTED)
+    feed = MonitorFeed(
+        read_jobs=list, read_telescope=lambda: held, read_indi_server=lambda: ("stellarmate.local", 7624)
+    )
+    server = {"host": "stellarmate.local", "port": 7624}
+    assert asyncio.run(feed.snapshot())["telescope"]["indiServer"] == server
+    held["connectionStatus"] = "Disconnected"
+    assert asyncio.run(feed.snapshot())["telescope"]["indiServer"] is None

@@ -1,6 +1,6 @@
 /**
  * @fileoverview PhoneAccessControl: the "Phone" part of the General settings. It creates, shows (also
- * as a QR code) and removes the key that lets a phone watch the telescope and the jobs. A phone cannot change anything.
+ * as a QR code) and removes the key that lets a phone watch the telescope and the jobs. The key only lets a phone watch.
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
@@ -54,8 +54,8 @@ export const PhoneAccessControl: React.FC = () => {
             )}
             {access && (
                 <p className="settings__help-text">
-                    Watch the telescope and running jobs from a phone on your home network. The phone cannot
-                    change anything.
+                    Watch the telescope and running jobs from a phone on your home network. The phone app
+                    can also control the telescope.
                 </p>
             )}
             {access && !access.key && (

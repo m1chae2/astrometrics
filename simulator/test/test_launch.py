@@ -11,6 +11,7 @@ temporary folder when the INDI server is installed.
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import textwrap
@@ -793,3 +794,23 @@ def test_the_backend_is_told_the_port(tmp_path: Path) -> None:
     launcher = Launcher(environ={"ASTROMETRICS_PORT": "5000"}, root=tmp_path, port=5100)
 
     assert launcher.environ["ASTROMETRICS_PORT"] == "5100"
+
+
+def test_the_indi_port_is_the_preferred_one_only_when_free() -> None:
+    """A taken preferred port gives another one."""
+    with socket.socket() as taken:
+        # ruff: ignore[hardcoded-bind-all-interfaces] -- indiserver listens there
+        taken.bind(("0.0.0.0", 0))
+        taken.listen()
+        busy = taken.getsockname()[1]
+        assert launch.choose_indi_port(busy) != busy
+    assert launch.choose_indi_port(busy) == busy
+
+
+def test_only_the_usual_folder_gets_the_fixed_indi_port(tmp_path: Path) -> None:
+    """Runs in other folders take any free port, so they run side by side."""
+    environ = {"XDG_DATA_HOME": str(tmp_path)}
+    usual = launch.Launcher(environ=environ)
+    other = launch.Launcher(environ=environ, root=tmp_path / "other")
+    assert usual.world_builder.keywords["preferred_indi_port"] == launch.SIMULATOR_INDI_PORT
+    assert other.world_builder.keywords["preferred_indi_port"] is None

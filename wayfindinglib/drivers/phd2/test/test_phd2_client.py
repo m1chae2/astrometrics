@@ -190,7 +190,13 @@ def test_a_phd2_that_is_not_running_is_warned_about_once(caplog: pytest.LogCaptu
     with caplog.at_level(logging.DEBUG, logger="wayfindinglib.drivers.phd2.phd2_client"):
         reader = threading.Thread(target=read, daemon=True)
         reader.start()
-        time.sleep(0.4)
+        # Wait for the repeats themselves: on a busy computer one connect can
+        # take longer than any short fixed wait.
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            if sum(record.levelno == logging.DEBUG for record in list(caplog.records)) >= 2:
+                break
+            time.sleep(0.02)
         stop_event.set()
         reader.join(timeout=2)
 

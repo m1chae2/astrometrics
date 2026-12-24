@@ -24,12 +24,12 @@ describe('OfflineCatalogStatusLine', () => {
     expect(describeCatalog(MISSING)).toBe('VSX: missing');
   });
 
-  it('shows a warning count and the setup hint when a catalog is missing', async () => {
+  it('shows a warning count, and no script to run, when a catalog is missing', async () => {
     callBackendMock.mockResolvedValue({ catalogs: [PRESENT, MISSING], hint: 'Run build/linux/setup_offline_catalogs.sh' });
     const { wrapper } = createQueryClientTestWrapper();
     render(<OfflineCatalogStatusLine />, { wrapper });
     await waitFor(() => expect(screen.getByText('1 of 2 present')).toBeTruthy());
-    expect(screen.getByText(/setup_offline_catalogs\.sh/)).toBeTruthy();
+    expect(screen.queryByText(/setup_offline_catalogs/)).toBeNull();
   });
 
   it('shows no hint when every catalog is present', async () => {

@@ -47,17 +47,7 @@ export const PhoneAccessControl: React.FC = () => {
     return (
         <div className="settings__form">
             <h3>Phone</h3>
-            {!access && (
-                <p className="settings__help-text">
-                    {failed ? 'The phone settings could not be read.' : 'Reading the phone settings...'}
-                </p>
-            )}
-            {access && (
-                <p className="settings__help-text">
-                    Anyone with the code can control the telescope. The connection is not encrypted, so use
-                    it only on a network you trust.
-                </p>
-            )}
+            {failed && <p className="settings__help-text">The phone settings could not be read.</p>}
             {access && !access.key && (
                 <div className="settings__action-row">
                     <Button fit disabled={busy} onClick={() => change(createPhoneKey)}>Create key</Button>
@@ -77,9 +67,6 @@ export const PhoneAccessControl: React.FC = () => {
                         fgColor="var(--black)"
                         aria-label="QR code that sets up the phone app"
                     />
-                    <p className="settings__help-text">
-                        If the phone cannot connect, allow port {access.port} in this computer's firewall.
-                    </p>
                     <div className="settings__action-row">
                         <Button fit disabled={busy} onClick={() => change(createPhoneKey)}>New key</Button>
                         <Button fit variant="danger" disabled={busy} onClick={() => change(removePhoneKey)}>

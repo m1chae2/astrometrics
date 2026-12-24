@@ -38,7 +38,6 @@ export const ProcessingForm: React.FC<ProcessingFormProps> = ({
                     disabled={loadingConfig}
                     spellCheck={false}
                 />
-                <div className="settings__help">For example, siril-cli.</div>
             </label>
         </div>
     );

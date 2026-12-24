@@ -96,7 +96,7 @@ export const ObservatoryForm: React.FC<ObservatoryFormProps> = ({
                 <h4>Safety</h4>
                 <Checkbox
                     className="settings__field settings__field--row"
-                    label="Allow Telescope Commands (Disable Safe Mode)"
+                    label="Allow Telescope Commands"
                     checked={controllerModeEnabled} onChange={(e) => onSetControlMode(e.target.checked)} disabled={loadingConfig || isChangingControlMode}
                 />
                 <div className="settings__help settings__help--checkbox">When off, the app only watches the telescope.</div>

@@ -40,7 +40,6 @@ export const AdvancedForm: React.FC<AdvancedFormProps> = ({
                         onChange={(e) => handleConfigChange(SIRIL_SECTION, 'stack_weight', e.target.value)}
                         disabled={loadingConfig}
                     />
-                    <div className="settings__help">Only for a Flatpak install of Siril, for example wfwhm.</div>
                 </label>
             </div>
 
@@ -55,7 +54,6 @@ export const AdvancedForm: React.FC<AdvancedFormProps> = ({
                         onChange={(e) => handleConfigChange(CATALOGS_SECTION, 'ask_simbad_online', e.target.checked ? 'true' : 'false')}
                         disabled={loadingConfig}
                     />
-                    <div className="settings__help settings__help--checkbox">When off, analysis uses the offline catalogs.</div>
                 </div>
                 <div className="settings__field settings__field--spaced">
                     <span className="settings__label">SIMBAD Server</span>

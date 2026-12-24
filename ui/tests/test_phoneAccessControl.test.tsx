@@ -38,7 +38,6 @@ describe('PhoneAccessControl', () => {
         expect(code.outerHTML).not.toContain('ABCD-EFGH-2345');
         expect(code.querySelector('title')).toBeNull();
         expect(screen.queryByText('ABCD-EFGH-2345')).toBeNull();
-        expect(screen.getByText(/firewall/)).toBeTruthy();
         fireEvent.click(screen.getByRole('button', { name: 'Remove key' }));
         expect(await screen.findByRole('button', { name: 'Create key' })).toBeTruthy();
     });

@@ -28,7 +28,7 @@ The dialog has six tabs on the left: General, Observatory, Equipment, Processing
 | Remote Pictures Path | The folder on the telescope computer that holds captured frames |
 | Minimum Altitude (deg) and Maximum Altitude (deg) | Altitude limits for observing |
 | Available Filters | Filter names separated by commas. They should match the filters in the wheel |
-| Allow Telescope Commands (Disable Safe Mode) | Lets the app move the mount and run the camera. See [Telescope command permission](../../observatory/planning_control_review.md#telescope-command-permission). The change takes effect at once, without Save |
+| Allow Telescope Commands | Lets the app move the mount and run the camera. See [Telescope command permission](../../observatory/planning_control_review.md#telescope-command-permission). The change takes effect at once, without Save |
 
 ## Equipment tab
 

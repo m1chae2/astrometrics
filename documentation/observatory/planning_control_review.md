@@ -18,7 +18,7 @@ Reading the status never switches a device on. In Safe Mode the app sends nothin
 
 ### Telescope command permission
 
-The app starts in Safe Mode, in which it only monitors and computes. To let the app move the mount and run the camera, tick Allow Telescope Commands (Disable Safe Mode) under Safety in the Observatory tab of Settings. The message Controller mode enabled confirms the change.
+The app starts in Safe Mode, in which it only monitors and computes. To let the app move the mount and run the camera, tick Allow Telescope Commands under Safety in the Observatory tab of Settings. The message Controller mode enabled confirms the change.
 
 ### Running the equipment
 

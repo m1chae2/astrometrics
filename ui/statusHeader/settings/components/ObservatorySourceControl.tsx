@@ -45,7 +45,7 @@ export const ObservatorySourceControl: React.FC<ObservatorySourceControlProps> =
     const confirmLines: string[] = [];
     if (running.length > 0) confirmLines.push(`The telescope is ${running.join(', ')} now. Restarting stops it.`);
     if (asking === 'simulated' && state?.failed) confirmLines.push(`The simulator failed to start last time: ${state.reason || 'no reason given'}.`);
-    confirmLines.push('The backend restarts and the page reloads when it is back.');
+    confirmLines.push('Astrometrics will restart.');
 
     /**
      * Why a button cannot be pressed, or undefined when it can.

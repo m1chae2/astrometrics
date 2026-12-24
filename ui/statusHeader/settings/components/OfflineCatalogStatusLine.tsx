@@ -1,8 +1,8 @@
 /**
  * @fileoverview OfflineCatalogStatusLine: one status line in Settings that says which offline catalogs
  * (star types, star names, variable stars, Siril's Gaia stars and the Gaia stars saved by the app) are on
- * this computer. A missing catalog is a status, not an error: the chip is a warning and the hint says
- * which script to run.
+ * this computer. A missing catalog is a status, not an error: the chip is a warning.
+ * How to get the catalogs is in the installation page of the manual.
  */
 
 import React from 'react';
@@ -31,8 +31,8 @@ export function describeCatalog(entry: OfflineCatalogEntry): string {
 /**
  * Shows the offline catalog status line.
  *
- * @return The line: a chip that counts the catalogs present, with the list in its popover, and the hint
- *     when one is missing. A report that cannot be read shows a neutral chip.
+ * @return The line: a chip that counts the catalogs present, with the list in its popover.
+ *     A report that cannot be read shows a neutral chip.
  */
 export const OfflineCatalogStatusLine: React.FC = () => {
     const { data, isSuccess } = useQuery({
@@ -74,7 +74,6 @@ export const OfflineCatalogStatusLine: React.FC = () => {
                 label={`${presentCount} of ${total} present`}
                 details={details}
             />
-            {!allPresent && data.hint ? <div className="settings__help">{data.hint}</div> : null}
         </div>
     );
 };

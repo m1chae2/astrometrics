@@ -32,7 +32,6 @@ export const DefaultConfigurationControl: React.FC = () => {
                 placeholder={choices ? 'Choose a configuration' : 'Loading'}
                 disabled={!choices || saving || options.length === 0}
             />
-            <div className="settings__help">Used when a frame does not say what took it.</div>
             {error && <div className="settings__help" role="alert">{error}</div>}
         </div>
     );

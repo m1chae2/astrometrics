@@ -106,7 +106,7 @@ export const EquipmentForm: React.FC<EquipmentFormProps> = ({
                         if (rows.length === 0) return null;
                         return (
                             <div className="settings__collection-row__calibration">
-                                <div className="settings__label">Calibration Data (read-only)</div>
+                                <div className="settings__label">Calibration Data</div>
                                 {rows.map(({ label, parsed }) => (
                                     <div key={label} className="settings__collection-row__calibration-item">
                                         <span>{label}: {String(parsed!.value)}</span>

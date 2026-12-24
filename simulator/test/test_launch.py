@@ -17,6 +17,7 @@ import textwrap
 import threading
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -47,6 +48,7 @@ from simulator.source_choice import (
     read_choice,
     write_choice,
 )
+from simulator.steps import run_step
 
 #: INDI servers share one local socket, so a second one cannot start while the
 #: app's own simulator (or any other INDI server) runs on this computer.
@@ -135,7 +137,6 @@ class Rig:
             "port": 59999,
             "backend_command": [sys.executable, str(FAKE_BACKEND)],
             "world_builder": self.world,
-            "calibration_runner": lambda world, environment: None,
             "operator": lambda port, targets: {"allowed": [], "off": {}, "error": None},
             "ready_check": lambda port: True,
             "connection_check": lambda pid: [],
@@ -358,7 +359,7 @@ def test_sigterm_to_the_launcher_process_cleans_up_and_exits(tmp_path: Path) -> 
                 return True
             return World(root=root, source="simulated", config_path=config, remove_copy=remove)
         launcher = Launcher(root=root, port=59997, backend_command=[sys.executable, {str(FAKE_BACKEND)!r}],
-            world_builder=build, calibration_runner=lambda w, e: None, operator=lambda p, t: {{}},
+            world_builder=build, operator=lambda p, t: {{}},
             ready_check=lambda p: True, connection_check=lambda pid: [])
         install_signal_handlers(launcher)
         sys.exit(launcher.run())
@@ -534,7 +535,7 @@ def test_live_world_starts_stand_ins_and_is_removed(tmp_path: Path) -> None:
     # The stand-in guider keeps this test from opening a PHD2 window on the
     # user's display (the live PHD2 test is in test_phd2_live.py).
     rig.environ[launch.GUIDER_VARIABLE] = "mock"
-    launcher = rig.launcher(world_builder=launch.build_world, calibration_runner=lambda w, e: None)
+    launcher = rig.launcher(world_builder=launch.build_world)
     outcome: list[int] = []
     thread = threading.Thread(target=lambda: outcome.append(launcher.run()))
     thread.start()
@@ -548,6 +549,56 @@ def test_live_world_starts_stand_ins_and_is_removed(tmp_path: Path) -> None:
         thread.join(timeout=120)
     assert outcome == [0]
     assert not (rig.root / "overlay").exists()
+    assert lock_is_free(rig.root)
+
+
+def test_a_stop_while_the_world_is_built_ends_the_step_and_starts_no_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The step's program ends, the lock is free and the exit code is 0."""
+    events: list[str] = []
+
+    class Built:
+        """A world whose files are ready at once."""
+
+        def __init__(self, root: Path, *args: object, **kwargs: object) -> None:
+            """Name the settings file."""
+            self.config_path = root / "c.toml"
+
+        def prepare(self) -> None:
+            """Do nothing."""
+
+        def environment(self) -> dict[str, str]:
+            """Give no variables.
+
+            Returns
+            -------
+            variables : `dict`
+                Empty.
+            """
+            return {}
+
+    def slow_fit(*arguments: object) -> None:
+        """Run a program that sleeps until the launcher stops it."""
+        events.append("fitting")
+        run_step([sys.executable, "-c", "import time; time.sleep(60)"], {}, tmp_path, 60.0, arguments[-1])
+
+    monkeypatch.setattr(launch, "SimulatedObservatory", Built)
+    rig = Rig(tmp_path, "wait", SIMULATED)
+    launcher = rig.launcher()
+    launcher.world_builder = partial(
+        launch.build_world, fitter=slow_fit, should_stop=launcher.stop_requested.is_set
+    )
+    outcome: list[int] = []
+    thread = threading.Thread(target=lambda: outcome.append(launcher.run()))
+    started = time.monotonic()
+    thread.start()
+    assert wait_for(lambda: bool(events))
+    launcher.request_stop()
+    thread.join(timeout=20)
+    assert outcome == [0]
+    assert time.monotonic() - started < 15
+    assert not rig.record.exists()
     assert lock_is_free(rig.root)
 
 

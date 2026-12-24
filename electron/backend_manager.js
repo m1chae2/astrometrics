@@ -42,7 +42,8 @@ export class BackendManager {
 
     /**
      * Why the last `waitUntilWarm` call returned false: 'exited' (spawned backend died),
-     * 'unreachable' (nothing answered for `unreachableTimeoutMs`) or 'timeout'
+     * 'unreachable' (nothing answered for `unreachableTimeoutMs`), 'starting' (the start script's
+     * backend is alive but has not answered for `startingTimeoutMs`) or 'timeout'
      * (answered but never reported ready). Null when it returned true.
      */
     this.warmUpFailureReason = null;
@@ -138,13 +139,19 @@ export class BackendManager {
    * `/api/ready` route (an older build). The reason for giving up is left in
    * `warmUpFailureReason` so the caller can tell a missing backend from a slow one.
    *
-   * @param {{timeoutMs?: number, pollIntervalMs?: number, unreachableTimeoutMs?: number}} [options] - Polling limits.
+   * A backend from the start script may first build the simulated telescope, and it answers
+   * nothing while it does. As long as its process is alive this is a start, not a missing backend,
+   * so neither limit counts until the first answer; only `startingTimeoutMs` does.
+   *
+   * @param {{timeoutMs?: number, pollIntervalMs?: number, unreachableTimeoutMs?: number, startingTimeoutMs?: number}} [options] - Polling limits.
    * @return {Promise<boolean>} True if the backend reported ready, false if it gave up waiting.
    */
-  async waitUntilWarm({ timeoutMs = 180000, pollIntervalMs = 500, unreachableTimeoutMs = 120000 } = {}) {
+  async waitUntilWarm({ timeoutMs = 180000, pollIntervalMs = 500, unreachableTimeoutMs = 120000, startingTimeoutMs = 900000 } = {}) {
     const readyUrl = backendReadyUrl();
-    const deadline = Date.now() + timeoutMs;
-    let lastAnsweredAt = Date.now();
+    const startedAt = Date.now();
+    let deadline = startedAt + timeoutMs;
+    let lastAnsweredAt = startedAt;
+    let hasAnswered = false;
     this.warmUpFailureReason = null;
 
     while (Date.now() < deadline) {
@@ -156,6 +163,7 @@ export class BackendManager {
       try {
         const response = await checkReady({ timeoutMs: 2000 });
         lastAnsweredAt = Date.now();
+        hasAnswered = true;
         if (response.ok) {
           log.info('Backend finished warm-up.');
           return true;
@@ -167,7 +175,15 @@ export class BackendManager {
       } catch {
         // Not listening yet, or too busy loading the catalog to answer in time; keep polling,
         // but give up if nothing has answered for so long that no backend is running.
-        if (Date.now() - lastAnsweredAt >= unreachableTimeoutMs) {
+        if (!hasAnswered && this._externalBackendState() === 'alive') {
+          if (Date.now() - startedAt >= startingTimeoutMs) {
+            log.warn(`The backend has been starting for ${startingTimeoutMs}ms.`);
+            this.warmUpFailureReason = 'starting';
+            return false;
+          }
+          lastAnsweredAt = Date.now();
+          deadline = lastAnsweredAt + timeoutMs;
+        } else if (Date.now() - lastAnsweredAt >= unreachableTimeoutMs) {
           log.error(`No backend answered at ${readyUrl} for ${unreachableTimeoutMs}ms.`);
           this.warmUpFailureReason = 'unreachable';
           return false;
@@ -182,7 +198,7 @@ export class BackendManager {
   }
 
   /**
-   * Tells whether a backend started by `run_astrometrics.sh` has since died.
+   * Tells whether the backend started by `run_astrometrics.sh` is alive or has since died.
    *
    * Under `SKIP_BACKEND` this manager spawned nothing, and Electron starts
    * before the backend is listening, so a dead backend would otherwise look
@@ -196,25 +212,35 @@ export class BackendManager {
    * make the harness think its backend had died.
    *
    * @private
-   * @return {boolean} True only when the file names a process that is gone.
+   * @return {'alive' | 'dead' | 'unknown'} 'unknown' when there is no file to check.
    */
-  _externalBackendHasDied() {
-    if (!process.env.SKIP_BACKEND || !this.app?.getAppPath) return false;
+  _externalBackendState() {
+    if (!process.env.SKIP_BACKEND || !this.app?.getAppPath) return 'unknown';
     // The harness owns its backend; a run must not depend on the real app's files.
-    if (isHarnessRun(process.env)) return false;
+    if (isHarnessRun(process.env)) return 'unknown';
     try {
       const pidFile = path.join(this.app.getAppPath(), '.run_pids', 'backend.pid');
       const pid = parseInt(fs.readFileSync(pidFile, 'utf8').trim(), 10);
-      if (!pid || Number.isNaN(pid)) return false;
+      if (!pid || Number.isNaN(pid)) return 'unknown';
       try {
         process.kill(pid, 0);
-        return false;
+        return 'alive';
       } catch (err) {
-        return err.code === 'ESRCH';
+        return err.code === 'ESRCH' ? 'dead' : 'alive';
       }
     } catch {
-      return false;
+      return 'unknown';
     }
+  }
+
+  /**
+   * Tells whether the start script's backend has died (see `_externalBackendState`).
+   *
+   * @private
+   * @return {boolean} True only when the file names a process that is gone.
+   */
+  _externalBackendHasDied() {
+    return this._externalBackendState() === 'dead';
   }
 
   /**

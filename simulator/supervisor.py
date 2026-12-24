@@ -69,12 +69,15 @@ def supervise(command: list[str]) -> int:
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    while child.poll() is None:
+    while True:
         if stopping or os.getppid() != parent_pid:
             _end_group(child)
             return 143
-        time.sleep(POLL_SECONDS)
-    return child.returncode
+        try:
+            # Returns as soon as the command ends.
+            return child.wait(timeout=POLL_SECONDS)
+        except subprocess.TimeoutExpired:
+            continue
 
 
 def main() -> int:

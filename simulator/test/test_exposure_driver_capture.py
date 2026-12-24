@@ -277,7 +277,7 @@ def test_the_launcher_builds_its_runner_with_app_capture(
         def start(self) -> None:
             """Do nothing."""
 
-        def wait_ready(self) -> None:
+        def wait_ready(self, should_stop: object = None) -> None:
             """Do nothing."""
 
         def stop(self) -> None:

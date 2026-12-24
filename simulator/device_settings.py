@@ -84,6 +84,11 @@ FALLBACK_FOCAL_RATIO = 5.4
 GUIDE_MINIMUM_STAR_FWHM_PIXELS = 3.5
 #: How close a read-back value must be to the value that was set, relative.
 READ_BACK_TOLERANCE = 1e-3
+#: What an older INDI calls a property, by the device and the current name.
+#: INDI 2.2.6 replaced the mount simulator's ``DEC_BACKLASH`` with
+#: ``GUIDE_ERRORS`` (INDI commit c84d674a5). The element name, the unit
+#: (milliseconds) and the range are the same.
+OLDER_PROPERTY_NAMES = {("Telescope Simulator", "GUIDE_ERRORS"): "DEC_BACKLASH"}
 
 
 @dataclass(frozen=True)
@@ -132,6 +137,18 @@ class DeviceSetting:
             value if isinstance(value, str) else format(value, ".10g") for _, value in self.elements
         )
         return f"{self.device}.{self.property_name}.{names}={values}"
+
+    def with_older_name(self) -> DeviceSetting | None:
+        """Give the same setting under the name an older INDI uses.
+
+        Returns
+        -------
+        setting : `DeviceSetting` or `None`
+            The setting to try when the device does not have this property, or
+            `None` when it never had another name.
+        """
+        older = OLDER_PROPERTY_NAMES.get((self.device, self.property_name))
+        return None if older is None else replace(self, property_name=older)
 
     def read_back_names(self) -> list[tuple[str, float | str]]:
         """List what to read back to check the setting took.

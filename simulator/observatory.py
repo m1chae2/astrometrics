@@ -53,12 +53,12 @@ import sys
 import threading
 import time
 import tomllib
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
 from simulator import library_copy, observatory_guard, phd2_launch
-from simulator.errors import SimulationUnavailableError
+from simulator.errors import SimulationUnavailableError, SimulatorStartStoppedError
 from simulator.settings import (
     FALLBACK_TELESCOPE_KEYS,
     SIMULATED_LAUNCH_SETTINGS,
@@ -847,21 +847,29 @@ class SimulatedObservatory:
             and self.ready_marker.exists()
         )
 
-    def wait_ready(self, timeout: float = READY_WAIT_SECONDS) -> None:
+    def wait_ready(
+        self, timeout: float = READY_WAIT_SECONDS, should_stop: Callable[[], bool] = lambda: False
+    ) -> None:
         """Wait until the whole telescope is up.
 
         Parameters
         ----------
         timeout : `float`, optional
             Seconds to wait.
+        should_stop : `~collections.abc.Callable`, optional
+            Says whether the wait must end early. Default: never.
 
         Raises
         ------
         SimulationUnavailableError
             If a stand-in ends, or the telescope is not up in time.
+        SimulatorStartStoppedError
+            If `should_stop` said so. The stand-ins still run.
         """
         deadline = time.time() + timeout
         while time.time() < deadline:
+            if should_stop():
+                raise SimulatorStartStoppedError("The start was stopped.")
             if self.is_ready():
                 return
             with self._lock:

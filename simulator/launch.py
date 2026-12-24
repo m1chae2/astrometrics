@@ -11,10 +11,13 @@ runs unaware of simulation. One session goes like this:
 3. Simulated sky: take an exclusive lock on
    ``<simulator folder>/launcher.lock`` and hold it until the world is
    gone. If another launcher holds it, touch
-   nothing and stop with a clear message. Then build the world (a copy of the
-   databases and a read-only overlay of the real frames), start the stand-in
-   telescope computer, record the simulator's calibrations, and run the backend
-   as a child with the world's settings and folders. If the world cannot be
+   nothing and stop with a clear message. End any program an earlier session
+   left running in this world. Then build the world (a copy of the
+   databases and a read-only overlay of the real frames), fit the simulators
+   and record their calibrations, start the stand-in telescope computer, and
+   run the backend as a child with the world's settings and folders. The fit
+   uses its saved measurements again while the recorded data are unchanged
+   (`simulator.fit.saved`). If the world cannot be
    built or started, an offline world (no telescope) is built in its place and
    the reason is passed to the backend, which shows "SIMULATOR FAILED".
 4. Operator step (see "The operator step" in simulator/README.md). Until the
@@ -33,6 +36,7 @@ runs unaware of simulation. One session goes like this:
    means "the user changed the source": the launcher reads the choice again
    and starts the next session. Any other code is a stop, and the launcher
    exits with it. SIGTERM or SIGINT stops the backend first, then cleans up.
+   During the start, it ends the step that runs and cleans up.
 
 The backend has no world code of its own: without this launcher it runs on
 the real telescope and cannot change its source.
@@ -45,7 +49,6 @@ Usage::
 
 import argparse
 import contextlib
-import json
 import logging
 import os
 import signal
@@ -65,7 +68,9 @@ from astrometricslib.drivers import OFFLINE_VARIABLE
 from backend.public_interface import AstrometricsApp
 from simulator import phd2_launch
 from simulator.connection_guard import non_loopback_connections
+from simulator.errors import SimulatorStartStoppedError
 from simulator.fit.results import RESULTS_FILE_NAME, fitted_controller_settings
+from simulator.fit.saved import source_key
 from simulator.guiding_operator import GuidingOutcome, offline_identity, run_guiding_step
 from simulator.library_copy import teardown as remove_library_copy
 from simulator.observatory import (
@@ -97,6 +102,7 @@ from simulator.source_choice import (
     SIMULATED,
     read_choice,
 )
+from simulator.steps import run_step, stop_leftover_processes
 
 __all__ = [
     "GUARD_EXIT_CODE",
@@ -141,8 +147,6 @@ POLL_SECONDS = 0.25
 #: Seconds the backend may take to answer ``/api/ready`` before the operator
 #: step gives up (the first load of the star catalog is slow).
 READY_TIMEOUT_SECONDS = 600.0
-#: Seconds the calibration step may take.
-CALIBRATION_TIMEOUT_SECONDS = 300.0
 #: Seconds the fit step may take. It opens the library copy, so the first
 #: load of the star catalog dominates.
 FIT_TIMEOUT_SECONDS = 600.0
@@ -328,16 +332,20 @@ def choose_guider(environ: dict[str, str]) -> tuple[GuiderKind, int | None, list
 
 
 def run_fit_process(
-    root: Path, config_path: Path, variables: dict[str, str], environ: dict[str, str]
+    root: Path,
+    config_path: Path,
+    variables: dict[str, str],
+    environ: dict[str, str],
+    key: str | None = None,
+    should_stop: Callable[[], bool] = lambda: False,
 ) -> str | None:
-    """Fit the simulators to the recorded nights, in a short-lived process.
+    """Fit the simulators and record their calibrations, in one process.
 
     Runs ``python -m simulator.fit`` with the world's settings and folders in
-    its environment, so it reads the world's library copy and never the real
-    folders (the same way as `record_calibrations`). It runs after the copy
-    is built and before the stand-ins start, so the copy is only read while
-    nothing else uses it. A failure is a status: the simulators keep their own
-    values and the launch note says why.
+    its environment, so it uses the world's library copy and never the real
+    folders. It runs after the copy is built and before the stand-ins start,
+    so nothing else uses the copy. A failure is a status: the simulators keep
+    their own values and the launch note says why.
 
     Parameters
     ----------
@@ -349,33 +357,39 @@ def run_fit_process(
         The variables the world adds to the backend's environment.
     environ : `dict` [`str`, `str`]
         The launcher's environment (it names the real folders).
+    key : `str`, optional
+        What the recorded data looked like before they were copied
+        (`simulator.fit.saved.source_key`). Default: save and reuse nothing.
+    should_stop : `~collections.abc.Callable`, optional
+        Says whether the launcher was asked to stop. Default: never.
 
     Returns
     -------
     note : `str` or `None`
         `None` when the results file was written. Otherwise a short status
         for the launch notes.
+
+    Notes
+    -----
+    `SimulatorStartStoppedError` is raised when a stop ends the process.
     """
     stub = World(root=root, source=SIMULATED, config_path=config_path, variables=variables)
     environment = world_environment(environ, stub, environ)
     environment["PYTHONPATH"] = f"{REPOSITORY}{os.pathsep}{environment.get('PYTHONPATH', '')}"
     command = [sys.executable, "-m", "simulator.fit", "--root", str(root), "--config", str(config_path)]
+    command.append("--record-calibrations")
+    if key is not None:
+        command += ["--source-key", key]
     try:
-        completed = subprocess.run(
-            command,
-            env=environment,
-            cwd=REPOSITORY,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=FIT_TIMEOUT_SECONDS,
-        )
+        completed = run_step(command, environment, REPOSITORY, FIT_TIMEOUT_SECONDS, should_stop)
     except (OSError, subprocess.TimeoutExpired) as error:
         logger.warning("Fit step: the fit did not run: %s", error)
         return f"Fitted settings: not applied ({type(error).__name__})"
     if completed.returncode != 0:
         reason = completed.stderr.strip().splitlines()[-1] if completed.stderr.strip() else "exit code"
-        logger.warning("Fit step: the fit failed: %s", completed.stderr.strip() or completed.returncode)
+        logger.warning("Fit step failed: %s", completed.stderr.strip() or completed.returncode)
+        if (root / RESULTS_FILE_NAME).is_file():
+            return f"Simulator: {reason}"
         return f"Fitted settings: not applied ({reason})"
     logger.info(
         "Fit step: %s", completed.stdout.strip().splitlines()[-1] if completed.stdout.strip() else "done"
@@ -388,7 +402,8 @@ def build_world(
     environ: dict[str, str],
     controller_settings: Mapping[str, float] | None = None,
     backend_port: int | None = None,
-    fitter: Callable[[Path, Path, dict[str, str], dict[str, str]], str | None] = run_fit_process,
+    fitter: Callable[..., str | None] = run_fit_process,
+    should_stop: Callable[[], bool] = lambda: False,
 ) -> World:
     """Build the simulated world and start its stand-ins.
 
@@ -412,15 +427,22 @@ def build_world(
         deliver real frames. Default: none, so every frame is the
         simulator's.
     fitter : `~collections.abc.Callable`, optional
-        ``fitter(root, config_path, variables, environ)`` runs the fit and
-        gives a status note, or `None` when ``fit_results.json`` was written.
-        Default: `run_fit_process`.
+        ``fitter(root, config_path, variables, environ, key, should_stop)``
+        runs the fit and gives a status note, or `None` when
+        ``fit_results.json`` was written. Default: `run_fit_process`.
+    should_stop : `~collections.abc.Callable`, optional
+        Says whether the launcher was asked to stop. Default: never.
 
     Returns
     -------
     world : `World`
         ``simulated`` when everything started, otherwise ``offline`` with
         the reason in ``error``.
+
+    Raises
+    ------
+    SimulatorStartStoppedError
+        If a stop was asked for. What was built is taken down first.
     """
     folders = real_folders(environ)
     guider, guider_port, notes = choose_guider(environ)
@@ -437,12 +459,14 @@ def build_world(
             guider=guider,
             controller_settings=controller_settings,
         )
+        # Before the copy, so a change during it is measured at the next start.
+        key = source_key(folders)
         builder.prepare()
         # Fit the simulators to the recorded nights on the library copy, while
         # nothing else uses it. A failure is a note; the defaults stay.
         results_path = root / RESULTS_FILE_NAME
         results_path.unlink(missing_ok=True)
-        fit_note = fitter(root, builder.config_path, builder.environment(), environ)
+        fit_note = fitter(root, builder.config_path, builder.environment(), environ, key, should_stop)
         if fit_note is not None:
             notes.append(fit_note)
         fitted = results_path.is_file()
@@ -461,7 +485,12 @@ def build_world(
             capture_by_app=True,
         )
         runner.start()
-        runner.wait_ready()
+        runner.wait_ready(should_stop=should_stop)
+    except SimulatorStartStoppedError:
+        if runner is not None:
+            runner.stop()
+        remove_leftovers(root)
+        raise
     except Exception as error:  # any failure means offline, never the real telescope
         logger.exception("The simulator cannot start; using the offline world")
         if runner is not None:
@@ -658,51 +687,6 @@ def run_operator_step(
     return {"allowed": allowed, "off": off, "error": None}
 
 
-def record_calibrations(world: World, environment: dict[str, str]) -> None:
-    """Record the simulator's calibrations in a short-lived process.
-
-    Runs ``python -m simulator.simulated_calibration`` with the world's
-    settings, before the backend starts, so nothing else uses the library
-    copy. A failure is logged and leaves no records; the session goes on.
-
-    Parameters
-    ----------
-    world : `World`
-        The simulated world.
-    environment : `dict` [`str`, `str`]
-        The backend's environment for this world.
-    """
-    command = [sys.executable, "-m", "simulator.simulated_calibration", "--root", str(world.root)]
-    results_path = world.root / RESULTS_FILE_NAME
-    if results_path.is_file():
-        command += ["--fit-results", str(results_path)]
-    try:
-        completed = subprocess.run(
-            command,
-            env={**environment, "PYTHONPATH": f"{REPOSITORY}{os.pathsep}{environment.get('PYTHONPATH', '')}"},
-            cwd=REPOSITORY,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=CALIBRATION_TIMEOUT_SECONDS,
-        )
-        if completed.returncode != 0:
-            logger.warning(
-                "OPERATOR STEP: the calibrations could not be recorded: %s",
-                completed.stderr.strip() or f"exit code {completed.returncode}",
-            )
-            return
-        report = json.loads(completed.stdout.strip().splitlines()[-1])
-    except OSError, ValueError, IndexError, subprocess.TimeoutExpired:
-        logger.warning("OPERATOR STEP: the calibrations could not be recorded.", exc_info=True)
-        return
-    logger.info(
-        "OPERATOR STEP: guider calibration from %s; focus model from %s.",
-        report.get("guider_source"),
-        report.get("focus_source"),
-    )
-
-
 class Launcher:
     """Run the backend in the world the saved choice names.
 
@@ -721,9 +705,6 @@ class Launcher:
     world_builder : `~collections.abc.Callable`, optional
         ``world_builder(root, environ)`` gives a `World`. Default:
         `build_world`.
-    calibration_runner : `~collections.abc.Callable`, optional
-        ``calibration_runner(world, environment)`` records the calibrations.
-        Default: `record_calibrations`.
     operator : `~collections.abc.Callable`, optional
         The operator step: ``operator(port, targets)``. Default:
         `run_operator_step`.
@@ -748,7 +729,6 @@ class Launcher:
         port: int | None = None,
         backend_command: list[str] | None = None,
         world_builder: Callable[[Path, dict[str, str]], World] = build_world,
-        calibration_runner: Callable[[World, dict[str, str]], None] = record_calibrations,
         operator: Callable[..., dict] = run_operator_step,
         guiding_operator: Callable[..., GuidingOutcome] = run_guiding_step,
         controller_settings: Mapping[str, float] | None = None,
@@ -762,20 +742,22 @@ class Launcher:
         self.port = port or int(self.environ.get("ASTROMETRICS_PORT", "5000"))
         # The backend reads its port here, so `port` has to reach it.
         self.environ["ASTROMETRICS_PORT"] = str(self.port)
+        self.stop_requested = threading.Event()
         self.backend_command = backend_command or [sys.executable, "-u", "-m", "backend.main_backend"]
         if world_builder is build_world:
             world_builder = partial(
-                build_world, controller_settings=controller_settings, backend_port=self.port
+                build_world,
+                controller_settings=controller_settings,
+                backend_port=self.port,
+                should_stop=self.stop_requested.is_set,
             )
         self.world_builder = world_builder
-        self.calibration_runner = calibration_runner
         self.operator = operator
         self.guiding_operator = guiding_operator
         self.guiding_outcome: GuidingOutcome | None = None
         self.ready_check = ready_check
         self.connection_check = connection_check
         self.guard_interval = guard_interval
-        self.stop_requested = threading.Event()
         self.operator_outcome: dict | None = None
         self.sessions: list[str] = []
         self._child: subprocess.Popen | None = None
@@ -816,6 +798,7 @@ class Launcher:
         if world_lock is not None:
             # Nobody runs a world here, so what a crash left can go.
             try:
+                stop_leftover_processes(self.root)
                 remove_leftovers(self.root)
             finally:
                 release_world_lock(world_lock)
@@ -847,16 +830,13 @@ class Launcher:
             return LOCKED_EXIT_CODE
         world: World | None = None
         try:
+            stop_leftover_processes(self.root)
             world = self.world_builder(self.root, self.environ)
             if world.source == NO_TELESCOPE:
                 logger.error("SIMULATOR FAILED (%s); the backend runs in the offline world.", world.error)
             if self.stop_requested.is_set():
                 return 0
             child_environment = world_environment(self.environ, world, self.environ)
-            if world.source == SIMULATED:
-                self.calibration_runner(world, child_environment)
-            if self.stop_requested.is_set():
-                return 0
             child = self._start_backend(child_environment)
             operator_thread = None
             if world.source == SIMULATED:
@@ -869,6 +849,9 @@ class Launcher:
             finally:
                 if operator_thread is not None:
                     operator_thread.join(timeout=5.0)
+        except SimulatorStartStoppedError:
+            logger.info("The start was stopped; the simulator is taken down.")
+            return 0
         finally:
             if world is not None:
                 self._tear_down(world)

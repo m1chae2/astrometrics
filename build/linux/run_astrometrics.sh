@@ -18,7 +18,9 @@ set -euo pipefail
 #
 # `start` with Electron already running does not restart it: it passes
 # --mode, an astrometrics:// link or a file to the open window, which switches
-# in place. `restart` does a full stop and start.
+# in place. `restart` does a full stop and start. `foreground` (the desktop
+# icon) does the same, and both do nothing while another start is in progress,
+# so a second click never stops the first one.
 #
 # Usage:
 #   ./run_astrometrics.sh start [port]        - Start in background
@@ -37,6 +39,8 @@ mkdir -p "$LOG_DIR" "$PID_DIR"
 VITE_PID_FILE="$PID_DIR/vite.pid"
 ELECTRON_PID_FILE="$PID_DIR/electron.pid"
 BACKEND_PID_FILE="$PID_DIR/backend.pid"
+# Held (flock) from the first check until Electron runs; see begin_start.
+START_LOCK_FILE="$PID_DIR/start.lock"
 BACKEND_LAUNCHER="$ROOT_DIR/build/linux/run_backend.sh"
 BACKEND_URL="http://127.0.0.1:5000/"
 # Set to 1 when this invocation launched the backend, so `foreground` knows
@@ -235,12 +239,13 @@ ensure_prerequisites() {
 # Waits while run_backend.sh is stopping a backend (its backend.stopping
 # marker), so a launch right after closing the app does not mistake the
 # backend that is shutting down for one that is running. A marker older than
-# 60 s is left over from a stop that was killed, and is ignored.
+# 90 s is left over from a stop that was killed, and is ignored (a stop takes
+# at most a little over 60 s, see STOP_WAIT_POLLS in run_backend.sh).
 wait_for_backend_stop() {
   local marker="$PID_DIR/backend.stopping"
   local waited=0
-  while [ -f "$marker" ] && [ "$waited" -lt 60 ]; do
-    if [ $(( $(date +%s) - $(stat -c %Y "$marker" 2>/dev/null || date +%s) )) -gt 60 ]; then
+  while [ -f "$marker" ] && [ "$waited" -lt 90 ]; do
+    if [ $(( $(date +%s) - $(stat -c %Y "$marker" 2>/dev/null || date +%s) )) -gt 90 ]; then
       break
     fi
     [ "$waited" -eq 0 ] && echo "Waiting for the previous backend to finish stopping..."
@@ -269,7 +274,7 @@ launch_backend_bg() {
   echo "Launching backend (logs: $LOG_DIR/backend.log)..."
   # Explicit `|| return 1`: callers use this inside `if !`, where `set -e` is
   # suppressed, so a failed launch would otherwise be silently ignored.
-  "$BACKEND_LAUNCHER" ${launcher_args[@]+"${launcher_args[@]}"} launch || return 1
+  "$BACKEND_LAUNCHER" ${launcher_args[@]+"${launcher_args[@]}"} launch 9>&- || return 1
   BACKEND_LAUNCHED_HERE=1
 }
 
@@ -318,7 +323,7 @@ start_vite_bg() {
   local host_arg=""
   [ "${DEV_LAN:-0}" = "1" ] && host_arg="--host 0.0.0.0"
   astrometrics_slice_prefix vite
-  (cd "$ROOT_DIR" && exec ${ASTROMETRICS_SLICE_PREFIX[@]+"${ASTROMETRICS_SLICE_PREFIX[@]}"} npm run dev -- --port "$PORT" $host_arg) >"$LOG_DIR/vite.log" 2>&1 &
+  (cd "$ROOT_DIR" && exec ${ASTROMETRICS_SLICE_PREFIX[@]+"${ASTROMETRICS_SLICE_PREFIX[@]}"} npm run dev -- --port "$PORT" $host_arg) >"$LOG_DIR/vite.log" 2>&1 9>&- &
   echo $! > "$VITE_PID_FILE"
 }
 
@@ -352,10 +357,10 @@ start_electron_bg() {
         if [ "${WATCH:-0}" = "1" ]; then
             echo "Starting Electron (watch mode) (logs: $LOG_DIR/electron.log)..."
             # OPEN_FILE is passed as one argument, so a path with spaces stays whole.
-            ELECTRON_RENDERER_URL="${VITE_URL}" SKIP_BACKEND=1 NODE_ENV=development ${ASTROMETRICS_SLICE_PREFIX[@]+"${ASTROMETRICS_SLICE_PREFIX[@]}"} node --watch-path=electron --watch-preserve-output node_modules/electron/cli.js . --remote-debugging-port=${ELECTRON_DEBUG_PORT} ${extra_args} ${OPEN_FILE:+"$OPEN_FILE"} >"$LOG_DIR/electron.log" 2>&1 &
+            ELECTRON_RENDERER_URL="${VITE_URL}" SKIP_BACKEND=1 NODE_ENV=development ${ASTROMETRICS_SLICE_PREFIX[@]+"${ASTROMETRICS_SLICE_PREFIX[@]}"} node --watch-path=electron --watch-preserve-output node_modules/electron/cli.js . --remote-debugging-port=${ELECTRON_DEBUG_PORT} ${extra_args} ${OPEN_FILE:+"$OPEN_FILE"} >"$LOG_DIR/electron.log" 2>&1 9>&- &
         else
             echo "Starting Electron (logs: $LOG_DIR/electron.log)..."
-            ELECTRON_RENDERER_URL="${VITE_URL}" SKIP_BACKEND=1 NODE_ENV=development ${ASTROMETRICS_SLICE_PREFIX[@]+"${ASTROMETRICS_SLICE_PREFIX[@]}"} node_modules/.bin/electron . --remote-debugging-port=${ELECTRON_DEBUG_PORT} ${extra_args} ${file_arg} >"$LOG_DIR/electron.log" 2>&1 &
+            ELECTRON_RENDERER_URL="${VITE_URL}" SKIP_BACKEND=1 NODE_ENV=development ${ASTROMETRICS_SLICE_PREFIX[@]+"${ASTROMETRICS_SLICE_PREFIX[@]}"} node_modules/.bin/electron . --remote-debugging-port=${ELECTRON_DEBUG_PORT} ${extra_args} ${file_arg} >"$LOG_DIR/electron.log" 2>&1 9>&- &
         fi
         local pid=$!
         set -e
@@ -396,6 +401,30 @@ hand_over_to_running_electron() {
     echo "The extra Electron did not exit; stopped it. Use restart if the app is not responding." >&2
     return 1
   fi
+}
+
+# ---------------------------------------------------------------------------
+# begin_start: decides whether this run may start the app. Exits when another
+# start is in progress, or when the app runs (its window gets the request).
+# Otherwise it holds the start lock on file descriptor 9 until end_start, or
+# until this script ends. The programs started in between close descriptor 9,
+# so that they do not keep the lock.
+# ---------------------------------------------------------------------------
+begin_start() {
+  exec 9>"$START_LOCK_FILE"
+  if command -v flock >/dev/null 2>&1 && ! flock -n 9; then
+    echo "Astrometrics is already starting; nothing to do."
+    exit 0
+  fi
+  if electron_is_running; then
+    local status=0
+    hand_over_to_running_electron 9>&- || status=$?
+    exit "$status"
+  fi
+}
+
+end_start() {
+  exec 9>&-
 }
 
 wait_for_vite() {
@@ -458,6 +487,9 @@ stop_all() {
 }
 
 stop_what_this_run_started() {
+  # Say so before the ports are freed: a start in the next second must wait for
+  # this stop, not take the backend for a running one and lose its Vite to it.
+  [ "$BACKEND_LAUNCHED_HERE" = "1" ] && touch "$PID_DIR/backend.stopping"
   stop_frontend
   stop_backend_if_launched_here
 }
@@ -526,11 +558,8 @@ case "$CMD" in
   start)
     ensure_prerequisites
     # A running app switches in place: hand the display, link or file to it.
-    # `restart` stops everything first, so it never reaches this branch running.
-    if electron_is_running; then
-        hand_over_to_running_electron
-        exit $?
-    fi
+    # `restart` stops everything first, so it never finds the app running.
+    begin_start
     # Stop a previous frontend, but leave any running backend alone
     stop_frontend
 
@@ -549,6 +578,7 @@ case "$CMD" in
     # No wait for the backend here: the splash polls /api/ready, and Electron
     # reports a backend that died (see electron/backend_manager.js).
     start_electron_bg
+    end_start
     echo "Astrometrics started. The splash screen stays up until the backend is ready."
     ;;
   stop)
@@ -567,6 +597,9 @@ case "$CMD" in
     ;;
   foreground)
     ensure_prerequisites
+    # Before anything is stopped: a second click on the desktop icon must not
+    # free the ports of the run that is starting or open.
+    begin_start
     echo "Starting in foreground..."
     kill_port_pids
 
@@ -588,6 +621,7 @@ case "$CMD" in
     fi
 
     start_electron_bg
+    end_start
 
     epid=$(cat "$ELECTRON_PID_FILE")
     wait "$epid"

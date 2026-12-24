@@ -4,9 +4,11 @@ Description: The settings of the world (a copy of the real settings) name the
 primary and secondary cameras, the optic and the guide scope. The tests check
 the list of properties that follows, the way a property is written for
 ``indi_setprop``, and that the exposure driver sets a property again when a
-resolution change undid it.
+resolution change undid it, and neither waits for a property the installed
+INDI does not have nor misses one that was renamed.
 """
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -158,8 +160,14 @@ class _FakeDriver(ExposureDriver):
         self.values: dict[str, str] = {}
         self.attempts = 0
 
-    def _set(self, *settings: str) -> None:
-        """Take a setting on the second attempt only."""
+    def _set(self, *settings: str) -> bool:
+        """Take a setting on the second attempt only.
+
+        Returns
+        -------
+        known : `bool`
+            `True`: every property exists.
+        """
         self.attempts += 1
         if self.attempts % 2 == 0:
             for text in settings:
@@ -167,6 +175,7 @@ class _FakeDriver(ExposureDriver):
                 device, prop, names = device_property.split(".", 2)
                 for name, value in zip(names.split(";"), values.split(";"), strict=True):
                     self.values[f"{device}.{prop}.{name}"] = value
+        return True
 
     def _get(self, name: str) -> str:
         """Read what was taken.
@@ -196,9 +205,60 @@ def test_a_value_that_never_takes_is_reported_not_raised(monkeypatch: pytest.Mon
     """A property the server refuses is named in the result."""
     monkeypatch.setattr("simulator.exposure_driver.SETTING_WAIT_SECONDS", 0.1)
     driver = _FakeDriver(device_settings_from_world(WORLD))
-    monkeypatch.setattr(driver, "_set", lambda *settings: None)
+    monkeypatch.setattr(driver, "_set", lambda *settings: True)
     failed = driver.apply_device_settings()
     assert "CCD Simulator.CCD_GAIN.GAIN" in failed
+
+
+class _OneMountDriver(ExposureDriver):
+    """A driver whose mount has only the properties it is given."""
+
+    def __init__(self, properties: set[str], settings: list[DeviceSetting]) -> None:
+        """Keep the property names; no server is used."""
+        super().__init__(1, Path("."), Path("log"), Path("stats"), 1.0, "M 13", 0.0, 0.0, settings)
+        self.properties = properties
+        self.values: dict[str, str] = {}
+        self.sent: list[str] = []
+
+    def _indi(self, tool: str, *arguments: str) -> subprocess.CompletedProcess:
+        """Answer like the INDI tools do.
+
+        Returns
+        -------
+        result : `subprocess.CompletedProcess`
+            Exit code 1 and the tool's message for an unknown property.
+        """
+        name, _, value = arguments[-1].partition("=")
+        known = name.rsplit(".", 1)[0] in self.properties
+        if tool == "indi_setprop":
+            self.sent.append(name)
+            if known:
+                self.values[name] = value
+            return subprocess.CompletedProcess(
+                [], 0 if known else 1, "", "" if known else f"No {name} from 127.0.0.1:1"
+            )
+        return subprocess.CompletedProcess([], 0, f"{name}={self.values.get(name, '')}", "")
+
+
+MOUNT_BACKLASH = DeviceSetting("Telescope Simulator", "GUIDE_ERRORS", (("DEC_BACKLASH", 255.0),))
+
+
+@pytest.mark.parametrize("name", ["GUIDE_ERRORS", "DEC_BACKLASH"])
+def test_the_backlash_goes_to_the_property_the_installed_indi_has(name: str) -> None:
+    """INDI 2.2.6 has the current name, INDI 2.2.5 the older one."""
+    driver = _OneMountDriver({f"Telescope Simulator.{name}"}, [MOUNT_BACKLASH])
+    assert driver.apply_device_settings() == []
+    assert driver.values == {f"Telescope Simulator.{name}.DEC_BACKLASH": "255"}
+
+
+def test_a_property_the_device_does_not_have_is_reported_without_retries() -> None:
+    """Each retry would wait seconds for a property that never appears."""
+    driver = _OneMountDriver(set(), [MOUNT_BACKLASH, DeviceSetting("CCD Simulator", "GONE", (("A", 1.0),))])
+    assert driver.apply_device_settings() == [
+        "Telescope Simulator.GUIDE_ERRORS.DEC_BACKLASH",
+        "CCD Simulator.GONE.A",
+    ]
+    assert len(driver.sent) == 3
 
 
 def test_filter_names_come_from_the_settings_and_the_camera_is_linked_to_the_wheel() -> None:

@@ -40,7 +40,7 @@ Fitted settings (row: INDI property; public call; conversion; without data):
   60, times `MOUNT_MODEL_SIGNS`; the scatter (`MAD_TO_SIGMA` times the median
   absolute deviation) goes to the results file's ``go_to_scatter`` entry; zero
   and no scatter with fewer than 5 first attempts.
-* ``dec_backlash``: mount ``DEC_BACKLASH`` (ms);
+* ``dec_backlash``: mount ``GUIDE_ERRORS`` element ``DEC_BACKLASH`` (ms);
   ``_internal.measure_spectrum``; as estimated; zero.
 * ``guide_controller``: the PHD2 profile; ``observatory.performance.query``;
   aggressiveness, hysteresis, minimum move and exposure of the newest PHD2 run;
@@ -692,7 +692,7 @@ def _backlash(measurements: Measurements, result: FitResult) -> None:
                 "dec_backlash",
                 "Dec backlash",
                 MOUNT,
-                "DEC_BACKLASH",
+                "GUIDE_ERRORS",
                 "DEC_BACKLASH",
                 0.0,
                 None,
@@ -706,7 +706,7 @@ def _backlash(measurements: Measurements, result: FitResult) -> None:
             "dec_backlash",
             "Dec backlash",
             MOUNT,
-            "DEC_BACKLASH",
+            "GUIDE_ERRORS",
             "DEC_BACKLASH",
             candidate.values["backlash_ms"],
             candidate,

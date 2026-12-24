@@ -309,7 +309,7 @@ def test_backlash_is_written_in_milliseconds_and_clamped() -> None:
     result = fit_values(
         _measurements(dec_backlash=_candidate("history fit", {"backlash_ms": 750.0})), _setup()
     )
-    assert _written(result, MOUNT, "DEC_BACKLASH", "DEC_BACKLASH") == pytest.approx(750.0)
+    assert _written(result, MOUNT, "GUIDE_ERRORS", "DEC_BACKLASH") == pytest.approx(750.0)
     result = fit_values(
         _measurements(dec_backlash=_candidate("history fit", {"backlash_ms": 9000.0})), _setup()
     )
@@ -434,7 +434,7 @@ def test_a_row_without_data_falls_back_one_step() -> None:
     assert _written(result, GUIDE_CAMERA, SETTINGS, "SIM_PE_MAX") == pytest.approx(0.0)
     assert _written(result, MAIN_CAMERA, SETTINGS, "SIM_POLAR") == pytest.approx(0.0)
     assert _written(result, GUIDE_CAMERA, SETTINGS, "SIM_POLAR") == pytest.approx(0.0)
-    assert _written(result, MOUNT, "DEC_BACKLASH", "DEC_BACKLASH") == pytest.approx(0.0)
+    assert _written(result, MOUNT, "GUIDE_ERRORS", "DEC_BACKLASH") == pytest.approx(0.0)
     for device, property_name, element in (
         (MOUNT, "GUIDE_RATE", "GUIDE_RATE_WE"),
         (GUIDE_CAMERA, SETTINGS, "SIM_RA_RAND"),
@@ -831,6 +831,41 @@ def test_a_failing_call_is_a_note_and_other_rows_still_run() -> None:
     assert "periodic_error" not in measurements.candidates
     assert "seeing" in measurements.candidates
     assert any("nothing recorded" in note for note in measurements.notes)
+
+
+def test_saved_steps_are_not_measured_again() -> None:
+    """The same rows come back; only a step that is missing runs."""
+    saved: dict[str, Measurements] = {}
+    first = collect_measurements(_fake_wayfinder(), 250.4, 36.46, 1_790_000_000.0, saved=saved)
+    unused = _fake_wayfinder()
+    assert collect_measurements(unused, 250.4, 36.46, 1_790_000_000.0, saved=saved) == first
+    assert unused.calls == []
+    del saved["sky rate"]
+    wayfinder = _fake_wayfinder()
+    second = collect_measurements(wayfinder, 250.4, 36.46, 1_790_000_000.0, saved=saved)
+    assert second == first
+    assert wayfinder.calls == ["predict_sky_rate"]
+
+
+def test_a_failed_step_is_not_saved() -> None:
+    """A call that failed once must be tried again at the next start."""
+    wayfinder = _fake_wayfinder()
+
+    def fail() -> None:
+        """Raise like a busy database.
+
+        Raises
+        ------
+        OSError
+            Always.
+        """
+        raise OSError("busy")
+
+    wayfinder._internal.measure_spectrum = fail
+    saved: dict[str, Measurements] = {}
+    collect_measurements(wayfinder, 250.4, 36.46, 1_790_000_000.0, saved=saved)
+    assert "Dec backlash" not in saved
+    assert "sky rate" in saved
 
 
 def test_collect_passes_no_job_switch() -> None:

@@ -35,14 +35,13 @@ unless the wayfinding library is inside the simulator's folder and is not
 one of the user's real folders.
 
 The launcher (`simulator.launch`) must not write to the databases while the
-backend runs. So it runs this module in a short-lived process before the
-backend starts (``python -m simulator.simulated_calibration --root R``).
+backend runs. So the records are made in its short-lived fit process
+(`simulator.fit.run`), before the INDI server and the backend start. Reading
+the equipment asks the INDI server for its devices, so with no server there
+is nothing to connect to and nothing to wait for.
 """
 
-import argparse
 import dataclasses
-import json
-import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -448,60 +447,3 @@ def record_simulated_calibrations(
         guider_source=report.guider_source,
         focus_source=report.focus_source,
     )
-
-
-def main(argv: list[str] | None = None) -> int:
-    """Record the calibrations and say where they came from.
-
-    The launcher runs this in a short-lived process with the world's
-    settings in its environment, before the backend starts, so nothing else
-    uses the library copy.
-
-    Parameters
-    ----------
-    argv : `list` [`str`], optional
-        The command line. Default: ``sys.argv[1:]``.
-
-    Returns
-    -------
-    status : `int`
-        0 and one JSON line on standard output:
-        ``{"guider_source": ..., "focus_source": ...}``. 1 and a message on
-        standard error when the records cannot be made.
-    """
-    parser = argparse.ArgumentParser(description="Work out the simulator's calibration records.")
-    parser.add_argument("--root", type=Path, required=True, help="The simulator's folder.")
-    parser.add_argument(
-        "--fit-results",
-        type=Path,
-        default=None,
-        help="The fit's results file; its guide rates become the calibration's.",
-    )
-    arguments = parser.parse_args(argv)
-    from astrometricslib import get_configuration
-    from astrometricslib.exceptions import AstrometricsError
-    from wayfindinglib import Wayfinder
-
-    wayfinder = Wayfinder(get_configuration())
-    try:
-        from simulator.fit.results import fitted_guide_rate_fraction
-
-        fraction = fitted_guide_rate_fraction(arguments.fit_results) if arguments.fit_results else None
-        report = record_simulated_calibrations(wayfinder, arguments.root, guide_rate_fraction=fraction)
-    except (AstrometricsError, GuardError, OSError, ValueError) as error:
-        sys.stderr.write(f"{type(error).__name__}: {error}\n")
-        return 1
-    finally:
-        wayfinder.close()
-    sys.stdout.write(
-        json.dumps({
-            "guider_source": report.guider_source,
-            "focus_source": report.focus_source,
-        })
-        + "\n"
-    )
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

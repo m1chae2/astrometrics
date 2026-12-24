@@ -174,6 +174,36 @@ describe('BackendManager.waitUntilWarm', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
+  it('waits past both limits while the script-launched backend is alive and has not answered yet', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'warmup-pid-'));
+    fs.mkdirSync(path.join(root, '.run_pids'));
+    fs.writeFileSync(path.join(root, '.run_pids', 'backend.pid'), String(process.pid));
+    vi.stubEnv('SKIP_BACKEND', '1');
+    const startedAt = Date.now();
+    fetchMock.mockImplementation(async () => {
+      if (Date.now() - startedAt < 80) throw new Error('ECONNREFUSED');
+      return readyResponse(200);
+    });
+
+    const manager = new BackendManager({ getAppPath: () => root });
+    expect(await manager.waitUntilWarm({ timeoutMs: 20, unreachableTimeoutMs: 20, ...FAST_POLL })).toBe(true);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('reports "starting", not "unreachable", when a live backend never answers', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'warmup-pid-'));
+    fs.mkdirSync(path.join(root, '.run_pids'));
+    fs.writeFileSync(path.join(root, '.run_pids', 'backend.pid'), String(process.pid));
+    vi.stubEnv('SKIP_BACKEND', '1');
+    fetchMock.mockRejectedValue(new Error('ECONNREFUSED'));
+
+    const manager = new BackendManager({ getAppPath: () => root });
+    const options = { timeoutMs: 20, unreachableTimeoutMs: 20, startingTimeoutMs: 60, ...FAST_POLL };
+    expect(await manager.waitUntilWarm(options)).toBe(false);
+    expect(manager.warmUpFailureReason).toBe('starting');
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
   it('ignores a pid file naming a dead process in a TPM harness run, which owns its own backend', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'warmup-pid-'));
     fs.mkdirSync(path.join(root, '.run_pids'));

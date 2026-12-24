@@ -26,6 +26,7 @@ from astrometricslib.exceptions import LibraryInUseError
 from backend import startup
 from backend.container import Container
 from backend.routers import rpc_router
+from backend.tests.library_holder import end_holder
 
 HOLDER_PROGRAM = textwrap.dedent(
     """
@@ -45,8 +46,8 @@ def read_only_container(
 ) -> Iterator[tuple[Container, subprocess.Popen]]:
     """Build a container while a child process holds the library claim.
 
-    The child sets up the job database and keeps the claim until it is
-    killed. The job tables are then dropped, so the test can see the backend
+    The child sets up the job database and keeps the claim until it
+    ends. The job tables are then dropped, so the test can see the backend
     set them up again when it takes the claim. `startup` and the RPC router
     are pointed at this container.
 
@@ -105,8 +106,7 @@ def test_a_service_built_read_only_writes_after_the_claim_is_taken(
     started_work.assert_not_called()
     assert container.astrometrics_service.get_state()["library"]["readOnly"] is True
 
-    holder.kill()
-    holder.wait()
+    end_holder(holder)
     startup.check_library_claim(started_work)
 
     started_work.assert_called_once_with()
@@ -127,8 +127,7 @@ def test_the_claim_is_not_lost_when_the_start_up_work_fails(
 ) -> None:
     """A failing `on_claimed` is logged and the chip still goes."""
     container, holder = read_only_container
-    holder.kill()
-    holder.wait()
+    end_holder(holder)
 
     def fail() -> None:
         """Raise, as a broken start-up step would.

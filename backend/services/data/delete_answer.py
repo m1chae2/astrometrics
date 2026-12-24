@@ -14,6 +14,11 @@ from pydantic.alias_generators import to_camel
 
 __all__ = ["DeleteAnswer", "DeleteCount", "DeleteFailure", "delete_answer"]
 
+# The kinds that are always files. Their names count as files however the path
+# is written: Windows does not call "/frames/a.fits" a full path, and a library
+# made on Linux holds such names.
+_FILE_KINDS = frozenset({"frame", "stack", "picture", "stack file", "log file"})
+
 
 class _CamelModel(BaseModel):
     """Base of the app's records: camelCase keys, never changed."""
@@ -48,6 +53,23 @@ class DeleteAnswer(_CamelModel):
     failed: list[DeleteFailure]
 
 
+def _is_file(item: Any) -> bool:
+    """Say whether a deleted thing is a file.
+
+    Parameters
+    ----------
+    item : `DeleteItem`
+        One thing of the library's list.
+
+    Returns
+    -------
+    is_file : `bool`
+        `True` for the kinds that are always files. A spectrum is a file when
+        its name is a full path; otherwise the name is the star's id.
+    """
+    return item.kind in _FILE_KINDS or os.path.isabs(item.name)
+
+
 def delete_answer(result: Any) -> DeleteAnswer:
     """Write a `DeleteResult` for the app.
 
@@ -66,6 +88,6 @@ def delete_answer(result: Any) -> DeleteAnswer:
         deleted=result.outcome == "deleted",
         token=result.token,
         counts=[DeleteCount(kind=kind, count=count) for kind, count in counts.items()],
-        files=[item.name for item in result.items if os.path.isabs(item.name)],
+        files=[item.name for item in result.items if _is_file(item)],
         failed=[DeleteFailure(path=failure.path, reason=failure.reason) for failure in result.failed],
     )

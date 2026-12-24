@@ -53,7 +53,8 @@ def stand_in(commands: list[list[str]], fails_at: str | None = None) -> Callable
     commands : `list` [`list` [`str`]]
         Filled with the commands of each run.
     fails_at : `str`, optional
-        The name of the image (the file it was staged from) that stops it.
+        The path of the image that stops it. The staged file is compared with
+        it as a file, because a hard link (Windows) does not name its source.
 
     Returns
     -------
@@ -72,8 +73,8 @@ def stand_in(commands: list[list[str]], fails_at: str | None = None) -> Callable
         commands.append(lines)
         for line in lines:
             if line.startswith("load "):
-                source = os.path.realpath(os.path.join(folder, line.split('"')[1]))
-                if fails_at is not None and os.path.basename(source) == fails_at:
+                staged = os.path.join(folder, line.split('"')[1])
+                if fails_at is not None and os.path.samefile(staged, fails_at):
                     return False
             if line.startswith("findstar "):
                 name = line.split("-out=")[1].split()[0]
@@ -116,7 +117,7 @@ def test_a_list_is_read_into_the_arrays_own_pixels(
 def test_a_bad_image_does_not_cost_the_others(images: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
     """Siril stops at the bad image; the ones after it are tried again."""
     commands: list[list[str]] = []
-    monkeypatch.setattr(star_lists, "run_siril_script", stand_in(commands, fails_at="b.fits"))
+    monkeypatch.setattr(star_lists, "run_siril_script", stand_in(commands, fails_at=images[1]))
     first, bad, last = star_lists.measure_star_lists(images, "siril-cli")
     assert first is not None and last is not None
     assert bad is None

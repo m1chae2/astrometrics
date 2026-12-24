@@ -16,6 +16,10 @@ first one in that order that has data.
 A failed or empty call is a status, not an error: it adds a note and no
 candidate, and the row falls back one step.
 
+Each step's findings can be given back from an earlier start
+(`simulator.fit.saved`), so the recorded nights are read again only after a
+change, and the sky rate once in a night.
+
 Read this file with the library's guiding vocabulary in mind: a run is one
 stretch of guiding, a night is an observing night, and every length is in
 arcseconds on the sky unless a name says otherwise.
@@ -30,8 +34,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
-
-from astrometricslib.exceptions import AstrometricsError
 
 if TYPE_CHECKING:
     from wayfindinglib import Wayfinder
@@ -69,6 +71,8 @@ GOTO_SESSION_GAP_SECONDS = 7200.0
 #: If the median offset is smaller than this fraction of the median error,
 #: the errors scatter in direction and the systematic part is small.
 GOTO_SYSTEMATIC_FRACTION = 0.5
+#: The one step that depends on the time (see `simulator.fit.saved`).
+SKY_RATE_STEP = "sky rate"
 #: Calibrations whose note starts with this were made for a simulator, not
 #: measured on the real mount.
 SIMULATOR_NOTE_PREFIX = "Simulator"
@@ -132,6 +136,18 @@ class Measurements:
         """
         self.candidates.setdefault(row, []).append(candidate)
 
+    def merge(self, other: Measurements) -> None:
+        """Add everything another collection found, after what is here.
+
+        Parameters
+        ----------
+        other : `Measurements`
+            The findings to add.
+        """
+        for row, candidates in other.candidates.items():
+            self.candidates.setdefault(row, []).extend(candidates)
+        self.notes.extend(other.notes)
+
 
 def _date(epoch_seconds: float | None) -> str | None:
     """Write an epoch time as a UTC date.
@@ -146,7 +162,7 @@ def _date(epoch_seconds: float | None) -> str | None:
     return datetime.fromtimestamp(epoch_seconds, UTC).date().isoformat()
 
 
-def _guard(measurements: Measurements, label: str, work: Callable[[], None]) -> None:
+def _guard(measurements: Measurements, label: str, work: Callable[[], None]) -> bool:
     """Run one collection step; a failure becomes a note.
 
     Parameters
@@ -157,12 +173,23 @@ def _guard(measurements: Measurements, label: str, work: Callable[[], None]) -> 
         The step's name.
     work : `~collections.abc.Callable`
         The step.
+
+    Returns
+    -------
+    worked : `bool`
+        `False` when the step failed.
     """
+    # Here, because it loads the whole library and the exposure driver, which
+    # imports this module only for its names, must start fast.
+    from astrometricslib.exceptions import AstrometricsError
+
     try:
         work()
     except (AstrometricsError, OSError, ValueError, AttributeError, KeyError) as error:
         LOGGER.warning("Fit: %s was not available: %s", label, error)
         measurements.notes.append(f"{label}: {type(error).__name__}: {error}")
+        return False
+    return True
 
 
 def _guide_rate(
@@ -636,6 +663,7 @@ def collect_measurements(
     dec_deg: float,
     epoch_seconds: float | None = None,
     longitude_deg: float | None = None,
+    saved: dict[str, Measurements] | None = None,
 ) -> Measurements:
     """Read every measurement the fit can use.
 
@@ -650,6 +678,10 @@ def collect_measurements(
     longitude_deg : `float`, optional
         The site's longitude, degrees east. With it, a pointing below the
         horizon is moved to the meridian for the sky rate.
+    saved : `dict` [`str`, `Measurements`], optional
+        What the steps found at an earlier start, by the step's name. A step
+        that is in it does not run. The steps that ran without a failure are
+        added to it.
 
     Returns
     -------
@@ -658,6 +690,7 @@ def collect_measurements(
     """
     moment = time.time() if epoch_seconds is None else epoch_seconds
     result = Measurements()
+    known = {} if saved is None else saved
 
     @functools.cache
     def read_nights() -> list[Any]:
@@ -670,16 +703,21 @@ def collect_measurements(
         """
         return list(wayfinder.observatory.performance.query())
 
-    steps: list[tuple[str, Callable[[], None]]] = [
-        ("guide rate and controller", lambda: _guide_rate(wayfinder, result, read_nights)),
-        ("unguided mount error", lambda: _mount_error(wayfinder, result)),
-        ("Dec backlash", lambda: _backlash(wayfinder, result)),
-        ("polar alignment", lambda: _polar(wayfinder, result)),
-        ("mount pointing model", lambda: _mount_model(result, read_nights)),
-        ("equipment limits", lambda: _limits(wayfinder, result)),
-        ("sky rate", lambda: _sky(wayfinder, result, moment, ra_deg, dec_deg, longitude_deg)),
-        ("focus temperature slope", lambda: _focus(wayfinder, result)),
+    steps: list[tuple[str, Callable[[Measurements], None]]] = [
+        ("guide rate and controller", lambda found: _guide_rate(wayfinder, found, read_nights)),
+        ("unguided mount error", lambda found: _mount_error(wayfinder, found)),
+        ("Dec backlash", lambda found: _backlash(wayfinder, found)),
+        ("polar alignment", lambda found: _polar(wayfinder, found)),
+        ("mount pointing model", lambda found: _mount_model(found, read_nights)),
+        ("equipment limits", lambda found: _limits(wayfinder, found)),
+        (SKY_RATE_STEP, lambda found: _sky(wayfinder, found, moment, ra_deg, dec_deg, longitude_deg)),
+        ("focus temperature slope", lambda found: _focus(wayfinder, found)),
     ]
     for label, work in steps:
-        _guard(result, label, work)
+        found = known.get(label)
+        if found is None:
+            found = Measurements()
+            if _guard(found, label, functools.partial(work, found)):
+                known[label] = found
+        result.merge(found)
     return result

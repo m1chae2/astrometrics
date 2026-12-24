@@ -60,7 +60,7 @@ class FakeObservatory:
         """Note the start."""
         FakeObservatory.order.append("started")
 
-    def wait_ready(self) -> None:
+    def wait_ready(self, should_stop: object = None) -> None:
         """Do nothing."""
 
     def pointed_targets(self) -> list:
@@ -119,7 +119,9 @@ def _writing_fitter(controller: dict[str, float] | None) -> object:
         Like `run_fit_process`, but fake.
     """
 
-    def fitter(root: Path, config_path: Path, variables: dict[str, str], environ: dict[str, str]) -> None:
+    def fitter(
+        root: Path, config_path: Path, variables: dict[str, str], environ: dict[str, str], *rest: object
+    ) -> None:
         """Write a results file, as the real fit would."""
         FakeObservatory.order.append("fitted")
         result = FitResult(
@@ -223,7 +225,7 @@ def test_the_fit_process_runs_the_module_with_the_worlds_settings(
     """The command names the world; its environment names the settings."""
     seen: dict = {}
 
-    def fake_run(command: list[str], **kwargs: object) -> SimpleNamespace:
+    def fake_run(command: list[str], environment: dict[str, str], *rest: object) -> SimpleNamespace:
         """Record the call and succeed.
 
         Returns
@@ -231,15 +233,19 @@ def test_the_fit_process_runs_the_module_with_the_worlds_settings(
         completed : `~types.SimpleNamespace`
             A finished process.
         """
-        seen.update(command=command, env=kwargs["env"])
+        seen.update(command=command, env=environment)
         return SimpleNamespace(returncode=0, stdout='{"values": 3}\n', stderr="")
 
-    monkeypatch.setattr(launch.subprocess, "run", fake_run)
+    monkeypatch.setattr(launch, "run_step", fake_run)
     config = tmp_path / "world" / "astrometrics.config.toml"
-    note = run_fit_process(tmp_path / "world", config, {"PATH": "/usr/bin"}, _environment(tmp_path))
+    note = run_fit_process(
+        tmp_path / "world", config, {"PATH": "/usr/bin"}, _environment(tmp_path), "the key"
+    )
     assert note is None
     assert seen["command"][1:3] == ["-m", "simulator.fit"]
     assert seen["command"][seen["command"].index("--root") + 1] == str(tmp_path / "world")
+    assert "--record-calibrations" in seen["command"]
+    assert seen["command"][seen["command"].index("--source-key") + 1] == "the key"
     assert seen["env"]["ASTROMETRICS_CONFIG"] == str(config)
     assert seen["env"]["XDG_DATA_HOME"] == str(tmp_path / "world" / "xdg_data")
 
@@ -247,14 +253,28 @@ def test_the_fit_process_runs_the_module_with_the_worlds_settings(
 def test_a_fit_that_exits_with_an_error_gives_a_note(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The reason's last line is in the note; nothing is raised."""
     monkeypatch.setattr(
-        launch.subprocess,
-        "run",
-        lambda command, **kwargs: SimpleNamespace(
-            returncode=1, stdout="", stderr="trace\nGuardError: not mine\n"
-        ),
+        launch,
+        "run_step",
+        lambda *arguments: SimpleNamespace(returncode=1, stdout="", stderr="trace\nGuardError: not mine\n"),
     )
     note = run_fit_process(tmp_path / "w", tmp_path / "w" / "c.toml", {}, _environment(tmp_path))
     assert note == "Fitted settings: not applied (GuardError: not mine)"
+
+
+def test_a_failed_calibration_does_not_say_the_fit_was_not_applied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With a results file, the note names only what failed."""
+    (tmp_path / RESULTS_FILE_NAME).write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(
+        launch,
+        "run_step",
+        lambda *arguments: SimpleNamespace(
+            returncode=1, stdout="{}", stderr="calibrations not recorded: OSError: full\n"
+        ),
+    )
+    note = run_fit_process(tmp_path, tmp_path / "c.toml", {}, _environment(tmp_path))
+    assert note == "Simulator: calibrations not recorded: OSError: full"
 
 
 def test_the_observatory_passes_the_port_and_the_file_to_the_driver(tmp_path: Path) -> None:

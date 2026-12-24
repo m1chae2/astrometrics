@@ -46,6 +46,7 @@ from typing import Any
 
 from simulator import path_guard
 from simulator.errors import SimulationUnavailableError
+from simulator.kept_copy import keep_files, kept_key, restore_files
 from simulator.real_folders import real_folders
 
 logger = logging.getLogger(__name__)
@@ -733,25 +734,41 @@ def make_paths_safe(root: Path) -> int:
     moved : `int`
         How many stale stored paths were moved.
 
+    Notes
+    -----
+    `refuse_outside_paths` raises when a stored path still leads outside.
+    """
+    databases, json_files = world_path_files(root)
+    moved = path_guard.mirror_stale_paths(databases, json_files, str(root.resolve()))
+    refuse_outside_paths(root)
+    return moved
+
+
+def refuse_outside_paths(root: Path) -> None:
+    """Read the copies and refuse a stored path that leaves the world.
+
+    Parameters
+    ----------
+    root : `pathlib.Path`
+        The simulator's root folder.
+
     Raises
     ------
     SimulationUnavailableError
-        If a stored path still leads outside the world.
+        If a stored path leads outside the world.
     """
     databases, json_files = world_path_files(root)
     scratch = str(root.resolve())
-    moved = path_guard.mirror_stale_paths(databases, json_files, scratch)
     offenders = path_guard.outside_paths(databases, json_files, scratch)
     if offenders:
         shown = "; ".join(f"{name} {trail}: {path}" for name, _t, _l, trail, path in offenders[:3])
         raise SimulationUnavailableError(
             f"The world's copy still stores {len(offenders)} path(s) outside the world ({shown})."
         )
-    return moved
 
 
 def prepare_library_copy(
-    root: Path, real_environment: dict[str, str] | None = None, real: Any = None
+    root: Path, real_environment: dict[str, str] | None = None, real: Any = None, reuse: bool = False
 ) -> dict:
     """Copy the databases and mount the overlay of the real library.
 
@@ -765,6 +782,10 @@ def prepare_library_copy(
     real : `object`, optional
         The real folders (from `simulator.real_folders.real_folders`).
         Overrides `real_environment`.
+    reuse : `bool`, optional
+        Keep the finished database copies in `root` and use them again while
+        the real ones are unchanged (`simulator.kept_copy`). It needs their
+        size once more on disk. Default: copy every time, keep nothing.
 
     Returns
     -------
@@ -789,9 +810,21 @@ def prepare_library_copy(
     for mount in plan["mounts"]:
         mount["mountpoint"].mkdir(parents=True, exist_ok=True)
     replacements = database_replacements(real, plan, root)
-    report = copy_databases(root, real.library, real.wayfinding, replacements)
+    key = None
+    if reuse:
+        sources = [real.library / name for name in (*LIBRARY_DATABASES, *PLAIN_FILES)]
+        key = kept_key([*sources, real.wayfinding / WAYFINDING_DATABASE], replacements)
+    kept = restore_files(root, key) if key else None
     try:
-        report["paths_mirrored"] = make_paths_safe(root)
+        if kept is not None:
+            report = kept
+            refuse_outside_paths(root)
+        else:
+            report = copy_databases(root, real.library, real.wayfinding, replacements)
+            report["paths_mirrored"] = make_paths_safe(root)
+            if key:
+                names = [f"library/{name}" for name in (*LIBRARY_DATABASES, *PLAIN_FILES)]
+                keep_files(root, key, [*names, f"wayfinding/{WAYFINDING_DATABASE}"], report)
     except SimulationUnavailableError:
         teardown(root)
         raise

@@ -7,11 +7,11 @@ Terms are defined in the [glossary](../documentation/Glossary.md).
 ## How a session runs
 
 1. **Read the choice.** A launcher starts first and reads which observatory was chosen. For the real telescope it starts the app's backend and does nothing more.
-2. **Build a world.** A *world* is one temporary folder for the session. It holds copies of the databases and shows the real frames read only.
-3. **Fit the simulators.** The recorded nights show how the real telescope behaves. The simulated mount and cameras are set to match.
+2. **Build a world.** A *world* is one temporary folder for the session. It holds copies of the databases and shows the real frames read only. The finished copies are kept for the next start, which uses them again while the real databases are unchanged. They take as much disk space as the databases.
+3. **Fit the simulators.** The recorded nights show how the real telescope behaves. The simulated mount and cameras are set to match. The measurements are kept, and read again only when the recorded data, the settings or the code change. So the first start after new data takes longer.
 4. **Start the stand-ins.** A *stand-in* takes the place of a real device or computer. The INDI simulators play the devices, and a folder plays the telescope computer. The real guiding program PHD2 runs on a hidden screen; if it cannot start, a stand-in plays a recorded guide log.
 5. **Run the app.** The backend runs as it would at a real telescope. For a target with real frames, the camera can deliver those instead of drawn ones.
-6. **Clean up.** When the backend ends, the launcher stops the stand-ins and deletes the world.
+6. **Clean up.** When the backend ends, the launcher stops the stand-ins and deletes the world's library.
 
 ## Design rules
 
@@ -23,7 +23,7 @@ Terms are defined in the [glossary](../documentation/Glossary.md).
 
 ## The operator step
 
-At a real telescope, a person calibrates the guider, measures the focus and gives the app command of the devices. The launcher does this instead. It saves made-up calibrations before the backend starts, gives the app command once the backend answers, and then starts guiding.
+At a real telescope, a person calibrates the guider, measures the focus and gives the app command of the devices. The launcher does this instead. It saves made-up calibrations before the INDI simulators start, gives the app command once the backend answers, and then starts guiding.
 
 ## Running it
 
@@ -43,8 +43,9 @@ The INDI programs are required. PHD2, `xvfb-run` and the `gsc` star catalog are 
 | --- | --- |
 | `launch.py`, `source_choice.py` | The launcher, and the saved choice of observatory |
 | `observatory.py`, `supervisor.py` | Start and stop the stand-ins, so that none keeps running |
+| `steps.py` | Runs the fit so that a stop always ends it, and clears what an earlier session left running |
 | `settings.py`, `device_settings.py` | The settings of the world and of the simulated devices |
-| `library_copy.py`, `path_guard.py` | The temporary library, and the check that its paths stay inside it |
+| `library_copy.py`, `path_guard.py`, `kept_copy.py` | The temporary library, the check that its paths stay inside it, and the copy kept for the next start |
 | `fit/` | Turns recorded nights into simulator settings |
 | `exposure_driver.py`, `goto_scatter.py`, `frame_source.py` | Take exposures, vary the pointing error, and deliver real frames |
 | `phd2_launch.py`, `guiding_operator.py`, `simulated_calibration.py` | Start PHD2, bring it to guiding, and record the calibrations |

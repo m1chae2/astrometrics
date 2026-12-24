@@ -51,9 +51,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from astropy.io import fits
-from astropy.time import Time
 
-from astrometricslib import FilterType
 from simulator.device_settings import GUIDE_CAMERA, MAIN_CAMERA
 
 LOGGER = logging.getLogger(__name__)
@@ -170,6 +168,10 @@ def _filter_key(name: str | None) -> str:
         (by its short name or its full name), or of the name itself when it
         is none of them.
     """
+    # Here and not above: it loads the whole library, and the exposure driver
+    # imports this module while the app waits for it.
+    from astrometricslib import FilterType
+
     reduced = _normalized(name)
     for member in FilterType:
         if reduced in (_normalized(member.name), _normalized(member.value)):
@@ -369,6 +371,8 @@ def retime_header(header: fits.Header, started: datetime, exposure: float | None
     exposure : `float` or `None`
         The exposure in seconds, for ``DATE-END``. `None` uses ``EXPTIME``.
     """
+    from astropy.time import Time
+
     seconds = exposure if exposure is not None else _number(header.get("EXPTIME"))
     for keyword, original in TIME_KEYWORDS.items():
         if keyword in header:

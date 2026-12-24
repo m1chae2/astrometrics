@@ -43,7 +43,9 @@ Usage::
         [--exposure-seconds 60] [--target "M 13"] [--capture driver|app] \
         [--ra-hours 16.695] [--dec-degrees 36.46] [--config <settings.toml>]
 
-The script stops on SIGTERM or SIGINT.
+The script stops on SIGTERM or SIGINT. The start of the app waits until it has
+connected the simulators, so it loads the science library only in the functions
+that need it, after that.
 """
 
 import argparse
@@ -59,7 +61,6 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from astropy.coordinates import SkyCoord
 from astropy.io import fits
 
 from backend.public_interface import AstrometricsApp
@@ -74,7 +75,6 @@ from simulator.fit.results import fitted_device_settings, fitted_go_to_scatter
 from simulator.frame_source import FrameSource
 from simulator.goto_scatter import GotoScatter, GotoScatterSettings
 from simulator.guide_log_replay import ReplayItem, load_replay_items, render_line, replay
-from simulator.library_copy import nearest_target_id
 
 #: The devices of the INDI simulators and the property that connects each.
 DEVICES = ("Telescope Simulator", "CCD Simulator", "Focuser Simulator", "Filter Simulator", "Guide Simulator")
@@ -102,6 +102,8 @@ SETTING_WAIT_SECONDS = 5.0
 #: close (degrees C) counts as there.
 COOLING_WAIT_SECONDS = 60.0
 COOLING_TOLERANCE_C = 1.0
+#: How ``indi_setprop`` begins its message for a property that is not there.
+MISSING_PROPERTY_TEXT = "No "
 #: Tries to set one property before giving up.
 SETTING_TRIES = 3
 #: Who starts the exposures. The ``driver`` takes them itself (the TPM
@@ -242,6 +244,8 @@ class BackendTargetFinder:
         reply = self._fetch_targets()
         if not isinstance(reply, list):
             raise RuntimeError("target:get did not return a list.")
+        from astropy.coordinates import SkyCoord
+
         targets: list[tuple[str, float, float]] = []
         for entry in reply:
             try:
@@ -270,6 +274,8 @@ class BackendTargetFinder:
         The call raises `RuntimeError` or `OSError` when the backend's list
         cannot be had (see `_refresh`).
         """
+        from simulator.library_copy import nearest_target_id
+
         if self._fetched_at is None or self._clock() - self._fetched_at > TARGET_LIST_SECONDS:
             self._refresh()
         found = nearest_target_id(self._targets, ra_hours, dec_degrees)
@@ -480,7 +486,7 @@ class ExposureDriver:
             command, capture_output=True, text=True, check=False, timeout=COMMAND_TIMEOUT_SECONDS
         )
 
-    def _set(self, *settings: str) -> None:
+    def _set(self, *settings: str) -> bool:
         """Set INDI properties.
 
         An example setting is ``CCD Simulator.CONNECTION.CONNECT=On``.
@@ -489,10 +495,20 @@ class ExposureDriver:
         ----------
         *settings : `str`
             One or more ``device.property.element=value`` texts.
+
+        Returns
+        -------
+        known : `bool`
+            `False` when the device has no such property (the tool waits two
+            seconds for it to appear). `True` otherwise, also when the value
+            was not taken: `apply_device_settings` reads it back.
         """
         result = self._indi("indi_setprop", *settings)
-        if result.returncode != 0:
-            print(f"indi_setprop failed for {settings}: {result.stderr.strip()}", file=sys.stderr)
+        if result.returncode == 0:
+            return True
+        message = result.stderr.strip()
+        print(f"indi_setprop failed for {settings}: {message}", file=sys.stderr)
+        return not message.startswith(MISSING_PROPERTY_TEXT)
 
     def _get(self, name: str) -> str:
         """Read one INDI property value, or an empty text if it is not there.
@@ -517,6 +533,9 @@ class ExposureDriver:
         Each property is set and then read back. A resolution change makes
         the camera simulator redefine its properties, which can undo a value
         set at the same moment, so a value that did not take is set again.
+        A property the device does not have is not tried again: each try would
+        wait for nothing. It is tried once under its older name, if it has one
+        (see `simulator.device_settings.OLDER_PROPERTY_NAMES`).
 
         Returns
         -------
@@ -526,10 +545,17 @@ class ExposureDriver:
             an error: the simulators still run with their own values.
         """
         failed: list[str] = []
-        for setting in self.device_settings:
+        for wanted in self.device_settings:
+            setting = wanted
             names = setting.read_back_names()
             for _ in range(SETTING_TRIES):
-                self._set(setting.specification())
+                if not self._set(setting.specification()):
+                    older = setting.with_older_name()
+                    if older is None or not self._set(older.specification()):
+                        failed.extend(name for name, _ in names)
+                        break
+                    setting = older
+                    names = setting.read_back_names()
                 deadline = time.time() + SETTING_WAIT_SECONDS
                 while time.time() < deadline and not self.stop_event.is_set():
                     if all(

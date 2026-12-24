@@ -140,6 +140,11 @@ if (!app.requestSingleInstanceLock()) {
       if (modeArg && targetWindow.webContents) {
         targetWindow.webContents.send('navigate-mode', modeArg);
       }
+    } else {
+      // Still starting: the main window opens the request once it has loaded.
+      queuedUrlToOpen = extractUrlArg(commandLine) || queuedUrlToOpen;
+      queuedFileToOpen = extractFilePath(commandLine) || queuedFileToOpen;
+      queuedModeToOpen = extractModeArg(commandLine) || queuedModeToOpen;
     }
   });
 }
@@ -207,6 +212,9 @@ protocol.registerSchemesAsPrivileged([APP_SCHEME_PRIVILEGES]);
 // ui/common/utils/appBootReadiness.ts); this is just a floor under that.
 const SPLASH_MIN_DURATION_MS = 500;
 
+/** After this long the splash says that the start goes on, so that it does not look stuck. */
+const SPLASH_LONG_START_MS = 15000;
+
 /**
  * Creates and shows the splash window immediately on app launch.
  *
@@ -231,6 +239,19 @@ function createSplashWindow() {
   });
   splashWindow.loadFile(getAppPath('electron', 'splash.html'));
   splashShownAt = Date.now();
+  setTimeout(() => setSplashStatus('The backend is still starting…'), SPLASH_LONG_START_MS);
+}
+
+/**
+ * Changes the line of text on the splash window, if it is still open.
+ *
+ * @param {string} text
+ */
+function setSplashStatus(text) {
+  if (!splashWindow || splashWindow.isDestroyed()) return;
+  splashWindow.webContents
+    .executeJavaScript(`document.getElementById('status').textContent = ${JSON.stringify(text)};`)
+    .catch((err) => log.debug('Could not change the splash text:', err));
 }
 
 /**
@@ -290,15 +311,21 @@ async function openMainWindowWhenBackendIsWarm() {
   isOpeningMainWindow = true;
   let isWarm = await backendManager.waitUntilWarm();
   // A backend that is missing or dead cannot be fixed by opening the window
-  // anyway, so say so and offer a retry instead of showing an empty app.
-  while (!isWarm && ['unreachable', 'exited'].includes(backendManager.warmUpFailureReason)) {
+  // anyway, so say so and offer a retry instead of showing an empty app. One that
+  // is only slow to start is not an error: offer to keep waiting.
+  while (!isWarm && ['unreachable', 'exited', 'starting'].includes(backendManager.warmUpFailureReason)) {
+    const isStarting = backendManager.warmUpFailureReason === 'starting';
     if (splashWindow && !splashWindow.isDestroyed()) splashWindow.hide();
     const { response } = await dialog.showMessageBox({
-      type: 'error',
-      title: 'Astrometrics backend not running',
-      message: 'The Astrometrics backend is not running.',
-      detail: `Nothing answered on ${backendBaseUrl()}. ${platform.backendStartAdvice(app.isPackaged)}`,
-      buttons: ['Retry', 'Quit'],
+      type: isStarting ? 'info' : 'error',
+      title: isStarting ? 'Astrometrics backend still starting' : 'Astrometrics backend not running',
+      message: isStarting
+        ? 'The Astrometrics backend is still starting.'
+        : 'The Astrometrics backend is not running.',
+      detail: isStarting
+        ? 'This is much longer than usual. You can keep waiting, or quit and start again.'
+        : `Nothing answered on ${backendBaseUrl()}. ${platform.backendStartAdvice(app.isPackaged)}`,
+      buttons: [isStarting ? 'Keep waiting' : 'Retry', 'Quit'],
       defaultId: 0,
       cancelId: 1,
     });

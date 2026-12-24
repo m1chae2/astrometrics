@@ -12,6 +12,7 @@ The two camera simulators name the same quantity differently. The main camera
 simulator's periodic error elements are ``SIM_PEPERIOD`` and ``SIM_PEMAX``
 (range 0 to 60 s and 0 to 6000 arcsec); the guide camera simulator's are
 ``SIM_PE_PERIOD`` and ``SIM_PE_MAX`` (0 to 1000 s and 0 to 100 arcsec).
+The mount's backlash is in ``GUIDE_ERRORS``, which INDI 2.2.6 introduced.
 Seeing lives in a property of its own on the main camera simulator
 (``SIM_FOCUSING``, element ``SIM_SEEING``) and in ``SIMULATOR_SETTINGS`` on
 the guide camera simulator.
@@ -138,7 +139,10 @@ PROPERTY_RANGES: dict[tuple[str, str, str], PropertyRange] = {
         ),
         _range(MOUNT, "GUIDE_RATE", "GUIDE_RATE_WE", "fraction of 15 arcsec/s", 0, 1, f"{_SCOPE}:121"),
         _range(MOUNT, "GUIDE_RATE", "GUIDE_RATE_NS", "fraction of 15 arcsec/s", 0, 1, f"{_SCOPE}:122"),
-        _range(MOUNT, "DEC_BACKLASH", "DEC_BACKLASH", "ms", 0, 5000, f"{_SCOPE}:114"),
+        # INDI 2.2.6 (line 108). INDI 2.2.5 has the same element, unit and
+        # range in a property named DEC_BACKLASH (see
+        # `simulator.device_settings.OLDER_PROPERTY_NAMES`).
+        _range(MOUNT, "GUIDE_ERRORS", "DEC_BACKLASH", "ms", 0, 5000, f"{_SCOPE}:108"),
         # Arcminutes, measured live on 2026-11-08 (INDI 2.2.5): MM_IH = 1
         # moved the true pointing by exactly 1 arcmin of hour angle, and
         # +-60 was accepted unclamped. The older source declares -5 to 5,

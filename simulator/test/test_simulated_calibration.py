@@ -253,21 +253,34 @@ def test_building_the_records_saves_nothing(tmp_path: Path, monkeypatch: pytest.
     assert butler.get_all("focus_model") == []
 
 
-def test_the_command_line_records_them_and_says_where_they_came_from(
+def test_the_fit_process_records_them_even_when_the_fit_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The launcher's process saves both records and prints one JSON line."""
+    """Both records are saved; the exit code and the message name the fit."""
     import astrometricslib
-    from simulator import simulated_calibration
+    from simulator.fit import run
+
+    def fail(*arguments: object, **options: object) -> None:
+        """Fail like a fit without usable data.
+
+        Raises
+        ------
+        ValueError
+            Always.
+        """
+        raise ValueError("no nights")
 
     wayfinder = _make_wayfinder(tmp_path, monkeypatch)
     monkeypatch.setattr(astrometricslib, "get_configuration", lambda: wayfinder.config)
     monkeypatch.setattr("wayfindinglib.Wayfinder", lambda config: wayfinder)
+    monkeypatch.setattr(run, "run_fit", fail)
 
-    assert simulated_calibration.main(["--root", str(tmp_path)]) == 0
+    assert run.main(["--root", str(tmp_path), "--record-calibrations"]) == 1
 
     butler = wayfinder.observatory._context.butler
     assert len(butler.get_all("guider_calibration")) == len(butler.get_all("focus_model")) == 1
-    printed = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-    assert printed["guider_source"]
-    assert printed["focus_source"]
+    printed = capsys.readouterr()
+    report = json.loads(printed.out.strip().splitlines()[-1])
+    assert report["guider_source"]
+    assert report["focus_source"]
+    assert "ValueError: no nights" in printed.err

@@ -83,8 +83,9 @@ jobs:
   # (ASTROMETRICS_FAST_TEST). This job runs the live tests of the mount: each
   # starts its own INDI server on a free port, with simulated devices only.
   # On one runner they go one after another, because each times how fast the
-  # mount answers. Four runners share them: every fourth test goes to the same
-  # runner, so each test runs on exactly one, a new test included.
+  # mount answers. Four runners share them by how long they take
+  # (simulator/test/share_live_tests.py), so each test runs on exactly one, a
+  # new test included.
   live-part:
     name: Live Mount Tests, part ${{ matrix.part }} of 4
     runs-on: ubuntu-26.04
@@ -123,7 +124,7 @@ jobs:
             simulator/test/test_status_reads_live.py \
             simulator/test/test_world_setup.py > collected.txt
           grep '::' collected.txt > all_tests.txt
-          awk -v part="$PART" 'NR % 4 == part - 1' all_tests.txt > my_tests.txt
+          .venv/bin/python -m simulator.test.share_live_tests "$PART" 4 < all_tests.txt > my_tests.txt
           echo "$(wc -l < my_tests.txt) of $(wc -l < all_tests.txt) tests"
           mapfile -t tests < my_tests.txt
           .venv/bin/python -m pytest -o addopts="" -v -rfEs --durations=15 \

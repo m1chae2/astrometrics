@@ -2,6 +2,8 @@
 # Purpose: GitHub Actions workflow to build and verify Sphinx documentation (HTML).
 # Runs on push/pull_request to main/master, builds Sphinx HTML documentation from
 # documentation/ and uploads compiled HTML as a downloadable build artifact.
+# The PDFs take the longest, so a pull request builds them only when it changes
+# the documentation or how it is built. A push to main always builds them.
 # ==============================================================================
 
 name: Documentation CI
@@ -37,6 +39,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect Documentation Changes
+    runs-on: ubuntu-latest
+    # The filter reads the pull request's file list.
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      documentation: ${{ steps.filter.outputs.documentation }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Filter Changed Paths
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            documentation:
+              - 'documentation/**'
+              - 'build/documentation/**'
+              - 'build/linux/build_docs.sh'
+              - 'build/linux/build_pdfs.sh'
+              - 'uv.lock'
+              - '.github/workflows/docs.yml'
+
   lint-docs:
     name: Lint Documentation (Vale and markdownlint)
     runs-on: ubuntu-latest
@@ -126,6 +154,8 @@ jobs:
 
   build-pdf:
     name: Build PDF
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.documentation == 'true'
     runs-on: ubuntu-latest
 
     steps:

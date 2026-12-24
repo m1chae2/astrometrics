@@ -29,7 +29,6 @@ A frame download continues when the display is hidden, because another part of t
 | `CommandGate.tsx` | Grays out controls and gives the reason |
 | `ObservatoryNightContext.tsx` | Tells every panel which night is shown |
 | `panels/` | Telescope control, limits, focuser, alignment, guiding and device properties |
-| `equipment/` | The camera profiles and the noise measurement |
 | `calibration/` | The calibration library and the health of each set |
 | `hooks/` | The control actions, the night choice and past alignment data |
 | `observatoryManager.css` | The layout. A comment in it explains how the panels share the height |

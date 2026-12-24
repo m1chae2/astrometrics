@@ -1253,7 +1253,9 @@ class IndiInterface(IndiClient):
     def _read_tracking_status(device_telescope: Any) -> str:
         """Decide whether the mount is parked, tracking or idle.
 
-        The order of trust is: the park switch, then the track-state
+        The order of trust is: the park switch, then the state of the
+        coordinates, which is "busy" while the mount is on its way to a
+        target (a mount turns tracking off meanwhile), then the track-state
         switch, then (only when the mount has no track-state switch) the
         SkyWatcher ``RASTATUS`` lights.
 
@@ -1265,7 +1267,7 @@ class IndiInterface(IndiClient):
         Returns
         -------
         tracking_status : `str`
-            ``"Parked"``, ``"Tracking"`` or ``"Idle"``.
+            ``"Parked"``, ``"Slewing"``, ``"Tracking"`` or ``"Idle"``.
         """
 
         def element_is_on(switch: Any, element_name: str) -> bool:
@@ -1283,6 +1285,10 @@ class IndiInterface(IndiClient):
 
         if element_is_on(device_telescope.getSwitch("TELESCOPE_PARK"), "PARK"):
             return "Parked"
+
+        coordinates = device_telescope.getNumber("EQUATORIAL_EOD_COORD")
+        if coordinates and coordinates.getState() == PyIndi.IPS_BUSY:
+            return "Slewing"
 
         track_state = device_telescope.getSwitch("TELESCOPE_TRACK_STATE")
         if track_state:

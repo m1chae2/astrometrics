@@ -16,7 +16,7 @@ The app has six views. The mode button in the status header switches between the
 | [Image Processing](image_processing.md) | Checks frames, stacks them and runs star analysis |
 | [Astronomy Manager](astronomy_manager.md) | Shows the light curve and spectrum of each star |
 | [Planetarium](planetarium.md) | Shows the sky, finds objects and slews the telescope to them |
-| [Observatory Manager](observatory_manager.md) | Configures the mount, camera profiles, safety limits and calibration library; shows guiding |
+| [Observatory Manager](observatory_manager.md) | Configures the mount, safety limits and calibration library; shows guiding |
 | [Observation Manager](observation_manager.md) | Lists the observations; plans the night and shows its progress |
 
 ## Title bar
@@ -76,11 +76,11 @@ The Header Info buttons in Image Processing open this dialog. It lists the heade
 
 ## Download Frames dialog
 
-The [Observatory Manager](observatory_manager.md) has two Download Frames buttons that open this dialog: one in the Controls panel and one in the Calibration Library. It copies frames from the telescope's storage to the image library.
+The Download Frames button in the Calibration Library of the [Observatory Manager](observatory_manager.md) opens this dialog. It copies frames from the telescope's storage to the image library.
 
 | Item | Function |
 | --- | --- |
-| Target Name | The target the frames belong to. The name Calibration is for dark, bias and flat frames |
+| Target Name | The target the frames belong to. The dialog opens on the name Calibration, which is for dark, bias and flat frames |
 | File Selection | One check box per file. Select All and Deselect All change every box. Refresh reads the file list again |
 | Start Download | Starts the copy |
 

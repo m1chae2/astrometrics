@@ -10,6 +10,7 @@ import { useAstrometrics } from '../../../common/context/AstrometricsContext';
 import { isTrackingStatus } from '../../../common/utils/isTrackingStatus';
 import { useGuidingRms } from '../../hooks/useGuidingRms';
 import { useObservatorySource } from '../../hooks/useObservatorySource';
+import { SettingsRow } from './SettingsRow';
 
 /** The two sources the user can pick, with the word shown in the question. */
 const SOURCE_WORDS = { real: 'Real', simulated: 'Simulated' } as const;
@@ -79,12 +80,13 @@ export const ObservatorySourceControl: React.FC<ObservatorySourceControlProps> =
     };
 
     return (
-        <div className="settings__divider">
-            <h4>Observatory source</h4>
-            <div className="settings__field settings__field--row" role="group" aria-label="Observatory source">
-                {sourceButton('real')}
-                {sourceButton('simulated')}
-            </div>
+        <>
+            <SettingsRow label="Observatory source">
+                <div className="settings__row-buttons" role="group" aria-label="Observatory source">
+                    {sourceButton('real')}
+                    {sourceButton('simulated')}
+                </div>
+            </SettingsRow>
             {error && <div className="settings__help" role="alert">{error}</div>}
             {active === 'simulated' && (state?.notes ?? []).map((note) => (
                 <div key={note} className="settings__help">{note}</div>
@@ -101,6 +103,6 @@ export const ObservatorySourceControl: React.FC<ObservatorySourceControlProps> =
                     if (target) void switchSource(target);
                 }}
             />
-        </div>
+        </>
     );
 };

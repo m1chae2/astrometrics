@@ -1,6 +1,6 @@
 /**
  * @fileoverview Tests of target selection in the Observatory Manager: a click selects the target
- * (one highlighted row, and Download Frames, Slew to Target and Start Alignment all use it), and
+ * (one highlighted row, and Slew to Target and Start Alignment both use it), and
  * the buttons are off with a reason when no target is picked.
  */
 
@@ -10,11 +10,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { render, screen } from '@testing-library/react';
 
-const { slewToTargetMock, startAlignmentMock, fetchTargetObjectMock, ingestionTarget, targetState } = vi.hoisted(() => ({
+const { slewToTargetMock, startAlignmentMock, fetchTargetObjectMock, targetState } = vi.hoisted(() => ({
     slewToTargetMock: vi.fn(async (_id: string) => true),
     startAlignmentMock: vi.fn(async (_ra: string, _dec: string) => true),
     fetchTargetObjectMock: vi.fn(async (_id: string) => ({ ra: '16h 41m 42s', dec: '+36d 27m 36s' })),
-    ingestionTarget: { current: undefined as string | undefined },
     targetState: { selected: 'Alnath' as string | undefined, pending: 'Alnath' as string | undefined },
 }));
 
@@ -26,13 +25,6 @@ vi.mock('../../common/services/telescope/motionService', () => ({
 }));
 vi.mock('../../common/services/alignmentApi', () => ({ startAlignment: startAlignmentMock, stopAlignment: vi.fn() }));
 vi.mock('../../common/services/targetService', () => ({ createTarget: vi.fn(), fetchTargetObject: fetchTargetObjectMock }));
-vi.mock('../../common/components/IngestFramesModal', () => ({ IngestFramesModal: () => null }));
-vi.mock('../../common/hooks/useIngestionManager', () => ({
-    useIngestionManager: (target: string | undefined) => {
-        ingestionTarget.current = target;
-        return { isActive: false, isIngestModalOpen: false, openIngestModal: () => undefined, closeIngestModal: () => undefined };
-    },
-}));
 vi.mock('../ControlPanel', () => ({
     ControlPanel: (props: { onStartAlignment?: () => void; startAlignmentBlockedReason?: string | null }) => (
         <button disabled={Boolean(props.startAlignmentBlockedReason)} title={props.startAlignmentBlockedReason ?? ''} onClick={() => props.onStartAlignment?.()}>
@@ -102,7 +94,6 @@ describe('Observatory Manager target selection', () => {
         const selectedRows = document.querySelectorAll('.selectable-list__item--selected');
         expect(selectedRows).toHaveLength(1);
         expect(selectedRows[0]?.textContent).toContain('M 13');
-        expect(ingestionTarget.current).toBe('M 13');
         await userEvent.click(screen.getByRole('button', { name: 'Slew to Target' }));
         expect(slewToTargetMock).toHaveBeenCalledWith('M 13');
         await userEvent.click(screen.getByRole('button', { name: 'Start Alignment' }));

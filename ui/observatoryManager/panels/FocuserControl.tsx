@@ -1,8 +1,8 @@
 /**
  * @file FocuserControl.tsx
- * @description The Focuser section of the Manual tab. It shows where the focuser
- * is and moves it in or out by a chosen number of steps. The position is read
- * while the tab is visible and again after each move. With no focuser the
+ * @description The Focus section of the Camera panel. It shows where the focuser
+ * is and its temperature, and moves it in or out by a chosen number of steps. The position is read
+ * while the panel is visible and again after each move. With no focuser the
  * position shows a dash and the buttons are off.
  */
 
@@ -13,6 +13,7 @@ import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import { useWindowVisible } from '../../common/hooks/useWindowVisible';
 import { callBackend } from '../../common/services/backendApi';
 import { emitToast } from '../../common/utils/emitToast';
+import { focuserTemperature, useIndiDevices } from '../hooks/useIndiDevices';
 
 /** The step sizes to offer, in focuser steps. A fixed list is always a valid whole number. */
 export const FOCUSER_STEP_SIZES = [10, 50, 100, 500] as const;
@@ -24,8 +25,6 @@ export const DEFAULT_FOCUSER_STEP = 100;
 export const FOCUSER_POLL_INTERVAL_MS = 3000;
 
 export interface FocuserControlProps {
-    /** True while the Manual tab is on screen. The position is read only then. */
-    active: boolean;
     /** True when the app may not command the equipment. Reads stop and the buttons are off. */
     disabled?: boolean;
 }
@@ -37,7 +36,7 @@ export interface FocuserControlProps {
  * @param props See {@link FocuserControlProps}.
  * @return The section body.
  */
-export const FocuserControl: React.FC<FocuserControlProps> = ({ active, disabled = false }) => {
+export const FocuserControl: React.FC<FocuserControlProps> = ({ disabled = false }) => {
     const [position, setPosition] = useState<number | null>(null);
     const [step, setStep] = useState<number>(DEFAULT_FOCUSER_STEP);
     const [moving, setMoving] = useState(false);
@@ -59,13 +58,13 @@ export const FocuserControl: React.FC<FocuserControlProps> = ({ active, disabled
         }
     }, []);
 
-    // Read now and then on a timer, but only while the tab and the display are visible and commands are allowed.
+    // Read now and then on a timer, but only while the display is visible and commands are allowed.
     useEffect(() => {
-        if (!active || !displayActive || !windowVisible || disabled) return undefined;
+        if (!displayActive || !windowVisible || disabled) return undefined;
         void refreshPosition();
         const timer = window.setInterval(() => { void refreshPosition(); }, FOCUSER_POLL_INTERVAL_MS);
         return () => window.clearInterval(timer);
-    }, [active, displayActive, windowVisible, disabled, refreshPosition]);
+    }, [displayActive, windowVisible, disabled, refreshPosition]);
 
     /** Moves the focuser by the signed step count, then reads the new position. */
     const move = async (signedSteps: number): Promise<void> => {
@@ -75,23 +74,27 @@ export const FocuserControl: React.FC<FocuserControlProps> = ({ active, disabled
             const accepted = await callBackend('telescope:focus_move', { steps: signedSteps });
             if (!accepted) emitToast('Focuser move failed', 'error');
         } catch {
-            emitToast('Focuser move failed', 'error');
+            // callBackend has already shown the reason, so no second message is added here.
         } finally {
             if (mountedRef.current) setMoving(false);
             await refreshPosition();
         }
     };
 
+    const { data: devices = [] } = useIndiDevices();
+    const temperature = focuserTemperature(devices);
     const noFocuser = position === null;
     const buttonsOff = disabled || noFocuser;
 
     return (
-        <div className="focuser-control">
-            <div className="focuser-control__position">
+        <div className="camera-control">
+            <div className="camera-control__row">
                 <span id="label-focuser-position">Position</span>
-                <output aria-labelledby="label-focuser-position" className="focuser-control__value">
-                    {disabled || noFocuser ? '—' : position}
-                </output>
+                <output aria-labelledby="label-focuser-position">{disabled || noFocuser ? '—' : position}</output>
+            </div>
+            <div className="camera-control__row">
+                <span id="label-focuser-temperature">Temperature</span>
+                <output aria-labelledby="label-focuser-temperature">{temperature === null ? '—' : `${temperature.toFixed(1)} °C`}</output>
             </div>
             <div className="focuser-control__moves">
                 <Button
@@ -123,6 +126,8 @@ export const FocuserControl: React.FC<FocuserControlProps> = ({ active, disabled
                 >
                     Out
                 </Button>
+                {/* Not built yet: an autofocus run started from here. */}
+                <Button size="small" variant="secondary" disabled>Refocus</Button>
             </div>
         </div>
     );

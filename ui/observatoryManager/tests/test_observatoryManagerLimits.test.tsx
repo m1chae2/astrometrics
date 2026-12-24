@@ -231,7 +231,7 @@ describe('Telescope Control panel tabs', () => {
         const names = screen.getAllByRole('tab').map((tab) => tab.textContent);
         expect(names).toEqual(['Mount', 'Manual', 'Limits']);
         expect(screen.getByRole('tab', { name: 'Mount' }).getAttribute('aria-selected')).toBe('true');
-        expect(screen.getByRole('button', { name: 'PARK' })).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Park' })).toBeTruthy();
     });
 
     /** The Limits tab shows all four sections, the telescope and one Apply button. */
@@ -264,7 +264,7 @@ describe('Telescope Control panel tabs', () => {
     /** The Mount tab no longer shows a limits summary line. */
     it('shows no limits summary on the Mount tab', async () => {
         renderMergedPanel();
-        await screen.findByRole('button', { name: 'PARK' });
+        await screen.findByRole('button', { name: 'Park' });
         expect(screen.queryByText(/^Limits:/)).toBeNull();
     });
 
@@ -272,7 +272,7 @@ describe('Telescope Control panel tabs', () => {
     it('greys the live controls on every tab when commands are off', async () => {
         renderMergedPanel(true);
         expect(screen.getAllByRole('button', { name: 'Why unavailable?' })).toHaveLength(1);
-        expect((screen.getByRole('button', { name: 'PARK' }) as HTMLButtonElement).disabled).toBe(true);
+        expect((screen.getByRole('button', { name: 'Park' }) as HTMLButtonElement).disabled).toBe(true);
         fireEvent.click(screen.getByRole('tab', { name: 'Limits' }));
         expect((screen.getByLabelText('Alignment Accuracy') as HTMLInputElement).disabled).toBe(true);
         expect(((await screen.findByRole('button', { name: 'Apply safety limits' })) as HTMLButtonElement).disabled).toBe(true);
@@ -286,17 +286,19 @@ describe('Telescope Control slew speed', () => {
     it('keeps the slew speed when the Manual tab is closed and opened again', () => {
         renderMergedPanel();
         fireEvent.click(screen.getByRole('tab', { name: 'Manual' }));
-        const slider = screen.getByRole('slider') as HTMLInputElement;
-        expect(slider.value).toBe('2');
-        fireEvent.change(slider, { target: { value: '0' } });
+        /** Tells whether one speed button is the pressed one. */
+        const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+        expect(pressed('Fast')).toBe('true');
+        fireEvent.click(screen.getByRole('button', { name: 'Slowest' }));
         fireEvent.click(screen.getByRole('tab', { name: 'Mount' }));
         fireEvent.click(screen.getByRole('tab', { name: 'Manual' }));
-        expect((screen.getByRole('slider') as HTMLInputElement).value).toBe('0');
+        expect(pressed('Slowest')).toBe('true');
+        expect(pressed('Fast')).toBe('false');
     });
 });
 
 describe('Telescope Control panel per-capability gates', () => {
-    /** A delegated focuser greys only the focuser; the direction pad stays on while the mount is authoritative. */
+    /** Delegated guiding greys only the guiding buttons and settings; the direction pad stays on while the mount is authoritative. */
     it('greys only the group whose own capability is off', async () => {
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
         render(
@@ -314,14 +316,19 @@ describe('Telescope Control panel per-capability gates', () => {
                     commandsDisabled={false}
                     capabilityGates={{
                         mount: { disabled: false, reason: '' },
-                        focuser: { disabled: true, reason: 'Ekos controls the focuser.' },
+                        guiding: { disabled: true, reason: 'Ekos controls the guiding.' },
                     }}
                 />
             </QueryClientProvider>,
         );
+        expect((screen.getByRole('button', { name: 'Start Guiding' }) as HTMLButtonElement).disabled).toBe(true);
+        expect((screen.getByRole('button', { name: 'Park' }) as HTMLButtonElement).disabled).toBe(false);
         fireEvent.click(screen.getByRole('tab', { name: 'Manual' }));
-        expect((await screen.findByRole('button', { name: 'Focus in' }) as HTMLButtonElement).disabled).toBe(true);
         expect((screen.getByRole('button', { name: 'STOP' }) as HTMLButtonElement).disabled).toBe(false);
+        expect(screen.queryByTestId('command-gate')).toBeNull();
+        fireEvent.click(screen.getByRole('tab', { name: 'Limits' }));
+        expect((await screen.findByLabelText('Guiding Gain') as HTMLInputElement).disabled).toBe(true);
+        expect((screen.getByLabelText('Alignment Accuracy') as HTMLInputElement).disabled).toBe(false);
         expect(screen.getAllByTestId('command-gate')).toHaveLength(1);
         // The header button still explains why something is greyed.
         expect(screen.getByRole('button', { name: 'Why unavailable?' })).toBeTruthy();

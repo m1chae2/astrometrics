@@ -4,13 +4,8 @@ import { Button } from '../../common/components/Button';
 
 export interface TelescopeControlProps {
     isTracking: boolean;
-    isParked: boolean;
     /** Turns tracking on or off. Resolve to false (or reject) when it did not happen, so the button stops showing "pending". */
     onSetTracking: (enabled: boolean) => Promise<unknown> | void;
-    /** Parks the mount. Resolve to false (or reject) when it did not happen. */
-    onPark: () => Promise<unknown> | void;
-    /** Unparks the mount. Resolve to false (or reject) when it did not happen. */
-    onUnpark: () => Promise<unknown> | void;
 
     // Alignment control
     /** Starts alignment on the selected target. Resolve to false (or reject) when it did not start. */
@@ -20,6 +15,16 @@ export interface TelescopeControlProps {
     isAligningActive?: boolean;
     /** Why Start Alignment cannot run even though commands are on (no target picked). Null or empty when it can. */
     startAlignmentBlockedReason?: string | null;
+
+    // Guiding control
+    /** Starts guiding. Resolve to false (or reject) when it did not start. */
+    onStartGuiding?: () => Promise<unknown> | void;
+    /** Stops guiding. Resolve to false (or reject) when nothing was stopped. */
+    onStopGuiding?: () => Promise<unknown> | void;
+    /** True while the guider guides. */
+    isGuiding?: boolean;
+    /** True when the app may not command guiding. Leave out to follow {@link disabled}. */
+    guidingDisabled?: boolean;
 
     // Capture control
     /** Starts the open-ended capture. Return false when it did not start, so the button stops showing "pending". */
@@ -45,21 +50,22 @@ export const PENDING_ACTION_TIMEOUT_MS = 15000;
 /**
  * TelescopeControl Component
  *
- * Provides an interface for tracking, parking, capture and alignment control.
+ * Provides an interface for tracking, guiding, capture and alignment control.
  * Displays buttons with active and pending states based on telescope telemetry.
  */
 export const TelescopeControl: React.FC<TelescopeControlProps> = ({
     isTracking,
-    isParked,
     onSetTracking,
-    onPark,
-    onUnpark,
     onStartAlignment,
     onStopAlignment,
     isAligningActive = false,
     startAlignmentBlockedReason = null,
     disabled = false,
     alignmentDisabled = disabled,
+    onStartGuiding,
+    onStopGuiding,
+    isGuiding = false,
+    guidingDisabled = disabled,
     onStartCapture,
     onStopCapture,
     isCapturing = false,
@@ -73,13 +79,13 @@ export const TelescopeControl: React.FC<TelescopeControlProps> = ({
     React.useEffect(() => {
         if (pendingAction === 'tracking_on' && isTracking) setPendingAction(null);
         if (pendingAction === 'tracking_off' && !isTracking) setPendingAction(null);
-        if (pendingAction === 'park' && isParked) setPendingAction(null);
-        if (pendingAction === 'unpark' && !isParked) setPendingAction(null);
         if (pendingAction === 'align_start' && isAligningActive) setPendingAction(null);
         if (pendingAction === 'align_stop' && !isAligningActive) setPendingAction(null);
+        if (pendingAction === 'guide_start' && isGuiding) setPendingAction(null);
+        if (pendingAction === 'guide_stop' && !isGuiding) setPendingAction(null);
         if (pendingAction === 'capture_start' && isCapturing) setPendingAction(null);
         if (pendingAction === 'capture_stop' && !isCapturing) setPendingAction(null);
-    }, [isTracking, isParked, isAligningActive, isCapturing, pendingAction]);
+    }, [isTracking, isAligningActive, isGuiding, isCapturing, pendingAction]);
 
     // Safety net: a command whose state never changes must not leave its button spinning.
     React.useEffect(() => {
@@ -96,7 +102,8 @@ export const TelescopeControl: React.FC<TelescopeControlProps> = ({
      * @param callback The command to run.
      */
     const handleAction = (action: string, callback: () => Promise<unknown> | void) => {
-        if (action.startsWith('align') ? alignmentDisabled : disabled) return;
+        const isOff = action.startsWith('align') ? alignmentDisabled : action.startsWith('guide') ? guidingDisabled : disabled;
+        if (isOff) return;
         setPendingAction(action);
         const clearThisAction = () => setPendingAction((current) => (current === action ? null : current));
         void (async () => {
@@ -186,32 +193,31 @@ export const TelescopeControl: React.FC<TelescopeControlProps> = ({
                 </Button>
             </div>
 
-            {/* Park Control Row */}
+            {/* Guiding Control Row */}
             <div className="telescope-control__row">
                 <Button
-                    id="btn-telescope-park"
-                    disabled={disabled}
-                    aria-disabled={disabled}
+                    id="btn-start-guiding"
                     control
                     variant="primary"
-                    active={isParked}
-                    pending={pendingAction === 'park'}
-                    onClick={() => handleAction('park', onPark)}
-                    data-parked={isParked.toString()}
+                    active={isGuiding}
+                    pending={pendingAction === 'guide_start'}
+                    onClick={() => handleAction('guide_start', () => onStartGuiding?.())}
+                    disabled={guidingDisabled || isGuiding}
+                    aria-disabled={guidingDisabled || isGuiding}
                 >
-                    PARK
+                    Start Guiding
                 </Button>
                 <Button
-                    id="btn-telescope-unpark"
-                    disabled={disabled}
-                    aria-disabled={disabled}
+                    id="btn-stop-guiding"
                     control
-                    variant="primary"
-                    active={!isParked}
-                    pending={pendingAction === 'unpark'}
-                    onClick={() => handleAction('unpark', onUnpark)}
+                    variant="danger"
+                    active={!isGuiding}
+                    pending={pendingAction === 'guide_stop'}
+                    onClick={() => handleAction('guide_stop', () => onStopGuiding?.())}
+                    disabled={guidingDisabled || !isGuiding}
+                    aria-disabled={guidingDisabled || !isGuiding}
                 >
-                    UNPARK
+                    Stop Guiding
                 </Button>
             </div>
 

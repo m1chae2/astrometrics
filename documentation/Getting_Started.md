@@ -35,11 +35,11 @@ The [Add New Target dialog](user_interface/manual/window.md#add-new-target-dialo
 
 ## Importing frames
 
-The app downloads frames from the telescope computer into the library. When Ekos runs the camera on the telescope computer, each new frame downloads by itself when its exposure ends. To download frames by hand:
+The app downloads frames from the telescope computer into the library. When Ekos runs the camera on the telescope computer, each new frame of a target downloads by itself when its exposure ends, while the app is open. Dark, bias and flat frames do not. To download frames by hand:
 
-1. Choose Observatory Manager and click the target in the Target List.
-2. Click Download Frames at the bottom left.
-3. In the Download Frames dialog, select the files and click Start Download.
+1. Choose Observatory Manager and click Download Frames in the Calibration Library.
+2. In the Download Frames dialog, enter the name of the target. Keep the name Calibration for dark, bias and flat frames.
+3. Select the files and click Start Download.
 
 The [Download Frames dialog](user_interface/manual/window.md#download-frames-dialog) describes its controls.
 

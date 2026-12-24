@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { parkTelescope, unparkTelescope, slewToTarget, abortTelescopeMotion, setTelescopeTracking, moveTelescope, setTelescopeSlewRate } from '../../common/services/telescope/motionService';
-import { captureGuideFrame } from '../../common/services/telescope/guidingService';
+import { parkTelescope, unparkTelescope, slewToTarget, abortTelescopeMotion, slewTelescope, setTelescopeTracking, moveTelescope, setTelescopeSlewRate } from '../../common/services/telescope/motionService';
+import { captureGuideFrame, startGuiding, stopGuiding } from '../../common/services/telescope/guidingService';
 import { startAlignment, stopAlignment } from '../../common/services/alignmentApi';
 import { createTarget, fetchTargetObject } from '../../common/services/targetService';
 import { startOpenEndedCapture, stopCapture } from '../../common/services/imaging/captureService';
@@ -83,6 +83,26 @@ export const useObservatoryControl = (forceReload: () => void) => {
     };
 
     /**
+     * Starts guiding with the exposure and gain of the Limits tab.
+     * @return True if guiding started.
+     */
+    const handleStartGuiding = async (): Promise<boolean> => startGuiding(guidingExposure, guidingGain);
+
+    /**
+     * Stops guiding.
+     * @return True if guiding was stopped.
+     */
+    const handleStopGuiding = async (): Promise<boolean> => stopGuiding();
+
+    /**
+     * Slews the mount to a place on the sky.
+     * @param raHours Right ascension in hours.
+     * @param decDeg Declination in degrees.
+     * @return True if the mount accepted the slew.
+     */
+    const handleSlewToCoordinates = async (raHours: number, decDeg: number): Promise<boolean> => slewTelescope(raHours, decDeg);
+
+    /**
      * Starts alignment on a library target, using the target's own coordinates.
      * @param targetId The id of the selected target.
      * @return True if alignment started.
@@ -140,6 +160,9 @@ export const useObservatoryControl = (forceReload: () => void) => {
             onUnpark: handleUnpark,
             onAddTarget: handleAddTarget,
             onGuideCapture: handleGuideCapture,
+            onStartGuiding: handleStartGuiding,
+            onStopGuiding: handleStopGuiding,
+            onSlewToCoordinates: handleSlewToCoordinates,
             onStartAlignment: handleStartAlignment,
             onStopAlignment: handleStopAlignment,
             onStartCapture: handleStartCapture,

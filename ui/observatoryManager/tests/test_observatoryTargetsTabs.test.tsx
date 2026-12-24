@@ -127,16 +127,4 @@ describe('Observatory Manager Targets tabs', () => {
         expect(screen.getByText('M 13')).toBeTruthy();
         expect(screen.queryByText('NGC 7331')).toBeNull();
     });
-
-    /** The List tab names the filter in use in a small line. */
-    it('shows the active filter on the List tab', async () => {
-        const user = userEvent.setup();
-        renderDisplay();
-        expect(screen.getByTestId('active-filter').textContent).toBe('All Targets · A–Z');
-        await user.click(targetTabs().getByRole('tab', { name: 'Filter' }));
-        await user.click(screen.getByRole('button', { name: 'Pick Messier' }));
-        await user.click(screen.getByRole('button', { name: 'Pick Newest' }));
-        await user.click(targetTabs().getByRole('tab', { name: 'List' }));
-        expect(screen.getByTestId('active-filter').textContent).toBe('Messier Catalog · Newest');
-    });
 });

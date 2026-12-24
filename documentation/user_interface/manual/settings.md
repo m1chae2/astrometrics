@@ -40,6 +40,8 @@ Each list has an Add box and a Remove button for every entry.
 | Setups | Camera, Optic |
 | Cameras | Name, Name Aliases, Record Name, Pixel Size (μm), Sensor Width (px), Sensor Height (px), Grating Distance (mm), Sensor Min Wavelength (nm), Sensor Max Wavelength (nm), Default ISO |
 
+Default setup, at the top of Setups, is the setup used when a frame does not name its equipment, and the one the screens open on. A new choice takes effect at once.
+
 Each camera also shows read-only Calibration Data from calibration runs: Clip Ceiling, Saturation Threshold and Photometric Linearity Limit, in ADU. ADU is the unit of a pixel's raw value.
 
 ## Processing tab
@@ -51,11 +53,13 @@ Each camera also shows read-only Calibration Data from calibration runs: Clip Ce
 
 ## Phone tab
 
-A phone app can watch and control the telescope from your home network. Create a key, then scan the QR code with the phone app. The key takes effect at once. Show the code only to people who may move the telescope.
+A phone app can watch and control the telescope from your home network. Create a key, then scan the QR code with the phone app. The key takes effect at once. Show the code only to people who may control the telescope and change the library.
 
-The phone can see the telescope status and the running jobs. It can move the mount with the arrows, stop it, change tracking, park, unpark, and start or stop an alignment on the target picked on the computer. It cannot change the library or the settings. The phone also warns you when the mount stops tracking, or the telescope is lost, although nobody asked. Another program, such as Ekos, can turn tracking off without the app knowing why, so that gives a warning too.
+With the key, a phone can do what the desktop app can, including deleting pictures and changing settings. It cannot run scripts or change its own key. Keep the key private.
 
-The connection is not encrypted, so use it only on a network you trust. The app listens on port 5000, and a firewall on the computer may have to allow it. Other computers get nothing from that port without the key, and with it only what the phone app uses. The simulated telescope works with the phone too.
+The phone app shows the telescope status and the running jobs. It can move the mount with the arrows, stop it, change tracking, park, unpark, and start or stop an alignment on the target picked on the computer. It also warns you when the mount stops tracking, or the telescope is lost, although nobody asked. Another program, such as Ekos, can turn tracking off without the app knowing why, so that gives a warning too.
+
+The connection is not encrypted, so use it only on a network you trust. The app listens on port 5000, and a firewall on the computer may have to allow it. Other computers get nothing from that port without the key. The simulated telescope works with the phone too.
 
 If the phone stops answering while you hold an arrow, the computer stops the move within a few seconds. This needs the computer to still reach the telescope.
 

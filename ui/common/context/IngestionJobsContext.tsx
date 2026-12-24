@@ -28,6 +28,8 @@ import { invalidateTargetReads } from '../queries/targetReadQueryKeys';
 export const OBSERVATORY_INGESTION_CHANNEL = 'observatory';
 /** The channel the calibration library's ingest window uses. */
 export const CALIBRATION_INGESTION_CHANNEL = 'calibration';
+/** The name that stands for dark, bias and flat frames in place of a target, in lower case. */
+const CALIBRATION_TARGET_NAME = 'calibration';
 
 /** How often a running download is checked, in milliseconds. */
 const INGESTION_POLL_INTERVAL_MS = 1000;
@@ -137,12 +139,12 @@ export const IngestionJobsProvider: React.FC<{ children: React.ReactNode }> = ({
      * offers to open the target).
      *
      * @param channel The channel that finished.
-     * @param targetName The target the frames were downloaded for.
+     * @param targetName "Calibration", or the target the frames were downloaded for.
      * @param jobId The backend job id.
      */
     const finishJob = useCallback(
         async (channel: string, targetName: string, jobId: string) => {
-            if (channel === CALIBRATION_INGESTION_CHANNEL) {
+            if (targetName.trim().toLowerCase() === CALIBRATION_TARGET_NAME) {
                 void queryClient.invalidateQueries({ queryKey: ['calibrationLibrary'] });
                 void queryClient.invalidateQueries({ queryKey: ['calibrationHealth'] });
                 // New calibration frames can change the calibration matches of every target.

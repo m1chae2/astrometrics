@@ -1,8 +1,8 @@
 /**
  * @fileoverview Tests of the Observatory Manager layout: the Focuser and
- * Filter Wheel panels are gone, the Calibration Library and Camera Profiles
- * panels are shown, command controls are greyed out with a hover reason that
- * screen readers also get.
+ * Filter Wheel panels are gone, the Calibration Library is shown with the
+ * camera noise beside the frame tables, command controls are greyed out with a reason that
+ * screen readers get.
  */
 
 import React from 'react';
@@ -80,19 +80,16 @@ beforeEach(() => {
 });
 
 describe('ObservatoryManager layout', () => {
-    /** The top block holds Telescope Control, Camera Profiles and the tall Calibration Library, in that order. */
-    it('puts the Calibration Library in the top block with Download Frames in its header', async () => {
+    /** The middle column goes from what is controlled to what is looked up. */
+    it('has three rows: the controls, the guiding panels and the Calibration Library', async () => {
         renderDisplay();
         const library = document.getElementById('calibrationLibrary') as HTMLElement;
-        const block = library.parentElement as HTMLElement;
-        expect(block.classList.contains('observatory-top-block')).toBe(true);
-        const titles = Array.from(block.children).map((child) => child.querySelector('.panel__header')?.textContent ?? '');
-        expect(titles[0]).toContain('Telescope Control');
-        expect(titles[1]).toContain('Camera Profiles');
-        expect(titles[2]).toContain('Calibration Library');
-        expect(titles).toHaveLength(3);
+        const rows = Array.from((library.parentElement as HTMLElement).children);
+        const titles = rows.map((row) => Array.from(row.querySelectorAll('.panel__header')).map((header) => header.firstElementChild?.textContent ?? header.textContent));
+        // Guiding Trends is a stand-in in this file, with no header of its own.
+        expect(titles).toEqual([['Telescope Control', 'Camera'], ['Alignment and Guiding'], ['Calibration Library']]);
         expect(library.querySelector('.panel__header')?.textContent).toContain('Download Frames');
-        await screen.findByRole('tab', { name: /^Darks/ });
+        await screen.findByRole('table', { name: 'Darks' });
     });
 
     /** The left column holds Session, Targets and Controls, top to bottom, and no slim bar is left above the columns. */
@@ -116,7 +113,7 @@ describe('ObservatoryManager layout', () => {
     });
 
     /** The Focuser and Filter Wheel panels are removed; the new panels are shown. */
-    it('drops Focuser and Filter Wheel and shows the library and camera panels', async () => {
+    it('drops Focuser and Filter Wheel and shows the library, which holds the camera noise', async () => {
         renderDisplay();
         expect(screen.queryByText('Focuser')).toBeNull();
         expect(screen.queryByText('Filter Wheel')).toBeNull();
@@ -125,70 +122,63 @@ describe('ObservatoryManager layout', () => {
         expect(screen.queryByText('Safety Limits')).toBeNull();
         expect(screen.queryByText('Tracking Settings')).toBeNull();
         expect(screen.getByText('Alignment and Guiding')).toBeTruthy();
-        expect(screen.getByText('Camera Profiles')).toBeTruthy();
+        expect(screen.queryByText('Camera Profiles')).toBeNull();
         expect(screen.getByText('Calibration Library')).toBeTruthy();
         expect(screen.queryByTestId('camera-noise-example')).toBeNull();
-        expect(await screen.findByRole('tab', { name: /^Darks/ })).toBeTruthy();
+        expect(await screen.findByRole('table', { name: 'Darks' })).toBeTruthy();
+        expect(screen.getByRole('heading', { name: 'Noise' })).toBeTruthy();
     });
 
     /**
-     * The Calibration Library table keeps room for its header and four full rows. jsdom has no layout,
-     * so this reads the style rule: a 26px header and four 25px rows with a 2px border need 128px.
+     * The Calibration Library keeps room for its header, a table heading and four full rows. jsdom has no
+     * layout, so this reads the style rule: the panel header and the heading need about 60px, and a 26px
+     * table header and four 25px rows with a 2px border need 128px.
      */
-    it('keeps room in the Calibration Library table for four full rows', () => {
+    it('keeps room in the Calibration Library for four full rows', () => {
         const css = readFileSync('ui/observatoryManager/observatoryManager.css', 'utf8');
-        const minimumHeight = Number(/\.calibration-panel \.calibration-table-container \{[^}]*min-height: (\d+)px/.exec(css)?.[1]);
-        expect(minimumHeight).toBeGreaterThanOrEqual(26 + 4 * 25 + 2);
+        const minimumHeight = Number(/\.observatory-center > \.calibration-panel \{[^}]*min-height: (\d+)px/.exec(css)?.[1]);
+        expect(minimumHeight).toBeGreaterThanOrEqual(60 + 26 + 4 * 25 + 2);
     });
 
-    /**
-     * The top block is a grid: one Telescope Control spanning the first two columns on row 1, Camera Profiles under it, and the Calibration
-     * Library spanning both rows. jsdom has no layout, so this reads the style rules.
-     */
-    it('lays the top block out as a grid with one wide Telescope Control and a tall Calibration Library', () => {
-        const css = readFileSync('ui/observatoryManager/observatoryManager.css', 'utf8');
-        expect(css).toContain('grid-template-areas: "telescope telescope library" "cameras cameras library";');
-        // The first two columns are the old Telescope Control and Manual Guide widths, so the library keeps its width.
-        expect(css).toContain('grid-template-columns: clamp(240px, 24%, 300px) clamp(190px, 24vh, 260px) minmax(240px, 1fr);');
-        expect(css).not.toContain('observatory-manual-guide');
-        expect(css).toMatch(/grid-template-rows: var\(--telescope-row-height\)/);
-        expect(css).toMatch(/\.calibration-panel \{ grid-area: library; \}/);
-    });
-
-    /** The Mount tab holds only the action buttons; the Manual tab holds the direction pad and the slew-speed slider. */
+    /** The Mount tab holds only the action buttons; the Manual tab holds the direction pad, the slew speeds and the coordinate slew. */
     it('puts the action buttons on Mount and the direction pad on Manual', async () => {
         renderDisplay();
         const user = userEvent.setup();
         const tabs = within(screen.getByRole('tablist', { name: 'Telescope control groups' }));
         expect(tabs.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Mount', 'Manual', 'Limits']);
-        ['Start Alignment', 'Stop Alignment', 'Tracking ON', 'Tracking OFF', 'PARK', 'UNPARK'].forEach((name) => {
+        ['Start Alignment', 'Stop Alignment', 'Tracking ON', 'Tracking OFF', 'Start Guiding', 'Stop Guiding', 'Park', 'Unpark'].forEach((name) => {
             expect(screen.getByRole('button', { name })).toBeTruthy();
         });
         expect(document.getElementById('btn-move-n')).toBeNull();
         await user.click(tabs.getByRole('tab', { name: 'Manual' }));
-        ['btn-move-nw', 'btn-move-n', 'btn-move-ne', 'btn-move-w', 'btn-manual-stop', 'btn-move-e', 'btn-move-sw', 'btn-move-s', 'btn-move-se', 'input-slew-rate-slider']
+        ['btn-move-nw', 'btn-move-n', 'btn-move-ne', 'btn-move-w', 'btn-manual-stop', 'btn-move-e', 'btn-move-sw', 'btn-move-s', 'btn-move-se']
             .forEach((id) => expect(document.getElementById(id)).toBeTruthy());
-        expect(screen.queryByRole('button', { name: 'PARK' })).toBeNull();
+        ['Slowest', 'Slow', 'Fast', 'Fastest', 'Slew to Coordinates']
+            .forEach((name) => expect(screen.getByRole('button', { name })).toBeTruthy());
+        // Park and Unpark are in the header, on every tab.
+        expect(screen.getByRole('button', { name: 'Park' })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Tracking ON' })).toBeNull();
     });
 
     /** Command controls are disabled; aria-describedby carries the reason. */
     it('greys out command controls and gives the reason to screen readers', async () => {
         renderDisplay();
-        await screen.findByRole('tab', { name: /^Darks/ });
+        await screen.findByRole('table', { name: 'Darks' });
         const gates = screen.getAllByTestId('command-gate');
-        // Telescope Control buttons (Mount tab), Slew to Target.
-        expect(gates).toHaveLength(2);
+        // Telescope Control buttons (Mount tab), cooling, focus, filter, Slew to Target.
+        expect(gates).toHaveLength(5);
         gates.forEach((gate) => {
             const describedBy = gate.getAttribute('aria-describedby') as string;
             expect(document.getElementById(describedBy)?.textContent).toBeTruthy();
         });
 
-        const parkButton = screen.getByRole('button', { name: 'PARK' }) as HTMLButtonElement;
+        const parkButton = screen.getByRole('button', { name: 'Park' }) as HTMLButtonElement;
         expect(parkButton.disabled).toBe(true);
         await userEvent.click(within(screen.getByRole('tablist', { name: 'Telescope control groups' })).getByRole('tab', { name: 'Manual' }));
         expect((screen.getByRole('button', { name: 'STOP' }) as HTMLButtonElement).disabled).toBe(true);
-        // The Telescope and Focuser sections each have their own gate, plus Slew to Target.
-        expect(screen.getAllByTestId('command-gate')).toHaveLength(3);
+        expect((screen.getByRole('button', { name: 'Slew to Coordinates' }) as HTMLButtonElement).disabled).toBe(true);
+        // The pad with the coordinate slew, cooling, focus and filter each have their own gate, plus Slew to Target.
+        expect(screen.getAllByTestId('command-gate')).toHaveLength(5);
 
         await userEvent.click(within(screen.getByRole('tablist', { name: 'Telescope control groups' })).getByRole('tab', { name: 'Limits' }));
         const accuracy = screen.getByLabelText('Alignment Accuracy') as HTMLInputElement;

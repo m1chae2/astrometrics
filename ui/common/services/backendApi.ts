@@ -87,6 +87,8 @@ export interface DeepCatalogStatus {
 /** Camera sensor profile as returned by observatory:list_cameras. */
 export interface EquipmentCameraProfile {
     name: string;
+    /** Other spellings of the name, such as the one in the camera's image headers. */
+    aliases?: string[];
     pixelSizeUm: number;
     sensorWidthPx: number;
     sensorHeightPx: number;

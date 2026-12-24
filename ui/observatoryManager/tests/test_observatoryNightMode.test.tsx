@@ -143,13 +143,11 @@ describe('Observatory Manager night mode', () => {
         expect(screen.getByRole('button', { name: 'Night: Live' })).toBeTruthy();
         expect(screen.getByTestId('night-banner').textContent).toBe('');
         expect(screen.getByTestId('night-banner').getAttribute('role')).toBe('status');
-        expect((screen.getByRole('button', { name: 'PARK' }) as HTMLButtonElement).disabled).toBe(false);
+        expect((screen.getByRole('button', { name: 'Park' }) as HTMLButtonElement).disabled).toBe(false);
         expect((screen.getByRole('button', { name: 'Add Target' }) as HTMLButtonElement).disabled).toBe(false);
         expect((screen.getByRole('button', { name: 'Slew to Target' }) as HTMLButtonElement).disabled).toBe(false);
-        // The Controls panel and the Calibration Library each have one.
         const downloads = await screen.findAllByRole('button', { name: 'Download Frames' }) as HTMLButtonElement[];
-        expect(downloads.map((button) => button.disabled)).toEqual([false, false]);
-        expect((screen.getByRole('button', { name: 'Measure noise' }) as HTMLButtonElement).disabled).toBe(false);
+        expect(downloads.map((button) => button.disabled)).toEqual([false]);
         expect(screen.getByText('live plot')).toBeTruthy();
         expect(screen.getByText('Live Target')).toBeTruthy();
         expect(screen.getByText('M 57')).toBeTruthy();
@@ -181,14 +179,21 @@ describe('Observatory Manager night mode', () => {
         expect(screen.getByTestId('night-banner').getAttribute('role')).toBe('status');
 
         // Live-only controls are greyed with the reason.
-        const park = screen.getByRole('button', { name: 'PARK' }) as HTMLButtonElement;
+        const park = screen.getByRole('button', { name: 'Park' }) as HTMLButtonElement;
         expect(park.disabled).toBe(true);
-        for (const name of ['Add Target', 'Slew to Target', 'Measure noise']) {
+        for (const name of ['Start Guiding', 'Measure Noise']) {
+            expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled, name).toBe(true);
+        }
+        await user.click(within(screen.getByRole('tablist', { name: 'Telescope control groups' })).getByRole('tab', { name: 'Manual' }));
+        for (const name of ['Fastest', 'Slew to Coordinates']) {
+            expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled, name).toBe(true);
+        }
+        for (const name of ['Add Target', 'Slew to Target']) {
             const button = await screen.findByRole('button', { name }) as HTMLButtonElement;
             expect(button.disabled, name).toBe(true);
         }
         const greyedDownloads = await screen.findAllByRole('button', { name: 'Download Frames' }) as HTMLButtonElement[];
-        expect(greyedDownloads.map((button) => button.disabled)).toEqual([true, true]);
+        expect(greyedDownloads.map((button) => button.disabled)).toEqual([true]);
         // The other Telescope Control tabs are greyed with the same reason.
         const telescopeTabs = within(screen.getByRole('tablist', { name: 'Telescope control groups' }));
         await user.click(telescopeTabs.getByRole('tab', { name: 'Limits' }));
@@ -220,11 +225,10 @@ describe('Observatory Manager night mode', () => {
         await chooseNight(user, 'Live');
         expect(screen.getByRole('button', { name: 'Night: Live' })).toBeTruthy();
         expect(screen.getByTestId('night-banner').textContent).toBe('');
-        expect((screen.getByRole('button', { name: 'PARK' }) as HTMLButtonElement).disabled).toBe(false);
+        expect((screen.getByRole('button', { name: 'Park' }) as HTMLButtonElement).disabled).toBe(false);
         expect((screen.getByRole('button', { name: 'Add Target' }) as HTMLButtonElement).disabled).toBe(false);
         const liveDownloads = screen.getAllByRole('button', { name: 'Download Frames' }) as HTMLButtonElement[];
-        expect(liveDownloads.map((button) => button.disabled)).toEqual([false, false]);
-        expect((screen.getByRole('button', { name: 'Measure noise' }) as HTMLButtonElement).disabled).toBe(false);
+        expect(liveDownloads.map((button) => button.disabled)).toEqual([false]);
         expect(screen.getByText('live plot')).toBeTruthy();
         expect(screen.getByText('Live Target')).toBeTruthy();
         expect(screen.getByText('NGC 7331')).toBeTruthy();

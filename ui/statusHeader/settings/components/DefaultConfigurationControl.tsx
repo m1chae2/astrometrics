@@ -1,10 +1,11 @@
 /**
- * @fileoverview DefaultConfigurationControl: the "Default configuration" setting. One picker lists the stored
+ * @fileoverview DefaultConfigurationControl: the "Default setup" row. One picker lists the stored
  * observatory configurations (camera, telescope and focal length). The pick is saved at once.
  */
 
 import React from 'react';
 import { PopoverSelect, type PopoverSelectOption } from '../../../common/components/PopoverSelect';
+import { SettingsRow } from './SettingsRow';
 import { useDefaultConfiguration } from '../hooks/useDefaultConfiguration';
 
 /**
@@ -19,20 +20,22 @@ export const DefaultConfigurationControl: React.FC = () => {
     const options: PopoverSelectOption[] = (choices?.configurations ?? []).map((configuration) => ({
         id: configuration.id,
         label: configuration.name || `${configuration.camera}@${configuration.focalLengthMm}mm`,
-        detail: `${configuration.camera} on ${configuration.telescope}, ${configuration.focalLengthMm} mm`,
     }));
 
     return (
-        <div className="settings__group">
-            <PopoverSelect
-                label="Default configuration"
-                options={options}
-                selectedId={choices?.defaultId ?? null}
-                onSelect={(id) => { if (id) void choose(id); }}
-                placeholder={choices ? 'Choose a configuration' : 'Loading'}
-                disabled={!choices || saving || options.length === 0}
-            />
+        <>
+            <SettingsRow label="Default setup">
+                <PopoverSelect
+                    label="Default setup"
+                    options={options}
+                    selectedId={choices?.defaultId ?? null}
+                    onSelect={(id) => { if (id) void choose(id); }}
+                    placeholder={choices ? 'Choose a setup' : 'Loading'}
+                    disabled={!choices || saving || options.length === 0}
+                    fill
+                />
+            </SettingsRow>
             {error && <div className="settings__help" role="alert">{error}</div>}
-        </div>
+        </>
     );
 };

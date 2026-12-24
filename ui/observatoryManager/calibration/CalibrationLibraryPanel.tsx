@@ -1,32 +1,31 @@
 /**
  * @file CalibrationLibraryPanel.tsx
  * @description The calibration library, laid out for the narrow top-row panel.
- * Line 1: the camera picker and a small square refresh button. Line 2: the selected camera's Darks, Biases and Flats counts
- * (from `camera_totals`), which are also the three tabs that pick the table.
- * "Download Frames" is in the panel header, like the other panels' header
- * buttons. The table of the chosen kind is shown below and scrolls inside the
- * panel: Darks (Exposure, Offset, Temp, Count, Health), Biases (Gain, Offset,
- * Count, Health) or Flats (Filter, Gain, Offset, Count, Health). The sets, with
+ * The selected camera's darks, biases, flats and noise are side by side, each with its count (from
+ * `camera_totals`) and a table that scrolls inside itself; in a narrow window they are one under the other.
+ * The camera picker, a small refresh button, "Measure Noise" (CameraNoise.tsx) and "Download Frames" are in
+ * the panel header. Each table is in order. It has every setting that tells two sets apart, and leaves out a column that is empty for this
+ * camera, such as the temperature of a camera without a sensor for it. The sets, with
  * their counts and health, are what the library reports (`calibration:query`),
  * read every 10 seconds. The library measures new frames when it takes them in.
- * Choosing a row shows the plain reason behind its health.
  * While the view shows a past night, "Download Frames" is greyed with the
  * reason, because it changes the live library. Reading and refreshing still work.
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import { SectionPanel } from '../../common/components/SectionPanel';
 import { IngestFramesModal } from '../../common/components/IngestFramesModal';
 import { PopoverSelect } from '../../common/components/PopoverSelect';
-import { Tabs } from '../../common/components/Tabs';
 import { QualityPanelState } from '../../common/components/quality/QualityPanelState';
 import { useIngestionManager } from '../../common/hooks/useIngestionManager';
 import { CALIBRATION_INGESTION_CHANNEL } from '../../common/context/IngestionJobsContext';
 import { callBackend } from '../../common/services/backendApi';
 import { useObservatoryNight } from '../ObservatoryNightContext';
-import { HealthChip, HealthDetail, healthWord } from './calibrationHealth';
+import { HealthChip } from './calibrationHealth';
+import { findCamera, MeasureNoiseModal, NoiseTable } from './CameraNoise';
+import type { CameraProfile } from '../../common/hooks/useEquipmentConfiguration';
 import type { CalibrationSet } from '../../common/types/backendTypes';
 import '../../common/components/quality/quality.css';
 import '../observatoryManager.css';
@@ -41,7 +40,7 @@ type CalibrationKind = 'dark' | 'bias' | 'flat';
 /** How often to read the library again in the background, in milliseconds. */
 const CALIBRATION_POLL_INTERVAL_MS = 10000;
 
-/** The columns of each table, after which come Count and Health. */
+/** The name of each table. */
 const TABLE_TITLES: Record<CalibrationKind, string> = { dark: 'Darks', bias: 'Biases', flat: 'Flats' };
 
 /**
@@ -65,17 +64,88 @@ export function formatExposure(seconds: number | null | undefined): string {
     return `${Number((seconds * 1000).toPrecision(3))} ms`;
 }
 
+/** One column of a table: its heading, its cell and the value the rows are sorted by. */
+interface CalibrationColumn {
+    header: string;
+    cell: (row: LibraryRow) => React.ReactNode;
+    sortValue: (row: LibraryRow) => string | number;
+    /** False when the row has nothing to show here. A column with nothing in any row is left out. */
+    hasValue: (row: LibraryRow) => boolean;
+    /** True for numbers, which line up on the right. */
+    isNumber?: boolean;
+}
+
+/** The filter's name, or nothing for frames taken without one. */
+const filterName = (row: LibraryRow): string => (row.filter && String(row.filter) !== 'None' ? String(row.filter) : '');
+
+const EXPOSURE: CalibrationColumn = {
+    header: 'Exposure', cell: (row) => formatExposure(row.exposure_s), sortValue: (row) => row.exposure_s ?? 0, hasValue: () => true, isNumber: true,
+};
+const GAIN: CalibrationColumn = {
+    header: 'Gain', cell: (row) => row.gain ?? '—', sortValue: (row) => row.gain ?? 0, hasValue: (row) => row.gain != null, isNumber: true,
+};
+const OFFSET: CalibrationColumn = {
+    header: 'Offset', cell: (row) => row.offset ?? '—', sortValue: (row) => row.offset ?? 0, hasValue: (row) => Boolean(row.offset), isNumber: true,
+};
+const TEMPERATURE: CalibrationColumn = {
+    header: 'Temp', cell: (row) => formatTemperature(row.sensor_temperature_c), sortValue: (row) => row.sensor_temperature_c ?? 0, hasValue: (row) => row.sensor_temperature_c != null, isNumber: true,
+};
+const TELESCOPE: CalibrationColumn = {
+    header: 'Telescope', cell: (row) => row.telescope || '—', sortValue: (row) => row.telescope ?? '', hasValue: (row) => Boolean(row.telescope),
+};
+const FILTER: CalibrationColumn = {
+    header: 'Filter', cell: (row) => filterName(row) || '—', sortValue: filterName, hasValue: (row) => filterName(row) !== '',
+};
+
+/** The columns of each table, after which come Count and Health. The rows are sorted by them, first column first. */
+const COLUMNS: Record<CalibrationKind, CalibrationColumn[]> = {
+    dark: [EXPOSURE, GAIN, OFFSET, TEMPERATURE],
+    bias: [GAIN, OFFSET],
+    flat: [TELESCOPE, FILTER, GAIN, OFFSET],
+};
+
+/**
+ * Orders two rows by a table's columns.
+ * @param columns The columns, the most important first.
+ * @return A comparison for `sort`.
+ */
+function byColumns(columns: CalibrationColumn[]) {
+    return (first: LibraryRow, second: LibraryRow): number => {
+        for (const { sortValue } of columns) {
+            const a = sortValue(first);
+            const b = sortValue(second);
+            if (a !== b) return a < b ? -1 : 1;
+        }
+        return 0;
+    };
+}
+
+/** Properties of {@link CalibrationLibraryPanel}. */
+export interface CalibrationLibraryPanelProps {
+    /** The cameras in the settings, with their recorded noise. */
+    cameras?: CameraProfile[];
+    /** Whether the cameras are still being read. */
+    camerasLoading?: boolean;
+    /** The error text of a failed read of the cameras, or null. */
+    camerasError?: string | null;
+    /** Reads the cameras again. */
+    onReloadCameras?: () => void;
+}
+
 /**
  * Shows the calibration library as one table.
+ * @param props See {@link CalibrationLibraryPanelProps}.
  * @return The panel.
  */
-export const CalibrationLibraryPanel: React.FC = () => {
+export const CalibrationLibraryPanel: React.FC<CalibrationLibraryPanelProps> = ({
+    cameras: cameraProfiles = [], camerasLoading = false, camerasError = null, onReloadCameras = () => undefined,
+}) => {
     // The ingest button changes the live library, so a past night greys it.
     const { isLive } = useObservatoryNight();
     const [isIngestModalOpen, setIsIngestModalOpen] = useState(false);
     const [chosenCamera, setChosenCamera] = useState<string | null>(null);
-    const [activeKind, setActiveKind] = useState<CalibrationKind>('dark');
-    const [expandedKey, setExpandedKey] = useState<string | null>(null);
+    const [isMeasuring, setIsMeasuring] = useState(false);
+    const measureButtonRef = useRef<HTMLButtonElement>(null);
     const ingestionState = useIngestionManager('Calibration', CALIBRATION_INGESTION_CHANNEL);
     // True while a read that the user (or an event such as a finished download) asked for runs.
     // The 10 second poll is not one of these, so its quiet reads draw no moving bar.
@@ -104,49 +174,56 @@ export const CalibrationLibraryPanel: React.FC = () => {
         bias: rowsOf(query.data?.biases),
         flat: rowsOf(query.data?.flats),
     };
-    const activeRows = tableRows[activeKind];
+    // The settings may spell the camera's name in another way than the library.
+    const selectedProfile = findCamera(cameraProfiles, selectedCamera);
 
     /** Reads the library again. */
     const refreshAll = () => {
+        onReloadCameras();
         setRequestedRefresh(true);
         void query.refetch().finally(() => setRequestedRefresh(false));
     };
 
     /**
-     * Gives the cells, after the first two, that a kind's table shows before Count.
-     * @param row One set.
-     * @return The cells for this kind.
+     * Draws the table of one kind of frame.
+     * @param kind The kind.
+     * @param count How many frames of it the camera has.
+     * @return The heading and the table.
      */
-    const leadingCells = (row: LibraryRow): React.ReactNode => {
-        if (activeKind === 'dark') {
-            return (
-                <>
-                    <td>{formatExposure(row.exposure_s)}</td>
-                    <td className="data-table-cell-right">{row.offset ?? '—'}</td>
-                    <td className="data-table-cell-right">{formatTemperature(row.sensor_temperature_c)}</td>
-                </>
-            );
-        }
-        if (activeKind === 'bias') {
-            return (
-                <>
-                    <td>{row.gain ?? '—'}</td>
-                    <td className="data-table-cell-right">{row.offset ?? '—'}</td>
-                </>
-            );
-        }
+    const renderKind = (kind: CalibrationKind, count: number) => {
+        const rows = [...tableRows[kind]].sort(byColumns(COLUMNS[kind]));
+        const columns = COLUMNS[kind].filter((column) => rows.some(column.hasValue));
         return (
-            <>
-                <td>{row.filter ?? '—'}</td>
-                <td>{row.gain ?? '—'}</td>
-                <td className="data-table-cell-right">{row.offset ?? '—'}</td>
-            </>
+            <section className={`calibration-group calibration-group--${kind}`}>
+                <h4 className="calibration-group__title">{TABLE_TITLES[kind]} <span>{count}</span></h4>
+                {rows.length === 0 ? <div className="calibration-no-data">None yet</div> : (
+                    <div className="calibration-table-container">
+                        <table className="calibration-table" aria-label={TABLE_TITLES[kind]}>
+                            <thead>
+                                <tr>
+                                    {columns.map(({ header, isNumber }) => (
+                                        <th key={header} className={isNumber ? 'data-table-cell-right' : undefined}>{header}</th>
+                                    ))}
+                                    <th className="data-table-cell-right">Count</th>
+                                    <th>Health</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {rows.map((row) => (
+                                    <tr key={row.row_key}>
+                                        {columns.map(({ header, cell, isNumber }) => (
+                                            <td key={header} className={isNumber ? 'data-table-cell-right' : undefined}>{cell(row)}</td>
+                                        ))}
+                                        <td className="data-table-cell-right">{row.frame_count}</td>
+                                        <td><HealthChip health={row} /></td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </section>
         );
-    };
-    const leadingHeaders: Record<CalibrationKind, string[]> = {
-        dark: ['Exposure', 'Offset', 'Temp'],
-        bias: ['Gain', 'Offset'],
-        flat: ['Filter', 'Gain', 'Offset'],
     };
 
     let body: React.ReactNode;
@@ -162,59 +239,20 @@ export const CalibrationLibraryPanel: React.FC = () => {
             />
         );
     } else {
+        let noise: React.ReactNode = <NoiseTable settings={selectedProfile?.sensorNoise ?? []} />;
+        if (camerasLoading) noise = <QualityPanelState state="loading" loadingShape="rows" subject="camera noise" />;
+        else if (camerasError) noise = <QualityPanelState state="error" subject="camera noise" onRetry={onReloadCameras} />;
         body = (
-            <div id="calibration-darks" className="calibration-section">
-                {activeRows.length === 0 ? (
-                    <div className="calibration-no-data">No {TABLE_TITLES[activeKind].toLowerCase()} frames found</div>
-                ) : (
-                    <div className="calibration-table-container">
-                        <table className="calibration-table" aria-label={TABLE_TITLES[activeKind]}>
-                            <thead>
-                                <tr>
-                                    {leadingHeaders[activeKind].map((header, index) => (
-                                        <th key={header} className={index > 0 && header !== 'Filter' && header !== 'Gain' ? 'data-table-cell-right' : undefined}>
-                                            {header}
-                                        </th>
-                                    ))}
-                                    <th className="data-table-cell-right">Count</th>
-                                    <th>Health</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {activeRows.map((row) => {
-                                    const rowKey = row.row_key;
-                                    const expanded = expandedKey === rowKey;
-                                    return (
-                                        <React.Fragment key={rowKey}>
-                                            <tr>
-                                                {leadingCells(row)}
-                                                <td className="data-table-cell-right">{row.frame_count}</td>
-                                                <td>
-                                                    <Button
-                                                        variant="ghost"
-                                                        className="calibration-health-button"
-                                                        aria-expanded={expanded}
-                                                        aria-label={`Health of this set: ${healthWord(row.status).word}. Show the reason.`}
-                                                        onClick={() => setExpandedKey(expanded ? null : rowKey)}
-                                                    >
-                                                        <HealthChip health={row} />
-                                                    </Button>
-                                                </td>
-                                            </tr>
-                                            {expanded && (
-                                                <tr className="calibration-health-row">
-                                                    <td colSpan={leadingHeaders[activeKind].length + 2}>
-                                                        <HealthDetail health={row} />
-                                                    </td>
-                                                </tr>
-                                            )}
-                                        </React.Fragment>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
+            <div className="calibration-groups">
+                {renderKind('dark', darkCount)}
+                {renderKind('bias', biasCount)}
+                <div className="calibration-groups__column">
+                    {renderKind('flat', flatCount)}
+                    <section className="calibration-group">
+                        <h4 className="calibration-group__title">Noise</h4>
+                        {noise}
+                    </section>
+                </div>
             </div>
         );
     }
@@ -225,63 +263,48 @@ export const CalibrationLibraryPanel: React.FC = () => {
             refreshing={requestedRefresh && !query.isPending}
             className="calibration-panel"
             id="calibrationLibrary"
-            headerContent={
-                <Button
-                    variant="primary"
-                    size="small"
-                    disabled={!isLive}
-                    onClick={() => setIsIngestModalOpen(true)}
-                >
-                    {ingestionState.isActive ? 'Downloading…' : 'Download Frames'}
-                </Button>
-            }
-        >
-            <div className="calibration-controls">
-                <div className="calibration-line">
-                    <div className="calibration-camera-select">
-                        <span>Camera:</span>
-                        <PopoverSelect
-                            label="Camera"
-                            options={cameras.map((camera) => ({ id: camera, label: camera }))}
-                            selectedId={selectedCamera || null}
-                            onSelect={(id) => setChosenCamera(id ?? '')}
-                            disabled={cameras.length === 0}
-                            placeholder="No cameras"
-                            fill
-                        />
-                    </div>
-                    <Button
-                        variant="primary"
-                        size="square"
-                        fit
-                        onClick={refreshAll}
-                        aria-label="Refresh calibration library"
-                    >
+            headerContent={(
+                <div className="calibration-controls">
+                    <PopoverSelect
+                        label="Camera"
+                        options={cameras.map((camera) => ({ id: camera, label: camera }))}
+                        selectedId={selectedCamera || null}
+                        onSelect={(id) => setChosenCamera(id ?? '')}
+                        disabled={cameras.length === 0}
+                        placeholder="No cameras"
+                        size="compact"
+                    />
+                    <Button variant="secondary" size="small" fit onClick={refreshAll} aria-label="Refresh calibration library">
                         ↻
                     </Button>
+                    <Button
+                        ref={measureButtonRef}
+                        variant="secondary"
+                        size="small"
+                        fit
+                        disabled={!isLive || !selectedProfile}
+                        onClick={() => setIsMeasuring(true)}
+                    >
+                        Measure Noise
+                    </Button>
+                    <Button variant="primary" size="small" fit disabled={!isLive} onClick={() => setIsIngestModalOpen(true)}>
+                        {ingestionState.isActive ? 'Downloading…' : 'Download Frames'}
+                    </Button>
                 </div>
-                {cameras.length > 0 && (
-                    <div className="calibration-line">
-                        <Tabs
-                            tabs={[
-                                { id: 'dark', label: 'Darks', count: darkCount },
-                                { id: 'bias', label: 'Biases', count: biasCount },
-                                { id: 'flat', label: 'Flats', count: flatCount },
-                            ]}
-                            selectedId={activeKind}
-                            onChange={(kind) => {
-                                setActiveKind(kind as CalibrationKind);
-                                setExpandedKey(null);
-                            }}
-                            ariaLabel="Frames for the selected camera"
-                            idPrefix="calibration-kind"
-                            size="compact"
-                            className="calibration-kind-tabs"
-                        />
-                    </div>
-                )}
-            </div>
+            )}
+        >
             {body}
+            {isMeasuring && isLive && selectedProfile && (
+                <MeasureNoiseModal
+                    cameraName={selectedProfile.name}
+                    suggested={tableRows.flat[0]}
+                    onClose={() => {
+                        setIsMeasuring(false);
+                        measureButtonRef.current?.focus();
+                    }}
+                    onSaved={onReloadCameras}
+                />
+            )}
             <IngestFramesModal
                 isOpen={isIngestModalOpen}
                 onClose={() => setIsIngestModalOpen(false)}

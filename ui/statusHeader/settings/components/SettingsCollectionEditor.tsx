@@ -110,6 +110,7 @@ export const SettingsCollectionEditor: React.FC<SettingsCollectionEditorProps> =
                                         selectedId={String(configData[section]?.[field.key] ?? '') || null}
                                         onSelect={(id) => handleConfigChange(section, field.key, id ?? '')}
                                         placeholder="Select..."
+                                        fill
                                         disabled={loadingConfig}
                                     />
                                 </div>

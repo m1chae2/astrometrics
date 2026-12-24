@@ -1,12 +1,12 @@
 /**
- * @fileoverview Tests of the Focuser section of the Manual tab: it shows the position, moves in and out by
+ * @fileoverview Tests of the Focus section of the Camera panel: it shows the position, moves in and out by
  * the chosen step with the right sign, is off behind the command gate or with no focuser, and toasts only a failure.
  */
 
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const callBackendMock = vi.fn();
 const emitToastMock = vi.fn();
@@ -18,14 +18,27 @@ vi.mock('../../common/utils/emitToast', () => ({
     emitToast: (...args: unknown[]) => emitToastMock(...args),
 }));
 
+vi.mock('../../common/components/plotting/TimeSeriesPlot', () => ({ TimeSeriesPlot: () => null }));
+
 import { FocuserControl } from '../panels/FocuserControl';
-import { TelescopeControlPanel } from '../panels/TelescopeControlPanel';
+import { CameraPanel } from '../panels/CameraPanel';
+import { addTemperatureSample } from '../hooks/temperatureHistory';
+
+/** Draws the section with a fresh query client. */
+const draw = (section: React.ReactElement) => render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{section}</QueryClientProvider>,
+);
+
+/** Lists the backend methods that were called. */
+const called = () => callBackendMock.mock.calls.map(([method]) => method);
 
 /** Makes the backend answer the position read and the move. */
 function answerBackend(move: () => Promise<boolean> = async () => true, position: () => Promise<number> = async () => 1234) {
-    callBackendMock.mockImplementation((method: string) => (
-        method === 'telescope:get_focuser_position' ? position() : move()
-    ));
+    callBackendMock.mockImplementation(async (method: string) => {
+        if (method === 'telescope:indi_devices') return ['Focuser'];
+        if (method === 'telescope:indi_properties') return { FOCUS_TEMPERATURE: { elements: { TEMPERATURE: 4.25 } } };
+        return method === 'telescope:get_focuser_position' ? position() : move();
+    });
 }
 
 describe('FocuserControl', () => {
@@ -34,18 +47,19 @@ describe('FocuserControl', () => {
         emitToastMock.mockReset();
     });
 
-    /** The position read from the backend is shown. */
-    it('shows the focuser position', async () => {
+    /** The position and the temperature are shown. */
+    it('shows the focuser position and temperature', async () => {
         answerBackend();
-        render(<FocuserControl active />);
+        draw(<FocuserControl />);
         expect(await screen.findByText('1234')).toBeTruthy();
+        expect(await screen.findByText('4.3 °C')).toBeTruthy();
     });
 
     /** With no focuser (the read fails) a dash shows and the buttons are off. */
     it('shows a dash and disables the buttons with no focuser', async () => {
         answerBackend(async () => true, async () => { throw new Error('no focuser'); });
-        render(<FocuserControl active />);
-        await waitFor(() => expect(callBackendMock).toHaveBeenCalled());
+        draw(<FocuserControl />);
+        await screen.findByText('4.3 °C');
         expect(screen.getByText('—')).toBeTruthy();
         expect((screen.getByRole('button', { name: 'Focus in' }) as HTMLButtonElement).disabled).toBe(true);
         expect((screen.getByRole('button', { name: 'Focus out' }) as HTMLButtonElement).disabled).toBe(true);
@@ -54,7 +68,7 @@ describe('FocuserControl', () => {
     /** Out sends a positive count, In a negative one, both with the default step. */
     it('moves out with positive steps and in with negative steps', async () => {
         answerBackend();
-        render(<FocuserControl active />);
+        draw(<FocuserControl />);
         await screen.findByText('1234');
         fireEvent.click(screen.getByRole('button', { name: 'Focus out' }));
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('telescope:focus_move', { steps: 100 }));
@@ -67,7 +81,7 @@ describe('FocuserControl', () => {
     /** The picked step size is the one sent. */
     it('uses the chosen step size', async () => {
         answerBackend();
-        render(<FocuserControl active />);
+        draw(<FocuserControl />);
         await screen.findByText('1234');
         fireEvent.click(screen.getByRole('button', { name: /Step size/ }));
         fireEvent.click(await screen.findByText('500 steps'));
@@ -75,50 +89,67 @@ describe('FocuserControl', () => {
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('telescope:focus_move', { steps: -500 }));
     });
 
-    /** A failed move shows one short error toast. */
-    it('toasts a failed move', async () => {
-        answerBackend(async () => { throw new Error('boom'); });
-        render(<FocuserControl active />);
+    /** A move that did not happen shows one message; for an error, callBackend has already shown it. */
+    it('toasts a refused move, and nothing more for an error', async () => {
+        answerBackend(async () => false);
+        const { unmount } = draw(<FocuserControl />);
         await screen.findByText('1234');
         fireEvent.click(screen.getByRole('button', { name: 'Focus out' }));
         await waitFor(() => expect(emitToastMock).toHaveBeenCalledWith('Focuser move failed', 'error'));
+        unmount();
+        emitToastMock.mockReset();
+        answerBackend(async () => { throw new Error('boom'); });
+        draw(<FocuserControl />);
+        await screen.findByText('1234');
+        fireEvent.click(screen.getByRole('button', { name: 'Focus out' }));
+        await waitFor(() => expect((screen.getByRole('button', { name: 'Focus out' }) as HTMLButtonElement).disabled).toBe(false));
+        expect(emitToastMock).not.toHaveBeenCalled();
     });
 
-    /** Behind the command gate nothing is read and nothing can move. */
+    /** Behind the command gate the position is not read and nothing can move. */
     it('is off and silent when commands are disabled', () => {
         answerBackend();
-        render(<FocuserControl active disabled />);
+        draw(<FocuserControl disabled />);
         expect((screen.getByRole('button', { name: 'Focus in' }) as HTMLButtonElement).disabled).toBe(true);
         expect((screen.getByRole('button', { name: 'Focus out' }) as HTMLButtonElement).disabled).toBe(true);
-        expect(callBackendMock).not.toHaveBeenCalled();
-    });
-
-    /** Nothing is read while the Manual tab is hidden. */
-    it('does not read while the tab is hidden', () => {
-        answerBackend();
-        render(<FocuserControl active={false} />);
-        expect(callBackendMock).not.toHaveBeenCalled();
+        expect(called()).not.toContain('telescope:get_focuser_position');
     });
 });
 
-describe('Manual tab', () => {
-    /** The tab has Telescope and Focuser sections and keeps the pad. */
-    it('shows the Telescope and Focuser sections', async () => {
+describe('Camera panel', () => {
+    /** Cooling and focus are side by side, each with its own reason to be off. */
+    it('shows the Cooling and Focus sections', async () => {
         callBackendMock.mockReset();
         answerBackend();
-        render(
-            <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-            <TelescopeControlPanel
-                isTracking={false} isParked={false} onSetTracking={vi.fn()} onPark={vi.fn()} onUnpark={vi.fn()}
-                onStartMove={vi.fn()} onStopMove={vi.fn()} onSetSlewRate={vi.fn()} onStop={vi.fn()}
-            />
-            </QueryClientProvider>,
-        );
-        fireEvent.click(screen.getByRole('tab', { name: 'Manual' }));
-        expect(screen.getByRole('heading', { name: 'Telescope' })).toBeTruthy();
-        expect(screen.getByRole('heading', { name: 'Focuser' })).toBeTruthy();
-        expect(screen.getByRole('button', { name: 'Move north' })).toBeTruthy();
-        expect(screen.getByRole('button', { name: 'STOP' })).toBeTruthy();
+        draw(<CameraPanel cooling={{ disabled: false, reason: '' }} focuser={{ disabled: false, reason: '' }} filter={{ disabled: false, reason: '' }} />);
+        expect(screen.getByRole('heading', { name: 'Cooling' })).toBeTruthy();
+        expect(screen.getByRole('heading', { name: 'Focus' })).toBeTruthy();
         expect(await screen.findByText('1234')).toBeTruthy();
+        expect(screen.queryByTestId('command-gate')).toBeNull();
+        // Not built yet, so they are off even while commands are allowed.
+        for (const name of ['Refocus', 'Warm Up']) expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled, name).toBe(true);
+    });
+
+    /** A delegated focuser greys only the focuser. */
+    it('greys only the part that may not be commanded', async () => {
+        callBackendMock.mockReset();
+        answerBackend();
+        draw(<CameraPanel cooling={{ disabled: false, reason: '' }} focuser={{ disabled: true, reason: 'Ekos controls the focuser.' }} filter={{ disabled: false, reason: '' }} />);
+        expect((screen.getByRole('button', { name: 'Focus in' }) as HTMLButtonElement).disabled).toBe(true);
+        expect(screen.getAllByTestId('command-gate')).toHaveLength(1);
+        expect(screen.getByRole('button', { name: 'Why unavailable?' })).toBeTruthy();
+    });
+
+    /** The graph has one line for each temperature that is reported. */
+    it('draws the temperatures that were read', async () => {
+        callBackendMock.mockReset();
+        answerBackend();
+        draw(<CameraPanel cooling={{ disabled: false, reason: '' }} focuser={{ disabled: false, reason: '' }} filter={{ disabled: false, reason: '' }} />);
+        act(() => addTemperatureSample({ time: 1, cameraC: null, focuserC: 4 }));
+        const graph = screen.getByRole('figure', { name: 'Temperature since the app was opened' });
+        expect(within(graph).getByText('Focuser')).toBeTruthy();
+        expect(within(graph).queryByText('Camera')).toBeNull();
+        act(() => addTemperatureSample({ time: 2, cameraC: -10, focuserC: 4 }));
+        expect(within(graph).getByText('Camera')).toBeTruthy();
     });
 });

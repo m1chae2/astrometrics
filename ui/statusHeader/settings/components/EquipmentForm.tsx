@@ -57,9 +57,6 @@ export const EquipmentForm: React.FC<EquipmentFormProps> = ({
         <div className="settings__form">
             <h3>Equipment</h3>
 
-            <h4>Default configuration</h4>
-            <DefaultConfigurationControl />
-
             <div className="settings__divider">
                 <h4>Optics</h4>
                 <SettingsCollectionEditor
@@ -76,6 +73,7 @@ export const EquipmentForm: React.FC<EquipmentFormProps> = ({
 
             <div className="settings__divider">
                 <h4>Setups</h4>
+                <DefaultConfigurationControl />
                 <SettingsCollectionEditor
                     availableSection="Observatory.Setups"
                     availableKey="available"

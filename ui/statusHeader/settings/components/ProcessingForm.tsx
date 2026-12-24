@@ -18,27 +18,29 @@ export const ProcessingForm: React.FC<ProcessingFormProps> = ({
     return (
         <div className="settings__form">
             <h3>Processing</h3>
-            <label className="settings__field">
-                <span className="settings__label">astrometry.net API Key</span>
-                <TextInput
-                    type="password"
-                    value={String(configData[ONLINE_SOLVER_SECTION]?.['api_key'] ?? '')}
-                    onChange={(e) => handleConfigChange(ONLINE_SOLVER_SECTION, 'api_key', e.target.value)}
-                    disabled={loadingConfig}
-                    spellCheck={false}
-                />
-                <div className="settings__help">Get one at nova.astrometry.net/api_help.</div>
-            </label>
+            <div className="settings__divider">
+                <label className="settings__field">
+                    <span className="settings__label">astrometry.net API Key</span>
+                    <TextInput
+                        type="password"
+                        value={String(configData[ONLINE_SOLVER_SECTION]?.['api_key'] ?? '')}
+                        onChange={(e) => handleConfigChange(ONLINE_SOLVER_SECTION, 'api_key', e.target.value)}
+                        disabled={loadingConfig}
+                        spellCheck={false}
+                    />
+                    <div className="settings__help">Get one at nova.astrometry.net/api_help.</div>
+                </label>
 
-            <label className="settings__field">
-                <span className="settings__label">Siril Executable</span>
-                <TextInput
-                    value={String(configData[SIRIL_SECTION]?.['siril_executable'] ?? '')}
-                    onChange={(e) => handleConfigChange(SIRIL_SECTION, 'siril_executable', e.target.value)}
-                    disabled={loadingConfig}
-                    spellCheck={false}
-                />
-            </label>
+                <label className="settings__field">
+                    <span className="settings__label">Siril Executable</span>
+                    <TextInput
+                        value={String(configData[SIRIL_SECTION]?.['siril_executable'] ?? '')}
+                        onChange={(e) => handleConfigChange(SIRIL_SECTION, 'siril_executable', e.target.value)}
+                        disabled={loadingConfig}
+                        spellCheck={false}
+                    />
+                </label>
+            </div>
         </div>
     );
 };

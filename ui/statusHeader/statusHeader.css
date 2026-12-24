@@ -620,9 +620,13 @@
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid color-mix(in srgb, var(--white) 3%, transparent);
-  margin-top: 12px;
+  padding-top: var(--space-3);
+  border-top: 1px solid color-mix(in srgb, var(--white) 10%, transparent);
+  /* Always at the bottom of the panel, also while a long tab scrolls behind it. */
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  background: var(--cmd-bg-dark);
 }
 
 
@@ -693,16 +697,6 @@
   width: 100%;
 }
 
-.settings__field--spaced {
-  margin-top: var(--space-2);
-}
-
-/* Keeps a label apart from the field above it. */
-.settings__divider > .settings__field + .settings__field:not(.settings__field--row),
-.settings__action-section > .settings__field + .settings__field {
-  margin-top: var(--space-3);
-}
-
 .settings__field--row,
 .settings__field--checkbox {
   flex-direction: row;
@@ -751,21 +745,113 @@
   flex-shrink: 0;
 }
 
+/* 20px above and below the line: the form's own gap of 8px adds to the 12px here. */
 .settings__divider {
-  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
   padding-top: 20px;
   border-top: 1px solid color-mix(in srgb, var(--white) 10%, transparent);
 }
 
-.settings__group {
-  margin-bottom: 16px;
+.settings__divider > * {
+  margin-bottom: 0;
 }
 
-.settings__subgroup-title {
-  margin-top: 16px;
-  margin-bottom: 8px;
-  color: var(--text-lighter);
-  font-size: var(--panel-header-size);
+/* A name above a long box looks the same as a name beside a short one. */
+.settings__divider > .settings__field > .settings__label {
+  font-size: var(--compact-font-size);
+  color: inherit;
+}
+
+/* Check boxes in two columns. */
+.settings__checks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px var(--space-4);
+}
+
+.settings__checks > .settings__field--row + .settings__field--row {
+  margin-top: 0;
+}
+
+/* The first section needs no line under the title. */
+.settings__form > h3 + .settings__divider {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* One choice on one row: its name on the left, its control on the right. */
+.settings__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  font-size: var(--compact-font-size);
+}
+
+/* About as wide as a column of .settings__grid, so the controls below line up with it. */
+.settings__row-control {
+  flex: 0 0 240px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.settings__row-buttons {
+  display: flex;
+  gap: 10px;
+}
+
+/* A small control that starts where the boxes above and below it start. */
+.settings__row-start {
+  margin-right: auto;
+}
+
+/* The list in the pop-up of the offline catalogs. */
+.settings__catalogs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings__catalogs li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.settings__catalog-state {
+  color: var(--text-dim);
+}
+
+/* The code to scan, with what to do beside it. */
+.settings__phone {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  font-size: var(--compact-font-size);
+}
+
+.settings__phone-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.settings__phone-side p {
+  margin: 0;
+}
+
+.settings__row-hint {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--small-font-size);
+  color: color-mix(in srgb, var(--white) 50%, transparent);
 }
 
 /* Animations */
@@ -797,7 +883,6 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-bottom: 12px;
 }
 
 .settings__collection-row {
@@ -849,39 +934,6 @@
   align-items: center;
 }
 
-/* Settings Maintenance Action Styles */
-.settings__action-section {
-  margin-top: 24px;
-  padding-top: 16px;
-  border-top: 1px solid color-mix(in srgb, var(--white) 8%, transparent);
-}
-
-.settings__action-row {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  margin-bottom: 12px;
-  width: 100%;
-  min-height: 44px;
-}
-
-.settings__progress-info {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  gap: 6px;
-  min-width: 200px;
-  overflow: hidden;
-}
-
-.settings__progress-text {
-  font-size: var(--section-label-size);
-  color: var(--primary-blue);
-  font-weight: 700;
-  text-transform: uppercase;
-  line-height: 1.2;
-}
-
 .settings__progress-bar {
   height: 4px;
   background: color-mix(in srgb, var(--white) 5%, transparent);
@@ -911,17 +963,6 @@
   0% { transform: translateX(-100%); }
   100% { transform: translateX(100%); }
 }
-.settings__action-row {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  width: 100%;
-}
-.settings__progress-info {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
 /* The window's own minWidth (see electron/main.js#getWindowOptions) is
    1024px, and the full telemetry row comfortably fits down to ~900px, so
    this only needs to guard genuinely small contexts (a resized auxiliary

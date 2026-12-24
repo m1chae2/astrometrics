@@ -1,5 +1,6 @@
 import { Checkbox } from '../../../common/components/Checkbox';
 import { TextInput } from '../../../common/components/TextInput';
+import { SettingsRow } from './SettingsRow';
 import { ObservatorySourceControl } from './ObservatorySourceControl';
 import { ConfigData } from '../utils/configUtils';
 
@@ -31,75 +32,72 @@ export const ObservatoryForm: React.FC<ObservatoryFormProps> = ({
         <div className="settings__form">
             <h3>Observatory</h3>
 
-            <ObservatorySourceControl hasUnsavedChanges={hasUnsavedChanges} />
-
-            <h4>Telescope Connection</h4>
-            <label className="settings__field">
-                <span className="settings__label">Mount Hostname</span>
-                <TextInput
-                    value={String(configData[TELESCOPE_SECTION]?.['hostname'] ?? '')}
-                    onChange={(e) => handleConfigChange(TELESCOPE_SECTION, 'hostname', e.target.value)}
-                    disabled={loadingConfig}
-                />
-            </label>
-            <label className="settings__field">
-                <span className="settings__label">INDI Port</span>
-                <TextInput
-                    value={String(configData[TELESCOPE_SECTION]?.['indi_port'] ?? '')}
-                    onChange={(e) => handleConfigChange(TELESCOPE_SECTION, 'indi_port', e.target.value)}
-                    disabled={loadingConfig}
-                />
-            </label>
-            <label className="settings__field">
-                <span className="settings__label">Remote Pictures Path</span>
-                <TextInput
-                    value={String(configData[TELESCOPE_SECTION]?.['remote_pictures_path'] ?? '')}
-                    onChange={(e) => handleConfigChange(TELESCOPE_SECTION, 'remote_pictures_path', e.target.value)}
-                    disabled={loadingConfig}
-                />
-            </label>
+            <div className="settings__divider">
+                <h4>Telescope Connection</h4>
+                <ObservatorySourceControl hasUnsavedChanges={hasUnsavedChanges} />
+                <SettingsRow label="Mount Hostname" isInput>
+                    <TextInput
+                        value={String(configData[TELESCOPE_SECTION]?.['hostname'] ?? '')}
+                        onChange={(e) => handleConfigChange(TELESCOPE_SECTION, 'hostname', e.target.value)}
+                        disabled={loadingConfig}
+                    />
+                </SettingsRow>
+                <SettingsRow label="INDI Port" isInput>
+                    <TextInput
+                        value={String(configData[TELESCOPE_SECTION]?.['indi_port'] ?? '')}
+                        onChange={(e) => handleConfigChange(TELESCOPE_SECTION, 'indi_port', e.target.value)}
+                        disabled={loadingConfig}
+                    />
+                </SettingsRow>
+                <label className="settings__field">
+                    <span className="settings__label">Remote Pictures Path</span>
+                    <TextInput
+                        value={String(configData[TELESCOPE_SECTION]?.['remote_pictures_path'] ?? '')}
+                        onChange={(e) => handleConfigChange(TELESCOPE_SECTION, 'remote_pictures_path', e.target.value)}
+                        disabled={loadingConfig}
+                    />
+                </label>
+            </div>
 
             <div className="settings__divider">
                 <h4>Altitude Constraints</h4>
-                <label className="settings__field">
-                    <span className="settings__label">Minimum Altitude (deg)</span>
+                <SettingsRow label="Minimum Altitude (deg)" isInput>
                     <TextInput
                         value={String(configData[CONSTRAINTS_SECTION]?.['min_altitude'] ?? '')}
                         onChange={(e) => handleConfigChange(CONSTRAINTS_SECTION, 'min_altitude', e.target.value)}
                         disabled={loadingConfig}
                     />
-                </label>
-                <label className="settings__field">
-                    <span className="settings__label">Maximum Altitude (deg)</span>
+                </SettingsRow>
+                <SettingsRow label="Maximum Altitude (deg)" isInput>
                     <TextInput
                         value={String(configData[CONSTRAINTS_SECTION]?.['max_altitude'] ?? '')}
                         onChange={(e) => handleConfigChange(CONSTRAINTS_SECTION, 'max_altitude', e.target.value)}
                         disabled={loadingConfig}
                     />
-                </label>
+                </SettingsRow>
             </div>
 
             <div className="settings__divider">
                 <h4>Filters</h4>
-                <label className="settings__field">
-                    <span className="settings__label">Available Filters</span>
+                <SettingsRow label="Available Filters" hint="Separated by commas" isInput>
                     <TextInput
                         value={String(configData[FILTERS_SECTION]?.['available'] ?? '')}
                         onChange={(e) => handleConfigChange(FILTERS_SECTION, 'available', e.target.value)}
                         disabled={loadingConfig}
                     />
-                    <div className="settings__help">Separate the names with commas.</div>
-                </label>
+                </SettingsRow>
             </div>
 
             <div className="settings__divider">
                 <h4>Safety</h4>
-                <Checkbox
-                    className="settings__field settings__field--row"
-                    label="Allow Telescope Commands"
-                    checked={controllerModeEnabled} onChange={(e) => onSetControlMode(e.target.checked)} disabled={loadingConfig || isChangingControlMode}
-                />
-                <div className="settings__help settings__help--checkbox">When off, the app only watches the telescope.</div>
+                <div>
+                    <Checkbox
+                        className="settings__field settings__field--row"
+                        label="Allow Telescope Commands"
+                        checked={controllerModeEnabled} onChange={(e) => onSetControlMode(e.target.checked)} disabled={loadingConfig || isChangingControlMode}
+                    />
+                    <div className="settings__help settings__help--checkbox">When off, the app only watches the telescope.</div>
+                </div>
             </div>
         </div>
     );

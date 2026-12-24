@@ -28,7 +28,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 - **Suggestions.** New measurements lead to new suggested observations. Many changes in a row give only one or two updates.
 - **One writer.** Only one program may change the library. If another one does so already, the backend only reads and shows this as a status. Scripts send their changes through the open app.
 - **Security.** A request must come from the app itself: the address and a secret token are checked. Only this computer can ask for the token. The backend opens only files inside the library's own folders.
-- **Phones.** A phone has its own key, made in [Settings](../../documentation/user_interface/manual/settings.md#phone). The phone uses some of the desktop's own events and calls: status, jobs and the mount's controls. From another computer the backend answers only the phone's two connections, from the local network and with the key. They are not encrypted.
+- **Phones.** A phone has its own key, made in [Settings](../../documentation/user_interface/manual/settings.md#phone). The phone uses the desktop's own events and calls. It gets all of them except log lines, requests meant for the desktop window, script calls and the calls about its own key. From another computer the backend answers only the phone's two connections, from the local network and with the key. They are not encrypted.
 - **Changing the telescope source.** Switching between the real and the simulated telescope restarts the backend. It is refused while work is running.
 
 ## Related pages

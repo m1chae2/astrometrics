@@ -147,7 +147,7 @@ RPC_METHODS: tuple[str, ...] = (
     # A phone's access (the key shown in Settings). `get_access`
     # reads; `create_key` makes or replaces the key; `remove_key` deletes it.
     # All answer {key, hostName, address, port}. A phone uses `/ws/events` and
-    # `/ws/rpc` with that key (see `PHONE_RPC_METHODS`).
+    # `/ws/rpc` with that key (see `PHONE_CLOSED_METHODS`).
     "phone:get_access",
     "phone:create_key",
     "phone:remove_key",
@@ -483,24 +483,16 @@ ROUTES: tuple[Route, ...] = (
 )
 
 
-#: The RPC methods a phone may call. Every other method is refused. The list
-#: grows as the phone app grows.
-PHONE_RPC_METHODS: tuple[str, ...] = (
-    "handoff:get_state",
-    "jobs:query",
-    "observatory:get_source",
-    "observatory:safety_status",
-    "target:get",
-    "telescope:abort_motion",
-    "telescope:alignment_start",
-    "telescope:alignment_stop",
-    "telescope:manual_move",
-    "telescope:park",
-    "telescope:set_slew_rate",
-    "telescope:set_tracking",
-    "telescope:status",
-    "telescope:unpark",
-)
+#: The RPC methods a phone may not call. It may call every other one. A script
+#: call (``library:call``) runs almost any library function. The phone key
+#: calls are closed so that someone who copied the key cannot replace it and
+#: lock the owner's phone out.
+PHONE_CLOSED_METHODS: frozenset[str] = frozenset({
+    "library:call",
+    "phone:get_access",
+    "phone:create_key",
+    "phone:remove_key",
+})
 
 
 def route_path(name: str) -> str:

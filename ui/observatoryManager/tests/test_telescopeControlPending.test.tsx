@@ -17,10 +17,7 @@ function renderPanel(onStartAlignment: () => Promise<unknown> | void) {
     return render(
         <TelescopeControl
             isTracking={false}
-            isParked={false}
             onSetTracking={vi.fn()}
-            onPark={vi.fn()}
-            onUnpark={vi.fn()}
             onStartAlignment={onStartAlignment}
         />,
     );

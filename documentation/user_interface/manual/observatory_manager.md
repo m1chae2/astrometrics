@@ -2,11 +2,11 @@
 
 ![Observatory Manager](../user_guides/assets/observatory_manager.png)
 
-The Observatory Manager sets up and monitors the equipment: mount, camera profiles, safety limits, guiding, calibration library and connected INDI devices. [Monitoring, control and planning](../../observatory/planning_control_review.md#equipment-connection) explains INDI and Ekos, and [Telescope command permission](../../observatory/planning_control_review.md#telescope-command-permission) explains Safe Mode. This page describes the layout of the Observatory Manager, the past night view, the target and telescope controls, the camera profiles, the guiding panels, the calibration library, the devices and the related settings.
+The Observatory Manager sets up and monitors the equipment: mount, safety limits, guiding, calibration library and connected INDI devices. [Monitoring, control and planning](../../observatory/planning_control_review.md#equipment-connection) explains INDI and Ekos, and [Telescope command permission](../../observatory/planning_control_review.md#telescope-command-permission) explains Safe Mode. This page describes the layout of the Observatory Manager, the past night view, the target and telescope controls, the camera, the guiding panels, the calibration library, the devices, the performance, the mount and the related settings.
 
 ## Layout
 
-The left column holds the Night, Targets and Controls panels. The center column holds Telescope Control, Camera Profiles, Calibration Library, Guiding Trends and Alignment and Guiding. The right column holds the Devices and Device Properties panels.
+The left column holds the Night, Targets and Controls panels. The center column has three rows: Telescope Control and Camera, then Guiding Trends and Alignment and Guiding, then the Calibration Library. The right column holds the Devices, Performance and Mount panels.
 
 While Ekos is in control, controls that send a command to a device are grayed out, and a Why unavailable? button in the panel title gives the reason.
 
@@ -16,12 +16,11 @@ The menu in the Night panel starts on Live. It also lists each night that has da
 
 ## Target and telescope controls
 
-The Controls panel in the left column holds three buttons.
+The Controls panel in the left column holds two buttons.
 
 | Control | Action |
 | --- | --- |
 | Add Target | Opens the [Add New Target dialog](window.md#add-new-target-dialog) |
-| Download Frames | Opens the [Download Frames dialog](window.md#download-frames-dialog) for the selected target |
 | Slew to Target | Moves the mount to the coordinates of the selected target. A target that is too low, or that the mount could only reach by dipping below the horizon, is refused with a message |
 
 Telescope Control has three tabs: Mount, Manual and Limits.
@@ -29,20 +28,22 @@ Telescope Control has three tabs: Mount, Manual and Limits.
 | Control | Action |
 | --- | --- |
 | Mount tab: Start Alignment and Stop Alignment | Start and stop centering on the selected target by plate solving. Plate solving matches the stars in an image to a star catalog |
-| Mount tab: Tracking ON, Tracking OFF, PARK and UNPARK | Turn star tracking on or off, send the mount to its parked position, or release it. PARK works only when the app can tell that the parked position is above the horizon. If it cannot, it stops the mount and says what to do instead |
+| Mount tab: Tracking ON and Tracking OFF | Turn star tracking on or off |
+| Park and Unpark | In the title bar, on every tab. Send the mount to its parked position, or release it. A parked mount takes no other command. Park works only when the app can tell that the parked position is above the horizon. If it cannot, it stops the mount and says what to do instead |
+| Mount tab: Start Guiding and Stop Guiding | Start and stop guiding, which holds the mount on a guide star. Start Guiding uses the exposure and gain on the Limits tab. Both are off while PHD2 is the guider: the app shows its guiding but cannot start or stop it yet |
 | Mount tab: Start Capture and Stop Capture | Start Capture takes light frames of the target the telescope points at until Stop Capture is pressed. Frames already taken are kept. A capture started in Ekos is never stopped from here |
-| Manual tab: Telescope | Eight arrow buttons move the mount while held. The move also ends when Safe Mode is turned on. STOP halts all mount motion. The Slew speed slider runs from Min to Max in four steps |
-| Manual tab: Focuser | Position shows the focuser position. In and Out move the focuser by the number of steps chosen in Step size |
+| Manual tab | Eight arrow buttons move the mount while held. The move also ends when Safe Mode is turned on. STOP halts all mount motion. Slew speed is set with the Slowest, Slow, Fast and Fastest buttons. Under them, type a right ascension and a declination in RA and Dec, for example 16h 41m 41s and +36° 27′ 41″, and press Slew to Coordinates. A place the mount may not point at is refused with a message |
 | Limits tab: Alignment and Guiding | Accuracy and Settle for centering, and Exposure (s) and Gain for the guide camera |
 | Limits tab: Altitude and Hour angle | The safety limits of the active telescope: Minimum altitude and Maximum altitude, Maximum hour angle and Meridian flip after transit. The hour angle is the time since an object crossed the north-south line of the sky. A check box turns each kind of limit on. Whatever the limits say, the app keeps a telescope that it moves at least 2 degrees above the horizon. In Safe Mode it sends no commands, not even a stop. Apply safety limits saves them. The tab reads No active telescope until a telescope is chosen in the Equipment tab of Settings |
 
-## Camera Profiles
-
-A table with the columns Camera and setting, Gain (e⁻/ADU) and Read noise (e⁻) gives the noise of each camera setting. Gain is the number of electrons per step of the stored pixel value. Read noise is in electrons. Each value has an evidence word under it: Measured, Partly measured or Tentative (a datasheet or assumed value). Cameras with no recorded noise are listed after Not measured.
+## Camera
 
 | Control | Action |
 | --- | --- |
-| Measure noise | In the title bar. Opens a form with a camera selection, Gain, Offset and Measure. Nothing is saved until Save measurement is clicked and confirmed |
+| Cooling | The sensor temperature of the main camera, with Changing, Steady or Off, and the cooler power when the camera reports it. Set sends the temperature to hold, from -30 to 30 °C. The camera itself decides how fast it cools. Cooler On and Cooler Off switch the cooler. Warm Up, in the title bar, is not available yet |
+| Filter | The filter in place. Pick another one to turn the filter wheel. A dash means that there is no filter wheel |
+| Focus | The focuser position and temperature. In and Out move the focuser by the number of steps chosen in Step size. Refocus is not available yet |
+| Temperature graph | The temperatures of the camera and the focuser since the app was opened. A straight line for the camera means that it holds its temperature |
 
 ## Guiding panels
 
@@ -54,16 +55,48 @@ A table with the columns Camera and setting, Gain (e⁻/ADU) and Read noise (e�
 
 ## Calibration Library
 
+The library shows the picked camera's darks, biases, flats and noise at the same time. Each table has its name over it, and Darks, Biases and Flats also show how many frames there are. A kind with no frames reads None yet. In a narrow window the tables are one under the other.
+
 | Control | Action |
 | --- | --- |
-| Camera picker and refresh button | The picker selects the camera whose calibration sets are listed. The refresh button reads the library again |
-| Darks, Biases and Flats tabs | Each tab shows its count for that camera and a table of sets. Darks show Exposure, Offset, Temp, Count and Health. Biases show Gain, Offset, Count and Health. Flats show Filter, Gain, Offset, Count and Health |
+| Camera picker and refresh button | In the panel header. The picker selects the camera whose calibration sets are listed. The refresh button reads the library again |
+| Darks, Biases and Flats tables | Darks show Exposure, Gain, Offset, Temp, Count and Health. Biases show Gain, Offset, Count and Health. Flats show Telescope, Filter, Gain, Offset, Count and Health. A column that is empty for the camera is left out |
+| Noise table | Under the Flats table. The noise of the picked camera, one row for each setting: Gain, Offset, Temp, e⁻/ADU, Read noise (e⁻) and Status. e⁻/ADU is the number of electrons per step of the stored pixel value. Read noise is in electrons. Status is Measured, Partly measured or Tentative (a datasheet or assumed value) |
+| Measure Noise | In the panel header. Opens a window with Gain, Offset and Measure. The flats and biases in the library are read. Nothing is saved until you press Save |
 | Health | Reads OK, Warning or Not checked. Not checked means nothing could be judged, and does not indicate a good set. New sets read Not checked until a background measurement finishes |
 | Download Frames | In the panel header. Opens the [Download Frames dialog](window.md#download-frames-dialog) |
 
 ## Devices
 
-The Devices panel has one button for each INDI device. It reads No INDI devices connected. when none are found. Device Properties lists the properties of the selected device and allows editing them when telescope commands are allowed.
+The Devices panel lists each INDI device with Connected, Disconnected or Fault. Fault means that one of its settings is in alarm. Click a device to see its settings under the list, and to edit them when telescope commands are allowed. The main settings are listed first, and the rest are under Advanced. Click the device again, or the close button, to go back to Performance and Mount.
+
+## Performance
+
+How well the equipment did over the whole night: tonight so far while the Night menu is on Live, or the night you picked.
+
+| Line | Meaning |
+| --- | --- |
+| Guiding error | The typical guiding error. High means that it widens your stars by more than 10% |
+| Guiding frames lost | The share of guide frames with no usable star. High means more than on 9 of 10 of your earlier nights |
+| Tracking drift | How fast the target moved while it was tracked |
+| Polar alignment error | How far the mount's axis is from the pole of the sky |
+| Temperature change since focus | The largest change of temperature after an autofocus run. A large change moves the focus |
+| Time not imaging | The time between the first and the last picture that did not go into a picture that was kept, breaks included |
+
+A dash means that the value was not measured.
+
+## Mount
+
+Where the mount points right now. The panel is left out in a past night.
+
+| Line | Meaning |
+| --- | --- |
+| Pier side | Whether the telescope is on the east or west side of the mount |
+| Altitude | How high the telescope points above the horizon |
+| Room above lowest altitude | How far the telescope is above the lowest altitude in its safety limits. Low means 5 degrees or less, and Below limit means under it |
+| Meridian flip | The time until the mount swings the telescope to the other side, as it passes the north-south line of the sky |
+
+A dash means that the value is not known.
 
 ## Related settings
 
@@ -72,10 +105,10 @@ The Devices panel has one button for each INDI device. It reads No INDI devices 
 
 ## Summary
 
-- The Observatory Manager sets up and monitors the mount, camera profiles, guiding, calibration library and INDI devices.
+- The Observatory Manager sets up and monitors the mount, guiding, calibration library and INDI devices.
 - Controls that send a command to a device are grayed out while Ekos is in control.
 - The Night menu shows the data of a past night in the whole view.
-- The Devices panel lists the INDI devices and their properties.
+- The Devices panel shows how each device is doing, Performance how the equipment did over the night, and Mount where the telescope points.
 
 ## Sections
 

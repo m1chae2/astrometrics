@@ -47,7 +47,7 @@ class MountControlStatus(BaseModel):
     temperature: str = Field(default="-", description="Ambient temperature the equipment reports, or a dash.")
     humidity: str = Field(default="-", description="Ambient humidity the equipment reports, or a dash.")
     tracking_status: str = Field(
-        alias="trackingStatus", description='Such as "Tracking", "Idle" or "Parked".'
+        alias="trackingStatus", description='Such as "Tracking", "Slewing", "Idle" or "Parked".'
     )
     connection_status: str = Field(default="Disconnected", alias="connectionStatus")
     target_name: str | None = Field(

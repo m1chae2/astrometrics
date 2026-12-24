@@ -9,6 +9,7 @@ import { ControlPanel } from './ControlPanel';
 import type { CapabilityGate, TelescopeCapabilityGates } from './panels/TelescopeControlPanel';
 import { ObservatoryCapability } from '../common/types/backendTypes';
 import { IndiStatusPanel } from './IndiStatusPanel';
+import { useIsGuiding } from './hooks/useIsGuiding';
 import { useTargetContext } from '../common/context/TargetContext';
 import { useTelescopeStatus } from '../common/hooks/useTelescopeStatus';
 import { AddTargetModal } from '../common/components/AddTargetModal';
@@ -21,14 +22,10 @@ import { useReportModeReady } from '../common/utils/appBootReadiness';
 import { useCommandAvailability } from '../common/hooks/useCommandAvailability';
 import { useEquipmentConfiguration } from '../common/hooks/useEquipmentConfiguration';
 import { CommandGate, WhyUnavailableButton } from './CommandGate';
-import { IngestFramesModal } from '../common/components/IngestFramesModal';
-import { useIngestionManager } from '../common/hooks/useIngestionManager';
-import { OBSERVATORY_INGESTION_CHANNEL } from '../common/context/IngestionJobsContext';
 import { SessionPicker } from '../common/components/SessionPicker';
 import { callBackend } from '../common/services/backendApi';
 import { nightObservationsQueryKey } from '../common/queries/observationQueryKeys';
 import { Tabs, TabPanel, type TabDefinition } from '../common/components/Tabs';
-import { CAMERA_ALL } from '../common/hooks/targetListFiltering';
 import { ObservatoryNightContext } from './ObservatoryNightContext';
 import { useObservatoryNightPicker } from './hooks/useObservatoryNightPicker';
 
@@ -87,12 +84,6 @@ export const ObservatoryManager: React.FC = () => {
     // Which Targets tab is showing. The filter choices live in the shared filter state, so they
     // are kept when the user goes back to the List tab.
     const [targetsTab, setTargetsTab] = React.useState('list');
-    // A short line that says what the list shows, such as "Messier Catalog · Newest".
-    const activeFilterText = [
-        filterPanel.selectedCatalog,
-        filterPanel.selectedCamera === CAMERA_ALL ? null : filterPanel.selectedCamera,
-        filterPanel.sort,
-    ].filter(Boolean).join(' · ');
 
     // The night picker at the top of the view. Panels read the choice from the context below.
     const nightPicker = useObservatoryNightPicker();
@@ -122,6 +113,7 @@ export const ObservatoryManager: React.FC = () => {
     const { connected, activeJobs } = useAstrometrics();
     const isCapturing = activeJobs.some((job) => job.jobType === 'capture');
     useReportModeReady('Observatory Manager', connected);
+    const isGuiding = useIsGuiding();
 
     // Custom hook for control logic
     const {
@@ -135,23 +127,14 @@ export const ObservatoryManager: React.FC = () => {
     } = useObservatoryControl(forceReload);
 
     /**
-     * Selects a target when the user clicks it in the list. Download Frames, Slew to Target and
-     * Start Alignment all use the selected target, so both the selected and the pending id change.
+     * Selects a target when the user clicks it in the list. Slew to Target and
+     * Start Alignment both use the selected target, so both the selected and the pending id change.
      * @param targetId The id of the clicked target.
      */
     const handleTargetSelect = React.useCallback((targetId: string) => {
         setSelectedTarget(targetId);
         setPendingTarget(targetId);
     }, [setSelectedTarget, setPendingTarget]);
-
-    // The "Download Frames" window copies frames from the telescope to the library.
-    // It starts on the target the user has picked in the list.
-    const ingestion = useIngestionManager(selectedTarget, OBSERVATORY_INGESTION_CHANNEL);
-    const { openIngestModal, closeIngestModal, isIngestModalOpen, isActive: isDownloading } = ingestion;
-
-    // The download keeps running and finishes in `IngestionJobsContext` (which
-    // is always running), so nothing here has to stay awake while this display
-    // is hidden: it only shows the state.
 
     // Equipment commands also stay off while a past night is shown.
     const commandsDisabled = !availability.canCommand || !isLive;
@@ -167,7 +150,6 @@ export const ObservatoryManager: React.FC = () => {
         mount: gateFor(ObservatoryCapability.MOUNT_CONTROL),
         alignment: gateFor(ObservatoryCapability.PLATE_SOLVE_ALIGNMENT),
         guiding: gateFor(ObservatoryCapability.AUTOGUIDING),
-        focuser: gateFor(ObservatoryCapability.AUTOFOCUS),
         capture: gateFor(ObservatoryCapability.CAPTURE_ORCHESTRATION),
     };
 
@@ -232,11 +214,6 @@ export const ObservatoryManager: React.FC = () => {
                     className="observatory-targets-tabs"
                 />
                 <TabPanel idPrefix={TARGET_PANEL_TABS_ID_PREFIX} tabId="list" selected={targetsTab === 'list'}>
-                    {isLive && (
-                        <div className="observatory-targets-panel__active-filter" data-testid="active-filter">
-                            {activeFilterText}
-                        </div>
-                    )}
                     <RadioListFiltering
                         options={[]}
                         selectedOption=""
@@ -273,12 +250,6 @@ export const ObservatoryManager: React.FC = () => {
                         >
                             Add Target
                         </Button>
-                        <Button
-                            disabled={!isLive || !selectedTarget || isDownloading}
-                            onClick={openIngestModal}
-                        >
-                            {isDownloading ? 'Downloading…' : 'Download Frames'}
-                        </Button>
                         <CommandGate disabled={commandsDisabled} reason={commandsDisabledReason}>
                             <Button
                                 variant="primary"
@@ -307,6 +278,10 @@ export const ObservatoryManager: React.FC = () => {
             onUnpark={handlers.onUnpark}
             onStartCapture={() => handlers.onStartCapture(telemetry.targetName)}
             onStopCapture={handlers.onStopCapture}
+            onStartGuiding={handlers.onStartGuiding}
+            onStopGuiding={handlers.onStopGuiding}
+            isGuiding={isGuiding}
+            onSlewToCoordinates={handlers.onSlewToCoordinates}
             isCapturing={isCapturing}
             captureTargetName={telemetry.targetName}
             guidingHistory={telemetry.guidingHistory || []}
@@ -322,6 +297,9 @@ export const ObservatoryManager: React.FC = () => {
             commandsDisabled={commandsDisabled}
             commandsDisabledReason={commandsDisabledReason}
             capabilityGates={capabilityGates}
+            focuserGate={gateFor(ObservatoryCapability.AUTOFOCUS)}
+            // The cooler is set as a raw device property.
+            coolingGate={{ disabled: !canCommandAnything || !isLive, reason: commandsDisabledReason }}
             cameras={equipment.availableCameras}
             camerasLoading={equipment.loading}
             camerasError={equipment.error}
@@ -342,11 +320,6 @@ export const ObservatoryManager: React.FC = () => {
                 isOpen={isAddModalOpen}
                 onClose={() => setIsAddModalOpen(false)}
                 onAdd={handlers.onAddTargetSubmit}
-            />
-            <IngestFramesModal
-                isOpen={isIngestModalOpen}
-                onClose={closeIngestModal}
-                ingestionState={ingestion}
             />
             <GenericDisplayLayout
                 className="observatory-display-container"

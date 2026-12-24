@@ -37,10 +37,7 @@ const renderControl = (props: Partial<React.ComponentProps<typeof TelescopeContr
   render(
     <TelescopeControl
       isTracking
-      isParked={false}
       onSetTracking={vi.fn()}
-      onPark={vi.fn()}
-      onUnpark={vi.fn()}
       {...props}
     />,
   );
@@ -87,7 +84,7 @@ describe('Start Capture and Stop Capture buttons', () => {
 
     rerender(
       <TelescopeControl
-        isTracking isParked={false} onSetTracking={vi.fn()} onPark={vi.fn()} onUnpark={vi.fn()}
+        isTracking onSetTracking={vi.fn()}
         isCapturing onStartCapture={onStartCapture} onStopCapture={onStopCapture}
       />,
     );

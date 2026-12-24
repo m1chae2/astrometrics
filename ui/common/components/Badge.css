@@ -133,7 +133,7 @@
 .status-chip__details {
     /* Drawn on the page body and placed by StatusChip, so no panel clips it. */
     position: fixed;
-    z-index: 1000;
+    z-index: var(--z-popover);
     width: max-content;
     max-width: min(480px, calc(100vw - 16px));
     max-height: 60vh;

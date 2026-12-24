@@ -201,9 +201,11 @@ def test_the_service_feeds_the_watch_from_its_poll_only() -> None:
     service.get_status = lambda: next(statuses)
 
     for _ in range(3):
-        service.poll()
+        polled = service.poll()
 
     assert service.get_unasked_stop()["kind"] == "tracking_ended"
+    # The same stop is part of the status that the screens and the phone get.
+    assert polled["unaskedStop"] == service.get_unasked_stop()
 
 
 def test_a_watch_that_fails_leaves_the_poll_alone(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -17,7 +17,7 @@ origin check is defense in depth for the ordinary browser case.
 
 The token allows telescope control and settings changes, so
 ``/api/session-token`` gives it to this computer only (`is_loopback_peer` and
-`may_read_token`). A phone uses its own view-only key instead (see
+`may_read_token`). A phone uses its own key instead (see
 `backend.services.infrastructure.phone_access`).
 """
 

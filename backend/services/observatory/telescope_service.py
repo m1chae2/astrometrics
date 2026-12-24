@@ -258,7 +258,8 @@ class TelescopeService:
         """
         last_status = self._last_status
         if last_status is not None and time.monotonic() - self._last_status_at < self.poll_interval_seconds:
-            return copy.deepcopy(last_status)
+            # A command since the poll may have answered the stop.
+            return {**copy.deepcopy(last_status), "unaskedStop": self.get_unasked_stop()}
         return self.get_status()
 
     def poll(self) -> dict[str, Any]:
@@ -278,6 +279,13 @@ class TelescopeService:
             self._stop_watch.observe(data)
         except Exception:  # a status detail must never break the telescope poll
             logger.debug("Could not check for a stop of the mount", exc_info=True)
+        stop = self.get_unasked_stop()
+        if stop != data.get("unaskedStop"):
+            data["unaskedStop"] = stop
+            if self._last_status is not None:
+                self._last_status["unaskedStop"] = stop
+            if self._astrometrics_service:
+                self._astrometrics_service.update_telescope_state({"unaskedStop": stop})
         if self._auto_download_service:
             self._auto_download_service.on_camera_status(data.get("cameraStatus"), data.get("targetName"))
         return data
@@ -365,6 +373,7 @@ class TelescopeService:
             data["targetName"] = target_name
 
         data["frameCopy"] = self.get_frame_copy_status(target_name)
+        data["unaskedStop"] = self.get_unasked_stop()
 
         if self._astrometrics_service:
             self._astrometrics_service.update_telescope_state(data)

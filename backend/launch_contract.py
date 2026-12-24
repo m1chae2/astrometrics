@@ -107,7 +107,7 @@ class SourceChoice:
     source: str = REAL
 
 
-#: The port a phone connects to, for its view-only status feed.
+#: The port a phone connects to, for its status feed and commands.
 DEFAULT_PHONE_PORT = 5001
 
 #: Names another phone port, for a test or an isolated run.

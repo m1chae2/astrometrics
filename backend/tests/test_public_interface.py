@@ -19,8 +19,8 @@ from fastapi.routing import APIRoute, APIWebSocketRoute
 from starlette.routing import Mount, WebSocketRoute
 
 from backend.main_backend import app
-from backend.public_interface import PHONE_ROUTES, ROUTES, RPC_METHODS, UI_EVENTS
-from backend.routers import monitor_socket
+from backend.public_interface import PHONE_ROUTES, PHONE_RPC_METHODS, ROUTES, RPC_METHODS, UI_EVENTS
+from backend.routers import phone_socket
 from backend.routers.rpc_router import rpc_registry
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
@@ -110,10 +110,12 @@ def test_the_phone_server_mounts_exactly_its_declared_routes() -> None:
     """The phone's server serves `PHONE_ROUTES` and nothing else."""
     mounted = {
         ("websocket" if isinstance(route, WebSocketRoute) else type(route).__name__, route.path)
-        for route in monitor_socket._routes.routes
+        for route in phone_socket._routes.routes
     }
     assert mounted == {(route.kind, route.path) for route in PHONE_ROUTES}
-    assert not {route.path for route in PHONE_ROUTES} & {route.path for route in ROUTES}
+    # The paths are the desktop's on purpose; the ports and keys differ.
+    assert {route.path for route in PHONE_ROUTES} <= {route.path for route in ROUTES}
+    assert set(PHONE_RPC_METHODS) <= set(RPC_METHODS)
 
 
 def test_route_names_and_paths_are_unique() -> None:

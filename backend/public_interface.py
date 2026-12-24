@@ -11,7 +11,7 @@ It has two parts:
 * `ROUTES`, the few HTTP and WebSocket routes for what RPC cannot carry:
   the event and request WebSockets, the image and FITS file folders, and the
   start-up routes.
-* `PHONE_ROUTES`, the one WebSocket a phone uses, served on a port of its
+* `PHONE_ROUTES`, the two WebSockets a phone uses, served on a port of its
   own.
 * The launcher contract: the names and the choice file that a program which
   starts the backend (a launcher, such as ``simulator.launch``) shares with
@@ -148,7 +148,7 @@ RPC_METHODS: tuple[str, ...] = (
     "handoff:list_devices",
     "handoff:send_alert",
     "handoff:share_file",
-    # A phone's view-only access (the key shown in Settings). `get_access`
+    # A phone's access (the key shown in Settings). `get_access`
     # reads; `create_key` makes or replaces the key; `remove_key` deletes it.
     # All answer {key, hostName, address, port, isOpen, problem}. The port is
     # the phone's own port (see `PHONE_ROUTES`).
@@ -492,11 +492,36 @@ ROUTES: tuple[Route, ...] = (
 #: network, and serves nothing else. The main app does not serve these.
 PHONE_ROUTES: tuple[Route, ...] = (
     Route(
-        "monitorSocket",
-        "/ws/monitor",
+        "phoneEventsSocket",
+        "/ws/events",
         "websocket",
-        "Sends a phone the telescope status and running jobs; view only, opened by the phone key.",
+        "Sends a phone the state, handoff and library events; needs the phone key.",
     ),
+    Route(
+        "phoneRpcSocket",
+        "/ws/rpc",
+        "websocket",
+        "Answers the methods in PHONE_RPC_METHODS; needs the phone key.",
+    ),
+)
+
+#: The RPC methods a phone may call. Every other method is refused. The list
+#: grows as the phone app grows.
+PHONE_RPC_METHODS: tuple[str, ...] = (
+    "handoff:get_state",
+    "jobs:query",
+    "observatory:get_source",
+    "observatory:safety_status",
+    "target:get",
+    "telescope:abort_motion",
+    "telescope:alignment_start",
+    "telescope:alignment_stop",
+    "telescope:manual_move",
+    "telescope:park",
+    "telescope:set_slew_rate",
+    "telescope:set_tracking",
+    "telescope:status",
+    "telescope:unpark",
 )
 
 

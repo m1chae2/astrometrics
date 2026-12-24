@@ -64,8 +64,8 @@ async def pairing_info(request: Request) -> dict[str, Any]:
     -------
     info : `dict`
         The app name and version, the host and port, and the addresses of
-        the RPC route and, while the phone's port is open, of its status
-        WebSocket. It holds no secret.
+        the RPC route and, while the phone's port is open, of that port. It
+        holds no secret.
     """
     host_header = request.headers.get("host", "")
     server = container.phone_server
@@ -75,7 +75,7 @@ async def pairing_info(request: Request) -> dict[str, Any]:
     endpoints = {"rpc": f"http://{host}:{port}/api/rpc"}
     if server is not None and server.is_open:
         # The phone's own port, at the address a phone can reach.
-        endpoints["ws_monitor"] = f"ws://{detect_lan_ip()}:{server.port}/ws/monitor"
+        endpoints["phone"] = f"wss://{detect_lan_ip()}:{server.port}"
 
     return {
         "app": "Astrometrics",

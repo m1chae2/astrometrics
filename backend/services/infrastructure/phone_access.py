@@ -1,10 +1,10 @@
-"""Purpose: Keep the phone key, the secret that lets a phone watch the backend.
+"""Purpose: Keep the phone key, the secret a phone connects with.
 
-Description: A phone app may read the telescope status and the running jobs
-over ``/ws/monitor``, on a port of its own (see
+Description: A phone app uses some of the desktop's own calls and events,
+over TLS, on a port of its own (see `backend.routers.phone_socket` and
 `backend.services.infrastructure.phone_server`). It proves itself with the
-phone key. The key is its own
-secret: it is not the session token, and it opens nothing else.
+phone key. The key is its own secret: it is not the session token, and it
+opens nothing else.
 
 The key has 12 characters from an alphabet without look-alikes (no 0, O, 1, I
 or L), so a person can read it from the screen and type it. It is kept in
@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from backend.launch_contract import choice_file_path
+from backend.services.infrastructure import phone_certificate
 from backend.services.infrastructure.host_check import detect_lan_ip
 
 if TYPE_CHECKING:
@@ -202,8 +203,10 @@ class PhoneAccessService:
             ``key`` (``XXXX-XXXX-XXXX``, or `None` when there is none),
             ``hostName`` (this computer's ``.local`` name), ``address`` (its
             address on the local network, or `None`), ``port`` (the phone's
-            port), ``isOpen`` (whether a phone can connect now) and
-            ``problem`` (why not, when there is a key, else `None`).
+            port), ``fingerprint`` (of the certificate the phone trusts, or
+            `None` before there is one), ``isOpen`` (whether a phone can
+            connect now) and ``problem`` (why not, when there is a key,
+            else `None`).
         """
         key = read_key()
         address = detect_lan_ip()
@@ -213,6 +216,7 @@ class PhoneAccessService:
             "hostName": f"{socket.gethostname().split('.')[0]}.local",
             "address": None if address.startswith("127.") else address,
             "port": self._server.port,
+            "fingerprint": phone_certificate.fingerprint(),
             "isOpen": is_open,
             "problem": None if is_open or not key else self._server.problem,
         }

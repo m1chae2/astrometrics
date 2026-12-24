@@ -127,7 +127,7 @@ def test_pairing_info_endpoint_returns_metadata(client: TestClient) -> None:
     assert "session_token" not in data
     assert "rpc" in data["endpoints"]
     # The phone's port is closed in this test, so it is not offered.
-    assert "ws_monitor" not in data["endpoints"]
+    assert "phone" not in data["endpoints"]
     assert "ws_terminal" not in data["endpoints"]
 
 
@@ -191,4 +191,4 @@ def test_pairing_info_points_at_the_phone_port_while_it_is_open(
     server = SimpleNamespace(is_open=True, port=5099)
     monkeypatch.setattr(initialized_container, "phone_server", server)
     endpoints = client.get("/api/pairing-info").json()["endpoints"]
-    assert endpoints["ws_monitor"].endswith(":5099/ws/monitor")
+    assert endpoints["phone"].endswith(":5099")

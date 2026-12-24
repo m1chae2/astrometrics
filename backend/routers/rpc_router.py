@@ -80,7 +80,7 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "handoff:list_devices": ("handoff_service", "list_paired_devices"),
     "handoff:send_alert": ("handoff_service", "send_device_alert"),
     "handoff:share_file": ("handoff_service", "share_file_to_device"),
-    # A phone's view-only access: its key and how to reach this computer
+    # A phone's access: its key and how to reach this computer
     "phone:get_access": ("phone_access_service", "get_access"),
     "phone:create_key": ("phone_access_service", "create_key"),
     "phone:remove_key": ("phone_access_service", "remove_key"),

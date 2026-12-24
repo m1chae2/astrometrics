@@ -1,6 +1,5 @@
 /**
- * @fileoverview Service for phone access: the key that lets a phone see the telescope status and the
- * running jobs, and how the phone reaches this computer.
+ * @fileoverview Service for phone access: the key that a phone connects with, and how the phone reaches this computer.
  */
 
 import { callBackend } from './backendApi';
@@ -15,6 +14,8 @@ export interface PhoneAccess {
     address: string | null;
     /** The port the phone connects to. */
     port: number;
+    /** The SHA-256 of the certificate the phone trusts, or null before there is one. */
+    fingerprint: string | null;
     /** True while a phone can connect. */
     isOpen: boolean;
     /** Why a phone cannot connect, as a sentence, or null. */

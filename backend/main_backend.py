@@ -49,7 +49,8 @@ from astrometricslib.exceptions import AstrometricsError, ErrorInfo, StorageNotM
 from astrometricslib.jobs import DbLogHandler, SkipJobStoredRecords, close_interrupted_jobs, new_request_id
 from backend import startup
 from backend.container import container
-from backend.routers import monitor_socket, rpc_router, startup_routes, static_files, websockets
+from backend.routers import phone_socket, rpc_router, startup_routes, static_files, websockets
+from backend.services.infrastructure import phone_motion
 from backend.services.infrastructure.heavy_lane import (
     note_lane_ready,
     run_background,
@@ -192,11 +193,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     app.state.review_rewarm_task = asyncio.create_task(startup.keep_target_reviews_warm())
     # The phone's own port opens only while a phone key exists. A failure to
     # open it is shown in Settings and never stops the backend.
-    await container.phone_server.start(monitor_socket.phone_app, monitor_socket.connected_phones)
+    await container.phone_server.start(phone_socket.phone_app, phone_socket.connected_phones)
     try:
         yield
     finally:
         await container.phone_server.close()
+        # A held arrow is stopped before the mount's services go.
+        await phone_motion.finish_stops()
         app.state.telemetry_task.cancel()
         # A warm-up step that has not started yet must not start while the
         # services are stopping. One that is running ends on its own.

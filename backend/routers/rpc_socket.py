@@ -6,12 +6,14 @@ socket has no such limit. The app sends ``{"id", "method", "params"}``; the
 backend answers ``{"id", "result"}`` or ``{"id", "error"}``, in whatever order
 the calls finish. Each call runs through `dispatch_rpc`, the same function
 ``POST /api/rpc`` uses, so lanes, timing and errors match. The caller has
-already passed `authorize_websocket`.
+already passed `authorize_websocket`. A phone's requests are served here too
+(`backend.routers.phone_socket`), with its own checks around each call.
 """
 
 import asyncio
 import json
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import WebSocket, WebSocketDisconnect
@@ -55,7 +57,13 @@ def _parse_call(text: str) -> tuple[int, str, dict[str, Any]] | None:
 
 
 async def _answer_call(
-    websocket: WebSocket, slots: asyncio.Semaphore, call_id: int, method: str, params: dict[str, Any]
+    websocket: WebSocket,
+    slots: asyncio.Semaphore,
+    dispatch: Callable,
+    send_timeout: float | None,
+    call_id: int,
+    method: str,
+    params: dict[str, Any],
 ) -> None:
     """Run one call and send its reply, then free its place.
 
@@ -65,6 +73,10 @@ async def _answer_call(
         The connection to reply on.
     slots : `asyncio.Semaphore`
         Holds one place per call in flight; released here.
+    dispatch : callable
+        Runs the call, as `dispatch_rpc` does.
+    send_timeout : `float` or `None`
+        Seconds to wait for the client to take the reply.
     call_id : `int`
         The ``id`` the app sent, echoed in the reply.
     method : `str`
@@ -73,19 +85,21 @@ async def _answer_call(
         The parameters of the call.
     """
     try:
-        outcome = await dispatch_rpc(method, params, lambda result: encode_rpc_socket_reply(call_id, result))
+        outcome = await dispatch(method, params, lambda result: encode_rpc_socket_reply(call_id, result))
         if outcome.error is not None:
             text = encode_rpc_socket_reply(call_id, error=outcome.error.model_dump(by_alias=True))
         else:
             text = outcome.body
-        await websocket.send_text(text)
+        await asyncio.wait_for(websocket.send_text(text), send_timeout)
     except Exception:
         logger.debug("Could not send the reply to %s (call %s)", method, call_id, exc_info=True)
     finally:
         slots.release()
 
 
-async def serve_rpc_socket(websocket: WebSocket) -> None:
+async def serve_rpc_socket(
+    websocket: WebSocket, dispatch: Callable | None = None, send_timeout: float | None = None
+) -> None:
     """Accept the connection and answer calls until the app disconnects.
 
     Each message runs as its own task, so a slow call does not hold up later
@@ -97,6 +111,10 @@ async def serve_rpc_socket(websocket: WebSocket) -> None:
     ----------
     websocket : `~fastapi.WebSocket`
         The client connection, already authorized.
+    dispatch : callable, optional
+        Runs each call in the order received. Default: `dispatch_rpc`.
+    send_timeout : `float`, optional
+        Seconds to wait for the client to take a reply. Default: no limit.
     """
     await websocket.accept()
     slots = asyncio.Semaphore(MAX_IN_FLIGHT_CALLS)
@@ -107,7 +125,9 @@ async def serve_rpc_socket(websocket: WebSocket) -> None:
             if call is None:
                 continue
             await slots.acquire()
-            task = asyncio.create_task(_answer_call(websocket, slots, *call))
+            task = asyncio.create_task(
+                _answer_call(websocket, slots, dispatch or dispatch_rpc, send_timeout, *call)
+            )
             tasks.add(task)
             task.add_done_callback(tasks.discard)
     except WebSocketDisconnect:

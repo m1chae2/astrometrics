@@ -271,7 +271,7 @@ export interface ActionRegistry {
     "telescope:alignment_stop": { payload: Record<string, never>; response: boolean };
     "telescope:sync_logs": { payload: Record<string, never>; response: { status: string; guideLogsDownloaded: number; guidingSamplesIngested: number; fitsSolvesRecorded: number; message: string } };
 
-    // A phone's view-only access
+    // A phone's access
     "phone:get_access": { payload: Record<string, never>; response: import('./phoneAccessService').PhoneAccess };
     "phone:create_key": { payload: Record<string, never>; response: import('./phoneAccessService').PhoneAccess };
     "phone:remove_key": { payload: Record<string, never>; response: import('./phoneAccessService').PhoneAccess };

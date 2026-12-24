@@ -1,6 +1,6 @@
 /**
- * @fileoverview PhoneAccessControl: the "Phone" part of the General settings. It creates, shows (also
- * as a QR code) and removes the key that lets a phone watch the telescope and the jobs. The key only lets a phone watch.
+ * @fileoverview PhoneAccessControl: the "Phone" part of the General settings. It creates and removes the
+ * key that lets a phone watch and control the telescope, and shows it as a QR code.
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
@@ -15,8 +15,8 @@ import {
 import { buildPhoneLink } from '../utils/phoneLink';
 
 /**
- * Shows the "Phone" settings. Without a key it offers to create one. With a key it shows what to type
- * into the phone, and offers a new key or no key.
+ * Shows the "Phone" settings. Without a key it offers to create one. With a key it shows the code to
+ * scan with the phone, and offers a new key or no key.
  * @return The section.
  */
 export const PhoneAccessControl: React.FC = () => {
@@ -54,8 +54,9 @@ export const PhoneAccessControl: React.FC = () => {
             )}
             {access && (
                 <p className="settings__help-text">
-                    Watch the telescope and running jobs from a phone on your home network. The phone app
-                    can also control the telescope.
+                    Use a phone on your home network to watch the telescope and running jobs, and to move and
+                    control the telescope. Anyone who has the code can do the same. The connection is
+                    encrypted.
                 </p>
             )}
             {access && !access.key && (
@@ -65,13 +66,13 @@ export const PhoneAccessControl: React.FC = () => {
             )}
             {access?.key && (
                 <>
-                    {access.isOpen ? (
+                    {access.isOpen && access.fingerprint ? (
                         <>
                             <p className="settings__help-text">Scan this code with the phone app.</p>
                             {/* No title: it would show a tooltip, and the label must not hold the key. */}
                             <QRCodeSVG
                                 className="settings__qr"
-                                value={buildPhoneLink(access, access.key)}
+                                value={buildPhoneLink(access, access.key, access.fingerprint)}
                                 size={180}
                                 level="M"
                                 marginSize={4}
@@ -83,20 +84,7 @@ export const PhoneAccessControl: React.FC = () => {
                     ) : (
                         <p className="settings__help-text">{access.problem}</p>
                     )}
-                    <p className="settings__help-text">
-                        Or enter these in the phone app. A new key makes the old one stop working.
-                    </p>
-                    <dl className="settings__details">
-                        <dt>Host name</dt>
-                        <dd>{access.hostName}</dd>
-                        <dt>Address</dt>
-                        <dd>{access.address ?? 'No network address'}</dd>
-                        <dt>Port</dt>
-                        <dd>{access.port}</dd>
-                        <dt>Key</dt>
-                        <dd>{access.key}</dd>
-                    </dl>
-                    <p className="settings__help-text">A firewall on this computer may have to allow the port.</p>
+                    <p className="settings__help-text">A new key makes the old code stop working. A firewall on this computer may have to allow port {access.port}.</p>
                     <div className="settings__action-row">
                         <Button fit disabled={busy} onClick={() => change(createPhoneKey)}>New key</Button>
                         <Button fit variant="danger" disabled={busy} onClick={() => change(removePhoneKey)}>

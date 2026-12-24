@@ -1,8 +1,10 @@
 """Purpose: Run the phone's own small server, on its own port.
 
 Description: A phone connects to a second web server inside the backend
-process. It serves ``/ws/monitor`` and nothing else, so the rest of the
-backend stays closed to the network. It answers only computers on the local
+process. It speaks TLS with this computer's own certificate
+(`backend.services.infrastructure.phone_certificate`) and serves only the
+phone's two WebSockets, so the rest of the backend stays closed to the
+network. It answers only computers on the local
 network. It listens on every network address, on
 port 5001 unless ``ASTROMETRICS_PHONE_PORT`` names another one.
 
@@ -21,6 +23,7 @@ import errno
 import logging
 import os
 import socket
+import ssl
 from collections.abc import Callable, Coroutine, Generator
 from typing import Any
 
@@ -28,11 +31,12 @@ import uvicorn
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
 from backend.launch_contract import PHONE_PORT_VARIABLE, phone_port
-from backend.services.infrastructure import phone_access, session_auth
+from backend.services.infrastructure import phone_access, phone_certificate, session_auth
 
 logger = logging.getLogger(__name__)
 
-#: Seconds a new connection has to finish its handshake.
+#: Seconds a new connection has for the TLS handshake, and then again for the
+#: WebSocket handshake.
 HANDSHAKE_SECONDS = 10.0
 
 #: Seconds to wait for connected phones to be closed after the key is removed.
@@ -82,6 +86,40 @@ class _Server(uvicorn.Server):
             Control, while the server runs.
         """
         yield
+
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        """Listen with a time limit on the TLS handshake.
+
+        Uvicorn's own start gives that handshake asyncio's 60 s and has no
+        setting for it, so the listening is done here. The phone's server has
+        no lifespan steps to run.
+        """
+        config = self.config
+
+        def create_protocol() -> asyncio.Protocol:
+            """Make the protocol of one connection.
+
+            Returns
+            -------
+            protocol : `asyncio.Protocol`
+                The HTTP protocol, before any upgrade.
+            """
+            return _HandshakeDeadlineProtocol(
+                config=config, server_state=self.server_state, app_state=self.lifespan.state
+            )
+
+        loop = asyncio.get_running_loop()
+        self.servers = [
+            await loop.create_server(
+                create_protocol,
+                sock=listener,
+                ssl=config.ssl,
+                ssl_handshake_timeout=HANDSHAKE_SECONDS,
+                backlog=config.backlog,
+            )
+            for listener in sockets or []
+        ]
+        self.started = True
 
     async def on_tick(self, counter: int) -> bool:
         """Also stop once the key is gone and every phone has left.
@@ -182,7 +220,7 @@ class PhoneServer:
         Parameters
         ----------
         app : `~typing.Any`
-            The ASGI application that serves ``/ws/monitor``.
+            The ASGI application that serves the phone's sockets.
         connected : callable
             Gives the number of phones connected now.
         """
@@ -199,6 +237,11 @@ class PhoneServer:
                 return
             port = self.port
             try:
+                certificate = phone_certificate.ensure_certificate()
+            except OSError as error:
+                self._report("The certificate for the phone port could not be saved.", error)
+                return
+            try:
                 listener = _listening_socket(port)
             except OSError as error:
                 in_use = error.errno == errno.EADDRINUSE
@@ -212,6 +255,8 @@ class PhoneServer:
             try:
                 config = uvicorn.Config(
                     self._app,
+                    ssl_certfile=certificate,
+                    ssl_version=ssl.PROTOCOL_TLS_SERVER,
                     # The main server has set up logging; leave it alone.
                     log_config=None,
                     access_log=False,
@@ -220,7 +265,7 @@ class PhoneServer:
                     lifespan="off",
                     http=_HandshakeDeadlineProtocol,
                     ws="websockets-sansio",
-                    # A phone sends nothing, so small limits are enough.
+                    # A phone sends short requests only, so small limits do.
                     ws_max_size=4096,
                     ws_max_queue=4,
                     h11_max_incomplete_event_size=8192,

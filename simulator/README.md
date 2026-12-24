@@ -17,7 +17,6 @@ Terms are defined in the [glossary](../documentation/Glossary.md).
 
 - **The real library is never written.** A session is refused if its settings name a real folder.
 - **Nothing leaves this computer.** The session ends if the app's backend has a connection to another computer. A phone that connects to the app's phone port is let through.
-- **A phone can use the simulated telescope.** The INDI server listens on the home network, on port 7630 (another one if 7630 is taken). It has no password. It is not part of the backend, so a phone connecting to it does not end the session.
 - **A failed simulator never falls back to the real telescope.** The app then runs with no telescope and shows SIMULATOR FAILED.
 - **Drawn frames are marked.** Their noise and depth do not describe a real sky, so their quality measurements carry a warning.
 - **The app does not depend on this folder.** A change to the app must also help a real observatory.

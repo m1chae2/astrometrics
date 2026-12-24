@@ -54,6 +54,7 @@ class AstrometricsService:
                 "humidity": "0.0",
                 "filter": "None",
                 "focuserPosition": 0,
+                "unaskedStop": None,
             },
             "processing": [],
             "health": {

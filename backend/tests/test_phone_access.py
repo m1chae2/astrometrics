@@ -1,6 +1,6 @@
 """Purpose: Tests for the phone key, its file and the ``phone:`` calls.
 
-Description: The phone key is a separate, view-only secret. No key exists
+Description: The phone key is a separate secret. No key exists
 until the user creates one, a damaged file means there is none, and the file
 is readable by its owner only.
 """

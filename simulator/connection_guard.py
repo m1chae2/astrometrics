@@ -10,8 +10,8 @@ The check reads ``/proc`` for the process and everything it started, then
 asks ``ss`` for the TCP and UDP sockets and keeps those whose peer address is
 not a loopback address (`astrometricslib.drivers.is_loopback_host`).
 One kind is let through when the caller names its port: a phone that connects
-to the app's view-only phone port. It calls in and commands nothing, so it
-cannot take the simulator to a real telescope.
+to the app's phone port. It calls in, and what it commands goes to the
+backend's own telescope, which here is the simulated one.
 A UDP socket with no peer (a listener) is not a connection and is skipped.
 It needs no root rights and opens no connection itself.
 

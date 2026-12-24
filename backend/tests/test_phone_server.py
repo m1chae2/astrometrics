@@ -7,11 +7,14 @@ observatory unless the port is named.
 """
 
 import asyncio
+import base64
+import hashlib
 import json
 import logging
 import os
 import signal
 import socket
+import ssl
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- starts the backend
 import sys
 import time
@@ -30,10 +33,9 @@ from backend.launch_contract import (
     REAL_CONFIG_HOME_VARIABLE,
     SIMULATED,
 )
-from backend.routers import monitor_socket
-from backend.services.infrastructure import phone_access, phone_server
+from backend.routers import phone_socket
+from backend.services.infrastructure import phone_access, phone_certificate, phone_server
 from backend.services.infrastructure.phone_access import PhoneAccessService
-from backend.services.infrastructure.phone_monitor import MonitorFeed
 from backend.services.infrastructure.phone_server import PhoneServer
 
 pytestmark = pytest.mark.anyio
@@ -76,21 +78,19 @@ def port(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> int:
     number = _free_port()
     monkeypatch.setenv(REAL_CONFIG_HOME_VARIABLE, str(tmp_path))
     monkeypatch.setenv(PHONE_PORT_VARIABLE, str(number))
-    monkeypatch.setattr(monitor_socket, "CHECK_SECONDS", 0.02)
+    monkeypatch.setattr(phone_socket, "CHECK_SECONDS", 0.02)
     return number
 
 
 @pytest.fixture
-async def server(initialized_container: Container, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator:
-    """Give a phone server over a pretend feed, and close it afterwards.
+async def server(initialized_container: Container) -> AsyncIterator:
+    """Give a phone server, and close it afterwards.
 
     Yields
     ------
     server : `PhoneServer`
         A server that is not started.
     """
-    feed = MonitorFeed(read_jobs=list, read_telescope=lambda: None)
-    monkeypatch.setattr(initialized_container, "phone_monitor_feed", feed)
     held = PhoneServer()
     yield held
     await held.close()
@@ -98,11 +98,25 @@ async def server(initialized_container: Container, monkeypatch: pytest.MonkeyPat
 
 async def _start(server: PhoneServer) -> None:
     """Start the server as the backend's lifespan does."""
-    await server.start(monitor_socket.phone_app, monitor_socket.connected_phones)
+    await server.start(phone_socket.phone_app, phone_socket.connected_phones)
+
+
+def _pinned_context() -> ssl.SSLContext:
+    """Trust the computer's own certificate and nothing else, as a phone does.
+
+    Returns
+    -------
+    context : `ssl.SSLContext`
+        A client context that does not check names.
+    """
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.load_verify_locations(phone_certificate.certificate_path())
+    return context
 
 
 def _connect(port: int, key: str) -> websockets.connect:
-    """Connect like a phone.
+    """Connect to the events like a phone.
 
     Returns
     -------
@@ -110,8 +124,9 @@ def _connect(port: int, key: str) -> websockets.connect:
         The connection, to use with ``async with``.
     """
     return websockets.connect(
-        f"ws://127.0.0.1:{port}/ws/monitor",
+        f"wss://127.0.0.1:{port}/ws/events",
         additional_headers={"Authorization": f"Bearer {key}"},
+        ssl=_pinned_context(),
         proxy=None,
     )
 
@@ -152,7 +167,11 @@ async def test_the_port_opens_at_start_when_there_is_a_key(server: PhoneServer, 
     assert server.is_open
     assert [signal.getsignal(number) for number in (signal.SIGINT, signal.SIGTERM)] == handlers
     async with _connect(port, key) as connection:
-        assert json.loads(await connection.recv())["version"] == 1
+        first = json.loads(await connection.recv())
+        assert first["action"] == "system_state_update"
+        sent = connection.transport.get_extra_info("ssl_object").getpeercert(binary_form=True)
+    digest = base64.urlsafe_b64encode(hashlib.sha256(sent).digest()).decode().rstrip("=")
+    assert PhoneAccessService(server).get_access()["fingerprint"] == digest
     await server.close()
     assert not _is_listening(port)
 
@@ -246,12 +265,12 @@ async def test_a_server_that_fails_is_reported_and_contained(
 async def test_a_silent_connection_is_dropped(
     server: PhoneServer, port: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A connection that never finishes its handshake ends."""
+    """A connection that never finishes its TLS handshake ends."""
     monkeypatch.setattr(phone_server, "HANDSHAKE_SECONDS", 0.2)
     phone_access.create_key()
     await _start(server)
     reader, writer = await asyncio.open_connection("127.0.0.1", port)
-    writer.write(b"GET /ws/monitor HTTP/1.1\r\n")
+    writer.write(b"\x16\x03\x01")
     async with asyncio.timeout(3):
         try:
             assert await reader.read() == b""
@@ -263,11 +282,11 @@ async def test_a_silent_connection_is_dropped(
 async def test_a_stranger_is_dropped_on_connecting(
     server: PhoneServer, port: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An address that is not local is dropped before it says anything."""
+    """An address that is not local is dropped before it asks for anything."""
     phone_access.create_key()
     await _start(server)
     monkeypatch.setattr(phone_server.session_auth, "is_local_peer", MagicMock(return_value=False))
-    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    reader, writer = await asyncio.open_connection("127.0.0.1", port, ssl=_pinned_context())
     async with asyncio.timeout(3):
         try:
             assert await reader.read() == b""
@@ -339,3 +358,28 @@ async def test_the_backend_stops_with_a_phone_connected(port: int) -> None:
         if process.poll() is None:
             process.kill()
             process.wait()
+
+
+async def test_the_certificate_is_kept_and_private(server: PhoneServer) -> None:
+    """A new key keeps the certificate; only the owner reads its key."""
+    await _start(server)
+    service = PhoneAccessService(server)
+    first = await asyncio.to_thread(service.create_key)
+    await asyncio.to_thread(service.remove_key)
+    second = await asyncio.to_thread(service.create_key)
+    assert first["fingerprint"] == second["fingerprint"]
+    assert len(first["fingerprint"]) == 43
+    if sys.platform != "win32":
+        assert phone_certificate.certificate_path().stat().st_mode & 0o777 == 0o600
+
+
+async def test_plain_text_gets_nothing(server: PhoneServer, port: int) -> None:
+    """Without TLS there is no connection."""
+    key = phone_access.create_key()
+    await _start(server)
+    with pytest.raises((websockets.InvalidMessage, OSError)):
+        await websockets.connect(
+            f"ws://127.0.0.1:{port}/ws/events",
+            additional_headers={"Authorization": f"Bearer {key}"},
+            proxy=None,
+        )

@@ -15,7 +15,7 @@ vi.mock('../common/services/phoneAccessService', () => ({
 }));
 
 const WITHOUT_KEY = {
-    key: null, hostName: 'obs.local', address: '192.168.1.9', port: 5001, isOpen: false, problem: null,
+    key: null, hostName: 'obs.local', address: '192.168.1.9', port: 5001, fingerprint: 'a-b_c', isOpen: false, problem: null,
 };
 const WITH_KEY = { ...WITHOUT_KEY, key: 'ABCD-EFGH-2345', isOpen: true };
 
@@ -26,22 +26,19 @@ describe('PhoneAccessControl', () => {
         vi.clearAllMocks();
     });
 
-    it('creates a key, shows the details and removes it', async () => {
+    it('creates a key, shows the code and removes it', async () => {
         vi.mocked(createPhoneKey).mockResolvedValue(WITH_KEY);
         vi.mocked(removePhoneKey).mockResolvedValue(WITHOUT_KEY);
         render(<PhoneAccessControl />);
 
         fireEvent.click(await screen.findByRole('button', { name: 'Create key' }));
-        expect(await screen.findByText('ABCD-EFGH-2345')).toBeTruthy();
-        expect(screen.getByText('obs.local')).toBeTruthy();
-        expect(screen.getByText('192.168.1.9')).toBeTruthy();
-        expect(screen.getByText('5001')).toBeTruthy();
-        const code = screen.getByRole('img', { name: 'QR code that sets up the phone app' });
-        // The key is in the code only: not in a title or a label.
+        const code = await screen.findByRole('img', { name: 'QR code that sets up the phone app' });
+        // The key is in the code only: not in a title, a label or the text.
         expect(code.outerHTML).not.toContain('ABCD-EFGH-2345');
         expect(code.querySelector('title')).toBeNull();
+        expect(screen.queryByText('ABCD-EFGH-2345')).toBeNull();
         expect(screen.getByText(/firewall/)).toBeTruthy();
-        expect(screen.getByText(/old one stop working/)).toBeTruthy();
+        expect(screen.getByText(/old code stop working/)).toBeTruthy();
         fireEvent.click(screen.getByRole('button', { name: 'Remove key' }));
         expect(await screen.findByRole('button', { name: 'Create key' })).toBeTruthy();
     });
@@ -52,7 +49,6 @@ describe('PhoneAccessControl', () => {
         render(<PhoneAccessControl />);
         expect(await screen.findByText(problem)).toBeTruthy();
         expect(screen.queryByRole('img')).toBeNull();
-        expect(screen.getByText('ABCD-EFGH-2345')).toBeTruthy();
         expect(screen.getByRole('button', { name: 'New key' })).toBeTruthy();
     });
 });

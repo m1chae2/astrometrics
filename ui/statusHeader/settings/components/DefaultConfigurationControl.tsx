@@ -32,11 +32,8 @@ export const DefaultConfigurationControl: React.FC = () => {
                 placeholder={choices ? 'Choose a configuration' : 'Loading'}
                 disabled={!choices || saving || options.length === 0}
             />
-            <div className="settings__help" style={{ marginLeft: 0 }}>
-                The configuration used where information is missing, and the one the screens open on.
-                It is also the equipment on the telescope when the settings list it.
-            </div>
-            {error && <div className="settings__help" role="alert" style={{ marginLeft: 0 }}>{error}</div>}
+            <div className="settings__help">Used when a frame does not say what took it.</div>
+            {error && <div className="settings__help" role="alert">{error}</div>}
         </div>
     );
 };

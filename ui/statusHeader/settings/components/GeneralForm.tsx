@@ -5,7 +5,6 @@ import { NumberInput } from '../../../common/components/NumberInput';
 import { PopoverSelect } from '../../../common/components/PopoverSelect';
 import { ConfigData } from '../utils/configUtils';
 import { DISPLAY_DEFINITIONS, isDisplayEnabled } from '../../../common/constants/displayFlags';
-import { PhoneAccessControl } from './PhoneAccessControl';
 
 interface GeneralFormProps {
     secondaryWindowEnabled: boolean;
@@ -80,10 +79,6 @@ export const GeneralForm: React.FC<GeneralFormProps> = ({
                         onChange={(e) => handleConfigChange(IMAGE_LIBRARY_SECTION, 'path', e.target.value)}
                         disabled={loadingConfig}
                     />
-                    <div className="settings__help">
-                        Absolute path to your image library. Captured frames live in a
-                        "frames" subfolder underneath this path.
-                    </div>
                 </label>
 
                 <div className="settings__action-section">
@@ -108,9 +103,6 @@ export const GeneralForm: React.FC<GeneralFormProps> = ({
                             </div>
                         )}
                     </div>
-                    <p className="settings__help-text">
-                        Scans all local folders (lights, darks, flats, biases) and synchronizes the index files.
-                    </p>
                     <label className="settings__field">
                         <span className="settings__label">Keep Log Lines (days)</span>
                         <NumberInput
@@ -120,9 +112,7 @@ export const GeneralForm: React.FC<GeneralFormProps> = ({
                             onChange={(e) => handleConfigChange(LOGS_SECTION, 'retention_days', e.target.value)}
                             disabled={loadingConfig}
                         />
-                        <div className="settings__help">
-                            How long the app keeps info and debug log lines. 0 keeps them forever.
-                        </div>
+                        <div className="settings__help">0 keeps them forever.</div>
                     </label>
                     <label className="settings__field">
                         <span className="settings__label">Keep Warnings and Errors (days)</span>
@@ -133,14 +123,10 @@ export const GeneralForm: React.FC<GeneralFormProps> = ({
                             onChange={(e) => handleConfigChange(LOGS_SECTION, 'warning_retention_days', e.target.value)}
                             disabled={loadingConfig}
                         />
-                        <div className="settings__help">
-                            How long the app keeps warning and error log lines. 0 keeps them forever.
-                        </div>
+                        <div className="settings__help">0 keeps them forever.</div>
                     </label>
                 </div>
             </div>
-
-            <PhoneAccessControl />
         </div>
     );
 };

@@ -88,9 +88,7 @@ export const ObservatoryForm: React.FC<ObservatoryFormProps> = ({
                         onChange={(e) => handleConfigChange(FILTERS_SECTION, 'available', e.target.value)}
                         disabled={loadingConfig}
                     />
-                    <div className="settings__help">
-                        Comma-separated filter names, matching what the filter wheel is actually loaded with.
-                    </div>
+                    <div className="settings__help">Separate the names with commas.</div>
                 </label>
             </div>
 
@@ -101,12 +99,7 @@ export const ObservatoryForm: React.FC<ObservatoryFormProps> = ({
                     label="Allow Telescope Commands (Disable Safe Mode)"
                     checked={controllerModeEnabled} onChange={(e) => onSetControlMode(e.target.checked)} disabled={loadingConfig || isChangingControlMode}
                 />
-                <div className="settings__help">
-                    Enable this to let this system command your telescope directly ("controller mode") instead
-                    of only watching and computing alongside your existing control software ("monitoring
-                    mode"). A capability not yet eligible for controller mode is reported, not silently
-                    skipped or forced -- see the notification after toggling.
-                </div>
+                <div className="settings__help settings__help--checkbox">When off, the app only watches the telescope.</div>
             </div>
         </div>
     );

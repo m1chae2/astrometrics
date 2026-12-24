@@ -83,7 +83,7 @@ export const SettingsCollectionEditor: React.FC<SettingsCollectionEditorProps> =
     return (
         <div className="settings__collection">
             {itemNames.length === 0 && (
-                <div className="settings__help" style={{ marginLeft: 0 }}>None configured yet.</div>
+                <div className="settings__help">None configured yet.</div>
             )}
             {itemNames.map((name) => {
                 const section = `${itemSectionPrefix}${name}`;

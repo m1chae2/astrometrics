@@ -4,13 +4,14 @@ import { ObservatoryForm } from './components/ObservatoryForm';
 import { EquipmentForm } from './components/EquipmentForm';
 import { ProcessingForm } from './components/ProcessingForm';
 import { AdvancedForm } from './components/AdvancedForm';
+import { PhoneAccessControl } from './components/PhoneAccessControl';
 import { useSettingsLogic } from './hooks/useSettingsLogic';
 import { Button } from '../../common/components/Button';
 
 import { Skeleton } from '../../common/components/Skeleton';
 type LogicResult = ReturnType<typeof useSettingsLogic>;
 
-const SETTINGS_TABS = ['General', 'Observatory', 'Equipment', 'Processing', 'Advanced'] as const;
+const SETTINGS_TABS = ['General', 'Observatory', 'Equipment', 'Processing', 'Phone', 'Advanced'] as const;
 
 interface SettingsLayoutProps extends LogicResult {
     open: boolean; // needed for focus effect dependency if re-opening? Main wrapper handles mount.
@@ -136,6 +137,7 @@ export const SettingsLayout: React.FC<SettingsLayoutProps> = ({
                                     loadingConfig={loadingConfig}
                                 />
                             )}
+                            {activeConfigTab === 'Phone' && <PhoneAccessControl />}
                             {activeConfigTab === 'Advanced' && (
                                 <AdvancedForm
                                     configData={configData}
@@ -146,21 +148,24 @@ export const SettingsLayout: React.FC<SettingsLayoutProps> = ({
                         </>
                     )}
 
-                        <div className="settings__footer">
-                            <Button
-                                fit
-                                onClick={handleRevertBackend}
-                            >
-                                Revert
-                            </Button>
-                            <Button
-                                variant="primary"
-                                fit
-                                onClick={handleSaveBackend}
-                            >
-                                Save
-                            </Button>
-                        </div>
+                        {/* A phone key takes effect at once, so there is nothing to save there. */}
+                        {activeConfigTab !== 'Phone' && (
+                            <div className="settings__footer">
+                                <Button
+                                    fit
+                                    onClick={handleRevertBackend}
+                                >
+                                    Revert
+                                </Button>
+                                <Button
+                                    variant="primary"
+                                    fit
+                                    onClick={handleSaveBackend}
+                                >
+                                    Save
+                                </Button>
+                            </div>
+                        )}
                     </div>
                 </div>
             </div>

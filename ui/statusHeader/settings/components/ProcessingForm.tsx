@@ -27,10 +27,7 @@ export const ProcessingForm: React.FC<ProcessingFormProps> = ({
                     disabled={loadingConfig}
                     spellCheck={false}
                 />
-                <div className="settings__help">
-                    From https://nova.astrometry.net/api_help. Only an image with no
-                    sky position in its header uses it; Siril solves the rest.
-                </div>
+                <div className="settings__help">Get one at nova.astrometry.net/api_help.</div>
             </label>
 
             <label className="settings__field">
@@ -41,9 +38,7 @@ export const ProcessingForm: React.FC<ProcessingFormProps> = ({
                     disabled={loadingConfig}
                     spellCheck={false}
                 />
-                <div className="settings__help">
-                    The Siril CLI command, e.g. "siril-cli" for an apt install.
-                </div>
+                <div className="settings__help">For example, siril-cli.</div>
             </label>
         </div>
     );

@@ -697,6 +697,12 @@
   margin-top: var(--space-2);
 }
 
+/* Keeps a label apart from the field above it. */
+.settings__divider > .settings__field + .settings__field:not(.settings__field--row),
+.settings__action-section > .settings__field + .settings__field {
+  margin-top: var(--space-3);
+}
+
 .settings__field--row,
 .settings__field--checkbox {
   flex-direction: row;
@@ -724,22 +730,20 @@
 
 .settings__help {
   margin-top: 4px;
-  margin-left: 26px;
   font-size: var(--small-font-size);
   color: color-mix(in srgb, var(--white) 50%, transparent);
   line-height: 1.4;
+}
+
+/* Under a check box the text lines up with the label, not with the box. */
+.settings__help--checkbox {
+  margin-left: 26px;
 }
 
 .settings__error {
   margin-top: 6px;
   color: var(--accent-red);
   font-size: var(--compact-font-size);
-}
-
-.settings__stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
 }
 
 .settings__qr {

@@ -157,6 +157,8 @@ _PAUSE_RETRY_SECONDS = 10.0
 """How long a pause waits for the next picture, long enough for a download, a
 dither and its settling."""
 
+_STOPPED_START = "Stopped before the night was sent."
+
 _DITHER_PAUSE_SECONDS = 90.0
 """The longest a pause waits for a dither and its settling to end."""
 
@@ -317,8 +319,10 @@ def _targets(
     darks : `list` [`DarkRow`]
         The dark frames of the plan still to take, equal ones once.
     """
-    # Each block: target id, its rows and the earliest start asked for.
-    blocks: list[tuple[str, list[plan_files.PlanExposure], list[datetime | None]]] = []
+    # Each block: target id, its rows, the earliest start asked for and the
+    # observations in it.
+    blocks: list[tuple[str, list[plan_files.PlanExposure], list[datetime | None], list[tuple]]] = []
+    records = context.butler.read_plan().observations
     observation_ids: list[str] = []
     # By target id, whether its pictures are spectra, images or both.
     kinds: dict[str, set[bool]] = {}
@@ -347,7 +351,13 @@ def _targets(
         observation_ids.append(entry.id)
         start = entry.computed_start_time
         if not blocks or blocks[-1][0] != entry.target_id:
-            blocks.append((entry.target_id, [], []))
+            blocks.append((entry.target_id, [], [], []))
+        record = records.get(entry.id)
+        missing = sum(request.count for request in lights)
+        total = missing
+        if record is not None:
+            total = sum(row.count for row in record.plan.exposures if row.frame_type == "LIGHT")
+        blocks[-1][3].append((entry.id, total, missing))
         blocks[-1][2].append(start if start is not None and start > now else None)
         slots = {}
         dither = entry.dither_config
@@ -387,10 +397,9 @@ def _targets(
     if any(False in kind for kind in kinds.values()):
         image_degc = _image_refocus_degc(context) or spectrum_degc
     telescope = context.active_telescope()
-    records = context.butler.read_plan().observations
     targets: list[plan_files.PlanTarget] = []
     left_out: dict[str, str] = {}
-    for target_id, exposures, asked in blocks:
+    for target_id, exposures, asked, holds in blocks:
         # A wrong filter would spoil every picture, so the target is not sent.
         if target_id in unusable:
             left_out[target_id] = unusable[target_id]
@@ -428,6 +437,7 @@ def _targets(
                 ra_hours=position.ra_deg / 15.0,
                 dec_deg=position.dec_deg,
                 exposures=exposures,
+                observations=tuple(holds),
                 minimum_altitude_deg=floor,
                 start_at=start,
                 dither_pixels=sizes.get(target_id),
@@ -643,13 +653,25 @@ def start(
     context.night_session.darks_rejected.clear()
     context.night_session.darks_message = None
     transport.write_files(dark)
+    # Which observations each job holds, for the counts and the cards.
+    sent = {
+        PurePosixPath(path).name: [list(item) for item in target.observations]
+        for path, target in zip(files, targets, strict=False)
+    }
     transport.write_files(files)
+    transport.write_files({f"{pictures}/{_PLANS_FOLDER}/{send_id}/{plan_files.SENT_NAME}": json.dumps(sent)})
+    context.night_session.sent[send_id] = sent
     context.night_session.dither_sending = True
     try:
         # One size serves the night: the largest that a target asks for.
         size = max((target.dither_pixels or 0.0 for target in targets), default=0.0)
         if size:
-            ekos_dither.apply(context, transport, ekos_dither.guide_pixels(context, size))
+            ekos_dither.apply(
+                context,
+                transport,
+                ekos_dither.guide_pixels(context, size),
+                ekos_dither.settle_seconds(context, transport, size),
+            )
         _load_and_start(transport, list(files)[-1], len(targets))
         context.night_session.active = True
     finally:
@@ -729,6 +751,44 @@ def _connect(transport: DBusTransport) -> None:
             return
         time.sleep(_WAIT_SECONDS)
     raise HardwareError("The telescope's devices did not connect.")
+
+
+def _connect_for_night(context: ControlContext, transport: DBusTransport, night: NightReading) -> bool:
+    """Connect Ekos's devices before the plan is worked out.
+
+    The shutdown of a finished night disconnects them, and the filter wheel
+    cannot be read then.
+
+    Returns
+    -------
+    go_on : `bool`
+        `False` when Stop came meanwhile; the devices are then left as they
+        were.
+
+    Raises
+    ------
+    ConflictError
+        If the window for running a night was never opened.
+
+    Notes
+    -----
+    Raises `HardwareError` if the devices do not connect.
+    """
+    if not night.ready:
+        raise ConflictError("Open the observing window in the telescope's software, then press Start again.")
+    if transport.run([read_property(EKOS, "indiStatus")])[0].value == _CONNECTED:
+        return True
+    memory = context.night_session
+    ends = memory.ends
+    memory.connecting = True
+    try:
+        _connect(transport)
+        if memory.ends != ends:
+            _send(transport, [ask(EKOS, "stop")])
+            return False
+    finally:
+        memory.connecting = False
+    return True
 
 
 def _park_for_darks(context: ControlContext, transport: DBusTransport) -> None:
@@ -965,6 +1025,15 @@ def run_night(context: ControlContext, plan: ObservationPackage | Observation) -
         run.job = job
         reason, notes, outcome = ACCEPTED, [], "ran"
         state = run.state()
+        lights = any(
+            request.frame_type == "LIGHT" for entry in state.queue for request in entry.exposure_requests
+        )
+        if lights and not _connect_for_night(context, transport, night):
+            job.mark("completed", 100, progress_total=100, message=_STOPPED_START)
+            result = run.result(
+                package_run._summary(context.astrometrics, job.job_id, subject), _STOPPED_START
+            )
+            return result.model_copy(update={"outcome": "skipped", "reason": _STOPPED_START})
         targets, run.started, left_out, darks = _targets(context, state)
         # Darks move nothing and need no sky.
         safe = not targets or hardware_operations.refresh_safety_assessment(context).permits_observing()
@@ -1146,7 +1215,9 @@ def stop_night(context: ControlContext, park: bool = False) -> None:
 
 
 def _store_skip(context: ControlContext, target_id: str, job: dict[str, Any]) -> None:
-    """Keep with tonight's observations of a target that you skipped it.
+    """Keep with the observations of a job that you skipped its target.
+
+    Their counts are kept already (`night_reading.keep_counts`).
 
     Parameters
     ----------
@@ -1155,20 +1226,20 @@ def _store_skip(context: ControlContext, target_id: str, job: dict[str, Any]) ->
     target_id : `str`
         The target.
     job : `dict`
-        Its job as the telescope reports it, with the frames asked and taken.
+        The job being taken, as the telescope reports it.
     """
-    asked, taken = int(job.get("sequenceCount", 0)), int(job.get("completedCount", 0))
-    # Pictures taken in a wrong filter do not count.
-    counts = (asked, taken) if asked and target_id not in context.night_session.filter_problems else None
+    sequence = sequence_of(job)
+    sent = context.night_session.sent.get(plan_files.send_of(sequence), {})
+    holds = {item[0] for item in sent.get(PurePosixPath(sequence).name, [])}
 
     def mark(records: PlanRecords) -> None:
         """Mark the observations in tonight's package."""
         package = records.package_for_night(current_night(datetime.now(UTC)))
         for key in [] if package is None else package.observation_ids:
             item = records.observations.get(key)
-            if item is not None and item.target_id == target_id and item.skipped_at is None:
+            wanted = item is not None and item.target_id == target_id and (not holds or key in holds)
+            if wanted and item.skipped_at is None:
                 item.skipped_at = datetime.now(UTC)
-                item.skip_counts = counts
                 item.revision += 1
 
     context.butler.change_plan(mark)

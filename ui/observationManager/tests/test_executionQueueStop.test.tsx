@@ -177,3 +177,58 @@ describe('ExecutionQueue session buttons', () => {
         expect(card).toHaveAttribute('draggable', 'false');
     });
 });
+
+describe('ExecutionQueue with a target in it twice', () => {
+    const rows = [{ frameType: 'LIGHT', filter: 'L', count: 10, exposureS: 60 }];
+    /** One observation, with frames left unless `left` says none. */
+    const item = (id: string, target: string, status: string, left = 10) => ({
+        id, target_id: target, status, plan: { exposures: rows },
+        remaining: {
+            time_s: left * 60,
+            exposures: [{ filter: 'L', exposure_s: 60, frames_taken: 10 - left, frames_planned: 10, time_s: left * 60 }],
+        },
+    });
+    const cards = () => screen.getAllByRole('group').filter((card) => card.classList.contains('imaging-card'));
+    const marks = () => cards().map((card) => (
+        card.classList.contains('queue-event--running') && 'running'
+    ) || (card.classList.contains('queue-event--paused') && 'paused') || '');
+    const draw = (observations: unknown[], night_events: unknown[] = []) => render(
+        <ExecutionQueue
+            tonight={{ id: 's1', night: '2026-10-25', revision: 1, observations, night_events, checklist: [] } as never}
+            onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()}
+        />
+    );
+    const session = (state: SessionPhase) => sessionIn(state, {}, {
+        targetId: 'M 81', stepLabel: 'Taking pictures', controlsLocked: true,
+    });
+
+    it.each(['running', 'paused'] as const)('marks the second one when that is the job, while %s', (state) => {
+        app.session = session(state);
+        const second = item('c', 'M 81', 'running', 4);
+        draw([item('a', 'M 81', 'planned'), item('b', 'M 13', 'planned'), second]);
+        expect(marks()).toEqual(['', '', state]);
+        expect(screen.getAllByText(state === 'paused' ? 'Paused' : 'Taking pictures')).toHaveLength(1);
+        for (const card of cards()) expect(card).toHaveAttribute('draggable', 'false');
+    });
+
+    it('marks the one with frames left when two in a row are one job', () => {
+        app.session = session('running');
+        draw([item('a', 'M 81', 'running', 0), item('b', 'M 81', 'running', 4)]);
+        expect(marks()).toEqual(['', 'running']);
+        expect(screen.getAllByText('Taking pictures')).toHaveLength(1);
+        expect(within(cards()[1]).getByText(/4 min left/)).toBeInTheDocument();
+        expect(screen.queryByText('Running')).not.toBeInTheDocument();
+    });
+
+    it('follows the night\'s events when no observation is marked, and marks none for darks', () => {
+        app.session = session('paused');
+        const event = { kind: 'target', state: 'running', observation_id: 'c', duration_s: 60 };
+        const observations = [item('a', 'M 81', 'planned'), item('b', 'M 13', 'planned'), item('c', 'M 81', 'planned')];
+        const { unmount } = draw(observations, [event]);
+        expect(marks()).toEqual(['', '', 'paused']);
+        unmount();
+        app.session = sessionIn('running', {}, { targetId: 'M 81', targetName: 'Darks', controlsLocked: true });
+        draw([item('a', 'M 81', 'running', 0)]);
+        expect(marks()).toEqual(['']);
+    });
+});

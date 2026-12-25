@@ -14,7 +14,7 @@ Ekos does the autofocus. The plan has it focus once after the first slew, and ag
 
 ## Dithering
 
-A *dither* is a small move of the telescope between pictures. Each row of the plan says after how many pictures Ekos dithers, or never. Whether Ekos dithers at all, and how far, are settings for the whole night, so the largest size of the plan is used, turned into pixels of the guide camera. Your own two settings are saved on the telescope computer and put back after the night, unless you changed them meanwhile. A plan with no dithering leaves them alone.
+A *dither* is a small move of the telescope between pictures. Each row of the plan says after how many pictures Ekos dithers, or never. Whether Ekos dithers at all, and how far, are settings for the whole night, so the largest size of the plan is used, turned into pixels of the guide camera. The guider is also given a few seconds to hold its new place before the next picture, at most ten. Your own settings, these three, are saved on the telescope computer and put back after the night, unless you changed them meanwhile. A longer settle time of yours is kept. A plan with no dithering leaves them alone.
 
 ## What is read
 

@@ -45,6 +45,7 @@ from backend.services.observatory.outlook import Outlook, outlook
 from backend.services.observatory.plan_views import NightEvent, NightMoon, label_observation, label_package
 from backend.services.observatory.run_times import Job, PastRun, SkySample, night_events, run_times
 from backend.services.observatory.setup_clock import running_first
+from backend.services.observatory.target_facts import TargetFacts
 from backend.services.subject_resolver import SubjectResolver
 from wayfindinglib import DitherConfig, ExposureRequest, Framing, Observation, ObservationPackage
 
@@ -335,6 +336,7 @@ class PlanService:
             none set, filters are not checked.
         """
         self._outlooks: dict[tuple, Outlook] = {}
+        self._target_facts = TargetFacts(getattr(wayfinder, "astrometrics", None))
         self.wayfinder = wayfinder
         self._available_filters = available_filters
         self._socket_manager = socket_manager
@@ -572,6 +574,7 @@ class PlanService:
             The same values, with what only the apps need.
         """
         labeled = label_package(package)
+        self._target_facts.mark(labeled.observations)
         night = self._night_times(datetime.now(UTC))
         for name, moment in night.items():
             setattr(labeled, name, moment)
@@ -1002,7 +1005,7 @@ class PlanService:
         observations : `list` [`Observation`]
             The matching observations.
         """
-        return [
+        found = [
             label_observation(item)
             for item in self.wayfinder.planner.observations.query(
                 status=status,
@@ -1012,6 +1015,8 @@ class PlanService:
                 limit=limit,
             )
         ]
+        self._target_facts.mark(found)
+        return found
 
     def refresh_suggestions(self, target_ids: list[str] | None = None) -> dict[str, Any]:
         """Start a refresh of the suggested observations and the checklist.

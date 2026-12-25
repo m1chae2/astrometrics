@@ -15,26 +15,45 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib import ObservatoryConfiguration
 from astrometricslib.exceptions import AstrometricsError
+from wayfindinglib.analytics.guide_pulses import arcsec_to_pulse_ms
 from wayfindinglib.drivers.ekos.dbus_client import Call, DBusTransport
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
 
 if TYPE_CHECKING:
     from wayfindinglib.api.observatory.context import ControlContext
 
-__all__ = ["apply", "guide_pixels", "restore_left"]
+__all__ = ["apply", "guide_pixels", "restore_left", "settle_seconds"]
 
 logger = logging.getLogger(__name__)
 
 _KSTARS = ("org.kde.kstars", "/KStars", "org.kde.kstars")
-_TYPES = {"DitherEnabled": "b", "DitherPixels": "d"}
-"""The two options, each with its D-Bus type."""
+_TYPES = {"DitherEnabled": "b", "DitherPixels": "d", "DitherSettle": "u"}
+"""The options, each with its D-Bus type."""
+
+_SETTLE_EXPOSURES = 3
+"""Guide pictures the guider gets to finish a dither: one to see the error and
+two corrections."""
+
+_LONGEST_SETTLE_SECONDS = 10
+"""The longest settle time set for a night."""
+
+_USUAL_GUIDE_EXPOSURE_SECONDS = 2.0
+"""The guide exposure assumed when Ekos does not give one."""
 
 _FILE_NAME = "dither.json"
+
+_GUIDE_EXPOSURE = (
+    "org.kde.kstars",
+    "/KStars/Ekos/Guide",
+    "org.freedesktop.DBus.Properties",
+    ("org.kde.kstars.Ekos.Guide", "exposure"),
+)
 
 
 def guide_pixels(context: ControlContext, main_pixels: float) -> float | None:
@@ -65,6 +84,42 @@ def guide_pixels(context: ControlContext, main_pixels: float) -> float | None:
     if not main or not guide:
         return None
     return round(main_pixels * main / guide, 2)
+
+
+def settle_seconds(context: ControlContext, transport: DBusTransport, main_pixels: float) -> int:
+    """Give the time the guider should hold its new place after a dither.
+
+    Ekos's default limit for "settled" is wider than a small dither, so
+    without a time the next picture can start while the telescope still moves.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the main telescope and camera.
+    transport : `DBusTransport`
+        Reaches the telescope computer.
+    main_pixels : `float`
+        The size of the dither in main camera pixels.
+
+    Returns
+    -------
+    seconds : `int`
+        The mount's time for the move at its guide rate, and three guide
+        exposures, at most ten seconds.
+    """
+    exposure = _USUAL_GUIDE_EXPOSURE_SECONDS
+    reply = transport.run([Call(*_GUIDE_EXPOSURE[:3], "Get", "ss", _GUIDE_EXPOSURE[3])])[0]
+    if reply.ok and isinstance(reply.value, int | float) and reply.value > 0:
+        exposure = float(reply.value)
+    move = 0.0
+    telescope, camera = context.active_telescope(), context.active_camera()
+    if telescope is not None and camera is not None:
+        try:
+            main = ObservatoryConfiguration(telescope=telescope, camera=camera).plate_scale_arcsec_per_px
+            move = arcsec_to_pulse_ms(main_pixels * main) / 1000.0
+        except (AstrometricsError, AttributeError, TypeError, ValueError) as error:
+            logger.debug("The time of the dither's move is not known: %s", error)
+    return min(math.ceil(_SETTLE_EXPOSURES * exposure + move), _LONGEST_SETTLE_SECONDS)
 
 
 def _get(transport: DBusTransport, names: list[str]) -> dict[str, Any] | None:
@@ -130,7 +185,9 @@ def _kept(transport: DBusTransport, path: str) -> dict[str, dict[str, Any]]:
         return {}
 
 
-def apply(context: ControlContext, transport: DBusTransport, pixels: float | None) -> bool:
+def apply(
+    context: ControlContext, transport: DBusTransport, pixels: float | None, settle_s: int | None = None
+) -> bool:
     """Switch dithering on for a night.
 
     Parameters
@@ -141,6 +198,8 @@ def apply(context: ControlContext, transport: DBusTransport, pixels: float | Non
         Reaches the telescope computer.
     pixels : `float` or `None`
         The size in guide camera pixels. `None` keeps the size Ekos has.
+    settle_s : `int`, optional
+        The settle time in seconds. A longer one of your own is kept.
 
     Returns
     -------
@@ -165,6 +224,8 @@ def apply(context: ControlContext, transport: DBusTransport, pixels: float | Non
             yours[name] = kept["yours"][name] if still_ours else current[name]
             if still_ours:
                 ours.setdefault(name, kept["set"][name])
+        if settle_s is not None:
+            wanted["DitherSettle"] = ours["DitherSettle"] = max(settle_s, int(yours["DitherSettle"]))
         # Written first, so that a lost connection cannot lose your values.
         transport.write_files({path: json.dumps({"yours": yours, "set": ours})})
         _set(transport, wanted)

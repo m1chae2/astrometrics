@@ -720,13 +720,16 @@ class TargetImagingExecutor:
         age_allowed = RUNNING_READ_SECONDS if self._library.is_going() else IDLE_READ_SECONDS
         # Just after a start it is read again as soon as the telescope answers.
         is_unknown = self._can_command is None and self._is_telescope_reached()
-        if not is_unknown and self._read_at is not None and time.monotonic() - self._read_at < age_allowed:
+        # Another thread may clear `_read_at` at any time, so it is read once.
+        last_read = self._read_at
+        if not is_unknown and last_read is not None and time.monotonic() - last_read < age_allowed:
             return
-        self._read_at = time.monotonic()
+        read_at = time.monotonic()
+        self._read_at = read_at
         self._has_read = True
         try:
             self._package = self._session_package()
-            self._package_read = (self._read_at, datetime.now(UTC))
+            self._package_read = (read_at, datetime.now(UTC))
             can_command = self._library.can_command()
             # Before the telescope answers, a "no" is not yet an answer.
             self._can_command = can_command if can_command or self._is_telescope_reached() else None

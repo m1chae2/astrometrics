@@ -29,17 +29,6 @@
     gap: var(--space-1);
 }
 
-/* The words at the left, the source at the right. */
-.weather-panel__line {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: var(--space-2);
-    min-height: 1lh;
-    color: var(--text-light);
-    font-size: var(--compact-font-size);
-}
-
 .weather-strip {
     position: relative;
     /* Room around the strip for the outline of the picked target's time. */
@@ -95,7 +84,18 @@
 }
 
 .weather-panel__moon {
+    position: relative;
     min-height: 26px;
+}
+
+/* On the line of the Moon's words, at the right. */
+.weather-panel__source {
+    position: absolute;
+    right: 0;
+    /* Under the Moon's bar, level with its words. */
+    top: calc(4px + var(--space-1));
+    color: var(--text-light);
+    font-size: var(--small-font-size);
 }
 
 .weather-moon {
@@ -118,8 +118,4 @@
     height: 100%;
     border-radius: var(--radius-sm);
     background: var(--moon-up);
-}
-
-.weather-moon__words--close {
-    color: var(--status-yellow);
 }

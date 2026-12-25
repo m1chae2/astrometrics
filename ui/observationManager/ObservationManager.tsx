@@ -13,6 +13,7 @@ import { WeatherPanel } from './WeatherPanel';
 import { useObservationLibrary, useObservationActions } from './hooks/useObservationLibrary';
 import { useTonightPackage } from './hooks/useTonightPackage';
 import { useDeselect } from './hooks/useDeselect';
+import { liveCardId } from './liveCard';
 import { useIsDisplayActive } from '../common/context/DisplayActiveContext';
 import { useObservationDraft } from './hooks/useObservationDraft';
 import { refreshNoticeText, targetKey } from './observationModel';
@@ -122,13 +123,15 @@ export const ObservationManager: React.FC = () => {
     const defaultChosen = React.useRef(false);
     React.useEffect(() => {
         if (defaultChosen.current || library.isLoading || tonight.isLoading) return;
-        const running = queued.find((item) => item.status === 'running'
-            || (isSessionOn && item.target_id === session?.targetId));
+        const liveId = liveCardId(
+            queued, tonight.tonight?.night_events, isSessionOn ? session?.targetId : null
+        );
+        const running = queued.find((item) => item.id === liveId);
         defaultChosen.current = true;
         if (!running || selectedId) return;
         setSelectedId(running.id);
         setPickedSnapshot(running);
-    }, [library.isLoading, tonight.isLoading, queued, isSessionOn, session?.targetId, selectedId]);
+    }, [library.isLoading, tonight.isLoading, tonight.tonight, queued, isSessionOn, session?.targetId, selectedId]);
 
     /** The targets whose New Observation request is still running, so a second click cannot start another. */
     const newInFlight = React.useRef<Set<string>>(new Set());

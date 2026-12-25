@@ -77,7 +77,7 @@ class FakeEkos:
         self.captures: list[str] = []
         self.queue_status = "Idle"
         self.settings = ""
-        self.options: dict[str, object] = {"DitherEnabled": False, "DitherPixels": 2.0}
+        self.options: dict[str, object] = {"DitherEnabled": False, "DitherPixels": 2.0, "DitherSettle": 0}
         self.refuses_options = False
         self.indi_status = 2
         self.park_status = 2
@@ -223,6 +223,7 @@ class FakeEkos:
                 "Scheduler.logText": self.scheduler_log,
                 "Capture.status": self.capture,
                 "Ekos.indiStatus": self.indi_status,
+                "Guide.exposure": 2.0,
                 "Mount.parkStatus": self.park_status,
                 "Mount.status": self.mount,
             }[name]
@@ -238,7 +239,7 @@ class FakeEkos:
             name, kind, text = call.arguments
             self.log.append(f"set {name}={text}")
             if not self.refuses_options:
-                self.options[name] = text == "true" if kind == "b" else float(text)
+                self.options[name] = text == "true" if kind == "b" else (int if kind == "u" else float)(text)
             return Reply(ok=True)
         if tool == "Focus" and call.method == "status":
             assert call.arguments == ("Primary",)
@@ -1128,7 +1129,8 @@ def test_adding_it_anew_takes_it_again(rig: Rig) -> None:
     rig.observatory.run(package)
 
     assert [job["name"] for job in rig.ekos.jobs] == ["M 57"]
-    assert "<Count>3</Count>" in list(rig.ekos.files.values())[-2]
+    sequences = [text for path, text in rig.ekos.files.items() if path.endswith(".esq")]
+    assert "<Count>3</Count>" in sequences[-1]
     old, new = _shown(rig, package)
     assert old.reason.startswith("Skipped by you")
     assert not new.reason.startswith(("Skipped", "Left out"))
@@ -1851,9 +1853,9 @@ def test_the_largest_size_serves_the_night_and_stop_gives_yours_back(rig: Rig, s
     rig.observatory.run(_dithering(rig, M_106=3.0, M_57=5.0))
 
     assert _rows_dither(rig) == ["2", "2"]
-    assert rig.ekos.options == {"DitherEnabled": True, "DitherPixels": 1.5}
+    assert rig.ekos.options == {"DitherEnabled": True, "DitherPixels": 1.5, "DitherSettle": 6}
     rig.observatory.stop()
-    assert rig.ekos.options == {"DitherEnabled": False, "DitherPixels": 2.0}
+    assert rig.ekos.options == {"DitherEnabled": False, "DitherPixels": 2.0, "DitherSettle": 0}
 
 
 def test_a_restart_and_a_second_send_do_not_save_our_values(rig: Rig, sizes: None) -> None:
@@ -1869,7 +1871,7 @@ def test_a_restart_and_a_second_send_do_not_save_our_values(rig: Rig, sizes: Non
 
     rig.state()
 
-    assert rig.ekos.options == {"DitherEnabled": False, "DitherPixels": 2.0}
+    assert rig.ekos.options == {"DitherEnabled": False, "DitherPixels": 2.0, "DitherSettle": 0}
 
 
 def test_a_value_you_changed_meanwhile_stays(rig: Rig, sizes: None) -> None:
@@ -1879,7 +1881,7 @@ def test_a_value_you_changed_meanwhile_stays(rig: Rig, sizes: None) -> None:
 
     rig.observatory.stop()
 
-    assert rig.ekos.options == {"DitherEnabled": False, "DitherPixels": 4.0}
+    assert rig.ekos.options == {"DitherEnabled": False, "DitherPixels": 4.0, "DitherSettle": 0}
 
 
 def test_the_night_starts_when_ekos_takes_no_dither_setting(rig: Rig, sizes: None) -> None:
@@ -1922,3 +1924,194 @@ def test_a_pause_waits_out_a_long_dither(rig: Rig, monkeypatch: pytest.MonkeyPat
 
     assert rig.state().state == "pausing"
     assert len(looks) >= 10
+
+
+def _observe(rig: Rig, rows: list[ExposureRequest], name: str = "M 106") -> object:
+    """Make an observation and put it in tonight's package.
+
+    Returns
+    -------
+    observation : `Observation`
+        The new observation.
+    """
+    observation = rig.planner.observations.create(rig.library.targets.get(name), rows)
+    night = current_night(datetime.now(UTC))
+    existing = rig.planner.packages.query(night=night)
+    packages = list(existing)
+    if packages:
+        current = packages[0]
+        rig.planner.packages.update(current, observations=[*current.observations, observation])
+    else:
+        rig.planner.packages.create(night, [observation])
+    return observation
+
+
+def _lights(count: int) -> list[ExposureRequest]:
+    """Give one row of sky pictures.
+
+    Returns
+    -------
+    rows : `list` [`ExposureRequest`]
+        The row.
+    """
+    return [ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=20.0, count=count)]
+
+
+def _finish(rig: Rig) -> None:
+    """Let the night take everything and end."""
+    for job in rig.ekos.jobs:
+        job["state"], job["completedCount"] = 7, job["sequenceCount"]
+    rig.ekos.status, rig.ekos.current = 0, None
+
+
+def _taken(rig: Rig, observation: object) -> tuple[str, int]:
+    """Give an observation's status and first count.
+
+    Returns
+    -------
+    status, frames : `str`, `int`
+        The status and the frames of its first row.
+    """
+    shown = _shown_one(rig, observation)
+    rows = shown.remaining.exposures if shown.remaining else []
+    return shown.status, rows[0].frames_taken if rows else -1
+
+
+def test_an_observation_made_after_the_send_counts_nothing(rig: Rig) -> None:
+    """Twelve new pictures are not six already taken."""
+    first = _observe(rig, _lights(6))
+    rig.observatory.run(rig.planner.packages.query(night=current_night(datetime.now(UTC)))[0])
+    _finish(rig)
+    rig.state()
+    second = _observe(rig, _lights(12))
+    for _look in range(2):
+        rig.state()
+
+    assert _taken(rig, second) == ("planned", 0)
+    rig.observatory = rig.restart()
+    rig.state()
+    assert _taken(rig, second) == ("planned", 0)
+    assert _taken(rig, first)[0] == "complete"
+
+
+def test_two_observations_of_a_target_in_one_send_keep_their_own_counts(rig: Rig) -> None:
+    """One job, counted in order; one made afterwards stays out."""
+    first, second = _observe(rig, _lights(4)), _observe(rig, _lights(4))
+    rig.observatory.run(rig.planner.packages.query(night=current_night(datetime.now(UTC)))[0])
+    rig.ekos.current, rig.ekos.completed, rig.ekos.stage = 0, 6, 13
+    rig.ekos.jobs[0]["completedCount"] = 6
+    rig.state()
+    third = _observe(rig, _lights(4))
+    rig.observatory.stop()
+    rig.state()
+
+    assert _taken(rig, first) == ("complete", 4)
+    assert _taken(rig, second)[1] == 2
+    assert _taken(rig, third)[1] == 0
+
+
+def test_only_the_observations_of_the_job_taken_are_running(rig: Rig) -> None:
+    """Not a later visit of the same target."""
+    early = _observe(rig, _lights(4), "M 57")
+    _observe(rig, _lights(4), "M 106")
+    late = _observe(rig, _lights(4), "M 57")
+    rig.observatory.run(rig.planner.packages.query(night=current_night(datetime.now(UTC)))[0])
+    rig.ekos.current, rig.ekos.stage, rig.ekos.completed = 0, 13, 0
+    rig.state()
+
+    assert _shown_status(rig, early) == "running"
+    assert _shown_status(rig, late) == "planned"
+
+
+def _shown_status(rig: Rig, observation: object) -> str:
+    """Give an observation's status as the running app reads it.
+
+    Returns
+    -------
+    status : `str`
+        The status.
+    """
+    return _shown_one(rig, observation).status
+
+
+def _shown_one(rig: Rig, observation: object) -> object:
+    """Give one observation as the running app reads it.
+
+    Returns
+    -------
+    observation : `Observation`
+        With the telescope's counts.
+    """
+    package = rig.planner.packages.query(night=current_night(datetime.now(UTC)))[0]
+    return next(item for item in _shown(rig, package) if item.id == observation.id)
+
+
+def test_new_darks_alone_are_not_complete_while_a_night_is_known(rig: Rig) -> None:
+    """Nothing was taken for them."""
+    _observe(rig, _lights(2), "M 57")
+    rig.observatory.run(rig.planner.packages.query(night=current_night(datetime.now(UTC)))[0])
+    _finish(rig)
+    rig.ekos.status, rig.ekos.current = 2, 0
+    rig.state()
+    darks = _observe(rig, [ExposureRequest(frame_type="DARK", exposure_s=60.0, count=6)])
+
+    assert _shown_status(rig, darks) != "complete"
+
+
+def test_a_start_after_a_finished_night_connects_first(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The wheel cannot be read while the devices are disconnected."""
+
+    def names(_context: object) -> list[str]:
+        """Give the wheel's names only when connected.
+
+        Returns
+        -------
+        names : `list` [`str`]
+            The slots, or none.
+        """
+        return list(SIMULATOR_WHEEL) if rig.ekos.indi_status == 2 else []
+
+    monkeypatch.setattr(hardware_operations, "read_filter_names", names)
+    rig.ekos.indi_status = 0
+    rig.observatory.run(rig.tonight("M 57"))
+
+    assert rig.ekos.log.index("Ekos.start") < rig.ekos.log.index("Scheduler.loadScheduler")
+
+
+def test_a_stop_while_connecting_sends_nothing(rig: Rig) -> None:
+    """The state meanwhile is a status, not offline."""
+    seen: list[str] = []
+    rig.ekos.indi_status = 0
+    original = rig.ekos._command
+
+    def command(tool: str, call: Call) -> list:
+        """Look and press Stop while the devices connect.
+
+        Returns
+        -------
+        values : `list`
+            The fake's answer.
+        """
+        if (tool, call.method) == ("Ekos", "start"):
+            seen.append(rig.state().state)
+            rig.observatory.stop()
+        return original(tool, call)
+
+    rig.ekos._command = command
+
+    result = rig.observatory.run(rig.tonight("M 57"))
+
+    assert seen == ["running"]
+    assert result.outcome == "skipped"
+    assert "Scheduler.loadScheduler" not in rig.ekos.log
+
+
+def test_the_settle_time_keeps_a_longer_one_of_yours(rig: Rig, sizes: None) -> None:
+    """And puts it back as it was."""
+    rig.ekos.options["DitherSettle"] = 30
+
+    rig.observatory.run(_dithering(rig, M_106=3.0))
+
+    assert rig.ekos.options["DitherSettle"] == 30
+    rig.observatory.stop()
+    assert rig.ekos.options["DitherSettle"] == 30

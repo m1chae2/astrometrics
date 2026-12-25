@@ -7,7 +7,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { WeatherPanel } from '../WeatherPanel';
-import { cloudWords } from '../cloudWords';
 import { moonWords } from '../MoonLine';
 import { callBackend } from '../../common/services/backendApi';
 import type { ObservationPackage } from '../../common/types/backendTypes';
@@ -36,32 +35,17 @@ const show = (answer: unknown, tonight: ObservationPackage | null = null, select
     );
 };
 
-/** A night with these cloud values, from 4 PM. */
-const clouds = (...percents: (number | null)[]) => percents.map((percent, index) => ({
-    start_utc: atHour(4 + index), cloud_percent: percent,
-}));
-
 describe('WeatherPanel', () => {
-    it('shows one strip for the whole night, with words, times and the source', async () => {
+    it('shows one strip for the whole night, with times and the source, and no words on the cloud', async () => {
         show(night(4, 16));
         const list = await screen.findByRole('list', { name: 'Cloud by hour' });
         expect(list.children).toHaveLength(16);
         expect(screen.getAllByRole('listitem')[0]).toHaveAccessibleName(/^4.*, 0% cloud$/);
         expect(screen.getAllByRole('listitem')[1]).toHaveAccessibleName(/, no forecast$/);
         expect(screen.getByRole('link', { name: 'Open-Meteo' })).toHaveClass('external-link--quiet');
+        expect(screen.queryByText(/clear|cloudy/i)).toBeNull();
         const times = [...document.querySelectorAll('.weather-panel__time')].map((item) => item.textContent);
         expect(times).toEqual(['4 PM', '8 PM', '12 AM', '4 AM', '8 AM']);
-    });
-
-    it.each([
-        [clouds(90, 90, 0, 10, 19, 20, 0, 90), /^Clear 6 PM to 9 PM$/],
-        [clouds(0, 5, 10), /^Clear all night$/],
-        [clouds(100, 80, 95), /^Cloudy all night$/],
-        [clouds(90, 0, 90, 10, 90), /^Only short clear gaps$/],
-        [clouds(50, 30, 90), /^No clear hours$/],
-        [clouds(null, null), /^No forecast$/],
-    ])('puts the night into words', (hours, words) => {
-        expect(cloudWords(hours)).toMatch(words);
     });
 
     it('draws one outline over the time of the picked target, also inside an hour', async () => {
@@ -100,7 +84,7 @@ describe('WeatherPanel', () => {
             observations: [{ id: 'a', target_id: 'NGC 2903', moon_is_close: true, moon_distance_deg: 15.4 }],
         } as unknown as ObservationPackage;
         show(night(4, 16), tonight, 'a');
-        expect(await screen.findByText('Moon 93%, 15° from NGC 2903')).toHaveClass('weather-moon__words--close');
+        expect(await screen.findByText('Moon 93%, 15° from NGC 2903')).toBeInTheDocument();
     });
 
     it('shows no Moon line with no plan', async () => {

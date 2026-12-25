@@ -223,6 +223,10 @@ class SessionMemory:
     """Set once no dither setting of a night is left to give back."""
     dither_sending: bool = False
     """Set while a night is being sent, when its settings must stay."""
+    sent: dict[str, dict[str, list]] = field(default_factory=dict)
+    """By send id, the observations of each sequence file (`sent.json`)."""
+    connecting: bool = False
+    """Set while Ekos's devices are connected for a night about to be sent."""
     job_counts: dict[str, tuple[str, int, int]] = field(default_factory=dict)
     """By sequence file of the present send: target id, frames asked, taken."""
     sequences: dict[str, Any] = field(default_factory=dict)

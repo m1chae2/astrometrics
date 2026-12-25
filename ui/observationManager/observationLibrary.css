@@ -510,3 +510,38 @@
     border-top: 1px solid var(--border-color);
     font-variant-numeric: tabular-nums;
 }
+
+/* Above the lists: search, "Tonight" and the order, then the chips. Both lines wrap; nothing scrolls. */
+.list-filters {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.list-filters__line,
+.list-filters__chips,
+.list-filters__end {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.list-filters__line {
+    justify-content: space-between;
+}
+
+.list-filters__line .list-filters__search {
+    flex: 0 1 250px;
+    min-width: 120px;
+}
+
+.observation-library__none {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    color: var(--text-muted);
+    font-size: var(--compact-font-size);
+}

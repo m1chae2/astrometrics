@@ -47,6 +47,11 @@ interface Props extends React.HTMLAttributes<HTMLDivElement> {
     editingIndex?: number | null;
     /** The session, on the card of the target it is on, else null. */
     live?: ObservingSession | null;
+    /**
+     * Whether this is the card being taken. A target can be in the queue twice, and both may be marked
+     * running; left out, the observation's own status says.
+     */
+    isCurrent?: boolean;
 }
 
 /**
@@ -245,13 +250,13 @@ export const DarksCard: React.FC<DarksProps> = ({
  */
 export const ImagingCard: React.FC<Props> = ({
     observation, isSelected = false, isLocked = false, hasFailedRemoval = false, isAdding = false, mark = null, flipAt = null, onRemove, onEdit, onMove, onEditRow, editingIndex = null,
-    live = null, ...divProps
+    live = null, isCurrent, ...divProps
 }) => {
     const [showConfirm, setShowConfirm] = useState(false);
 
     const isEmpty = !hasExposures(observation);
     const { remaining, expected_start_utc: startsAt, expected_end_utc: endsAt } = observation;
-    const isImagingNow = observation.status === 'running';
+    const isImagingNow = observation.status === 'running' && (isCurrent ?? true);
     // The time line: when it runs, else how long it takes or has left.
     // Darks are taken after all targets, so they count for none.
     let timeText = formatTotalTime(lightSeconds(observation.plan?.exposures));
@@ -302,7 +307,7 @@ export const ImagingCard: React.FC<Props> = ({
     }
     else if (observation.status === 'complete') chip = { status: 'ok', word: 'Done' };
     // Such as "Waiting for download"; a planned one needs no chip.
-    else if (shownStatus.word !== 'Planned') {
+    else if (shownStatus.word !== 'Planned' && observation.status !== 'running') {
         chip = { ...shownStatus, word: shownStatus.word.replace('Waiting for download', 'Not downloaded') };
     }
 

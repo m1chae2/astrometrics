@@ -654,10 +654,14 @@ def _remember(context: ControlContext, night: NightReading) -> None:
         target_id = str(plan_files.target_id_of(sequence_of(job)))
         # A target can have several jobs, one for each run of its rows.
         _, asked, taken = memory.job_counts.get(sequence_of(job), (target_id, 0, 0))
+        done = int(job.get("completedCount", 0))
+        if night.current is not None and sequence_of(night.current) == sequence_of(job):
+            # The job being taken may be a frame ahead of the list.
+            done = max(done, int(night.current.get("completedCount", 0)))
         memory.job_counts[sequence_of(job)] = (
             target_id,
             max(asked, int(job.get("sequenceCount", 0))),
-            max(taken, int(job.get("completedCount", 0))),
+            max(taken, done),
         )
         if job.get("state") in _JOB_FAILED:
             why = _WHY_LEFT_OUT.get(memory.stages.get(sequence_of(job), 0), "could not be photographed")
@@ -674,22 +678,103 @@ def _remember(context: ControlContext, night: NightReading) -> None:
     for target_id, asked, taken in memory.job_counts.values():
         total_asked, total_taken = frames.get(target_id, (0, 0))
         frames[target_id] = (total_asked + asked, total_taken + taken)
-    current = None
+    current, current_ids = None, None
     if night.current is not None:
         current = plan_files.target_id_of(sequence_of(night.current))
     wrong = frozenset(memory.filter_problems)
-    if old is None or frames != old.frames or not night.is_active:
-        _store_counts(context, date, {key: value for key, value in frames.items() if key not in wrong})
+    sent = _sent(context, sequence_of(ours[0]) if ours else "")
+    counts, sent_ids = None, None
+    if sent:
+        counts = _observation_counts(memory.job_counts, sent, wrong)
+        sent_ids = frozenset(item[0] for holds in sent.values() for item in holds)
+        if night.current is not None:
+            name = PurePosixPath(sequence_of(night.current)).name
+            current_ids = frozenset(item[0] for item in sent.get(name, []))
+        _store_counts(context, date, counts)
     if not night.is_active:
-        frames, current = {}, None
-    memory.reading = TelescopeNight(date, frames, current, left_out, wrong)
+        frames, current, counts, current_ids = {}, None, {} if sent else None, None
+    memory.reading = TelescopeNight(
+        date,
+        frames,
+        current,
+        left_out,
+        wrong,
+        counts=counts,
+        sent_ids=sent_ids,
+        sent_targets=frozenset(target_id for target_id, _, _ in memory.job_counts.values()),
+        current_ids=current_ids,
+    )
 
 
-def _store_counts(context: ControlContext, night: str, frames: dict[str, tuple[int, int]]) -> None:
-    """Keep what the telescope has taken with tonight's observations.
+def _sent(context: ControlContext, sequence: str) -> dict[str, list]:
+    """Read which observations each job of a send holds.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Keeps what was read.
+    sequence : `str`
+        A sequence file of the send, as Ekos reports it.
+
+    Returns
+    -------
+    sent : `dict` [`str`, `list`]
+        By sequence file name; empty when it cannot be read.
+    """
+    if not sequence:
+        return {}
+    send_id = plan_files.send_of(sequence)
+    memory = context.night_session
+    transport = memory.transport or transport_for(context)
+    if send_id not in memory.sent and transport is not None:
+        folder = PurePosixPath(unquote(sequence.removeprefix("file://"))).parent
+        try:
+            memory.sent[send_id] = json.loads(transport.read_file(str(folder / plan_files.SENT_NAME)))
+        except (AstrometricsError, OSError, ValueError, KeyError) as error:
+            logger.debug("The list of observations sent could not be read: %s", error)
+    return memory.sent.get(send_id, {})
+
+
+def _observation_counts(
+    jobs: dict[str, tuple[str, int, int]], sent: dict[str, list], wrong: frozenset[str]
+) -> dict[str, tuple[int, int]]:
+    """Share what each job has taken among the observations it holds.
+
+    Parameters
+    ----------
+    jobs : `dict`
+        By sequence file, the target, frames asked and frames taken.
+    sent : `dict` [`str`, `list`]
+        By sequence file name, the observations: id, frames in all, frames
+        missing at the send.
+    wrong : `frozenset` [`str`]
+        Targets whose pictures came in the wrong filter.
+
+    Returns
+    -------
+    counts : `dict` [`str`, `tuple` [`int`, `int`]]
+        By observation id, the frames of its plan and those it has: the ones
+        from before the send and those taken since.
+    """
+    counts: dict[str, tuple[int, int]] = {}
+    for sequence, (target_id, _asked, taken) in jobs.items():
+        if target_id in wrong:
+            continue
+        left = taken
+        for key, total, missing in sent.get(PurePosixPath(sequence).name, []):
+            since = min(left, missing)
+            left -= since
+            counts[key] = (total, total - missing + since)
+    return counts
+
+
+def _store_counts(context: ControlContext, night: str, counts: dict[str, tuple[int, int]]) -> None:
+    """Keep what the telescope has taken with the observations of its send.
 
     A picture then counts from the moment it exists: before its download,
     after a stop and after a restart of the app. A count never goes down.
+    An observation that was not in the send is not touched, and one whose rows
+    were changed since keeps to the library's count.
 
     Parameters
     ----------
@@ -697,39 +782,47 @@ def _store_counts(context: ControlContext, night: str, frames: dict[str, tuple[i
         Supplies the storage.
     night : `str`
         The night of the send.
-    frames : `dict` [`str`, `tuple` [`int`, `int`]]
-        By target id, the frames asked of the telescope and taken.
+    counts : `dict` [`str`, `tuple` [`int`, `int`]]
+        By observation id, the frames of its plan and those it has.
     """
 
-    def have(counts: tuple[int, int] | None, total: int) -> int:
-        """Say how many frames a pair of counts stands for.
+    def is_news(item: Any, pair: tuple[int, int]) -> bool:
+        """Say whether a pair counts more than what is kept.
 
         Returns
         -------
-        frames : `int`
-            Those from before the send and those taken since.
+        is_news : `bool`
+            Whether it is to be stored.
         """
-        return 0 if not counts or not counts[0] else max(total - counts[0], 0) + counts[1]
+        total = sum(row.count for row in item.plan.exposures if row.frame_type == "LIGHT")
+        kept = item.skip_counts
+        have = 0 if not kept or not kept[0] else max(total - kept[0], 0) + kept[1]
+        return total == pair[0] and pair[1] > have
+
+    def news(records: PlanRecords) -> list[str]:
+        """List the observations whose counts grew.
+
+        Returns
+        -------
+        keys : `list` [`str`]
+            Their ids.
+        """
+        return [
+            key
+            for key, pair in counts.items()
+            if (item := records.observations.get(key)) is not None
+            and item.night == night
+            and is_news(item, pair)
+        ]
 
     def mark(records: PlanRecords) -> None:
-        """Write the counts into tonight's package."""
-        package = records.package_for_night(night)
-        items = [
-            item
-            for key in ([] if package is None else package.observation_ids)
-            if (item := records.observations.get(key)) is not None
-        ]
-        for target_id, counts in frames.items():
-            of_target = [item for item in items if item.target_id == target_id]
-            total = sum(
-                row.count for item in of_target for row in item.plan.exposures if row.frame_type == "LIGHT"
-            )
-            for item in of_target:
-                if have(counts, total) > have(item.skip_counts, total):
-                    item.skip_counts = counts
-                    item.revision += 1
+        """Write the counts."""
+        for key in news(records):
+            item = records.observations[key]
+            item.skip_counts = counts[key]
+            item.revision += 1
 
-    if frames:
+    if news(context.butler.read_plan()):
         context.butler.change_plan(mark)
 
 
@@ -933,6 +1026,9 @@ def read_state(context: ControlContext) -> NightSessionState:
     state : `NightSessionState`
         ``idle`` also with no program open to run a night.
     """
+    if context.night_session.connecting:
+        # A status, not offline: the devices are being connected.
+        return _state(context, "running", step="waiting")
     if context.night_session.darks_starting:
         # Ekos is being connected and the mount parked: a status, not offline.
         return _state(context, "running", step="waiting", target_name=night_darks.DARKS)

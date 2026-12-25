@@ -1,7 +1,7 @@
 /**
  * @file WeatherPanel.tsx
- * @description The Weather panel beside the Image Planner: a few words on the cloud of the planned
- * night, one strip from sunset to sunrise (dark blue for a clear hour through to grey for an overcast
+ * @description The Weather panel beside the Image Planner: the cloud of the planned
+ * night as one strip from sunset to sunrise (dark blue for a clear hour through to grey for an overcast
  * one), times under it, and the Moon when it is known. The hours the picked target's pictures cover have
  * one outline. The backend gets the forecast; a phone can show the same.
  */
@@ -13,7 +13,7 @@ import { SectionPanel } from '../common/components/SectionPanel';
 import { ExternalLink } from '../common/components/ExternalLink';
 import type { CloudHour, ObservationPackage } from '../common/types/backendTypes';
 import './WeatherPanel.css';
-import { cloudWords, hourLabel } from './cloudWords';
+import { hourLabel } from './hourLabel';
 import { MoonLine, TimeStretch } from './MoonLine';
 
 /** How often the panel reads the forecast again. */
@@ -113,10 +113,6 @@ export const WeatherPanel: React.FC<Props> = ({ tonight, selectedId }) => {
 
     return (
         <SectionPanel title="Weather" className="weather-panel">
-            <div className="weather-panel__line">
-                <span className="weather-panel__words">{isPending ? '' : cloudWords(hours)}</span>
-                {hours.length > 0 && <ExternalLink href="https://open-meteo.com/" quiet>Open-Meteo</ExternalLink>}
-            </div>
             <div className="weather-strip">
                 {hours.length > 0
                     ? <ul className="weather-strip__hours" aria-label="Cloud by hour">{hours.map(renderHour)}</ul>
@@ -144,6 +140,13 @@ export const WeatherPanel: React.FC<Props> = ({ tonight, selectedId }) => {
             {/* The Moon's place is kept, so the panel is as high before its data arrives. */}
             <div className="weather-panel__moon">
                 {tonight?.moon && <MoonLine moon={tonight.moon} axis={night} close={close} />}
+                {!isPending && (
+                    <span className="weather-panel__source">
+                        {hours.length > 0
+                            ? <ExternalLink href="https://open-meteo.com/" quiet>Open-Meteo</ExternalLink>
+                            : 'No forecast'}
+                    </span>
+                )}
             </div>
         </SectionPanel>
     );

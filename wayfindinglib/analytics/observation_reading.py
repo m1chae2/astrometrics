@@ -349,14 +349,18 @@ class ObservationReader:
                         missing[index] = left
                     else:
                         del missing[index]
-        readings = []
-        if observation.skip_counts is not None and observation.night is not None:
-            # What the telescope had taken at the skip, kept after the night.
-            counts = {observation.target_id: observation.skip_counts}
-            readings.append(TelescopeNight(observation.night, counts))
-        if self._telescope is not None and observation.night == self._telescope.night:
-            readings.append(self._telescope)
-        if not readings:
+        live = self._telescope
+        if live is not None and observation.night != live.night:
+            live = None
+        # What the telescope had taken, kept with this observation alone.
+        kept = [observation.skip_counts] if observation.night is not None else []
+        if live is not None and live.counts is not None:
+            kept.append(live.counts.get(observation.id))
+        for counts in kept:
+            if counts is not None:
+                reading = TelescopeNight(observation.night, {observation.target_id: counts})
+                missing = with_telescope(missing, observation, [observation], reading)
+        if live is None or live.counts is not None:
             return missing
         package = self.records.package_for_night(observation.night)
         order = package.observation_ids if package is not None else []
@@ -371,9 +375,7 @@ class ObservationReader:
             ),
             key=lambda item: (order.index(item.id) if item.id in order else -1, item.created_at),
         )
-        for reading in readings:
-            missing = with_telescope(missing, observation, of_target, reading)
-        return missing
+        return with_telescope(missing, observation, of_target, live)
 
     def _missing_pictures(self, observation: StoredObservation) -> list[int]:
         """List the rows of sky pictures with frames still to take.
@@ -499,18 +501,29 @@ class ObservationReader:
             have = planned - sum(missing.get(index, 0) for index in light)
             return "incomplete", f"Skipped by you after {have} of {planned} pictures."
         telescope = self._telescope
+        under_way = False
         if telescope is not None and observation.night == telescope.night:
-            if observation.plan.exposures and not self._missing_pictures(observation):
+            sent = telescope.sent_ids is None or observation.id in telescope.sent_ids
+            # Darks alone are not taken with the sky pictures.
+            lights = any(row.frame_type == FrameType.LIGHT for row in observation.plan.exposures)
+            if sent and lights and not self._missing_pictures(observation):
                 return "complete", "Every planned exposure was taken. Waiting for download."
-            if observation.target_id == telescope.current_target_id:
+            if telescope.current_ids is None:
+                taken_now = observation.target_id == telescope.current_target_id
+            else:
+                taken_now = observation.id in telescope.current_ids
+                under_way = bool(telescope.current_ids) and not taken_now
+            if taken_now:
                 return "running", "The telescope is taking it now."
             why = telescope.left_out.get(observation.target_id)
+            of_this_send = sent or observation.target_id not in telescope.sent_targets
             # A skip is stored with the observation; a new one is not skipped.
-            if why and why != "was skipped":
+            if why and why != "was skipped" and of_this_send:
                 return "incomplete", f"Left out tonight: it {why}."
         newest = share[-1].capture.started_at if share else None
         if (
             newest is not None
+            and not under_way
             and (self._now - newest).total_seconds() <= IMAGING_NOW_WINDOW_SECONDS
             and self._is_the_newest(observation, newest)
         ):

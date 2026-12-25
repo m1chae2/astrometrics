@@ -3,6 +3,7 @@ import { DarksCard, formatTotalTime, ImagingCard, liveText } from './ImagingCard
 import { NightPanel } from './NightPanel';
 import { GapCard } from './GapCard';
 import { SetupCard } from './SetupCard';
+import { liveCardId } from './liveCard';
 import { beforeTargets } from './nightEvents';
 import { darkLines, formatAsOfTime, plainMessage } from './observationModel';
 import type { ObservingSession } from '../common/hooks/useObservingSession';
@@ -121,10 +122,8 @@ export const ExecutionQueue: React.FC<Props> = ({
     /** What the session does with the darks: it names them "Darks". */
     let darkState: 'waiting' | 'taking' | null = null;
     if (session?.targetName === 'Darks') darkState = session.state === 'paused' ? 'waiting' : 'taking';
-    /** The id of the card of the target the session is on, if any. */
-    const liveId = observations.find(
-        (item) => item.target_id === session?.targetId && item.status !== 'complete'
-    )?.id;
+    /** The id of the card under way, if any. None while the dark frames are taken. */
+    const liveId = darkState ? undefined : liveCardId(observations, tonight?.night_events, session?.targetId);
     // A night that the app did not send matches no card, so its target is named here.
     const unmatchedText = session?.controlsLocked && !liveId && session.targetName && session.targetName !== 'Darks'
         ? [session.targetName, liveText(session)].filter(Boolean).join(' · ')
@@ -398,6 +397,7 @@ export const ExecutionQueue: React.FC<Props> = ({
                         <ImagingCard
                             observation={item}
                             live={item.id === liveId ? session : null}
+                            isCurrent={item.id === liveId}
                             onRemove={onRemove}
                             onEdit={() => onEdit(item)}
                             onEditRow={onEditRow ? (index) => onEditRow(item, index) : undefined}
@@ -407,7 +407,7 @@ export const ExecutionQueue: React.FC<Props> = ({
                             isLocked={isLocked}
                             hasFailedRemoval={failedRemovals?.has(item.id)}
                             mark={before.get(item.id)?.setup?.state === 'running'
-                                || !(item.status === 'running' || (isLocked && item.id === liveId))
+                                || item.id !== liveId || !(isLocked || item.status === 'running')
                                 ? null
                                 : session?.state === 'paused' ? 'paused' : 'running'}
                             flipAt={tonight?.night_events?.find((event) => event.kind === 'target'

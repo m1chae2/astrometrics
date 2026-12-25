@@ -166,7 +166,7 @@ describe('ObservationLibraryPanel', () => {
         expect(screen.getByRole('searchbox', { name: 'Search library targets' })).toBeInTheDocument();
         await userEvent.click(screen.getByRole('button', { name: 'M 82' }));
         expect(props.onNewObservation).toHaveBeenCalledWith('M_82');
-        expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+        expect(screen.queryByRole('searchbox', { name: 'Search library targets' })).not.toBeInTheDocument();
     });
 
     it('calls onAddTarget from Add Target', async () => {
@@ -366,5 +366,55 @@ describe('A target the night left behind', () => {
         await userEvent.click(screen.getByRole('tab', { name: /Complete/ }));
         expect(screen.getByText('Guiding failure')).toBeInTheDocument();
         expect(screen.queryByText('Incomplete')).not.toBeInTheDocument();
+    });
+});
+
+describe('ObservationLibraryPanel search and filters', () => {
+    const galaxy = { ...suggested, id: 'g1', target_id: 'M 81', target_kinds: ['galaxy'] };
+    const star = { ...planned, id: 's1', target_id: 'Vega', target_kinds: ['star'], is_variable: true };
+    const names = () => [...document.querySelectorAll('[data-observation-card] .card__title')]
+        .map((title) => title.textContent);
+
+    it('finds a target as its name is typed, without spaces, and offers to clear when nothing matches', async () => {
+        renderPanel({ lists: { suggested: [galaxy], planned: [star], complete: [] } });
+        const search = screen.getByRole('searchbox', { name: 'Search targets' });
+        await userEvent.type(search, 'm8');
+        expect(names()).toEqual(['M 81']);
+        expect(screen.getByRole('tab', { name: /Observations \(1\)/ })).toBeInTheDocument();
+        await userEvent.type(search, 'zz');
+        await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+        expect(names()).toEqual(['M 81', 'Vega']);
+    });
+
+    it('narrows by one kind at a time and by variable, and shows chips only for what there is', async () => {
+        renderPanel({ lists: { suggested: [galaxy], planned: [star], complete: [] } });
+        expect(screen.queryByRole('button', { name: 'Nebulae' })).not.toBeInTheDocument();
+        const galaxies = screen.getByRole('button', { name: 'Galaxies' });
+        await userEvent.click(galaxies);
+        expect(names()).toEqual(['M 81']);
+        await userEvent.click(screen.getByRole('button', { name: 'Variable' }));
+        expect(screen.getByText('Nothing matches')).toBeInTheDocument();
+        await userEvent.click(galaxies);
+        expect(names()).toEqual(['Vega']);
+    });
+
+    it('shows no chips for a backend that names no kinds', () => {
+        renderPanel();
+        expect(screen.queryByRole('group', { name: 'Kind of target' })).not.toBeInTheDocument();
+    });
+
+    it('hides with Tonight only what cannot be observed, and orders by name', async () => {
+        Object.assign(visibility, {
+            loaded: true,
+            visibleTargets: [{ id: 'M 81', observable_kind: 'not_tonight' }],
+        });
+        renderPanel({ lists: { suggested: [galaxy], planned: [star], complete: [] } });
+        await userEvent.click(screen.getByRole('checkbox', { name: 'Tonight' }));
+        expect(names()).toEqual(['Vega']);
+        await userEvent.click(screen.getByRole('checkbox', { name: 'Tonight' }));
+        await userEvent.click(screen.getByRole('button', { name: /^Sort:/ }));
+        await userEvent.click(screen.getByRole('button', { name: 'Name' }));
+        expect(names()).toEqual(['M 81', 'Vega']);
+        Object.assign(visibility, { visibleTargets: [], loaded: false });
     });
 });

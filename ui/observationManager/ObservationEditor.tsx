@@ -245,6 +245,7 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
                                     />
                                     {!isSessionRunning && onSetExposures && offersDarks && (
                                         <Checkbox
+                                            size="compact"
                                             label="Add missing darks"
                                             checked={missingDarks.length === 0}
                                             onChange={(event) => onSetExposures(event.target.checked

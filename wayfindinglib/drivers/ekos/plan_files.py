@@ -30,6 +30,7 @@ from xml.sax.saxutils import escape, quoteattr, unescape
 
 __all__ = [
     "SCHEDULE_NAME",
+    "SENT_NAME",
     "PlanExposure",
     "PlanTarget",
     "camera_settings",
@@ -39,6 +40,9 @@ __all__ = [
     "target_id_of",
     "write_plan",
 ]
+
+SENT_NAME = "sent.json"
+"""The file in a send's folder that says which observations each job holds."""
 
 SCHEDULE_NAME = "plan.esl"
 """The name of the schedule file in a send's folder."""
@@ -82,6 +86,9 @@ class PlanTarget:
     minimum_altitude_deg: float | None = None
     start_at: datetime | None = None
     end_at: datetime | None = None
+    observations: tuple[tuple[str, int, int], ...] = ()
+    """The observations the job holds: each id, the sky pictures its plan asks
+    for in all, and those still missing when it was sent."""
     dither_pixels: float | None = None
     """The size of the dither in main camera pixels, if the target dithers."""
     refocus_degc: float | None = None

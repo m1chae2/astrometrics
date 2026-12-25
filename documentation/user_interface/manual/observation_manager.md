@@ -79,6 +79,10 @@ For example, the package holds M 106 with 20 frames, then M 57, then M 106 again
 | New Observation | Opens a search box over the targets in the library. Selecting a target opens its planned or suggested observation. A target with neither is planned, with no exposures yet |
 | Add Target | Opens the [Add New Target dialog](window.md#add-new-target-dialog), for a target not yet in the library |
 | Refresh | Beside the tabs while Observations is shown. Asks the library to work out the suggestions for tonight again |
+| Search | Narrows both tabs as you type, by the target's name or common name. Spaces and capital letters do not count, so m31 finds M 31 |
+| Tonight | On the Observations tab. Hides the targets that cannot be observed tonight |
+| Sort | Suggested first, Name, Longest up tonight or Least time needed |
+| Kind chips | Galaxies, Nebulae, Clusters or Stars, one at a time. Variable narrows to variable stars and combines with a kind. A chip shows only when some target is of that kind. When nothing matches, Clear filters shows everything again |
 | Observation card | Shows the target name, the night if it has one, and the total exposure time: planned, suggested or, for a past night, taken. A past night also shows how many frames were taken and how many of them were set aside, for example 121 frames, 1 set aside. The arrow on a suggested card opens the reason below, with the exposure to add, and closes it again |
 | Time window | On a card of the Observations tab. Says when in the night the target can be observed: in the dark of the coming night by day, or of this night in the dark, and within the [altitude limits](observatory_manager.md#telescope-controls), in your local time: All night, Until 8:04 PM, From 11:43 PM, 8:11 PM – 2:10 AM or Not tonight. Of two times in one night, the longer one is shown. The hour angle limit is not counted |
 | ✕ and Undo | The ✕ on a suggested card hides the suggestion until the stack of the target changes. Undo brings it back |
@@ -103,7 +107,7 @@ The plan of an observation is fixed once it has pictures. The Image Planner then
 
 ## Weather
 
-The Weather panel shows the forecast for cloud on the planned night. A line of words names the longest clear run, such as Clear 11 PM to 5 AM, or says that the night is clear or cloudy throughout. Under it, one strip runs from sunset to sunrise with a part for each hour. Dark blue means a clear sky and gray an overcast one, and a hatched part is an hour with no forecast. When you select a target, the time its pictures cover is outlined. The data come from Open-Meteo.
+The Weather panel shows the forecast for cloud on the planned night. One strip runs from sunset to sunrise with a part for each hour. Dark blue means a clear sky and gray an overcast one, and a hatched part is an hour with no forecast. When you select a target, the time its pictures cover is outlined. The data come from Open-Meteo.
 
 Under the strip, a thin bar shows when the Moon is up, with its lit part, such as Moon 93%, up from 7 PM. When moonlight is likely to spoil the selected target, the line gives the distance from it instead. The line shows once something is planned.
 

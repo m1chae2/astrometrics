@@ -29,6 +29,8 @@ import {
 } from './observationModel';
 import type { ObservableFields } from '../common/utils/observableText';
 import { ExposureTable } from './ExposureTable';
+import { ListFilterBar } from './ListFilterBar';
+import { filterList, ListedObservation, NO_FILTERS, TARGET_KINDS } from './listFilters';
 import { OutlookFacts } from './OutlookFacts';
 import { ConfirmDialog } from '../common/components/ConfirmDialog';
 import { useTargetVisibility } from './hooks/useTargetVisibility';
@@ -111,13 +113,15 @@ export const ObservationLibraryPanel: React.FC<ObservationLibraryPanelProps> = (
     const [deleting, setDeleting] = useState<Observation | null>(null);
     const [selectedTab, setSelectedTab] = useState<TabId>('open');
     const [isSearchOpen, setIsSearchOpen] = useState(false);
+    /** What narrows and orders the lists, kept while the app is open: a hidden display stays mounted. */
+    const [filters, setFilters] = useState(NO_FILTERS);
     const listRegionRef = useRef<HTMLDivElement>(null);
     /** The New Observation button, so focus can return to it when the search closes. */
     const newObservationButtonRef = useRef<HTMLButtonElement>(null);
     /** The card that last had focus: its id and its place in its list. Cleared when focus moves on. */
     const focusedCardRef = useRef<{ id: string; index: number } | null>(null);
     // The user's own plans come first, then the suggestions that help most.
-    const shownLists: Record<TabId, Observation[]> = {
+    const allLists: Record<TabId, ListedObservation[]> = {
         open: [...lists.planned, ...lists.suggested],
         complete: lists.complete,
     };
@@ -127,6 +131,17 @@ export const ObservationLibraryPanel: React.FC<ObservationLibraryPanelProps> = (
     // A backend that says when each target can be observed lists every target, so a missing one is not known.
     const listsAllTargets = visibleTargets.some((target) => (target as ObservableFields).observable_kind !== undefined);
     const now = new Date();
+    /** Where a target is tonight, or undefined while that is not known. */
+    const timesOf = (targetId: string) => targetsByKey.get(targetKey(targetId));
+    const shownLists: Record<TabId, ListedObservation[]> = {
+        open: filterList(allLists.open, filters, timesOf),
+        // A past night is a record: "Tonight" says nothing about it.
+        complete: filterList(allLists.complete, { ...filters, isTonightOnly: false }, timesOf),
+    };
+    const everyItem = [...allLists.open, ...allLists.complete];
+    const kinds = TARGET_KINDS.map((kind) => kind.id)
+        .filter((kind) => everyItem.some((item) => item.target_kinds?.includes(kind)));
+    const hasVariable = everyItem.some((item) => item.is_variable);
 
     /** When the target can be observed, or null while that is not known. */
     const setTextFor = (targetId: string): string | null => {
@@ -237,6 +252,13 @@ export const ObservationLibraryPanel: React.FC<ObservationLibraryPanelProps> = (
                         )}
                     </div>
                 </div>
+                <ListFilterBar
+                    filters={filters}
+                    onChange={setFilters}
+                    showsTonight={selectedTab === 'open'}
+                    kinds={kinds}
+                    hasVariable={hasVariable}
+                />
                 {TAB_DEFINITIONS.map((definition) => {
                     const isTabLoading = isLoading || (definition.id === 'complete' && isCompleteLoading);
                     return (
@@ -250,7 +272,14 @@ export const ObservationLibraryPanel: React.FC<ObservationLibraryPanelProps> = (
                                     </div>
                                 )}
                                 {!isTabLoading && !error && shownLists[definition.id].length === 0 && (
-                                    <EmptyState message={definition.emptyText} />
+                                    allLists[definition.id].length === 0 ? <EmptyState message={definition.emptyText} /> : (
+                                        <div className="observation-library__none">
+                                            <span>Nothing matches</span>
+                                            <Button size="small" fit onClick={() => setFilters({ ...NO_FILTERS, order: filters.order })}>
+                                                Clear filters
+                                            </Button>
+                                        </div>
+                                    )
                                 )}
                                 {!isTabLoading && !error && shownLists[definition.id].map((observation, index) => (
                                     <ObservationRow
@@ -277,7 +306,7 @@ export const ObservationLibraryPanel: React.FC<ObservationLibraryPanelProps> = (
                                         onPlanAgain={onPlanAgain ? () => onPlanAgain(observation) : undefined}
                                         isTonightLocked={isTonightLocked}
                                         addState={addStates?.get(observation.id)}
-                                        showsNight={definition.id === 'complete' || shownLists.open.filter(
+                                        showsNight={definition.id === 'complete' || allLists.open.filter(
                                             (other) => targetKey(other.target_id) === targetKey(observation.target_id)
                                         ).length > 1}
                                         onAddToTonight={onAddToTonight ? () => onAddToTonight(observation) : undefined}

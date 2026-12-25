@@ -196,7 +196,7 @@
   --cloud-3: #486290;
   --cloud-4: #5c6c88;
   --cloud-5: #707680;
-  --moon-up: #d8cf9a;
+  --moon-up: var(--white);
   --moon-track: #3a3b3f;
   --cloud-outline: var(--accent-sky);
 

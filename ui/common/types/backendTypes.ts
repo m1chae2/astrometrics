@@ -2557,6 +2557,10 @@ export interface Observation {
   created_at?: string;
   /** Counts the changes. A change made from an older copy is refused. */
   revision?: number;
+  /** "galaxy", "nebula", "cluster" or "star". Two for a cluster with a nebula. */
+  target_kinds?: string[];
+  /** The target is a known variable star, or a variable star was found in its field. */
+  is_variable?: boolean;
   /** Why the night left it behind, in a word or two, such as "Skipped". `None` otherwise. */
   left_out_label?: string | null;
   /** When it is expected to start. `None` outside tonight's package and when done. */

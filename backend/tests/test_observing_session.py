@@ -861,3 +861,27 @@ def test_a_dither_counts_as_taking_pictures_for_all_but_the_label() -> None:
     assert _picture_step("aligning") == "aligning"
     night = SimpleNamespace(_reported_going=True, _reported=SimpleNamespace(step="dithering"))
     assert _LibraryRun.can_pause.fget(night)
+
+
+def test_a_plan_change_during_a_read_leaves_the_read_its_time() -> None:
+    """The plan is read again next time, and this answer is still whole."""
+    executor = _executor(_Observatory())
+    read = executor._session_package
+
+    def changed_meanwhile() -> Any:
+        """Read the package while another thread reports a change.
+
+        Returns
+        -------
+        package : `object`
+            The package.
+        """
+        executor.note_plan_changed()
+        return read()
+
+    executor._session_package = changed_meanwhile
+
+    executor.get_status()
+
+    assert isinstance(executor._package_read[0], float)
+    assert executor._read_at is None

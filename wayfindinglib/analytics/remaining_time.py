@@ -82,6 +82,11 @@ class TelescopeNight:
     left_out : `~collections.abc.Mapping`
         By target id, why the telescope gave a target up, as the end of a
         sentence such as ``"could not be aligned"``.
+
+    Notes
+    -----
+    What says nothing of an observation that was not sent: its counts, that it
+    is being taken, and why its target was left behind by that send.
     """
 
     night: str
@@ -91,6 +96,15 @@ class TelescopeNight:
     miscounted: frozenset[str] = frozenset()
     """Targets whose pictures came in the wrong filter: the telescope's count
     of them is not used."""
+    counts: Mapping[str, tuple[int, int]] | None = None
+    """By observation id, the sky frames of its plan and those it has. `None`
+    when which observations were sent is not known; `frames` then serves."""
+    sent_ids: frozenset[str] | None = None
+    """The observations of the send, or `None` when not known."""
+    sent_targets: frozenset[str] = frozenset()
+    """The targets that have a job in the send."""
+    current_ids: frozenset[str] | None = None
+    """The observations of the job being taken, or `None` when not known."""
 
 
 def with_telescope(

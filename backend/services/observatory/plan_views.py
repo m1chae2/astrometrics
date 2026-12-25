@@ -57,6 +57,14 @@ class DarkRow(BaseModel):
 class Observation(LibraryObservation):
     """An observation as the apps read it."""
 
+    target_kinds: list[str] = Field(
+        default_factory=list,
+        description='"galaxy", "nebula", "cluster" or "star". Two for a cluster with a nebula.',
+    )
+    is_variable: bool = Field(
+        default=False,
+        description="The target is a known variable star, or a variable star was found in its field.",
+    )
     left_out_label: str | None = Field(
         default=None,
         description='Why the night left it behind, in a word or two, such as "Skipped". `None` otherwise.',

@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import type { NightMoon } from '../common/types/backendTypes';
-import { hourLabel } from './cloudWords';
+import { hourLabel } from './hourLabel';
 
 /** A stretch of time, in milliseconds since 1970. */
 export interface TimeStretch {
@@ -78,7 +78,7 @@ export const MoonLine: React.FC<Props> = ({ moon, axis, close = null }) => {
                 ))}
             </div>
             {close ? (
-                <span className="weather-moon__words weather-moon__words--close">
+                <span className="weather-moon__words">
                     {`Moon ${Math.round(moon.illumination_percent ?? 0)}%, ${Math.round(close.degrees)}° from ${close.target}`}
                 </span>
             ) : <span className="weather-moon__words">{moonWords(moon)}</span>}

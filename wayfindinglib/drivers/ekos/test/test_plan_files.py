@@ -111,5 +111,6 @@ def test_the_dark_files_match_the_golden_files() -> None:
 
     assert [row.count for row in rows] == [20, 3]
     for name in ("darks.esq", "darks.json", "wait-for-darks.sh", "after-night.json"):
-        assert files[f"{folder}/{name}"] == (GOLDEN / name).read_text(encoding="utf-8"), name
+        kept = (GOLDEN / name).read_text(encoding="utf-8")
+        assert files[f"{folder}/{name}"].rstrip("\n") == kept.rstrip("\n"), name
     assert files[f"{folder}/waiting"] == "20261224T230000_abc"

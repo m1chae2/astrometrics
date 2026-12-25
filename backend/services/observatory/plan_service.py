@@ -210,6 +210,8 @@ class PlanService:
         self.run_progress: Callable[[], RunProgress] = RunProgress
         """Set by the session, which knows how far the run is."""
         self._nights: dict[datetime, dict[str, datetime]] = {}
+        # When the noon was worked out, the noon, and until when it holds.
+        self._noon: tuple[datetime, datetime, datetime] | None = None
         self._sky: tuple[tuple[str, ...], datetime, dict[str, list[SkySample]]] | None = None
         logs = getattr(getattr(wayfinder, "config", None), "get_logs_db_path", lambda: None)()
         self._kept = KeptReads(
@@ -564,20 +566,30 @@ class PlanService:
         return self._times_after(self._night_noon(now))
 
     def _night_noon(self, now: datetime) -> datetime:
-        """Give the local noon before the night that the plan shows.
+        """Give the noon before the night that the plan shows.
+
+        It is the noon of the Sun at the telescope, 12 hours before the middle
+        of the night. The clock of this computer may be in another time zone.
 
         Returns
         -------
         noon : `datetime`
             That of the night in progress; after its sunrise, the next one's.
         """
-        here = now.astimezone()
-        noon = here.replace(hour=12, minute=0, second=0, microsecond=0)
-        if here < noon:
-            noon -= timedelta(days=1)
-        sunrise = self._times_after(noon).get("sunrise_utc")
-        if sunrise is not None and sunrise < now:
-            noon += timedelta(days=1)
+        kept = self._noon
+        if kept is not None and kept[0] <= now < kept[2]:
+            return kept[1]
+        # Half an hour, because the library gives at most 150 steps.
+        events = self._sun_events(now - timedelta(hours=24), now + timedelta(hours=48), 30)
+        sunrise = min((time for name, time in events if name == "sunrise_utc" and time > now), default=None)
+        sunsets = [time for name, time in events if name == "sunset_utc"]
+        sunset = None if sunrise is None else max((time for time in sunsets if time < sunrise), default=None)
+        if sunrise is None or sunset is None:
+            # The site is not known, or the Sun does not set: a day from now.
+            return now.replace(minute=0, second=0, microsecond=0)
+        middle = sunset + (sunrise - sunset) / 2
+        noon = (middle - timedelta(hours=12)).replace(second=0, microsecond=0)
+        self._noon = (now, noon, sunrise)
         return noon
 
     def _times_after(self, noon: datetime) -> dict[str, datetime]:
@@ -590,33 +602,52 @@ class PlanService:
         """
         if noon in self._nights:
             return self._nights[noon]
+        times = dict(self._sun_events(noon, noon + timedelta(hours=24), SKY_STEP_MINUTES))
+        if times:
+            self._nights = {noon: times, **dict(list(self._nights.items())[:1])}
+        return times
+
+    def _sun_events(self, start: datetime, end: datetime, step_min: float) -> list[tuple[str, datetime]]:
+        """List when the Sun sets, rises and passes full darkness.
+
+        Parameters
+        ----------
+        start, end : `datetime`
+            The time to look at.
+        step_min : `float`
+            Minutes between the steps.
+
+        Returns
+        -------
+        events : `list` [`tuple` [`str`, `datetime`]]
+            The name of each, as in `_night_times`, with its time, in order.
+            Empty when the site is not known.
+        """
         sky = getattr(self.wayfinder.planner, "sky", None)
         if sky is None:
-            return {}
+            return []
         try:
             report = sky.get_visibility(
                 [{"id": "point", "ra_deg": 0.0, "dec_deg": 0.0}],
-                time=noon,
-                until=noon + timedelta(hours=24),
-                step_min=SKY_STEP_MINUTES,
+                time=start,
+                until=end,
+                step_min=step_min,
             )
         except (AstrometricsError, OSError, RuntimeError, ValueError) as error:
             logger.debug("The night's times could not be worked out: %s", error)
-            return {}
+            return []
         names = {
             ("-0.833", "down"): "sunset_utc",
             ("-18", "down"): "dark_starts_utc",
             ("-18", "up"): "dark_ends_utc",
             ("-0.833", "up"): "sunrise_utc",
         }
-        times: dict[str, datetime] = {}
+        events: list[tuple[str, datetime]] = []
         for event in report.night.sun_events if report.night is not None else []:
-            altitude = event.event.split()[2]
-            name = names.get((altitude, event.going))
+            name = names.get((event.event.split()[2], event.going))
             if name is not None:
-                times[name] = datetime.fromisoformat(event.time)
-        self._nights = {noon: times, **dict(list(self._nights.items())[:1])}
-        return times
+                events.append((name, datetime.fromisoformat(event.time)))
+        return events
 
     def _lowest_altitude_deg(self) -> float | None:
         """Read the telescope's lowest altitude, when its limits are on.

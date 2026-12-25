@@ -7,7 +7,8 @@ become the library's objects, that every write announces itself once and a
 refused one not at all, and that a target can be added to tonight twice.
 """
 
-from datetime import UTC, datetime
+import time
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -331,6 +332,27 @@ def test_tonight_carries_the_nights_times(service: PlanService) -> None:
     package = service.current_package()
 
     assert package.sunset_utc < package.dark_starts_utc < package.dark_ends_utc < package.sunrise_utc
+
+
+@pytest.mark.parametrize("hour", range(0, 24, 3))
+def test_the_night_is_whole_at_any_hour_in_any_time_zone(
+    service: PlanService, monkeypatch: pytest.MonkeyPatch, hour: int
+) -> None:
+    """The night follows the Sun at the telescope, not this computer."""
+    monkeypatch.setenv("TZ", "Pacific/Auckland" if hour % 2 else "UTC")
+    if hasattr(time, "tzset"):
+        time.tzset()
+    now = datetime(2026, 12, 25, hour, 50, tzinfo=UTC)
+
+    times = service._night_times(now)
+
+    order = [times[name] for name in ("sunset_utc", "dark_starts_utc", "dark_ends_utc", "sunrise_utc")]
+    assert order == sorted(order)
+    assert now < order[-1] < now + timedelta(hours=25)
+    assert order[-1] - order[0] < timedelta(hours=16)
+    monkeypatch.undo()
+    if hasattr(time, "tzset"):
+        time.tzset()
 
 
 def test_tonight_merges_the_darks_and_names_what_is_missing(service: PlanService) -> None:

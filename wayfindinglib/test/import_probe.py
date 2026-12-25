@@ -42,7 +42,6 @@ CONTROL_PACKAGES = (
     *HARDWARE_DRIVER_PACKAGES,
     "wayfindinglib.tasks.control_tasks",
     "wayfindinglib.session_analysis",
-    "wayfindinglib.watchdog",
     "wayfindinglib.api.observatory",
 )
 """Every module group of the Control layer."""

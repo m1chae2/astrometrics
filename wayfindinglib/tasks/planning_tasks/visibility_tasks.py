@@ -15,8 +15,14 @@ silently start enforcing a constraint the diagnosis vocabulary cannot
 yet explain.
 """
 
-from datetime import datetime, timedelta
+import threading
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 
+import numpy as np
+from astropy import units as u
+from astropy.coordinates import AltAz, EarthLocation, SkyCoord
+from astropy.coordinates.erfa_astrom import ErfaAstromInterpolator, erfa_astrom
 from astropy.time import Time
 
 from astrometricslib import Telescope
@@ -36,6 +42,109 @@ def effective_altitude_floor(telescope: Telescope, package_minimum_altitude_deg:
     if package_minimum_altitude_deg is None:
         return telescope_floor
     return max(telescope_floor, package_minimum_altitude_deg)
+
+
+WINDOW_SPAN_SECONDS = 24 * 3600.0
+"""How far ahead `altitude_windows` looks."""
+
+WINDOW_STEP_SECONDS = 300.0
+"""Time between the first, coarse samples. A stretch within the limits that is
+shorter than this can be missed."""
+
+WINDOW_REFINE_STEPS = 10
+"""How many parts a coarse step is cut into around a crossing (30 s each)."""
+
+
+_INTERPOLATOR_LOCK = threading.Lock()
+"""The astropy interpolation setting is one for the whole program, so only one
+thread may change it and put it back at a time."""
+
+
+def altitude_windows(
+    coordinates: SkyCoord,
+    location: EarthLocation,
+    start: Time,
+    floor_at_azimuth: Callable[[np.ndarray], np.ndarray],
+    ceiling_deg: float,
+) -> list[tuple[datetime | None, datetime | None]]:
+    """Find when each object next comes within and leaves the limits.
+
+    All objects are worked out together: first at coarse steps over 24
+    hours, then in finer steps around each change that is reported.
+
+    Parameters
+    ----------
+    coordinates : `astropy.coordinates.SkyCoord`
+        A one-dimensional array of positions.
+    location : `astropy.coordinates.EarthLocation`
+        The observatory.
+    start : `astropy.time.Time`
+        The moment to look ahead from.
+    floor_at_azimuth : `~collections.abc.Callable`
+        The lowest allowed altitude, in degrees, for an array of azimuths.
+    ceiling_deg : `float`
+        The highest allowed altitude.
+
+    Returns
+    -------
+    windows : `list` [`tuple`]
+        One ``(observable_from, observable_until)`` per object, in UTC and
+        good to about half a minute. ``observable_from`` is `None` when the
+        object is within the limits at ``start`` or does not come within
+        them. ``observable_until`` is the first time after that at which it
+        leaves them, or `None` when it does not leave them, or is never
+        within them.
+    """
+    offsets = np.arange(0.0, WINDOW_SPAN_SECONDS + 1.0, WINDOW_STEP_SECONDS)
+    fine = np.linspace(0.0, WINDOW_STEP_SECONDS, WINDOW_REFINE_STEPS + 1)[1:]
+
+    def within_limits(positions: SkyCoord, seconds: np.ndarray) -> np.ndarray:
+        """Say which positions are within the limits at which times.
+
+        Parameters
+        ----------
+        positions : `astropy.coordinates.SkyCoord`
+            Positions of shape ``(n, 1)``.
+        seconds : `numpy.ndarray`
+            Seconds after ``start``, of a shape that broadcasts with them.
+
+        Returns
+        -------
+        within : `numpy.ndarray`
+            One boolean per position and time.
+        """
+        altaz = positions.transform_to(AltAz(obstime=start + seconds * u.s, location=location))
+        altitude = altaz.alt.deg
+        return (altitude >= floor_at_azimuth(altaz.az.deg)) & (altitude <= ceiling_deg)
+
+    # The slowly changing part of the transform is interpolated, which is many
+    # times faster and good to far better than the precision needed here.
+    with _INTERPOLATOR_LOCK, erfa_astrom.set(ErfaAstromInterpolator(WINDOW_STEP_SECONDS * u.s)):
+        within = within_limits(coordinates[:, np.newaxis], offsets)
+
+        # Each change to report: which object, the coarse step it ends, and
+        # whether it is the coming in (0) or the leaving (1).
+        changes: list[tuple[int, int, int]] = []
+        for index, row in enumerate(within):
+            steps = np.flatnonzero(row[1:] != row[:-1]) + 1
+            # Within at the start: the first change is the leaving. Otherwise
+            # the first is the coming in and the second the leaving.
+            kinds = (1,) if row[0] else (0, 1)
+            changes.extend((index, int(step), kind) for step, kind in zip(steps, kinds, strict=False))
+
+        windows: list[list[datetime | None]] = [[None, None] for _row in within]
+        if changes:
+            rows = np.array([index for index, _step, _kind in changes])
+            before = offsets[[step - 1 for _index, step, _kind in changes]]
+            seconds = before[:, np.newaxis] + fine
+            refined = within_limits(coordinates[rows][:, np.newaxis], seconds)
+            for (index, _step, kind), states, times in zip(changes, refined, seconds, strict=True):
+                entering = kind == 0
+                first = int(np.argmax(states == entering))
+                # The change lies in the fine step that ends at this sample.
+                moment = start.unix + times[first] - fine[0] / 2.0
+                windows[index][kind] = datetime.fromtimestamp(round(float(moment)), tz=UTC)
+    return [(entry[0], entry[1]) for entry in windows]
 
 
 def _blocking_zone(azimuth_deg: float, avoidance_zones: list[AvoidanceZone]) -> AvoidanceZone | None:

@@ -19,6 +19,7 @@ from wayfindinglib.models.policy.commissioning import CommissioningRun
 from wayfindinglib.models.policy.delegation import DelegationPolicy
 from wayfindinglib.models.policy.safety import SafetyAssessment, SafetyRuleSet
 from wayfindinglib.models.session.live_session_status import LiveSessionStatus
+from wayfindinglib.models.session.night_session import NightSessionState
 from wayfindinglib.models.session.telemetry import (
     GuidingSpectrumAnalysis,
     LiveGuidingStatus,
@@ -177,6 +178,9 @@ class ObservatoryStatus(BaseModel):
     safety: SafetyStatus | None = Field(default=None, description="Who may command, and the weather verdict.")
     equipment: EquipmentStatus | None = Field(default=None, description="The equipment in use and the site.")
     remote: RemoteStatus | None = Field(default=None, description="Whether the observatory computer answers.")
+    session: NightSessionState | None = Field(
+        default=None, description="The night that the telescope runs by itself."
+    )
     device_properties: dict[str, dict[str, Any]] | None = Field(
         default=None, description="Device name to every raw INDI value of it. Only when asked for by name."
     )

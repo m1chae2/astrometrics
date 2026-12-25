@@ -716,6 +716,8 @@ wayfindinglib/drivers/control_record_store.py,ControlRecordStore.get_session_ali
 wayfindinglib/drivers/ekos/analyze_log_parser.py,UTC_OFFSET_HOURS_BY_ABBREVIATION,Time zone offsets
 wayfindinglib/drivers/ekos/analyze_log_parser.py,_AUTOFOCUS_VALUES_PER_POINT,Ekos file format
 wayfindinglib/drivers/ekos/analyze_log_parser.py,_NOT_MEASURED,Ekos file format marker
+wayfindinglib/drivers/ekos/dbus_client.py,_LOCAL_TIMEOUT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/drivers/ekos/dbus_client.py,_MAXIMUM_FILE_BYTES,Limit of the operating system on one command line argument
 wayfindinglib/drivers/host_resolver.py,KnownHostAddress.fallback_address.timeout,Timeout or wait; affects only failure handling
 wayfindinglib/drivers/host_resolver.py,KnownHostAddress.resolve.timeout,Timeout or wait; affects only failure handling
 wayfindinglib/drivers/host_resolver.py,_MAX_PENDING_LOOKUPS,Thread concurrency cap
@@ -765,6 +767,8 @@ wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.IPS_IDLE,INDI prot
 wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.IPS_OK,INDI protocol value
 wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.ISS_OFF,INDI protocol value
 wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.ISS_ON,INDI protocol value
+wayfindinglib/drivers/indi_interface.py,OWN_SYNC_SECONDS,Time within which a sync switch is this app's own echo; plumbing
+wayfindinglib/drivers/indi_interface.py,TARGET_LEFT_BEHIND_DEG,Display rule: how far the mount moves before a given target name is dropped
 wayfindinglib/drivers/indi_interface.py,_DEVICES_SETTLED_SECONDS,Wait until the list of announced devices stops changing after a new connection
 wayfindinglib/drivers/indi_interface.py,_DEVICE_ANNOUNCEMENT_SECONDS,Longest wait for a server to announce its devices after a new connection
 wayfindinglib/drivers/indi_worker.py,DEFAULT_CALL_TIMEOUT_SECONDS,Wedged-worker timeout; failure reporting
@@ -837,6 +841,16 @@ wayfindinglib/tasks/control_tasks/control_records.py,MAXIMUM_THERMAL_COEFFICIENT
 wayfindinglib/tasks/control_tasks/control_records.py,query_focus_models.offset,Query paging offset; 0 means from the first item
 wayfindinglib/tasks/control_tasks/control_records.py,query_guider_calibrations.offset,Query paging offset; 0 means from the first item
 wayfindinglib/tasks/control_tasks/external_alignment.py,ExternalRecorder.close.timeout_seconds,Wait for a thread to end; plumbing
+wayfindinglib/tasks/control_tasks/live_guiding.py,RUN_GAP_FRAMES,Display rule: which samples the live guiding error covers
+wayfindinglib/tasks/control_tasks/live_guiding.py,RUN_GAP_MINIMUM_SECONDS,Display rule: which samples the live guiding error covers
+wayfindinglib/tasks/control_tasks/night_reading.py,CAPTURE_PAUSED,Status numbers of the telescope program (KStars)
+wayfindinglib/tasks/control_tasks/night_reading.py,CAPTURE_PAUSE_PLANNED,Status numbers of the telescope program (KStars)
+wayfindinglib/tasks/control_tasks/night_reading.py,MOUNT_MOVING,Status numbers of the telescope program (KStars)
+wayfindinglib/tasks/control_tasks/night_reading.py,SCHEDULER_PAUSED,Status numbers of the telescope program (KStars)
+wayfindinglib/tasks/control_tasks/night_reading.py,_GUIDER_PATIENCE_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/tasks/control_tasks/night_reading.py,_JOB_FAILED,Status numbers of the telescope program (KStars)
+wayfindinglib/tasks/control_tasks/night_reading.py,_SCHEDULER_IDLE,Status numbers of the telescope program (KStars)
+wayfindinglib/tasks/control_tasks/night_reading.py,_SCHEDULER_SHUTDOWN,Status numbers of the telescope program (KStars)
 wayfindinglib/tasks/control_tasks/performance_records.py,query_performance.offset,Pagination start; 0 means from the first row
 wayfindinglib/tasks/control_tasks/observing_run.py,STOP_SETTLE_SECONDS,Wait timeout; plumbing
 wayfindinglib/tasks/control_tasks/observing_run.py,_POLL_SECONDS,Poll interval; plumbing
@@ -870,8 +884,11 @@ wayfindinglib/tasks/control_tasks/remote_transfer_tasks.py,PROGRESS_POLL_SECONDS
 wayfindinglib/tasks/control_tasks/safety_monitor.py,_NON_UNKNOWN_SEVERITY,Severity ordering
 wayfindinglib/tasks/control_tasks/session_analysis_tasks.py,_GUIDE_FINGERPRINT_FIELDS,Fingerprint field layout
 wayfindinglib/tasks/control_tasks/session_analysis_tasks.py,_SAMPLE_READ_LIMIT,Read limit; plumbing
+wayfindinglib/tasks/execution_tasks/ekos_session.py,_PAUSE_RETRY_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/tasks/execution_tasks/ekos_session.py,_WAIT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/tasks/execution_tasks/ekos_session.py,_WAIT_TRIES,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/tasks/execution_tasks/ekos_session.py,_WINDOW_STEP_SECONDS,"Sampling step of a time search; it only sets when a delayed start falls, to 5 minutes"
 wayfindinglib/tasks/execution_tasks/queue_runner.py,POLL_SECONDS,Queue poll interval
-wayfindinglib/tasks/execution_tasks/weather_recorder.py,WeatherRecorder.__init__.snapshot_interval_seconds,Recording cadence; plumbing
 wayfindinglib/tasks/planning_tasks/catalog_answers.py,query_catalogs.offset,Paging start that callers pass; 0 is the first match
 wayfindinglib/tasks/planning_tasks/catalog_answers.py,query_sources.radius_deg,Search radius a caller passes; 1 degree is only a starting view
 wayfindinglib/tasks/planning_tasks/mosaic_tasks.py,calculate_panels.rotation_deg,0 means no rotation; the caller passes the angle
@@ -888,3 +905,8 @@ wayfindinglib/tasks/planning_tasks/visibility_report.py,MAXIMUM_SPAN_OBJECTS,Tab
 wayfindinglib/tasks/planning_tasks/visibility_report.py,MAXIMUM_TIME_STEPS,Table size cap
 wayfindinglib/tasks/planning_tasks/visibility_report.py,SIDEREAL_DAY_HOURS,unit or physical constant
 wayfindinglib/tasks/planning_tasks/visibility_report.py,SIDEREAL_RATE,unit or physical constant
+wayfindinglib/tasks/planning_tasks/visibility_tasks.py,WINDOW_SPAN_SECONDS,"How far ahead the times are worked out: one day, after which the sky repeats"
+wayfindinglib/tasks/planning_tasks/visibility_tasks.py,WINDOW_STEP_SECONDS,Numerical sampling step refined around each crossing; not a tuned value
+wayfindinglib/tasks/planning_tasks/visibility_tasks.py,WINDOW_REFINE_STEPS,Numerical sampling step refined around each crossing; not a tuned value
+wayfindinglib/drivers/phd2/phd2_events.py,LOST_AFTER_SECONDS,Delay before a missing guide star is shown as lost; affects only the status shown
+wayfindinglib/drivers/phd2/phd2_events.py,SETTLE_FALLBACK_SECONDS,Stands in for a SettleDone event that never comes; affects only which live readings are counted

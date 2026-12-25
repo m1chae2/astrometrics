@@ -21,7 +21,11 @@ vi.mock('../../common/services/backendApi', async (importOriginal) => ({
     ...(await importOriginal<object>()),
     callBackend: (...args: unknown[]) => callBackendMock(...args),
 }));
-vi.mock('../hooks/useTargetVisibility', () => ({ useTargetVisibility: () => ({ visibleTargets: [], loading: false }) }));
+vi.mock('../hooks/useTargetVisibility', () => ({ useTargetVisibility: () => ({ visibleTargets: [], loaded: false, error: null }) }));
+vi.mock('../../common/context/AstrometricsContext', () => ({
+    useAstrometrics: () => ({ activeJobs: [], processing: [], connected: true, hasSystemState: true }),
+    useOptionalAstrometrics: () => undefined,
+}));
 vi.mock('../LastImageViewer', () => ({ LastImageViewer: () => <div>Last Image stub</div> }));
 vi.mock('../../common/hooks/useTargetListLogic', () => ({
     useTargetListLogic: () => ({ items: [], filterText: '', setFilterText: vi.fn(), isLoading: false }),

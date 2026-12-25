@@ -28,6 +28,8 @@ export interface EmitToastOptions {
    * does not lose it.
    */
   notify?: boolean;
+  /** Names the desktop notification. One with the same name replaces it; left out, the source names it. */
+  tag?: string;
   /** A button on the toast, for a follow-up the user can take (for example "Open"). */
   action?: ToastAction;
 }
@@ -93,7 +95,7 @@ export function emitToast(
         isAppReady() && Date.now() - loadedAtMs >= NOTIFICATION_STARTUP_GRACE_MS;
       if (options?.notify && started && getPresence() === 'away' && typeof window !== 'undefined' && window.astrometrics?.app?.showNotification) {
         const capitalizedSource = source ? source.charAt(0).toUpperCase() + source.slice(1) : 'Observatory Alert';
-        const tag = source ? `${source.toLowerCase()}-status` : 'app-alert';
+        const tag = options.tag ?? (source ? `${source.toLowerCase()}-status` : 'app-alert');
         const isCritical = kind === 'error' || kind === 'warning';
         window.astrometrics.app.showNotification(capitalizedSource, text, {
           urgency: isCritical ? 'critical' : 'normal',

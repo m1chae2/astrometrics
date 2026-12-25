@@ -132,6 +132,9 @@ class _Recorder:
         """Keep the entry's id."""
         self.started.append(entry.id)
 
+    def capture_started(self, entry: QueuedObservation) -> None:
+        """Nothing to keep."""
+
     def frame_taken(self, entry: QueuedObservation, request_index: int) -> None:
         """Keep the request's place."""
         self.frames.append(request_index)

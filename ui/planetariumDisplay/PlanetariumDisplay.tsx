@@ -88,6 +88,9 @@ export const PlanetariumDisplay: React.FC = () => {
   // update that bumps slewRequestId, so the map sees the two together.
   const [trackOnSlew, setTrackOnSlew] = useState<boolean>(false);
 
+  // Bumped by the toolbar's "Find telescope" button.
+  const [telescopeCenterRequestId, setTelescopeCenterRequestId] = useState<number>(0);
+
   // Get telescope connection and telemetry
   const { telescopeConnection, telemetry } = useTelescopeStatus();
 
@@ -678,6 +681,9 @@ export const PlanetariumDisplay: React.FC = () => {
             onToggleConstellations={setShowConstellations}
             showTelescope={showTelescope}
             onToggleTelescope={setShowTelescope}
+            onFindTelescope={telescopeConnection
+              ? () => { setShowTelescope(true); setTelescopeCenterRequestId(prev => prev + 1); }
+              : undefined}
             showTrackingRisk={showTrackingRisk}
             onToggleTrackingRisk={setShowTrackingRisk}
             availableSessions={availableSessions}
@@ -722,6 +728,7 @@ export const PlanetariumDisplay: React.FC = () => {
         selectedTargetId={selectedTargetId}
         slewRequestId={slewRequestId}
         trackOnSlew={trackOnSlew}
+        telescopeCenterRequestId={telescopeCenterRequestId}
         onCenterChange={handleCenterChange}
         sensorFovWidthDeg={equipmentConfig?.fovWidthDeg}
         sensorFovHeightDeg={equipmentConfig?.fovHeightDeg}
@@ -774,6 +781,7 @@ export const PlanetariumDisplay: React.FC = () => {
         )}
         <FramingPanel
           targetName={selectedSource?.name ?? selectedTarget?.commonName ?? selectedTarget?.id ?? null}
+          libraryId={libraryTargets.find((target) => target.id === (selectedSource?.id ?? selectedTarget?.id))?.id}
           center={framingCenter}
           onFramingPanelsChange={setFramingPanels}
           isOpen={isFramingOpen}

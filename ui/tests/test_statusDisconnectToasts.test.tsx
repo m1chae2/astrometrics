@@ -14,7 +14,7 @@ let restarting = false;
 
 vi.mock('../common/utils/emitToast', () => ({ emitToast }));
 vi.mock('../common/services/backendApi', () => ({ isBackendRestarting: () => restarting }));
-vi.mock('../common/utils/appBootReadiness', () => ({ isAppReady: () => appReady }));
+vi.mock('../common/utils/appBootReadiness', () => ({ isAppReady: () => appReady, useIsAppReady: () => appReady }));
 vi.mock('../common/context/AstrometricsContext', () => ({
   useAstrometrics: () => ({ telescope, connected: true }),
 }));

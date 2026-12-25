@@ -1,7 +1,7 @@
 /**
  * @file test_executionQueueProgress.test.tsx
  * @description Tests of the Execution Queue strip's progress for tonight's package: the frame
- * progress bar, the "Imaging now" chip and `aria-current="step"`, the status words, the "as of"
+ * progress bar, the "Running" chip and `aria-current="step"`, the status words, the "as of"
  * time, the progress loading and error states, and the Checklist dialog (ticks, empty state, focus
  * returning to the button).
  */
@@ -17,10 +17,16 @@ import { FilterType, FrameType, Observation, ObservationPackage } from '../../co
 
 vi.mock('../../common/services/sequencerService', () => ({ beginImagingSession: vi.fn() }));
 
-/** What the mocked policy answers; tests change it. */
-const availability = vi.hoisted(() => ({ canCommand: true, reason: 'Checking whether Ekos is in control…' }));
-vi.mock('../../common/hooks/useCommandAvailability', () => ({
-    useCommandAvailability: () => ({ ...availability, delegations: [], isChecking: false, canCommandCapability: () => availability.canCommand, reasonForCapability: () => availability.reason }),
+/** What the mocked app state answers for the session; tests change it. */
+const app = vi.hoisted(() => ({ canStart: true }));
+vi.mock('../../common/context/AstrometricsContext', () => ({
+    useAstrometrics: () => ({
+        activeJobs: [], processing: [], connected: true, hasSystemState: true,
+        session: {
+            state: 'idle', controlsLocked: false,
+            can: { start: app.canStart, pause: false, skip: false, stop: false, park: true },
+        },
+    }),
 }));
 
 /** Builds an observation of tonight with some of its pictures captured. */
@@ -70,8 +76,8 @@ describe('ExecutionQueue progress', () => {
         expect(screen.getByText('12 of 20 frames')).toBeInTheDocument();
         const imagingCard = screen.getByText('M 81').closest('.imaging-card') as HTMLElement;
         expect(imagingCard).toHaveAttribute('aria-current', 'step');
-        expect(within(imagingCard).getByText('Imaging now')).toBeInTheDocument();
-        expect(screen.getAllByText('Imaging now')).toHaveLength(1);
+        expect(within(imagingCard).getByText('Running')).toBeInTheDocument();
+        expect(screen.getAllByText('Running')).toHaveLength(1);
         const otherCard = screen.getByText('M 13').closest('.imaging-card') as HTMLElement;
         expect(otherCard).not.toHaveAttribute('aria-current');
     });
@@ -79,7 +85,7 @@ describe('ExecutionQueue progress', () => {
     it('shows a status word on every other card, and why one is incomplete', () => {
         renderQueue();
         expect(within(screen.getByText('M 13').closest('.imaging-card') as HTMLElement).getByText('Planned')).toBeInTheDocument();
-        expect(within(screen.getByText('M 57').closest('.imaging-card') as HTMLElement).getByText('Complete')).toBeInTheDocument();
+        expect(within(screen.getByText('M 57').closest('.imaging-card') as HTMLElement).getByText('Done')).toBeInTheDocument();
         expect(within(screen.getByText('M 51').closest('.imaging-card') as HTMLElement).getByText('Incomplete')).toBeInTheDocument();
         expect(screen.getByText(/Camera offline/)).toBeInTheDocument();
         expect(screen.queryByText('Every planned exposure was taken.')).not.toBeInTheDocument();
@@ -107,6 +113,13 @@ describe('ExecutionQueue progress', () => {
     it('shows no progress bar for an observation that asks for no pictures of the sky', () => {
         renderQueue({ tonight: { ...tonight, observations: [{ ...observations[1], plan: { exposures: [] } }] } });
         expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    });
+
+    it('says No exposures, once, on a card with nothing to take', () => {
+        const empty = observation('e6', 'M 33', 0, 0, 'planned', 'No exposures');
+        renderQueue({ tonight: { ...tonight, observations: [{ ...empty, plan: { exposures: [] } }] } });
+        expect(screen.getAllByText('No exposures')).toHaveLength(1);
+        expect(screen.queryByText('1 min')).not.toBeInTheDocument();
     });
 
     it('shows the same target twice, each card with its own frames', () => {
@@ -163,7 +176,7 @@ describe('ExecutionQueue checklist', () => {
     it('explains that nothing is planned yet', async () => {
         renderQueue({ tonight: null });
         await userEvent.click(screen.getByRole('button', { name: 'Checklist (0)' }));
-        expect(screen.getByText(/Nothing is planned for tonight yet. Add/)).toBeInTheDocument();
+        expect(screen.getByText('Nothing planned for tonight')).toBeInTheDocument();
     });
 
     it('shows a refused tick as an alert', async () => {
@@ -173,36 +186,30 @@ describe('ExecutionQueue checklist', () => {
     });
 });
 
-describe('ExecutionQueue monitor mode and keyboard', () => {
-    it('starts the session when the app may command the equipment', async () => {
-        availability.canCommand = true;
+describe('ExecutionQueue start and keyboard', () => {
+    it('starts the session when the backend allows it', async () => {
         vi.mocked(beginImagingSession).mockResolvedValue(undefined as never);
         renderQueue();
-        await userEvent.click(screen.getByRole('button', { name: 'Start Imaging Session' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Start' }));
         expect(beginImagingSession).toHaveBeenCalled();
     });
 
-    it('greys Start while Ekos controls the equipment and gives a Why unavailable button', async () => {
-        availability.canCommand = false;
-        availability.reason = 'Equipment commands are off. Ekos controls the equipment.';
+    it('greys Start when the backend does not allow it', async () => {
+        app.canStart = false;
         vi.mocked(beginImagingSession).mockClear();
         renderQueue();
-        const start = screen.getByRole('button', { name: 'Start Imaging Session' });
+        const start = screen.getByRole('button', { name: 'Start' });
         expect(start).toBeDisabled();
-        expect(start).toHaveAttribute('aria-disabled', 'true');
         await userEvent.click(start);
         expect(beginImagingSession).not.toHaveBeenCalled();
-        await userEvent.click(screen.getByRole('button', { name: 'Why unavailable?' }));
-        expect(screen.getByRole('note')).toHaveTextContent('Ekos controls the equipment');
-        availability.canCommand = true;
+        app.canStart = true;
     });
 
     it('shows a refused start as visible alert text', async () => {
-        availability.canCommand = true;
-        vi.mocked(beginImagingSession).mockRejectedValue(new Error('Ekos is busy'));
+        vi.mocked(beginImagingSession).mockRejectedValue(new Error('The telescope is busy'));
         renderQueue();
-        await userEvent.click(screen.getByRole('button', { name: 'Start Imaging Session' }));
-        expect(await screen.findByRole('alert')).toHaveTextContent('Could not start imaging: Ekos is busy');
+        await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent('Could not start: The telescope is busy');
     });
 
     it('moves an observation later and earlier with buttons', async () => {
@@ -218,7 +225,7 @@ describe('ExecutionQueue monitor mode and keyboard', () => {
         renderQueue();
         const card = screen.getByText('M 81').closest('.imaging-card') as HTMLElement;
         expect(within(card).getByText('20 min')).toBeInTheDocument();
-        expect(within(card).getByText('Imaging now')).toBeInTheDocument();
+        expect(within(card).getByText('Running')).toBeInTheDocument();
         expect(within(card).getByText('12 of 20 frames')).toBeInTheDocument();
         expect(within(card).getByRole('button', { name: 'Move M 81 later' })).toBeInTheDocument();
         expect(card.querySelector('table, .mini-table, .card-body')).toBeNull();

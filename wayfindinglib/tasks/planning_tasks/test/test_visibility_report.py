@@ -11,10 +11,10 @@ from types import SimpleNamespace
 
 import astropy.units as u
 import pytest
-from astropy.coordinates import EarthLocation, SkyCoord
+from astropy.coordinates import AltAz, EarthLocation, SkyCoord
 from astropy.time import Time
 
-from astrometricslib import Target
+from astrometricslib import Target, Telescope
 from astrometricslib.exceptions import InvalidArgumentError
 from wayfindinglib.models.planning.visibility import HorizonZone, VisibilityReport
 from wayfindinglib.tasks.planning_tasks.visibility_report import build_visibility_report
@@ -235,3 +235,62 @@ def test_twilight_stages_come_in_order_and_end_where_the_dark_span_starts() -> N
     last = datetime.fromisoformat(going_down[-1].time)
     night_start = datetime.fromisoformat(report.night.astronomical_night[0].start)
     assert abs((last - night_start).total_seconds()) < 30 * 60
+
+
+_ONE_MOMENT: dict = {"end_epoch": None, "step_min": None, "sections": frozenset()}
+"""The arguments that ask about the start moment only."""
+
+
+def _telescope(enabled: bool, minimum_deg: float, maximum_deg: float) -> Telescope:
+    """Make a telescope with the given altitude limits.
+
+    Returns
+    -------
+    telescope : `Telescope`
+        The telescope.
+    """
+    return Telescope(
+        id="T",
+        name="T",
+        focal_length_mm=450.0,
+        focal_ratio=6.0,
+        altitude_limits_enabled=enabled,
+        min_altitude_deg=minimum_deg,
+        max_altitude_deg=maximum_deg,
+    )
+
+
+@pytest.mark.parametrize(
+    ("telescope", "leaves_at_altitude"),
+    [
+        (None, 0.0),
+        (_telescope(False, 30.0, 60.0), 0.0),
+        (_telescope(True, -90.0, 90.0), 0.0),
+        (_telescope(True, 30.0, 90.0), 30.0),
+    ],
+)
+def test_the_observable_times_follow_the_telescope_limits(
+    telescope: Telescope | None, leaves_at_altitude: float
+) -> None:
+    """Limits off or empty leave only the 0 degree floor."""
+    sky = _sky()
+    sky_object = _object_crossing_after(sky, 0.0)
+    entry = _table(sky, sky_object, **_ONE_MOMENT, telescope=telescope).objects[0]
+    assert entry.observable_from is None
+    altaz = sky_object.sky.transform_to(AltAz(obstime=Time(entry.observable_until), location=sky.location))
+    assert altaz.alt.deg == pytest.approx(leaves_at_altitude, abs=0.3)
+
+
+def test_a_maximum_and_a_zone_narrow_the_observable_times() -> None:
+    """Above the maximum now it says when it comes back under it."""
+    sky = _sky()
+    sky_object = _object_crossing_after(sky, 0.0)
+    entry = _table(sky, sky_object, **_ONE_MOMENT, telescope=_telescope(True, -90.0, 70.0)).objects[0]
+    assert entry.altitude_deg > 70.0
+    altaz = sky_object.sky.transform_to(AltAz(obstime=Time(entry.observable_from), location=sky.location))
+    assert altaz.alt.deg == pytest.approx(70.0, abs=0.3)
+
+    wall = HorizonZone(azimuth_start_deg=0.0, azimuth_end_deg=359.9, min_clear_altitude_deg=89.0)
+    blocked = _table(sky, sky_object, **_ONE_MOMENT, horizon_zones=[wall]).objects[0]
+    assert (blocked.observable_from, blocked.observable_until, blocked.clear) == (None, None, False)
+    assert blocked.model_dump(mode="json")["observable_from"] is None

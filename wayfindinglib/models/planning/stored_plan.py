@@ -40,6 +40,16 @@ class ObservationRun(BaseModel):
     stop_reason: str = Field(
         default="", description="Why it ended early. Empty when every exposure was taken."
     )
+    capture_started_at: datetime | None = Field(
+        default=None, description="When the first exposure began, after the slew. `None` if not recorded."
+    )
+    pauses_s: list[float] = Field(
+        default_factory=list,
+        description="Seconds lost between two frames of a row, without the row's own delay.",
+    )
+    dither_pauses_s: list[float] = Field(
+        default_factory=list, description="The same, for the pauses that held a dither."
+    )
 
 
 class SuggestionRecord(BaseModel):
@@ -78,6 +88,14 @@ class StoredObservation(BaseModel):
     suggestion: SuggestionRecord | None = None
     runs: list[ObservationRun] = Field(default_factory=list, description="Oldest first.")
     notes: str = ""
+    skipped_at: datetime | None = Field(
+        default=None,
+        description="When the user ended this target for good tonight. No later run takes it.",
+    )
+    skip_counts: tuple[int, int] | None = Field(
+        default=None,
+        description="At the skip: the frames of the target the telescope was asked for, and had taken.",
+    )
     job_id: str | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     revision: int = Field(default=0, ge=0)

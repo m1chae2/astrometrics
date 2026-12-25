@@ -1,94 +1,175 @@
 /**
  * @file test_executionQueueStop.test.tsx
- * @description Tests of Pause Session and Stop Session in the Execution Queue strip: Pause calls
- * the pause service, Stop asks whether to stop the exposures or to park the telescope, keeps the
- * session when the user cancels, and shows a refusal as an alert. While Ekos controls the
- * equipment, neither button is there.
+ * @description Tests of the session buttons in the Execution Queue strip, for each state of the
+ * session: which are on and what Start and Pause read, that Next target and Stop ask first, that Park
+ * acts at once, and that a refusal shows as an alert.
  */
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ExecutionQueue } from '../ExecutionQueue';
-import { pauseImagingSession, stopImagingSession } from '../../common/services/sequencerService';
+import {
+    beginImagingSession, pauseImagingSession, skipImagingTarget, stopImagingSession,
+} from '../../common/services/sequencerService';
+import type { ObservingSession, SessionPhase } from '../../common/hooks/useObservingSession';
 
 vi.mock('../../common/services/sequencerService', () => ({
     beginImagingSession: vi.fn(),
     pauseImagingSession: vi.fn(),
+    skipImagingTarget: vi.fn(),
     stopImagingSession: vi.fn(),
 }));
-const availability = vi.hoisted(() => ({ mount: true, camera: true }));
-vi.mock('../../common/hooks/useCommandAvailability', () => ({
-    useCommandAvailability: () => ({
-        canCommand: availability.mount, reason: 'Ekos controls the equipment.', delegations: [], isChecking: false,
-        canCommandCapability: () => availability.camera, reasonForCapability: () => 'No command of the camera.',
-    }),
+
+/** What the mocked app state answers. */
+const app = vi.hoisted(() => ({ session: null as unknown }));
+vi.mock('../../common/context/AstrometricsContext', () => ({
+    useAstrometrics: () => ({ activeJobs: [], processing: [], connected: true, session: app.session }),
 }));
 
-/** Renders an empty strip; Pause and Stop do not depend on the queue. */
+type Can = ObservingSession['can'];
+const NONE: Can = { start: false, pause: false, skip: false, stop: false, park: false };
+
+/** The buttons the backend turns on in each state, with what Start and Pause read. */
+const STATES: [SessionPhase, Partial<Can>, string, string][] = [
+    ['idle', { start: true, park: true }, 'Start', 'Pause'],
+    ['running', { pause: true, skip: true, stop: true, park: true }, 'Start', 'Pause'],
+    ['pausing', { skip: true, stop: true, park: true }, 'Start', 'Pausing after this picture'],
+    ['paused', { start: true, stop: true, park: true }, 'Resume', 'Pause'],
+    ['stopping', { park: true }, 'Start', 'Pause'],
+    ['done', { park: true }, 'Start', 'Pause'],
+    ['offline', { park: true }, 'Start', 'Pause'],
+];
+
+/** Builds a session in a state. */
+function sessionIn(state: SessionPhase, can: Partial<Can>, more: Partial<ObservingSession> = {}): ObservingSession {
+    return {
+        state, can: { ...NONE, ...can }, controlsLocked: ['running', 'pausing', 'stopping'].includes(state), ...more,
+    };
+}
+
+/** Renders an empty strip; the buttons do not depend on the queue. */
 function renderStrip() {
     render(<ExecutionQueue tonight={null} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
 }
 
-/** Opens the Stop Session dialog and returns it. */
-async function openStopDialog() {
-    await userEvent.click(screen.getByRole('button', { name: 'Stop Session' }));
-    return screen.getByRole('dialog', { name: 'Stop Session' });
-}
+const button = (name: string) => screen.getByRole('button', { name });
 
-describe('ExecutionQueue pause and stop', () => {
+describe('ExecutionQueue session buttons', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        availability.mount = true;
-        availability.camera = true;
+        app.session = sessionIn('running', { pause: true, skip: true, stop: true, park: true }, {
+            targetId: 'M 81', targetName: 'M 81', nextTargetName: 'M 13',
+        });
     });
 
-    it('pauses the session when Pause Session is clicked', async () => {
-        vi.mocked(pauseImagingSession).mockResolvedValue(undefined);
+    it.each(STATES)('turns on what the backend says while %s', (state, can, startLabel, pauseLabel) => {
+        app.session = sessionIn(state, can);
         renderStrip();
-        await userEvent.click(screen.getByRole('button', { name: 'Pause Session' }));
+        const expected = { ...NONE, ...can };
+        const names: [string, keyof Can][] = [
+            [startLabel, 'start'], [pauseLabel, 'pause'], ['Next target', 'skip'], ['Stop', 'stop'], ['Park', 'park'],
+        ];
+        for (const [name, key] of names) {
+            expect((button(name) as HTMLButtonElement).disabled, name).toBe(!expected[key]);
+        }
+    });
+
+    it('leaves only Stop and Park on before the backend has reported the session', () => {
+        app.session = null;
+        renderStrip();
+        expect(button('Start')).toBeDisabled();
+        expect(button('Stop')).toBeEnabled();
+        expect(button('Park')).toBeEnabled();
+    });
+
+    it('starts and pauses without asking', async () => {
+        app.session = sessionIn('idle', { start: true, pause: true });
+        renderStrip();
+        await userEvent.click(button('Start'));
+        await userEvent.click(button('Pause'));
+        expect(beginImagingSession).toHaveBeenCalledTimes(1);
         expect(pauseImagingSession).toHaveBeenCalledTimes(1);
     });
 
-    it.each([['Stop Exposures', false], ['Park Telescope', true]])('asks how to stop, and does it for %s', async (label, park) => {
-        vi.mocked(stopImagingSession).mockResolvedValue(undefined);
+    it('parks at once', async () => {
         renderStrip();
-        const dialog = await openStopDialog();
-        expect(stopImagingSession).not.toHaveBeenCalled();
-        expect(dialog).toHaveTextContent('Pictures not yet taken stay planned');
-        await userEvent.click(within(dialog).getByRole('button', { name: label }));
-        expect(vi.mocked(stopImagingSession).mock.calls).toEqual([[park]]);
+        await userEvent.click(button('Park'));
+        expect(vi.mocked(stopImagingSession).mock.calls).toEqual([[true]]);
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
-    it('keeps the session when the user cancels', async () => {
+    it('asks once before it stops or goes to the next target', async () => {
         renderStrip();
-        await openStopDialog();
-        await userEvent.click(screen.getByRole('button', { name: 'Keep Imaging' }));
+        await userEvent.click(button('Stop'));
+        expect(stopImagingSession).not.toHaveBeenCalled();
+        await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop' }));
+        expect(vi.mocked(stopImagingSession).mock.calls).toEqual([[false]]);
+        await userEvent.click(button('Next target'));
+        const dialog = screen.getByRole('dialog', { name: 'Next target' });
+        expect(dialog).toHaveTextContent('M 81 ends for tonight, and M 13 starts.');
+        await userEvent.click(within(dialog).getByRole('button', { name: 'Next target' }));
+        // The target on screen goes along, so a late press cannot end the next one.
+        expect(vi.mocked(skipImagingTarget).mock.calls).toEqual([['M 81']]);
+    });
+
+    it('does nothing when the user keeps imaging', async () => {
+        renderStrip();
+        await userEvent.click(button('Stop'));
+        await userEvent.click(button('Keep imaging'));
         expect(stopImagingSession).not.toHaveBeenCalled();
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
-    it('shows a refused pause, stop or park as an alert', async () => {
+    it('shows a refused button as an alert, and the message of the session', async () => {
+        app.session = sessionIn('running', { park: true }, { message: 'The session could not be ended.' });
         vi.mocked(stopImagingSession).mockRejectedValue(new Error('not safe'));
-        vi.mocked(pauseImagingSession).mockRejectedValue(new Error('no session'));
         renderStrip();
-        await userEvent.click(screen.getByRole('button', { name: 'Pause Session' }));
-        expect(await screen.findByRole('alert')).toHaveTextContent('Could not pause imaging: no session');
-        await openStopDialog();
-        await userEvent.click(screen.getByRole('button', { name: 'Stop Exposures' }));
-        expect(await screen.findByRole('alert')).toHaveTextContent('Could not stop imaging: not safe');
-        await openStopDialog();
-        await userEvent.click(screen.getByRole('button', { name: 'Park Telescope' }));
+        expect(screen.getByRole('status')).toHaveTextContent('could not be ended');
+        await userEvent.click(button('Park'));
         expect(await screen.findByRole('alert')).toHaveTextContent('Could not park the telescope: not safe');
     });
 
-    it.each([[false, false], [true, false]])('has no Pause and no Stop without command (mount %s, camera %s)', (mount, camera) => {
-        availability.mount = mount;
-        availability.camera = camera;
+    it('shows a session that failed as an alert, until the next start clears it', () => {
+        app.session = sessionIn('idle', { start: true }, { failed: true, message: 'The telescope did not take the plan.' });
         renderStrip();
-        expect(screen.queryByRole('button', { name: 'Pause Session' })).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Stop Session' })).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Start Imaging Session' })).toBeDisabled();
+        expect(screen.getByRole('alert')).toHaveTextContent('The session failed: The telescope did not take the plan.');
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    it('names the target of a night that matches no card', () => {
+        app.session = sessionIn('running', {}, { targetId: null, targetName: 'Comet', step: 'aligning', stepLabel: 'Aligning' });
+        renderStrip();
+        expect(screen.getByText('Comet · Aligning')).toBeInTheDocument();
+    });
+
+    it('shows the step, the pictures and the time left on the running card', () => {
+        app.session = sessionIn('running', {}, {
+            targetId: 'M 81', step: 'imaging', stepLabel: 'Taking pictures', remainingS: 600,
+            exposure: { filter: 'L', exposureS: 60, framesTaken: 3, framesPlanned: 10 },
+        });
+        const plan = { exposures: [{ frameType: 'light', filter: 'L', count: 10, exposureS: 60 }] };
+        const observations = [{ id: 'p1', target_id: 'M 81', status: 'planned', night: '2026-10-25', plan }];
+        const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations, checklist: [] };
+        render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
+        // The chip says the step, once.
+        expect(screen.getByText('Taking pictures')).toBeInTheDocument();
+        expect(screen.getByText('3 of 10 pictures · 10 min left')).toBeInTheDocument();
+    });
+
+    it('shows the backend\'s words for the step on the running card', () => {
+        app.session = sessionIn('running', {}, { targetId: 'M 81', step: 'guiding', stepLabel: 'Calibrating' });
+        const observations = [{ id: 'p1', target_id: 'M 81', status: 'running', plan: { exposures: [] } }];
+        const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations, checklist: [] };
+        render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
+        expect(screen.getByText('Calibrating')).toBeInTheDocument();
+    });
+
+    it('turns off moving, editing and removing while a session runs', () => {
+        app.session = sessionIn('running', {});
+        const observations = ['M 81', 'M 13'].map((id) => ({ id, target_id: id, status: 'planned', plan: { exposures: [] } }));
+        const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations, checklist: [] };
+        render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
+        for (const name of ['Move M 81 later', 'Edit M 81', 'Remove M 81']) expect(button(name)).toBeDisabled();
     });
 });

@@ -161,6 +161,17 @@ def test_visibility_passes_end_and_include() -> None:
         service.get_visibility([{"id": "Nowhere", "type": "target"}])
 
 
+def test_visible_list_keeps_only_clear_targets_unless_asked_for_all() -> None:
+    """``all_targets`` also lists targets that are not above the horizon."""
+    wayfinder = _wayfinder()
+    wayfinder.planner.sky.get_visibility.return_value = SimpleNamespace(objects=[])
+    service = _stellar_service(wayfinder)
+    service.list_visible_targets()
+    assert wayfinder.planner.sky.get_visibility.call_args.kwargs == {"clear_only": True}
+    service.list_visible_targets(all_targets=True)
+    assert wayfinder.planner.sky.get_visibility.call_args.kwargs == {"clear_only": False}
+
+
 def test_planning_time_is_set_kept_and_cleared() -> None:
     """A planning time is stored, kept by a mode change, then cleared."""
     service = HandoffService()

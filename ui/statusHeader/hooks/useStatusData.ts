@@ -4,10 +4,7 @@ import { emitToast } from '../../common/utils/emitToast';
 import { isBackendRestarting } from '../../common/services/backendApi';
 import { isAppReady } from '../../common/utils/appBootReadiness';
 import { isTrackingStatus } from '../../common/utils/isTrackingStatus';
-import { useGuidingRms } from './useGuidingRms';
-
-/** How long after the camera last exposed a capture still counts as in progress (covers the gap between frames). */
-const CAPTURE_GAP_MS = 10000;
+import { useBackendAlerts } from './useBackendAlerts';
 
 export interface StatusTelemetry {
     altitude: string;
@@ -21,7 +18,7 @@ export interface StatusTelemetry {
 }
 
 export const useStatusData = () => {
-    const { telescope, connected: wsConnected } = useAstrometrics();
+    const { telescope, alerts, connected: wsConnected } = useAstrometrics();
 
     // State
     const [telemetry, setTelemetry] = useState<StatusTelemetry>({
@@ -123,31 +120,7 @@ export const useStatusData = () => {
 
     }, [telescope]);
 
-    // Guiding lost: guiding was running and its samples stopped while a capture was
-    // in progress. The app has no Start/Stop Guiding buttons, so it cannot tell a stop
-    // the user wanted (for example in Ekos) from a lost guide star. A stop between
-    // captures is therefore quiet. A capture is in progress while the camera is
-    // exposing or reading out, and for a few seconds after, which covers the gap
-    // between frames. This hook is always mounted, so the alert fires whichever
-    // display is on screen.
-    const guidingRms = useGuidingRms(telescope.guidingHistory);
-    const guidingActive = guidingRms !== null;
-    const prevGuidingActive = useRef<boolean | null>(null);
-    const lastCaptureMs = useRef<number | null>(null);
-    const cameraStatusText = telescope.cameraStatus ?? '';
-    useEffect(() => {
-        if (/expos|download|reading/i.test(cameraStatusText)) lastCaptureMs.current = Date.now();
-    }, [cameraStatusText]);
-    useEffect(() => {
-        const wasActive = prevGuidingActive.current;
-        prevGuidingActive.current = guidingActive;
-        if (guidingActive) return;
-        const capturing =
-            lastCaptureMs.current !== null && Date.now() - lastCaptureMs.current <= CAPTURE_GAP_MS;
-        if (wasActive === true && isAppReady() && capturing) {
-            emitToast('Guiding lost. Check the guide star and the guider.', 'warning', 'guiding', { notify: true });
-        }
-    }, [guidingActive]);
+    useBackendAlerts(alerts);
 
     const chooseMode = (mode: string): void => {
         setSelectedMode(mode);

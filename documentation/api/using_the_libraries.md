@@ -195,7 +195,11 @@ until = datetime.now(timezone.utc) + timedelta(hours=8)
 report = wayfinder.planner.sky.get_visibility([target], until=until)
 ```
 
-Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The `until` argument takes ISO 8601 text, a `datetime` or an Astropy `Time`, and a time with no zone counts as UTC. The call stores nothing. The other part of `wayfinder` is `observatory`: the devices, how they did on past nights, and running a night's observations.
+Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The `until` argument takes ISO 8601 text, a `datetime` or an Astropy `Time`, and a time with no zone counts as UTC. The call stores nothing.
+
+Each object also says when it is within the altitude limits of the telescope. It must be above the horizon, above any blocked part of the sky, and between the lowest and highest altitude of the telescope. The hour angle limit is not counted. `observable_from` is the next time it comes within these limits, and `observable_until` the next time it leaves them. Both are looked for over the next 24 hours and are times in UTC. `observable_from` is `None` when the object is within the limits now. When both are `None`, it is either within them all day or never: it is within them when `clear` is true and `altitude_deg` is between the telescope's limits.
+
+The other part of `wayfinder` is `observatory`: the devices, how they did on past nights, and running a night's observations.
 
 The library also suggests what to photograph. `suggest` writes at most one suggested observation for each target, with the exposures to take, the reason, and how much of the noise one more hour removes. The most useful come first with `order_by="gain"`.
 
@@ -220,7 +224,7 @@ again = planner.observations.create(target, exposures)
 package = planner.packages.create("2026-12-22", [first, again])
 ```
 
-Later the same observations say what was taken. `status` is `"complete"` when every planned frame is there, `reason` says why it is not, `captured` holds the counts and `frames` the frames themselves. A plan is fixed once it has pictures; to take more, make another observation. Without a plan, a night that Ekos ran gets an observation when its frames are downloaded.
+Later the same observations say what was taken. `status` is `"complete"` when every planned frame is there, `reason` says why it is not, `captured` holds the counts and `frames` the frames themselves. `remaining` says what is left: for each row of the plan the frames taken and planned, and the time it still needs by the clock. The time counts the exposures, the waits between them, the downloads and the dithers, but not autofocus or the moves between targets. It is `None` when nothing is left. A plan is fixed once it has pictures; to take more, make another observation. Without a plan, a night that Ekos ran gets an observation when its frames are downloaded.
 
 ```python
 for observation in planner.observations.query(night="2026-12-22", order_by="time"):

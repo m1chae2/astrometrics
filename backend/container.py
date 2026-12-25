@@ -23,6 +23,7 @@ from backend.services.infrastructure.notification_service import NotificationSer
 from backend.services.infrastructure.sync_service import SyncService
 from backend.services.observatory.target_imaging_executor import TargetImagingExecutor
 from backend.services.observatory.telescope_service import TelescopeService
+from backend.services.observatory.wrong_filter_watch import WrongFilterWatch
 from backend.services.processing.image_processing_service import ImageProcessingService
 from backend.services.processing.job_service import JobService
 
@@ -405,13 +406,28 @@ class Container:
             wayfinder=self.wayfinder,
             socket_manager=self.socket_manager,
             refresh_worker=self.suggestion_refresh_worker,
+            available_filters=self.config_service.get_available_filters,
         )
 
+        from backend.services.observatory.guiding_judgment import main_pixel_limit_arcsec
         from backend.services.observatory.performance_service import PerformanceService
 
-        self.performance_service = PerformanceService(observatory_api=self.wayfinder.observatory)
+        self.performance_service = PerformanceService(
+            observatory_api=self.wayfinder.observatory,
+            guiding_limit=lambda: main_pixel_limit_arcsec(self.wayfinder.astrometrics),
+        )
         self.target_imaging_executor = TargetImagingExecutor(
-            wayfinder=self.wayfinder, plan_service=self.plan_service
+            wayfinder=self.wayfinder,
+            plan_service=self.plan_service,
+            telescope_service=self.telescope_service,
+            astrometrics_service=self.astrometrics_service,
+        )
+        self.telescope_service.set_session_step(self.target_imaging_executor.current_step)
+        filter_watch = WrongFilterWatch(
+            lambda target: getattr(self.wayfinder.astrometrics.targets.get(target), "frames", [])
+        )
+        self.telescope_service.set_filter_alerts(
+            lambda: filter_watch.alerts(self.target_imaging_executor.taking())
         )
 
         from backend.services.processing.ingestion_service import IngestionService

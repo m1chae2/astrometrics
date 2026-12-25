@@ -1,0 +1,286 @@
+"""Purpose: Check when the backend raises the "Guiding lost" alert.
+
+Description: `GuidingLossWatch` is fed with made-up telescope statuses on a
+fake clock. It must raise one alert when pictures go on for a minute without
+the guiding that ran before, keep quiet for a normal move, and take the alert
+down again. `TelescopeService` must feed it from the background poll only and
+put the alert in the system state.
+"""
+
+from datetime import datetime
+from unittest.mock import MagicMock
+
+from backend.services.infrastructure.astrometrics_service import AstrometricsService
+from backend.services.observatory.guiding_loss_watch import GuidingLossWatch
+from backend.services.observatory.telescope_service import TelescopeService
+
+POLL_SECONDS = 2.0
+"""Seconds between two statuses, as the background loop polls."""
+
+
+class Night:
+    """A watch fed with statuses as time passes on a fake clock."""
+
+    def __init__(self) -> None:
+        """Start with the camera exposing and guiding running."""
+        self.now = 1_800_000_000.0
+        self.camera = "Exposing (30s)"
+        self.guiding = True
+        self.tracking = "Tracking"
+        self.step_name: str | None = None
+        self.reading: float | None = None
+        self.error = 1.0
+        self.history: list[dict] = []
+        self.watch = GuidingLossWatch(clock=lambda: self.now, limit=lambda: 6.4)
+
+    def step(self) -> None:
+        """Let one poll interval pass and give the watch a status."""
+        self.now += POLL_SECONDS
+        if self.guiding:
+            self.reading = self.now
+            self.history = [*self.history[-99:], {"time": self.now, "dra": self.error, "ddec": 0.0}]
+        self.watch.observe(
+            {
+                "cameraStatus": self.camera,
+                "trackingStatus": self.tracking,
+                "guidingHistory": self.history,
+            },
+            self.step_name,
+        )
+
+    def run(self, seconds: float, *, camera: str | None = None, guiding: bool | None = None) -> list[str]:
+        """Let time pass, maybe with the camera or the guider changed.
+
+        Parameters
+        ----------
+        seconds : `float`
+            How long to poll for.
+        camera : `str`, optional
+            The camera status from now on.
+        guiding : `bool`, optional
+            Whether guide readings arrive from now on.
+
+        Returns
+        -------
+        ids : `list` of `str`
+            The ids of the alerts raised at the end.
+        """
+        self.camera = self.camera if camera is None else camera
+        self.guiding = self.guiding if guiding is None else guiding
+        for _ in range(int(seconds / POLL_SECONDS)):
+            self.step()
+        return [alert["id"] for alert in self.watch.alerts()]
+
+
+def test_guiding_lost_during_a_picture_raises_one_alert() -> None:
+    """A minute without readings raises one alert, which stays with its id."""
+    night = Night()
+    night.run(30)
+
+    assert night.run(50, guiding=False) == []
+    raised = night.run(20)
+    assert len(raised) == 1
+    assert night.run(600) == raised
+    alert = night.watch.alerts()[0]
+    assert (alert["kind"], alert["message"]) == (
+        "guiding_lost",
+        "Guiding lost. Check the guide star and the guider.",
+    )
+    since = datetime.fromisoformat(alert["since"])
+    assert since.utcoffset().total_seconds() == 0
+    assert since.timestamp() == night.reading
+
+
+def test_the_id_is_made_from_the_last_guide_reading() -> None:
+    """The same loss gets the same id, whoever works it out."""
+    night = Night()
+    night.run(30)
+    night.run(100, guiding=False)
+
+    assert night.watch.alerts()[0]["id"] == f"guiding_lost:{int(night.reading)}"
+
+
+def test_a_stop_for_a_move_raises_nothing() -> None:
+    """Guiding that stops for a move and comes back before the pictures."""
+    night = Night()
+    night.run(40, camera="Idle")
+
+    assert night.run(8, camera="Exposing (5s)", guiding=False) == []
+    assert night.run(60, camera="Idle") == []
+    assert night.run(300, camera="Exposing (300s)", guiding=True) == []
+
+
+def test_guiding_that_never_comes_back_after_a_move_is_told() -> None:
+    """The pictures after the move are unguided."""
+    night = Night()
+    night.run(30, camera="Idle")
+    night.run(90, guiding=False)
+
+    assert night.run(50, camera="Exposing (300s)") == []
+    assert len(night.run(20)) == 1
+
+
+def test_a_short_pause_stays_in_the_same_run_of_pictures() -> None:
+    """Short pauses between pictures do not start the run again."""
+    night = Night()
+    night.run(30)
+    night.guiding = False
+
+    for _ in range(5):
+        night.run(20, camera="Exposing (20s)")
+        night.run(8, camera="Idle")
+
+    assert len(night.watch.alerts()) == 1
+
+
+def test_a_second_loss_has_a_new_id() -> None:
+    """Guiding that runs again clears the alert; the next loss is new."""
+    night = Night()
+    night.run(30)
+    first = night.run(100, guiding=False)
+
+    assert night.run(4, guiding=True) == []
+    second = night.run(100, guiding=False)
+
+    assert len(first) == len(second) == 1
+    assert first != second
+
+
+def test_an_idle_camera_raises_nothing() -> None:
+    """Guiding stopped between pictures may be meant."""
+    night = Night()
+    night.run(30, camera="Idle")
+
+    assert night.run(900, guiding=False) == []
+
+
+def test_never_guided_raises_nothing() -> None:
+    """Without guiding before, nothing was lost."""
+    night = Night()
+
+    assert night.run(300, guiding=False) == []
+
+
+def test_ten_minutes_without_a_picture_clear_the_alert() -> None:
+    """The alert goes once the pictures ended, and is not raised again."""
+    night = Night()
+    night.run(30)
+    raised = night.run(100, guiding=False)
+
+    assert night.run(590, camera="Idle") == raised
+    assert night.run(20) == []
+    assert night.run(300, camera="Exposing (300s)") == []
+
+
+def test_a_parked_mount_forgets_that_guiding_ran() -> None:
+    """Darks taken with the mount parked after the night raise nothing."""
+    night = Night()
+    night.run(30)
+    night.tracking = "Parked"
+
+    assert night.run(600, camera="Exposing (300s)", guiding=False) == []
+    night.tracking = "Tracking"
+    assert night.run(300) == []
+    night.run(30, guiding=True)
+    assert len(night.run(100, guiding=False)) == 1
+
+
+def test_parking_clears_a_raised_alert() -> None:
+    """A parked mount takes no pictures of the sky to guide."""
+    night = Night()
+    night.run(30)
+    assert len(night.run(100, guiding=False)) == 1
+
+    night.tracking = "Parked"
+    assert night.run(4) == []
+
+
+def test_only_the_poll_feeds_the_watch_and_the_state_gets_the_alert() -> None:
+    """A screen or phone reading the status does not move the rule on."""
+    state = AstrometricsService(socket_manager=None)
+    service = TelescopeService(wayfinder=MagicMock(), astrometrics_service=state)
+    night = Night()
+    night.run(30)
+    night.run(100, guiding=False)
+    service._guiding_watch = night.watch
+    service.get_status = MagicMock(return_value={"cameraStatus": "Exposing (30s)", "guidingHistory": []})
+
+    assert state.get_state()["alerts"] is None
+    service.poll()
+
+    assert state.get_state()["alerts"] == night.watch.alerts()
+    assert state.get_state()["alerts"][0]["kind"] == "guiding_lost"
+
+
+def test_the_alerts_are_unknown_until_the_telescope_was_read() -> None:
+    """After a start an empty list would take down an alert that may hold."""
+    state = AstrometricsService(socket_manager=None)
+    service = TelescopeService(wayfinder=MagicMock(), astrometrics_service=state)
+    service.get_status = MagicMock(return_value={"connectionStatus": "Disconnected"})
+
+    service.poll()
+    # Never leave the key out: an old phone app then uses its own rule.
+    assert "alerts" in state.get_state()
+    assert state.get_state()["alerts"] is None
+
+    service.get_status.return_value = {"connectionStatus": "Connected"}
+    service.poll()
+    assert state.get_state()["alerts"] == []
+
+    # Once known, going offline does not make it unknown again.
+    service.get_status.return_value = {"connectionStatus": "Disconnected"}
+    service.poll()
+    assert state.get_state()["alerts"] == []
+
+
+def test_guiding_that_runs_away_counts_as_lost() -> None:
+    """Pictures trail although the guider runs, so the same alert is raised."""
+    night = Night()
+    assert night.run(120) == []
+    night.error = 95.0
+    raised = night.run(90)
+    assert len(raised) == 1
+    assert raised[0].startswith("guiding_far_off:")
+    assert night.watch.alerts()[0]["kind"] == "guiding_lost"
+    assert night.run(300) == raised
+    night.error = 1.0
+    assert night.run(90) == []
+
+
+def test_one_jump_or_a_large_usual_error_is_no_loss() -> None:
+    """A dither, a gust or a poor night within the limit raises nothing."""
+    night = Night()
+    night.run(60)
+    night.error = 40.0
+    night.run(10)
+    night.error = 5.0
+    assert night.run(300) == []
+
+
+def test_guiding_far_off_with_an_idle_camera_is_quiet() -> None:
+    """While the guider settles between pictures nothing is lost."""
+    night = Night()
+    night.error = 95.0
+    assert night.run(300, camera="Idle") == []
+
+
+def test_running_away_and_then_stopping_is_one_loss() -> None:
+    """The phone buzzes once for it."""
+    night = Night()
+    night.run(60)
+    night.error = 95.0
+    raised = night.run(90)
+    assert len(raised) == 1
+    assert night.run(200, guiding=False) == raised
+
+
+def test_a_session_that_aligns_the_next_target_is_no_loss() -> None:
+    """2026-12-24: exposures for aligning were taken for unguided pictures."""
+    night = Night()
+    night.step_name = "imaging"
+    assert night.run(240) == []
+    night.step_name = "aligning"
+    assert night.run(300, camera="Exposing (3s)", guiding=False) == []
+    night.step_name = "imaging"
+    assert night.run(50) == []
+    assert len(night.run(20)) == 1

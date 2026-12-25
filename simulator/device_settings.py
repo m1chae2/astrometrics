@@ -379,6 +379,28 @@ def guide_pixel_scale(settings: Mapping[str, Any]) -> float | None:
     return PIXEL_SCALE_CONSTANT * pixel_size / focal_length
 
 
+def main_pixel_scale(settings: Mapping[str, Any]) -> float | None:
+    """Work out the main camera's pixel scale from the world's settings.
+
+    Parameters
+    ----------
+    settings : `~collections.abc.Mapping`
+        The parsed settings of the world.
+
+    Returns
+    -------
+    scale : `float` or `None`
+        Arcseconds per pixel: 206.265 times the pixel size (micrometers)
+        over the telescope's focal length (millimeters). `None` when the
+        camera profile gives no pixel size.
+    """
+    primary = _camera_profile(settings, "default_primary_camera")
+    pixel_size = _number(primary.get("pixel_size_\u03bcm"))
+    telescope = settings.get("Observatory.Telescope", {})
+    focal_length = _number(telescope.get("focal_length_mm")) or FALLBACK_FOCAL_LENGTH_MM
+    return PIXEL_SCALE_CONSTANT * pixel_size / focal_length if pixel_size else None
+
+
 def real_filter_names(settings: Mapping[str, Any]) -> list[str]:
     """Read the filter names from the settings, as the app does.
 

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
 from astrometricslib import JobSummary
@@ -23,6 +24,7 @@ from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.jobs import registered_job
 from wayfindinglib.analytics.frame_sharing import TargetFrameReader, missing_exposures
 from wayfindinglib.analytics.observation_reading import ObservationReader, current_night
+from wayfindinglib.analytics.remaining_time import OverheadLookup
 from wayfindinglib.models.planning.observation import Observation
 from wayfindinglib.models.planning.stored_plan import ObservationRun, StoredObservation
 from wayfindinglib.models.session.observation_run_result import ObservationRunResult
@@ -55,6 +57,9 @@ _ENDED_EARLY = (RunStatus.SUSPENDED, RunStatus.ABORTED)
 JOB_TYPE = "observation_run"
 """The type of the job that a run is recorded as."""
 
+SKIPPED_ALL = "You skipped everything that was left, so there is nothing to take."
+"""Why a run whose missing exposures were all skipped was not started."""
+
 NOTHING_MISSING = "No exposure is missing."
 """Why a run with nothing to do was skipped."""
 
@@ -79,6 +84,7 @@ class PackageRun:
     ) -> None:
         self._butler = butler
         self._frames = TargetFrameReader(astrometrics)
+        self._overheads = OverheadLookup(partial(butler.get_all, "ekos_session_context"))
         self._observation_id = plan.id if isinstance(plan, Observation) else None
         self._package_id = (plan.package_id or "") if isinstance(plan, Observation) else plan.id
         self._night = current_night(datetime.now(UTC))
@@ -96,7 +102,9 @@ class PackageRun:
         reader : `ObservationReader`
             A fresh reader.
         """
-        return ObservationReader(self._butler.read_plan(), self._frames, datetime.now(UTC))
+        return ObservationReader(
+            self._butler.read_plan(), self._frames, datetime.now(UTC), overheads=self._overheads
+        )
 
     def _planned(self, reader: ObservationReader) -> list[StoredObservation]:
         """List the observations of the plan, in the order to take them.
@@ -189,7 +197,7 @@ class PackageRun:
                 state.queue.append(self._finished[observation.id])
                 continue
             missing = missing_exposures(observation, reader.share_of(observation))
-            if not missing:
+            if not missing or observation.skipped_at is not None:
                 continue
             state.queue.append(
                 QueuedObservation(
@@ -242,6 +250,23 @@ class PackageRun:
 
         self._butler.change_plan(start)
 
+    def capture_started(self, entry: QueuedObservation) -> None:
+        """Store that the first exposure begins, now the slew is over.
+
+        Parameters
+        ----------
+        entry : `QueuedObservation`
+            The entry.
+        """
+
+        def mark(records: PlanRecords) -> None:
+            """Put the time in the open run."""
+            observation = records.observations.get(entry.id)
+            if observation is not None and observation.runs:
+                observation.runs[-1].capture_started_at = datetime.now(UTC)
+
+        self._butler.change_plan(mark)
+
     def frame_taken(self, entry: QueuedObservation, request_index: int) -> None:
         """Store that the camera took one more frame.
 
@@ -259,8 +284,19 @@ class PackageRun:
             if observation is None or not observation.runs:
                 return
             run = observation.runs[-1]
-            run.frames_taken[entry.plan_rows[request_index]] += 1
-            run.ended_at = datetime.now(UTC)
+            row = entry.plan_rows[request_index]
+            request = entry.exposure_requests[request_index]
+            now = datetime.now(UTC)
+            before = run.frames_taken[row]
+            # The first frame of a row follows the slew or a filter change,
+            # which are not pauses between frames.
+            if before:
+                pause = (now - run.ended_at).total_seconds() - request.exposure_s - request.delay_s
+                dither = entry.dither_config
+                dithered = dither is not None and dither.enabled and before % dither.every_n_frames == 0
+                (run.dither_pauses_s if dithered else run.pauses_s).append(max(pause, 0.0))
+            run.frames_taken[row] = before + 1
+            run.ended_at = now
 
         self._butler.change_plan(add)
         entry.frames_captured += 1
@@ -322,6 +358,25 @@ class PackageRun:
 
         self._butler.change_plan(close_open)
 
+    def nothing_reason(self) -> str:
+        """Say why the plan holds nothing to take.
+
+        Returns
+        -------
+        reason : `str`
+            `SKIPPED_ALL` or `NOTHING_MISSING`.
+
+        Notes
+        -----
+        Raises `NotFoundError` if the plan is no longer stored.
+        """
+        reader = self._reader()
+        skipped = any(
+            item.skipped_at is not None and missing_exposures(item, reader.share_of(item))
+            for item in self._planned(reader)
+        )
+        return SKIPPED_ALL if skipped else NOTHING_MISSING
+
     def result(self, job: JobSummary, reason: str) -> ObservationRunResult:
         """Say what the run did.
 
@@ -349,7 +404,7 @@ class PackageRun:
             outcome="stopped" if reason else outcome,
             package=None if package is None else reader.read_package(package),
             observations=observations,
-            reason=reason or ("" if self.started else NOTHING_MISSING),
+            reason=reason or ("" if self.started else self.nothing_reason()),
             notes=[
                 f"{observation.target_id}: {observation.reason}"
                 for observation in observations

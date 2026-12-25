@@ -29,11 +29,12 @@ let timer: ReturnType<typeof setInterval> | null = null;
 const listeners = new Set<() => void>();
 
 /**
- * Adds one reading. A reading with no temperature at all is left out.
+ * Adds one reading. A reading with no temperature makes a gap, so the lines end there. Before the first
+ * temperature there is no line to end, so it is left out.
  * @param sample The reading.
  */
 export function addTemperatureSample(sample: TemperatureSample): void {
-    if (sample.cameraC === null && sample.focuserC === null) return;
+    if (samples.length === 0 && sample.cameraC === null && sample.focuserC === null) return;
     samples = [...samples, sample].slice(-MAXIMUM_SAMPLES);
     listeners.forEach((listener) => listener());
 }
@@ -44,10 +45,12 @@ async function readTemperatures(): Promise<void> {
     const devices: IndiDevice[] = await Promise.all(names.map(async (name) => ({
         name, properties: await fetchIndiProperties(name) as Record<string, IndiPropertyData>,
     })));
+    // A disconnected device may still list its last temperature.
+    const connected = devices.filter((device) => device.properties['CONNECTION']?.elements?.['CONNECT'] !== 'Off');
     addTemperatureSample({
         time: Date.now() / 1000,
-        cameraC: deviceNumber(findCooledCamera(devices), 'CCD_TEMPERATURE', 'CCD_TEMPERATURE_VALUE'),
-        focuserC: focuserTemperature(devices),
+        cameraC: deviceNumber(findCooledCamera(connected), 'CCD_TEMPERATURE', 'CCD_TEMPERATURE_VALUE'),
+        focuserC: focuserTemperature(connected),
     });
 }
 

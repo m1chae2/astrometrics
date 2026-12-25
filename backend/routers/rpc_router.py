@@ -97,7 +97,7 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "telescope:focus_move": ("telescope_service", "focus_move"),
     "telescope:get_focuser_position": ("telescope_service", "get_focuser_position"),
     "telescope:manual_move": ("telescope_service", "manual_move"),
-    "telescope:park": ("telescope_service", "park_telescope"),
+    "telescope:park": ("target_imaging_executor", "park_telescope"),
     "telescope:set_filter": ("telescope_service", "set_filter"),
     "telescope:set_slew_rate": ("telescope_service", "set_slew_rate"),
     "telescope:set_tracking": ("telescope_service", "set_tracking"),
@@ -270,7 +270,9 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # Running tonight's package
     "sequencer:begin": ("target_imaging_executor", "begin_imaging"),
     "sequencer:pause": ("target_imaging_executor", "pause_imaging"),
+    "sequencer:skip": ("target_imaging_executor", "skip_target"),
     "sequencer:stop": ("target_imaging_executor", "stop_imaging"),
+    "sequencer:status": ("target_imaging_executor", "current_state"),
 }
 
 #: Methods that spend seconds of pure Python work on a large library: they
@@ -556,6 +558,8 @@ def _announce_write(method: str) -> None:
     method : `str`
         The RPC method that succeeded.
     """
+    if method.startswith("plan:") and container.target_imaging_executor is not None:
+        container.target_imaging_executor.note_plan_changed()
     domain = "settings" if method in SETTING_WRITE_METHODS else LIBRARY_WRITE_METHODS.get(method)
     if domain is not None and container.astrometrics_service is not None:
         container.astrometrics_service.broadcast_library_changed(domain, method)
@@ -670,10 +674,16 @@ async def dispatch_rpc(
     ):
         try:
             _refuse_library_write_if_read_only(method)
+            # While a session runs, only Park and Stop command the equipment.
+            if container.target_imaging_executor is not None:
+                container.target_imaging_executor.refuse_if_locked(method, params)
             # Before it runs, so that a slow command is already known.
             if container.telescope_service is not None:
                 container.telescope_service.note_request(method, params)
             result = await rpc_registry.execute(method, params)
+            # A Stop of the motion also ends the session, after the motion.
+            if method == "telescope:abort_motion" and container.target_imaging_executor is not None:
+                await run_in_threadpool(container.target_imaging_executor.end_for_stop)
             _announce_write(method)
             body = await run_in_threadpool(encode, result) if encode is not None else None
             return RpcOutcome(result=result, body=body)

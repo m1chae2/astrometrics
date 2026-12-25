@@ -49,6 +49,7 @@ that need it, after that.
 """
 
 import argparse
+import functools
 import json
 import math
 import re
@@ -64,14 +65,17 @@ from pathlib import Path
 from astropy.io import fits
 
 from backend.public_interface import AstrometricsApp
+from simulator.app_exposures import app_was_exposing
 from simulator.device_settings import (
     DeviceSetting,
     device_settings_from_world,
     load_world_settings,
+    main_pixel_scale,
     matches,
     merge_device_settings,
 )
-from simulator.fit.results import fitted_device_settings, fitted_go_to_scatter
+from simulator.fit.results import fitted_device_settings, fitted_focus_steps_per_c, fitted_go_to_scatter
+from simulator.focus_drift import FALLBACK_STEPS_PER_C, FocusDrift, FocusDriftSettings, speed_up_from
 from simulator.frame_source import FrameSource
 from simulator.goto_scatter import GotoScatter, GotoScatterSettings
 from simulator.guide_log_replay import ReplayItem, load_replay_items, render_line, replay
@@ -411,6 +415,14 @@ class ExposureDriver:
         positive) and elevation (meters), set on the mount simulator.
         `main` reads the world's ``Observatory.Location``
         (`site_from_world`). Default: `DEFAULT_SITE`.
+    focus_drift : `FocusDriftSettings`, optional
+        Lets the focus drift as the simulated air cools
+        (`simulator.focus_drift`). Default: none, so the focus stays where
+        it is.
+    app_took : `~collections.abc.Callable`, optional
+        In ``app`` mode, says whether the app took the exposure that began at
+        a time (`simulator.app_exposures`). Another program's frame is
+        deleted. Default: every frame is filed.
     """
 
     def __init__(
@@ -429,6 +441,8 @@ class ExposureDriver:
         capture: str = CAPTURE_DRIVER,
         go_to_scatter: GotoScatterSettings | None = None,
         site: tuple[float, float, float] = DEFAULT_SITE,
+        focus_drift: FocusDriftSettings | None = None,
+        app_took: Callable[[float], bool] | None = None,
     ) -> None:
         """Keep the settings; nothing runs yet.
 
@@ -450,8 +464,10 @@ class ExposureDriver:
         self.dec_degrees = dec_degrees
         self.device_settings = list(device_settings or [])
         self.frame_source = frame_source
+        self.app_took = app_took
         self.find_target = find_target
         self.site = site
+        self.focus_drift = FocusDrift(focus_drift, self._get, self._set) if focus_drift else None
         self.go_to_scatter = GotoScatter(go_to_scatter, self._get, self._set) if go_to_scatter else None
         self._resolved_position: tuple[float, float] | None = None
         self._lookup_failure_reported = False
@@ -919,6 +935,11 @@ class ExposureDriver:
             self.stop_event.wait(0.3)
         if started is None:
             started = path.stat().st_mtime - self._exposure_time(path)
+            if self.app_took is not None and not self.app_took(started):
+                # Ekos saves its own pictures; its other exposures are kept by
+                # nobody, as on a real telescope.
+                path.unlink(missing_ok=True)
+                return
         self.pictures_directory.mkdir(parents=True, exist_ok=True)
         new_name = unused_frame_name(name, self.pictures_directory)
         path_in_pictures = self.pictures_directory / new_name
@@ -1085,6 +1106,10 @@ class ExposureDriver:
             log_thread.start()
         stats_thread = threading.Thread(target=self._stats_loop, daemon=True, name="StatsWriter")
         stats_thread.start()
+        if self.focus_drift is not None and self.focus_drift.start():
+            threading.Thread(
+                target=self.focus_drift.watch, args=(self.stop_event,), daemon=True, name="FocusDrift"
+            ).start()
         if self.go_to_scatter is not None:
             threading.Thread(
                 target=self.go_to_scatter.watch, args=(self.stop_event,), daemon=True, name="GotoScatter"
@@ -1162,8 +1187,12 @@ def main() -> int:
     world = load_world_settings(arguments.config) if arguments.config else None
     frame_source = None
     find_target = None
+    app_took = None
     if arguments.backend_port is not None:
         backend_port = arguments.backend_port
+        app_took = functools.partial(
+            app_was_exposing, lambda method, params: AstrometricsApp(port=backend_port).call(method, params)
+        )
         find_target = BackendTargetFinder(
             lambda: AstrometricsApp(port=backend_port).call("target:get", {"detail": "summary"})
         )
@@ -1176,6 +1205,13 @@ def main() -> int:
                 else None
             ),
         )
+    pixel_scale = main_pixel_scale(world) if world else None
+    slope = fitted_focus_steps_per_c(arguments.fitted_settings) if arguments.fitted_settings else None
+    focus_drift = (
+        FocusDriftSettings(FALLBACK_STEPS_PER_C if slope is None else slope, pixel_scale, speed_up_from())
+        if pixel_scale
+        else None
+    )
     driver = ExposureDriver(
         arguments.indi_port,
         arguments.standin,
@@ -1197,6 +1233,8 @@ def main() -> int:
             fitted_go_to_scatter(arguments.fitted_settings) if arguments.fitted_settings else None
         ),
         site_from_world(world),
+        focus_drift,
+        app_took,
     )
     signal.signal(signal.SIGTERM, lambda *_: driver.stop_event.set())
     signal.signal(signal.SIGINT, lambda *_: driver.stop_event.set())

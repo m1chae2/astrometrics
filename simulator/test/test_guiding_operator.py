@@ -35,6 +35,10 @@ class FakePhd2:
         Whether ``find_star`` succeeds.
     settle_status : `int`, optional
         The ``Status`` of the ``SettleDone`` event (0 is success).
+    calibrated : `bool`, optional
+        Whether PHD2 restored a calibration.
+    restored_works : `bool`, optional
+        Whether guiding with the restored calibration settles.
 
     Attributes
     ----------
@@ -50,12 +54,17 @@ class FakePhd2:
         profile: str = PROFILE,
         star_found: bool = True,
         settle_status: int = 0,
+        calibrated: bool = False,
+        restored_works: bool = True,
     ) -> None:
         """Start the server on a free port."""
         self.state = state
         self.profile = profile
         self.star_found = star_found
         self.settle_status = settle_status
+        self.calibrated = calibrated
+        self.restored_works = restored_works
+        self.recalibrations: list[bool] = []
         self.connected = False
         self.exposure = 1000
         self.commands: list[str] = []
@@ -99,6 +108,11 @@ class FakePhd2:
         if method == "set_connected":
             self.connected = True
             return {"result": 0}, []
+        if method == "get_calibrated":
+            return {"result": self.calibrated}, []
+        if method == "stop_capture":
+            self.state = "Stopped"
+            return {"result": 0}, [{"Event": "LoopingExposuresStopped"}]
         if method == "get_exposure":
             return {"result": self.exposure}, []
         if method == "set_exposure":
@@ -113,8 +127,13 @@ class FakePhd2:
             return {"result": [100.0, 200.0]}, []
         if method == "guide":
             self.state = "Guiding"
-            done: dict[str, Any] = {"Event": "SettleDone", "Status": self.settle_status}
-            if self.settle_status:
+            recalibrate = request["params"][1]
+            self.recalibrations.append(recalibrate)
+            status = self.settle_status
+            if self.calibrated and not recalibrate and not self.restored_works:
+                status = 1
+            done: dict[str, Any] = {"Event": "SettleDone", "Status": status}
+            if status:
                 done["Error"] = "timed-out"
             return {"result": 0}, [{"Event": "StartCalibration", "Mount": "Mount"}, done]
         return {"result": 0}, []
@@ -204,10 +223,30 @@ def test_the_step_connects_loops_finds_a_star_and_guides(fake_phd2: Any) -> None
         "get_connected",
         "set_connected",
         "get_exposure",
+        "get_calibrated",
         "loop",
         "find_star",
         "guide",
     ]
+
+
+def test_a_restored_calibration_goes_straight_to_guiding(fake_phd2: Any) -> None:
+    """With a calibration loaded, one guide command and no new calibration."""
+    server = fake_phd2(calibrated=True)
+    outcome = quick_step(server)
+    assert outcome.status == GUIDING
+    assert "restored" in outcome.detail
+    assert server.recalibrations == [False]
+    assert "stop_capture" not in server.commands
+
+
+def test_a_restored_calibration_that_does_not_settle_is_redone(fake_phd2: Any) -> None:
+    """PHD2 is stopped, a star chosen again, and it calibrates."""
+    server = fake_phd2(calibrated=True, restored_works=False)
+    outcome = quick_step(server)
+    assert outcome.status == GUIDING
+    assert server.recalibrations == [False, True]
+    assert server.commands[-5:] == ["stop_capture", "get_app_state", "loop", "find_star", "guide"]
 
 
 def test_the_exposure_in_the_profile_is_checked(fake_phd2: Any) -> None:

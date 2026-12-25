@@ -112,7 +112,7 @@ DECISIONS = {
     "processing_astrometry_solve": ToolDecision("keep", tool_class="compute"),
     # ---- Drop ----
     **dict.fromkeys(
-        ("observatory_run", "observatory_pause", "observatory_stop"),
+        ("observatory_run", "observatory_pause", "observatory_skip", "observatory_stop"),
         ToolDecision("drop", "Commands the telescope and the camera. The AI is read-only.", "actuate"),
     ),
     # ---- Not offered yet: parts of the old sync set not built ----

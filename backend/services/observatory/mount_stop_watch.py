@@ -59,6 +59,7 @@ _MOUNT_METHODS = {
     "telescope:slew_target": True,
     "telescope:unpark": False,
     "sequencer:begin": False,
+    "sequencer:skip": True,
     "sequencer:stop": True,
 }
 

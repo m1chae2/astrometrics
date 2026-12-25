@@ -80,7 +80,9 @@ const LiveMountPanel: React.FC = () => {
     const isConnected = !!telescope && telescope.connectionStatus !== 'Disconnected';
     const altitude = isConnected ? parseSexagesimal(telescope.altitude ?? '') : null;
     const rightAscension = isConnected ? parseSexagesimal(telescope.ra ?? '') : null;
-    const lowest = optics?.altitude_limits_enabled ? optics.min_altitude_deg : undefined;
+    // -90 is how an empty minimum altitude is saved: there is no limit to have room above.
+    const lowest = optics?.altitude_limits_enabled && optics.min_altitude_deg !== -90
+        ? optics.min_altitude_deg : undefined;
     const room = altitude != null && lowest != null ? altitude - lowest : null;
     const longitude = devices
         .map((device) => deviceNumber(device, 'GEOGRAPHIC_COORD', 'LONG'))
@@ -105,7 +107,7 @@ const LiveMountPanel: React.FC = () => {
     ];
 
     return (
-        <SectionPanel title="Mount" className="flex-auto">
+        <SectionPanel title="Mount" className="flex-fill">
             <dl className="performance-list">
                 {lines.map(({ label, value, chip }) => (
                     <div key={label} className="performance-list__line">

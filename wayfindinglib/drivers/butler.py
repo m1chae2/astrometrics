@@ -43,9 +43,7 @@ from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredP
 from wayfindinglib.models.policy.commissioning import CommissioningRun
 from wayfindinglib.models.policy.delegation import DelegationPolicy
 from wayfindinglib.models.policy.safety import SafetyRuleSet
-from wayfindinglib.models.session.divergence import DivergenceRecord
 from wayfindinglib.models.session.ekos_session import EkosSessionContext
-from wayfindinglib.models.session.guide_star_loss import GuideStarLossEvent
 from wayfindinglib.models.session.guiding_run import GuidingRunSummary
 from wayfindinglib.models.session.telemetry import GuidingSpectrumAnalysis
 
@@ -59,9 +57,7 @@ _DATASET_TYPES: dict[str, tuple[str, type]] = {
     "calibration_stats": ("calibration_stats", CalibrationStats),
     "delegation_policy": ("delegation_policies", DelegationPolicy),
     "safety_rule_set": ("safety_rule_sets", SafetyRuleSet),
-    "divergence_record": ("divergence_records", DivergenceRecord),
     "commissioning_run": ("commissioning_runs", CommissioningRun),
-    "guide_star_loss_event": ("guide_star_loss_events", GuideStarLossEvent),
     "guiding_spectrum_analysis": ("guiding_spectrum_analyses", GuidingSpectrumAnalysis),
     "ekos_session_context": ("ekos_session_contexts", EkosSessionContext),
     "guiding_run": ("guiding_runs", GuidingRunSummary),

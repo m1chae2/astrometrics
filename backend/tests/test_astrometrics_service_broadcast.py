@@ -58,7 +58,7 @@ def test_a_new_window_still_gets_the_full_state() -> None:
     state = service.get_state()
 
     assert state["telescope"]["ra"] == "03 00 00"
-    assert set(state) == {"telescope", "processing", "health", "library"}
+    assert set(state) == {"telescope", "processing", "health", "library", "alerts", "session"}
 
 
 def test_an_unchanged_library_status_is_not_sent() -> None:

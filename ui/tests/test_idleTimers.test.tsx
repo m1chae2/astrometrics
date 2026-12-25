@@ -12,7 +12,6 @@ import {
   REMOTE_SCAN_OFFLINE_INTERVAL_MS,
   remoteScanInterval,
 } from '../common/queries/useRemoteTargetsQuery';
-import { useGuidingRms } from '../statusHeader/hooks/useGuidingRms';
 import { useTargetsBelowHorizon } from '../planetariumDisplay/hooks/useTargetsBelowHorizon';
 import { useTimeController, HIDDEN_PLAY_STEP_MS } from '../planetariumDisplay/hooks/useTimeController';
 import { usePollTick } from '../common/hooks/usePollTick';
@@ -47,23 +46,6 @@ describe('idle timers with fake time', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
-  });
-
-  /** With a dash on screen there is nothing to expire, so no timer is set. */
-  it('useGuidingRms sets no timer while there is no fresh sample', () => {
-    const before = vi.getTimerCount();
-    const { result } = renderHook(() => useGuidingRms([]));
-    expect(result.current).toBeNull();
-    expect(vi.getTimerCount()).toBe(before);
-  });
-
-  /** A fresh sample is shown, then turns into a dash when it goes stale. */
-  it('useGuidingRms turns a stale sample into a dash', () => {
-    const nowSeconds = Date.now() / 1000;
-    const { result } = renderHook(() => useGuidingRms([{ rmsRa: 0.3, rmsDec: 0.4, time: nowSeconds }]));
-    expect(result.current?.total).toBeCloseTo(0.5);
-    act(() => { vi.advanceTimersByTime(65_000); });
-    expect(result.current).toBeNull();
   });
 
   /** Live horizon checks stop in a hidden display and run once on its return. */

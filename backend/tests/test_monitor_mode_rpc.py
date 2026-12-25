@@ -68,6 +68,7 @@ SERVICE_COMMANDS: dict[str, dict[str, Any]] = {
     "imaging:stop_capture": {},
     "telescope:alignment_stop": {},
     "sequencer:pause": {},
+    "sequencer:skip": {},
     "sequencer:stop": {"park": True},
     # A script's call through `app.wayfinder` reaches the same library command.
     "library:call": {"library": "wayfinder", "path": "observatory.mount.park"},
@@ -88,6 +89,7 @@ BACKGROUND_COMMANDS_STARTED_BY_QUEUE = frozenset({"sequencer:begin"})
 test below, because a package has to be stored first."""
 
 READ_ONLY_METHODS = frozenset({
+    "sequencer:status",
     "analysis:get_results",
     "analysis:get_stack_identification",
     "astronomy:analyze_periodicity",

@@ -13,13 +13,17 @@ of the planning owners; tests replace it to control the time.
 """
 
 import threading
+from collections.abc import Callable
 from datetime import UTC, date, datetime
+from functools import partial
 from typing import Any
 
 from astrometricslib import AppConfiguration, Astrometrics, Target
+from astrometricslib.drivers import read_data_versions
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from wayfindinglib.analytics.frame_sharing import SetAsideFrames, TargetFrameReader
 from wayfindinglib.analytics.observation_reading import ObservationReader, PerformanceMeasure, fold_target_id
+from wayfindinglib.analytics.remaining_time import OverheadLookup, TelescopeNight
 from wayfindinglib.drivers.butler import DiskButler, PlanRecords
 
 __all__ = [
@@ -97,9 +101,13 @@ class PlanningContext:
     ) -> None:
         self.config = config
         self.measure_performance = measure_performance
+        self.telescope_night: Callable[[], TelescopeNight | None] = lambda: None
+        """Gives the last reading of the night that the telescope runs by
+        itself. `Wayfinder` puts the observatory's in, and it reads memory."""
         self.butler = butler
         self._astrometrics = astrometrics
         self._set_aside: SetAsideFrames | None = None
+        self._overheads: tuple[int, OverheadLookup] | None = None
         self._sky_engine: Any = None
         # A web backend calls planning from many threads at once; without the
         # lock the first requests after startup would each build an engine,
@@ -131,6 +139,29 @@ class PlanningContext:
         if self._set_aside is None:
             self._set_aside = SetAsideFrames(self.astrometrics)
         return self._set_aside
+
+    @property
+    def overheads(self) -> OverheadLookup:
+        """The time lost between exposures, kept from one read to the next.
+
+        The session records are read only when a reader first needs them, and
+        again after they are written.
+
+        Returns
+        -------
+        overheads : `OverheadLookup`
+            The lookup.
+        """
+        versions = read_data_versions(str(self.butler.library_path / "wayfinding.db"))
+        version = None if versions is None else versions.get("ekos_session_contexts", 0)
+        kept = self._overheads
+        if kept is not None and kept[0] == version:
+            return kept[1]
+        lookup = OverheadLookup(partial(self.butler.get_all, "ekos_session_context"))
+        # Without a counter nothing says when the lookup is old.
+        if version is not None:
+            self._overheads = (version, lookup)
+        return lookup
 
     @property
     def sky_engine(self) -> Any:
@@ -173,6 +204,8 @@ def observation_reader(context: PlanningContext, records: PlanRecords | None = N
         TargetFrameReader(context.astrometrics, context.set_aside),
         utc_now(),
         context.measure_performance,
+        context.overheads,
+        context.telescope_night(),
     )
 
 

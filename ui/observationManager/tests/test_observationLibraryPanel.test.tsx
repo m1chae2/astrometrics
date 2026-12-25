@@ -1,14 +1,14 @@
 /**
  * @file test_observationLibraryPanel.test.tsx
  * @description Tests of the Observations panel: tabs with counts, cards, the loading, empty and
- * error states, and the New Observation search.
+ * error states, the set times, the frames taken, and the New Observation search.
  */
 import React from 'react';
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ObservationLibraryPanel, ObservationLibraryPanelProps } from '../ObservationLibraryPanel';
-import { ExposureRequest, FilterType, FrameType, Observation } from '../../common/types/backendTypes';
+import { ExposureRequest, FilterType, FrameType, Observation, ObjectVisibility } from '../../common/types/backendTypes';
 
 /** What the mocked target list answers; tests change it. */
 const targetList = vi.hoisted(() => ({ isError: false, refetchTargets: vi.fn() }));
@@ -32,8 +32,18 @@ const planned: Observation = {
 };
 const suggested: Observation = {
     id: 'p2', target_id: 'M 13', status: 'suggested',
+    plan: { exposures: [exposure(FilterType.L, 10, 60)] },
     suggestion: { reason: 'It has 25 min now.', confidence: 'estimate', noise_reduction_per_hour: 0.2 },
 };
+
+/** What the mocked visibility read answers; tests change it. */
+const visibility = vi.hoisted(() => ({
+    visibleTargets: [] as Partial<ObjectVisibility>[],
+    altitudeLimits: null as { min: number; max: number } | null,
+    loaded: false,
+    error: null as string | null,
+}));
+vi.mock('../hooks/useTargetVisibility', () => ({ useTargetVisibility: () => visibility }));
 
 /** Renders the panel with defaults that tests override. */
 function renderPanel(overrides: Partial<ObservationLibraryPanelProps> = {}) {
@@ -150,7 +160,8 @@ describe('ObservationLibraryPanel suggestions and refresh', () => {
         const onDismissSuggestion = vi.fn();
         renderPanel({ onDismissSuggestion });
         expect(screen.getByText('Planned')).toBeInTheDocument();
-        expect(screen.getByText('Suggested')).toBeInTheDocument();
+        // A suggestion has no label: its arrow and X mark it.
+        expect(screen.queryByText('Suggested')).not.toBeInTheDocument();
         const dismissButtons = screen.getAllByRole('button', { name: /^Dismiss/ });
         expect(dismissButtons.map((button) => button.getAttribute('aria-label'))).toEqual(['Dismiss M 13']);
         await userEvent.click(dismissButtons[0]);
@@ -209,6 +220,121 @@ describe('ObservationLibraryPanel suggestions and refresh', () => {
     });
 });
 
+describe('ObservationLibraryPanel add to tonight', () => {
+    it('adds a plan or a suggestion without opening it', async () => {
+        const onAddToTonight = vi.fn();
+        const props = renderPanel({ onAddToTonight });
+        await userEvent.click(screen.getByRole('button', { name: 'Add M 81 to tonight' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Add M 13 to tonight' }));
+        expect(onAddToTonight.mock.calls).toEqual([[planned], [suggested]]);
+        expect(props.onSelectObservation).not.toHaveBeenCalled();
+    });
+
+    it('says Tonight, with no button, for one already on the queue, and keeps focus on its card', async () => {
+        const props: ObservationLibraryPanelProps = {
+            lists: { suggested: [], planned: [planned], complete: [] },
+            isLoading: false, error: null, onRetry: vi.fn(), selectedObservationId: null,
+            onSelectObservation: vi.fn(), onNewObservation: vi.fn(), onAddTarget: vi.fn(), onAddToTonight: vi.fn(),
+        };
+        const { rerender } = render(<ObservationLibraryPanel {...props} />);
+        await userEvent.click(screen.getByRole('button', { name: 'Add M 81 to tonight' }));
+        rerender(<ObservationLibraryPanel {...props} tonightIds={new Set(['p1'])} />);
+        expect(screen.queryByRole('button', { name: 'Add M 81 to tonight' })).not.toBeInTheDocument();
+        expect(screen.getByText('Tonight')).toBeInTheDocument();
+        expect(screen.queryByText('Planned')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'M 81, planned, in tonight' })).toHaveFocus();
+    });
+
+    it('puts a lone "Tonight" at the right edge, and beside the arrow and X of a suggestion', () => {
+        renderPanel({ onAddToTonight: vi.fn(), tonightIds: new Set(['p1', 'p2']) });
+        const [plan, suggestion] = screen.getAllByText('Tonight');
+        expect(plan).toHaveClass('observation-row__tonight--alone');
+        expect(suggestion).not.toHaveClass('observation-row__tonight--alone');
+    });
+
+    it('says No exposures, and still offers Add, for a plan with nothing to take', async () => {
+        const empty = { ...planned, plan: { exposures: [] } };
+        const onAddToTonight = vi.fn();
+        renderPanel({ lists: { suggested: [], planned: [empty], complete: [] }, onAddToTonight });
+        expect(screen.getByText('No exposures')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'M 81, planned, no exposures' })).toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: 'Add M 81 to tonight' }));
+        expect(onAddToTonight).toHaveBeenCalledWith(empty);
+    });
+
+    it('offers no Add on the Complete tab', async () => {
+        const past = { ...planned, id: 'p3', status: 'complete', night: '2026-10-20' };
+        renderPanel({ lists: { suggested: [], planned: [], complete: [past] }, onAddToTonight: vi.fn() });
+        await userEvent.click(screen.getByRole('tab', { name: /Complete/ }));
+        expect(screen.queryByRole('button', { name: /to tonight$/ })).not.toBeInTheDocument();
+    });
+});
+
+describe('ObservationLibraryPanel set times and frames taken', () => {
+    /** Sets what the visibility read answers for one test, and puts it back after. */
+    afterEach(() => {
+        Object.assign(visibility, { visibleTargets: [], altitudeLimits: null, loaded: false, error: null });
+        vi.useRealTimers();
+        vi.unstubAllEnvs();
+    });
+
+    it('says when each open target sets, matching names loosely, and keeps it in the name', () => {
+        vi.stubEnv('TZ', 'America/Denver');
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-24T02:00:00Z'));
+        const circumpolar = { ...planned, id: 'p5', target_id: 'M 82' };
+        Object.assign(visibility, {
+            loaded: true,
+            visibleTargets: [{ id: 'm_81', set_utc: '05:39:00' }, { id: 'M82', set_utc: 'Circumpolar' }],
+        });
+        renderPanel({ lists: { suggested: [suggested], planned: [planned, circumpolar], complete: [] } });
+        const local = new Date('2026-12-24T05:39:00Z').toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        expect(screen.getByText(`Sets ${local}`)).toBeInTheDocument();
+        expect(screen.getByText('Up all night')).toBeInTheDocument();
+        expect(screen.getByText('Below horizon')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: new RegExp(`^M 81, planned, Sets ${local}`) })).toBeInTheDocument();
+    });
+
+    it('says when each target is within the altitude limits, and nothing for one not listed', () => {
+        vi.stubEnv('TZ', 'America/Denver');
+        const circumpolar = { ...planned, id: 'p5', target_id: 'M 82' };
+        Object.assign(visibility, {
+            loaded: true,
+            altitudeLimits: { min: 30, max: 90 },
+            visibleTargets: [
+                { id: 'M 81', observable_from: '2026-12-24T04:15:00Z', observable_until: null },
+                { id: 'M 82', observable_from: null, observable_until: null, clear: true, altitude_deg: 12 },
+            ],
+        });
+        renderPanel({ lists: { suggested: [suggested], planned: [planned, circumpolar], complete: [] } });
+        expect(screen.getByText('From 9:15 PM')).toBeInTheDocument();
+        expect(screen.getByText('Too low all night')).toBeInTheDocument();
+        expect(screen.queryByText('Below horizon')).not.toBeInTheDocument();
+    });
+
+    it.each([['still loading', false, null], ['failed', true, 'boom']])(
+        'says nothing about setting while the read is %s', (_state, loaded, error) => {
+            Object.assign(visibility, { loaded, error });
+            renderPanel();
+            expect(screen.queryByText(/Sets |Below horizon|Up all night/)).not.toBeInTheDocument();
+        });
+
+    it('says on the Complete tab how many frames were taken and set aside', async () => {
+        const captured = {
+            frame_count: 121, frames_excluded: 1, exposure_s: 3600, planned_fraction: null,
+            started_at: '2026-10-20T01:00:00Z', ended_at: '2026-10-20T02:00:00Z',
+        };
+        const past = { ...planned, id: 'p3', night: '2026-10-20', status: 'complete', captured };
+        const clean = { ...past, id: 'p4', night: '2026-10-21', captured: { ...captured, frames_excluded: 0 } };
+        renderPanel({ lists: { suggested: [], planned: [], complete: [past, clean] } });
+        await userEvent.click(screen.getByRole('tab', { name: /Complete/ }));
+        expect(screen.getByText('121 frames, 1 set aside')).toBeInTheDocument();
+        expect(screen.getByText('121 frames')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'M 81, 2026-10-20, complete, 121 frames, 1 set aside, 1 h' }))
+            .toBeInTheDocument();
+    });
+});
+
 describe('ObservationLibraryPanel search and notices', () => {
     it('returns focus to New Observation when the search closes', async () => {
         renderPanel();
@@ -230,5 +356,17 @@ describe('ObservationLibraryPanel search and notices', () => {
     it('does not announce the undo notice', () => {
         renderPanel({ undoNotice: { text: 'Dismissed the suggestion for M 13.', onUndo: vi.fn(), onClose: vi.fn() } });
         expect(screen.getByText('Dismissed the suggestion for M 13.').parentElement).not.toHaveAttribute('role');
+    });
+});
+
+describe('A target the night left behind', () => {
+    it('shows why as the label of its row', async () => {
+        const left: Observation = {
+            ...planned, id: 'p3', status: 'incomplete', night: '2026-12-24', left_out_label: 'Guiding failure',
+        };
+        renderPanel({ lists: { suggested: [], planned: [], complete: [left] } });
+        await userEvent.click(screen.getByRole('tab', { name: /Complete/ }));
+        expect(screen.getByText('Guiding failure')).toBeInTheDocument();
+        expect(screen.queryByText('Incomplete')).not.toBeInTheDocument();
     });
 });

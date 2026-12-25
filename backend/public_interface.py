@@ -344,10 +344,15 @@ RPC_METHODS: tuple[str, ...] = (
     # Quality advice (reads)
     "observatory:safety_status",
     "calibration:query",
-    # Running tonight's package
+    # The observing session, the run of tonight's package. `begin` also goes on
+    # after a pause, and `status` reads the state that the
+    # `system_state_update` event carries as `session`. While a session runs,
+    # every other telescope and camera command is refused.
     "sequencer:begin",
     "sequencer:pause",
+    "sequencer:skip",
     "sequencer:stop",
+    "sequencer:status",
 )
 
 
@@ -414,8 +419,11 @@ UI_EVENTS: tuple[UiEvent, ...] = (
     ),
     UiEvent(
         "system_state_update",
-        "The mount, processing jobs, health status or library claim changed. The library part says "
-        "whether another program holds the library (the backend can then only read) and who.",
+        "The mount, processing jobs, health status, library claim, alerts or observing session changed. "
+        "The session part is what sequencer:status answers. The library part "
+        "says whether another program holds the library (the backend can then only read) and who. "
+        "The alerts part lists {id, kind, message, since} for what the user must act on now. It is null "
+        "until the telescope was read once after a start of the backend; the apps then change nothing.",
     ),
     UiEvent("log", "A backend log line, for the app's log panel."),
     UiEvent("handoff", "The shared workspace state changed, such as the selected target."),

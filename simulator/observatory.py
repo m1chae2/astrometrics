@@ -57,8 +57,11 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from simulator import library_copy, observatory_guard, phd2_launch
+from simulator import library_copy, observatory_guard, phd2_calibration, phd2_launch
+from simulator.device_settings import load_world_settings
 from simulator.errors import SimulationUnavailableError, SimulatorStartStoppedError
+from simulator.exposure_driver import site_from_world
+from simulator.fit.measurements import meridian_ra_degrees
 from simulator.settings import (
     FALLBACK_TELESCOPE_KEYS,
     SIMULATED_LAUNCH_SETTINGS,
@@ -119,6 +122,8 @@ GUIDE_LOG_FIXTURE = Path(__file__).resolve().parent / "guide_log_sample.txt"
 SUPERVISOR_SCRIPT = Path(__file__).resolve().parent / "supervisor.py"
 #: The ssh stand-in script.
 STANDIN_SSH_SCRIPT = Path(__file__).resolve().parent / "standin_ssh.sh"
+#: Stands in front of the star catalog, so the main camera draws faint stars.
+STANDIN_GSC_SCRIPT = Path(__file__).resolve().parent / "standin_gsc.sh"
 #: The target the simulated sky points at (the exposure driver default).
 SIMULATED_TARGET_NAME = "M 13"
 SIMULATED_TARGET_RA_HOURS = 16.695
@@ -435,6 +440,10 @@ def _make_folders(root: Path) -> None:
     link = bin_directory / "ssh"
     link.unlink(missing_ok=True)
     link.symlink_to(STANDIN_SSH_SCRIPT)
+    catalog = bin_directory / STAR_CATALOG_PROGRAM
+    catalog.unlink(missing_ok=True)
+    if shutil.which(STAR_CATALOG_PROGRAM) is not None:
+        catalog.symlink_to(STANDIN_GSC_SCRIPT)
     (root / "library" / "frames").mkdir(parents=True, exist_ok=True)
     (root / "wayfinding").mkdir(parents=True, exist_ok=True)
 
@@ -685,6 +694,8 @@ class SimulatedObservatory:
         #: Statuses about parts that are missing or replaced; not errors.
         self.notes: list[str] = []
         self.sky_target_name = SIMULATED_TARGET_NAME
+        self.start_ra_hours = SIMULATED_TARGET_RA_HOURS
+        self.start_dec_degrees = SIMULATED_TARGET_DEC_DEGREES
         self.copy_report: dict = {}
         self.standin_home = standin_home(root)
         self.config_path = root / "astrometrics.config.toml"
@@ -983,13 +994,7 @@ class SimulatedObservatory:
         if self.capture_by_app:
             self.start_fresh_night()
         if self.kind is SimulationKind.SIMULATED_SKY:
-            # The app files frames under the library target nearest the mount.
-            self.sky_target_name = (
-                library_copy.nearest_target_name(
-                    self.root, SIMULATED_TARGET_RA_HOURS, SIMULATED_TARGET_DEC_DEGREES
-                )
-                or SIMULATED_TARGET_NAME
-            )
+            self._choose_start_target()
         self._launch(
             "indiserver",
             indiserver_command(self.root, self.indi_port),
@@ -1042,14 +1047,32 @@ class SimulatedObservatory:
                     "--stats", str(stats / "driver_stats.json"),
                     "--exposure-seconds", str(self.exposure_s),
                     "--target", self.sky_target_name,
-                    "--ra-hours", str(SIMULATED_TARGET_RA_HOURS),
-                    "--dec-degrees", str(SIMULATED_TARGET_DEC_DEGREES),
+                    "--ra-hours", str(self.start_ra_hours),
+                    "--dec-degrees", str(self.start_dec_degrees),
                     "--config", str(self.config_path),
                     "--capture", "app" if self.capture_by_app else "driver",
                     *self._driver_optional_arguments(),
                 ],
                 "driver.log",
             )  # fmt: skip
+
+    def _choose_start_target(self) -> None:
+        """Start on a library target that is up (`library_copy.start_target`).
+
+        Without one, the mount points at the default position, and frames are
+        filed under the library target nearest it.
+        """
+        latitude, longitude, _ = site_from_world(load_world_settings(self.config_path))
+        meridian_hours = meridian_ra_degrees(time.time(), longitude) / 15.0
+        found = library_copy.start_target(self.root, latitude, meridian_hours)
+        if found is not None:
+            self.sky_target_name, self.start_ra_hours, self.start_dec_degrees = found
+            return
+        # The app files frames under the library target nearest the mount.
+        self.sky_target_name = (
+            library_copy.nearest_target_name(self.root, self.start_ra_hours, self.start_dec_degrees)
+            or SIMULATED_TARGET_NAME
+        )
 
     def start_fresh_night(self) -> None:
         """Empty the stand-in picture folder and the camera's staging folder.
@@ -1139,22 +1162,39 @@ class SimulatedObservatory:
             pass
         return focal_length, pixel_size
 
-    def _guide_rate_arcsec_per_sec(self) -> float:
-        """Give the right ascension guide rate of the simulated mount.
+    def _guide_rates_arcsec_per_sec(self) -> tuple[float, float]:
+        """Give the guide speeds of the simulated mount.
 
         Returns
         -------
-        rate : `float`
-            The fitted ``GUIDE_RATE_WE`` (a fraction of 15 arcseconds per
-            second) times 15 when the fit wrote its file, else the mount
-            simulator's default of 7.5.
+        ra_rate, dec_rate : `float`
+            The fitted ``GUIDE_RATE_WE`` and ``GUIDE_RATE_NS`` (fractions of
+            15 arcseconds per second) times 15 when the fit wrote its file,
+            else the mount simulator's default of 7.5.
         """
         fraction = None
         if self.fitted_settings_path is not None:
             from simulator.fit.results import fitted_guide_rate_fraction
 
             fraction = fitted_guide_rate_fraction(self.fitted_settings_path)
-        return float((fraction or {}).get("GUIDE_RATE_WE", 0.5)) * phd2_launch.SIDEREAL_ARCSEC_PER_SEC
+        ra, dec = (
+            float((fraction or {}).get(element, 0.5)) * phd2_launch.SIDEREAL_ARCSEC_PER_SEC
+            for element in ("GUIDE_RATE_WE", "GUIDE_RATE_NS")
+        )
+        return ra, dec
+
+    def _start_pier_side(self) -> int:
+        """Give the side of the pier the mount will be on when guiding starts.
+
+        Returns
+        -------
+        pier_side : `int`
+            PHD2's number for the side, for the start position, the site's
+            longitude and the time now.
+        """
+        _, longitude, _ = site_from_world(load_world_settings(self.config_path))
+        meridian_hours = meridian_ra_degrees(time.time(), longitude) / 15.0
+        return phd2_calibration.pier_side_at(self.start_ra_hours, meridian_hours)
 
     def _start_real_phd2(self) -> str | None:
         """Write PHD2's profile and start the real PHD2 in the world.
@@ -1179,6 +1219,19 @@ class SimulatedObservatory:
         if not phd2_launch.choose_instance(candidates=[instance]) == instance:
             return f"PHD2's ports for instance {instance} are in use"
         focal_length, pixel_size = self._guide_optics()
+        ra_rate, dec_rate = self._guide_rates_arcsec_per_sec()
+        # Before the new profile replaces the old one.
+        phd2_calibration.keep_finished_calibration(self.standin_home, self.root)
+        calibration = phd2_calibration.restorable_calibration_lines(
+            self.root,
+            focal_length,
+            pixel_size,
+            ra_rate,
+            dec_rate,
+            phd2_launch.GUIDE_CAMERA_DEVICE,
+            phd2_launch.MOUNT_DEVICE,
+            self._start_pier_side(),
+        )
         try:
             record = phd2_launch.write_profile(
                 self.standin_home,
@@ -1188,8 +1241,10 @@ class SimulatedObservatory:
                 self.controller_settings,
                 focal_length,
                 pixel_size,
-                self._guide_rate_arcsec_per_sec(),
-                SIMULATED_TARGET_DEC_DEGREES,
+                # PHD2's step calculator takes the faster axis.
+                max(ra_rate, dec_rate),
+                self.start_dec_degrees,
+                calibration,
             )
         except ValueError as error:
             return str(error)
@@ -1319,7 +1374,7 @@ class SimulatedObservatory:
             this after `start`.
         """
         if self.kind is SimulationKind.SIMULATED_SKY:
-            return [(self.sky_target_name, SIMULATED_TARGET_RA_HOURS, SIMULATED_TARGET_DEC_DEGREES)]
+            return [(self.sky_target_name, self.start_ra_hours, self.start_dec_degrees)]
         try:
             plan = json.loads((self.root / "replay" / "plan.json").read_text(encoding="utf-8"))
         except OSError, ValueError:

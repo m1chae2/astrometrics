@@ -17,11 +17,11 @@ import { isObservatorySourceSettled, useObservatorySourceQuery } from '../querie
 import { DelegationState, ObservatoryCapability, type CapabilityDelegation } from '../types/backendTypes';
 
 /** The text shown while the policy is loading or failed to load. */
-export const CHECKING_CONTROL_TEXT = 'Checking whether Ekos is in control…';
+export const CHECKING_CONTROL_TEXT = 'Checking who is running the telescope…';
 
 /** The text shown once the policy is known. Commands stay off until the library answers per capability. */
 export const COMMANDS_OFF_TEXT =
-    'Equipment commands are off. Ekos controls the equipment; this app only watches. Commands return when the library reports which capabilities this app may command.';
+    'Equipment commands are off. Another program is running the telescope; this app only watches. Commands return when this app may command the telescope.';
 
 /** The text shown, when commands are on, to say where they go. */
 export const SIMULATOR_COMMANDS_TEXT = 'Simulator: commands go to the simulated devices on this computer.';
@@ -82,7 +82,7 @@ export function useCommandAvailability(): CommandAvailability {
             return `The simulator is up, but the app has no command of ${CAPABILITY_NAMES[capability]} yet. ${source?.commands?.error ?? describeCommandsStillOff(source)}`.trim();
         }
         if (isChecking) return CHECKING_CONTROL_TEXT;
-        return `Equipment commands are off for ${CAPABILITY_NAMES[capability]}. Ekos controls it; this app only watches.`;
+        return `Equipment commands are off for ${CAPABILITY_NAMES[capability]}. Another program controls it; this app only watches.`;
     };
     return {
         canCommandCapability,

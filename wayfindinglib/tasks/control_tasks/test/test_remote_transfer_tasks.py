@@ -20,6 +20,19 @@ from astrometricslib.exceptions import ExternalServiceError, NotFoundError
 from wayfindinglib.tasks.control_tasks import remote_transfer_tasks as remote_operations
 
 
+def _driver_mock() -> Mock:
+    """Build a transfer driver whose target has the one folder it resolves to.
+
+    Returns
+    -------
+    driver : `Mock`
+        The stand-in.
+    """
+    driver = Mock()
+    driver.remote_folder_names.side_effect = lambda name: [driver.resolve_remote_folder_name(name)]
+    return driver
+
+
 class _FakeObservatory:
     """A stand-in `ControlContext` exposing a `remote_transfer_driver`."""
 
@@ -92,7 +105,7 @@ def test_download_remote_frames_indexes_through_science_astrometrics_on_success(
     target.
     """
     target = _FakeTarget("M 81", frame_paths=[])
-    driver = Mock()
+    driver = _driver_mock()
     driver.download_target_folder.return_value = True
     observatory = _FakeObservatory(driver)
 
@@ -111,7 +124,7 @@ def test_download_remote_frames_indexes_through_science_astrometrics_on_success(
 def test_download_remote_frames_returns_false_without_indexing_on_failure() -> None:
     """Verify a failed download does not attempt to index frames."""
     target = _FakeTarget("M 81", frame_paths=[])
-    driver = Mock()
+    driver = _driver_mock()
     driver.download_target_folder.return_value = False
     observatory = _FakeObservatory(driver)
 
@@ -182,7 +195,7 @@ class _FakeAstrometrics:
 def test_download_remote_targets_downloads_and_reindexes_on_success() -> None:
     """Verify a remote download classifies frames and reindexes the target."""
     fake_astrometrics = _FakeAstrometrics()
-    driver = Mock()
+    driver = _driver_mock()
     driver.resolve_remote_folder_name.return_value = "M 81"
     driver.list_remote_files_with_sizes.return_value = []
     driver.download_target_folder.return_value = True
@@ -226,7 +239,7 @@ def test_a_sync_describes_the_frames_the_library_added_and_measured() -> None:
 def test_download_remote_targets_local_path_skips_download() -> None:
     """Verify a local_path ingests without touching the remote driver."""
     fake_astrometrics = _FakeAstrometrics(existing=[_FakeTargetRecord("M 81")])
-    driver = Mock()
+    driver = _driver_mock()
     observatory = _FakeObservatory(driver)
     observatory.astrometrics = fake_astrometrics
 
@@ -248,7 +261,7 @@ def test_download_remote_targets_local_path_skips_download() -> None:
 
 def test_discover_unassociated_remote_targets_fuzzy_matches() -> None:
     """Verify space/underscore/hyphen variants are treated as associated."""
-    driver = Mock()
+    driver = _driver_mock()
     driver.list_remote_targets.return_value = ["M_81", "NGC 7000", "Unassociated Target"]
     context = _FakeObservatory(driver)
     context.astrometrics.targets.query.return_value.items = [
@@ -262,7 +275,7 @@ def test_discover_unassociated_remote_targets_fuzzy_matches() -> None:
 
 def test_discover_unassociated_remote_targets_empty_on_listing_failure() -> None:
     """Verify a failed remote listing degrades to an empty list."""
-    driver = Mock()
+    driver = _driver_mock()
     driver.list_remote_targets.side_effect = ExternalServiceError("unreachable")
 
     assert remote_operations.discover_unassociated_remote_targets(_FakeObservatory(driver)) == []
@@ -277,7 +290,7 @@ def test_download_remote_targets_stages_into_the_resolved_remote_folder(tmp_path
     a parallel directory.
     """
     fake_astrometrics = _FakeAstrometrics()
-    driver = Mock()
+    driver = _driver_mock()
     driver.resolve_remote_folder_name.return_value = "M_42"
     driver.list_remote_files_with_sizes.return_value = [("Light/Luminance/a.fits", 10)]
     driver.download_target_folder.return_value = True
@@ -305,7 +318,7 @@ def test_download_remote_targets_transfers_only_files_not_held_locally(tmp_path:
     classified_dir = tmp_path / "lights" / "M 42" / "Apertura 75Q" / "ZWO ASI 533MM Pro"
     classified_dir.mkdir(parents=True)
     (classified_dir / "held.fits").write_text("already downloaded")
-    driver = Mock()
+    driver = _driver_mock()
     driver.resolve_remote_folder_name.return_value = "M_42"
     driver.list_remote_files_with_sizes.return_value = [
         ("Light/Luminance/held.fits", len("already downloaded")),
@@ -336,7 +349,7 @@ def test_download_remote_targets_incremental_filters_explicit_selected_files(tmp
     darks_dir = tmp_path / "darks" / "ZWO ASI 533MM Pro" / "100" / "60.0"
     darks_dir.mkdir(parents=True)
     (darks_dir / "Dark_001.fits").write_text("existing dark content")
-    driver = Mock()
+    driver = _driver_mock()
     driver.resolve_remote_folder_name.return_value = "Dark"
     driver.list_remote_files_with_sizes.return_value = [
         ("Dark_001.fits", len("existing dark content")),
@@ -366,7 +379,7 @@ def test_download_remote_targets_skips_transfer_when_nothing_is_new(tmp_path: Pa
     staging_dir = tmp_path / "lights" / "M_42"
     staging_dir.mkdir(parents=True)
     (staging_dir / "held.fits").write_text("already downloaded")
-    driver = Mock()
+    driver = _driver_mock()
     driver.resolve_remote_folder_name.return_value = "M_42"
     driver.list_remote_files_with_sizes.return_value = [
         ("Light/Luminance/held.fits", len("already downloaded"))
@@ -392,7 +405,7 @@ def test_download_remote_targets_skips_transfer_when_nothing_is_new(tmp_path: Pa
 def test_download_remote_targets_incremental_false_forces_full_transfer(tmp_path: Path) -> None:
     """Verify incremental=False bypasses the local-library diff."""
     fake_astrometrics = _FakeAstrometrics()
-    driver = Mock()
+    driver = _driver_mock()
     driver.resolve_remote_folder_name.return_value = "M_42"
     driver.download_target_folder.return_value = True
     observatory = _FakeObservatory(driver)
@@ -422,7 +435,7 @@ def test_download_remote_targets_transfers_same_name_file_of_different_size(tmp_
     classified_dir = tmp_path / "lights" / "M 27" / "Nikkor 300mm"
     classified_dir.mkdir(parents=True)
     (classified_dir / "M_27_Light_001.fits").write_bytes(b"x" * 100)
-    driver = Mock()
+    driver = _driver_mock()
     driver.resolve_remote_folder_name.return_value = "M 27"
     # Same basename, different size -> a different frame.
     driver.list_remote_files_with_sizes.return_value = [("Light/Luminance/M_27_Light_001.fits", 250)]
@@ -640,7 +653,7 @@ def _sync_observatory(
     observatory, driver : `tuple`
         The fake observatory and its mock driver.
     """
-    driver = Mock()
+    driver = _driver_mock()
     driver.list_remote_targets.return_value = remote_folders
     driver.resolve_remote_folder_name.return_value = resolved
     driver.list_remote_files_with_sizes.return_value = remote_files
@@ -740,7 +753,7 @@ class _LogObservatory:
     def __init__(self, tmp_path: Path, reachable: bool = True) -> None:
         """Set up a driver with two guide logs and two Ekos logs."""
         self.ingested: list[tuple[str, bool]] = []
-        self.driver = Mock()
+        self.driver = _driver_mock()
         self.driver.check_connection.return_value = reachable
         self.driver._remote_guide_log_sizes.return_value = {
             "/r/guide_log-a.txt": 10,

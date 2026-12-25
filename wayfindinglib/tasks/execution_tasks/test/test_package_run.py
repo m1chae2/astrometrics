@@ -471,3 +471,18 @@ def test_a_package_that_is_gone_is_refused(rig: Rig) -> None:
     rig.planner.packages.delete(package)
     with pytest.raises(NotFoundError):
         rig.run(package)
+
+
+def test_a_run_keeps_the_pauses_between_its_frames(rig: Rig) -> None:
+    """Pauses within a row are kept; dithered ones apart."""
+    observation = rig.planner.observations.create(
+        rig.library.targets.get("M 106"),
+        [ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=60.0, count=4)],
+        dither={"enabled": True, "everyNFrames": 2},
+    )
+    rig.result(observation)
+
+    run = rig.runs(observation)[0]
+    assert run.capture_started_at is not None
+    # Three pauses; the one after the second frame held a dither.
+    assert (len(run.pauses_s), len(run.dither_pauses_s)) == (2, 1)

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useLayoutEffect, useRef } from 'react';
 import { fetchTargetFiles } from '../../common/services/targetService';
 import { deleteFiles } from '../../common/services/imaging/imageService';
 import { emitToast } from '../../common/utils/emitToast';
@@ -65,8 +65,14 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
     // File Deletion State
     const [fileDeletion, setFileDeletion] = useState<{ paths: string[]; targetId: string; listed: DeleteAnswer } | null>(null);
 
+    /** The target on screen, for answers that arrive after the user moved on to another one. */
+    const shownTargetRef = useRef(selectedTarget);
+    useLayoutEffect(() => { shownTargetRef.current = selectedTarget; }, [selectedTarget]);
+
     const loadTargetFiles = useCallback((targetId: string, settledKey: string) => {
         fetchTargetFiles(targetId).then(res => {
+            // A late answer would put another target's stacks and frames under this one's name.
+            if (shownTargetRef.current !== targetId) return;
             const mappedFiles: FileItem[] = (res.files || []).map(f => ({
                 path: f.path,
                 name: f.name,
@@ -84,12 +90,13 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
             setTotalExposure(res.totalExposure ?? 0);
         }).catch(err => {
             console.error("Failed to load target files", err);
+            if (shownTargetRef.current !== targetId) return;
             setAllFiles([]);
             setStacks([]);
             setTotalExposure(0);
             setExposureCounts({});
         }).finally(() => {
-            setSettledFilesKey(settledKey);
+            if (shownTargetRef.current === targetId) setSettledFilesKey(settledKey);
         });
     }, []);
 

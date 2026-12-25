@@ -82,8 +82,7 @@ def execute(trigger: str, steps: SafeStateSteps) -> SafeStateOutcome:
     Parameters
     ----------
     trigger : `str`
-        Why safe state was entered, e.g. ``"unsafe_verdict"``,
-        ``"recovery_exhausted"``, ``"watchdog"``.
+        Why safe state was entered, e.g. ``"unsafe_verdict"``.
     steps : `SafeStateSteps`
         The injected hardware-facing operations to sequence.
 

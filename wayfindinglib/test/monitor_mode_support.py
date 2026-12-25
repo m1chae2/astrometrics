@@ -133,6 +133,7 @@ SAMPLE_ARGUMENTS: dict[str, dict[str, Any]] = {
     "observatory_safety_close_enclosure": {},
     "observatory_safety_open_enclosure": {},
     "observatory_pause": {},
+    "observatory_skip": {},
     "observatory_run": {
         "plan": ObservationPackage(id="night", night="2026-12-22", configuration_id="", status="planned")
     },
@@ -213,7 +214,7 @@ def resolve_tool(wayfinder: Any, tool_name: str) -> Any:
     KeyError
         If the name matches no child of `observatory`.
     """
-    if tool_name in ("observatory_run", "observatory_pause", "observatory_stop"):
+    if tool_name in ("observatory_run", "observatory_pause", "observatory_skip", "observatory_stop"):
         return getattr(wayfinder.observatory, tool_name.removeprefix("observatory_"))
     for child in CHILD_PREFIXES:
         prefix = f"observatory_{child}_"

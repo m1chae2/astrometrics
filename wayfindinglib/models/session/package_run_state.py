@@ -13,8 +13,6 @@ from enum import StrEnum
 from pydantic import BaseModel, Field
 
 from wayfindinglib.models.planning.observation import DitherConfig, ExposureRequest
-from wayfindinglib.models.session.divergence import DivergenceRecord
-from wayfindinglib.models.session.meridian_flip import MeridianFlipOutcome
 
 
 class RunStatus(StrEnum):
@@ -66,6 +64,4 @@ class PackageRunState(BaseModel):
     status: RunStatus = RunStatus.PLANNED
     status_detail: str = ""
     queue: list[QueuedObservation] = Field(default_factory=list)
-    divergence_records: list[DivergenceRecord] = Field(default_factory=list)
-    meridian_flips: list[MeridianFlipOutcome] = Field(default_factory=list)
     closed_at: datetime | None = None

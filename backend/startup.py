@@ -148,6 +148,18 @@ def publish_running_jobs() -> None:
     ])
 
 
+def _log_session_failure(read: asyncio.Task) -> None:
+    """Log a read of the observing session that failed.
+
+    Parameters
+    ----------
+    read : `asyncio.Task`
+        The finished read.
+    """
+    if not read.cancelled() and read.exception() is not None:
+        logger.error("Error while reading the observing session", exc_info=read.exception())
+
+
 async def periodic_telemetry_loop(on_library_claimed: Callable[[], None] | None = None) -> None:
     """Poll the running jobs every 2 s, and the telescope on its own timer.
 
@@ -166,6 +178,7 @@ async def periodic_telemetry_loop(on_library_claimed: Callable[[], None] | None 
         Passed to `check_library_claim`.
     """
     last_telescope_poll = float("-inf")
+    session_read: asyncio.Task | None = None
     while True:
         try:
             with background_log_context("library-claim"):
@@ -191,6 +204,13 @@ async def periodic_telemetry_loop(on_library_claimed: Callable[[], None] | None 
                 # other request.
                 with background_log_context("telemetry"):
                     await asyncio.to_thread(telescope_service.poll)
+                    # After the poll, whose answer the session state uses. The
+                    # read can be slow over the network, so nothing waits for
+                    # it, and the next one starts only when it is done.
+                    executor = container.target_imaging_executor
+                    if executor is not None and (session_read is None or session_read.done()):
+                        session_read = asyncio.create_task(asyncio.to_thread(executor.get_status))
+                        session_read.add_done_callback(_log_session_failure)
         except Exception:
             logger.exception("Error in periodic telemetry loop")
         await asyncio.sleep(JOBS_POLL_SECONDS)

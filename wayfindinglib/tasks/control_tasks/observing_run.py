@@ -67,6 +67,11 @@ class ObservingRun:
         self.is_slewing = False
         """Whether the run is sending the mount to a target."""
 
+    @property
+    def is_going(self) -> bool:
+        """Whether this app's own run goes on."""
+        return self._stop_flag is not None
+
     @contextmanager
     def going(self, context: ControlContext) -> Generator[None]:
         """Mark the run as going on, on this thread, until the block ends.
@@ -250,9 +255,9 @@ def stop_run(context: ControlContext, park: bool = False) -> None:
         try:
             if isinstance(guiding_driver, Phd2GuidingDriver):
                 guiding_driver.stop_guiding()
-        except AstrometricsError as error:
+        except (AstrometricsError, OSError) as error:
             # The mount is parked all the same.
-            logger.warning("PHD2 did not stop guiding before the park: %s", error.message)
+            logger.warning("PHD2 did not stop guiding before the park: %s", error)
     if was_slewing:
         hardware_operations.wait_for_slew_end(context, timeout_s=STOP_SETTLE_SECONDS)
     hardware_operations.park(context)

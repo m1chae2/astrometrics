@@ -10,25 +10,21 @@ call the public objects):
   (`hardware_operations.refresh_safety_assessment`); "unknown" counts as
   unsafe;
 - the delegation policy decides, per capability, whether a step is sent
-  to the hardware, only recorded, or left to another program;
+  to the hardware or left to another program;
 - the one action per entry is a slew to its target (`MOUNT_CONTROL`), and
   the wait until the mount is there. An entry whose target has no position,
   or that the mount refuses, is not photographed;
 - the outcome is a capture of each exposure request
   (`imaging_capture.capture_frames`), with the observation's dithering;
-- the start of an entry, each frame and the end of each cycle are handed to
-  a `RunRecorder`, which stores them;
+- the start of an entry and of its exposures, each frame and the end of each
+  cycle are handed to a `RunRecorder`, which stores them;
 - a stop, or a command that somebody else gives the mount or the camera, ends
   the run (`ObservingRun.end_reason`).
-
-Device fault states and meridian flips are not tracked for this queue
-yet: no device counts as faulted and no flip is triggered.
 """
 
 from __future__ import annotations
 
 import logging
-import uuid
 from datetime import UTC, datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol
@@ -47,7 +43,6 @@ if TYPE_CHECKING:
 
     from astrometricslib import FilterType
     from wayfindinglib.api.observatory.context import ControlContext
-    from wayfindinglib.models.session.meridian_flip import MeridianFlipOutcome
     from wayfindinglib.models.session.package_run_state import PackageRunState, QueuedObservation
 
 __all__ = ["RunRecorder", "capture_entry", "filter_name", "imaging_dependencies"]
@@ -76,6 +71,9 @@ class RunRecorder(Protocol):
 
     def entry_started(self, entry: QueuedObservation) -> None:
         """Store that an entry begins."""
+
+    def capture_started(self, entry: QueuedObservation) -> None:
+        """Store that the first exposure of an entry begins."""
 
     def frame_taken(self, entry: QueuedObservation, request_index: int) -> None:
         """Store that an exposure request gave one more frame."""
@@ -178,22 +176,6 @@ def _go_to(context: ControlContext, target_id: str) -> None:
     run.wait(SETTLE_SECONDS, until_pause=False)
 
 
-def _no_flip(entry: QueuedObservation) -> MeridianFlipOutcome:
-    """Refuse a meridian flip; the imaging queue never asks for one.
-
-    Parameters
-    ----------
-    entry : `QueuedObservation`
-        The entry.
-
-    Raises
-    ------
-    ConflictError
-        Always.
-    """
-    raise ConflictError(f"Meridian flips are not run for the imaging queue (entry {entry.id}).")
-
-
 def imaging_dependencies(context: ControlContext, recorder: RunRecorder) -> RunDependencies:
     """Build the queue-cycle steps for an imaging queue.
 
@@ -225,6 +207,17 @@ def imaging_dependencies(context: ControlContext, recorder: RunRecorder) -> RunD
             )
         ]
 
+    def capture(entry: QueuedObservation) -> tuple[int, str]:
+        """Take the entry's exposures and store each frame.
+
+        Returns
+        -------
+        frames_captured, detail : `int`, `str`
+            See `capture_entry`.
+        """
+        recorder.capture_started(entry)
+        return capture_entry(context, entry, lambda index: recorder.frame_taken(entry, index))
+
     def assessment() -> Any:
         """Read a fresh safety assessment.
 
@@ -238,15 +231,9 @@ def imaging_dependencies(context: ControlContext, recorder: RunRecorder) -> RunD
     return RunDependencies(
         delegation_policy=context.delegation_policy(),
         get_safety_assessment=assessment,
-        required_device_states=lambda entry: [],
-        check_meridian_crossing=lambda entry, now: False,
-        perform_meridian_flip=_no_flip,
         compute_actions=actions,
-        capture_outcome=lambda entry: capture_entry(
-            context, entry, lambda index: recorder.frame_taken(entry, index)
-        ),
+        capture_outcome=capture,
         checkpoint=recorder.checkpoint,
         now=lambda: datetime.now(UTC),
-        record_id_factory=lambda: str(uuid.uuid4()),
         end_reason=lambda: context.observing_run.end_reason(context),
     )

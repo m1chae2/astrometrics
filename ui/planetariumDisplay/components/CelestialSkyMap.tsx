@@ -113,6 +113,8 @@ interface Props {
    * Read only when `slewRequestId` changes.
    */
   trackOnSlew?: boolean;
+  /** Counter bumped by "Find telescope"; a change moves the view to where the telescope points. */
+  telescopeCenterRequestId?: number;
   /** Callback invoked (throttled) when the viewport center changes during pan. */
   onCenterChange: (ra: number, dec: number) => void;
   /** Sensor FOV width in degrees from the active equipment configuration. */
@@ -203,6 +205,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
   selectedTargetId,
   slewRequestId,
   trackOnSlew = false,
+  telescopeCenterRequestId = 0,
   onCenterChange,
   sensorFovWidthDeg,
   sensorFovHeightDeg,
@@ -327,15 +330,20 @@ export const CelestialSkyMap: React.FC<Props> = ({
   const telescopeDecRef = useRef<number | null>(null);
   const telescopeConnectedRef = useRef<boolean>(false);
 
+  // A status redraws the sky only when the marker moved, so an idle telescope costs nothing.
   useEffect(() => {
+    const isKnown = !!telescopeConnection && telemetry.ra !== '-' && telemetry.dec !== '-';
+    const ra = isKnown ? safeParse(telemetry.ra, true) : null;
+    const dec = isKnown ? safeParse(telemetry.dec, false) : null;
+    if (
+      telescopeConnectedRef.current === !!telescopeConnection &&
+      telescopeRaRef.current === ra && telescopeDecRef.current === dec
+    ) return;
     telescopeConnectedRef.current = !!telescopeConnection;
-    if (telescopeConnection && telemetry.ra !== '-' && telemetry.dec !== '-') {
-      telescopeRaRef.current = safeParse(telemetry.ra, true);
-      telescopeDecRef.current = safeParse(telemetry.dec, false);
-    } else {
-      telescopeRaRef.current = null;
-      telescopeDecRef.current = null;
-    }
+    telescopeRaRef.current = ra;
+    telescopeDecRef.current = dec;
+    overlayInputsChangedRef.current = true;
+    wakeLoopRef.current?.();
   }, [telemetry.ra, telemetry.dec, telescopeConnection]);
 
   // Time & LST state
@@ -354,7 +362,8 @@ export const CelestialSkyMap: React.FC<Props> = ({
       trackedCoords.current = { ra: safeParse(center.ra), dec: safeParse(center.dec) };
       wakeLoopRef.current?.();
     }
-  }, [center]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the object is new on each render
+  }, [center?.ra, center?.dec]);
 
   const observerLat = safeParse(location?.latitude ?? 39.7392);
   const observerLon = safeParse(location?.longitude ?? -104.9903);
@@ -429,7 +438,8 @@ export const CelestialSkyMap: React.FC<Props> = ({
     } else {
       trackedCoords.current = null;
     }
-  }, [selectedTargetId, center]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the object is new on each render
+  }, [selectedTargetId, center?.ra, center?.dec]);
 
   // Slews the viewport only when the caller bumps slewRequestId — i.e. an
   // explicit pick from the target list. A canvas click selects a source
@@ -459,6 +469,22 @@ export const CelestialSkyMap: React.FC<Props> = ({
     // in the same update, so the value seen here belongs to this request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slewRequestId, center, observerLat]);
+
+  // "Find telescope": moves to where the telescope points and holds that point of the sky.
+  const previousTelescopeRequestIdRef = useRef<number>(telescopeCenterRequestId);
+  useEffect(() => {
+    const isNewRequest = telescopeCenterRequestId !== previousTelescopeRequestIdRef.current;
+    previousTelescopeRequestIdRef.current = telescopeCenterRequestId;
+    const ra = telescopeRaRef.current;
+    const dec = telescopeDecRef.current;
+    if (!isNewRequest || ra === null || dec === null) return;
+    const altAz = getAltAz(ra, dec, currentLSTRef.current, observerLat);
+    trackedCoords.current = { ra, dec };
+    targetAzRef.current = altAz.az;
+    targetAltRef.current = altAz.alt;
+    setTrackingMode(true);
+    wakeLoopRef.current?.();
+  }, [telescopeCenterRequestId, observerLat]);
 
   // Throttled notification handler for coordinate changes
   const parentCenterNotifyTimeout = useRef<number | null>(null);

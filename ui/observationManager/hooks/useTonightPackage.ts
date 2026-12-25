@@ -7,17 +7,36 @@
  * `plan:add_to_tonight`, `plan:edit_package` (a new order, or without some observations) and
  * `plan:tick_checklist_item`. Each write names the revision the window last read. The `plan:changed`
  * and `observations:changed` events refresh the read (handlers in ui/App.tsx). The read also repeats
- * once a minute, because frames arrive without any event.
+ * once a minute, because frames arrive without any event. While a session runs it repeats every 15
+ * seconds, and each time the run's job reports progress, so the time left stays right. A hidden
+ * display reads nothing.
+ *
+ * `plan:add_to_tonight` plans the target a second time when the observation already has a night. So an
+ * observation that is in tonight's package is never sent, and a second click while the first is still
+ * running does nothing.
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAstrometrics } from '../../common/context/AstrometricsContext';
 import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import { callBackend } from '../../common/services/backendApi';
 import { OBSERVATIONS_QUERY_KEY, TONIGHT_PACKAGE_QUERY_KEY } from '../../common/queries/observationQueryKeys';
 import { ObservationPackage } from '../../common/types/backendTypes';
 
+/** The job type the library records a run as. */
+const RUN_JOB_TYPE = 'observation_run';
+
 /** How often the package is read again while the display is open, in milliseconds. */
 const PROGRESS_REFRESH_MS = 60_000;
+
+/** How often it is read while a session runs, in milliseconds. */
+export const SESSION_REFRESH_MS = 15_000;
+
+/**
+ * Reads tonight's package.
+ * @return The package, or null when none was made yet.
+ */
+const readPackage = () => callBackend('plan:current_package', {}, { silent: true });
 
 /**
  * Loads tonight's package and offers the changes to it.
@@ -28,11 +47,35 @@ export const useTonightPackage = () => {
     const queryClient = useQueryClient();
     // Hidden displays stay mounted, so the minute poll waits until the display is shown.
     const isDisplayActive = useIsDisplayActive();
+    const { activeJobs, session } = useAstrometrics();
+    const run = activeJobs.find((job) => job.jobType === RUN_JOB_TYPE);
+    const isSessionRunning = !!session?.controlsLocked;
+    /** Changes each time the run or the session reports progress, starts or ends. */
+    const runProgress = [
+        run?.id, run?.progressCurrent, run?.progressTotal, run?.message,
+        session?.state, session?.targetId, session?.exposure?.framesTaken,
+    ].join('|');
     const query = useQuery({
         queryKey: TONIGHT_PACKAGE_QUERY_KEY,
-        queryFn: () => callBackend('plan:current_package', {}, { silent: true }),
-        refetchInterval: isDisplayActive ? PROGRESS_REFRESH_MS : false,
+        queryFn: readPackage,
+        // The window is watched while it is not the focused one, so the minute read goes on.
+        refetchIntervalInBackground: true,
+        refetchInterval: (state) => {
+            if (!isDisplayActive) return false;
+            // Another program can run a night without a job of the app, so a running observation counts too.
+            const isRunning = !!run || isSessionRunning
+                || !!state.state.data?.observations?.some((item) => item.status === 'running');
+            return isRunning ? SESSION_REFRESH_MS : PROGRESS_REFRESH_MS;
+        },
     });
+    const { refetch } = query;
+    /** The progress the package was last read for. */
+    const readProgress = useRef(runProgress);
+    useEffect(() => {
+        if (!isDisplayActive || readProgress.current === runProgress) return;
+        readProgress.current = runProgress;
+        void refetch();
+    }, [isDisplayActive, runProgress, refetch]);
     const [tickError, setTickError] = useState<string | null>(null);
     const [changeError, setChangeError] = useState<string | null>(null);
 
@@ -42,18 +85,32 @@ export const useTonightPackage = () => {
         void queryClient.invalidateQueries({ queryKey: OBSERVATIONS_QUERY_KEY });
     }, [queryClient]);
 
-    /** Adds an observation at the end. Resolves to the package, or null when refused. */
+    /** Ids of the observations whose add is still running. */
+    const adding = useRef<Set<string>>(new Set());
+
+    /**
+     * Adds an observation at the end, unless it is in tonight's package already. The package is read
+     * first, so one added elsewhere is seen. Resolves to the package, or null when refused or ignored.
+     */
     const addToTonight = useCallback(async (observationId: string): Promise<ObservationPackage | null> => {
+        if (adding.current.has(observationId)) return null;
+        adding.current.add(observationId);
         setChangeError(null);
         try {
+            const current = await queryClient.fetchQuery({
+                queryKey: TONIGHT_PACKAGE_QUERY_KEY, queryFn: readPackage, staleTime: 0,
+            });
+            if (current?.observations?.some((item) => item.id === observationId)) return current;
             const saved = await callBackend('plan:add_to_tonight', { observation_id: observationId }, { silent: true });
             keep(saved);
             return saved;
         } catch (error) {
             setChangeError(`Could not add it to tonight: ${(error as Error).message}`);
             return null;
+        } finally {
+            adding.current.delete(observationId);
         }
-    }, [keep]);
+    }, [keep, queryClient]);
 
     /** Saves the order of the observations; one left out is taken out of the package. */
     const setObservationIds = useCallback(async (

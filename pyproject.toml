@@ -313,7 +313,6 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "wayfindinglib.analytics".msg = "Internal. Use the `Wayfinder` API instead."
 "wayfindinglib.session_analysis".msg = "Internal. Use the `Wayfinder` API instead."
 "wayfindinglib.data_access".msg = "Internal. Use the `Wayfinder` API instead."
-"wayfindinglib.watchdog".msg = "Internal. The watchdog must not be imported by what it watches."
 "wayfindinglib._internal".msg = "Private to wayfindinglib. Use its public modules instead."
 "logging.basicConfig".msg = "Only a program's entry point configures logging. Call the shared logging setup instead."
 
@@ -330,6 +329,9 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 # untrusted input into a shell command), which is the safe subprocess pattern.
 "astrometricslib/_internal/drivers/siril/core/*.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # the one place that starts Siril (see siril/test/test_siril_driver_rules.py)
 "astrometricslib/_internal/drivers/siril/stacking/*.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # the stack run pipes Siril's output and stops its process tree
+"wayfindinglib/drivers/ekos/dbus_client.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # list-form busctl only
+"wayfindinglib/tasks/execution_tasks/test/test_ekos_session.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # runs the SSH script in a local shell against a stand-in busctl
+"wayfindinglib/drivers/ekos/test/test_plan_files.py" = ["suspicious-xml-etree-import", "suspicious-xml-element-tree-usage"] # parses the files the code under test just wrote
 "astrometricslib/scripts/check_drive_integrity.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
 "astrometricslib/scripts/upload_library.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
 "build/documentation/svg_pdf_converter.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # list-form rsvg-convert on the diagram files of the repository, for the PDF build
@@ -769,7 +771,7 @@ forbidden_modules = [
 # hardware-free. The layer map:
 #   Foundation  models, astronomy, data_access, analytics, drivers.butler,
 #               drivers.control_record_store, drivers.catalog
-#   Control     tasks.control_tasks, session_analysis, watchdog, api.observatory,
+#   Control     tasks.control_tasks, session_analysis, api.observatory,
 #               and the hardware drivers (drivers.indi, drivers.indi_interface,
 #               drivers.indi_worker, drivers.interfaces, drivers.phd2, drivers.simulators,
 #               drivers.ekos, drivers.stellarmate_interface, drivers.ssh_port_forward,
@@ -799,7 +801,6 @@ forbidden_modules = [
     # Control
     "wayfindinglib.tasks.control_tasks",
     "wayfindinglib.session_analysis",
-    "wayfindinglib.watchdog",
     "wayfindinglib.api.observatory",
     # The hardware drivers (Control)
     "wayfindinglib.drivers.indi",
@@ -828,7 +829,6 @@ type = "forbidden"
 source_modules = [
     "wayfindinglib.tasks.control_tasks",
     "wayfindinglib.session_analysis",
-    "wayfindinglib.watchdog",
     "wayfindinglib.api.observatory",
     "wayfindinglib.drivers.indi",
     "wayfindinglib.drivers.indi_interface",
@@ -856,7 +856,6 @@ source_modules = [
 forbidden_modules = [
     "wayfindinglib.tasks.control_tasks",
     "wayfindinglib.session_analysis",
-    "wayfindinglib.watchdog",
     "wayfindinglib.api.observatory",
 ]
 

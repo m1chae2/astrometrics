@@ -53,7 +53,8 @@ def _context(client: Any, may_guide: bool = True) -> Any:
 def test_a_park_stops_phd2_first(sent: list[str]) -> None:
     """PHD2 sends no corrections while the mount parks."""
     client = MagicMock(is_connected=True)
-    client.stop_capture.side_effect = lambda timeout: sent.append("PHD2")
+    session = client.open_session.return_value.__enter__.return_value
+    session.stop_capture.side_effect = lambda timeout: sent.append("PHD2")
     observing_run.stop_run(_context(client), park=True)
     assert sent == ["camera", "guide loop", "PHD2", "park"]
 
@@ -61,7 +62,8 @@ def test_a_park_stops_phd2_first(sent: list[str]) -> None:
 def test_a_silent_phd2_does_not_prevent_the_park(sent: list[str]) -> None:
     """The mount is parked even if PHD2 does not answer."""
     client = MagicMock(is_connected=True)
-    client.stop_capture.side_effect = ExternalServiceError("PHD2 did not answer.")
+    session = client.open_session.return_value.__enter__.return_value
+    session.stop_capture.side_effect = ExternalServiceError("PHD2 did not answer.")
     observing_run.stop_run(_context(client), park=True)
     assert sent[-1] == "park"
 
@@ -73,5 +75,5 @@ def test_phd2_is_left_alone(sent: list[str], is_connected: bool, may_guide: bool
     """Not connected, guided by another program, or only the exposures end."""
     client = MagicMock(is_connected=is_connected)
     observing_run.stop_run(_context(client, may_guide), park=park)
-    client.stop_capture.assert_not_called()
+    client.open_session.assert_not_called()
     assert ("park" in sent) == park

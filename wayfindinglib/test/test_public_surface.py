@@ -100,7 +100,7 @@ OBSERVATORY_GROUPS = {
 }
 """Each group of `Wayfinder.observatory` and its public members."""
 
-OBSERVATORY_MEMBERS = frozenset({"get_status", "run", "pause", "stop", *OBSERVATORY_GROUPS})
+OBSERVATORY_MEMBERS = frozenset({"get_status", "run", "pause", "skip", "stop", *OBSERVATORY_GROUPS})
 """The public members of `Wayfinder.observatory` itself."""
 
 WAYFINDER_METHODS = frozenset({"close"})

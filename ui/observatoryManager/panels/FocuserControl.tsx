@@ -60,11 +60,12 @@ export const FocuserControl: React.FC<FocuserControlProps> = ({ disabled = false
 
     // Read now and then on a timer, but only while the display is visible and commands are allowed.
     useEffect(() => {
-        if (!displayActive || !windowVisible || disabled) return undefined;
+        // Reading is not commanding, so the position is read while another program has control too.
+        if (!displayActive || !windowVisible) return undefined;
         void refreshPosition();
         const timer = window.setInterval(() => { void refreshPosition(); }, FOCUSER_POLL_INTERVAL_MS);
         return () => window.clearInterval(timer);
-    }, [displayActive, windowVisible, disabled, refreshPosition]);
+    }, [displayActive, windowVisible, refreshPosition]);
 
     /** Moves the focuser by the signed step count, then reads the new position. */
     const move = async (signedSteps: number): Promise<void> => {
@@ -90,7 +91,7 @@ export const FocuserControl: React.FC<FocuserControlProps> = ({ disabled = false
         <div className="camera-control">
             <div className="camera-control__row">
                 <span id="label-focuser-position">Position</span>
-                <output aria-labelledby="label-focuser-position">{disabled || noFocuser ? '—' : position}</output>
+                <output aria-labelledby="label-focuser-position">{noFocuser ? '—' : position}</output>
             </div>
             <div className="camera-control__row">
                 <span id="label-focuser-temperature">Temperature</span>

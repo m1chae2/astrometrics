@@ -1817,13 +1817,19 @@ class StellarService:
         report = self.wayfinder.planner.sky.get_visibility([self._sky_object(target_id)])
         return report.objects[0].model_dump(mode="json")
 
-    def list_visible_targets(self) -> list[dict]:
+    def list_visible_targets(self, all_targets: bool = False) -> list[dict]:
         """List the library targets above the horizon now, highest first.
+
+        Parameters
+        ----------
+        all_targets : `bool`, optional
+            Also list the targets that are not above the horizon, for a
+            screen that says when each one can next be observed.
 
         Returns
         -------
         targets : `list` [`dict`]
-            One `ObjectVisibility` per target that is above the horizon.
+            One `ObjectVisibility` per target listed, highest first.
         """
-        report = self.wayfinder.planner.sky.get_visibility(clear_only=True)
+        report = self.wayfinder.planner.sky.get_visibility(clear_only=not all_targets)
         return [entry.model_dump(mode="json") for entry in report.objects]

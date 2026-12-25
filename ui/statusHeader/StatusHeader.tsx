@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { guidingStateWord } from '../common/utils/guidingState';
 import { createPortal } from 'react-dom';
 import { useStatusData } from './hooks/useStatusData';
-import { useGuidingRms } from './hooks/useGuidingRms';
 import { useSettingsModal } from './hooks/useSettingsModal';
 import { describeFrameCopy } from './hooks/useFrameCopyNotice';
 import { SettingsPanel } from './SettingsPanel';
@@ -35,17 +35,21 @@ export const StatusHeader: React.FC = () => {
     selectedMode, chooseMode
   } = useStatusData();
 
-  const { config, telescope } = useAstrometrics();
+  const { config, telescope, session } = useAstrometrics();
   const targetContext = useOptionalTargetContext();
 
   const { open: settingsOpen, closing: settingsClosing, handleOpen: handleOpenSettings, handleClose: handleCloseSettings } = useSettingsModal();
   const { altitude, azimuth, temperature, humidity, ra, dec, cameraTemperature, cameraStatus } = telemetry;
   const targetName = telescope?.targetName;
-  const guidingRms = useGuidingRms(telescope?.guidingHistory);
-  const guidingValueText = guidingRms ? `${guidingRms.total.toFixed(2)}″` : '—';
-  const guidingTooltip = guidingRms
-    ? `RA ${guidingRms.ra.toFixed(2)}″ · Dec ${guidingRms.dec.toFixed(2)}″`
-    : 'Guiding RMS: not guiding';
+  // The backend says the total error and whether it is high; the newest sample gives the split.
+  const guidingTotal = connected && telescopeConnection ? telescope?.guidingRmsTotal ?? null : null;
+  const newestSample = telescope?.guidingHistory?.[telescope.guidingHistory.length - 1];
+  const guidingSplit = newestSample?.rmsRa != null && newestSample?.rmsDec != null
+    ? `, RA ${newestSample.rmsRa.toFixed(2)}″ · Dec ${newestSample.rmsDec.toFixed(2)}″` : '';
+  // A guider that calibrates, settles or has lost its star has no error to show.
+  const guidingWord = connected && telescopeConnection ? guidingStateWord(telescope?.guidingState) : null;
+  const guidingValueText = guidingWord ?? (guidingTotal === null ? '—' : `${guidingTotal.toFixed(2)}″`);
+  const guidingIsHigh = guidingTotal !== null && telescope?.guidingLevel === 'high';
 
   // New frames are copied to this computer after each exposure. Show that
   // next to the camera state.
@@ -169,7 +173,10 @@ export const StatusHeader: React.FC = () => {
   // trusted yet; once the websocket is up, a disconnected backend also
   // means the telescope's real status can't be known, so that case reports
   // "disconnected" rather than falsely implying the mount specifically.
-  const connModifier = connected === null ? 'unknown' : (connected && telescopeConnection ? 'connected' : 'disconnected');
+  // A night that ended well reads "Finished", as on a phone, also after the telescope is switched off.
+  const isFinished = connected === true && session?.state === 'done' && !session.failed;
+  let connModifier = connected === null ? 'unknown' : (connected && telescopeConnection ? 'connected' : 'disconnected');
+  if (isFinished) connModifier = 'finished';
   const connTxt = connected === null ? 'Checking…' : (connected && telescopeConnection ? 'Connected' : 'Disconnected');
   // With the telescope offline the camera's last state is stale, so show a
   // dash like the other readings instead of "Idle".
@@ -177,14 +184,16 @@ export const StatusHeader: React.FC = () => {
   const cameraKnown = telescopeOnline && Boolean(cameraStatus) && !/^unknown$/i.test(cameraStatus ?? '');
   const cameraText = cameraKnown ? shownCameraStatus : '—';
   const cameraExposing = cameraKnown && /expos/i.test(displayCameraStatus);
-  const trackVal = trackingStatus || 'Not Tracking';
+  // A telescope that is not connected has no tracking state to show.
+  let trackVal = connected !== null && !telescopeOnline ? 'Not connected' : trackingStatus || 'Not Tracking';
+  if (isFinished) trackVal = 'Finished';
   const isParked = /park/i.test(String(trackVal));
   const notTrackingRegex = /not track|not-tracking|not tracking/i;
-  const trackModifier = isParked
+  const trackModifier = isParked || isFinished
     ? 'parked'
     : notTrackingRegex.test(String(trackVal))
       ? 'not-tracking'
-      : (telescopeConnection ? 'connected' : 'disconnected');
+      : (telescopeOnline ? 'connected' : 'disconnected');
 
   const availableModes = getEnabledDisplayModes(config);
 
@@ -293,7 +302,7 @@ export const StatusHeader: React.FC = () => {
                 }}
               />
             )}
-            <div className="header__telemetry-item" role="group" aria-label={`Mount: ${connTxt}, ${trackVal}`}>
+            <div className="header__telemetry-item" role="group" aria-label={isFinished ? `Mount: ${trackVal}` : `Mount: ${connTxt}, ${trackVal}`}>
               <span className={`header__status-dot header__status-dot--${connModifier}`} aria-hidden="true" />
               <span className={`header__telemetry-value header__telemetry-value--${trackModifier}`}>
                 {trackVal}
@@ -350,12 +359,12 @@ export const StatusHeader: React.FC = () => {
             <span className="header__divider hide-mobile" aria-hidden="true" />
             <div
               className="header__telemetry-item hide-mobile"
-              aria-label={`Guiding RMS ${guidingRms ? guidingValueText + ', ' + guidingTooltip : 'unavailable'}`}
+              aria-label={`Guiding RMS ${guidingTotal === null ? 'unavailable' : `${guidingValueText}${guidingSplit}${guidingIsHigh ? ', high' : ''}`}`}
               role="group"
             >
               <span className="header__telemetry-label" aria-hidden="true">GUIDE</span>
               <span
-                className={`header__telemetry-value ${guidingRms ? '' : 'header__telemetry-value--muted'}`}
+                className={`header__telemetry-value ${guidingTotal === null ? 'header__telemetry-value--muted' : ''} ${guidingIsHigh ? 'header__telemetry-value--high' : ''}`}
                 data-testid="guiding-rms-value"
               >
                 {guidingValueText}

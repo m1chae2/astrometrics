@@ -10,7 +10,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md). This docum
 2. **Filter them.** The left column and the map follow the same filters, so the map shows what the list shows. The text in the search box changes only the list.
 3. **Draw the sky.** The map turns each position on the sky into a position on the screen. It then draws the layers in order, with the images of the targets above the grid and under the markers and the stars. It draws again only when the sky has moved enough to see, which saves work.
 4. **Follow the time.** The sky turns with the clock or with the time bar. When tracking is on, the map stays on one object and the horizon moves instead.
-5. **Act on an object.** A click opens a card. From there the user can plan the target or set its framing. The library works out the framing, and the display only draws it.
+5. **Act on an object.** A click opens a card. It says when the object is up and, for a target of the library, what pictures and data it already has. Position numbers are behind its Details button. From there the user can plan the target or set its framing. The library works out the framing, and the display only draws it.
 
 Slewing commands the telescope, so it is off while Ekos, the imaging program of KStars, controls the equipment.
 

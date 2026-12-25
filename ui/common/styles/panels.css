@@ -175,6 +175,11 @@
     overflow: visible;
 }
 
+.parameter__unit {
+    color: var(--text-muted);
+    font-size: var(--compact-font-size);
+}
+
 .vertical-divider {
     width: 1px;
     background-color: var(--grey-light);

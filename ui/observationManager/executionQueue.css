@@ -57,6 +57,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: var(--space-3);
     background-color: color-mix(in srgb, var(--white) 4%, transparent);
     border-bottom: 1px solid transparent;
     transition: all 0.2s;
@@ -70,6 +71,11 @@
     font-weight: bold;
     font-size: var(--large-font-size);
     color: var(--white);
+}
+
+.card-title,
+.card-duration {
+    white-space: nowrap;
 }
 
 .card-meta {

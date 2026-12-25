@@ -23,7 +23,8 @@ class ObservationRunResult(BaseModel):
 
     job: JobSummary = Field(description="The job that did the run.")
     outcome: Literal["ran", "skipped", "stopped"] = Field(
-        description="``ran``: every observation had its turn. ``skipped``: no exposure was missing. "
+        description="``ran``: every observation had its turn, or the telescope accepted the night "
+        "and ``reason`` says so. ``skipped``: no exposure was missing. "
         "``stopped``: the run ended early, by a pause, a stop or unsafe weather."
     )
     package: ObservationPackage | None = Field(
@@ -32,7 +33,11 @@ class ObservationRunResult(BaseModel):
     observations: list[Observation] = Field(
         default_factory=list, description="The observations the run worked on, in order."
     )
-    reason: str = Field(default="", description="Why it was skipped or stopped. Empty when it ran.")
+    reason: str = Field(
+        default="",
+        description="Why it was skipped or stopped, or that the telescope runs the night by itself. "
+        "Empty when this app took every observation.",
+    )
     notes: list[str] = Field(
         default_factory=list, description="One sentence for each observation that is not complete."
     )

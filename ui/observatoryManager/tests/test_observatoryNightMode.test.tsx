@@ -2,9 +2,9 @@
  * @file test_observatoryNightMode.test.tsx
  * @description Tests of the Observatory Manager's night mode. The shared night picker at the top
  * starts on Live (controls enabled, live plot). Choosing a past night shows a status banner,
- * greys the live-only controls with the reason, shows that night's guiding summary, lists only
- * that night's alignment attempts (or says there were none), and filters and highlights the
- * Target List. Choosing Live brings everything back. New guiding data refreshes the night list.
+ * greys the live-only controls with the reason, shows that night's guiding summary and lists only
+ * that night's alignment attempts (or says there were none). The picker and the banner are in the
+ * Performance panel. Choosing Live brings everything back. New guiding data refreshes the night list.
  */
 
 import React from 'react';
@@ -20,20 +20,34 @@ vi.mock('../../common/services/backendApi', () => ({
 }));
 vi.mock('../../common/components/IngestFramesModal', () => ({ IngestFramesModal: () => null }));
 vi.mock('../../common/hooks/useIngestionManager', () => ({ useIngestionManager: () => ({ isActive: false }) }));
-vi.mock('../IndiStatusPanel', () => ({ IndiStatusPanel: () => <div>Devices</div> }));
+// Of the right column, only the Performance panel matters here: it holds the night picker and the banner.
+vi.mock('../IndiStatusPanel', async () => {
+    const { PerformancePanel } = await import('../panels/PerformancePanel');
+    return {
+        /** A stand-in for the right column that draws only the Performance panel. */
+        IndiStatusPanel: ({ nightPicker }: { nightPicker: React.ComponentProps<typeof PerformancePanel>['nightPicker'] }) => (
+            <PerformancePanel nightPicker={nightPicker} />
+        ),
+    };
+});
 vi.mock('../../common/hooks/useCommandAvailability', () => ({
     useCommandAvailability: () => ({ canCommand: true, reason: '', canCommandCapability: () => true, reasonForCapability: () => '' }),
 }));
+/** The time of the live guiding sample, in seconds: fresh, and the same on every draw. */
+const LIVE_SAMPLE_TIME = vi.hoisted(() => Date.now() / 1000);
 vi.mock('../../common/hooks/useTelescopeStatus', () => ({
     useTelescopeStatus: () => ({
         trackingStatus: 'Idle',
         telemetry: {
             alignmentAttempts: [{ status: 'aligned', targetName: 'Live Target', timestamp: 1_762_300_000, deltaRaArcsec: 1, deltaDecArcsec: 2 }],
-            guidingHistory: [{ time: 1, dra: 0.1, ddec: 0.2, snr: 30, rmsRa: 0.3, rmsDec: 0.3, pulseRa: 0, pulseDec: 0 }],
+            guidingHistory: [{ time: LIVE_SAMPLE_TIME, dra: 0.1, ddec: 0.2, snr: 30, rmsRa: 0.3, rmsDec: 0.3, pulseRa: 0, pulseDec: 0 }],
         },
     }),
 }));
-vi.mock('../../common/context/AstrometricsContext', () => ({ useAstrometrics: () => ({ connected: true, activeJobs: [] }) }));
+vi.mock('../../common/context/AstrometricsContext', () => ({
+    useAstrometrics: () => ({ connected: true, activeJobs: [] }),
+    useOptionalAstrometrics: () => undefined,
+}));
 vi.mock('../../common/utils/appBootReadiness', () => ({ useReportModeReady: () => undefined }));
 vi.mock('../../common/context/TargetContext', () => ({
     useTargetContext: () => ({
@@ -43,17 +57,8 @@ vi.mock('../../common/context/TargetContext', () => ({
 }));
 vi.mock('../../common/context/RemoteStatusContext', () => ({ useRemoteStatusContext: () => ({ remoteTargets: new Set() }) }));
 vi.mock('../../common/hooks/useTargetListLogic', () => ({
-    useTargetListLogic: () => ({
-        items: [
-            { id: 'M_13', value: 'M_13', label: 'M 13' },
-            { id: 'M_57', value: 'M_57', label: 'M 57' },
-            { id: 'NGC_7331', value: 'NGC_7331', label: 'NGC 7331' },
-        ],
-        filterPanel: {}, filterText: '', setFilterText: () => undefined, isLoading: false,
-    }),
+    useTargetListLogic: () => ({ targets: [{ id: 'M_13' }, { id: 'M_57' }] }),
 }));
-vi.mock('../../common/radioList/TargetListFilterPanel', () => ({ TargetListFilterPanel: () => null }));
-vi.mock('../../common/components/AddTargetModal', () => ({ AddTargetModal: () => null }));
 vi.mock('../../common/components/plotting/TimeSeriesPlot', () => ({ TimeSeriesPlot: () => <div>live plot</div> }));
 vi.mock('../../common/components/plotting/ScatterPlot', () => ({ ScatterPlot: () => <div>scatter</div> }));
 vi.mock('../../common/hooks/useEquipmentConfiguration', () => ({
@@ -113,14 +118,7 @@ beforeEach(() => {
     callBackendMock.mockReset();
     callBackendMock.mockImplementation(async (method: string, params?: { detail?: string; night?: string }) => {
         if (method === 'performance:query') return nights;
-        if (method === 'plan:list_observations') {
-            return [
-                { id: 'a', target_id: 'M 13', captured: { frame_count: 30, frames_excluded: 4 } },
-                { id: 'b', target_id: 'M 13', captured: { frame_count: 6, frames_excluded: 0 } },
-                { id: 'c', target_id: 'M 57', captured: { frame_count: 1, frames_excluded: 0 } },
-                { id: 'd', target_id: 'M 57', captured: null },
-            ];
-        }
+        if (method === 'performance:get_limits') return {};
         if (method === 'performance:get') {
             if (params?.night !== '2026-11-04') return { night: params?.night };
             return {
@@ -144,13 +142,11 @@ describe('Observatory Manager night mode', () => {
         expect(screen.getByTestId('night-banner').textContent).toBe('');
         expect(screen.getByTestId('night-banner').getAttribute('role')).toBe('status');
         expect((screen.getByRole('button', { name: 'Park' }) as HTMLButtonElement).disabled).toBe(false);
-        expect((screen.getByRole('button', { name: 'Add Target' }) as HTMLButtonElement).disabled).toBe(false);
         expect((screen.getByRole('button', { name: 'Slew to Target' }) as HTMLButtonElement).disabled).toBe(false);
         const downloads = await screen.findAllByRole('button', { name: 'Download Frames' }) as HTMLButtonElement[];
         expect(downloads.map((button) => button.disabled)).toEqual([false]);
         expect(screen.getByText('live plot')).toBeTruthy();
         expect(screen.getByText('Live Target')).toBeTruthy();
-        expect(screen.getByText('M 57')).toBeTruthy();
     });
 
     /** The picker lists every night, with the targets imaged as the detail. */
@@ -165,7 +161,7 @@ describe('Observatory Manager night mode', () => {
         expect(within(menu).getByText('2026-11-03')).toBeTruthy();
     });
 
-    /** A past night: banner, greyed controls with the reason, guiding summary, that night's alignment, filtered targets. */
+    /** A past night: banner, greyed controls with the reason, guiding summary and that night's alignment. */
     it('shows the whole view for the chosen night and returns to Live', async () => {
         const user = userEvent.setup();
         renderDisplay();
@@ -188,10 +184,6 @@ describe('Observatory Manager night mode', () => {
         for (const name of ['Fastest', 'Slew to Coordinates']) {
             expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled, name).toBe(true);
         }
-        for (const name of ['Add Target', 'Slew to Target']) {
-            const button = await screen.findByRole('button', { name }) as HTMLButtonElement;
-            expect(button.disabled, name).toBe(true);
-        }
         const greyedDownloads = await screen.findAllByRole('button', { name: 'Download Frames' }) as HTMLButtonElement[];
         expect(greyedDownloads.map((button) => button.disabled)).toEqual([true]);
         // The other Telescope Control tabs are greyed with the same reason.
@@ -200,43 +192,35 @@ describe('Observatory Manager night mode', () => {
         expect((screen.getByLabelText('Alignment Accuracy') as HTMLInputElement).disabled).toBe(true);
         expect(((await screen.findByRole('button', { name: 'Apply safety limits' })) as HTMLButtonElement).disabled).toBe(true);
         await user.click(telescopeTabs.getByRole('tab', { name: 'Mount' }));
+        // Slew to Target is off, and a target can still be picked for later.
+        expect((screen.getByRole('button', { name: 'Slew to Target' }) as HTMLButtonElement).disabled).toBe(true);
+        expect((screen.getByRole('button', { name: 'Target: M 13' }) as HTMLButtonElement).disabled).toBe(false);
 
         // Guiding Trends shows the night's summary.
         expect(await screen.findByText('0.85 arcsec')).toBeTruthy();
         expect(screen.queryByText('live plot')).toBeNull();
-        expect(callBackendMock).toHaveBeenCalledWith('plan:list_observations', { night: '2026-11-04' }, { silent: true });
 
         // Alignment shows only that night's attempts.
         expect(await screen.findByText('Night Target')).toBeTruthy();
         expect(screen.queryByText('Live Target')).toBeNull();
         expect(callBackendMock).toHaveBeenCalledWith('performance:get', { night: '2026-11-04' });
-        // The guiding summary and the Alignment tab share one read.
-        expect(countCalls('performance:get')).toBe(1);
-
-        // The Target List shows that night's targets, with the frame counts of its observations.
-        expect(screen.getByText('M 13')).toBeTruthy();
-        expect(screen.getByText('M 57')).toBeTruthy();
-        expect(screen.queryByText('NGC 7331')).toBeNull();
-        expect(screen.queryByRole('checkbox', { name: /Show all targets/ })).toBeNull();
-        expect(await screen.findByText('36 frames, 4 set aside')).toBeTruthy();
-        expect(screen.getByText('1 frame')).toBeTruthy();
+        // The Performance panel, the guiding summary and the Alignment tab share one read.
+        expect(callBackendMock.mock.calls.filter(([method, params]) => method === 'performance:get' && (params as { night?: string }).night === '2026-11-04')).toHaveLength(1);
 
         // Back to Live restores everything.
         await chooseNight(user, 'Live');
         expect(screen.getByRole('button', { name: 'Night: Live' })).toBeTruthy();
         expect(screen.getByTestId('night-banner').textContent).toBe('');
         expect((screen.getByRole('button', { name: 'Park' }) as HTMLButtonElement).disabled).toBe(false);
-        expect((screen.getByRole('button', { name: 'Add Target' }) as HTMLButtonElement).disabled).toBe(false);
         const liveDownloads = screen.getAllByRole('button', { name: 'Download Frames' }) as HTMLButtonElement[];
         expect(liveDownloads.map((button) => button.disabled)).toEqual([false]);
         expect(screen.getByText('live plot')).toBeTruthy();
         expect(screen.getByText('Live Target')).toBeTruthy();
-        expect(screen.getByText('NGC 7331')).toBeTruthy();
         expect(screen.queryByText('Night Target')).toBeNull();
     });
 
-    /** A night with no alignment session and no targets says so instead of showing rows. */
-    it('shows empty states for a night with no alignment and no targets', async () => {
+    /** A night with no alignment session says so instead of showing rows. */
+    it('shows an empty state for a night with no alignment', async () => {
         const user = userEvent.setup();
         renderDisplay();
         await waitFor(() => expect(countCalls('performance:query')).toBeGreaterThan(0));
@@ -244,7 +228,6 @@ describe('Observatory Manager night mode', () => {
         await screen.findByText('2026-11-03');
         await user.click(screen.getByText('2026-11-03').closest('button') as HTMLButtonElement);
         expect(await screen.findByText('No alignment was recorded on the night of 2026-11-03.')).toBeTruthy();
-        expect(screen.queryByText('M 13')).toBeNull();
     });
 
     /** The Guiding target tab says it plots live guiding while a past night is shown. */

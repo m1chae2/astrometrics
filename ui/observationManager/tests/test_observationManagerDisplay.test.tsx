@@ -2,7 +2,7 @@
  * @file test_observationManagerDisplay.test.tsx
  * @description Tests of the whole Observation Manager display with the backend mocked: the layout
  * (queue on top; no Target Status, Mosaic Planner or Calibration Library), the observation
- * lists, Visible Targets planning a target, edits saving with the revision, and tonight's package.
+ * lists, New Observation planning a target, adding to tonight only once, edits saving with the revision, and tonight's package.
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -21,13 +21,21 @@ vi.mock('../../common/services/backendApi', async (importOriginal) => ({
 }));
 vi.mock('../hooks/useTargetVisibility', () => ({
     useTargetVisibility: () => ({
-        visibleTargets: [{ id: 'M 31', altitude_deg: 50, azimuth_deg: 120, set_utc: null }],
-        loading: false,
+        visibleTargets: [],
+        loaded: true,
+        error: null,
     }),
+}));
+vi.mock('../../common/context/AstrometricsContext', () => ({
+    useAstrometrics: () => ({ activeJobs: [], processing: [], connected: true, hasSystemState: true }),
+    useOptionalAstrometrics: () => undefined,
 }));
 vi.mock('../LastImageViewer', () => ({ LastImageViewer: () => <div>Last Image stub</div> }));
 vi.mock('../../common/hooks/useTargetListLogic', () => ({
-    useTargetListLogic: () => ({ items: [], filterText: '', setFilterText: vi.fn(), isLoading: false }),
+    useTargetListLogic: () => ({
+        items: [{ id: 'M 31', value: 'M 31', label: 'M 31' }],
+        filterText: '', setFilterText: vi.fn(), isLoading: false,
+    }),
 }));
 vi.mock('../../common/utils/appBootReadiness', () => ({ useReportModeReady: vi.fn() }));
 
@@ -55,6 +63,12 @@ function renderDisplay() {
     );
 }
 
+/** Picks M 31 in the New Observation search. */
+async function pickNewTarget() {
+    await userEvent.click(screen.getByRole('button', { name: 'New Observation' }));
+    await userEvent.click(screen.getByRole('button', { name: 'M 31' }));
+}
+
 describe('ObservationManager display', () => {
     beforeEach(() => { callBackendMock.mockReset(); localStorage.clear(); });
 
@@ -68,7 +82,7 @@ describe('ObservationManager display', () => {
         expect(screen.queryByText('Target Status')).not.toBeInTheDocument();
         expect(screen.queryByText('Mosaic Planner')).not.toBeInTheDocument();
         expect(screen.queryByText(/Calibration Library/)).not.toBeInTheDocument();
-        expect(screen.getByText('Visible Targets')).toBeInTheDocument();
+        expect(screen.queryByText('Visible Targets')).not.toBeInTheDocument();
         expect(screen.getByText('Last Image stub')).toBeInTheDocument();
     });
 
@@ -76,7 +90,7 @@ describe('ObservationManager display', () => {
         answerBackend();
         renderDisplay();
         await waitFor(() => expect(screen.queryByText('Choose an observation or New Observation')).not.toBeInTheDocument());
-        expect(await screen.findByRole('button', { name: 'M 81, planned' })).toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: /^M 81, planned/ })).toBeInTheDocument();
     });
 
     it('keeps the empty prompt when there are no observations', async () => {
@@ -89,7 +103,7 @@ describe('ObservationManager display', () => {
     it('lists the observations and opens one in the editor', async () => {
         answerBackend();
         renderDisplay();
-        await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned' }));
+        await userEvent.click(await screen.findByRole('button', { name: /^M 81, planned/ }));
         expect(screen.queryByText('Choose an observation or New Observation')).not.toBeInTheDocument();
         expect(callBackendMock).toHaveBeenCalledWith('plan:list_observations', { status: ['planned', 'running'] }, expect.anything());
     });
@@ -97,7 +111,7 @@ describe('ObservationManager display', () => {
     it('saves a row edit through plan:edit_observation with the expected revision', async () => {
         answerBackend();
         renderDisplay();
-        await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned' }));
+        await userEvent.click(await screen.findByRole('button', { name: /^M 81, planned/ }));
         await userEvent.click(screen.getByRole('button', { name: 'Remove row 1' }));
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
             'plan:edit_observation',
@@ -109,15 +123,16 @@ describe('ObservationManager display', () => {
     it('shows a refused save as an alert', async () => {
         answerBackend({ 'plan:edit_observation': () => { throw new Error('revision conflict'); } });
         renderDisplay();
-        await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned' }));
+        await userEvent.click(await screen.findByRole('button', { name: /^M 81, planned/ }));
         await userEvent.click(screen.getByRole('button', { name: 'Remove row 1' }));
         expect(await screen.findByRole('alert')).toHaveTextContent('revision conflict');
     });
 
-    it('plans the target when a Visible Targets row is clicked', async () => {
+    it('plans the target picked under New Observation', async () => {
         answerBackend();
         renderDisplay();
-        await userEvent.click(await screen.findByText('M 31'));
+        await screen.findByRole('button', { name: /^M 81, planned/ });
+        await pickNewTarget();
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
             'plan:create_observation', { target: 'M 31' }, expect.anything()
         ));
@@ -126,16 +141,17 @@ describe('ObservationManager display', () => {
     it('shows an unknown target refusal as an alert', async () => {
         answerBackend({ 'plan:create_observation': () => { throw new Error('unknown target'); } });
         renderDisplay();
-        await userEvent.click(await screen.findByText('M 31'));
+        await screen.findByRole('button', { name: /^M 81, planned/ });
+        await pickNewTarget();
         expect(await screen.findByRole('alert')).toHaveTextContent('unknown target');
     });
 
-    it('opens the plan of a clicked target and makes no create call', async () => {
+    it('opens the plan of a picked target and makes no create call', async () => {
         const waiting = { ...planned, id: 'pp', target_id: 'M_31' };
         answerBackend({ 'plan:list_observations': (params) => (params.status.includes('planned') ? [waiting] : []) });
         renderDisplay();
-        await screen.findByRole('button', { name: 'M_31, planned' });
-        await userEvent.click(screen.getByText('M 31', { selector: 'td' }));
+        await screen.findByRole('button', { name: /^M_31, planned/ });
+        await pickNewTarget();
         await waitFor(() => expect(screen.queryByText('Choose an observation or New Observation')).not.toBeInTheDocument());
         expect(callBackendMock).toHaveBeenCalledWith(
             'plan:list_observations', { target: 'M 31', status: ['planned', 'suggested'] }, expect.anything()
@@ -155,8 +171,8 @@ describe('ObservationManager display', () => {
         });
         renderDisplay();
         await userEvent.click(await screen.findByRole('tab', { name: /Observations/ }));
-        await screen.findByRole('button', { name: 'm 31, suggested' });
-        await userEvent.click(screen.getByText('M 31', { selector: 'td' }));
+        await screen.findByRole('button', { name: /^m 31, suggested/ });
+        await pickNewTarget();
         await waitFor(() => expect(screen.queryByText('Choose an observation or New Observation')).not.toBeInTheDocument());
         expect(callBackendMock.mock.calls.some(([action]) => action === 'plan:create_observation')).toBe(false);
     });
@@ -164,14 +180,14 @@ describe('ObservationManager display', () => {
     it('plans a target that has no plan', async () => {
         answerBackend();
         renderDisplay();
-        await screen.findByRole('button', { name: 'M 81, planned' });
-        await userEvent.click(screen.getByText('M 31', { selector: 'td' }));
+        await screen.findByRole('button', { name: /^M 81, planned/ });
+        await pickNewTarget();
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
             'plan:create_observation', { target: 'M 31' }, expect.anything()
         ));
     });
 
-    it('plans a target only once when the same target is clicked twice before the first answer', async () => {
+    it('plans a target only once when the same target is picked twice before the first answer', async () => {
         let releaseLookup: (value: Observation[]) => void = () => undefined;
         const lookupAnswer = new Promise<Observation[]>((resolve) => { releaseLookup = resolve; });
         answerBackend({
@@ -181,10 +197,9 @@ describe('ObservationManager display', () => {
             },
         });
         renderDisplay();
-        await screen.findByRole('button', { name: 'M 81, planned' });
-        const row = screen.getByText('M 31', { selector: 'td' });
-        await userEvent.click(row);
-        await userEvent.click(row);
+        await screen.findByRole('button', { name: /^M 81, planned/ });
+        await pickNewTarget();
+        await pickNewTarget();
         releaseLookup([]);
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
             'plan:create_observation', { target: 'M 31' }, expect.anything()
@@ -205,7 +220,7 @@ describe('ObservationManager display', () => {
         it('adds the open observation to tonight', async () => {
             answerBackend({ 'plan:add_to_tonight': () => ({ ...tonight, observations: [queued, planned] }) });
             const { container } = renderDisplay();
-            await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned' }));
+            await userEvent.click(await screen.findByRole('button', { name: /^M 81, planned/ }));
             await userEvent.click(screen.getByRole('button', { name: 'Add to Tonight' }));
             await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
                 'plan:add_to_tonight', { observation_id: 'p1' }, expect.anything()
@@ -213,10 +228,41 @@ describe('ObservationManager display', () => {
             await waitFor(() => expect(container.querySelectorAll('.imaging-card')).toHaveLength(2));
         });
 
+        /** How many times the backend was asked to add something to tonight. */
+        const addCalls = () => callBackendMock.mock.calls.filter(([action]) => action === 'plan:add_to_tonight');
+
+        it('adds only once when Add is clicked twice before the first answer', async () => {
+            let release: (value: ObservationPackage) => void = () => undefined;
+            const answer = new Promise<ObservationPackage>((resolve) => { release = resolve; });
+            answerBackend({ 'plan:add_to_tonight': () => answer });
+            const { container } = renderDisplay();
+            const add = await screen.findByRole('button', { name: 'Add M 81 to tonight' });
+            await userEvent.dblClick(add);
+            await userEvent.click(screen.getByRole('button', { name: 'Add to Tonight' }));
+            release({ ...tonight, observations: [queued, planned] });
+            await waitFor(() => expect(container.querySelectorAll('.imaging-card')).toHaveLength(2));
+            expect(addCalls()).toHaveLength(1);
+        });
+
+        it('does not add one that is in the package already, though the window has not seen it', async () => {
+            let reads = 0;
+            answerBackend({
+                'plan:current_package': () => {
+                    reads += 1;
+                    return reads === 1 ? tonight : { ...tonight, observations: [queued, planned] };
+                },
+            });
+            const { container } = renderDisplay();
+            await screen.findByRole('button', { name: 'Edit M 51' });
+            await userEvent.click(screen.getByRole('button', { name: 'Add M 81 to tonight' }));
+            await waitFor(() => expect(container.querySelectorAll('.imaging-card')).toHaveLength(2));
+            expect(addCalls()).toHaveLength(0);
+        });
+
         it('shows a refused addition as an alert', async () => {
             answerBackend({ 'plan:add_to_tonight': () => { throw new Error('gain setting 100 only'); } });
             renderDisplay();
-            await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned' }));
+            await userEvent.click(await screen.findByRole('button', { name: /^M 81, planned/ }));
             await userEvent.click(screen.getByRole('button', { name: 'Add to Tonight' }));
             expect(await screen.findByRole('alert')).toHaveTextContent('gain setting 100 only');
         });
@@ -224,7 +270,7 @@ describe('ObservationManager display', () => {
         it('shows a picked queue card in the editor and unselects the list', async () => {
             answerBackend({ 'plan:current_package': () => tonight });
             const { container } = renderDisplay();
-            await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned' }));
+            await userEvent.click(await screen.findByRole('button', { name: /^M 81, planned/ }));
             await userEvent.click(screen.getByRole('button', { name: 'Edit M 51' }));
             const selected = selectedElements(container);
             expect(selected).toHaveLength(1);
@@ -253,7 +299,7 @@ describe('ObservationManager display', () => {
     describe('Delete', () => {
         /** Opens the observation and clicks Delete Observation in the Image List header. */
         async function openAndClickDelete() {
-            await userEvent.click(await screen.findByRole('button', { name: 'M 81, planned' }));
+            await userEvent.click(await screen.findByRole('button', { name: /^M 81, planned/ }));
             await userEvent.click(screen.getByRole('button', { name: 'Delete Observation' }));
         }
 

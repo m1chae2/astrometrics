@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ObservationEditor, ObservationEditorProps } from '../ObservationEditor';
 import { captureTestFrame } from '../../common/services/imaging/captureService';
@@ -20,7 +20,7 @@ vi.mock('../hooks/useAvailableFilters', () => ({
 vi.mock('../../common/services/imaging/captureService', () => ({ captureTestFrame: vi.fn() }));
 
 /** What the mocked policy answers; tests change it. */
-const availability = vi.hoisted(() => ({ canCommand: true, reason: 'Checking whether Ekos is in control…' }));
+const availability = vi.hoisted(() => ({ canCommand: true, reason: 'Checking who is running the telescope…' }));
 vi.mock('../../common/hooks/useCommandAvailability', () => ({
     useCommandAvailability: () => ({ ...availability, delegations: [], isChecking: false, canCommandCapability: () => availability.canCommand, reasonForCapability: () => availability.reason }),
 }));
@@ -78,6 +78,25 @@ describe('ObservationEditor', () => {
         expect(props.onChangeDither).toHaveBeenCalledWith({ enabled: false, everyNFrames: 3, pixels: 4 });
     });
 
+    it('keeps what is typed in a row being edited when the display is drawn again', async () => {
+        const props: ObservationEditorProps = {
+            edited: sample, onAddExposure: vi.fn(), onUpdateExposure: vi.fn(), onRemoveExposure: vi.fn(),
+            onChangeDither: vi.fn(), onAddToTonight: vi.fn(),
+        };
+        const { rerender } = render(<ObservationEditor {...props} />);
+        await userEvent.click(screen.getByRole('button', { name: /edit/i }));
+        const count = screen.getAllByRole('spinbutton')[0] as HTMLInputElement;
+        expect(count.value).toBe('10');
+        fireEvent.change(count, { target: { value: '25' } });
+        rerender(<ObservationEditor {...props} edited={structuredClone(sample)} />);
+        expect((screen.getAllByRole('spinbutton')[0] as HTMLInputElement).value).toBe('25');
+    });
+
+    it('greys Add to Tonight when the observation is there already', () => {
+        renderEditor(sample, { isTonight: true });
+        expect(screen.getByRole('button', { name: 'Add to Tonight' })).toBeDisabled();
+    });
+
     it('adds the observation to tonight', async () => {
         const props = renderEditor(sample);
         await userEvent.click(screen.getByRole('button', { name: 'Add to Tonight' }));
@@ -97,7 +116,16 @@ describe('ObservationEditor', () => {
     it('says how to add a row when there is none', () => {
         renderEditor({ ...sample, plan: { exposures: [] } });
         expect(screen.getByText('No exposure rows yet. Add one with the Image Planner above.')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Add to Tonight' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Add to Tonight' })).toBeEnabled();
+    });
+
+    it('says how many frames a past observation has, and how many were set aside', () => {
+        const captured = {
+            frame_count: 121, frames_excluded: 1, exposure_s: 3600, planned_fraction: 1,
+            started_at: '2026-10-20T01:00:00Z', ended_at: '2026-10-20T02:00:00Z',
+        };
+        renderEditor({ ...sample, status: 'complete', captured });
+        expect(screen.getByText('121 frames, 1 set aside')).toBeInTheDocument();
     });
 
     it('offers the configured filters by short name, SPEC included', async () => {
@@ -142,7 +170,7 @@ describe('ObservationEditor', () => {
         expect(screen.getByRole('alert')).toHaveTextContent('revision conflict');
     });
 
-    it('sends a test image when Ekos is not in control', async () => {
+    it('sends a test image when the app is in command', async () => {
         availability.canCommand = true;
         vi.mocked(captureTestFrame).mockResolvedValue('job-1');
         renderEditor(sample);
@@ -150,9 +178,9 @@ describe('ObservationEditor', () => {
         expect(captureTestFrame).toHaveBeenCalled();
     });
 
-    it('greys Test Image while Ekos controls the equipment and explains why', async () => {
+    it('greys Test Image while another program controls the equipment and explains why', async () => {
         availability.canCommand = false;
-        availability.reason = 'Equipment commands are off. Ekos controls the equipment.';
+        availability.reason = 'Equipment commands are off. Another program controls the equipment.';
         vi.mocked(captureTestFrame).mockClear();
         renderEditor(sample);
         const button = screen.getByRole('button', { name: 'Test Image' });
@@ -161,7 +189,7 @@ describe('ObservationEditor', () => {
         await userEvent.click(button);
         expect(captureTestFrame).not.toHaveBeenCalled();
         await userEvent.click(screen.getByRole('button', { name: 'Why unavailable?' }));
-        expect(screen.getByRole('note')).toHaveTextContent('Ekos controls the equipment');
+        expect(screen.getByRole('note')).toHaveTextContent('Another program controls the equipment');
         availability.canCommand = true;
     });
 });

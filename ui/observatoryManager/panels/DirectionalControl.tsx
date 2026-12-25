@@ -20,6 +20,8 @@ export interface DirectionalControlProps {
     slewRate?: number;
     /** True when the app may not command the mount. Every control is then disabled. */
     disabled?: boolean;
+    /** Whether STOP alone is off. It follows `disabled` when left out. */
+    stopDisabled?: boolean;
 }
 
 /**
@@ -38,7 +40,8 @@ export const DirectionalControl: React.FC<DirectionalControlProps> = ({
     onStopMove,
     onSetSlewRate,
     slewRate = DEFAULT_SLEW_RATE,
-    disabled = false
+    disabled = false,
+    stopDisabled = disabled
 }) => {
     const [activeDirection, setActiveDirection] = React.useState<string | null>(null);
     // The newest move and stop callbacks, so the cleanup below never uses old ones.
@@ -156,10 +159,10 @@ export const DirectionalControl: React.FC<DirectionalControlProps> = ({
                     variant="ghost"
                     id="btn-manual-stop"
                     className="navigator__stop"
-                    disabled={disabled}
-                    aria-disabled={disabled}
+                    disabled={stopDisabled}
+                    aria-disabled={stopDisabled}
                     onClick={() => {
-                        if (disabled) return;
+                        if (stopDisabled) return;
                         activeDirectionRef.current = null;
                         setActiveDirection(null);
                         onStop();

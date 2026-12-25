@@ -1,8 +1,12 @@
-# Ekos session logs
+# Ekos
 
-This folder reads the log files that Ekos writes on the telescope computer. Ekos often runs the night by itself, so its logs are the record of what happened. The review of a night starts from them. The folder only reads files and sends no commands.
+Ekos is the part of KStars that runs a telescope. Ekos often runs the night by itself. This folder hands it the night's plan, talks to it, and reads the log files it writes, which are the record of what happened.
 
 Terms are defined in the [glossary](../../../documentation/Glossary.md).
+
+## Sending a night
+
+The plan is two kinds of file: a schedule that lists the targets, and one list of exposures for each target. The app writes them to the telescope computer and asks Ekos to load and start them. Ekos gives up on a target after five failed tries and goes on with the next. The commands travel over D-Bus, the way one program on a Linux desktop asks another to do something.
 
 ## What is read
 
@@ -16,6 +20,8 @@ Local times are changed to universal time. A damaged line is skipped, and the re
 
 | File | Purpose |
 | --- | --- |
+| `plan_files.py` | Writes the schedule and exposure files of a night |
+| `dbus_client.py` | Calls Ekos on this computer, or on the telescope computer over SSH |
 | `analyze_log_parser.py` | Reads the analyze log of a session |
 | `kstars_log_parser.py` | Reads the dithers from a KStars text log |
 

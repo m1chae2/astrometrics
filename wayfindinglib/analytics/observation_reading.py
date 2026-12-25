@@ -2,7 +2,9 @@
 
 Description: `ObservationReader` turns a stored observation into the
 `Observation` a caller gets. It adds the observation's share of the frames
-(`wayfindinglib.analytics.frame_sharing`), counts them, and names the status:
+(`wayfindinglib.analytics.frame_sharing`), counts them, says what is left and
+how long it takes (`wayfindinglib.analytics.remaining_time`), and names the
+status:
 
 * ``complete``: every planned exposure is there and was kept, or frames were
   taken without a plan.
@@ -36,15 +38,25 @@ from wayfindinglib.analytics.frame_sharing import (
     count_rows,
     frame_matches_request,
     frames_in_flight,
+    missing_exposures,
     night_of_frame,
     run_is_live,
     share_frames,
 )
+from wayfindinglib.analytics.remaining_time import (
+    OverheadLookup,
+    TelescopeNight,
+    remaining_time,
+    with_telescope,
+)
+from wayfindinglib.analytics.result_quality.capture_overheads import CaptureOverheads
 from wayfindinglib.drivers.butler import DiskButler, PlanRecords
 from wayfindinglib.models.planning.observation import (
     CapturedFrames,
     FrameType,
     Observation,
+    RemainingExposure,
+    RemainingTime,
     Suggestion,
 )
 from wayfindinglib.models.planning.observation_package import ObservationPackage
@@ -219,6 +231,11 @@ class ObservationReader:
     measure_performance : `~collections.abc.Callable`, optional
         Says how the equipment did during an observation
         (`PerformanceMeasure`). Observations have no performance without it.
+    overheads : `~collections.abc.Callable`, optional
+        Gives the time lost between exposures of a length (`OverheadLookup`).
+        Without it the design estimates are used.
+    telescope : `TelescopeNight`, optional
+        The last reading of the night that the telescope runs by itself.
     """
 
     def __init__(
@@ -227,11 +244,15 @@ class ObservationReader:
         frames: TargetFrameReader,
         now: datetime,
         measure_performance: PerformanceMeasure | None = None,
+        overheads: Callable[[float], CaptureOverheads] | None = None,
+        telescope: TelescopeNight | None = None,
     ) -> None:
         self.records = records
         self._frames = frames
         self._now = now
         self._measure_performance = measure_performance
+        self._overheads = overheads or OverheadLookup(list)
+        self._telescope = telescope
         self._shares: dict[tuple[str, str], dict[str, list[FrameRecord]]] = {}
 
     def share_of(self, observation: StoredObservation) -> list[FrameRecord]:
@@ -276,6 +297,47 @@ class ObservationReader:
                 ),
             )
         return self._shares[key].get(observation.id, [])
+
+    def _missing(self, observation: StoredObservation) -> dict[int, int]:
+        """Say how many frames of each row are still to be taken.
+
+        Parameters
+        ----------
+        observation : `StoredObservation`
+            The observation.
+
+        Returns
+        -------
+        missing : `dict` [`int`, `int`]
+            By the row's place in the plan: from the library, and from the
+            telescope while it runs the night.
+        """
+        missing = missing_exposures(observation, self.share_of(observation))
+        readings = []
+        if observation.skip_counts is not None and observation.night is not None:
+            # What the telescope had taken at the skip, kept after the night.
+            counts = {observation.target_id: observation.skip_counts}
+            readings.append(TelescopeNight(observation.night, counts))
+        if self._telescope is not None and observation.night == self._telescope.night:
+            readings.append(self._telescope)
+        if not readings:
+            return missing
+        package = self.records.package_for_night(observation.night)
+        order = package.observation_ids if package is not None else []
+        of_target = sorted(
+            (
+                item
+                for item in self.records.observations.values()
+                if item.state == "planned"
+                and item.night == observation.night
+                and item.target_id == observation.target_id
+                and (item.skipped_at is None or item.id == observation.id)
+            ),
+            key=lambda item: (order.index(item.id) if item.id in order else -1, item.created_at),
+        )
+        for reading in readings:
+            missing = with_telescope(missing, observation, of_target, reading)
+        return missing
 
     def possible_statuses(self, observation: StoredObservation) -> set[str]:
         """List the statuses an observation may have, without its frames.
@@ -376,6 +438,23 @@ class ObservationReader:
             return "running", "The app is taking it now."
         if _is_done(observation, share):
             return "complete", "Every planned exposure was taken."
+        if observation.skipped_at is not None:
+            rows = observation.plan.exposures
+            missing = self._missing(observation)
+            light = [index for index, row in enumerate(rows) if row.frame_type == FrameType.LIGHT]
+            planned = sum(rows[index].count for index in light)
+            have = planned - sum(missing.get(index, 0) for index in light)
+            return "incomplete", f"Skipped by you after {have} of {planned} pictures."
+        telescope = self._telescope
+        if telescope is not None and observation.night == telescope.night:
+            if observation.plan.exposures and not self._missing(observation):
+                return "complete", "Every planned exposure was taken. Waiting for download."
+            if observation.target_id == telescope.current_target_id:
+                return "running", "The telescope is taking it now."
+            why = telescope.left_out.get(observation.target_id)
+            # A skip is stored with the observation; a new one is not skipped.
+            if why and why != "was skipped":
+                return "incomplete", f"Left out tonight: it {why}."
         newest = share[-1].capture.started_at if share else None
         if (
             newest is not None
@@ -452,6 +531,33 @@ class ObservationReader:
         share = self.share_of(observation)
         captured = _captured(observation, share)
         status, reason = self._status(observation, captured)
+        missing = self._missing(observation)
+        remaining = remaining_time(observation, missing, self._overheads, self._now)
+        telescope = self._telescope
+        if (
+            not missing
+            and telescope is not None
+            and observation.night == telescope.night
+            and observation.plan.exposures
+            and not _is_done(observation, share)
+        ):
+            # Status and counts come from the same reading: every row is full,
+            # though the library does not hold the pictures yet.
+            rows = [
+                RemainingExposure(
+                    filter=row.filter,
+                    exposure_s=row.exposure_s,
+                    frames_taken=row.count,
+                    frames_planned=row.count,
+                    time_s=0.0,
+                )
+                for row in observation.plan.exposures
+            ]
+            remaining = RemainingTime(time_s=0.0, exposures=rows)
+        if remaining is not None and observation.skipped_at is not None:
+            # What was not taken is still counted, but takes no time tonight.
+            rows = [row.model_copy(update={"time_s": 0.0}) for row in remaining.exposures]
+            remaining = remaining.model_copy(update={"time_s": 0.0, "exposures": rows})
         return Observation(
             id=observation.id,
             target_id=observation.target_id,
@@ -462,6 +568,7 @@ class ObservationReader:
             reason=reason,
             plan=observation.plan.model_copy(deep=True),
             captured=captured,
+            remaining=remaining,
             performance=None if status == "running" else self._performance(observation, share),
             suggestion=_shown_suggestion(observation.suggestion, observation.plan.exposure_s),
             notes=observation.notes,

@@ -4,7 +4,7 @@
  * Aligns with the Google TypeScript Style Guide.
  */
 
-import {
+import { SessionState,
     TargetObject,
     TargetFileList,
     GroupedFrameStat,
@@ -22,6 +22,7 @@ import {
     MosaicPanel,
     FrameTransfer,
     Alignment,
+    GuidingVerdict,
     NightPerformance,
     EquipmentLimits,
     ObjectVisibility,
@@ -190,7 +191,7 @@ export interface ActionRegistry {
 
     // Astronomy & Stellar Library
     "astronomy:get_status": { payload: { target_id: string }; response: ObjectVisibility };
-    "astronomy:visible": { payload: Record<string, never>; response: ObjectVisibility[] };
+    "astronomy:visible": { payload: { all_targets?: boolean }; response: ObjectVisibility[] };
     "astronomy:list": { payload: { target_id?: string; limit?: number; search?: string; filter_type?: string }; response: Spectrum[] };
     "astronomy:count": { payload: { target_id?: string; search?: string; filter_type?: string }; response: number };
     "astronomy:get": { payload: { star_id: string }; response: Spectrum | null };
@@ -378,10 +379,12 @@ export interface ActionRegistry {
     // Mosaic
     "mosaic:preview": { payload: { center_ra: number; center_dec: number; grid: any; rotation_deg?: number }; response: MosaicPanel[] };
 
-    // Running tonight's package
-    "sequencer:begin": { payload: Record<string, never>; response: void };
-    "sequencer:pause": { payload: Record<string, never>; response: void };
-    "sequencer:stop": { payload: { park: boolean }; response: void };
+    // The observing session, the run of tonight's package
+    "sequencer:begin": { payload: Record<string, never>; response: SessionState };
+    "sequencer:pause": { payload: Record<string, never>; response: SessionState };
+    "sequencer:skip": { payload: { target_id?: string }; response: SessionState };
+    "sequencer:stop": { payload: { park: boolean }; response: SessionState };
+    "sequencer:status": { payload: Record<string, never>; response: SessionState };
 
     // A script's call of a public library method, run in the backend (the app's window never sends it).
     "library:call": { payload: { library: 'astrometrics' | 'wayfinder'; path: string; args?: unknown[]; kwargs?: Record<string, unknown> }; response: unknown };
@@ -426,8 +429,8 @@ export interface ActionRegistry {
 
     // How the equipment did on past nights, and what it normally manages (reads).
     // The list of nights leaves out the measured points (`timeSeries`) of each alignment.
-    "performance:query": { payload: { limit?: number }; response: NightPerformance[] };
-    "performance:get": { payload: { night: string }; response: NightPerformance | null };
+    "performance:query": { payload: { limit?: number }; response: (NightPerformance & GuidingVerdict)[] };
+    "performance:get": { payload: { night: string }; response: (NightPerformance & GuidingVerdict) | null };
     "performance:query_newest_alignments": { payload: Record<string, never>; response: Alignment[] };
     "performance:get_limits": { payload: Record<string, never>; response: EquipmentLimits | null };
 

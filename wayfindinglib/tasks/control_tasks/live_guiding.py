@@ -27,8 +27,10 @@ Two tasks feed the monitor, both through the active guiding driver
 
 from __future__ import annotations
 
+import itertools
 import logging
 import math
+import statistics
 import threading
 import time
 from collections import deque
@@ -49,6 +51,7 @@ from astrometricslib.parameters import (
 )
 from wayfindinglib.analytics.guide_pulses import rms_arcsec
 from wayfindinglib.drivers.interfaces.guiding_driver import GuideCommands
+from wayfindinglib.drivers.phd2.phd2_events import SettlingSample
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
 from wayfindinglib.models.session.telemetry import GuidingSample, GuidingStats, LiveGuidingStatus
 from wayfindinglib.tasks.control_tasks import hardware_operations
@@ -61,7 +64,17 @@ __all__ = ["LiveGuidingMonitor", "poll", "record_new_samples", "run_loop", "star
 logger = logging.getLogger(__name__)
 
 HISTORY_LIMIT = 100
-"""How many of the newest samples the monitor keeps."""
+"""How many of the newest samples the monitor keeps. The running error is
+taken over these, but only those of the present guiding run. 100 is what
+PHD2's own graph shows unless its user changes it."""
+
+RUN_GAP_MINIMUM_SECONDS = 20.0
+"""A pause between samples of at least this long can start a new guiding run.
+The shortest stop and start seen with PHD2 took 27 seconds."""
+
+RUN_GAP_FRAMES = 5
+"""A new run also needs a pause of at least this many usual sample spacings,
+so a long guide exposure is not taken for a pause."""
 
 UNRECORDED_LIMIT = 1000
 """How many samples may wait to be recorded. The backend records them at least
@@ -125,6 +138,14 @@ RETRY_SECONDS = 1.0
 """Wait after a cycle that could not run, before the next try."""
 
 
+class _LiveStatus(LiveGuidingStatus):
+    """The live status with what the guider is doing."""
+
+    state: str | None = None
+    """``"calibrating"``, ``"settling"``, ``"guiding"``, ``"lost"``, or `None`
+    when it does not guide or that is not known."""
+
+
 class LiveGuidingMonitor:
     """The newest guide samples, the running RMS and the loop's settings."""
 
@@ -134,15 +155,23 @@ class LiveGuidingMonitor:
         self._history: deque[GuidingSample] = deque(maxlen=HISTORY_LIMIT)
         self._unrecorded: deque[tuple[GuidingSample, str | None]] = deque(maxlen=UNRECORDED_LIMIT)
         self._stats = GuidingStats()
+        self._run_start = -math.inf
         self.running = False
         self.exposure_s = 1.0
         self.gain = 0.0
+        # What the guider says it does: "" for not guiding, `None` when it
+        # says nothing.
+        self.guider_state: str | None = None
 
     def add(self, samples: list[GuidingSample]) -> None:
         """Add new samples and update the running error.
 
-        A sample without its own RMS gets the RMS of the kept samples up
-        to and including it, rounded to a thousandth of an arcsecond.
+        A sample without its own RMS gets the RMS of the kept samples of
+        its guiding run up to and including it, rounded to a thousandth of
+        an arcsecond. A long pause starts a new run (see `_starts_run`), so
+        the error of an earlier run or of a slew does not stay in the number.
+        A sample taken while the guider settles is kept but not counted, and
+        gets no error of its own.
 
         Parameters
         ----------
@@ -151,11 +180,21 @@ class LiveGuidingMonitor:
         """
         with self._lock:
             for sample in samples:
+                if self._starts_run(sample):
+                    self._run_start = sample.time
+                    self._stats = GuidingStats()
                 self._history.append(sample)
+                if isinstance(sample, SettlingSample):
+                    continue
+                run = [
+                    item
+                    for item in self._history
+                    if item.time >= self._run_start and not isinstance(item, SettlingSample)
+                ]
                 if sample.rms_ra is None:
-                    sample.rms_ra = round(rms_arcsec(item.dra for item in self._history), 3)
+                    sample.rms_ra = round(rms_arcsec(item.dra for item in run), 3)
                 if sample.rms_dec is None:
-                    sample.rms_dec = round(rms_arcsec(item.ddec for item in self._history), 3)
+                    sample.rms_dec = round(rms_arcsec(item.ddec for item in run), 3)
                 self._stats.rms_ra = sample.rms_ra
                 self._stats.rms_dec = sample.rms_dec
                 self._stats.rms_total = math.hypot(sample.rms_ra, sample.rms_dec)
@@ -163,6 +202,28 @@ class LiveGuidingMonitor:
                     self._stats.snr = sample.snr
                 if sample.star_mass is not None:
                     self._stats.star_mass = sample.star_mass
+
+    def _starts_run(self, sample: GuidingSample) -> bool:
+        """Say whether a sample comes after a pause that ended a guiding run.
+
+        Parameters
+        ----------
+        sample : `GuidingSample`
+            The sample about to be kept.
+
+        Returns
+        -------
+        starts : `bool`
+            `True` for the first sample, and after a pause longer than both
+            `RUN_GAP_MINIMUM_SECONDS` and `RUN_GAP_FRAMES` usual spacings of
+            the present run.
+        """
+        if not self._history:
+            return True
+        times = [item.time for item in self._history if item.time >= self._run_start]
+        spacings = [later - earlier for earlier, later in itertools.pairwise(times)]
+        usual = statistics.median(spacings) if spacings else 0.0
+        return sample.time - times[-1] > max(RUN_GAP_MINIMUM_SECONDS, RUN_GAP_FRAMES * usual)
 
     def add_external(self, samples: list[GuidingSample], source: str | None) -> None:
         """Add another guider's samples, and keep them to be recorded.
@@ -214,13 +275,16 @@ class LiveGuidingMonitor:
         """Mark the loop as stopped."""
         self.running = False
 
-    def status(self, now: float | None = None) -> LiveGuidingStatus:
+    def status(self, now: float | None = None, camera_gain: float | None = None) -> LiveGuidingStatus:
         """Report the guiding going on now.
 
         Parameters
         ----------
         now : `float`, optional
             The current Unix time. The clock when omitted.
+        camera_gain : `float`, optional
+            The gain the guide camera reports, for when another program
+            guides. `None` when it is not known.
 
         Returns
         -------
@@ -233,12 +297,16 @@ class LiveGuidingMonitor:
             history = list(self._history)
             stats = self._stats.model_copy()
         recent = bool(history) and now - history[-1].time < resolve_parameter(ACTIVE_WINDOW_SECONDS).value
-        return LiveGuidingStatus(
+        state = "guiding" if self.running else self.guider_state
+        if state is None and recent:
+            state = "guiding"
+        return _LiveStatus(
+            state=state or None,
             is_guiding=self.running or recent,
             stats=stats,
             history=history,
             exposure_s=self.exposure_s,
-            gain=self.gain,
+            gain=self.gain if self.running else camera_gain,
         )
 
 
@@ -256,7 +324,10 @@ def poll(context: ControlContext) -> None:
     monitor = context.live_guiding
     if monitor.running:
         return
-    reading = hardware_operations._run_sync(context.guiding_driver.read_samples())
+    driver = context.guiding_driver
+    reading = hardware_operations._run_sync(driver.read_samples())
+    ask_state = getattr(driver, "guiding_state", None)
+    monitor.guider_state = None if ask_state is None else ask_state()
     if reading.samples:
         monitor.add_external(reading.samples, reading.source.value if reading.source else None)
 

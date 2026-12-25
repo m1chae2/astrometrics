@@ -24,6 +24,22 @@ class FrameCopyPulse(BaseModel):
     total: int | None = None
 
 
+class SystemAlert(BaseModel):
+    """Something the user must act on, decided by the backend.
+
+    The system state lists the alerts that are raised now, so the desktop app
+    and a phone show the same ones.
+    """
+
+    id: str
+    """New each time the alert is raised, so it is announced once."""
+    kind: str
+    """What happened: ``guiding_lost`` or ``wrong_filter``."""
+    message: str
+    since: str
+    """When the trouble began, as an ISO 8601 time in UTC."""
+
+
 class TelescopePulse(BaseModel):
     """Lightweight snapshot of current telescope state for polling."""
 
@@ -38,6 +54,12 @@ class TelescopePulse(BaseModel):
     filter: str = "Unknown"
     focuser_position: int = Field(0, alias="focuserPosition")
     guiding_history: list[dict[str, Any]] = Field(default_factory=list, alias="guidingHistory")
+    guiding_rms_total: float | None = Field(None, alias="guidingRmsTotal")
+    guiding_limit_arcsec: float | None = Field(None, alias="guidingLimitArcsec")
+    guiding_level: str | None = Field(None, alias="guidingLevel")
+    guiding_state: str | None = Field(None, alias="guidingState")
+    """``"calibrating"``, ``"settling"``, ``"guiding"``, ``"lost"``, or `None`
+    when not guiding or not known."""
     alignment_attempts: list[Any] = Field(default_factory=list, alias="alignmentAttempts")
     alignment_active: bool = Field(default=False, alias="alignmentActive")
     polar_alignment: dict[str, Any] | None = Field(default=None, alias="polarAlignment")
@@ -104,6 +126,10 @@ class SystemStatusService:
             filter=tele.get("filter", "Unknown"),
             focuserPosition=tele.get("focuserPosition", 0),
             guidingHistory=tele.get("guidingHistory", tele.get("guiding_history", [])),
+            guidingRmsTotal=tele.get("guidingRmsTotal"),
+            guidingLimitArcsec=tele.get("guidingLimitArcsec"),
+            guidingLevel=tele.get("guidingLevel"),
+            guidingState=tele.get("guidingState"),
             alignmentAttempts=tele.get("alignmentAttempts", tele.get("alignment_attempts", [])),
             alignmentActive=tele.get("alignmentActive", tele.get("alignment_active", False)),
             cameraTemperature=tele.get("cameraTemperature", tele.get("camera_temperature")),

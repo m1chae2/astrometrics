@@ -106,13 +106,14 @@ describe('FocuserControl', () => {
         expect(emitToastMock).not.toHaveBeenCalled();
     });
 
-    /** Behind the command gate the position is not read and nothing can move. */
-    it('is off and silent when commands are disabled', () => {
+    /** Behind the command gate nothing can move, but reading the position is not commanding. */
+    it('still shows the position when commands are disabled', async () => {
         answerBackend();
         draw(<FocuserControl disabled />);
+        expect(await screen.findByText('1234')).toBeTruthy();
         expect((screen.getByRole('button', { name: 'Focus in' }) as HTMLButtonElement).disabled).toBe(true);
         expect((screen.getByRole('button', { name: 'Focus out' }) as HTMLButtonElement).disabled).toBe(true);
-        expect(called()).not.toContain('telescope:get_focuser_position');
+        expect(called()).not.toContain('telescope:focus_move');
     });
 });
 

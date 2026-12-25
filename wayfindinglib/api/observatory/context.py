@@ -31,6 +31,7 @@ from wayfindinglib.analytics.night_index import TargetFrameMemo
 from wayfindinglib.data_access.delegation_policy_reader import get_delegation_policy
 from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
 from wayfindinglib.drivers.butler import DiskButler
+from wayfindinglib.drivers.ekos.dbus_client import SessionMemory
 from wayfindinglib.models.session.correction_config import CorrectionConfig
 from wayfindinglib.tasks.control_tasks.capture_runs import CaptureRuns
 from wayfindinglib.tasks.control_tasks.external_alignment import ExternalRecorder, store_external_records
@@ -155,6 +156,8 @@ class ControlContext:
         self.capture_runs = CaptureRuns()
         self.observing_run = ObservingRun()
         """The run of the night's package, for its pause and its stop."""
+        self.night_session = SessionMemory()
+        """What was last seen of the night the telescope runs itself."""
         self._astrometrics = astrometrics
         self._records: ControlRecordStore | None = None
         self._driver = driver
@@ -219,6 +222,13 @@ class ControlContext:
         """Set to end the guide loop that `guide_loop_thread` runs."""
         self.external_recorder = ExternalRecorder(lambda: store_external_records(self))
         """Stores, on its own thread, what other programs did to the mount."""
+
+    @property
+    def is_simulated(self) -> bool:
+        """Whether the built-in test telescope stands in for the real one."""
+        if self._simulated is not None:
+            return self._simulated
+        return bool(os.getenv("ASTROMETRICS_TESTING"))
 
     # -- Shared handles --------------------------------------------------
 
@@ -656,6 +666,20 @@ class ControlContext:
                 self._guiding_driver = self._build_guiding_driver()
         return self._guiding_driver
 
+    def phd2_client(self) -> PHD2Client | None:
+        """Give the client of the PHD2 that guides.
+
+        Returns
+        -------
+        client : `PHD2Client` or `None`
+            The guiding driver's own client, so that no second connection to
+            the telescope computer is made. `None` with another guider.
+        """
+        from wayfindinglib.drivers.phd2.guiding_driver import Phd2GuidingDriver
+
+        driver = self.guiding_driver
+        return driver._phd2._client if isinstance(driver, Phd2GuidingDriver) else None
+
     def _build_guiding_driver(self) -> GuidingDriver:
         """Build the guiding driver the active telescope's protocol names.
 
@@ -686,7 +710,11 @@ class ControlContext:
         if protocol == "phd2":
             from wayfindinglib.drivers.phd2.phd2_guiding_service import PHD2GuidingService
 
-            service = PHD2GuidingService(self._build_phd2_client(), on_sample=self.external_recorder.note)
+            service = PHD2GuidingService(
+                self._build_phd2_client(),
+                on_sample=self.external_recorder.note,
+                pixel_scale=self.guider_plate_scale_arcsec_per_px,
+            )
             return registry[protocol](service, fallback=pulses)
         return registry[protocol](fallback=pulses)
 

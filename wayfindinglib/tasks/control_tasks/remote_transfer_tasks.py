@@ -17,15 +17,20 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sqlite3
 import threading
 import time
 from collections.abc import Generator, Iterable
 from contextlib import contextmanager
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal
+
+from astropy.io import fits
 
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError
+from wayfindinglib.analytics.frame_sharing import normalize_filter
 
 if TYPE_CHECKING:
     from astrometricslib import FrameRecord, Target
@@ -154,6 +159,173 @@ def local_fits_fingerprints(directories: list[str]) -> set[tuple[str, int]]:
     return fingerprints
 
 
+_SEND_FOLDER = re.compile(r"^\d{8}T\d{6}_[0-9a-f]{10}$")
+"""The folder of one send, inside the folder of the planned filter."""
+
+
+def _check_filters(context: ControlContext, target_id: str, folders: list[str]) -> None:
+    """Note pictures whose header names another filter than the plan asked.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Holds what the session tells you.
+    target_id : `str`
+        The target copied.
+    folders : `list` [`str`]
+        The staging folders, with the pictures still under the planned
+        filter's folder.
+    """
+    for folder in folders:
+        for root, _, files in os.walk(folder):
+            send = os.path.basename(root)
+            planned = os.path.basename(os.path.dirname(root))
+            if not _SEND_FOLDER.match(send) or planned == "Light":
+                continue
+            for name in files:
+                if not name.lower().endswith((".fits", ".fit")):
+                    continue
+                try:
+                    taken = str(fits.getheader(os.path.join(root, name), memmap=False).get("FILTER", ""))
+                except OSError as error:
+                    logger.warning("The filter of %s could not be read: %s", name, error)
+                    continue
+                if taken and normalize_filter(taken) != normalize_filter(planned):
+                    problem = (
+                        f"{target_id}'s pictures were taken through {taken}, not {planned}. "
+                        "Check the filter wheel."
+                    )
+                    logger.warning(problem)
+                    session = context.night_session
+                    session.filter_problems[target_id] = problem
+                    if session.reading is not None:
+                        wrong = session.reading.miscounted | {target_id}
+                        session.reading = replace(session.reading, miscounted=wrong)
+                    return
+
+
+def _copy_folder(
+    context: ControlContext,
+    target_id: str,
+    folder_name: str,
+    lights_root: str,
+    selected_files: list[str] | None,
+    incremental: bool,
+    log_callback: Any | None,
+) -> tuple[bool, list[str]]:
+    """Copy one remote folder of a target into its staging folder.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Provides the remote transfer driver.
+    target_id : `str`
+        The library target.
+    folder_name : `str`
+        The remote folder.
+    lights_root : `str`
+        The local folder that staging folders are made in.
+    selected_files : `list` [`str`] or `None`
+        Only these files of the folder.
+    incremental : `bool`
+        Leave out files already held.
+    log_callback : `~collections.abc.Callable` or `None`
+        Takes progress messages.
+
+    Returns
+    -------
+    success : `bool`
+        Whether the copy worked.
+    staging : `list` [`str`]
+        The folder to sort into the library, or none.
+    """
+    from astrometricslib import get_configuration
+
+    config = get_configuration()
+    driver = context.remote_transfer_driver
+    staging_dir = os.path.join(lights_root, folder_name)
+    files_to_transfer = selected_files
+    nothing_new_to_transfer = False
+    if incremental:
+        remote_files = list(driver.list_remote_files_with_sizes(folder_name))
+        if remote_files:
+            # The classified library lives under the target's own id
+            # (classify_and_sort_fits_files routes by target_id), which
+            # is not necessarily the resolved remote folder name; check
+            # both, plus any staging left from an earlier run. The
+            # calibration directories are included because a target
+            # folder can hold Flat/Dark/Bias frames, which classify out
+            # to darks/biases/flats rather than under the target at all.
+            frames_path = str(config.get_frames_path())
+            already_held = local_fits_fingerprints(
+                list({
+                    staging_dir,
+                    os.path.join(lights_root, target_id),
+                    os.path.join(frames_path, "darks"),
+                    os.path.join(frames_path, "biases"),
+                    os.path.join(frames_path, "flats"),
+                })
+            )
+            if files_to_transfer is not None:
+                # When specific files were requested, filter that list
+                # against already_held frames using exact path or
+                # basename paired with byte size.
+                size_map = dict(remote_files)
+                basename_size_map = {os.path.basename(rf): rsize for rf, rsize in remote_files}
+                candidate_files = []
+                for f in files_to_transfer:
+                    f_base = os.path.basename(f)
+                    f_size = size_map.get(f, basename_size_map.get(f_base))
+                    if f_size is not None and (f_base, f_size) in already_held:
+                        continue
+                    candidate_files.append(f)
+                files_to_transfer = candidate_files
+                total_candidate_count = len(selected_files)
+            else:
+                files_to_transfer = [
+                    remote_file
+                    for remote_file, remote_size in remote_files
+                    if (os.path.basename(remote_file), remote_size) not in already_held
+                ]
+                total_candidate_count = len(remote_files)
+
+            nothing_new_to_transfer = not files_to_transfer
+            if log_callback:
+                if nothing_new_to_transfer:
+                    log_callback(
+                        f"{folder_name}: already up to date "
+                        f"({total_candidate_count} remote file(s) present locally)."
+                    )
+                else:
+                    log_callback(
+                        f"{folder_name}: transferring {len(files_to_transfer)} new "
+                        f"of {total_candidate_count} remote file(s)."
+                    )
+
+    if nothing_new_to_transfer:
+        # Skip the transfer, but still fall through to classify and
+        # reindex: staging frames left behind by an earlier
+        # interrupted or mis-pathed run still need to be sorted into
+        # the library and indexed.
+        success = True
+    else:
+        # Only materialize the staging directory when a transfer is
+        # actually going to happen -- creating it unconditionally
+        # litters the library with empty folders that shadow the
+        # target's real, space-named directory.
+        os.makedirs(staging_dir, exist_ok=True)
+        success = driver.download_target_folder(
+            remote_target_name=folder_name,
+            local_dest_path=lights_root,
+            log_callback=log_callback,
+            selected_files=files_to_transfer,
+        )
+    # A staging folder that was never made (nothing to transfer) holds
+    # nothing to sort, and the library refuses a path that is not there.
+    scan_list = [staging_dir] if os.path.isdir(staging_dir) or not nothing_new_to_transfer else []
+    return success, scan_list
+
+
 def download_remote_targets(
     context: ControlContext,
     target_id: str,
@@ -238,89 +410,24 @@ def download_remote_targets(
         # classification at a different, empty directory, leaving every
         # downloaded frame unclassified and unindexed in a parallel tree.
         resolved_folder_name = driver.resolve_remote_folder_name(target_id)
-
+        # KStars saves "M 81" under "M_81", which may sit beside "M 81".
+        folder_names = list(driver.remote_folder_names(target_id)) or [resolved_folder_name]
         lights_root = os.path.join(config.get_frames_path(), "lights")
-        staging_dir = os.path.join(lights_root, resolved_folder_name)
-
-        files_to_transfer = selected_files
-        nothing_new_to_transfer = False
-        if incremental:
-            remote_files = list(driver.list_remote_files_with_sizes(resolved_folder_name))
-            if remote_files:
-                # The classified library lives under the target's own id
-                # (classify_and_sort_fits_files routes by target_id), which
-                # is not necessarily the resolved remote folder name; check
-                # both, plus any staging left from an earlier run. The
-                # calibration directories are included because a target
-                # folder can hold Flat/Dark/Bias frames, which classify out
-                # to darks/biases/flats rather than under the target at all.
-                frames_path = str(config.get_frames_path())
-                already_held = local_fits_fingerprints(
-                    list({
-                        staging_dir,
-                        os.path.join(lights_root, target_id),
-                        os.path.join(frames_path, "darks"),
-                        os.path.join(frames_path, "biases"),
-                        os.path.join(frames_path, "flats"),
-                    })
-                )
-                if files_to_transfer is not None:
-                    # When specific files were requested, filter that list
-                    # against already_held frames using exact path or
-                    # basename paired with byte size.
-                    size_map = dict(remote_files)
-                    basename_size_map = {os.path.basename(rf): rsize for rf, rsize in remote_files}
-                    candidate_files = []
-                    for f in files_to_transfer:
-                        f_base = os.path.basename(f)
-                        f_size = size_map.get(f, basename_size_map.get(f_base))
-                        if f_size is not None and (f_base, f_size) in already_held:
-                            continue
-                        candidate_files.append(f)
-                    files_to_transfer = candidate_files
-                    total_candidate_count = len(selected_files)
-                else:
-                    files_to_transfer = [
-                        remote_file
-                        for remote_file, remote_size in remote_files
-                        if (os.path.basename(remote_file), remote_size) not in already_held
-                    ]
-                    total_candidate_count = len(remote_files)
-
-                nothing_new_to_transfer = not files_to_transfer
-                if log_callback:
-                    if nothing_new_to_transfer:
-                        log_callback(
-                            f"{resolved_folder_name}: already up to date "
-                            f"({total_candidate_count} remote file(s) present locally)."
-                        )
-                    else:
-                        log_callback(
-                            f"{resolved_folder_name}: transferring {len(files_to_transfer)} new "
-                            f"of {total_candidate_count} remote file(s)."
-                        )
-
-        if nothing_new_to_transfer:
-            # Skip the transfer, but still fall through to classify and
-            # reindex: staging frames left behind by an earlier
-            # interrupted or mis-pathed run still need to be sorted into
-            # the library and indexed.
-            success = True
-        else:
-            # Only materialize the staging directory when a transfer is
-            # actually going to happen -- creating it unconditionally
-            # litters the library with empty folders that shadow the
-            # target's real, space-named directory.
-            os.makedirs(staging_dir, exist_ok=True)
-            success = driver.download_target_folder(
-                remote_target_name=resolved_folder_name,
-                local_dest_path=lights_root,
-                log_callback=log_callback,
-                selected_files=files_to_transfer,
+        success, scan_list = True, []
+        for folder_name in folder_names:
+            copied, staging = _copy_folder(
+                context,
+                target_id,
+                folder_name,
+                lights_root,
+                selected_files,
+                incremental,
+                log_callback,
             )
-        # A staging folder that was never made (nothing to transfer) holds
-        # nothing to sort, and the library refuses a path that is not there.
-        scan_list = [staging_dir] if os.path.isdir(staging_dir) or not nothing_new_to_transfer else []
+            success = success and copied
+            scan_list += staging
+        # Before the library sorts them, the folders say what was planned.
+        _check_filters(context, target_id, scan_list)
 
     if success:
         from wayfindinglib.tasks.control_tasks.frame_pointing import record_frame_pointing_errors
@@ -438,10 +545,11 @@ def plan_target_download(context: ControlContext, target_id: str) -> dict[str, A
     config = get_configuration()
     frames_path = str(config.get_frames_path())
     lights_root = os.path.join(frames_path, "lights")
-    remote_files = list(driver.list_remote_files_with_sizes(matching))
+    names = [name for name in driver.remote_folder_names(target_id) if name in folders] or [matching]
+    remote_files = [item for name in names for item in driver.list_remote_files_with_sizes(name)]
     already_held = local_fits_fingerprints(
         list({
-            os.path.join(lights_root, matching),
+            *(os.path.join(lights_root, name) for name in names),
             os.path.join(lights_root, target_id),
             os.path.join(frames_path, "darks"),
             os.path.join(frames_path, "biases"),

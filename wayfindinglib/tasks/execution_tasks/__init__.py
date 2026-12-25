@@ -1,7 +1,7 @@
 """Purpose: Observation Execution tasks.
 
-Description: Execution layer. Queue advancement, meridian flips, fault
-and guide-star-loss recovery, weather recording and divergence recording.
+Description: Execution layer. Takes the night's package: queue
+advancement and the steps of an imaging queue entry.
 Execution may import Control and the Foundation; nothing outside Execution
 imports it except `observatory.run`, which loads it on its first call, so the
 library without this package is still a complete planning-and-control system

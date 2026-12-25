@@ -1,18 +1,20 @@
 /**
  * @file ObservationManager.tsx
  * @description Main container for the Observation Manager display. The Execution Queue spans the top;
- * under it are the observations (left), the editor (center) and Visible Targets (right). One
+ * under it are the observations (left) and the editor. One
  * observation is picked at a time, in the lists or in the queue, and the editor shows it.
  */
 import React from 'react';
 import { ObservationLibraryPanel } from './ObservationLibraryPanel';
 import { ObservationEditor } from './ObservationEditor';
 import { ExecutionQueue } from './ExecutionQueue';
-import { TargetListStatus } from './TargetListStatus';
 import { useObservationLibrary, useObservationActions } from './hooks/useObservationLibrary';
 import { useTonightPackage } from './hooks/useTonightPackage';
+import { useLiveGuiding } from './hooks/useLiveGuiding';
+import { useTargetVisibility } from './hooks/useTargetVisibility';
 import { useObservationDraft } from './hooks/useObservationDraft';
 import { refreshNoticeText } from './observationModel';
+import { useOptionalAstrometrics } from '../common/context/AstrometricsContext';
 import { useTargetContext } from '../common/context/TargetContext';
 import { AddTargetModal } from '../common/components/AddTargetModal';
 import { createTarget } from '../common/services/targetService';
@@ -30,9 +32,14 @@ import './observationManagerLayout.css';
  */
 export const ObservationManager: React.FC = () => {
     const { setSelectedTarget, setPendingTarget, forceReload } = useTargetContext();
+    const isSessionOn = !!useOptionalAstrometrics()?.session?.controlsLocked;
     const library = useObservationLibrary();
     const tonight = useTonightPackage();
     useReportModeReady('Observation Manager', !tonight.isLoading);
+    // The guiding and the setting time matter only while an observation is being taken.
+    const isImaging = !!tonight.tonight?.observations?.some((item) => item.status === 'running');
+    const guidingNow = useLiveGuiding(isImaging);
+    const { visibleTargets, altitudeLimits } = useTargetVisibility(isImaging);
     // The newest refresh result, written by App.tsx when `observations:changed` (kind refreshed) arrives.
     const refreshResult = useQuery<(SuggestionRefreshCounts & { receivedAt: number }) | null>({
         queryKey: SUGGESTION_REFRESH_NOTICE_QUERY_KEY,
@@ -181,6 +188,17 @@ export const ObservationManager: React.FC = () => {
         if (tonight.tonight) void tonight.setObservationIds(tonight.tonight, observationIds);
     };
 
+    const tonightIds = React.useMemo(
+        () => new Set((tonight.tonight?.observations ?? []).map((item) => item.id)),
+        [tonight.tonight]
+    );
+
+    const tonightLeftS = React.useMemo(() => new Map(
+        (tonight.tonight?.observations ?? []).flatMap((item) => (
+            item.remaining ? [[item.id, item.remaining.time_s] as const] : []
+        ))
+    ), [tonight.tonight]);
+
     return (
         <div className="observation-manager">
             <AddTargetModal
@@ -192,6 +210,9 @@ export const ObservationManager: React.FC = () => {
                 <ExecutionQueue
                     tonight={tonight.tonight}
                     readAt={tonight.readAt}
+                    visibleTargets={visibleTargets}
+                    altitudeLimits={altitudeLimits}
+                    guidingNow={guidingNow}
                     selectedId={selectedId}
                     onEdit={handleSelect}
                     onRemove={(id) => saveTonight(
@@ -226,6 +247,10 @@ export const ObservationManager: React.FC = () => {
                             onDismissActionError={libraryActions.dismissActionError}
                             onDismissSuggestion={handleDismiss}
                             onPlanAgain={handlePlanAgain}
+                            tonightIds={tonightIds}
+                            tonightLeftS={tonightLeftS}
+                            isTonightLocked={isSessionOn}
+                            onAddToTonight={(observation) => { void tonight.addToTonight(observation.id); }}
                             onRefreshSuggestions={handleRefreshSuggestions}
                             refreshStartedText={refreshStartedText}
                             refreshNotice={refreshNotice}
@@ -244,6 +269,7 @@ export const ObservationManager: React.FC = () => {
                             onRemoveExposure={removeExposure}
                             onChangeDither={setDither}
                             onAddToTonight={(observation) => { void tonight.addToTonight(observation.id); }}
+                            isTonight={(tonight.tonight?.observations ?? []).some((item) => item.id === selectedId)}
                             onPlanAgain={handlePlanAgain}
                             errorMessage={editorActions.actionError}
                             onDismissError={editorActions.dismissActionError}
@@ -253,11 +279,6 @@ export const ObservationManager: React.FC = () => {
                                 onSave: handleSaveRemoved,
                             } : null}
                         />
-                    }
-                    rightPanel={
-                        <div className="observation-manager__right-panel">
-                            <TargetListStatus onNewObservation={handleNewObservation} />
-                        </div>
                     }
                 />
             </div>

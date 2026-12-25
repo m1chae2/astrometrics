@@ -64,6 +64,11 @@ class AstrometricsService:
             # Whether another program holds the library claim, so this
             # backend can only read (see `library_claim`).
             "library": {"readOnly": False, "holderProcessId": None, "holderCommand": ""},
+            # What the user must act on now (see `SystemAlert`). None until
+            # the telescope was read: the apps then change nothing.
+            "alerts": None,
+            # The observing session (see `SessionState`). None until read.
+            "session": None,
         }
 
     def get_state(self) -> dict[str, Any]:
@@ -154,6 +159,42 @@ class AstrometricsService:
             if self._state["library"] == status:
                 return
             self._state["library"] = dict(status)
+            state_to_send = dict(self._state)
+
+        self._broadcast_event("system_state_update", state_to_send)
+
+    def update_alerts(self, alerts: list[dict[str, str]]) -> None:
+        """Replace the raised alerts and broadcast the change.
+
+        Nothing is sent when the list is the same as before.
+
+        Parameters
+        ----------
+        alerts : `list` of `dict`
+            Every alert raised now, with the fields of `SystemAlert`.
+        """
+        with self._lock:
+            if self._state["alerts"] == alerts:
+                return
+            self._state["alerts"] = list(alerts)
+            state_to_send = dict(self._state)
+
+        self._broadcast_event("system_state_update", state_to_send)
+
+    def update_session(self, session: dict[str, Any]) -> None:
+        """Keep the state of the observing session and broadcast a change.
+
+        Nothing is sent when the state is the same as before.
+
+        Parameters
+        ----------
+        session : `dict`
+            The fields of `SessionState`.
+        """
+        with self._lock:
+            if self._state["session"] == session:
+                return
+            self._state["session"] = dict(session)
             state_to_send = dict(self._state)
 
         self._broadcast_event("system_state_update", state_to_send)

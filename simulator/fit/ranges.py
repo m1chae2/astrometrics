@@ -101,6 +101,8 @@ PROPERTY_RANGES: dict[tuple[str, str, str], PropertyRange] = {
         _range(MAIN_CAMERA, "SIMULATOR_SETTINGS", "SIM_SKYGLOW", "magnitude", 0, 6000, f"{_CCD}:136"),
         _range(MAIN_CAMERA, "SIMULATOR_SETTINGS", "SIM_MAXVAL", "ADU", 255, 65000, f"{_CCD}:132"),
         _range(MAIN_CAMERA, "SIMULATOR_SETTINGS", "SIM_POLAR", "arcmin", -600, 600, f"{_CCD}:138"),
+        _range(MAIN_CAMERA, "SIMULATOR_SETTINGS", "SIM_LIMITINGMAG", "magnitude", 0, 20, f"{_CCD}:149"),
+        _range(MAIN_CAMERA, "SIMULATOR_SETTINGS", "SIM_SATURATION", "magnitude", 0, 20, f"{_CCD}:148"),
         _range(MAIN_CAMERA, "SIMULATOR_SETTINGS", "SIM_POLARDRIFT", "minutes of drift", 0, 60, f"{_CCD}:139"),
         _range(MAIN_CAMERA, "SIMULATOR_SETTINGS", "SIM_PEPERIOD", "s", 0, 60, f"{_CCD}:140"),
         _range(

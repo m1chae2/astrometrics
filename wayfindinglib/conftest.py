@@ -14,6 +14,8 @@ import pytest
 
 # Set the testing flag immediately so any module loading later sees it
 os.environ["ASTROMETRICS_TESTING"] = "1"
+# A test must never reach a KStars that is open on this desktop.
+os.environ.pop("DBUS_SESSION_BUS_ADDRESS", None)
 
 # Mock astroquery if imported
 mock_astroquery = MagicMock()

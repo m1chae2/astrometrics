@@ -728,6 +728,10 @@ export interface TelescopePulse {
   filter?: string;
   focuserPosition?: number;
   guidingHistory?: Record<string, any>[];
+  guidingRmsTotal?: number | null;
+  guidingLimitArcsec?: number | null;
+  guidingLevel?: string | null;
+  guidingState?: string | null;
   alignmentAttempts?: any[];
   alignmentActive?: boolean;
   polarAlignment?: Record<string, any> | null;
@@ -735,6 +739,15 @@ export interface TelescopePulse {
   cameraStatus?: string | null;
   targetName?: string | null;
   frameCopy?: FrameCopyPulse | null;
+}
+
+/**
+ * The total guiding error, its limit and the judgment.
+ */
+export interface GuidingVerdict {
+  guidingRmsTotal?: number | null;
+  guidingLimitArcsec?: number | null;
+  guidingLevel?: string | null;
 }
 
 /**
@@ -752,6 +765,64 @@ export interface ProcessingJobPulse {
 export interface SystemPulse {
   telescope: TelescopePulse;
   processing?: ProcessingJobPulse[];
+}
+
+/**
+ * Something the user must act on, decided by the backend.
+ *
+ * The system state lists the alerts that are raised now, so the desktop app
+ * and a phone show the same ones.
+ */
+export interface SystemAlert {
+  id: string;
+  kind: string;
+  message: string;
+  since: string;
+}
+
+/**
+ * The row of the plan being taken.
+ */
+export interface SessionExposure {
+  filter: string;
+  exposureS: number;
+  framesTaken: number;
+  framesPlanned: number;
+}
+
+/**
+ * Which buttons the apps offer.
+ */
+export interface SessionActions {
+  start?: boolean;
+  pause?: boolean;
+  skip?: boolean;
+  stop?: boolean;
+  park?: boolean;
+}
+
+/**
+ * The session as every app shows it.
+ */
+export interface SessionState {
+  state?: any;
+  targetId?: string | null;
+  targetName?: string | null;
+  step?: any | null;
+  exposure?: SessionExposure | null;
+  remainingS?: number | null;
+  nextTargetName?: string | null;
+  message?: string | null;
+  failed?: boolean;
+  stepLabel?: string | null;
+  since?: string;
+  can?: SessionActions;
+  controlsLocked?: boolean;
+  nightExposureS?: number | null;
+  nightLeftS?: number | null;
+  nightSetupS?: number | null;
+  nightEndsAt?: string | null;
+  alignedTargets?: string[];
 }
 
 /**
@@ -1169,7 +1240,7 @@ export interface LiveGuidingStatus {
   stats?: GuidingStats;
   history?: GuidingSample[];
   exposure_s?: number;
-  gain?: number;
+  gain?: number | null;
 }
 
 /**
@@ -1417,6 +1488,10 @@ export interface ObjectVisibility {
   set_utc: string;
   /** UTC time of day it crosses the meridian. */
   transit_utc: string;
+  /** The next time it comes within the telescope's altitude limits, in UTC with its time zone. None when it is within them at the start moment, or does not come within them in the next 24 hours. */
+  observable_from?: string | null;
+  /** The next time after observable_from (or after the start moment) that it leaves the telescope's altitude limits, in UTC with its time zone. None when it does not leave them in the next 24 hours, or is never within them. */
+  observable_until?: string | null;
   /** Hour angle and flip status. Filled with include=["meridian"]. */
   meridian?: MeridianStatus | null;
   /** Movement over the span. Filled when an end time is given. */
@@ -2394,7 +2469,7 @@ export interface StarProfileMeasurement {
 }
 
 /**
- * A night's observations, in the order they are to be taken.
+ * A night's package as the apps read it.
  */
 export interface ObservationPackage {
   id: string;
@@ -2418,12 +2493,7 @@ export interface ObservationPackage {
 }
 
 /**
- * One target, planned and captured.
- *
- * `target_id` and `configuration_id` name records of the science library.
- * ``frames`` holds the observation's share of the target's frames that
- * night. It is left out when the record is turned into plain data, because
- * the target already lists every frame.
+ * An observation as the apps read it.
  */
 export interface Observation {
   id: string;
@@ -2441,6 +2511,8 @@ export interface Observation {
   plan?: ObservationPlan;
   /** What was taken. `None` with no frames. */
   captured?: CapturedFrames | null;
+  /** What is left to take and how long it takes. `None` when nothing is left, or the plan has no exposures. */
+  remaining?: RemainingTime | null;
   /** How the equipment did. `None` until frames were taken, and while they are taken. */
   performance?: ObservationPerformance | null;
   /** Why the library suggested it. Kept after you accept it. */
@@ -2452,6 +2524,8 @@ export interface Observation {
   created_at?: string;
   /** Counts the changes. A change made from an older copy is refused. */
   revision?: number;
+  /** Why the night left it behind, in a word or two, such as "Skipped". `None` otherwise. */
+  left_out_label?: string | null;
 }
 
 /**
@@ -3344,6 +3418,20 @@ export interface CapturedFrames {
 }
 
 /**
+ * What is left of an observation, and how long it takes by the clock.
+ *
+ * The times hold the exposures, the waits between them, the downloads and
+ * the dithers. They do not hold autofocus, or the slews and alignment
+ * between targets.
+ */
+export interface RemainingTime {
+  /** The time still needed, in seconds: the sum of the rows. It leaves out autofocus, and the moves and alignment between targets. */
+  time_s: number;
+  /** One entry for each row of the plan, in plan order, finished rows included. */
+  exposures: RemainingExposure[];
+}
+
+/**
  * How the equipment did during an observation's own exposures.
  */
 export interface ObservationPerformance {
@@ -3778,6 +3866,22 @@ export interface Framing {
 }
 
 /**
+ * What is left of one row of a plan.
+ */
+export interface RemainingExposure {
+  /** The row's filter. */
+  filter: FilterType;
+  /** The exposure of one frame, in seconds. */
+  exposure_s: number;
+  /** Frames taken and not set aside, whether or not they are in the library yet. */
+  frames_taken: number;
+  /** Frames the row asks for. */
+  frames_planned: number;
+  /** The time the row still needs by the clock, in seconds. 0 when done. */
+  time_s: number;
+}
+
+/**
  * One environmental threshold the safety monitor evaluates.
  *
  * `comparison` names how `unsafe_threshold` is applied to the named
@@ -4042,7 +4146,9 @@ export const RPC_METHODS = [
   "calibration:query",
   "sequencer:begin",
   "sequencer:pause",
+  "sequencer:skip",
   "sequencer:stop",
+  "sequencer:status",
 ] as const;
 
 /** The name of one RPC method the backend serves. */
@@ -4067,7 +4173,7 @@ export const UI_EVENTS = {
   "observations:changed": "observations:changed",
   /** Library data changed: a write through the backend (a target, star or setting edit), or a job ended. The payload is {domain, reason}. The domain is targets, stars, settings or jobs (a job ended, so any data may be new); the reason is the RPC method or job:ended. The views showing that data read it again. */
   "library:changed": "library:changed",
-  /** The mount, processing jobs, health status or library claim changed. The library part says whether another program holds the library (the backend can then only read) and who. */
+  /** The mount, processing jobs, health status, library claim, alerts or observing session changed. The session part is what sequencer:status answers. The library part says whether another program holds the library (the backend can then only read) and who. The alerts part lists {id, kind, message, since} for what the user must act on now. It is null until the telescope was read once after a start of the backend; the apps then change nothing. */
   "system_state_update": "system_state_update",
   /** A backend log line, for the app's log panel. */
   "log": "log",

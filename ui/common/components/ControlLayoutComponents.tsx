@@ -40,16 +40,19 @@ export const SectionLabel: React.FC<ControlLayoutBaseProps> = ({ children, class
 export interface ParameterRowProps extends ControlLayoutBaseProps {
     label: string;
     htmlFor?: string;
+    /** Unit shown after the control, for example "s". */
+    unit?: string;
 }
 
 /**
  * ParameterRow Component
  * Renders a label on the left and a child control (input/select) on the right.
  */
-export const ParameterRow: React.FC<ParameterRowProps> = ({ label, children, className = '', htmlFor, style }) => (
+export const ParameterRow: React.FC<ParameterRowProps> = ({ label, children, className = '', htmlFor, style, unit }) => (
     <div className={`parameter ${className}`} style={style}>
         <label className="parameter__label" htmlFor={htmlFor}>{label}</label>
         {children}
+        {unit && <span className="parameter__unit">{unit}</span>}
     </div>
 );
 

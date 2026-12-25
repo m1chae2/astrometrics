@@ -67,9 +67,9 @@ def test_a_list_of_nights_leaves_out_the_points(observatory: MagicMock) -> None:
     nights = PerformanceService(observatory).query(limit=2)
 
     observatory.performance.query.assert_called_once_with(limit=2)
-    assert [night.night for night in nights] == ["2026-10-03", "2026-10-02"]
-    assert nights[0].alignments[0].frame_count == 3
-    assert nights[0].alignments[0].time_series == []
+    assert [night["night"] for night in nights] == ["2026-10-03", "2026-10-02"]
+    assert nights[0]["alignments"][0]["frameCount"] == 3
+    assert nights[0]["alignments"][0]["timeSeries"] == []
     assert len(observatory.performance.query.return_value[0].alignments[0].time_series) == 3
     with pytest.raises(InvalidArgumentError):
         PerformanceService(observatory).query(limit=0)
@@ -85,7 +85,8 @@ def test_each_target_gives_its_newest_alignment(observatory: MagicMock) -> None:
 def test_the_night_and_the_limits_are_passed_on(observatory: MagicMock) -> None:
     """One night and the limits come back as the library gives them."""
     service = PerformanceService(observatory)
-    assert service.get("2026-10-03") is observatory.performance.get.return_value
+    observatory.performance.get.return_value = NightPerformance(night="2026-10-03")
+    assert service.get("2026-10-03")["night"] == "2026-10-03"
     observatory.performance.get.assert_called_once_with("2026-10-03")
     assert service.get_limits() is observatory.performance.get_limits.return_value
 
@@ -95,3 +96,16 @@ def test_every_method_is_declared_and_served() -> None:
     for name in ("query", "get", "query_newest_alignments", "get_limits"):
         assert f"performance:{name}" in RPC_METHODS
         assert rpc_router.rpc_registry._handlers[f"performance:{name}"] == ("performance_service", name)
+
+
+@pytest.mark.parametrize(("per_axis", "level"), [(1.3, "good"), (1.4, "high")])
+def test_a_night_is_judged_by_its_total(observatory: MagicMock, per_axis: float, level: str) -> None:
+    """Both axes together are compared with one main camera pixel."""
+    observatory.performance.get.return_value = NightPerformance(
+        night="2026-10-03", guiding_rms_arcsec=per_axis
+    )
+    night = PerformanceService(observatory, guiding_limit=lambda: 1.9).get("2026-10-03")
+
+    assert night["guidingRmsTotal"] == pytest.approx(per_axis * 2**0.5)
+    assert night["guidingLimitArcsec"] == pytest.approx(1.9)
+    assert night["guidingLevel"] == level

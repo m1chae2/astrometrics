@@ -33,6 +33,7 @@ __all__ = [
     "fingerprint_library_copy",
     "fitted_controller_settings",
     "fitted_device_settings",
+    "fitted_focus_steps_per_c",
     "fitted_go_to_scatter",
     "fitted_guide_rate_fraction",
     "read_results",
@@ -179,6 +180,27 @@ def fitted_device_settings(path: Path) -> list[DeviceSetting]:
         )
         for (device, property_name), elements in grouped.items()
     ]
+
+
+def fitted_focus_steps_per_c(path: Path) -> float | None:
+    """Give the focus drift the results file holds.
+
+    Parameters
+    ----------
+    path : `pathlib.Path`
+        The results file.
+
+    Returns
+    -------
+    steps_per_c : `float` or `None`
+        Focuser steps per degree C, with its sign. `None` when the file is
+        missing or has no value.
+    """
+    document = read_results(path)
+    for entry in [] if document is None else document.get("values", []):
+        if entry.get("row") == "focus_drift" and entry.get("value") is not None:
+            return float(entry["value"])
+    return None
 
 
 def fitted_controller_settings(path: Path) -> dict[str, float] | None:

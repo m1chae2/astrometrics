@@ -22,7 +22,7 @@ import { TelescopeControlPanel, type TelescopeCapabilityGates } from '../panels/
 /** The Mount tab wired to the real guiding commands and guider status, as the Observatory Manager does it. */
 const WiredPanel: React.FC<{ gates?: TelescopeCapabilityGates }> = ({ gates }) => {
     const isGuiding = useIsGuiding();
-    const { handlers, guidingExposure, guidingGain, setGuidingExposure, setGuidingGain } = useObservatoryControl(() => undefined);
+    const { handlers, guidingExposure, guidingGain, setGuidingExposure, setGuidingGain } = useObservatoryControl();
     return (
         <TelescopeControlPanel
             isTracking={false}

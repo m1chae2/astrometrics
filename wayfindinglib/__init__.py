@@ -134,9 +134,6 @@ class Wayfinder:
     Builds and holds the two sub-APIs, `observatory` and `planner`, over one
     configuration, one `DiskButler` and one `Astrometrics` handle, so both see
     the same records. `close` stops the background work they started.
-
-    The watchdog (`wayfindinglib/watchdog/`) is not built here on
-    purpose: it must not be importable by the code it watches.
     """
 
     def __init__(
@@ -213,6 +210,9 @@ class Wayfinder:
             astrometrics=self.astrometrics,
             measure_performance=self.observatory._measure_observation,
         )
+        # The plan counts the pictures the telescope last reported.
+        session = self.observatory._context.night_session
+        self.planner._context.telescope_night = lambda: session.reading
 
     @functools.cached_property
     def _internal(self) -> InternalCalls:

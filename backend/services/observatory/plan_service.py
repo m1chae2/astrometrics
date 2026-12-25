@@ -28,6 +28,7 @@ never from the app.
 """
 
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -36,6 +37,7 @@ from pydantic import ValidationError
 from astrometricslib import Target
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
+from backend.services.observatory.plan_views import label_observation, label_package
 from backend.services.subject_resolver import SubjectResolver
 from wayfindinglib import DitherConfig, ExposureRequest, Framing, Observation, ObservationPackage
 
@@ -74,7 +76,13 @@ def _model_list(model: type, items: list[Any] | None, message: str) -> list[Any]
 class PlanService:
     """Read and change the plan of a night, and announce each change."""
 
-    def __init__(self, wayfinder: Any, socket_manager: Any = None, refresh_worker: Any = None) -> None:
+    def __init__(
+        self,
+        wayfinder: Any,
+        socket_manager: Any = None,
+        refresh_worker: Any = None,
+        available_filters: Callable[[], list[Any]] | None = None,
+    ) -> None:
         """Keep the Wayfinder that does the work and the event sender.
 
         Parameters
@@ -86,8 +94,12 @@ class PlanService:
         refresh_worker : `SuggestionRefreshWorker`, optional
             Runs the suggestion refresh. With none, `refresh_suggestions`
             starts nothing.
+        available_filters : callable, optional
+            Gives the filters of the equipment in use. Without it, or with
+            none set, filters are not checked.
         """
         self.wayfinder = wayfinder
+        self._available_filters = available_filters
         self._socket_manager = socket_manager
         self._refresh_worker = refresh_worker
 
@@ -211,6 +223,17 @@ class PlanService:
             made yet. A package the library suggests does not count.
             Reading never makes one.
         """
+        package = self._tonight()
+        return None if package is None else label_package(package)
+
+    def _tonight(self) -> ObservationPackage | None:
+        """Read tonight's package as the library gives it.
+
+        Returns
+        -------
+        package : `ObservationPackage` or `None`
+            The package, or `None` if none was made yet.
+        """
         page = self.wayfinder.planner.packages.query(
             night=observing_night_id(time.time()), status=PLANNED_STATUSES
         )
@@ -245,15 +268,16 @@ class PlanService:
         observations : `list` [`Observation`]
             The matching observations.
         """
-        return list(
-            self.wayfinder.planner.observations.query(
+        return [
+            label_observation(item)
+            for item in self.wayfinder.planner.observations.query(
                 status=status,
                 target=self._filter_target(target),
                 night=night,
                 order_by=order_by,
                 limit=limit,
             )
-        )
+        ]
 
     def refresh_suggestions(self, target_ids: list[str] | None = None) -> dict[str, Any]:
         """Start a refresh of the suggested observations and the checklist.
@@ -277,8 +301,38 @@ class PlanService:
         self._refresh_worker.request(target_ids)
         return {"started": True}
 
-    @staticmethod
+    def _refuse_missing_filters(self, exposures: list[ExposureRequest]) -> None:
+        """Refuse exposures through a filter the telescope does not have.
+
+        The app offers only the filters there are. This holds for a phone and
+        for scripts as well.
+
+        Parameters
+        ----------
+        exposures : `list` [`ExposureRequest`]
+            The exposure rows.
+
+        Raises
+        ------
+        InvalidArgumentError
+            If a row names another filter, or a light frame names none.
+        """
+        there = self._available_filters() if self._available_filters is not None else []
+        if not there:
+            return
+        for row in exposures:
+            is_unfiltered = row.filter.name == "NONE"
+            if row.filter in there or (is_unfiltered and str(row.frame_type) != "LIGHT"):
+                continue
+            wanted = "Exposures without a filter" if is_unfiltered else f"The {row.filter.name} filter"
+            names = ", ".join(item.name for item in there)
+            raise InvalidArgumentError(
+                f"{wanted} cannot be used: the telescope has {names}.",
+                details={"filter": row.filter.value, "available": [item.value for item in there]},
+            )
+
     def _plan_values(
+        self,
         exposures: list[dict[str, Any]] | None,
         dither: dict[str, Any] | None,
         minimum_altitude_deg: float | None,
@@ -309,6 +363,7 @@ class PlanService:
         values: dict[str, Any] = {}
         if exposures is not None:
             values["exposures"] = _model_list(ExposureRequest, exposures, message)
+            self._refuse_missing_filters(values["exposures"])
         if dither is not None:
             values["dither"] = _model_list(DitherConfig, [dither], message)[0]
         if minimum_altitude_deg is not None:
@@ -361,7 +416,7 @@ class PlanService:
             self._target(target, from_catalog=True), notes=notes or "", **values
         )
         self._announce_observation(observation, "created")
-        return observation
+        return label_observation(observation)
 
     def plan_again(self, observation_id: str) -> Observation:
         """Plan a target again, with the plan of an earlier observation.
@@ -386,7 +441,7 @@ class PlanService:
             framing=plan.framing,
         )
         self._announce_observation(observation, "created")
-        return observation
+        return label_observation(observation)
 
     def edit_observation(
         self,
@@ -449,10 +504,10 @@ class PlanService:
         if delete:
             observations.delete(observation)
             self._announce_observation(observation, "deleted")
-            return observation
+            return label_observation(observation)
         observation = observations.update(observation, **changes)
         self._announce_observation(observation, status or "edited")
-        return observation
+        return label_observation(observation)
 
     def add_to_tonight(self, observation_id: str) -> ObservationPackage:
         """Put an observation at the end of tonight's package.
@@ -475,14 +530,14 @@ class PlanService:
         if observation.night is not None:
             observation = self.plan_again(observation_id)
         packages = self.wayfinder.planner.packages
-        current = self.current_package()
+        current = self._tonight()
         if current is None:
             package = packages.create(observing_night_id(time.time()), [observation])
         else:
             package = packages.update(current, observations=[*current.observations, observation])
         self._announce_package(package, "observations_changed")
         self._announce_observation(package.observations[-1], "planned")
-        return package
+        return label_package(package)
 
     def edit_package(
         self, package_id: str, observation_ids: list[str], expected_revision: int | None = None
@@ -522,7 +577,7 @@ class PlanService:
         self._announce_package(changed, "observations_changed")
         for key in members.keys() - set(observation_ids):
             self._announce_observation(members[key], "edited")
-        return changed
+        return label_package(changed)
 
     def tick_checklist_item(
         self,
@@ -581,7 +636,7 @@ class PlanService:
         ]
         changed = self.wayfinder.planner.packages.update(package, checklist=checklist)
         self._announce_package(changed, "checklist_ticked")
-        return changed
+        return label_package(changed)
 
     def _announce_package(self, package: ObservationPackage, change: str) -> None:
         """Announce one successful write of a package.

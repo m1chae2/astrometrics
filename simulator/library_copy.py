@@ -945,6 +945,69 @@ def nearest_target_name(
     return nearest_target_id(targets, ra_hours, dec_degrees, radius_degrees)
 
 
+#: The lowest altitude, in degrees, of a target a session starts on: high
+#: enough to guide.
+START_MINIMUM_ALTITUDE_DEG = 40.0
+
+
+def start_target(
+    root: Path, latitude_deg: float, meridian_ra_hours: float
+) -> tuple[str, float, float] | None:
+    """Choose the library target a session starts on: one that is up.
+
+    The highest target west of the meridian is chosen, among those that have
+    frames. A western target only sinks, so the mount stays on one side of
+    the pier. Without a western target high enough, the highest of all.
+
+    Parameters
+    ----------
+    root : `pathlib.Path`
+        The simulator's root folder, holding ``library/astrometrics.db``.
+    latitude_deg : `float`
+        The site's latitude.
+    meridian_ra_hours : `float`
+        The right ascension on the meridian now.
+
+    Returns
+    -------
+    target : `tuple` [`str`, `float`, `float`] or `None`
+        The id, right ascension (hours) and declination (degrees), or `None`
+        when no target is above `START_MINIMUM_ALTITUDE_DEG` or the library
+        cannot be read.
+    """
+    database = root / "library" / "astrometrics.db"
+    if not database.is_file():
+        return None
+    try:
+        connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=10)
+        try:
+            rows = connection.execute(
+                "SELECT id, ra_deg, dec_deg FROM targets WHERE ra_deg IS NOT NULL AND dec_deg IS NOT NULL "
+                "AND target_key IN (SELECT target_key FROM frames)"
+            ).fetchall()
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        return None
+    latitude = math.radians(latitude_deg)
+    best: tuple[bool, float, str, float, float] | None = None
+    for target_id, ra_deg, dec_deg in rows:
+        hour_angle = math.radians((meridian_ra_hours * 15.0 - float(ra_deg)) % 360.0)
+        declination = math.radians(float(dec_deg))
+        altitude = math.degrees(
+            math.asin(
+                math.sin(latitude) * math.sin(declination)
+                + math.cos(latitude) * math.cos(declination) * math.cos(hour_angle)
+            )
+        )
+        if altitude < START_MINIMUM_ALTITUDE_DEG:
+            continue
+        found = (hour_angle < math.pi, altitude, str(target_id), float(ra_deg) / 15.0, float(dec_deg))
+        if best is None or found[:2] > best[:2]:
+            best = found
+    return None if best is None else best[2:]
+
+
 def read_report(root: Path) -> dict:
     """Read the report of the last library copy.
 

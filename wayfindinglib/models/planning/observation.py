@@ -2,14 +2,15 @@
 
 Description: An `Observation` is one target, planned and captured. Its `plan`
 says which exposures to take; `captured` says what was taken; `suggestion`
-says why the library asked for it. A night's group of observations is an
+says why the library asked for it; `remaining` says what is left and how long
+it takes. A night's group of observations is an
 `ObservationPackage` (`observation_package.py`). A target may have several
 observations in one night, each with its own plan and its own share of the
 frames.
 
-`status`, `reason`, `captured` and `frames` are worked out when an observation
-is read, from the frames in the library. They are not stored. What is stored
-is `StoredObservation` (`stored_plan.py`).
+`status`, `reason`, `captured`, `remaining` and `frames` are worked out when an
+observation is read, from the frames in the library. They are not stored. What
+is stored is `StoredObservation` (`stored_plan.py`).
 
 `ExposureRequest`, `DitherConfig` and `Framing` are the parts a script builds
 to make a plan.
@@ -31,6 +32,8 @@ __all__ = [
     "FrameType",
     "Observation",
     "ObservationPlan",
+    "RemainingExposure",
+    "RemainingTime",
     "Suggestion",
 ]
 
@@ -119,6 +122,35 @@ class CapturedFrames(BaseModel):
     ended_at: datetime = Field(description="When the last frame ended.")
 
 
+class RemainingExposure(BaseModel):
+    """What is left of one row of a plan."""
+
+    filter: FilterType = Field(description="The row's filter.")
+    exposure_s: float = Field(description="The exposure of one frame, in seconds.")
+    frames_taken: int = Field(
+        description="Frames taken and not set aside, whether or not they are in the library yet."
+    )
+    frames_planned: int = Field(description="Frames the row asks for.")
+    time_s: float = Field(description="The time the row still needs by the clock, in seconds. 0 when done.")
+
+
+class RemainingTime(BaseModel):
+    """What is left of an observation, and how long it takes by the clock.
+
+    The times hold the exposures, the waits between them, the downloads and
+    the dithers. They do not hold autofocus, or the slews and alignment
+    between targets.
+    """
+
+    time_s: float = Field(
+        description="The time still needed, in seconds: the sum of the rows. It leaves out autofocus, "
+        "and the moves and alignment between targets."
+    )
+    exposures: list[RemainingExposure] = Field(
+        description="One entry for each row of the plan, in plan order, finished rows included."
+    )
+
+
 class Suggestion(BaseModel):
     """Why the library suggests an observation."""
 
@@ -160,6 +192,11 @@ class Observation(BaseModel):
     plan: ObservationPlan = Field(default_factory=ObservationPlan)
     captured: CapturedFrames | None = Field(
         default=None, description="What was taken. `None` with no frames."
+    )
+    remaining: RemainingTime | None = Field(
+        default=None,
+        description="What is left to take and how long it takes. `None` when nothing is left, "
+        "or the plan has no exposures.",
     )
     performance: ObservationPerformance | None = Field(
         default=None,

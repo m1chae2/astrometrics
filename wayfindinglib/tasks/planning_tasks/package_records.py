@@ -252,6 +252,7 @@ def _set_members(
             )
         left_out = records.observations[key]
         left_out.package_id, left_out.night, left_out.runs = None, None, []
+        left_out.skipped_at, left_out.skip_counts = None, None
         left_out.revision += 1
     for key in observation_ids:
         stored = records.observations.get(key)
@@ -272,6 +273,7 @@ def _set_members(
             stored.configuration_id = package.configuration_id
             stored.night = package.night
             stored.runs = []
+            stored.skipped_at, stored.skip_counts = None, None
         if stored.package_id is None:
             stored.package_id = package.id
             stored.revision += 1

@@ -19,6 +19,8 @@ the command that starts it:
   to the world's INDI server, with the guide controller settings (the
   aggressiveness, the minimum move, the hysteresis and the exposure) taken
   from the caller, or PHD2's own defaults when there are none.
+* It writes the calibration PHD2 finished last time into that profile, when it
+  still fits (`simulator.phd2_calibration`).
 * It runs PHD2 with ``HOME`` set to the stand-in telescope computer's home
   folder inside the world, so PHD2 never reads or writes the user's own
   ``~/.PHDGuidingV2`` or ``~/PHD2``. The guide log PHD2 writes lands in
@@ -35,7 +37,7 @@ import math
 import os
 import shutil
 import socket
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -515,6 +517,7 @@ def profile_text(
     guide_pixel_size_um: float = DEFAULT_GUIDE_PIXEL_SIZE_UM,
     guide_rate_arcsec_per_sec: float | None = None,
     declination_deg: float = 0.0,
+    calibration_lines: Sequence[str] | None = None,
 ) -> tuple[str, int]:
     """Write PHD2's settings file for the simulated observatory.
 
@@ -542,6 +545,10 @@ def profile_text(
         in about 12 steps. When `None`, PHD2's default step (750 ms) stays.
     declination_deg : `float`, optional
         The declination the world points at, for the calibration step.
+    calibration_lines : `~collections.abc.Sequence` [`str`], optional
+        An earlier calibration's profile lines
+        (`simulator.phd2_calibration.restorable_calibration_lines`). PHD2
+        loads them when it connects its equipment.
 
     Returns
     -------
@@ -564,6 +571,7 @@ ServerMode=1
 [profile/1]
 name={profile_name(instance)}
 ExposureDurationMs={milliseconds}
+AutoLoadCalibration=1
 [profile/1/frame]
 focalLength={round(guide_focal_length_mm)}
 [profile/1/camera]
@@ -583,6 +591,8 @@ INDIcam={GUIDE_CAMERA_DEVICE}
 INDIcam_ccd=0
 INDImount={MOUNT_DEVICE}
 """
+    if calibration_lines:
+        text += "[profile/1/scope/calibration]\n" + "".join(f"{line}\n" for line in calibration_lines)
     return text + algorithms, milliseconds
 
 
@@ -596,6 +606,7 @@ def write_profile(
     guide_pixel_size_um: float = DEFAULT_GUIDE_PIXEL_SIZE_UM,
     guide_rate_arcsec_per_sec: float | None = None,
     declination_deg: float = 0.0,
+    calibration_lines: Sequence[str] | None = None,
 ) -> Phd2Instance:
     """Write PHD2's settings file in the stand-in home, before PHD2 starts.
 
@@ -617,6 +628,8 @@ def write_profile(
         The mount's guide rate, for the calibration step (see `profile_text`).
     declination_deg : `float`, optional
         The declination the world points at.
+    calibration_lines : `~collections.abc.Sequence` [`str`], optional
+        An earlier calibration to restore (see `profile_text`).
 
     Returns
     -------
@@ -635,6 +648,7 @@ def write_profile(
         guide_pixel_size_um,
         guide_rate_arcsec_per_sec,
         declination_deg,
+        calibration_lines,
     )
     home.mkdir(parents=True, exist_ok=True)
     (home / config_file_name(instance)).write_text(text, encoding="utf-8")

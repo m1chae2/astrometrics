@@ -134,6 +134,14 @@ class FrameCapture(_FramePart):
                 "SPEC": FilterType.SPEC,
                 "SPECTROSCOPY": FilterType.SPEC,
                 "NONE": FilterType.NONE,
+                "L": FilterType.L,
+                "LUM": FilterType.L,
+                "R": FilterType.R,
+                "G": FilterType.G,
+                "B": FilterType.B,
+                "H_ALPHA": FilterType.Ha,
+                "H-ALPHA": FilterType.Ha,
+                "HALPHA": FilterType.Ha,
             }
             norm = v.upper()
             return mapping.get(norm, v)

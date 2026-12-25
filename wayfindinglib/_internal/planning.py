@@ -14,6 +14,8 @@ from wayfindinglib.models.planning.observation import (
     ExposureRequest,
     FrameType,
     ObservationPlan,
+    RemainingExposure,
+    RemainingTime,
     Suggestion,
 )
 from wayfindinglib.models.planning.observation_package import ChecklistItem
@@ -42,6 +44,8 @@ __all__ = [
     "NightConditions",
     "ObjectVisibility",
     "ObservationPlan",
+    "RemainingExposure",
+    "RemainingTime",
     "SkySource",
     "Suggestion",
     "VisibilityReport",

@@ -1,5 +1,5 @@
 /**
- * @fileoverview Tests of the right column: the devices with how each is doing, the night's performance, the mount,
+ * @fileoverview Tests of the right column: the night's performance with its night picker, the devices with how each is doing, the mount,
  * and a picked device's settings, with the less used ones under "Advanced". In Safe Mode the values can be read but nothing can be
  * sent, with the reason in the panel header; when commands are allowed, a switch and a value are sent.
  */
@@ -7,7 +7,7 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const callBackendMock = vi.fn();
 
@@ -20,16 +20,25 @@ vi.mock('../../common/context/AstrometricsContext', () => ({
 }));
 
 import { IndiStatusPanel } from '../IndiStatusPanel';
+import { LIVE_NIGHT_VALUE_OBJECT } from '../ObservatoryNightContext';
 import { observingNightId } from '../panels/PerformancePanel';
+import type { NightPerformance } from '../../common/types/backendTypes';
 
 const REASON = 'Ekos controls the equipment.';
 
-/** Draws the panel. */
-function draw(commandsDisabled = false): void {
+/** A night picker that shows Live and offers no past night. */
+const NIGHT_PICKER = { options: [], nights: undefined, selectedId: null, select: () => undefined, value: LIVE_NIGHT_VALUE_OBJECT };
+
+/** Draws the panel, with the past nights the picker has read. */
+function draw(commandsDisabled = false, nights?: NightPerformance[]): void {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
         <QueryClientProvider client={client}>
-            <IndiStatusPanel commandsDisabled={commandsDisabled} commandsDisabledReason={commandsDisabled ? REASON : ''} />
+            <IndiStatusPanel
+                commandsDisabled={commandsDisabled}
+                commandsDisabledReason={commandsDisabled ? REASON : ''}
+                nightPicker={{ ...NIGHT_PICKER, nights }}
+            />
         </QueryClientProvider>,
     );
 }
@@ -104,12 +113,34 @@ describe('IndiStatusPanel', () => {
         expect(screen.getAllByRole('listitem').map((line) => line.textContent)).toEqual(['MountConnected', 'FocuserDisconnected', 'CameraFault']);
     });
 
-    /** The night's performance is shown until a device is picked, and again when it is closed. */
+    /** The night's performance comes first and stays; the mount's place gives way to a picked device. */
+    it('shows the last recorded night, with its date, until tonight has a number', async () => {
+        const tonight = observingNightId(new Date());
+        const nights = [
+            { night: tonight, guiding_rms_arcsec: 9, guidingRmsTotal: 9 }, { night: '2026-09-30', guiding_rms_arcsec: null, guidingRmsTotal: null, time_lost_s: null },
+            { night: '2026-09-24', guiding_rms_arcsec: 1.24, guidingRmsTotal: 1.24 }, { night: '2026-09-21', guiding_rms_arcsec: 0.5, guidingRmsTotal: 0.5 },
+        ] as unknown as NightPerformance[];
+        let tonightNumbers: object | null = null;
+        callBackendMock.mockImplementation(async (method: string) => {
+            if (method === 'telescope:indi_devices') return ['Mount'];
+            if (method === 'performance:get') return tonightNumbers;
+            return {};
+        });
+        draw(false, nights);
+        expect(await screen.findByText('Last recorded night: 2026-09-24')).toBeTruthy();
+        expect(screen.getByText('1.24″')).toBeTruthy();
+        cleanup();
+        tonightNumbers = { guiding_rms_arcsec: 0.6, guidingRmsTotal: 0.6 };
+        draw(false, nights);
+        expect(await screen.findByText('0.60″')).toBeTruthy();
+        expect(screen.queryByText(/Last recorded night/)).toBeNull();
+    });
+
     it('shows the performance of the night, marked against the limits of the equipment', async () => {
         callBackendMock.mockImplementation(async (method: string) => {
             if (method === 'telescope:indi_devices') return ['Mount'];
-            if (method === 'performance:get') return { guiding_rms_arcsec: 1.236, guiding_lost_fraction: 0.006, tracking_drift_arcsec_per_min: 0.01, focus_change_c: 3, time_lost_s: 18929, polar_alignment_error_arcmin: null };
-            if (method === 'performance:get_limits') return { guiding_rms_arcsec: 0.74, guiding_lost_fraction: 0.094 };
+            if (method === 'performance:get') return { guidingRmsTotal: 1.236, guidingLevel: 'high', guiding_lost_fraction: 0.006, tracking_drift_arcsec_per_min: 0.01, focus_change_c: 3, time_lost_s: 18929, polar_alignment_error_arcmin: null };
+            if (method === 'performance:get_limits') return { guiding_lost_fraction: 0.094 };
             return {};
         });
         draw();
@@ -119,11 +150,15 @@ describe('IndiStatusPanel', () => {
             'Guiding errorHigh1.24″', 'Guiding frames lostGood0.6%', 'Tracking drift0.01″/min',
             'Polar alignment error—', 'Temperature change since focus3.0 °C', 'Time not imaging5 h 15 min',
         ]);
+        const titles = () => Array.from(document.querySelectorAll('.panel__title-text')).map((title) => title.textContent);
+        expect(titles()).toEqual(['Performance', 'Devices', 'Mount']);
+        const performancePanel = screen.getByText('Performance').closest('.panel__header') as HTMLElement;
+        expect(within(performancePanel).getByRole('button', { name: 'Night: Live' })).toBeTruthy();
         fireEvent.click(screen.getByRole('button', { name: 'Mount' }));
-        expect(screen.queryByText('Performance')).toBeNull();
+        expect(titles()).toEqual(['Performance', 'Devices', 'Mount']);
         expect(screen.queryByText('Pier side')).toBeNull();
         fireEvent.click(screen.getByRole('button', { name: 'Close device' }));
-        expect(screen.getByText('Performance')).toBeTruthy();
+        expect(screen.getByText('Pier side')).toBeTruthy();
     });
 
     /** Only the main settings show at first; the others open by group and close again for another device. */

@@ -2,13 +2,15 @@
  * @file LastImageViewer.tsx
  * @description Provides a live preview of the last image captured by the camera.
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { SectionPanel } from '../common/components/SectionPanel';
 import { FitsRenderer } from '../common/fitsViewer/FitsRenderer';
 import { DisplayModeSelect } from '../common/fitsViewer/DisplayModeSelect';
 import { DEFAULT_DISPLAY_MODE } from '../common/fitsViewer/displayMode';
 import type { DisplayMode } from '../common/fitsViewer/displayMode';
 import { fetchLastImage, fetchFitsFileByPath } from '../common/services/imaging/imageService';
+import { UI_EVENTS } from '../common/types/backendTypes';
+import { lastImageFacts, lastImageLine, type LastImageFacts } from './lastImageFacts';
 import { socketClient } from '../common/utils/socketClient';
 import './observationManager.css';
 
@@ -19,15 +21,20 @@ export const LastImageViewer: React.FC = () => {
     // The FITS file itself, read in Linear mode so the viewer holds its pixel values.
     const [fitsFile, setFitsFile] = useState<Blob | null>(null);
     const [loading, setLoading] = useState(false);
-    const [imagePath, setImagePath] = useState<string>('');
+    /** The facts of the picture shown, or null before there is one. */
+    const [facts, setFacts] = useState<LastImageFacts | null>(null);
+    const [now, setNow] = useState(() => Date.now());
+    /** Counts the reads, so a slow one does not replace a newer picture. */
+    const newestRead = useRef(0);
 
     const loadLastImage = useCallback(async () => {
+        const read = ++newestRead.current;
         setLoading(true);
         try {
             const data = await fetchLastImage(true);
-            if (data) {
+            if (data && read === newestRead.current) {
                 setImageData(data.image_data);
-                setImagePath(data.path);
+                setFacts(lastImageFacts(data.headers ?? [], data.id));
                 setFitsFile(displayMode === 'linear' ? await fetchFitsFileByPath(data.path) : null);
             }
         } catch (error) {
@@ -41,11 +48,9 @@ export const LastImageViewer: React.FC = () => {
     useEffect(() => {
         loadLastImage();
 
-        // Listen for new image captures via WebSocket
-        const handleCapture = (action: string, payload: any) => {
-            if (action === 'IMAGE_CAPTURED' || action === 'SEQUENCE_STEP_COMPLETE') {
-                loadLastImage();
-            }
+        // The backend says when new frames have arrived in the library.
+        const handleCapture = (action: string) => {
+            if (action === UI_EVENTS['library:frames_updated']) loadLastImage();
         };
 
         socketClient.on('action', handleCapture);
@@ -54,12 +59,19 @@ export const LastImageViewer: React.FC = () => {
         };
     }, [loadLastImage]);
 
+    // The age of the picture counts up.
+    useEffect(() => {
+        const timer = window.setInterval(() => setNow(Date.now()), 1000);
+        return () => window.clearInterval(timer);
+    }, []);
+    const line = facts ? lastImageLine(facts, now) : '';
+
     return (
         <SectionPanel
             title="Last Image"
             className="last-image-viewer"
             headerContent={
-                <DisplayModeSelect mode={displayMode} onChange={setDisplayMode} />
+                <DisplayModeSelect mode={displayMode} onChange={setDisplayMode} showLabel={false} />
             }
         >
             <div className="last-image-viewer__container">
@@ -84,11 +96,7 @@ export const LastImageViewer: React.FC = () => {
                     </div>
                 )}
             </div>
-            {imagePath && (
-                <div className="last-image-viewer__footer">
-                    {imagePath.split('/').pop()}
-                </div>
-            )}
+            {line && <div className="last-image-viewer__footer">{line}</div>}
         </SectionPanel>
     );
 };

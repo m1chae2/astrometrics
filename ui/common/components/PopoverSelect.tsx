@@ -4,12 +4,14 @@
  * menu of `{id, label, detail?}` entries and reports the id that was picked. It is our own popover,
  * not a native select, so it follows the app's dark theme. Any list can use it. Give it
  * `emptyLabel` to add a first entry that stands for "nothing picked" (it reports null), such as "Live".
+ * Give it `searchable` for a long list: the menu then starts with a box that narrows the list as you type.
  */
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAnchoredMenu } from './useAnchoredMenu';
 import { PopoverHeading, PopoverMenu, PopoverOption, PopoverOptionDetail } from './Popover';
+import { TextInput } from './TextInput';
 import './popoverSelect.css';
 
 /** One choice the picker can offer. */
@@ -58,7 +60,19 @@ export interface PopoverSelectProps {
     placement?: 'below' | 'above';
     /** Makes the button and menu fill the width of the container. */
     fill?: boolean;
+    /**
+     * Puts a search box at the top of the menu, for a long list. Typing keeps the choices whose text
+     * contains what was typed; spaces, underscores and letter case are ignored. Enter picks the first one.
+     */
+    searchable?: boolean;
 }
+
+/**
+ * Makes text comparable for the search box: no underscores or spaces, lower case.
+ * @param text A label or what was typed.
+ * @returns The comparable text.
+ */
+const searchKey = (text: string): string => text.replace(/[_\s]/g, '').toLowerCase();
 
 /**
  * Shows the picker: a button with the picked choice and a menu of choices.
@@ -81,18 +95,80 @@ export const PopoverSelect: React.FC<PopoverSelectProps> = ({
     size = 'regular',
     placement = 'below',
     fill = false,
+    searchable = false,
 }) => {
     const triggerRef = useRef<HTMLButtonElement>(null);
     const menuRef = useRef<HTMLDivElement>(null);
     const [isOpen, setIsOpen] = useState(false);
-        const selectedOption = selectedId === null ? undefined : options.find((option) => option.id === selectedId);
+    const searchRef = useRef<HTMLInputElement>(null);
+    const [searchText, setSearchText] = useState('');
+    const selectedOption = selectedId === null ? undefined : options.find((option) => option.id === selectedId);
     const selectedText = selectedOption ? selectedOption.label : (emptyLabel ?? placeholder);
 
     const close = useCallback(() => setIsOpen(false), []);
+    // The search starts empty each time the menu closes.
+    useEffect(() => {
+        if (!isOpen) setSearchText('');
+    }, [isOpen]);
 
     const position = useAnchoredMenu(isOpen, triggerRef, menuRef, placement, close);
 
+    // The menu is hidden until it is placed, and a hidden box cannot take the focus.
+    const isPlaced = position !== null;
+    useEffect(() => {
+        if (isPlaced) searchRef.current?.focus();
+    }, [isPlaced]);
+
+    /**
+     * Reports a pick and closes the menu. After a search, the focus goes back to the button.
+     * @param id The picked id, or null for the empty choice.
+     */
+    const pick = (id: string | null): void => {
+        onSelect(id);
+        close();
+        if (searchable) triggerRef.current?.focus();
+    };
+
+    const shownOptions = searchText
+        ? options.filter((option) => searchKey(option.label).includes(searchKey(searchText)))
+        : options;
     const roomy = size !== 'compact';
+    const choices = (
+        <>
+            {emptyLabel !== undefined && emptyGroup && <PopoverHeading roomy={roomy}>{emptyGroup}</PopoverHeading>}
+            {emptyLabel !== undefined && (
+                <PopoverOption
+                    roomy={roomy}
+                    selected={selectedId === null}
+                    aria-pressed={selectedId === null}
+                    onClick={() => pick(null)}
+                >
+                    {emptyLabel}
+                </PopoverOption>
+            )}
+            {shownOptions.map((option, index) => {
+                // A heading goes before the first entry of each group.
+                const previousGroup = index === 0
+                    ? (emptyLabel !== undefined ? emptyGroup : undefined)
+                    : shownOptions[index - 1].group;
+                const heading = option.group && option.group !== previousGroup ? option.group : null;
+                return (
+                    <React.Fragment key={option.id}>
+                        {heading && <PopoverHeading roomy={roomy}>{heading}</PopoverHeading>}
+                        <PopoverOption
+                            roomy={roomy}
+                            selected={selectedId === option.id}
+                            aria-pressed={selectedId === option.id}
+                            onClick={() => pick(option.id)}
+                        >
+                            <span>{option.label}</span>
+                            {option.detail && <PopoverOptionDetail>{option.detail}</PopoverOptionDetail>}
+                        </PopoverOption>
+                    </React.Fragment>
+                );
+            })}
+        </>
+    );
     const menu = isOpen && (
         <PopoverMenu
             ref={menuRef}
@@ -114,38 +190,30 @@ export const PopoverSelect: React.FC<PopoverSelectProps> = ({
                 }
             }}
         >
-            {emptyLabel !== undefined && emptyGroup && <PopoverHeading roomy={roomy}>{emptyGroup}</PopoverHeading>}
-            {emptyLabel !== undefined && (
-                <PopoverOption
-                    roomy={roomy}
-                    selected={selectedId === null}
-                    aria-pressed={selectedId === null}
-                    onClick={() => { onSelect(null); close(); }}
-                >
-                    {emptyLabel}
-                </PopoverOption>
+            {searchable && (
+                <TextInput
+                    ref={searchRef}
+                    type="search"
+                    size="small"
+                    aria-label={`Search ${label}`}
+                    placeholder="Search"
+                    value={searchText}
+                    onChange={(event) => setSearchText(event.target.value)}
+                    onKeyDown={(event) => {
+                        if (event.key === 'Enter' && shownOptions[0]) {
+                            event.preventDefault();
+                            pick(shownOptions[0].id);
+                        }
+                    }}
+                />
             )}
-            {options.map((option, index) => {
-                // A heading goes before the first entry of each group.
-                const previousGroup = index === 0
-                    ? (emptyLabel !== undefined ? emptyGroup : undefined)
-                    : options[index - 1].group;
-                const heading = option.group && option.group !== previousGroup ? option.group : null;
-                return (
-                    <React.Fragment key={option.id}>
-                        {heading && <PopoverHeading roomy={roomy}>{heading}</PopoverHeading>}
-                        <PopoverOption
-                            roomy={roomy}
-                            selected={selectedId === option.id}
-                            aria-pressed={selectedId === option.id}
-                                            onClick={() => { onSelect(option.id); close(); }}
-                        >
-                            <span>{option.label}</span>
-                            {option.detail && <PopoverOptionDetail>{option.detail}</PopoverOptionDetail>}
-                        </PopoverOption>
-                    </React.Fragment>
-                );
-            })}
+            {/* With a search box, the choices scroll under it. */}
+            {searchable ? (
+                <div className="popover-select__list">
+                    {choices}
+                    {shownOptions.length === 0 && <div className="popover-select__none">No match</div>}
+                </div>
+            ) : choices}
         </PopoverMenu>
     );
 

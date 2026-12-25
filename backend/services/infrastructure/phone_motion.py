@@ -62,6 +62,7 @@ MOTION_METHODS = _ABORT_AGAIN | frozenset({
     _ALIGN_STOP,
     _NIGHT_STOP,
     "sequencer:pause",
+    "sequencer:skip",
     "telescope:focus_move",
     "telescope:set_slew_rate",
     "telescope:set_tracking",

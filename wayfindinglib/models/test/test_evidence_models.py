@@ -1,58 +1,9 @@
-"""Purpose: Unit tests for divergence, meridian flip, and safe-state models.
+"""Purpose: Unit tests for the safe-state outcome model.
 
-Description: Verifies DivergenceRecord's signed-magnitude field,
-MeridianFlipOutcome's unresumed-by-default construction, and
-SafeStateOutcome's failed_step tracking.
+Description: Verifies SafeStateOutcome's failed_step tracking.
 """
 
-import pytest
-
-from wayfindinglib.models.policy.delegation import ObservatoryCapability
-from wayfindinglib.models.session.divergence import DivergenceRecord
-from wayfindinglib.models.session.meridian_flip import MeridianFlipOutcome
 from wayfindinglib.models.session.safe_state import SafeStateOutcome
-
-
-def test_divergence_record_signed_magnitude() -> None:
-    """Verify divergence_magnitude is signed, intended-minus-observed."""
-    record = DivergenceRecord(
-        id="d1",
-        run_id="s1",
-        capability=ObservatoryCapability.AUTOGUIDING,
-        comparison_input_id="guide-step-123",
-        intended_value=500.0,
-        observed_value=520.0,
-        divergence_magnitude=-20.0,
-        divergence_unit="ms",
-        tolerance=10.0,
-        within_tolerance=True,
-    )
-    assert record.divergence_magnitude == pytest.approx(-20.0)
-
-
-def test_divergence_record_defaults_no_queue_entry() -> None:
-    """Verify observation_id defaults to None."""
-    record = DivergenceRecord(
-        id="d1",
-        run_id="s1",
-        capability=ObservatoryCapability.PLATE_SOLVE_ALIGNMENT,
-        comparison_input_id="solve-456",
-        intended_value=1.0,
-        observed_value=1.0,
-        divergence_magnitude=0.0,
-        divergence_unit="arcsec",
-        tolerance=5.0,
-        within_tolerance=True,
-    )
-    assert record.observation_id is None
-
-
-def test_meridian_flip_outcome_defaults_unresumed() -> None:
-    """Verify a fresh MeridianFlipOutcome defaults to not resumed."""
-    outcome = MeridianFlipOutcome(id="flip1", observation_id="qp1", hour_angle_at_trigger_deg=1.0)
-    assert outcome.resumed is False
-    assert outcome.flip_completed is False
-    assert outcome.failure_detail is None
 
 
 def test_safe_state_outcome_tracks_failed_step() -> None:

@@ -17,6 +17,8 @@ export interface ParkButtonsProps {
     onUnpark: () => Promise<unknown> | void;
     /** True when the app may not command the mount. */
     disabled?: boolean;
+    /** Whether Park alone is off. It follows `disabled` when left out. */
+    parkDisabled?: boolean;
 }
 
 /**
@@ -24,7 +26,7 @@ export interface ParkButtonsProps {
  * @param props See {@link ParkButtonsProps}.
  * @return The buttons.
  */
-export const ParkButtons: React.FC<ParkButtonsProps> = ({ isParked, onPark, onUnpark, disabled = false }) => {
+export const ParkButtons: React.FC<ParkButtonsProps> = ({ isParked, onPark, onUnpark, disabled = false, parkDisabled }) => {
     // The state that was asked for, until the mount reaches it.
     const [wanted, setWanted] = useState<'parked' | 'unparked' | null>(null);
     useEffect(() => {
@@ -60,7 +62,7 @@ export const ParkButtons: React.FC<ParkButtonsProps> = ({ isParked, onPark, onUn
                 variant={isParked ? 'primary' : 'secondary'}
                 pressed={isParked}
                 pending={wanted === 'parked'}
-                disabled={disabled}
+                disabled={parkDisabled ?? disabled}
                 onClick={() => { void ask('parked', onPark); }}
             >
                 Park

@@ -33,16 +33,19 @@
     grid-template-columns: 1fr;
 }
 
+/* The editor's fields and table are short, so its column has a set width and Last Image, which is
+   what is watched during a session, takes the rest. */
 .target-planner__left-column {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    flex: 1;
+    flex: 0 0 clamp(360px, 24vw, 460px);
     min-height: 0;
 }
 
 .target-planner__right-column {
     flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -83,6 +86,12 @@
     align-items: center;
 }
 
+/* The count of frames taken has a line of its own under those words. */
+.target-planner__frames {
+    flex-basis: 100%;
+    color: var(--text-muted);
+}
+
 .image-planner__action-fill {
     flex: 1;
 }
@@ -93,21 +102,6 @@
     flex-direction: column;
     height: 100%;
 }
-
-/* Target Status (Visible Targets) */
-.target-status {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-}
-
-.target-status__scroll {
-    flex: 1;
-    overflow-y: auto;
-    min-height: 0;
-}
-
-
 
 /* Target Details Placeholders */
 .target-details__placeholder,
@@ -204,9 +198,10 @@
     font-size: var(--small-font-size);
 }
 
+/* Two fields a row where each half holds a label and the filter's name, else one. */
 .image-planner__grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
     gap: 8px;
     --parameter-label-width: 70px;
 }
@@ -238,17 +233,6 @@
 
 .mosaic-planner__actions {
     margin-top: 8px;
-}
-
-/* Target List Status */
-.visible-targets-panel {
-    height: 100%;
-}
-
-.visible-targets-content {
-    overflow-y: auto;
-    flex: 1;
-    height: 100%;
 }
 
 /* Image List: headers in sentence case as on the Observatory Manager, numbers on the right with
@@ -324,8 +308,12 @@
     gap: 4px;
 }
 
+/* The box is square, like the camera's picture, and sits at the top of the panel with the file name
+   right under it. In a short panel it gets lower and the picture is centered. */
 .last-image-viewer__container {
+    box-sizing: border-box;
     width: 100%;
+    aspect-ratio: 1;
     background: color-mix(in srgb, var(--black) 40%, transparent);
     border: 1px solid var(--border-color);
     border-radius: var(--radius-sm);
@@ -337,7 +325,7 @@
     max-height: 100%;
     min-height: 250px;
     margin: 0 auto;
-    flex: 1;
+    flex: 0 1 auto;
 }
 
 .last-image-viewer__frame {
@@ -353,6 +341,10 @@
 .last-image-viewer__frame .fits-renderer {
     flex: 1;
     min-width: 0;
+    /* The box above is the frame already: no second margin, fill or rounding inside it. */
+    padding: 0;
+    background: transparent;
+    border-radius: 0;
 }
 
 .last-image-viewer__status {

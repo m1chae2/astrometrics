@@ -230,6 +230,24 @@
   padding: 16px;
 }
 
+/* The card's few plain lines about the object, above its buttons. */
+.planetarium-info-card__lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--compact-font-size);
+  color: var(--text-light);
+}
+
+.planetarium-info-card__lines p {
+  margin: 0;
+}
+
+/* Only the spacing above the Details button; the look comes from Button. */
+.planetarium-info-card__details-button {
+  margin-top: var(--space-2);
+}
+
 .planetarium-info-card__table {
   width: 100%;
   border-collapse: collapse;
@@ -749,6 +767,13 @@
   flex-direction: column;
   gap: var(--space-2);
   margin-top: var(--space-3);
+}
+
+/* The two planning buttons, side by side in equal halves. */
+.planetarium-info-card__planning {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
 }
 
 

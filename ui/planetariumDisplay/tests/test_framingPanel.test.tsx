@@ -60,12 +60,12 @@ function setBackend(options: { preview?: unknown } = {}): void {
  * @param onChange The corners callback.
  * @returns The user-event handle.
  */
-function renderPanel(center: { ra: number; dec: number } | null, onChange = vi.fn(), onClose = vi.fn()) {
+function renderPanel(center: { ra: number; dec: number } | null, onChange = vi.fn(), onClose = vi.fn(), target: { targetName: string; libraryId?: string } = { targetName: 'M 81' }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <ToastContext.Provider value={{ show: vi.fn() }}>
-        <FramingPanel targetName="M 81" center={center} onFramingPanelsChange={onChange} isOpen onClose={onClose} />
+        <FramingPanel {...target} center={center} onFramingPanelsChange={onChange} isOpen onClose={onClose} />
       </ToastContext.Provider>
     </QueryClientProvider>,
   );
@@ -246,6 +246,18 @@ describe('FramingPanel', () => {
     expect(await screen.findByText('P0_0')).toBeTruthy();
     expect(screen.queryByRole('columnheader', { name: 'Rotation' })).toBeNull();
     expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Panel', 'RA', 'Dec']);
+  });
+
+  /** A common name would not be found, and could add the target to the library a second time. */
+  it('sends the library id, not the common name', async () => {
+    setBackend();
+    renderPanel({ ra: 250.4, dec: 36.5 }, vi.fn(), vi.fn(), { targetName: 'Hercules Globular Cluster', libraryId: 'M 13' });
+    await screen.findByText('P0_0');
+    fireEvent.click(screen.getByRole('button', { name: /Send framing/ }));
+    await waitFor(() => {
+      const listCall = callBackendMock.mock.calls.find(([method]) => method === 'plan:list_observations');
+      expect(listCall?.[1]).toMatchObject({ target: 'M 13' });
+    });
   });
 
   /** A failed read shows the error state with Try again. */

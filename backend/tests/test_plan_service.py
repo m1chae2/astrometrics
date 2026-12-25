@@ -18,7 +18,9 @@ from astrometricslib.exceptions import ConflictError, InvalidArgumentError, NotF
 from backend.public_interface import RPC_METHODS, UI_EVENTS
 from backend.routers import rpc_router
 from backend.services.observatory.plan_service import PlanService
-from wayfindinglib import ChecklistItem
+from backend.services.observatory.plan_views import label_package
+from backend.services.rpc_protocol import serialize_rpc_result
+from wayfindinglib import ChecklistItem, ExposureRequest
 from wayfindinglib.analytics.test.frame_library_helpers import FakeLibrary
 from wayfindinglib.api.planner import Planner
 
@@ -237,3 +239,54 @@ def test_the_reply_leaves_the_frames_out(service: PlanService) -> None:
     reply = observation.model_dump(mode="json")
     assert "frames" not in reply
     assert reply["plan"]["exposure_s"] == pytest.approx(300.0)
+
+
+@pytest.mark.parametrize(
+    ("status", "reason", "label"),
+    [
+        ("incomplete", "Left out tonight: it could not be aligned.", "Alignment failure"),
+        ("incomplete", "Left out tonight: it could not be focused.", "Focus failure"),
+        ("incomplete", "Left out tonight: it could not be guided.", "Guiding failure"),
+        ("incomplete", "Left out tonight: it could not be photographed.", "Failed"),
+        (
+            "incomplete",
+            "Left out tonight: it needs the RED filter, which the filter wheel does not have.",
+            "No filter",
+        ),
+        ("incomplete", "Left out tonight: it stays outside the altitude limits.", "Too low"),
+        ("incomplete", "Left out tonight: it does something new.", "Left out"),
+        ("incomplete", "Skipped by you after 1 of 8 pictures.", "Skipped"),
+        ("incomplete", "The night ended after 1 of 8 exposures.", None),
+        ("complete", "Every planned exposure was taken.", None),
+    ],
+)
+def test_each_reply_says_why_a_target_was_left(
+    service: PlanService, status: str, reason: str, label: str | None
+) -> None:
+    """The label is sent with the observation, also inside a package."""
+    added = service.add_to_tonight(service.create_observation("M 57").id).observations[0]
+    record = added.model_copy(update={"status": status, "reason": reason})
+    package = service.current_package()
+    changed = label_package(package.model_copy(update={"observations": [record]}))
+
+    sent = serialize_rpc_result(changed)["observations"][0]
+
+    assert sent["left_out_label"] == label
+    assert serialize_rpc_result(service.list_observations())[0]["left_out_label"] is None
+
+
+def test_a_filter_the_telescope_does_not_have_is_refused(service: PlanService) -> None:
+    """A phone or a script can plan only the filters there are."""
+    row = ExposureRequest(**ROWS[0])
+    spectrum = ExposureRequest(**{**ROWS[0], "filter": "Star Analyzer 200"})
+    service._available_filters = lambda: [row.filter, spectrum.filter]
+
+    with pytest.raises(InvalidArgumentError, match="RED filter cannot be used: the telescope has L, SPEC"):
+        service.create_observation("M 81", exposures=[{**ROWS[0], "filter": "Red"}])
+    with pytest.raises(InvalidArgumentError, match="without a filter"):
+        service.create_observation("M 81", exposures=[{**ROWS[0], "filter": "None"}])
+    planned = service.create_observation("M 81", exposures=ROWS)
+    with pytest.raises(InvalidArgumentError, match="RED"):
+        service.edit_observation(planned.id, exposures=[{**ROWS[0], "filter": "Red"}])
+    dark = {**ROWS[0], "frameType": "DARK", "filter": "None"}
+    assert service.create_observation("M 57", exposures=[dark]).id

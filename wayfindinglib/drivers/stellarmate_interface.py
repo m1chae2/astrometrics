@@ -412,6 +412,26 @@ class StellarMateInterface(RemoteTransferDriver):
 
         return self._execute_command(cmd_list)
 
+    def run_remote_command(self, script: str) -> str:
+        """Run a shell script on the telescope computer.
+
+        Parameters
+        ----------
+        script : `str`
+            The script. Its caller quotes every value in it.
+
+        Returns
+        -------
+        stdout : `str`
+            What it printed.
+
+        Notes
+        -----
+        Raises `ExternalServiceError` when the computer cannot be reached or
+        the script ends with an error.
+        """
+        return self._run_command(["ssh", "--", self.host_alias, script])
+
     def port_forward_command(self, local_port: int, remote_port: int) -> list[str]:
         """Build the ssh command that forwards a local port to the host.
 
@@ -631,6 +651,30 @@ class StellarMateInterface(RemoteTransferDriver):
             if alt_name2 in remote_dirs:
                 return alt_name2
         return folder_name
+
+    def remote_folder_names(self, folder_name: str) -> list[str]:
+        """List every remote folder that holds frames of a target.
+
+        KStars makes its folder from the target's name with the spaces and
+        some signs turned into underscores, so a target may have that folder
+        besides one under its own name.
+
+        Parameters
+        ----------
+        folder_name : `str`
+            The target id or folder name.
+
+        Returns
+        -------
+        names : `list` [`str`]
+            The folders that exist, or `folder_name` alone when none does.
+        """
+        remote = self.list_remote_targets()
+        kstars = re.sub(r'[\s/\\()\[\]:*~"]', "_", folder_name.replace("/", "-"))
+        kstars = re.sub(r"_{2,}", "_", kstars).rstrip("_")
+        spellings = [folder_name, folder_name.replace(" ", "_"), folder_name.replace("_", " "), kstars]
+        found = [name for name in dict.fromkeys(spellings) if name in remote]
+        return found or [folder_name]
 
     def list_remote_files(self, folder_name: str) -> list[str]:
         """List all FITS file relative paths under a remote target directory.

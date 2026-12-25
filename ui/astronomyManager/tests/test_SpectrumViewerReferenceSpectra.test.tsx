@@ -84,7 +84,7 @@ describe('SpectrumViewer reference spectra', () => {
         const plot = await lastPlot();
 
         const dashed = plot.data.filter((trace) => trace.line?.dash === 'dash');
-        expect(dashed.map((trace) => trace.name)).toEqual(['Best match F6V', 'Catalog F8V (F7V)']);
+        expect(dashed.map((trace) => trace.name)).toEqual(['Best match F6V', 'Near catalog type F7V']);
         for (const trace of dashed) {
             expect(trace.line.width).toBe(1);
             expect(trace.hoverinfo).toBe('none');
@@ -112,12 +112,12 @@ describe('SpectrumViewer reference spectra', () => {
         expect(dashes).toEqual(['solid', 'dash', 'dot', 'dot']);
     });
 
-    /** The catalog type in parentheses is left off when it matches the reference. */
-    it('names the catalog curve without parentheses when the types agree', () => {
+    /** A reference of another type is never named as the catalog type. */
+    it('names one type only: the catalog type, and "near" when the reference differs', () => {
         const curve = { role: 'catalog', type: 'F8V' } as any;
-        expect(referenceLegendName(curve, 'F8V')).toBe('Catalog F8V');
-        expect(referenceLegendName(curve, '')).toBe('Catalog F8V');
-        expect(referenceLegendName(curve, 'F7V')).toBe('Catalog F8V (F7V)');
+        expect(referenceLegendName(curve, 'F8V')).toBe('Catalog type F8V');
+        expect(referenceLegendName(curve, '')).toBe('Catalog type F8V');
+        expect(referenceLegendName({ ...curve, type: 'K2V' }, 'K2II')).toBe('Near catalog type K2II');
     });
 
     /** A star with no reference curves has no legend. */

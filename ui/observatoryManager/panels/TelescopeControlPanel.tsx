@@ -2,7 +2,7 @@
  * @file TelescopeControlPanel.tsx
  * @description The Telescope Control panel. It holds everything that starts
  * alignment, tracking, guiding or parking, together with the limits that can
- * stop them, on three tabs: "Mount" (the alignment, tracking, guiding
+ * stop them, on three tabs: "Mount" (the target picker with Slew to Target, then the alignment, tracking, guiding
  * and capture buttons), "Manual" (the direction pad, slew speed and a slew to coordinates) and "Limits" (four
  * short sections: Alignment and Guiding settings, then the Altitude and Hour
  * angle limits with one shared form and Apply button). One "Why unavailable?"
@@ -16,6 +16,7 @@ import { SectionPanel } from '../../common/components/SectionPanel';
 import { TabPanel, Tabs, type TabDefinition } from '../../common/components/Tabs';
 import { CommandGate, WhyUnavailableButton } from '../CommandGate';
 import { TelescopeControl } from './TelescopeControl';
+import { TargetSlewRow, type TargetSlewRowProps } from './TargetSlewRow';
 import { CoordinateSlew } from './CoordinateSlew';
 import { DirectionalControl, DEFAULT_SLEW_RATE } from './DirectionalControl';
 import { ParkButtons } from './ParkButtons';
@@ -70,6 +71,9 @@ export interface TelescopeControlPanelProps {
     startAlignmentBlockedReason?: string | null;
     isAligningActive?: boolean;
 
+    /** The target picker and Slew to Target at the top of the Mount tab, without their gate. */
+    targetSlew?: Omit<TargetSlewRowProps, 'disabled' | 'disabledReason'>;
+
     // Guiding (Start Guiding and Stop Guiding on the Mount tab)
     onStartGuiding?: () => Promise<unknown> | void;
     onStopGuiding?: () => Promise<unknown> | void;
@@ -110,6 +114,8 @@ export interface TelescopeControlPanelProps {
     commandsDisabled?: boolean;
     /** Why commands are off; shown by the header button. */
     commandsDisabledReason?: string;
+    /** Whether Park and Stop are off. They follow the mount's gate when left out. */
+    safetyDisabled?: boolean;
     /** Per-capability gates. A group left out uses `commandsDisabled`. */
     capabilityGates?: TelescopeCapabilityGates;
 }
@@ -128,6 +134,7 @@ export const TelescopeControlPanel: React.FC<TelescopeControlPanelProps> = ({
     onStartAlignment,
     onStopAlignment,
     startAlignmentBlockedReason,
+    targetSlew,
     isAligningActive = false,
     onStartGuiding,
     onStopGuiding,
@@ -151,6 +158,7 @@ export const TelescopeControlPanel: React.FC<TelescopeControlPanelProps> = ({
     onGuidingGainChange,
     commandsDisabled = false,
     commandsDisabledReason = '',
+    safetyDisabled,
     capabilityGates = {},
 }) => {
     // Each group of controls follows its own capability; a missing one follows the panel's gate.
@@ -210,7 +218,8 @@ export const TelescopeControlPanel: React.FC<TelescopeControlPanelProps> = ({
             className="observatory-top-row__fit telescope-control-panel"
             headerContent={(
                 <div className="telescope-control-panel__header">
-                    <ParkButtons isParked={isParked} onPark={onPark} onUnpark={onUnpark} disabled={mountGate.disabled} />
+                    <ParkButtons isParked={isParked} onPark={onPark} onUnpark={onUnpark} disabled={mountGate.disabled}
+                        parkDisabled={safetyDisabled} />
                     <WhyUnavailableButton disabled={commandsDisabled || anyGroupDisabled} reason={commandsDisabledReason} />
                 </div>
             )}
@@ -224,6 +233,7 @@ export const TelescopeControlPanel: React.FC<TelescopeControlPanelProps> = ({
                 className="telescope-control-tabs"
             />
             <TabPanel idPrefix={TELESCOPE_CONTROL_TABS_ID_PREFIX} tabId="controls" selected={selectedTab === 'controls'}>
+                {targetSlew && <TargetSlewRow {...targetSlew} disabled={mountGate.disabled} disabledReason={mountGate.reason} />}
                 <CommandGate
                     disabled={mountGate.disabled || alignmentGate.disabled || guidingGate.disabled || captureGate.disabled}
                     reason={[mountGate, alignmentGate, guidingGate, captureGate].find((gate) => gate.disabled)?.reason ?? ''}
@@ -259,6 +269,7 @@ export const TelescopeControlPanel: React.FC<TelescopeControlPanelProps> = ({
                             slewRate={slewRate}
                             onSetSlewRate={handleSlewRateChange}
                             onStop={onStop}
+                            stopDisabled={safetyDisabled}
                         />
                         <CoordinateSlew disabled={mountGate.disabled} onSlew={onSlewToCoordinates} />
                     </CommandGate>

@@ -1,37 +1,47 @@
 /**
- * @fileoverview Tests of target selection in the Observatory Manager: a click selects the target
- * (one highlighted row, and Slew to Target and Start Alignment both use it), and
- * the buttons are off with a reason when no target is picked.
+ * @fileoverview Tests of the target picker on the Mount tab of the Observatory Manager: it lists the
+ * library's targets, is searched by typing, and sets the app's shared target, which Slew to Target and
+ * Start Alignment both use. The buttons are off while no target is picked.
  */
 
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 
 const { slewToTargetMock, startAlignmentMock, fetchTargetObjectMock, targetState } = vi.hoisted(() => ({
     slewToTargetMock: vi.fn(async (_id: string) => true),
     startAlignmentMock: vi.fn(async (_ra: string, _dec: string) => true),
     fetchTargetObjectMock: vi.fn(async (_id: string) => ({ ra: '16h 41m 42s', dec: '+36d 27m 36s' })),
-    targetState: { selected: 'Alnath' as string | undefined, pending: 'Alnath' as string | undefined },
+    targetState: {
+        selected: 'Alnath' as string | undefined, pending: 'Alnath' as string | undefined,
+        sharedSelected: undefined as string | undefined, sharedPending: undefined as string | undefined,
+    },
 }));
 
-vi.mock('../../common/services/backendApi', () => ({ callBackend: vi.fn() }));
+vi.mock('../../common/services/backendApi', () => ({
+    callBackend: async (method: string) => {
+        if (method === 'performance:query') return [];
+        if (method === 'calibration:query') return { detail: 'counts', darks: [], biases: [], flats: [], camera_totals: [] };
+        if (method === 'observatory:get_active_telescope') return { id: 't1', name: 'Scope', focal_length_mm: 500 };
+        if (method === 'observatory:safety_status') return { delegation_policy: { id: 'p', capability_delegations: [] } };
+        throw new Error(`unexpected ${method}`);
+    },
+}));
+vi.mock('../../common/components/IngestFramesModal', () => ({ IngestFramesModal: () => null }));
+vi.mock('../../common/hooks/useIngestionManager', () => ({ useIngestionManager: () => ({ isActive: false }) }));
+vi.mock('../panels/GuidingStatusPanel', () => ({
+    GuidingTrendsPlot: () => <div>trends</div>,
+    GuidingTargetPlot: () => <div>target</div>,
+}));
 vi.mock('../../common/services/telescope/motionService', () => ({
     slewToTarget: slewToTargetMock,
     parkTelescope: vi.fn(), unparkTelescope: vi.fn(), abortTelescopeMotion: vi.fn(),
     setTelescopeTracking: vi.fn(), moveTelescope: vi.fn(), setTelescopeSlewRate: vi.fn(),
 }));
 vi.mock('../../common/services/alignmentApi', () => ({ startAlignment: startAlignmentMock, stopAlignment: vi.fn() }));
-vi.mock('../../common/services/targetService', () => ({ createTarget: vi.fn(), fetchTargetObject: fetchTargetObjectMock }));
-vi.mock('../ControlPanel', () => ({
-    ControlPanel: (props: { onStartAlignment?: () => void; startAlignmentBlockedReason?: string | null }) => (
-        <button disabled={Boolean(props.startAlignmentBlockedReason)} title={props.startAlignmentBlockedReason ?? ''} onClick={() => props.onStartAlignment?.()}>
-            Start Alignment
-        </button>
-    ),
-}));
+vi.mock('../../common/services/targetService', () => ({ fetchTargetObject: fetchTargetObjectMock }));
 vi.mock('../IndiStatusPanel', () => ({ IndiStatusPanel: () => <div>Devices</div> }));
 vi.mock('../../common/hooks/useTelescopeStatus', () => ({
     useTelescopeStatus: () => ({ trackingStatus: 'Idle', telemetry: { alignmentAttempts: [], guidingHistory: [] } }),
@@ -42,6 +52,8 @@ vi.mock('../../common/context/TargetContext', () => ({
     useTargetContext: () => {
         const [selected, setSelected] = React.useState(targetState.selected);
         const [pending, setPending] = React.useState(targetState.pending);
+        targetState.sharedSelected = selected;
+        targetState.sharedPending = pending;
         return {
             selectedTarget: selected, pendingTarget: pending, setPendingTarget: setPending,
             setSelectedTarget: setSelected, reloadKey: 0, forceReload: () => undefined,
@@ -51,15 +63,9 @@ vi.mock('../../common/context/TargetContext', () => ({
 vi.mock('../../common/context/RemoteStatusContext', () => ({ useRemoteStatusContext: () => ({ remoteTargets: [] }) }));
 vi.mock('../../common/hooks/useTargetListLogic', () => ({
     useTargetListLogic: () => ({
-        items: [
-            { id: 'Alnath', value: 'Alnath', label: 'Alnath' },
-            { id: 'M 13', value: 'M 13', label: 'M 13' },
-        ],
-        filterPanel: {}, filterText: '', setFilterText: () => undefined, isLoading: false,
+        targets: [{ id: 'NGC_7331', name: 'NGC 7331' }, { id: 'M_13', name: 'M 13' }, { id: 'M_9' }, 'Alnath'],
     }),
 }));
-vi.mock('../../common/radioList/TargetListFilterPanel', () => ({ TargetListFilterPanel: () => null }));
-vi.mock('../../common/components/AddTargetModal', () => ({ AddTargetModal: () => null }));
 vi.mock('../../common/hooks/useCommandAvailability', () => ({
     useCommandAvailability: () => ({ canCommand: true, reason: '', canCommandCapability: () => true, reasonForCapability: () => '' }),
 }));
@@ -68,6 +74,7 @@ vi.mock('../../common/hooks/useEquipmentConfiguration', () => ({
 }));
 
 import { ObservatoryManager } from '../ObservatoryManager';
+import { targetOptions } from '../panels/TargetSlewRow';
 
 /**
  * Renders the Observatory Manager inside a fresh query client.
@@ -86,27 +93,60 @@ beforeEach(() => {
     targetState.pending = 'Alnath';
 });
 
-describe('Observatory Manager target selection', () => {
-    /** One click leaves exactly one row selected and the buttons use that target. */
-    it('selects the clicked target and uses it for the buttons', async () => {
+/**
+ * Opens the target picker.
+ * @param user The user-event instance.
+ * @return The queries scoped to its menu.
+ */
+async function openPicker(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole('button', { name: /^Target:/ }));
+    return within(screen.getByRole('group', { name: 'Target' }));
+}
+
+describe('Observatory Manager target picker', () => {
+    /** The picker shows the app's target and lists the library in name order, outside the panel so nothing clips it. */
+    it('shows the picked target and lists the library', async () => {
+        const user = userEvent.setup();
         renderDisplay();
-        await userEvent.click(screen.getByText('M 13'));
-        const selectedRows = document.querySelectorAll('.selectable-list__item--selected');
-        expect(selectedRows).toHaveLength(1);
-        expect(selectedRows[0]?.textContent).toContain('M 13');
-        await userEvent.click(screen.getByRole('button', { name: 'Slew to Target' }));
-        expect(slewToTargetMock).toHaveBeenCalledWith('M 13');
-        await userEvent.click(screen.getByRole('button', { name: 'Start Alignment' }));
-        expect(fetchTargetObjectMock).toHaveBeenCalledWith('M 13');
+        expect(screen.getByRole('button', { name: 'Target: Alnath' })).toBeTruthy();
+        const menu = await openPicker(user);
+        expect(menu.getAllByRole('button').map((entry) => entry.textContent)).toEqual(['Alnath', 'M 9', 'M 13', 'NGC 7331']);
+        expect(screen.getByRole('group', { name: 'Target' }).parentElement).toBe(document.body);
+    });
+
+    /** A target found by typing becomes the shared target, and both buttons use it. */
+    it('picks a target by typing and uses it to slew and to align', async () => {
+        const user = userEvent.setup();
+        renderDisplay();
+        const menu = await openPicker(user);
+        await user.type(menu.getByRole('searchbox', { name: 'Search Target' }), 'm13');
+        await user.click(menu.getByRole('button', { name: 'M 13' }));
+        expect(targetState.sharedSelected).toBe('M_13');
+        expect(targetState.sharedPending).toBe('M_13');
+        expect(screen.getByRole('button', { name: 'Target: M 13' })).toBeTruthy();
+        await user.click(screen.getByRole('button', { name: 'Slew to Target' }));
+        expect(slewToTargetMock).toHaveBeenCalledWith('M_13');
+        await user.click(screen.getByRole('button', { name: 'Start Alignment' }));
+        expect(fetchTargetObjectMock).toHaveBeenCalledWith('M_13');
         expect(startAlignmentMock).toHaveBeenCalledWith('16h 41m 42s', '+36d 27m 36s');
     });
 
-    /** With no target the buttons are off and say why. */
-    it('turns the buttons off with a reason when no target is picked', () => {
+    /** With no target both buttons are off, and picking one turns them on. */
+    it('keeps the buttons off until a target is picked', async () => {
         targetState.selected = undefined;
         targetState.pending = undefined;
+        const user = userEvent.setup();
         renderDisplay();
         expect(screen.getByRole('button', { name: 'Slew to Target' })).toBeDisabled();
         expect(screen.getByRole('button', { name: 'Start Alignment' })).toBeDisabled();
+        const menu = await openPicker(user);
+        await user.click(menu.getByRole('button', { name: 'NGC 7331' }));
+        expect(screen.getByRole('button', { name: 'Slew to Target' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Start Alignment' })).toBeEnabled();
+    });
+
+    /** A picked target that the library does not list is still named, so Slew to Target is never a guess. */
+    it('names a target that the library does not list', () => {
+        expect(targetOptions(['M_13'], 'Comet_X').map((option) => option.label)).toEqual(['Comet X', 'M 13']);
     });
 });

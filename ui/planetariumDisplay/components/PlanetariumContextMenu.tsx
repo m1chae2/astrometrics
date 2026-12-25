@@ -11,6 +11,7 @@
 import React, { useEffect, useRef } from 'react';
 import { PlanetariumSource } from '../../common/types/planetariumTypes';
 import { slewTelescope } from '../../common/services/telescope/motionService';
+import { useOptionalAstrometrics } from '../../common/context/AstrometricsContext';
 import { navigateToElement } from '../../common/utils/displayCoordinator';
 import { InfoButton } from '../../common/components/InfoButton';
 import { useCommandAvailability } from '../../common/hooks/useCommandAvailability';
@@ -45,9 +46,11 @@ interface Props {
  */
 export const PlanetariumContextMenu: React.FC<Props> = ({ source, x, y, telescopeConnected, onClose }) => {
   const menuRef = useRef<HTMLDivElement>(null);
-  // The app never commands the mount while Ekos is in control (or while that is unknown).
+  // The app never commands the mount while another program is in control (or while that is unknown),
+  // or while a session runs or is paused.
   const availability = useCommandAvailability();
-  const slewDisabled = !availability.canCommand;
+  const isSessionRunning = !!useOptionalAstrometrics()?.session?.controlsLocked;
+  const slewDisabled = !availability.canCommand || isSessionRunning;
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent | PointerEvent) => {
@@ -148,7 +151,7 @@ export const PlanetariumContextMenu: React.FC<Props> = ({ source, x, y, telescop
           >
             Slew Telescope Here
           </Button>
-          {slewDisabled && <InfoButton label="Why unavailable?" text={availability.reason} />}
+          {slewDisabled && <InfoButton label="Why unavailable?" text={isSessionRunning ? 'A session is running or paused.' : availability.reason} />}
         </>
       )}
     </div>

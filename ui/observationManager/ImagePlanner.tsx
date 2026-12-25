@@ -3,7 +3,7 @@
  * @description The Image Planner panel: choose frame type, count, filter, exposure and delay, add the
  * row to the observation's list, or take one test image. The filter list is the observatory's configured
  * filters, shown by their short names (L, SPEC). Test image is a device command, so the
- * parent can grey it (with a visible reason) while Ekos controls the equipment.
+ * parent can grey it (with a visible reason) while another program controls the equipment.
  */
 import React, { useState, useEffect } from 'react';
 import { NumberInput } from '../common/components/NumberInput';
@@ -150,6 +150,7 @@ export const ImagePlanner: React.FC<ImagePlannerProps> = ({
                         options={FRAME_TYPE_OPTIONS}
                         selectedId={type}
                         onSelect={(id) => update({ type: id ?? 'Light' })}
+                        fill
                     />
                 </ParameterRow>
 
@@ -169,10 +170,11 @@ export const ImagePlanner: React.FC<ImagePlannerProps> = ({
                             options={shownFilters.map((value) => ({ id: value, label: filterLabel(value) }))}
                             selectedId={filter}
                             onSelect={(id) => update({ filter: id ?? filter })}
+                            fill
                         />
                     </ParameterRow>
 
-                    <ParameterRow label="Exposure">
+                    <ParameterRow label="Exposure" unit="s">
                         <NumberInput
                             width="short"
                             min="0.0"
@@ -182,7 +184,7 @@ export const ImagePlanner: React.FC<ImagePlannerProps> = ({
                         />
                     </ParameterRow>
 
-                    <ParameterRow label="Delay">
+                    <ParameterRow label="Delay" unit="s">
                         <NumberInput
                             width="short"
                             min="0"

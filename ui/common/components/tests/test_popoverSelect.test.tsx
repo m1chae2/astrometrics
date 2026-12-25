@@ -131,4 +131,37 @@ describe('PopoverSelect compact menu', () => {
         expect(menu.className).toContain('popover__menu--roomy');
         expect(menu.querySelector('.popover__heading')).toBeNull();
     });
+
+    /** The search box takes the focus and narrows the list; spaces, underscores and case are ignored. */
+    it('narrows a searchable list as the user types', async () => {
+        const user = userEvent.setup();
+        const targets = [{ id: 'M_13', label: 'M 13' }, { id: 'NGC_7331', label: 'NGC 7331' }];
+        render(<PopoverSelect label="Target" options={targets} selectedId={null} onSelect={() => undefined} searchable />);
+        await user.click(screen.getByRole('button', { name: 'Target: Choose' }));
+        const menu = within(screen.getByRole('group', { name: 'Target' }));
+        const search = menu.getByRole('searchbox', { name: 'Search Target' });
+        expect(document.activeElement).toBe(search);
+        await user.type(search, 'm13');
+        expect(menu.getAllByRole('button').map((entry) => entry.textContent)).toEqual(['M 13']);
+        await user.clear(search);
+        await user.type(search, 'zzz');
+        expect(menu.queryAllByRole('button')).toEqual([]);
+        expect(menu.getByText('No match')).toBeTruthy();
+    });
+
+    /** Enter picks the first match, closes the menu and puts the focus back; the next search starts empty. */
+    it('picks the first match with Enter', async () => {
+        const user = userEvent.setup();
+        const onSelect = vi.fn();
+        const targets = [{ id: 'M_13', label: 'M 13' }, { id: 'NGC_7331', label: 'NGC 7331' }];
+        render(<PopoverSelect label="Target" options={targets} selectedId={null} onSelect={onSelect} searchable />);
+        const button = screen.getByRole('button', { name: 'Target: Choose' });
+        await user.click(button);
+        await user.keyboard('733{Enter}');
+        expect(onSelect).toHaveBeenCalledWith('NGC_7331');
+        expect(screen.queryByRole('group', { name: 'Target' })).toBeNull();
+        expect(document.activeElement).toBe(button);
+        await user.click(button);
+        expect((screen.getByRole('searchbox', { name: 'Search Target' }) as HTMLInputElement).value).toBe('');
+    });
 });

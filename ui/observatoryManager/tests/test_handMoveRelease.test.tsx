@@ -27,7 +27,7 @@ import { useObservatoryControl } from '../hooks/useObservatoryControl';
  * Renders the hook and returns its command handlers.
  * @return The handlers.
  */
-const renderHandlers = () => renderHook(() => useObservatoryControl(vi.fn())).result.current.handlers;
+const renderHandlers = () => renderHook(() => useObservatoryControl()).result.current.handlers;
 
 describe('hand move release', () => {
   beforeEach(() => {

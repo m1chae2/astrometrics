@@ -19,7 +19,6 @@ from wayfindinglib.drivers.butler import DiskButler, PlanRecords
 from wayfindinglib.models.equipment_and_site.enclosure import Enclosure, EnclosureType
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
 from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredPackage
-from wayfindinglib.models.session.guide_star_loss import GuideStarLossEvent
 
 
 @pytest.fixture
@@ -82,17 +81,6 @@ def test_enclosure_round_trips_enum_fields(isolated_butler: DiskButler) -> None:
     isolated_butler.put(enclosure, "enclosure", {"id": "roof1"})
     loaded = isolated_butler.get("enclosure", {"id": "roof1"})
     assert loaded.enclosure_type == EnclosureType.ROLL_OFF_ROOF
-
-
-def test_guide_star_loss_event_round_trips(isolated_butler: DiskButler) -> None:
-    """Verify a GuideStarLossEvent round-trips with identical fields."""
-    event = GuideStarLossEvent(id="loss1", run_id="run1", comparison_input_id="frame1", reacquire_attempts=2)
-    isolated_butler.put(event, "guide_star_loss_event", {"id": "loss1"})
-
-    loaded = isolated_butler.get("guide_star_loss_event", {"id": "loss1"})
-    assert loaded is not None
-    assert loaded.reacquire_attempts == 2
-    assert loaded.recovered is False
 
 
 def test_disk_butler_implements_the_shared_abstract_butler(isolated_butler: DiskButler) -> None:

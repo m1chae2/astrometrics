@@ -8,8 +8,8 @@ Terms are defined in the [glossary](../documentation/Glossary.md).
 
 1. **Read the choice.** A launcher starts first and reads which observatory was chosen. For the real telescope it starts the app's backend and does nothing more.
 2. **Build a world.** A *world* is one temporary folder for the session. It holds copies of the databases and shows the real frames read only. The finished copies are kept for the next start, which uses them again while the real databases are unchanged. They take as much disk space as the databases.
-3. **Fit the simulators.** The recorded nights show how the real telescope behaves. The simulated mount and cameras are set to match. The measurements are kept, and read again only when the recorded data, the settings or the code change. So the first start after new data takes longer.
-4. **Start the stand-ins.** A *stand-in* takes the place of a real device or computer. The INDI simulators play the devices, and a folder plays the telescope computer. The real guiding program PHD2 runs on a hidden screen; if it cannot start, a stand-in plays a recorded guide log.
+3. **Fit the simulators.** The recorded nights show how the real telescope behaves. The simulated mount and cameras are set to match. The guide speed is the middle value over all nights with a good calibration. A repeating error is simulated only when the runs agree on one. The measurements are kept, and read again only when the recorded data, the settings or the code change. So the first start after new data takes longer.
+4. **Start the stand-ins.** The mount points at a library target that is up. A *stand-in* takes the place of a real device or computer. The INDI simulators play the devices, and a folder plays the telescope computer. The real guiding program PHD2 runs on a hidden screen; if it cannot start, a stand-in plays a recorded guide log.
 5. **Run the app.** The backend runs as it would at a real telescope. For a target with real frames, the camera can deliver those instead of drawn ones.
 6. **Clean up.** When the backend ends, the launcher stops the stand-ins and deletes the world's library.
 
@@ -21,9 +21,21 @@ Terms are defined in the [glossary](../documentation/Glossary.md).
 - **Drawn frames are marked.** Their noise and depth do not describe a real sky, so their quality measurements carry a warning.
 - **The app does not depend on this folder.** A change to the app must also help a real observatory.
 
+## Star brightness
+
+The fit sets the main camera so that a star is as bright as in the real frames. A short frame then shows about as many stars as a real one. The guide camera keeps its own values, because guiding works with them. The simulators draw no photon noise, so the noise of a 3 second sky is added to the read noise; longer frames are cleaner than real ones.
+
+## Focus drift
+
+The focuser temperature starts at 15 °C and falls by 1.5 °C each hour, as on the recorded nights. The best focus moves with it, by the amount the recorded nights give (7.2 focuser steps per °C without them). Stars widen away from best focus, so Ekos can run a real autofocus. For a short test, set `ASTROMETRICS_SIMULATOR_FOCUS_SPEED_UP` before the backend starts: 20 makes the temperature fall 20 times as fast.
+
+A defocused star stays a round blur, grows too fast far from focus, and every filter has the same best focus.
+
 ## The operator step
 
 At a real telescope, a person calibrates the guider, measures the focus and gives the app command of the devices. The launcher does this instead. It saves made-up calibrations before the INDI simulators start, gives the app command once the backend answers, and then starts guiding.
+
+PHD2 measures how the mount moves (its *calibration*) before the first guiding. The launcher keeps one for each side of the pier (the side of the mount the telescope is on). The next start uses the one for its side again, while the guide optics, the guide speed and the devices are the same. PHD2 then guides at once. If it cannot settle, it calibrates anew.
 
 ## Running it
 
@@ -47,8 +59,12 @@ The INDI programs are required. PHD2, `xvfb-run` and the `gsc` star catalog are 
 | `settings.py`, `device_settings.py` | The settings of the world and of the simulated devices |
 | `library_copy.py`, `path_guard.py`, `kept_copy.py` | The temporary library, the check that its paths stay inside it, and the copy kept for the next start |
 | `fit/` | Turns recorded nights into simulator settings |
+| `standin_gsc.sh` | Stands in front of the star catalog, so that the main camera draws faint stars |
+| `app_exposures.py` | Tells the app's own exposures from those of Ekos, which are not filed |
+| `focus_drift.py` | Cools the focuser and moves the best focus, so that stars widen until the next autofocus |
 | `exposure_driver.py`, `goto_scatter.py`, `frame_source.py` | Take exposures, vary the pointing error, and deliver real frames |
 | `phd2_launch.py`, `guiding_operator.py`, `simulated_calibration.py` | Start PHD2, bring it to guiding, and record the calibrations |
+| `phd2_calibration.py` | Keeps PHD2's calibration for the next start |
 | `mock_phd2.py`, `guide_log_replay.py`, `guide_log_sample.txt` | The stand-in for PHD2 and the guide log it plays |
 | `night_replay.py`, `replay_driver.py` | Play back part of a real night, for the performance measurements |
 | `observatory_guard.py`, `connection_guard.py`, `real_folders.py` | The safety checks |

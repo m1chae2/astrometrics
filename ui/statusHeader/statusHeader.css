@@ -263,6 +263,10 @@
   background-color: var(--danger-red, var(--danger-red));
 }
 
+.header__status-dot--finished {
+  background-color: var(--text-muted);
+}
+
 .header__status-dot--unknown {
   background-color: var(--warning-amber, var(--warning-orange));
 }
@@ -346,6 +350,10 @@
 
 .header__telemetry-value--parked {
   color: var(--white, var(--white));
+}
+
+.header__telemetry-value--high {
+  color: var(--status-yellow);
 }
 
 .header__telemetry-value--exposing {

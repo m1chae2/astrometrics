@@ -32,7 +32,7 @@ from astropy.coordinates import SkyCoord
 from astropy.time import Time
 from pydantic import ValidationError
 
-from astrometricslib import SkyPosition
+from astrometricslib import FilterType, SkyPosition
 from astrometricslib.exceptions import (
     AstrometricsError,
     ConfigurationError,
@@ -693,6 +693,54 @@ def _equivalent_filter_name(filter_name: str, known_filters: list[str]) -> str |
     return None
 
 
+def wheel_slot(context: ControlContext, filter_type: FilterType, names: list[str]) -> str | None:
+    """Find the wheel's own name for a planned filter.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the equipment's filter settings.
+    filter_type : `FilterType`
+        The planned filter.
+    names : `list` [`str`]
+        The names the wheel reports.
+
+    Returns
+    -------
+    name : `str` or `None`
+        The slot's name. With two slots for one filter, the one that the
+        active equipment's filter settings name. `None` when the wheel has no
+        such filter.
+    """
+    wanted = normalize_filter(filter_type)
+    found = [name for name in names if name and normalize_filter(name) == wanted]
+    if len(found) < 2:
+        return found[0] if found else None
+    setups = context.config.get_observatory_setups()
+    setup = setups.setup_named(setups.active_setup_name or "")
+    preferred = list(setup.filter_names) if setup is not None else []
+    if not preferred:
+        listed = context.config.app_config.get("Observatory.Filters", "available", fallback="")
+        preferred = [name.strip() for name in listed.split(",")]
+    folded = [name.casefold() for name in preferred]
+    return next((name for name in found if name.casefold() in folded), found[0])
+
+
+def read_filter_names(context: ControlContext) -> list[str] | None:
+    """Read the wheel's slot names, without failing.
+
+    Returns
+    -------
+    names : `list` [`str`] or `None`
+        `None` when they cannot be read.
+    """
+    try:
+        return filter_names(context) or None
+    except (AstrometricsError, OSError, *INDI_ERRORS) as error:
+        logger.info("The filter wheel's names could not be read: %s", error)
+        return None
+
+
 def move_focuser(context: ControlContext, steps: int) -> None:
     """Move the focuser by a number of steps. Requires `AUTOFOCUS`.
 
@@ -929,6 +977,23 @@ def guide_image(context: ControlContext) -> Any:
         The last image data the guide camera sent.
     """
     return _run_sync(context.guide_camera_driver.get_last_image())
+
+
+def guide_camera_gain(context: ControlContext) -> float | None:
+    """Read the gain the guide camera reports. A read.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the mount driver.
+
+    Returns
+    -------
+    gain : `float` or `None`
+        `None` when the driver cannot say or no guide camera reports a gain.
+    """
+    read = getattr(context.driver, "get_guide_camera_gain", None)
+    return None if read is None else read()
 
 
 def drain_external_pulses(context: ControlContext) -> list[dict[str, Any]]:

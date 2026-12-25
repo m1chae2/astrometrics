@@ -33,7 +33,7 @@ import numpy as np
 from astropy.coordinates import AltAz, SkyCoord, get_body, get_sun
 from astropy.time import Time
 
-from astrometricslib import StellarObject, Target
+from astrometricslib import StellarObject, Target, Telescope
 from astrometricslib.arguments import to_epoch_seconds
 from astrometricslib.exceptions import InvalidArgumentError
 from wayfindinglib.models.planning.sky_source import SkySource
@@ -58,6 +58,7 @@ from wayfindinglib.tasks.planning_tasks.visibility_operations import (
     meridian_from_hour_angle,
     rise_set_transit,
 )
+from wayfindinglib.tasks.planning_tasks.visibility_tasks import altitude_windows, effective_altitude_floor
 
 logger = logging.getLogger(__name__)
 
@@ -472,6 +473,7 @@ def build_visibility_report(
     minimum_altitude_deg: float,
     horizon_zones: list[HorizonZone],
     timezone_offset_hours: float,
+    telescope: Telescope | None = None,
 ) -> VisibilityReport:
     """Say where each object is at `start`, and over the span to `end`.
 
@@ -495,6 +497,9 @@ def build_visibility_report(
         Blocked sky ranges.
     timezone_offset_hours : `float`
         The UTC offset to write times in.
+    telescope : `Telescope`, optional
+        Its altitude limits, when on, narrow ``observable_from`` and
+        ``observable_until``.
 
     Returns
     -------
@@ -527,6 +532,19 @@ def build_visibility_report(
     altitudes, azimuths = altaz_now.alt.deg, altaz_now.az.deg
     clear_now = altitudes >= _required_altitudes(azimuths, minimum_altitude_deg, horizon_zones)
     sidereal_hours = sky.get_local_sidereal_time(start)
+    floor_deg = max(0.0, minimum_altitude_deg)
+    ceiling_deg = 90.0
+    if telescope is not None:
+        floor_deg = effective_altitude_floor(telescope, floor_deg)
+        if telescope.altitude_limits_enabled:
+            ceiling_deg = telescope.max_altitude_deg
+    windows = altitude_windows(
+        coordinates,
+        sky.location,
+        start,
+        lambda azimuth: _required_altitudes(azimuth, floor_deg, horizon_zones),
+        ceiling_deg,
+    )
 
     for index, (item, (ra_deg, dec_deg)) in enumerate(positioned):
         hour_angle = hour_angle_from_lst(sidereal_hours, ra_deg / 15.0)
@@ -543,6 +561,8 @@ def build_visibility_report(
             rise_utc=rise_set["rise_time"],
             set_utc=rise_set["set_time"],
             transit_utc=rise_set["transit_time"],
+            observable_from=windows[index][0],
+            observable_until=windows[index][1],
         )
         if "meridian" in sections:
             meridian = meridian_from_hour_angle(sky, hour_angle)

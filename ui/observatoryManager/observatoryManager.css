@@ -6,10 +6,15 @@
     height: 100%;
 }
 
-.observatory-display-container.layout--3-col {
-    grid-template-columns: var(--layout-left-col-width) 3fr 1fr;
+/* Two columns: the controls and plots take the width, the status column keeps about the same size. */
+.observatory-display-container.layout--center-right {
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 22vw, var(--layout-right-col-width));
     justify-content: stretch;
 }
+
+/* The right column scrolls in a short window, and a device's settings keep room for a few rows. */
+.indi-management-wrapper { overflow-y: auto; }
+.indi-management-wrapper > .indi-management-wrapper__settings { min-height: 220px; }
 
 .observatory-display__device-panel {
     height: 100%;
@@ -137,7 +142,15 @@
 .observatory-guiding-row .panel__content { display: flex; flex-direction: column; overflow: hidden; }
 .observatory-guiding-row .guiding-status__plot { flex: 1 1 0; min-height: 0; height: auto; }
 .guiding-status__plot--trends { display: flex; flex-direction: column; }
-.guiding-trends__plot-fill { flex: 1 1 0; min-height: 0; }
+.guiding-trends__plot-fill { flex: 1 1 0; min-height: 0; position: relative; }
+/* The N/S and W/E letters in the corners of the guiding plots, inside the axes. */
+.observatory-guiding-tabbed__body .guiding-status__plot { position: relative; }
+.guiding-marks { position: absolute; inset: var(--space-2) var(--space-6) var(--space-6) var(--space-6); pointer-events: none; }
+.guiding-marks__mark { position: absolute; font-size: var(--small-font-size); color: var(--text-muted); }
+.guiding-marks__mark--top-left { top: 0; left: 0; }
+.guiding-marks__mark--top-right { top: 0; right: 0; }
+.guiding-marks__mark--bottom-left { bottom: 0; left: 0; }
+.guiding-marks__mark--bottom-right { bottom: 0; right: 0; }
 .guiding-trends__empty { flex: 1 1 0; display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: var(--compact-font-size); }
 /* Guiding Trends takes three shares of the row and the tabbed panel two, so the Alignment table has room for target names. */
 .observatory-guiding-trends { flex: 3 1 0; }
@@ -156,6 +169,11 @@
 /* Telescope Control tabs: the Alignment and Guiding settings use shorter labels. The panel body scrolls inside itself. */
 .tracking-settings__hint { margin: 0; color: var(--text-muted); font-size: var(--control-font-size); }
 .tracking-settings { --parameter-label-width: 88px; display: flex; flex-direction: column; gap: var(--space-2); }
+
+/* The Mount tab's first row: the target picker takes the width that Slew to Target leaves. */
+.target-slew-row { display: flex; align-items: center; gap: var(--space-2); padding: 0 10px; margin-bottom: var(--space-1); }
+/* The button rows sit a little closer, so that they and the picker fit the panel. */
+.telescope-control-panel .telescope-control { gap: var(--space-1); }
 
 /* The buttons in the headers of Telescope Control and Camera. */
 .telescope-control-panel__header, .park-buttons, .camera-panel__header { display: flex; align-items: center; gap: var(--space-2); }
@@ -212,7 +230,6 @@
 .limit-settings { --parameter-label-width: 150px; gap: var(--space-2); }
 .limit-settings .form-row__label { text-align: left; }
 .limit-settings__rows { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-1); }
-.limit-settings__checkbox { display: flex; align-items: center; gap: var(--space-2); min-height: 24px; font-size: var(--compact-font-size); }
 .limit-settings__fields { display: flex; flex-direction: column; gap: var(--space-2); padding-left: var(--space-1); }
 .limit-settings__telescope { margin: 0; font-size: var(--compact-font-size); color: var(--text-muted); }
 .limit-settings__hint { margin: 0; font-size: var(--compact-font-size); color: var(--text-muted); }
@@ -235,7 +252,6 @@
 .limit-settings--all > .limit-settings__refusal, .limit-settings--all > .limit-settings__hint, .limit-settings--all > .limit-settings__footer { grid-column: 1 / -1; }
 .limit-settings--all .limit-settings__rows { padding-top: 0; gap: 2px; min-width: 0; }
 .limit-settings--all .limit-settings__fields { padding-left: 0; gap: 2px; }
-.limit-settings--all .limit-settings__checkbox { min-height: 24px; }
 .limit-settings--all .form-row__line { min-height: 24px; }
 .limit-settings__footer .limit-settings__telescope { margin-right: auto; }
 .limit-settings__apply { margin-left: auto; }
@@ -251,22 +267,9 @@
 .noise-form__fields label { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--compact-font-size); }
 .noise-form__actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 
-/* Left column: Session (the night picker and the past-night banner), Targets and Controls. The Targets panel takes the
-   height that is left. Its list keeps at least 120px and scrolls, and the panel scrolls if even that does not fit. */
-.observatory-session { display: flex; flex-direction: column; gap: var(--space-2); }
-.observatory-session-panel { flex: 0 0 auto; overflow: visible; }
-/* The Session panel is as tall as its content and never scrolls, so the picker menu can open over the panels below. */
-.observatory-session-panel > .panel__content { flex: 0 0 auto; overflow: visible; }
+/* The banner of a past night, above the Performance numbers. */
 .observatory-night-banner { font-size: var(--compact-font-size); color: var(--status-cyan); }
 .observatory-night-banner:empty { display: none; }
-.observatory-targets-panel > .panel__content { display: flex; flex-direction: column; gap: var(--space-2); overflow: hidden; }
-/* The tab that is showing fills the rest of the panel, so the list takes the full remaining height. */
-.observatory-targets-panel > .panel__content > [role='tabpanel'] { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: var(--space-2); }
-.observatory-targets-tabs { margin-bottom: 0; flex: 0 0 auto; }
-/* The Filter tab scrolls inside itself if its choices are taller than the panel. */
-.observatory-targets-panel .target-list-filter-panel { overflow-y: auto; min-height: 0; }
-.observatory-targets-panel .manager__filter { margin-bottom: 0; }
-.observatory-targets-panel__list { flex: 1 1 0; min-height: 80px; overflow: auto; }
 .guiding-night { flex: 1 1 0; min-height: 0; overflow: auto; font-size: var(--compact-font-size); }
 .guiding-night__numbers { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-2); }
 .guiding-night__numbers dt { color: var(--text-muted); font-size: var(--small-font-size); }

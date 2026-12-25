@@ -1,12 +1,13 @@
 /**
  * @file observationModel.ts
  * @description Small display helpers for observations in the Observation Manager: the confidence
- * and status words, the conversion between the Image Planner's labels and the plan's frame types, and
- * the counts on a card. These functions only format or reshape values; they never rank, group or
+ * and status words, the conversion between the Image Planner's labels and the plan's frame types, the
+ * time a target can be observed, the guiding word, and the counts and rows on a card. These functions only format or reshape values; they never rank, group or
  * decide anything (the library does that).
  */
 import { SuggestionRefreshCounts } from '../common/queries/observationQueryKeys';
-import { DitherConfig, FrameType, Observation } from '../common/types/backendTypes';
+import { CapturedFrames, DitherConfig, FrameType, ObjectVisibility, Observation } from '../common/types/backendTypes';
+import { AltitudeLimits, observableText } from '../common/utils/observableText';
 import type { StatusChipStatus } from '../common/components/StatusChip';
 
 /** Labels shown for each frame type, in the Image Planner's words. */
@@ -92,9 +93,46 @@ export function refreshNoticeText(counts: SuggestionRefreshCounts): string | nul
     return parts.length > 0 ? `Suggestions updated: ${parts.join(', ')}` : null;
 }
 
+/** One exposure row of an observation that still has time to run. */
+export interface UnfinishedRow {
+    /** What the row takes, such as "L 30 s" or "Dark 30 s". */
+    name: string;
+    framesTaken: number;
+    framesPlanned: number;
+    /** The time the row still needs, in seconds. */
+    timeS: number;
+}
+
+/**
+ * Lists the exposure rows that still have pictures to take or are under way.
+ * @param observation The observation.
+ * @return The rows in plan order; none when nothing is left or the library did not say.
+ */
+export function unfinishedRows(observation: Observation): UnfinishedRow[] {
+    return (observation.remaining?.exposures ?? []).flatMap((row, index) => {
+        if (row.frames_taken >= row.frames_planned && row.time_s <= 0) return [];
+        const frameType = observation.plan?.exposures?.[index]?.frameType ?? FrameType.LIGHT;
+        const kind = frameType === FrameType.LIGHT ? filterLabel(row.filter) : labelFromFrameType(frameType);
+        return [{
+            name: `${kind} ${row.exposure_s} s`,
+            framesTaken: row.frames_taken,
+            framesPlanned: row.frames_planned,
+            timeS: row.time_s,
+        }];
+    });
+}
+
+/** The guiding now. */
+export interface GuidingNow {
+    /** The total error in arcseconds, both axes together, the same number as GUIDE in the status header. */
+    errorArcsec: number;
+    /** The backend's judgment, or null when no limit is known. */
+    level: string | null;
+}
+
 /** The word and chip look shown for each status of an observation. */
 const STATUS_DISPLAY: Record<string, { word: string; status: StatusChipStatus }> = {
-    running: { word: 'Imaging now', status: 'info' },
+    running: { word: 'Running', status: 'info' },
     planned: { word: 'Planned', status: 'neutral' },
     suggested: { word: 'Suggested', status: 'info' },
     complete: { word: 'Complete', status: 'ok' },
@@ -110,9 +148,11 @@ const WAITING_FOR_DOWNLOAD = 'Waiting for download';
  * @return The word and the chip status; an unknown status is shown as given.
  */
 export function statusDisplay(
-    observation: Pick<Observation, 'status' | 'reason'>
+    observation: Pick<Observation, 'status' | 'reason' | 'left_out_label'>
 ): { word: string; status: StatusChipStatus } {
-    const { status, reason } = observation;
+    const { status, reason, left_out_label: leftOut } = observation;
+    // Why the night left it behind says more than "Incomplete". Skipping was your choice.
+    if (leftOut) return { word: leftOut, status: leftOut === 'Skipped' ? 'neutral' : 'warning' };
     if (status === 'planned' && reason?.startsWith(WAITING_FOR_DOWNLOAD)) {
         return { word: WAITING_FOR_DOWNLOAD, status: 'info' };
     }
@@ -120,14 +160,28 @@ export function statusDisplay(
 }
 
 /**
- * Counts the planned pictures of the sky, and how many of them are there.
+ * Counts the planned pictures of the sky, and how many of them are there. The library's count of
+ * what is left includes pictures taken but not downloaded yet, so it is used when it is sent.
  * @param observation The observation.
  * @return The two counts. Calibration exposures are left out, because they never join the target.
  */
 export function pictureCounts(observation: Observation): { captured: number; requested: number } {
+    const { remaining } = observation;
+    if (remaining) {
+        // The rows are in plan order, so the plan tells which of them are pictures of the sky.
+        const lightRows = remaining.exposures.filter(
+            (_, index) => (observation.plan?.exposures?.[index]?.frameType ?? FrameType.LIGHT) === FrameType.LIGHT
+        );
+        return {
+            captured: lightRows.reduce((total, row) => total + Math.min(row.frames_taken, row.frames_planned), 0),
+            requested: lightRows.reduce((total, row) => total + row.frames_planned, 0),
+        };
+    }
     const requested = (observation.plan?.exposures ?? [])
         .filter((row) => row.frameType === FrameType.LIGHT)
         .reduce((total, row) => total + row.count, 0);
+    // Null means nothing is left to take. An older backend leaves the field out.
+    if (remaining === null) return { captured: requested, requested };
     const captured = Math.round((observation.captured?.planned_fraction ?? 0) * requested);
     return { captured, requested };
 }
@@ -140,6 +194,68 @@ export function pictureCounts(observation: Observation): { captured: number; req
  */
 export function isPlanFixed(observation: Observation): boolean {
     return !!observation.captured || observation.status === 'running' || !!observation.reason?.startsWith(WAITING_FOR_DOWNLOAD);
+}
+
+/**
+ * Turns a target name into the form used to match it: case, spaces and underscores do not count.
+ * @param name A target name, such as "M_31" or "m 31".
+ * @return The name in that form, such as "m31".
+ */
+export function targetKey(name: string): string {
+    return name.toLowerCase().replace(/[\s_]/g, '');
+}
+
+/**
+ * Writes when a target can be observed. A backend that says when the target is within the
+ * telescope's altitude limits is followed (see `observableText`). An older one gives only when a
+ * target that is up now sets, as a UTC time of day; it is shown as local clock time.
+ * @param target The library's answer for the target, or undefined when it listed none.
+ * @param limits The telescope's altitude limits, or null when they are not known.
+ * @param now The time now.
+ * @return Text such as "Until 2:50 AM", "Sets 10:39 PM" or "Below horizon", or null when not known.
+ */
+export function setTimeText(
+    target: ObjectVisibility | undefined, limits: AltitudeLimits | null, now: Date
+): string | null {
+    if (!target) return 'Below horizon';
+    if (target.observable_from !== undefined) return observableText(target, limits);
+    if (target.set_utc === 'Circumpolar') return 'Up all night';
+    const setsAt = nextSetTime(target.set_utc, now);
+    return setsAt === null ? null : `Sets ${formatAsOfTime(setsAt)}`;
+}
+
+/**
+ * Finds the next moment a target sets.
+ * @param setUtc The setting time the library gives ("HH:MM:SS" in UTC).
+ * @param now The time now.
+ * @return Milliseconds since 1970, or null when the value is not a time of day.
+ */
+export function nextSetTime(setUtc: string, now: Date): number | null {
+    const parts = /^(\d{2}):(\d{2}):(\d{2})$/.exec(setUtc);
+    if (!parts) return null;
+    const [, hours, minutes, seconds] = parts.map(Number);
+    let setsAt = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hours, minutes, seconds);
+    if (setsAt <= now.getTime()) setsAt += 24 * 60 * 60 * 1000;
+    return setsAt;
+}
+
+/**
+ * Writes how many pictures an observation has, and how many of them were set aside.
+ * @param captured What was taken. `frame_count` includes the pictures set aside.
+ * @return Text such as "121 frames, 1 set aside".
+ */
+export function capturedFramesText(captured: CapturedFrames): string {
+    const frames = `${captured.frame_count} ${captured.frame_count === 1 ? 'frame' : 'frames'}`;
+    return captured.frames_excluded > 0 ? `${frames}, ${captured.frames_excluded} set aside` : frames;
+}
+
+/**
+ * Says whether an observation has any exposure to take.
+ * @param observation The observation.
+ * @return True when its plan has at least one exposure row.
+ */
+export function hasExposures(observation: Observation): boolean {
+    return !!observation.plan?.exposures?.length;
 }
 
 /**

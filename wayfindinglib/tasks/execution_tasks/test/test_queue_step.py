@@ -2,13 +2,9 @@
 
 Description: Verifies an entry advances through its full status
 progression recording actual times/frames, an unsafe verdict suspends
-the run issuing no command and a subsequent safe verdict resumes
-it, a required device in FAULT blocks advancement, an unrecovered
-meridian flip fails the entry without disposing actions, a SHADOWED
-capability records divergence and issues zero calls, an AUTHORITATIVE
-capability issues and records nothing, a DELEGATED capability does
-neither, AUTHORITATIVE issues exactly what a SHADOWED run would have
-recorded for the same input, and an entry with too few frames fails.
+the run issuing no command and a subsequent safe verdict resumes it,
+only an AUTHORITATIVE capability issues its action, and an entry with a
+refused slew or too few frames fails.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -24,7 +20,6 @@ from wayfindinglib.models.policy.delegation import (
     DelegationState,
     ObservatoryCapability,
 )
-from wayfindinglib.models.policy.device_state import DeviceRole, DeviceState, DeviceSummaryState
 from wayfindinglib.models.policy.safety import SafetyAssessment, SafetyVerdict
 from wayfindinglib.models.session.package_run_state import (
     PackageRunState,
@@ -36,7 +31,6 @@ from wayfindinglib.tasks.execution_tasks.queue_step import (
     ActionDisposition,
     RunDependencies,
     advance_run,
-    dispose_action,
 )
 
 _NOW = datetime(2026, 8, 5, 4, 0, 0, tzinfo=UTC)
@@ -85,14 +79,10 @@ def _deps(**overrides: Any) -> RunDependencies:
     defaults = {
         "delegation_policy": _policy(),
         "get_safety_assessment": _safe_assessment,
-        "required_device_states": lambda entry: [],
-        "check_meridian_crossing": lambda entry, now: False,
-        "perform_meridian_flip": lambda entry: None,
         "compute_actions": lambda entry: [],
         "capture_outcome": lambda entry: (10, ""),
         "checkpoint": lambda state: None,
         "now": lambda: _NOW,
-        "record_id_factory": lambda: "div-1",
     }
     defaults.update(overrides)
     return RunDependencies(**defaults)
@@ -155,155 +145,29 @@ def test_safe_verdict_resumes_a_suspended_run() -> None:
     assert result.queue[0].status == QueueEntryStatus.COMPLETED
 
 
-def test_device_fault_blocks_entry_advancement() -> None:
-    """Verify a required device in FAULT blocks the entry from advancing."""
-    state = _state()
-    faulted = DeviceState(
-        device_id="mount-1", device_role=DeviceRole.MOUNT, summary_state=DeviceSummaryState.FAULT
-    )
-    deps = _deps(required_device_states=lambda entry: [faulted])
-
-    result = advance_run(state, deps)
-
-    assert result.queue[0].status == QueueEntryStatus.PENDING
-    assert "FAULT" in result.queue[0].status_detail
-
-
-def test_meridian_flip_failure_fails_entry_without_disposing_actions() -> None:
-    """Verify an unrecovered flip fails the entry and skips disposition."""
-    from wayfindinglib.models.session.meridian_flip import MeridianFlipOutcome
-
-    state = _state()
-    issue_calls = []
-    failed_flip = MeridianFlipOutcome(
-        id="flip-1",
-        observation_id="entry-1",
-        hour_angle_at_trigger_deg=1.0,
-        resumed=False,
-        failure_detail="flip did not resume",
-    )
+@pytest.mark.parametrize(
+    ("delegation", "expected_calls"),
+    [
+        (DelegationState.AUTHORITATIVE, [True]),
+        (DelegationState.SHADOWED, []),
+        (DelegationState.DELEGATED, []),
+    ],
+)
+def test_only_an_authoritative_capability_issues_its_action(
+    delegation: DelegationState, expected_calls: list[bool]
+) -> None:
+    """Verify the delegation policy decides whether the action is sent."""
+    issue_calls: list[bool] = []
     deps = _deps(
-        check_meridian_crossing=lambda entry, now: True,
-        perform_meridian_flip=lambda entry: failed_flip,
+        delegation_policy=_policy(MOUNT_CONTROL=delegation),
         compute_actions=lambda entry: [
             ActionDisposition(ObservatoryCapability.MOUNT_CONTROL, issue=lambda: issue_calls.append(True))
         ],
     )
 
-    result = advance_run(state, deps)
+    advance_run(_state(), deps)
 
-    assert result.queue[0].status == QueueEntryStatus.FAILED
-    assert result.queue[0].status_detail == "flip did not resume"
-    assert len(result.meridian_flips) == 1
-    assert issue_calls == []
-
-
-def test_shadowed_capability_records_divergence_and_issues_nothing() -> None:
-    """Verify SHADOWED produces a divergence record and issues zero calls."""
-    state = _state()
-    issue_calls = []
-    disposition = ActionDisposition(
-        ObservatoryCapability.PLATE_SOLVE_ALIGNMENT,
-        issue=lambda: issue_calls.append(True),
-        compute_intent=lambda: 10.0,
-        observe=lambda: 9.7,
-        comparison_input_id="frame-1",
-        tolerance=1.0,
-        divergence_unit="arcsec",
-    )
-    deps = _deps(
-        delegation_policy=_policy(PLATE_SOLVE_ALIGNMENT=DelegationState.SHADOWED),
-        compute_actions=lambda entry: [disposition],
-    )
-
-    result = advance_run(state, deps)
-
-    assert issue_calls == []
-    assert len(result.divergence_records) == 1
-    record = result.divergence_records[0]
-    assert record.intended_value == pytest.approx(10.0)
-    assert record.observed_value == pytest.approx(9.7)
-    assert record.within_tolerance is True
-
-
-def test_authoritative_capability_issues_and_records_nothing() -> None:
-    """Verify AUTHORITATIVE issues the action and records no divergence."""
-    state = _state()
-    issue_calls = []
-    disposition = ActionDisposition(
-        ObservatoryCapability.PLATE_SOLVE_ALIGNMENT,
-        issue=lambda: issue_calls.append(True),
-        compute_intent=lambda: 10.0,
-        observe=lambda: 9.7,
-        comparison_input_id="frame-1",
-        tolerance=1.0,
-        divergence_unit="arcsec",
-    )
-    deps = _deps(
-        delegation_policy=_policy(PLATE_SOLVE_ALIGNMENT=DelegationState.AUTHORITATIVE),
-        compute_actions=lambda entry: [disposition],
-    )
-
-    result = advance_run(state, deps)
-
-    assert issue_calls == [True]
-    assert result.divergence_records == []
-
-
-def test_delegated_capability_neither_issues_nor_records() -> None:
-    """Verify a DELEGATED capability issues nothing and records nothing."""
-    state = _state()
-    issue_calls = []
-    disposition = ActionDisposition(
-        ObservatoryCapability.PLATE_SOLVE_ALIGNMENT,
-        issue=lambda: issue_calls.append(True),
-        compute_intent=lambda: 10.0,
-        observe=lambda: 9.7,
-        comparison_input_id="frame-1",
-        tolerance=1.0,
-        divergence_unit="arcsec",
-    )
-    deps = _deps(compute_actions=lambda entry: [disposition])  # default policy: DELEGATED
-
-    result = advance_run(state, deps)
-
-    assert issue_calls == []
-    assert result.divergence_records == []
-
-
-def test_authoritative_issues_exactly_what_shadowed_would_have_recorded() -> None:
-    """Verify AUTHORITATIVE issues the same intent a SHADOWED run recorded."""
-    shadowed_intent_seen = []
-    authoritative_intent_seen = []
-
-    def make_disposition(sink: list[float]) -> ActionDisposition:
-        return ActionDisposition(
-            ObservatoryCapability.AUTOFOCUS,
-            issue=lambda: None,
-            compute_intent=lambda: 5000.0,
-            observe=lambda: sink.append(5000.0) or 5000.0,
-            comparison_input_id="sweep-1",
-            tolerance=50.0,
-            divergence_unit="steps",
-        )
-
-    shadowed_policy = _policy(AUTOFOCUS=DelegationState.SHADOWED)
-    shadowed_record = dispose_action(
-        make_disposition(shadowed_intent_seen), shadowed_policy, "run-1", "entry-1", "div-1"
-    )
-
-    authoritative_policy = _policy(AUTOFOCUS=DelegationState.AUTHORITATIVE)
-    issued = []
-    authoritative_disposition = ActionDisposition(
-        ObservatoryCapability.AUTOFOCUS,
-        issue=lambda: authoritative_intent_seen.append(5000.0) or issued.append(5000.0),
-        compute_intent=lambda: 5000.0,
-    )
-    dispose_action(authoritative_disposition, authoritative_policy, "run-1", "entry-1", "div-2")
-
-    assert shadowed_record.intended_value == pytest.approx(5000.0)
-    assert issued == [5000.0]
-    assert shadowed_record.intended_value == pytest.approx(issued[0])
+    assert issue_calls == expected_calls
 
 
 def test_a_refused_slew_fails_the_entry_and_takes_no_frames() -> None:

@@ -1,7 +1,7 @@
 /**
  * @file CameraPanel.tsx
  * @description The Camera panel: the camera's cooling beside the focuser and filter, and under them a graph of
- * both temperatures since the app was opened.
+ * both temperatures since the app was opened. The graph is left out when no temperature was read lately.
  */
 
 import React, { useMemo } from 'react';
@@ -21,6 +21,9 @@ const TEMPERATURE_LINES = [
     { name: 'Camera', token: '--accent-sky', key: 'cameraC' },
     { name: 'Focuser', token: '--plot-orange', key: 'focuserC' },
 ] as const;
+
+/** After this many seconds with no temperature, the graph is no longer current: six readings were missed. */
+const STALE_AFTER_SECONDS = 180;
 
 export interface CameraPanelProps {
     /** Whether the cooler may be set, and why not. */
@@ -47,6 +50,10 @@ export const CameraPanel: React.FC<CameraPanelProps> = ({ cooling, focuser, filt
             values: history.map((sample) => sample[key]) as number[],
             timestamps: history.map((sample) => sample.time),
         })), [history]);
+
+    const newestTime = history[history.length - 1]?.time ?? 0;
+    const isCurrent = history.some((sample) => sample.time > newestTime - STALE_AFTER_SECONDS
+        && (sample.cameraC !== null || sample.focuserC !== null));
 
     // The header explains the first part that is off.
     const blocked = [cooling, focuser, filter].find((gate) => gate.disabled);
@@ -80,7 +87,7 @@ export const CameraPanel: React.FC<CameraPanelProps> = ({ cooling, focuser, filt
                     </CommandGate>
                 </section>
             </div>
-            {lines.length > 0 && (
+            {isCurrent && lines.length > 0 && (
                 <figure className="camera-panel__graph" aria-label="Temperature since the app was opened">
                     <figcaption>
                         <span>Temperature (°C)</span>

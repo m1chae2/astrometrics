@@ -37,8 +37,8 @@ class SafetyControl(ControlChild):
         ``"monitor"`` moves the capabilities to `DELEGATED`: another
         program, such as Ekos, runs the equipment, and this app sends
         nothing. This always fully succeeds. ``"shadow"`` moves them to
-        `SHADOWED`: the app works out what it would do, next to the program
-        in charge, and commands nothing. ``"control"`` moves them toward
+        `SHADOWED`: the step a correction passes through before control. The
+        app commands nothing. ``"control"`` moves them toward
         `AUTHORITATIVE`: the app commands. A correction (alignment, guiding,
         focus) must be shadowed first, and capture needs all three. A
         capability that may not move yet is listed in ``rejected`` with the

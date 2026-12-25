@@ -26,6 +26,8 @@ import { Skeleton } from '../../common/components/Skeleton';
 interface FramingPanelProps {
   /** The chosen target's name, or null when none is chosen. */
   targetName: string | null;
+  /** The target's id in the library, when it is there. The backend finds targets by id, not by common name. */
+  libraryId?: string;
   /** The chosen target's center in degrees, or null when none is chosen. */
   center: { ra: number; dec: number } | null;
   /** Called with the corners to outline on the sky map (empty when the panel is closed). */
@@ -56,7 +58,7 @@ function parseNumber(text: string, fallback: number): number {
  * @param props The target, its center, whether it is open, and the callbacks for the corners to draw and for closing.
  * @returns The panel.
  */
-export const FramingPanel: React.FC<FramingPanelProps> = ({ targetName, center, onFramingPanelsChange, isOpen, onClose }) => {
+export const FramingPanel: React.FC<FramingPanelProps> = ({ targetName, libraryId, center, onFramingPanelsChange, isOpen, onClose }) => {
   const idPrefix = useId();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   // Focus moves to the Close button when the panel opens, so a keyboard user lands in it.
@@ -70,7 +72,7 @@ export const FramingPanel: React.FC<FramingPanelProps> = ({ targetName, center, 
 
   const preview = useMosaicPreview(center, { rows, cols, overlap }, rotationDeg, isOpen);
   const observationEnabled = useDisplayEnabled('Observation Manager');
-  const { isWorking, refusal, sendFraming, dismissRefusal } = useTargetObservation(targetName, true);
+  const { isWorking, refusal, sendFraming, dismissRefusal } = useTargetObservation(targetName, true, { libraryId });
 
   const panels = useMemo(() => preview.data ?? [], [preview.data]);
   const hasPanels = isOpen && center !== null && panels.length > 0;

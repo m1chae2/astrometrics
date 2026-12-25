@@ -87,9 +87,11 @@ def normalize_filter(value: Any) -> str:
             return str(lookup().value).casefold()
         except KeyError, ValueError:
             continue
-    if text.upper() in {"LUM", "LUMINANCE"}:
-        return str(FilterType.L.value).casefold()
-    return text.casefold()
+    # The names a frame's header may use, as the library reads them.
+    try:
+        return str(FrameRecord(path="", capture={"filter": text}).capture.filter.value).casefold()
+    except ValueError:
+        return text.casefold()
 
 
 def _number(text: Any) -> float | None:
@@ -263,7 +265,10 @@ def share_frames(
                 (
                     item
                     for item in same_setup
-                    if item.created_at <= moment and needed_row(item, frame) is not None
+                    if item.created_at <= moment
+                    # A skipped observation takes nothing taken after the skip.
+                    and (item.skipped_at is None or moment <= item.skipped_at)
+                    and needed_row(item, frame) is not None
                 ),
                 None,
             )

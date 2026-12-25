@@ -8,7 +8,6 @@ import { Button } from '../../../common/components/Button';
 import { ConfirmDialog } from '../../../common/components/ConfirmDialog';
 import { useAstrometrics } from '../../../common/context/AstrometricsContext';
 import { isTrackingStatus } from '../../../common/utils/isTrackingStatus';
-import { useGuidingRms } from '../../hooks/useGuidingRms';
 import { useObservatorySource } from '../../hooks/useObservatorySource';
 import { SettingsRow } from './SettingsRow';
 
@@ -31,7 +30,6 @@ export interface ObservatorySourceControlProps {
 export const ObservatorySourceControl: React.FC<ObservatorySourceControlProps> = ({ hasUnsavedChanges = false }) => {
     const { state, switching, error, switchSource } = useObservatorySource();
     const { telescope } = useAstrometrics();
-    const guidingRms = useGuidingRms(telescope?.guidingHistory);
     const [asking, setAsking] = useState<PickableSource | null>(null);
 
     // A saved replay (from an older setting) counts as simulated.
@@ -41,7 +39,7 @@ export const ObservatorySourceControl: React.FC<ObservatorySourceControlProps> =
     // Work that a restart would cut short: tracking, guiding or an exposure (a sequence) under way.
     const running: string[] = [];
     if (isTrackingStatus(telescope?.trackingStatus)) running.push('tracking');
-    if (guidingRms !== null) running.push('guiding');
+    if (telescope?.guidingRmsTotal != null) running.push('guiding');
     if (/expos/i.test(telescope?.cameraStatus ?? '')) running.push('a sequence');
     const confirmLines: string[] = [];
     if (running.length > 0) confirmLines.push(`The telescope is ${running.join(', ')} now. Restarting stops it.`);

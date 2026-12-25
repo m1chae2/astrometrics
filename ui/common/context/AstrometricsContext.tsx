@@ -6,10 +6,11 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef, ReactNode } from 'react';
 import { socketClient } from '../utils/socketClient';
-import { SystemPulse, SystemHealth, TelescopePulse, ProcessingJobPulse, ProcessingJob } from '../types/backendTypes';
+import { SystemPulse, SystemHealth, TelescopePulse, ProcessingJobPulse, ProcessingJob, SystemAlert } from '../types/backendTypes';
 import { getSystemConfig } from '../services/systemService';
 import { emit as emitEvent } from '../utils/eventBus';
 import { endedJobTargets } from '../utils/endedJobTargets';
+import { useObservingSession, type ObservingSession } from '../hooks/useObservingSession';
 import { fetchAllProcesses } from '../services/imaging/processingService';
 import type { JobKind } from '../services/imaging/jobRecords';
 
@@ -65,6 +66,12 @@ export interface AstrometricsContextValue {
     library: LibraryClaimStatus;
     /** Real-time WebSocket connection status */
     connected: boolean;
+    /** What the user must act on now, as the backend decides it */
+    alerts?: SystemAlert[];
+    /** The observing session, or null before the backend has reported it. */
+    session?: ObservingSession | null;
+    /** False until the backend has sent the system state on this connection. */
+    hasSystemState?: boolean;
     /** System configuration data */
     config: Record<string, Record<string, any>>;
     /** Refetches the system configuration from the backend */
@@ -106,7 +113,10 @@ export const AstrometricsProvider: React.FC<AstrometricsProviderProps> = ({ chil
     const [activeJobs, setActiveJobs] = useState<(ProcessingJob & JobKind)[]>([]);
     const [health, setHealth] = useState<SystemHealth>(defaultHealthState);
     const [library, setLibrary] = useState<LibraryClaimStatus>(defaultLibraryClaimStatus);
+    const [alerts, setAlerts] = useState<SystemAlert[]>([]);
     const [connected, setConnected] = useState<boolean>(() => socketClient.isConnected());
+    const [hasSystemState, setHasSystemState] = useState(false);
+    const session = useObservingSession();
     const [config, setConfig] = useState<Record<string, Record<string, any>>>({});
 
     const refetchConfig = useCallback(async () => {
@@ -129,7 +139,10 @@ export const AstrometricsProvider: React.FC<AstrometricsProviderProps> = ({ chil
 
         // Handle WebSocket connection states
         const onConnected = () => setConnected(true);
-        const onDisconnected = () => setConnected(false);
+        const onDisconnected = () => {
+            setConnected(false);
+            setHasSystemState(false);
+        };
 
         socketClient.on('connected', onConnected);
         socketClient.on('disconnected', onDisconnected);
@@ -144,6 +157,7 @@ export const AstrometricsProvider: React.FC<AstrometricsProviderProps> = ({ chil
         // Listen for unified backend telemetry updates
         const onAction = (action: string, payload: any) => {
             if (action === 'system_state_update' && payload) {
+                setHasSystemState(true);
                 // The backend rebroadcasts the whole state every tick regardless of
                 // whether anything changed; bail out per-field instead of calling
                 // setState unconditionally, so unrelated tabs/views don't re-render
@@ -156,6 +170,10 @@ export const AstrometricsProvider: React.FC<AstrometricsProviderProps> = ({ chil
                 }
                 if (payload.library) {
                     setLibrary((prev) => (isEqualPulse(prev, payload.library) ? prev : payload.library));
+                }
+                // Null means the backend cannot tell yet, so nothing changes.
+                if (payload.alerts) {
+                    setAlerts((prev) => (isEqualPulse(prev, payload.alerts) ? prev : payload.alerts));
                 }
                 if (payload.health) {
                     setHealth((prev) => (isEqualPulse(prev, payload.health) ? prev : payload.health));
@@ -246,10 +264,14 @@ export const AstrometricsProvider: React.FC<AstrometricsProviderProps> = ({ chil
         activeJobs,
         health,
         library,
+        alerts,
         connected,
+        session,
+        hasSystemState,
         config,
         refetchConfig,
-    }), [telescope, processing, activeJobs, health, library, connected, config, refetchConfig]);
+    }), [telescope, processing, activeJobs, health, library, alerts, connected, session, hasSystemState, config,
+        refetchConfig]);
 
     return (
         <AstrometricsContext.Provider value={value}>

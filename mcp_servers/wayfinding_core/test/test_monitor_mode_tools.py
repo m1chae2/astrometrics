@@ -72,6 +72,7 @@ SAMPLE_ARGUMENTS = {
     "observatory_mount_slew": {"destination": "M 13"},
     "observatory_mount_unpark": {},
     "observatory_pause": {},
+    "observatory_skip": {},
     "observatory_run": {"plan": "no-such-package"},
     "observatory_stop": {},
 }

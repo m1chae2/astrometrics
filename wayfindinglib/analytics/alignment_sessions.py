@@ -187,7 +187,7 @@ def _separation_deg(ra1: float, dec1: float, ra2: float, dec2: float) -> float:
 
 
 def _usable(attempts: list[AlignmentAttempt]) -> list[AlignmentAttempt]:
-    """Keep solves with a position, drop repeats, and sort them by time.
+    """Keep measured solves with a position, drop repeats, and sort by time.
 
     Parameters
     ----------
@@ -197,13 +197,16 @@ def _usable(attempts: list[AlignmentAttempt]) -> list[AlignmentAttempt]:
     Returns
     -------
     usable : `list` [`AlignmentAttempt`]
-        Solves with RA and declination, each time-and-target pair once,
-        oldest first. Solves without a time sort first.
+        Solves with RA, declination and a known error, each time-and-target
+        pair once, oldest first. Solves without a time sort first.
     """
     seen: set[tuple[object, ...]] = set()
     usable = []
     for attempt in attempts:
         if attempt.ra is None or attempt.dec is None or math.isnan(attempt.ra) or math.isnan(attempt.dec):
+            continue
+        # A sync whose error was never read is not a zero error.
+        if attempt.pointing_error is None and attempt.delta_ra_arcsec is None:
             continue
         key: tuple[object, ...] = (
             (attempt.timestamp, attempt.target_name or "")

@@ -25,6 +25,8 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 - **Keeping the app quick.** Only a few slow requests run at once, so that quick ones are not held up. Equal requests share one answer.
 - **Preparing answers.** After a start, and when data changes in the night, the backend reads the slow parts of the likely next targets. This work has its own place in the queue and never delays a request of the user.
 - **News.** After a change, the services tell every open window, which then reads its data again.
+- **Alerts.** The backend decides when the user must act, such as when guiding is lost during pictures. It checks each time it reads the telescope, with or without an open window. The desktop app and the phone only show the alert. The list of alerts is always in the system state and is empty when all is well. It is null only until the telescope was read once after a start; null means change nothing.
+- **Observing session.** The backend works out the state of tonight's session and which of Start, Pause, Next target, Stop and Park are on, so the desktop app and a phone show the same. While a session runs, every other telescope and camera command is refused. Park and Stop are never refused.
 - **Suggestions.** New measurements lead to new suggested observations. Many changes in a row give only one or two updates.
 - **One writer.** Only one program may change the library. If another one does so already, the backend only reads and shows this as a status. Scripts send their changes through the open app.
 - **Security.** A request must come from the app itself: the address and a secret token are checked. Only this computer can ask for the token. The backend opens only files inside the library's own folders.

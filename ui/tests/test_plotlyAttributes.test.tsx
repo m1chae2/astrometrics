@@ -156,7 +156,7 @@ describe('chart settings are all known to Plotly', () => {
 
   /** The guiding bullseye chart with its three target circles. */
   it('ScatterPlot with bullseye circles', async () => {
-    render(<ScatterPlot data={[{ x: [0.5], y: [-0.5], name: 'Guide Error', color: '#ffffff' }]} xRange={[5, -5]} yRange={[-5, 5]} showCircles />);
+    render(<ScatterPlot data={[{ x: [0.5], y: [-0.5], name: 'Guide Error', color: '#ffffff' }]} xRange={[5, -5]} yRange={[-5, 5]} rings={[{ radius: 1, color: 'green' }]} />);
     const plot = await lastPlot();
     expect(problemsWith(plot)).toEqual([]);
   });

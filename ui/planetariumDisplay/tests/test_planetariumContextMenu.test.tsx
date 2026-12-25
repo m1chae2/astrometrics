@@ -14,7 +14,13 @@ vi.mock('../../common/services/telescope/motionService', () => ({
   slewTelescope: (...args: unknown[]) => slewTelescopeMock(...args),
 }));
 vi.mock('../../common/services/backendApi', () => ({
-  callBackend: vi.fn(async () => ({})),
+  callBackend: vi.fn(async (method: string) => (method === 'observatory:safety_status'
+    ? { delegation_policy: { capability_delegations: [{ capability: 'MOUNT_CONTROL', state: 'AUTHORITATIVE' }] } }
+    : {})),
+}));
+const app = vi.hoisted(() => ({ isLocked: false }));
+vi.mock('../../common/context/AstrometricsContext', () => ({
+  useOptionalAstrometrics: () => ({ session: { controlsLocked: app.isLocked } }),
 }));
 
 import { PlanetariumContextMenu } from '../components/PlanetariumContextMenu';
@@ -43,6 +49,21 @@ describe('PlanetariumContextMenu', () => {
     fireEvent.click(slew);
     expect(slewTelescopeMock).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Why unavailable?' })).toBeTruthy();
+  });
+
+  /** A running or paused session greys the slew, even when the app is in command. */
+  it('greys out Slew Telescope Here while a session locks the controls', async () => {
+    app.isLocked = true;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <PlanetariumContextMenu source={source as never} x={0} y={0} telescopeConnected={true} onClose={() => undefined} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Why unavailable?' }));
+    expect(screen.getByRole('note').textContent).toBe('A session is running or paused.');
+    expect((screen.getByRole('button', { name: 'Slew Telescope Here' }) as HTMLButtonElement).disabled).toBe(true);
+    app.isLocked = false;
   });
 
   /** The star travels in the hand-off store, and no raw storage key is written. */

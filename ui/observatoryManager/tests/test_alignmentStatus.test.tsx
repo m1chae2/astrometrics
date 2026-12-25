@@ -33,6 +33,12 @@ describe('AlignmentStatus', () => {
         expect(within(table).getAllByText(/05:58/)).toHaveLength(2);
     });
 
+    /** A sync by another program whose error was never read is named as that, with no numbers. */
+    it('names an unmeasured sync and shows dashes', () => {
+        render(<AlignmentStatus alignmentAttempts={[{ status: 'idle', deltaRaArcsec: null, deltaDecArcsec: null, timestamp: 0 }]} />);
+        expect(screen.getByRole('img', { name: 'Synced, error not known' })).toBeInTheDocument();
+    });
+
     /** A five-digit offset such as -19152.94 is shown whole, in a column wide enough for it (#133). */
     it('shows a five-digit dDEC value in full and keeps the number columns wide enough', () => {
         const attempt = { status: 'failed', deltaRaArcsec: 12.5, deltaDecArcsec: -19152.94, timestamp: 0, targetName: 'M 81' };
@@ -46,15 +52,21 @@ describe('AlignmentStatus', () => {
     });
 });
 
-describe('GuidingTrendsPlot', () => {
-    /** While the first read of the nights is pending, the panel shows a chart skeleton, not the empty message. */
-    it('shows a skeleton on first load, before the empty message', async () => {
-        render(<QueryClientProvider client={new QueryClient()}><GuidingTrendsPlot history={[]} /></QueryClientProvider>);
-        expect(screen.getByText('Loading guiding trends')).toBeTruthy();
-        expect(screen.queryByText(/No guiding data yet/)).toBeNull();
-        expect(await screen.findByText(/No guiding data yet/)).toBeTruthy();
-    });
+describe('AlignmentStatus after a correction', () => {
+    const far = { status: 'warning', deltaRaArcsec: -342, deltaDecArcsec: 1833, timestamp: 0, targetName: 'M 52' };
 
+    /** A large first error is no fault once the target is aligned or being imaged. */
+    it.each([
+        ['a later solve aligned', [far, { ...far, status: 'aligned' }], []],
+        ['pictures of it are taken', [far], ['m52']],
+    ])('shows no warning when %s', (_, attempts, alignedTargets) => {
+        render(<AlignmentStatus alignmentAttempts={attempts} alignedTargets={alignedTargets} />);
+        expect(screen.queryByRole('img', { name: 'Outside tolerance' })).toBeNull();
+        expect(screen.getByRole('img', { name: 'Aligned after a correction' })).toHaveTextContent('✓');
+    });
+});
+
+describe('GuidingTrendsPlot', () => {
     /** With no samples the panel says so in words instead of drawing a plot whose time axis reads 00:00:00. */
     it('shows a message before any guiding data', async () => {
         render(<QueryClientProvider client={new QueryClient()}><GuidingTrendsPlot history={[]} /></QueryClientProvider>);

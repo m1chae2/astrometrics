@@ -1,12 +1,14 @@
 /**
  * @file useSelectedSourceVisibility.ts
  * @description Asks the backend where the selected sky object is at the planning time: its
- * altitude and azimuth, its rise, transit and set times, and whether the mount must flip at the
+ * altitude and azimuth, its rise, transit and set times, when it is within the telescope's
+ * altitude limits, and whether the mount must flip at the
  * meridian. The answer is added to the selected object, so its card can show it.
  */
 
 import React, { useEffect, useState } from 'react';
 import { callBackend } from '../../common/services/backendApi';
+import { altitudeLimitsOf } from '../../common/utils/observableText';
 import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import type { PlanetariumSource } from '../../common/types/planetariumTypes';
 
@@ -55,6 +57,13 @@ export const useSelectedSourceVisibility = (
           },
           { signal: controller.signal }
         );
+        // Only "all night" or "never" needs the telescope's limits to tell which.
+        const needsLimits = details?.[0]?.observable_from === null && details[0].observable_until === null;
+        const altitudeLimits = needsLimits
+          ? altitudeLimitsOf(await Promise.resolve(
+              callBackend('observatory:get_active_telescope', {}, { signal: controller.signal })
+            ).catch(() => undefined))
+          : null;
         if (active && details && details.length > 0) {
           setSelectedSource(prev => {
             if (!prev || prev.id !== selectedSource.id) return prev;
@@ -70,7 +79,11 @@ export const useSelectedSourceVisibility = (
               riseTime: details[0].rise_utc,
               setTime: details[0].set_utc,
               transitTime: details[0].transit_utc,
-              aboveHorizon: details[0].above_horizon
+              aboveHorizon: details[0].above_horizon,
+              observableFrom: details[0].observable_from,
+              observableUntil: details[0].observable_until,
+              clearOfHorizon: details[0].clear,
+              altitudeLimits
             };
           });
         }

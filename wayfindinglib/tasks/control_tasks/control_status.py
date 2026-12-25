@@ -27,6 +27,7 @@ from wayfindinglib.tasks.control_tasks import hardware_operations
 if TYPE_CHECKING:
     from wayfindinglib.api.observatory.context import ControlContext
     from wayfindinglib.models.session.live_session_status import LiveSessionStatus
+    from wayfindinglib.models.session.night_session import NightSessionState
 
 __all__ = ["STATUS_PARTS", "read_observatory_status"]
 
@@ -40,6 +41,7 @@ STATUS_PARTS = (
     "safety",
     "equipment",
     "remote",
+    "session",
     "device_properties",
 )
 """The parts of the observatory's status."""
@@ -118,8 +120,23 @@ def _read_guiding(context: ControlContext) -> GuidingStatus:
         calibration=context.active_guider_calibration(),
         spectrum_analysis=context.active_guiding_spectrum_analysis(),
         plate_scale_arcsec_per_px=context.guider_plate_scale_arcsec_per_px(),
-        live=context.live_guiding.status(),
+        live=context.live_guiding.status(
+            camera_gain=_value_or_none(lambda: hardware_operations.guide_camera_gain(context))
+        ),
     )
+
+
+def _read_session(context: ControlContext) -> NightSessionState:
+    """Read the night that the telescope runs by itself.
+
+    Returns
+    -------
+    state : `NightSessionState`
+        ``offline`` when the telescope computer cannot be reached.
+    """
+    from wayfindinglib.tasks.control_tasks.night_reading import read_state
+
+    return read_state(context)
 
 
 def _value_or_none(read: Callable[[], Any]) -> Any:
@@ -234,6 +251,7 @@ def read_observatory_status(context: ControlContext, parts: Sequence[str] | None
         "safety": _read_safety,
         "equipment": _read_equipment,
         "remote": read_remote_status,
+        "session": _read_session,
         "device_properties": _read_device_properties,
     }
     return ObservatoryStatus(**{part: readers[part](context) for part in wanted})

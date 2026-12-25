@@ -10,6 +10,7 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { callBackend } from '../../common/services/backendApi';
 import { qualityQueryKeys } from '../../common/queries/qualityQueryKeys';
+import type { GuidingVerdict, NightPerformance } from '../../common/types/backendTypes';
 import type { SessionPickerOption } from '../../common/components/SessionPicker';
 import { useGuidingUpdatedRefresh } from '../panels/useGuidingUpdatedRefresh';
 import {
@@ -22,6 +23,8 @@ import {
 export interface ObservatoryNightPicker {
     /** The nights to offer, newest first as the library lists them. */
     options: SessionPickerOption[];
+    /** The nights themselves, newest first, or undefined while they are read or when that failed. */
+    nights: (NightPerformance & GuidingVerdict)[] | undefined;
     /** The chosen night id, or null for Live. */
     selectedId: string | null;
     /** Chooses a night, or Live when given null. */
@@ -74,5 +77,5 @@ export function useObservatoryNightPicker(): ObservatoryNightPicker {
         };
     }, [selectedId, nights]);
 
-    return { options, selectedId, select: setSelectedId, value };
+    return { options, nights, selectedId, select: setSelectedId, value };
 }

@@ -23,7 +23,10 @@ vi.mock('../IndiStatusPanel', () => ({ IndiStatusPanel: () => <div>Devices</div>
 vi.mock('../../common/hooks/useTelescopeStatus', () => ({
     useTelescopeStatus: () => ({ trackingStatus: 'Idle', telemetry: { alignmentAttempts: [], guidingHistory: [] } }),
 }));
-vi.mock('../../common/context/AstrometricsContext', () => ({ useAstrometrics: () => ({ connected: true, activeJobs: [] }) }));
+const app = vi.hoisted(() => ({ session: null as { controlsLocked: boolean } | null }));
+vi.mock('../../common/context/AstrometricsContext', () => ({
+    useAstrometrics: () => ({ connected: true, activeJobs: [], session: app.session }),
+}));
 vi.mock('../../common/utils/appBootReadiness', () => ({ useReportModeReady: () => undefined }));
 vi.mock('../../common/context/TargetContext', () => ({
     useTargetContext: () => ({
@@ -33,11 +36,8 @@ vi.mock('../../common/context/TargetContext', () => ({
 }));
 vi.mock('../../common/context/RemoteStatusContext', () => ({ useRemoteStatusContext: () => ({ remoteTargets: [] }) }));
 vi.mock('../../common/hooks/useTargetListLogic', () => ({
-    useTargetListLogic: () => ({ items: [], filterPanel: {}, filterText: '', setFilterText: () => undefined, isLoading: false }),
+    useTargetListLogic: () => ({ targets: [] }),
 }));
-vi.mock('../../common/components/SelectableList', () => ({ SelectableList: () => <div>target list</div> }));
-vi.mock('../../common/radioList/TargetListFilterPanel', () => ({ TargetListFilterPanel: () => null }));
-vi.mock('../../common/components/AddTargetModal', () => ({ AddTargetModal: () => null }));
 vi.mock('../panels/GuidingStatusPanel', () => ({
     GuidingTrendsPlot: () => <div>trends</div>,
     GuidingTargetPlot: () => <div>target</div>,
@@ -70,6 +70,7 @@ function renderDisplay() {
 }
 
 beforeEach(() => {
+    app.session = null;
     callBackendMock.mockReset();
     callBackendMock.mockImplementation(async (method: string) => {
         if (method === 'calibration:query') return libraryReply;
@@ -92,24 +93,24 @@ describe('ObservatoryManager layout', () => {
         await screen.findByRole('table', { name: 'Darks' });
     });
 
-    /** The left column holds Session, Targets and Controls, top to bottom, and no slim bar is left above the columns. */
-    it('has Night, Targets and Controls panels in the left column and no night bar', () => {
+    /** There is no left column: no target list, no Controls panel and no Add Target. */
+    it('has two columns and no target list', () => {
         renderDisplay();
-        const column = document.querySelector('.observatory-left-column') as HTMLElement;
-        const titles = Array.from(column.querySelectorAll(':scope > .panel > .panel__header')).map((header) => header.querySelector(':scope > span')?.textContent);
-        expect(titles).toEqual(['Night', 'Targets', 'Controls']);
-        expect(document.querySelector('.observatory-night-bar')).toBeNull();
-        expect(screen.queryByText('Filter Targets')).toBeNull();
-        expect(screen.queryByText('Target List')).toBeNull();
-        const session = column.querySelector(':scope > .panel') as HTMLElement;
-        expect(within(session).getByTestId('night-banner').getAttribute('role')).toBe('status');
-        expect(within(session).getByRole('button', { name: /Night/ })).toBeTruthy();
-        const controlsPanel = column.querySelectorAll(':scope > .panel')[2] as HTMLElement;
-        // The Why unavailable? button is in the panel header, like the other panels.
-        expect(within(controlsPanel.querySelector('.panel__header') as HTMLElement).getByRole('button', { name: 'Why unavailable?' })).toBeTruthy();
-        const controls = within(controlsPanel);
-        expect(controls.getByRole('button', { name: 'Add Target' })).toBeTruthy();
-        expect(controls.getByRole('button', { name: 'Slew to Target' })).toBeTruthy();
+        const layout = document.querySelector('.observatory-display-container') as HTMLElement;
+        expect(layout.querySelector(':scope > .layout__panel--left')).toBeNull();
+        expect(layout.querySelectorAll(':scope > .layout__panel')).toHaveLength(2);
+        expect(screen.queryByText('Targets')).toBeNull();
+        expect(screen.queryByText('Controls')).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Add Target' })).toBeNull();
+    });
+
+    /** Slew to Target and the target picker are the first row of the Mount tab. */
+    it('puts the target picker and Slew to Target at the top of the Mount tab', () => {
+        renderDisplay();
+        const mountTab = document.querySelector('.telescope-control-panel [role="tabpanel"]') as HTMLElement;
+        const row = mountTab.firstElementChild as HTMLElement;
+        expect(within(row).getByRole('button', { name: 'Target: Choose a target' })).toBeTruthy();
+        expect(within(row).getByRole('button', { name: 'Slew to Target' })).toBeTruthy();
     });
 
     /** The Focuser and Filter Wheel panels are removed; the new panels are shown. */
@@ -165,7 +166,7 @@ describe('ObservatoryManager layout', () => {
         renderDisplay();
         await screen.findByRole('table', { name: 'Darks' });
         const gates = screen.getAllByTestId('command-gate');
-        // Telescope Control buttons (Mount tab), cooling, focus, filter, Slew to Target.
+        // Slew to Target and the Telescope Control buttons (Mount tab), cooling, focus, filter.
         expect(gates).toHaveLength(5);
         gates.forEach((gate) => {
             const describedBy = gate.getAttribute('aria-describedby') as string;
@@ -177,8 +178,9 @@ describe('ObservatoryManager layout', () => {
         await userEvent.click(within(screen.getByRole('tablist', { name: 'Telescope control groups' })).getByRole('tab', { name: 'Manual' }));
         expect((screen.getByRole('button', { name: 'STOP' }) as HTMLButtonElement).disabled).toBe(true);
         expect((screen.getByRole('button', { name: 'Slew to Coordinates' }) as HTMLButtonElement).disabled).toBe(true);
-        // The pad with the coordinate slew, cooling, focus and filter each have their own gate, plus Slew to Target.
-        expect(screen.getAllByTestId('command-gate')).toHaveLength(5);
+        // The pad with the coordinate slew, cooling, focus and filter each have their own gate. The hidden
+        // Mount tab is not drawn, so its two gates are gone.
+        expect(screen.getAllByTestId('command-gate')).toHaveLength(4);
 
         await userEvent.click(within(screen.getByRole('tablist', { name: 'Telescope control groups' })).getByRole('tab', { name: 'Limits' }));
         const accuracy = screen.getByLabelText('Alignment Accuracy') as HTMLInputElement;
@@ -191,6 +193,7 @@ describe('ObservatoryManager layout', () => {
         expect(flipInput.disabled).toBe(true);
         expect(flipInput.getAttribute('aria-describedby')).toBeTruthy();
 
+        await userEvent.click(within(screen.getByRole('tablist', { name: 'Telescope control groups' })).getByRole('tab', { name: 'Mount' }));
         const slew = screen.getByRole('button', { name: 'Slew to Target' }) as HTMLButtonElement;
         expect(slew.disabled).toBe(true);
         expect(within(slew.closest('[data-testid="command-gate"]') as HTMLElement).getByText(/Checking|Equipment commands are off/)).toBeTruthy();
@@ -221,9 +224,16 @@ describe('ObservatoryManager layout', () => {
         expect(screen.queryByText('No alignment attempts')).toBeNull();
     });
 
-    /** Adding a target is not an equipment command and stays enabled. */
-    it('leaves Add Target enabled', () => {
+    /** While a session runs or is paused, only Park and STOP command the mount. */
+    it('leaves only Park and STOP on while a session locks the controls', async () => {
+        app.session = { controlsLocked: true };
         renderDisplay();
-        expect((screen.getByRole('button', { name: 'Add Target' }) as HTMLButtonElement).disabled).toBe(false);
+        const off = (name: string) => (screen.getByRole('button', { name }) as HTMLButtonElement).disabled;
+        expect(off('Park')).toBe(false);
+        ['Unpark', 'Slew to Target', 'Tracking ON', 'Start Alignment'].forEach((name) => expect(off(name), name).toBe(true));
+        await userEvent.click(within(screen.getByRole('tablist', { name: 'Telescope control groups' })).getByRole('tab', { name: 'Manual' }));
+        expect(off('STOP')).toBe(false);
+        expect(off('Move north')).toBe(true);
+        expect(off('Slew to Coordinates')).toBe(true);
     });
 });

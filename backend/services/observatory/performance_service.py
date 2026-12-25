@@ -11,9 +11,12 @@ library's records are shared by every reader, so they are copied here and
 never changed.
 """
 
+import math
+from collections.abc import Callable
 from typing import Any
 
 from astrometricslib.arguments import check_limit
+from backend.services.observatory.guiding_judgment import judge
 
 MAXIMUM_NIGHTS = 50
 """Most nights one list holds."""
@@ -22,15 +25,34 @@ MAXIMUM_NIGHTS = 50
 class PerformanceService:
     """Read how the equipment did from the wayfinding library."""
 
-    def __init__(self, observatory_api: Any) -> None:
+    def __init__(
+        self, observatory_api: Any, guiding_limit: Callable[[], float | None] = lambda: None
+    ) -> None:
         """Keep the part of the library that does the work.
 
         Parameters
         ----------
         observatory_api : `Any`
             The Wayfinder's `observatory`.
+        guiding_limit : `~collections.abc.Callable`, optional
+            Gives the largest good total guiding error in arcseconds.
         """
         self._performance = observatory_api.performance
+        self._guiding_limit = guiding_limit
+
+    def _judged(self, night: Any) -> dict[str, Any]:
+        """Add the night's total guiding error and its judgment.
+
+        Returns
+        -------
+        night : `dict`
+            The night's fields with those of `GuidingVerdict`.
+        """
+        per_axis = night.guiding_rms_arcsec
+        # Both axes together are the per-axis value times the square root of 2.
+        total = None if per_axis is None else per_axis * math.sqrt(2.0)
+        verdict = judge(total, self._guiding_limit())
+        return {**night.model_dump(mode="json", by_alias=True), **verdict.model_dump(by_alias=True)}
 
     def query(self, limit: int = 10) -> Any:
         """List the newest nights, without the points of their alignments.
@@ -42,17 +64,19 @@ class PerformanceService:
 
         Returns
         -------
-        nights : `list` [`NightPerformance`]
-            The nights, newest first.
+        nights : `list` [`dict`]
+            The nights, newest first, each with its guiding judgment.
         """
         check_limit(limit, 1, MAXIMUM_NIGHTS, allow_none=False)
         return [
-            night.model_copy(
-                update={
-                    "alignments": [
-                        alignment.model_copy(update={"time_series": []}) for alignment in night.alignments
-                    ]
-                }
+            self._judged(
+                night.model_copy(
+                    update={
+                        "alignments": [
+                            alignment.model_copy(update={"time_series": []}) for alignment in night.alignments
+                        ]
+                    }
+                )
             )
             for night in self._performance.query(limit=limit)
         ]
@@ -67,10 +91,12 @@ class PerformanceService:
 
         Returns
         -------
-        performance : `NightPerformance` or `None`
-            The night, or `None` when nothing is recorded for it.
+        performance : `dict` or `None`
+            The night with its guiding judgment, or `None` when nothing is
+            recorded for it.
         """
-        return self._performance.get(night)
+        found = self._performance.get(night)
+        return None if found is None else self._judged(found)
 
     def query_newest_alignments(self) -> Any:
         """Read the newest alignment of each target, from every night.

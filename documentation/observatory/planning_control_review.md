@@ -22,14 +22,14 @@ The app starts in Safe Mode, in which it only monitors and computes. To let the 
 
 ### Running the equipment
 
-Control commands and reads the devices. The library points and parks the mount, corrects pointing by matching images to a star catalog, takes exposures, turns the filter wheel, moves the focuser and reads guiding. It runs the observations of a night's package, handles a meridian flip, and copies frames from the telescope computer into the library.
+Control commands and reads the devices. The library points and parks the mount, corrects pointing by matching images to a star catalog, takes exposures, turns the filter wheel, moves the focuser and reads guiding. It runs the observations of a night's package and copies frames from the telescope computer into the library.
 
 In the desktop app, these steps are on the Observatory Manager and the Observation Manager:
 
-- **Slew.** A new target needs its right ascension and declination, entered with Add Target. Select the target in the Target List and click Slew to Target, which also releases a parked mount. Then click Tracking ON. For a place that is not a target, type its coordinates on the Manual tab and click Slew to Coordinates. The app never points the telescope below 2 degrees above the horizon, and it refuses a move that it cannot check, with a message that says why. PARK parks the mount, and STOP on the Manual tab of the Telescope Control panel halts a move at once.
+- **Slew.** A new target needs its right ascension and declination, entered with Add Target in the Observation Manager. In the Observatory Manager, pick the target on the Mount tab of the Telescope Control panel and click Slew to Target, which also releases a parked mount. Then click Tracking ON. For a place that is not a target, type its coordinates on the Manual tab and click Slew to Coordinates. The app never points the telescope below 2 degrees above the horizon, and it refuses a move that it cannot check, with a message that says why. PARK parks the mount, and STOP on the Manual tab of the Telescope Control panel halts a move at once.
 - **Centering.** Start Alignment, on the Mount tab of the Telescope Control panel, takes an image, plate solves it and corrects the pointing. Each row of the table on the Alignment tab of the Alignment and Guiding panel is one round, with the pointing error in arcseconds.
 - **Guiding.** PHD2 or Ekos does the guiding. Start Guiding and Stop Guiding, on the Mount tab of the Telescope Control panel, start and stop it, and the app follows guiding started elsewhere. In the Guiding Trends panel and the Guiding target tab of the Alignment and Guiding panel, points near the center and flat lines indicate good guiding. The Guiding section of the Limits tab of the Telescope Control panel holds the exposure and gain of the guide camera.
-- **Capture.** Test Image takes one frame and Start Imaging Session runs the Execution Queue. Pause Session ends the run after the current observation. Stop Session offers Stop Exposures, which ends the exposure at once while tracking and guiding go on, and Park Telescope, which also parks the mount.
+- **Capture.** Test Image takes one frame and Start runs the Execution Queue. Pause holds the session and Next target goes on to the following one. Stop ends the exposure at once while tracking goes on, and Park also parks the mount.
 - **Download.** The app normally copies new frames into the library by itself. For anything it missed, Download Frames in the Calibration Library panel opens a dialog of the same name, which copies the ticked frames from the folder named by Remote Pictures Path in Settings. For dark, bias and flat frames, use the target name Calibration.
 
 :::{admonition} In Python
@@ -39,7 +39,7 @@ In the desktop app, these steps are on the Observatory Manager and the Observati
 - {py:meth}`wayfinder.observatory.get_status(parts=["mount"]) <wayfindinglib.api.observatory.observatory.Observatory.get_status>` reads what the equipment is doing. Leave `parts` out to read everything.
 - `wayfinder.observatory` also holds the commands, in six groups: `mount`, `imaging`, `guiding`, `safety`, `equipment` and `remote`.
 - {py:meth}`wayfinder.observatory.equipment.update_settings <wayfindinglib.api.observatory.equipment.EquipmentControl.update_settings>` changes the pointing limits, the meridian flip and the blocked parts of the sky.
-- {py:meth}`wayfinder.observatory.run(package) <wayfindinglib.api.observatory.observatory.Observatory.run>` takes the observations of tonight's package. `wayfinder.observatory.pause()` ends the run after the current observation, `wayfinder.observatory.stop()` ends it at once, and `stop(park=True)` also parks the telescope.
+- {py:meth}`wayfinder.observatory.run(package) <wayfindinglib.api.observatory.observatory.Observatory.run>` takes the observations of tonight's package. When KStars is open on the telescope computer, its scheduler takes the night, so the night goes on if the connection drops, and the call returns as soon as the telescope has the plan. `wayfinder.observatory.pause()` holds the night after the current picture, `wayfinder.observatory.skip()` ends the current target and goes on with the next, `wayfinder.observatory.stop()` ends the night at once, and `stop(park=True)` also parks the telescope.
 - The [telescope control notebook](../notebooks/wayfinding/control/telescope_control.ipynb) runs these calls.
 :::
 
@@ -56,7 +56,7 @@ In the desktop app, click New Observation in the Observations panel of the Obser
 :::{admonition} In Python
 :class: python-call
 
-- {py:meth}`wayfinder.planner.sky.get_visibility([target], until=...) <wayfindinglib.api.planner.sky.PlannerSky.get_visibility>` reports when a target is above the horizon.
+- {py:meth}`wayfinder.planner.sky.get_visibility([target], until=...) <wayfindinglib.api.planner.sky.PlannerSky.get_visibility>` reports when a target is above the horizon and within the telescope's altitude limits.
 - {py:meth}`wayfinder.planner.suggest(night) <wayfindinglib.api.planner.Planner.suggest>` suggests what to photograph, and groups what fits into the night.
 - {py:class}`wayfinder.planner.observations <wayfindinglib.api.planner.observations.PlannerObservations>` plans targets and lists what was planned and photographed.
 - {py:class}`wayfinder.planner.packages <wayfindinglib.api.planner.packages.PlannerPackages>` puts observations in the package of a night.

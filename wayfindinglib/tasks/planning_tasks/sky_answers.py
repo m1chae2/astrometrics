@@ -18,6 +18,7 @@ from pydantic import ValidationError
 from astrometricslib import ObservatoryConfiguration, SkyPosition, StellarObject, Target
 from astrometricslib.arguments import TimeInput, check_include
 from astrometricslib.exceptions import InvalidArgumentError
+from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
 from wayfindinglib.data_access.equipment_settings_file import active_horizon_zones
 from wayfindinglib.models.planning.framing import MosaicPanel
 from wayfindinglib.models.planning.sky_source import SkySource
@@ -152,7 +153,16 @@ def get_visibility(
         context.sky_engine, None if objects is None else [_as_sky_object(item) for item in objects]
     )
     report = visibility_report.build_visibility_report(
-        context.sky_engine, resolved, start, end, step_min, sections, minimum_altitude_deg, zones, 0.0
+        context.sky_engine,
+        resolved,
+        start,
+        end,
+        step_min,
+        sections,
+        minimum_altitude_deg,
+        zones,
+        0.0,
+        get_equipment_catalog(context.config).active_telescope(),
     )
     if clear_only:
         report.objects = [entry for entry in report.objects if entry.clear]

@@ -66,6 +66,20 @@ class Phd2GuidingDriver(GuidingDriver):
         """
         return self._phd2.stop_guiding()
 
+    def guiding_state(self) -> str | None:
+        """Say what the guider is doing.
+
+        Returns
+        -------
+        state : `str` or `None`
+            PHD2's state (`GuideStateTracker.state`), ``""`` when PHD2 is
+            reachable and does not guide, or `None` when it cannot be reached,
+            so nothing is known.
+        """
+        if not self._phd2.is_reachable():
+            return None
+        return self._phd2.guiding_state() or ""
+
     async def connect(self) -> bool:
         """Start reading PHD2's events in the background.
 

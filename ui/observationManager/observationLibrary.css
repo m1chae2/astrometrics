@@ -19,6 +19,8 @@
     flex-direction: column;
     gap: var(--space-1);
     padding-top: var(--space-2);
+    /* The rows fit their columns to the width of the list. */
+    container: observation-list / inline-size;
 }
 
 .observation-library__error {
@@ -33,6 +35,10 @@
 .observation-row .card__header {
     padding: var(--space-1) var(--space-2);
     border-bottom: none;
+    /* Every row is as tall as one with a label, so the buttons over it sit in its middle. */
+    min-height: 20px;
+    /* In a very narrow column the time and label go to a second line, so the name stays readable. */
+    flex-wrap: wrap;
 }
 
 /* The row is as tall as its title bar; a suggestion's reason opens below it. */
@@ -41,7 +47,8 @@
 }
 
 .observation-row .card__title {
-    min-width: 0;
+    flex: 1 1 0;
+    min-width: 72px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -100,11 +107,23 @@
     white-space: nowrap;
 }
 
-/* Refresh suggestions sits at the top of the Observations tab, above the cards it refreshes. */
+/* Refresh sits at the right end of the tab row. Both halves draw the line under the row, so it runs
+   the whole width; in a very narrow column Refresh wraps to its own line. */
+.observation-library__tab-row {
+    display: flex;
+    flex-wrap: wrap;
+}
+
+.observation-library__tab-row > .observation-library__tabs {
+    flex: 1 0 auto;
+}
+
 .observation-library__tab-actions {
     display: flex;
+    flex: 1 0 auto;
+    align-items: center;
     justify-content: flex-end;
-    margin-bottom: var(--space-2);
+    border-bottom: 1px solid var(--grey-light);
 }
 
 .observation-library__status {
@@ -141,25 +160,162 @@
     min-width: 0;
 }
 
-/* The arrow and the X of a suggestion lie over the right end of the card's title bar. */
+/* Add, and the arrow and X of a suggestion, lie over the right end of the card's title bar. */
 .observation-row-wrap {
     position: relative;
 }
 
-.observation-row--suggestion .card__header {
-    padding-right: calc(2 * var(--button-height-small) + var(--space-2));
+/* The rows of the Observations tab share their columns, so set times and totals line up: name, when it
+   sets, total time, and the end column. The end column is two parts: Add or "Tonight", and the label or a
+   suggestion's arrow and X. A "Tonight" with nothing beside it takes both, so it ends at the right edge. */
+.observation-row {
+    --observation-set-width: 92px;
+    --observation-total-width: 76px;
 }
 
+/* The buttons lie outside the card, so the sizes they share with it are set on the wrapper. */
+.observation-row-wrap {
+    --observation-add-width: 48px;
+    --observation-label-width: 80px;
+    --observation-column-gap: 6px;
+}
+
+.observation-row--open .card__header {
+    display: grid;
+    grid-template-columns:
+        minmax(0, 1fr) var(--observation-set-width) var(--observation-total-width)
+        var(--observation-add-width) var(--observation-label-width);
+    column-gap: var(--observation-column-gap);
+}
+
+.observation-row--open .card__title {
+    grid-area: 1 / 1;
+}
+
+.observation-row__slots {
+    display: contents;
+}
+
+.observation-row__slots > * {
+    white-space: nowrap;
+    text-align: right;
+}
+
+.observation-row__set {
+    grid-area: 1 / 2;
+}
+
+.observation-row__total {
+    grid-area: 1 / 3;
+}
+
+.observation-row__tonight {
+    grid-area: 1 / 4;
+}
+
+.observation-row__label {
+    grid-area: 1 / 5;
+}
+
+/* Two classes, so this also wins over the narrow layouts below. */
+.observation-row__tonight.observation-row__tonight--alone {
+    grid-column-end: -1;
+    justify-self: end;
+}
+
+.observation-row__label--long {
+    grid-area: 3 / 1 / auto / -1;
+    justify-self: end;
+}
+
+/* The card's border and padding put the buttons in the same columns as the slots under them. */
 .observation-row__actions {
     position: absolute;
     top: 3px;
-    right: var(--space-1);
+    right: calc(var(--space-2) + 1px);
+    display: grid;
+    grid-template-columns: var(--observation-add-width) var(--observation-label-width);
+    column-gap: var(--observation-column-gap);
+    align-items: center;
+    justify-items: end;
+}
+
+.observation-row__add {
+    grid-area: 1 / 1;
+}
+
+.observation-row__suggestion-actions {
+    grid-area: 1 / 2;
     display: flex;
+    gap: var(--space-1);
+}
+
+/* A narrow list: when it sets goes under the total time; narrower still, both go under the name. */
+@container observation-list (max-width: 459px) {
+    .observation-row--open .card__header {
+        grid-template-columns:
+            minmax(0, 1fr) var(--observation-set-width) var(--observation-add-width) var(--observation-label-width);
+    }
+
+    .observation-row__total {
+        grid-area: 1 / 2;
+    }
+
+    .observation-row__set {
+        grid-area: 2 / 2;
+    }
+
+    .observation-row__tonight {
+        grid-area: 1 / 3;
+    }
+
+    .observation-row__label {
+        grid-area: 1 / 4;
+    }
+
+    .observation-row__label--long {
+        grid-area: 3 / 1 / auto / -1;
+    }
+}
+
+@container observation-list (max-width: 359px) {
+    .observation-row--open .card__header {
+        grid-template-columns:
+            minmax(0, 1fr) var(--observation-add-width) var(--observation-label-width);
+    }
+
+    .observation-row__total {
+        grid-area: 2 / 1;
+        justify-self: start;
+    }
+
+    .observation-row__set {
+        grid-area: 2 / 2 / auto / -1;
+    }
+
+    .observation-row__tonight {
+        grid-area: 1 / 2;
+    }
+
+    .observation-row__label {
+        grid-area: 1 / 3;
+    }
+
+    .observation-row__label--long {
+        grid-area: 3 / 1 / auto / -1;
+    }
+}
+
+/* A past night: its frames, total time and label go to a second line when the name needs the room. */
+.observation-row--complete .card__title {
+    flex-basis: 130px;
 }
 
 .observation-row__meta {
     display: flex;
-    flex-shrink: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-left: auto;
     align-items: center;
     gap: var(--space-2);
 }

@@ -17,7 +17,9 @@ The steps, in order:
    slews the mount: it runs only once, and the app owns guiding afterwards.
 4. Wait until the simulated mount is tracking and has stopped slewing.
 5. Connect PHD2's equipment, loop, choose the guide star, and guide. PHD2
-   calibrates first because it has no calibration yet. Wait for the settle.
+   restores the last calibration when the launcher wrote one into its
+   profile, else it calibrates first. Wait for the settle.
+6. If guiding with a restored calibration does not settle, calibrate anew.
 
 Every outcome is a status in the log, never an exception: a PHD2 that is
 missing, a mount that does not track, a field with no star and a calibration
@@ -77,6 +79,13 @@ GUIDE_WAIT_SECONDS = 900.0
 SETTLE_PIXELS = 1.5
 SETTLE_SECONDS = 6.0
 SETTLE_TIMEOUT_SECONDS = 300.0
+#: With a restored calibration there is nothing to wait for but the settle, so
+#: a calibration that does not work is given up sooner: PHD2's settle limit,
+#: and the longest the operator waits for its answer.
+RESTORED_SETTLE_TIMEOUT_SECONDS = 90.0
+RESTORED_GUIDE_WAIT_SECONDS = 150.0
+#: Seconds PHD2 may take to stop its exposures.
+STOP_WAIT_SECONDS = 30.0
 #: Seconds between two looks at a state that is expected to change.
 POLL_SECONDS = 1.0
 
@@ -253,6 +262,83 @@ def _wait_for_tracking(
     return False
 
 
+def _loop_and_find_star(
+    session: PHD2Session,
+    should_stop: Callable[[], bool],
+    sleep: Callable[[float], None],
+) -> GuidingOutcome | None:
+    """Start the exposures and choose the guide star.
+
+    Parameters
+    ----------
+    session : `PHD2Session`
+        The open command session, with its equipment connected.
+    should_stop : `~collections.abc.Callable`
+        Says when the session is ending.
+    sleep : `~collections.abc.Callable`
+        The pause.
+
+    Returns
+    -------
+    outcome : `GuidingOutcome` or `None`
+        `None` when a star is chosen, else why not.
+    """
+    mark = session.event_count
+    session.loop()
+    if session.wait_for_event("LoopingExposures", mark, LOOPING_WAIT_SECONDS) is None:
+        return GuidingOutcome(FAILED, "PHD2 did not start looping exposures.")
+    sleep(LOOP_SETTLE_SECONDS)
+    for attempt in range(FIND_STAR_ATTEMPTS):
+        try:
+            session.find_star()
+            break
+        except ExternalServiceError as error:
+            if attempt == FIND_STAR_ATTEMPTS - 1:
+                return GuidingOutcome(
+                    FAILED,
+                    f"PHD2 found no guide star ({error}). Does the simulated field have stars? "
+                    "The star catalog (gsc) draws them.",
+                )
+            if should_stop():
+                return GuidingOutcome(LEFT_ALONE, "The session ended before PHD2 found a star.")
+            sleep(FIND_STAR_RETRY_SECONDS)
+    return None
+
+
+def _guide_and_settle(
+    session: PHD2Session,
+    settle_timeout_seconds: float,
+    wait_seconds: float,
+    recalibrate: bool = False,
+) -> GuidingOutcome:
+    """Guide and wait for PHD2 to settle.
+
+    Parameters
+    ----------
+    session : `PHD2Session`
+        The open command session, with a guide star chosen.
+    settle_timeout_seconds : `float`
+        When PHD2 gives up settling.
+    wait_seconds : `float`
+        When the operator gives up waiting for PHD2's answer.
+    recalibrate : `bool`, optional
+        Calibrate again first.
+
+    Returns
+    -------
+    outcome : `GuidingOutcome`
+        ``guiding`` when PHD2 settled, else ``failed`` with the reason.
+    """
+    mark = session.event_count
+    session.guide(SETTLE_PIXELS, SETTLE_SECONDS, settle_timeout_seconds, recalibrate=recalibrate)
+    settled = session.wait_for_event("SettleDone", mark, wait_seconds)
+    if settled is None:
+        return GuidingOutcome(FAILED, "PHD2 did not finish calibrating and settling in time.")
+    if settled.get("Status", 0) != 0:
+        return GuidingOutcome(FAILED, f"PHD2 could not settle: {settled.get('Error', 'no reason given')}.")
+    return GuidingOutcome(GUIDING, "PHD2 calibrated and settled; it guides.")
+
+
 def _bring_to_guiding(
     session: PHD2Session,
     phd2: Phd2Instance,
@@ -281,33 +367,27 @@ def _bring_to_guiding(
         session.set_connected(True, EQUIPMENT_WAIT_SECONDS)
     if session.get_exposure() != phd2.exposure_milliseconds:
         session.set_exposure(phd2.exposure_milliseconds)
-    mark = session.event_count
-    session.loop()
-    if session.wait_for_event("LoopingExposures", mark, LOOPING_WAIT_SECONDS) is None:
-        return GuidingOutcome(FAILED, "PHD2 did not start looping exposures.")
-    sleep(LOOP_SETTLE_SECONDS)
-    for attempt in range(FIND_STAR_ATTEMPTS):
-        try:
-            session.find_star()
+    # PHD2 loads a calibration in its profile when the equipment connects.
+    restored = session.get_calibrated()
+    if problem := _loop_and_find_star(session, should_stop, sleep):
+        return problem
+    if not restored:
+        return _guide_and_settle(session, SETTLE_TIMEOUT_SECONDS, GUIDE_WAIT_SECONDS)
+    logger.info("OPERATOR STEP: PHD2 restored its last calibration; guiding without calibrating.")
+    outcome = _guide_and_settle(session, RESTORED_SETTLE_TIMEOUT_SECONDS, RESTORED_GUIDE_WAIT_SECONDS)
+    if outcome.status == GUIDING:
+        return GuidingOutcome(GUIDING, "PHD2 restored its calibration and settled; it guides.")
+    if should_stop():
+        return outcome
+    logger.warning("OPERATOR STEP: the restored calibration did not work (%s); calibrating.", outcome.detail)
+    session.stop_capture()
+    for _ in range(int(STOP_WAIT_SECONDS / POLL_SECONDS)):
+        if session.get_app_state() == "Stopped":
             break
-        except ExternalServiceError as error:
-            if attempt == FIND_STAR_ATTEMPTS - 1:
-                return GuidingOutcome(
-                    FAILED,
-                    f"PHD2 found no guide star ({error}). Does the simulated field have stars? "
-                    "The star catalog (gsc) draws them.",
-                )
-            if should_stop():
-                return GuidingOutcome(LEFT_ALONE, "The session ended before PHD2 found a star.")
-            sleep(FIND_STAR_RETRY_SECONDS)
-    mark = session.event_count
-    session.guide(SETTLE_PIXELS, SETTLE_SECONDS, SETTLE_TIMEOUT_SECONDS)
-    settled = session.wait_for_event("SettleDone", mark, GUIDE_WAIT_SECONDS)
-    if settled is None:
-        return GuidingOutcome(FAILED, "PHD2 did not finish calibrating and settling in time.")
-    if settled.get("Status", 0) != 0:
-        return GuidingOutcome(FAILED, f"PHD2 could not settle: {settled.get('Error', 'no reason given')}.")
-    return GuidingOutcome(GUIDING, "PHD2 calibrated and settled; it guides.")
+        sleep(POLL_SECONDS)
+    if problem := _loop_and_find_star(session, should_stop, sleep):
+        return problem
+    return _guide_and_settle(session, SETTLE_TIMEOUT_SECONDS, GUIDE_WAIT_SECONDS, recalibrate=True)
 
 
 def run_guiding_step(

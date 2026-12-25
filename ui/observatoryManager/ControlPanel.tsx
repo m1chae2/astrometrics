@@ -5,6 +5,7 @@ import { GuidingTrendsPlot } from './panels/GuidingStatusPanel';
 import { AlignmentGuidingTabs } from './panels/AlignmentGuidingTabs';
 import { GuidingSample, AlignmentAttempt } from '../common/types/backendTypes';
 import { CalibrationLibraryPanel } from './calibration/CalibrationLibraryPanel';
+import type { TargetSlewRowProps } from './panels/TargetSlewRow';
 import type { CameraProfile } from '../common/hooks/useEquipmentConfiguration';
 import '../common/styles/scrollbars.css';
 import '../common/styles/panels.css';
@@ -38,6 +39,9 @@ export interface ControlPanelProps {
     onAccuracyChange?: (value: number) => void;
     onSettleTimeChange?: (value: number) => void;
 
+    /** The target picker and Slew to Target of the Telescope Control panel. */
+    targetSlew?: Omit<TargetSlewRowProps, 'disabled' | 'disabledReason'>;
+
     // Guiding and slewing
     onStartGuiding?: () => Promise<unknown> | void;
     onStopGuiding?: () => Promise<unknown> | void;
@@ -63,6 +67,8 @@ export interface ControlPanelProps {
     commandsDisabled?: boolean;
     /** Why commands are off; shown when the user hovers a greyed control. */
     commandsDisabledReason?: string;
+    /** Whether Park and Stop are off. They follow the mount's gate when left out. */
+    safetyDisabled?: boolean;
     /** Per-capability gates for the Telescope Control panel. */
     capabilityGates?: TelescopeCapabilityGates;
     /** Whether the focuser may be moved. */
@@ -102,6 +108,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
     onStartGuiding,
     onStopGuiding,
     onSlewToCoordinates,
+    targetSlew,
     isGuiding = false,
     isCapturing = false,
     captureTargetName,
@@ -121,6 +128,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
     isAligningActive = false,
     commandsDisabled = false,
     commandsDisabledReason = '',
+    safetyDisabled,
     capabilityGates,
     focuserGate,
     coolingGate,
@@ -148,6 +156,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                     onStartGuiding={onStartGuiding}
                     onStopGuiding={onStopGuiding}
                     onSlewToCoordinates={onSlewToCoordinates}
+                    targetSlew={targetSlew}
                     isGuiding={isGuiding}
                     isCapturing={isCapturing}
                     captureTargetName={captureTargetName}
@@ -165,6 +174,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                     onGuidingGainChange={onGuidingGainChange}
                     commandsDisabled={commandsDisabled}
                     commandsDisabledReason={commandsDisabledReason}
+                    safetyDisabled={safetyDisabled}
                     capabilityGates={capabilityGates}
                 />
 

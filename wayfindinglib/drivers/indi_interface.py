@@ -63,6 +63,13 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
+OWN_SYNC_SECONDS = 5.0
+"""A sync switch seen this soon after this app sent a sync is its own."""
+
+TARGET_LEFT_BEHIND_DEG = 2.0
+"""A target name is dropped once the mount is this far from where it was
+given. Wider than a camera's field, so dithering and re-centering keep it."""
+
 _DEVICE_ANNOUNCEMENT_SECONDS = 3.0
 """How long after a new connection `connect_to_telescope` waits for devices.
 Design estimate: a server announces what it has within a second or so."""
@@ -668,8 +675,15 @@ class IndiInterface(IndiClient):
         self._sync_mode_start_time: float | None = None
         self._pre_sync_ra: float | None = None
         self._pre_sync_dec: float | None = None
+        # True while the armed sync is this app's own, recorded elsewhere.
+        self._sync_is_own = False
+        self._own_sync_at = float("-inf")
         self._last_mount_ra: float | None = None
         self._last_mount_dec: float | None = None
+        # The target name another program gave last, and where the mount was
+        # once at rest after that.
+        self._given_target_name: str | None = None
+        self._target_position: tuple[float, float] | None = None
         # Polar alignment tracking state
         self._polar_alignment_lock = threading.Lock()
         self._polar_alignment_status: dict[str, Any] = {
@@ -1716,6 +1730,48 @@ class IndiInterface(IndiClient):
             else:
                 self.status["CAMERA_STATUS"] = "Downloading"
 
+    def _give_target_name(self, name: str | None, fresh: bool) -> None:
+        """Take a target name another program gave, or clear it.
+
+        Parameters
+        ----------
+        name : `str` or `None`
+            The name; `None`, empty or "unknown" clears it.
+        fresh : `bool`
+            `True` when the program has just sent it. A header read again by
+            a poll is not fresh, so it cannot bring back a name that was
+            dropped when the mount moved away.
+        """
+        name = (name or "").strip("'\" \t\r\n")
+        if name.upper() in ("", "UNKNOWN", "-", "NONE"):
+            name = None
+        if not fresh and name == self._given_target_name:
+            return
+        self._given_target_name = name
+        self._target_position = None
+        self.status["TARGET_NAME"] = name
+
+    def _drop_target_left_behind(self, ra_hours: float, dec: float) -> None:
+        """Drop the target name once the mount has moved well away from it.
+
+        The position is noted on the first reading after the name was given
+        with the mount at rest.
+
+        Parameters
+        ----------
+        ra_hours, dec : `float`
+            Where the mount points now: hours and degrees.
+        """
+        if not self.status.get("TARGET_NAME"):
+            return
+        if self._target_position is None:
+            self._target_position = (ra_hours, dec)
+            return
+        given_ra, given_dec = self._target_position
+        east_west = ((ra_hours - given_ra + 12.0) % 24.0 - 12.0) * 15.0 * math.cos(math.radians(dec))
+        if math.hypot(east_west, dec - given_dec) > TARGET_LEFT_BEHIND_DEG:
+            self.status["TARGET_NAME"] = None
+
     def _extract_target_from_camera(self, camera: Any) -> None:
         """Check camera device properties for celestial target metadata.
 
@@ -1727,43 +1783,50 @@ class IndiInterface(IndiClient):
         try:
             fits_header = camera.getText("FITS_HEADER")
             if fits_header:
-                self._extract_target_from_text_property(fits_header)
+                self._extract_target_from_text_property(fits_header, fresh=False)
         except INDI_ERRORS as header_error:
             logger.debug("Failed to read camera FITS_HEADER: %s", header_error)
 
-    def _extract_target_from_text_property(self, text_vector: Any) -> None:
+    def _extract_target_from_text_property(self, text_vector: Any, fresh: bool = True) -> None:
         """Extract celestial target name from FITS_HEADER or target text.
+
+        Current INDI cameras send one header keyword at a time, as the
+        elements ``KEYWORD_NAME``, ``KEYWORD_VALUE`` and ``KEYWORD_COMMENT``.
+        Older ones have an ``OBJECT`` element or a whole header card.
 
         Parameters
         ----------
         text_vector : `Any`
             INDI text property containing target keywords or headers.
+        fresh : `bool`, optional
+            See `_give_target_name`.
         """
         try:
             import re
 
+            texts = {}
             for i in range(len(text_vector)):
                 elem = text_vector[i]
                 name = elem.getName() if hasattr(elem, "getName") else getattr(elem, "name", "")
                 raw_text = elem.getText() if hasattr(elem, "getText") else getattr(elem, "text", "") or ""
-                text = raw_text.strip()
+                texts[name.upper()] = raw_text.strip()
+
+            if "KEYWORD_NAME" in texts:
+                if texts["KEYWORD_NAME"].upper() == "OBJECT":
+                    self._give_target_name(texts.get("KEYWORD_VALUE"), fresh)
+                return
+
+            for name, text in texts.items():
                 if not text:
                     continue
-
-                # Direct OBJECT element match
-                if name.upper() in ("OBJECT", "FITS_OBJECT", "TARGET", "TARGET_NAME", "OBJECT_NAME"):
-                    clean_name = text.strip("'\" \t\r\n")
-                    if clean_name and clean_name.upper() not in ("UNKNOWN", "-", "NONE"):
-                        self.status["TARGET_NAME"] = clean_name
-                        return
-
+                if name in ("OBJECT", "FITS_OBJECT", "TARGET", "TARGET_NAME", "OBJECT_NAME"):
+                    self._give_target_name(text, fresh)
+                    return
                 # FITS header card text match: OBJECT  = 'M31' / Target name
                 card_match = re.search(r"OBJECT\s*=\s*['\"]?([^'\"/]+)", text, re.IGNORECASE)
                 if card_match:
-                    clean_name = card_match.group(1).strip()
-                    if clean_name and clean_name.upper() not in ("UNKNOWN", "-", "NONE"):
-                        self.status["TARGET_NAME"] = clean_name
-                        return
+                    self._give_target_name(card_match.group(1), fresh)
+                    return
         except INDI_ERRORS as extract_error:
             logger.debug("Failed to extract target from text property: %s", extract_error)
 
@@ -1796,6 +1859,10 @@ class IndiInterface(IndiClient):
             horizontal_coordinates = telescope.getNumber("HORIZONTAL_COORD")
 
             if telescope_coordinates:
+                if telescope_coordinates.getState() != PyIndi.IPS_BUSY:
+                    self._drop_target_left_behind(
+                        telescope_coordinates[0].value, telescope_coordinates[1].value
+                    )
                 self.status["RA"] = self.coordinate_decimal_to_dms(telescope_coordinates[0].value)
                 self.status["DEC"] = self.coordinate_decimal_to_dms(telescope_coordinates[1].value)
 
@@ -2005,6 +2072,32 @@ class IndiInterface(IndiClient):
         asked = self._note_stop_request("TELESCOPE_ABORT_MOTION", asked)
         return self.mount_controller.abort(self._telescope_to_stop(), asked)
 
+    def _finish_sync_unmeasured(self) -> None:
+        """Record a sync by another program whose error was never read.
+
+        Many mounts, and the INDI telescope simulator, do not report the
+        synced position before the program slews again. The sync itself is
+        still recorded, so it shows as it happens, with no error values.
+        """
+        armed, own = self._sync_mode_active, self._sync_is_own
+        self._sync_mode_active = False
+        self._pre_sync_ra = None
+        self._pre_sync_dec = None
+        if not armed or own:
+            return
+        ra_hours, dec = self._last_mount_ra, self._last_mount_dec
+        with self._external_syncs_lock:
+            self._external_syncs.append({
+                "time": time.time(),
+                "status": "idle",
+                "delta_ra_arcsec": None,
+                "delta_dec_arcsec": None,
+                "pointing_error_arcsec": None,
+                "ra": None if ra_hours is None else (ra_hours * 15.0) % 360.0,
+                "dec": dec,
+            })
+        self._tell_external_record()
+
     def _tell_external_record(self) -> None:
         """Say that another program's sync, polar run or pulse was queued."""
         if self.on_external_record is not None:
@@ -2123,17 +2216,16 @@ class IndiInterface(IndiClient):
                 for switch_item in switch_vector:
                     name = switch_item.getName()
                     state = switch_item.getState()
-                    if name == "SYNC":
-                        is_sync = state == PyIndi.ISS_ON
-                        self._sync_mode_active = is_sync
-                        if is_sync:
-                            self._sync_mode_start_time = time.time()
-                            self._pre_sync_ra = self._last_mount_ra
-                            self._pre_sync_dec = self._last_mount_dec
+                    if name == "SYNC" and state == PyIndi.ISS_ON:
+                        self._sync_mode_active = True
+                        self._sync_mode_start_time = time.time()
+                        self._pre_sync_ra = self._last_mount_ra
+                        self._pre_sync_dec = self._last_mount_dec
+                        self._sync_is_own = time.monotonic() - self._own_sync_at < OWN_SYNC_SECONDS
                     elif name in ("TRACK", "SLEW") and state == PyIndi.ISS_ON:
-                        self._sync_mode_active = False
-                        self._pre_sync_ra = None
-                        self._pre_sync_dec = None
+                        # A slew follows: the readings now show the motion, so
+                        # the error can no longer be measured.
+                        self._finish_sync_unmeasured()
         except INDI_ERRORS as switch_error:
             logger.debug("Error checking external switch property: %s", switch_error)
 
@@ -2230,9 +2322,7 @@ class IndiInterface(IndiClient):
                         and self._sync_mode_start_time is not None
                         and time.time() - self._sync_mode_start_time > 15.0
                     ):
-                        self._sync_mode_active = False
-                        self._pre_sync_ra = None
-                        self._pre_sync_dec = None
+                        self._finish_sync_unmeasured()
 
                     if self._sync_mode_active:
                         base_ra = self._pre_sync_ra if self._pre_sync_ra is not None else self._last_mount_ra
@@ -2621,6 +2711,7 @@ class IndiInterface(IndiClient):
         telescope = self.connect_to_telescope()
         if not telescope:
             return False
+        self._own_sync_at = time.monotonic()
         return self.mount_controller.sync_coordinates(telescope, ra, dec)
 
     def get_focuser_position(self) -> int:
@@ -2705,6 +2796,30 @@ class IndiInterface(IndiClient):
         """
         device = self._find_guide_camera_device()
         return self.camera_controller.expose(device, exposure_s, gain=gain)
+
+    def get_guide_camera_gain(self) -> float | None:
+        """Read the gain the guide camera reports. A read: nothing is sent.
+
+        Returns
+        -------
+        gain : `float` or `None`
+            From ``CCD_GAIN``, or from the ``Gain`` element of
+            ``CCD_CONTROLS`` (ZWO and similar drivers). `None` when there is
+            no guide camera or it reports no gain.
+        """
+        if self.status.get("CONNECTION_STATUS") != "Connected":
+            return None
+        device = self._find_guide_camera_device()
+        if not device:
+            return None
+        for property_name in ("CCD_GAIN", "CCD_CONTROLS"):
+            values = device.getNumber(property_name)
+            if not values:
+                continue
+            for element in values:
+                if element.getName().upper() == "GAIN":
+                    return float(element.getValue())
+        return None
 
     def get_guide_image(self) -> bytes | None:
         """Retrieve the last image frame from the guide camera, as raw bytes.

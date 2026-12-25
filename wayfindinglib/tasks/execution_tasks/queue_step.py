@@ -1,29 +1,17 @@
-"""Purpose: Queue Advancement — The Eight-Step Execution Cycle.
+"""Purpose: Queue Advancement — The Execution Cycle.
 
 Description: `advance_run` runs one queue-advancement cycle against
-an `PackageRunState`, per `Wayfinding_Library_Architecture.md`
-Section 5.3 and Table 4: safety gate, entry selection, readiness check,
-meridian check, disposition, outcome capture, status transition,
-checkpoint. The readiness check comes after entry selection because a
-device's *relevance* is scoped to the entry that needs it, so the check
-covers exactly the devices that entry requires.
+an `PackageRunState`: safety gate, entry selection, disposition,
+outcome capture, status transition, checkpoint.
 
-**Disposition, not mode**: for each computed action,
-`dispose_action` asks the `DelegationPolicy` for that action's
-capability state. `AUTHORITATIVE` issues; `SHADOWED` hands the same
-computed intent to `divergence_recording` and issues nothing;
-`DELEGATED` computes and issues nothing for that capability. The same
-computed intent feeds all three paths, so what a shadowed capability
-records is exactly the action an authoritative one would issue.
+**Disposition, not mode**: for each action, `dispose_action` asks the
+`DelegationPolicy` for that action's capability state. Only
+`AUTHORITATIVE` issues it; `SHADOWED` and `DELEGATED` issue nothing.
 
 Every hardware-facing and domain-specific operation -- reading safety
-state, checking device readiness, detecting a meridian crossing,
-running a flip, computing/issuing/observing an action, capturing
-outcomes, checkpointing -- is injected via `RunDependencies`,
-so this module carries no hardware import and no capture-orchestration
-logic of its own; it is the state machine that Table 4 of
-`Wayfinding_Library_Architecture.md` specifies, not the astronomy or
-hardware behind each step.
+state, issuing an action, capturing outcomes, checkpointing -- is
+injected via `RunDependencies`, so this module carries no hardware
+import and no capture-orchestration logic of its own.
 """
 
 import logging
@@ -33,19 +21,12 @@ from datetime import datetime
 
 from astrometricslib.exceptions import AstrometricsError
 from wayfindinglib.models.policy.delegation import DelegationPolicy, DelegationState, ObservatoryCapability
-from wayfindinglib.models.policy.device_state import DeviceState, DeviceSummaryState
 from wayfindinglib.models.policy.safety import SafetyAssessment
-from wayfindinglib.models.session.divergence import DivergenceRecord
-from wayfindinglib.models.session.meridian_flip import MeridianFlipOutcome
 from wayfindinglib.models.session.package_run_state import (
     PackageRunState,
     QueuedObservation,
     QueueEntryStatus,
     RunStatus,
-)
-from wayfindinglib.tasks.execution_tasks.divergence_recording import (
-    UNCOMPARABLE_CAPABILITIES,
-    record_divergence,
 )
 
 logger = logging.getLogger(__name__)
@@ -55,65 +36,24 @@ _TERMINAL_ENTRY_STATUSES = (QueueEntryStatus.COMPLETED, QueueEntryStatus.FAILED,
 
 @dataclass
 class ActionDisposition:
-    """One computed action awaiting disposition by the delegation policy.
-
-    `compute_intent`/`observe` are only exercised when the capability
-    is both `SHADOWED` and comparable (has an independently computed
-    counterpart, per `divergence_recording`'s `UNCOMPARABLE_CAPABILITIES`);
-    `issue` is only called when `AUTHORITATIVE`.
-    """
+    """One action awaiting disposition by the delegation policy."""
 
     capability: ObservatoryCapability
     issue: Callable[[], None]
-    compute_intent: Callable[[], float] | None = None
-    observe: Callable[[], float] | None = None
-    comparison_input_id: str = ""
-    tolerance: float = 0.0
-    divergence_unit: str = ""
 
 
-def dispose_action(
-    disposition: ActionDisposition,
-    delegation_policy: DelegationPolicy,
-    run_id: str,
-    observation_id: str,
-    record_id: str,
-) -> DivergenceRecord | None:
-    """Dispose one computed action per its capability's delegation state.
+def dispose_action(disposition: ActionDisposition, delegation_policy: DelegationPolicy) -> None:
+    """Issue one action if the app is in charge of its capability.
 
-    Returns
-    -------
-    record : `DivergenceRecord` or `None`
-        A divergence record when the capability is `SHADOWED` and
-        comparable; `None` for `AUTHORITATIVE` (issued, not recorded),
-        `DELEGATED` (neither issued nor recorded), and `SHADOWED`
-        capabilities with no comparable counterpart.
+    Parameters
+    ----------
+    disposition : `ActionDisposition`
+        The action and the capability it belongs to.
+    delegation_policy : `DelegationPolicy`
+        Says who may command each capability. Only `AUTHORITATIVE` issues.
     """
-    state = delegation_policy.state_for(disposition.capability)
-
-    if state == DelegationState.AUTHORITATIVE:
+    if delegation_policy.state_for(disposition.capability) == DelegationState.AUTHORITATIVE:
         disposition.issue()
-        return None
-
-    if state == DelegationState.SHADOWED:
-        is_comparable = disposition.capability not in UNCOMPARABLE_CAPABILITIES
-        if not is_comparable or disposition.compute_intent is None or disposition.observe is None:
-            return None
-        intended_value = disposition.compute_intent()
-        observed_value = disposition.observe()
-        return record_divergence(
-            record_id,
-            run_id,
-            observation_id,
-            disposition.capability,
-            disposition.comparison_input_id,
-            intended_value,
-            observed_value,
-            disposition.tolerance,
-            disposition.divergence_unit,
-        )
-
-    return None  # DELEGATED: compute and issue nothing for this capability.
 
 
 @dataclass
@@ -126,14 +66,10 @@ class RunDependencies:
 
     delegation_policy: DelegationPolicy
     get_safety_assessment: Callable[[], SafetyAssessment]
-    required_device_states: Callable[[QueuedObservation], list[DeviceState]]
-    check_meridian_crossing: Callable[[QueuedObservation, datetime], bool]
-    perform_meridian_flip: Callable[[QueuedObservation], MeridianFlipOutcome]
     compute_actions: Callable[[QueuedObservation], list[ActionDisposition]]
     capture_outcome: Callable[[QueuedObservation], tuple[int, str]]
     checkpoint: Callable[[PackageRunState], None]
     now: Callable[[], datetime]
-    record_id_factory: Callable[[], str] = lambda: ""
     end_reason: Callable[[], str] = lambda: ""
     """Says why the run must take nothing more. Empty while it may go on."""
 
@@ -174,8 +110,6 @@ def _end_run(
 
 def advance_run(state: PackageRunState, deps: RunDependencies) -> PackageRunState:
     """Run one queue-advancement cycle on `state`, in place.
-
-    The cycle follows Table 4 of `Wayfinding_Library_Architecture.md`.
 
     Parameters
     ----------
@@ -220,30 +154,12 @@ def advance_run(state: PackageRunState, deps: RunDependencies) -> PackageRunStat
         deps.checkpoint(state)
         return state
 
-    required_states = deps.required_device_states(entry)
-    if any(device.summary_state == DeviceSummaryState.FAULT for device in required_states):
-        entry.status_detail = "A device required by this entry is in the FAULT state"
-        deps.checkpoint(state)
-        return state
-
     entry.status = QueueEntryStatus.RUNNING
     entry.actual_start_time = now
 
-    if deps.check_meridian_crossing(entry, now):
-        flip_outcome = deps.perform_meridian_flip(entry)
-        state.meridian_flips.append(flip_outcome)
-        if not flip_outcome.resumed:
-            entry.status = QueueEntryStatus.FAILED
-            entry.status_detail = flip_outcome.failure_detail or "Meridian flip did not resume"
-            entry.actual_end_time = deps.now()
-            deps.checkpoint(state)
-            return state
-
     for disposition in deps.compute_actions(entry):
         try:
-            record = dispose_action(
-                disposition, deps.delegation_policy, state.id, entry.id, deps.record_id_factory()
-            )
+            dispose_action(disposition, deps.delegation_policy)
         except AstrometricsError as refusal:
             if reason := deps.end_reason():
                 return _end_run(state, deps, reason, entry)
@@ -256,8 +172,6 @@ def advance_run(state: PackageRunState, deps: RunDependencies) -> PackageRunStat
             entry.actual_end_time = deps.now()
             deps.checkpoint(state)
             return state
-        if record is not None:
-            state.divergence_records.append(record)
 
     frames_captured, status_detail = deps.capture_outcome(entry)
     entry.frames_captured = frames_captured

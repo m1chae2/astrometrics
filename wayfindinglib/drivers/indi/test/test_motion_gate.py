@@ -570,8 +570,8 @@ def report_steps(
     [
         ((-90.0, 90.0), support.LATITUDE),
         ((-90.0, 0.0), 0.0),
-        ((-45.0, 40.0), altitude_at(-3.0, 40.0, support.LATITUDE)),
-        ((-135.0, 140.0), altitude_at(3.0, 40.0, support.LATITUDE)),
+        ((-45.0, 45.0), altitude_at(-3.0, 45.0, support.LATITUDE)),
+        ((-135.0, 135.0), altitude_at(3.0, 45.0, support.LATITUDE)),
         ((-90.0, -20.0), altitude_at(-6.0, -20.0, support.LATITUDE)),
     ],
 )
@@ -731,9 +731,9 @@ def test_a_slew_past_the_meridian_is_checked_for_both_sides(
     """With a change of side the path is clear; without one it is not."""
     mount.point(-5.5, 5.0)
     start = (-5.5, 5.0, "WEST")
-    assert lowest_altitude_on_slew(start, (hour_angle, -38.0, "EAST"), support.LATITUDE) > FLOOR
-    assert lowest_altitude_on_slew(start, (hour_angle, -38.0, "WEST"), support.LATITUDE) < 0.0
-    assert refusal_of(mount, support.slew(hour_angle, -38.0))["reason"] == "path_below_horizon"
+    assert lowest_altitude_on_slew(start, (hour_angle, -44.0, "EAST"), support.LATITUDE) > FLOOR
+    assert lowest_altitude_on_slew(start, (hour_angle, -44.0, "WEST"), support.LATITUDE) < 0.0
+    assert refusal_of(mount, support.slew(hour_angle, -44.0))["reason"] == "path_below_horizon"
 
 
 @pytest.mark.parametrize(("side", "warns"), [("WEST", True), ("EAST", False)])

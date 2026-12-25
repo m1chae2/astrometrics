@@ -6,7 +6,7 @@ from pathlib import Path
 from simulator.library_copy import start_target
 
 #: The site's latitude, and the right ascension on the meridian (hours).
-LATITUDE = 45.7
+LATITUDE = 40.0
 MERIDIAN = 3.0
 
 

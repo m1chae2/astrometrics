@@ -15,7 +15,7 @@ from astropy.time import Time
 
 from wayfindinglib.tasks.planning_tasks.visibility_tasks import altitude_windows
 
-SITE = EarthLocation(lat=40.0 * u.deg, lon=-105.0 * u.deg, height=1460 * u.m)
+SITE = EarthLocation(lat=40.0 * u.deg, lon=-105.0 * u.deg, height=1500 * u.m)
 START = Time("2026-12-24T02:00:00", scale="utc")
 TOLERANCE_SECONDS = 60.0
 

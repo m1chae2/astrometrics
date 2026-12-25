@@ -40,7 +40,7 @@ from wayfindinglib.analytics.test.stored_night_helpers import (
 )
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
 
-SITE = SiteProfile(id="default", name="Home", latitude_deg=40.0, longitude_deg=-105.0, elevation_m=1400.0)
+SITE = SiteProfile(id="default", name="Home", latitude_deg=40.0, longitude_deg=-105.0, elevation_m=1500.0)
 
 
 @pytest.fixture

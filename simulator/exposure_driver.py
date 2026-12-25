@@ -88,8 +88,8 @@ FOCUSER = "Focuser Simulator"
 FOCUS_SIMULATION_PROPERTY = "SIM_FOCUSING"
 MOUNT = "Telescope Simulator"
 #: The site used when the world's settings give none: latitude and longitude
-#: in degrees (east positive) and elevation in meters. The user's site, from
-#: the frame headers (confirmed 2026-11-22).
+#: in degrees (east positive) and elevation in meters. A made-up example
+#: site.
 DEFAULT_SITE = (40.0, -105.0, 1500.0)
 #: The INDI server is always on this computer.
 INDI_HOST = "127.0.0.1"

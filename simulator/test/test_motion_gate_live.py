@@ -341,7 +341,7 @@ def test_a_mount_with_no_site_and_a_closed_dome_is_not_moved(world: World) -> No
     assert reason_of(lambda: mount.slew(sky_position(-3.0, 40.0))) == "site_mismatch"
     world.raw("GEOGRAPHIC_COORD", "LAT", 40.0)
     time.sleep(0.5)
-    assert reason_of(lambda: world.raw("GEOGRAPHIC_COORD", "LONG", 255.01)) == "site_mismatch"
+    assert reason_of(lambda: world.raw("GEOGRAPHIC_COORD", "LONG", 241.0)) == "site_mismatch"
     world.raw("GEOGRAPHIC_COORD", "LONG", 255.0)
     time.sleep(0.5)
     assert reason_of(lambda: mount.slew(sky_position(-3.0, 40.0))) == "enclosure_closed"

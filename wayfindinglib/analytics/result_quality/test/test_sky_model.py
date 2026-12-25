@@ -10,7 +10,7 @@ import pytest
 from wayfindinglib.analytics.result_quality import sky_geometry as sg
 from wayfindinglib.analytics.result_quality import sky_model as sm
 
-LATITUDE, LONGITUDE, ELEVATION = 40.0, -105.0, 1400.0
+LATITUDE, LONGITUDE, ELEVATION = 40.0, -105.0, 1500.0
 # 2026-10-01 00:00 UTC.
 START = 1790812800.0
 

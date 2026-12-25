@@ -36,7 +36,7 @@ from wayfindinglib.tasks.planning_tasks.suggestion_forecast import (
 )
 from wayfindinglib.test.camera_profile_support import NO_CAMERAS
 
-SITE = SiteProfile(id="site", name="Home", latitude_deg=40.0, longitude_deg=-105.0, elevation_m=1400.0)
+SITE = SiteProfile(id="site", name="Home", latitude_deg=40.0, longitude_deg=-105.0, elevation_m=1500.0)
 SETTING = CaptureSetting(
     camera="CamA",
     telescope="Scope",

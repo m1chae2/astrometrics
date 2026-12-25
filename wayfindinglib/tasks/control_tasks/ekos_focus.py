@@ -5,9 +5,11 @@ focus and watched until it ends. During a night, the capture is first paused,
 which waits for the picture being taken, then Ekos focuses, and the capture
 goes on. No picture is cut and the night's plan stays.
 
-When a focus fails, Ekos puts the focuser back where it was, so the night
-goes on at the old focus and you are told. A stop, a park or a skip that
-comes meanwhile wins: nothing more is sent. A pause asked for is kept.
+When a focus asked for here fails, you are told, and the pictures that were
+paused for it are resumed. A stop, a park or a skip that comes meanwhile
+wins: nothing more is sent. A pause asked for is kept. This is not about the
+focus Ekos runs by itself: when that one fails, Ekos retries and then gives
+up the target.
 
 The wait is done by this app. The pause is marked on the telescope computer,
 so if the app closes or loses the telescope meanwhile, the next read of the
@@ -43,10 +45,11 @@ from wayfindinglib.tasks.control_tasks.night_reading import (
     STAGE_CAPTURING,
     NightReading,
     ask,
+    focus_status_call,
+    focus_status_of,
     is_open,
     look,
     mark_focus_pause,
-    read_property,
     transport_for,
 )
 
@@ -61,7 +64,6 @@ _UNREACHABLE = "The telescope cannot be reached."
 _NOT_NOW = "The telescope is not taking pictures now. Try again in a moment."
 _STOPPED = "Focusing was stopped."
 _FAILED = "Refocus failed."
-_FAILED_AND_GOES_ON = "Refocus failed. The night goes on at the old focus."
 _FAILED_AND_PAUSED = "Refocus failed. The night is paused. Press Start to go on."
 
 _POLL_SECONDS = 1.0
@@ -174,6 +176,7 @@ def _fail(context: ControlContext, message: str) -> None:
     """
     logger.warning(message)
     context.night_session.focus_message = message
+    context.night_session.focus_retried = False
     raise HardwareError(message)
 
 
@@ -233,7 +236,7 @@ def _refocus_in_night(context: ControlContext, transport: DBusTransport, night: 
                 _fail(context, _FAILED_AND_PAUSED)
             _fail(context, "The night is still paused. Press Start to go on.")
         if not worked:
-            _fail(context, _FAILED if stays_paused else _FAILED_AND_GOES_ON)
+            _fail(context, _FAILED)
     except ExternalServiceError:
         keep_mark = True
         raise
@@ -293,10 +296,10 @@ def _focus(context: ControlContext, transport: DBusTransport, ends: int) -> bool
             If it does not answer.
         """
         nonlocal status
-        reply = transport.run([read_property(FOCUS, "status")])[0]
+        reply = transport.run([focus_status_call()])[0]
         if not reply.ok:
             raise ExternalServiceError(_UNREACHABLE, report="status")
-        status = int(reply.value)
+        status = focus_status_of(reply)
         return status in FOCUS_BUSY
 
     # The status of the focus before stays until this one starts.

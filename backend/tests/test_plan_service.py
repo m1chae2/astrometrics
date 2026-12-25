@@ -20,9 +20,10 @@ from astrometricslib.exceptions import ConflictError, InvalidArgumentError, NotF
 from backend.public_interface import RPC_METHODS, UI_EVENTS
 from backend.routers import rpc_router
 from backend.services.data.stellar_service import StellarService
-from backend.services.observatory.plan_service import PlanService
+from backend.services.observatory.plan_service import PlanService, RunProgress
 from backend.services.observatory.plan_views import label_package
 from backend.services.observatory.run_times import Job, run_times
+from backend.services.observatory.setup_clock import SetupClock
 from backend.services.rpc_protocol import serialize_rpc_result
 from wayfindinglib import ChecklistItem, ExposureRequest
 from wayfindinglib.analytics.test.frame_library_helpers import FakeLibrary
@@ -407,3 +408,20 @@ def test_each_listed_time_says_how_it_lies_in_the_dark(service: PlanService) -> 
     ])
     entries = stellar._with_night_kind([entry.model_dump(mode="json") for entry in report.objects])
     assert [entry["observable_kind"] for entry in entries] == ["all_night", "not_tonight"]
+
+
+def test_a_target_twice_in_a_row_has_one_setup(service: PlanService) -> None:
+    """The second card follows the first; a later visit is set up again."""
+    service.wayfinder.astrometrics.targets.get = lambda name: Target(
+        id=name, sky=SkyCoord(10.0, 80.0, unit="deg")
+    )
+    service.run_progress = lambda: RunProgress(setup_s=lambda ids: SetupClock().times_s(ids, 0.0))
+    light = {"frameType": "LIGHT", "filter": "Luminance", "exposureS": 60, "count": 5}
+    for name in ("M 81", "M 81", "M 57", "M 81"):
+        service.add_to_tonight(service.create_observation(name, exposures=[light]).id)
+
+    package = service.current_package()
+
+    first, second = package.observations[:2]
+    assert second.expected_start_utc == first.expected_end_utc
+    assert [event.kind for event in package.night_events].count("setup") == 3

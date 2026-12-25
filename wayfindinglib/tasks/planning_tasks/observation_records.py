@@ -579,7 +579,11 @@ def update_observation(
             # Back to the soonest start, the time goes too.
             if "timing" in plan_changes and plan_changes["timing"] in (None, ObservationTiming.SOONEST):
                 merged["timing_at"] = plan_changes.get("timing_at")
+            exposures = stored.plan.exposures
             stored.plan = _plan(merged)
+            if stored.plan.exposures != exposures:
+                # The telescope's counts were for the rows as they were.
+                stored.skip_counts = None
         if "configuration" in changes:
             configuration = changes["configuration"]
             stored.configuration_id = None if configuration is None else configuration.id

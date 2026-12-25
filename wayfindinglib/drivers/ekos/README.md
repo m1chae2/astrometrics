@@ -10,7 +10,7 @@ The plan is two kinds of file: a schedule that lists the targets, and one list o
 
 ## Focus
 
-Ekos does the autofocus. The plan has it focus once after the first slew, and again only when the focuser temperature has changed by a set amount. Without an autofocus, Ekos counts the change from the temperature when it first read the sensor. The app can also ask for one, after the picture being taken. If that one fails, the night goes on at the old focus. The last good autofocus and the temperature now come from the analyze log.
+Ekos does the autofocus. The plan has it focus once after the first slew, and again only when the focuser temperature has changed by a set amount. Without an autofocus, Ekos counts the change from the temperature when it first read the sensor. The app can also ask for one, after the picture being taken. If that one fails, the app says so and resumes the pictures. If a focus that Ekos runs by itself fails, Ekos retries it, then gives up the target and goes on to the next. The last good autofocus and the temperature now come from the analyze log.
 
 ## What is read
 

@@ -269,3 +269,19 @@ def test_a_real_winter_night_is_the_best_of_all_orders() -> None:
     found = _follow(best_order(candidates, night), candidates, night)
 
     assert found.cost <= best + 0.01 * abs(best)
+
+
+def test_one_target_twice_in_a_row_is_set_up_once() -> None:
+    """The two observations are one job on the telescope."""
+    first = _candidate("a", 1.0, _sky(60.0, 0.0))
+    again = Candidate(
+        Job("b", exposures_s=3600.0, floor_deg=20.0, sky=first.job.sky, target_id="a"),
+        is_own=True,
+        first_setup_s=600.0,
+        later_setup_s=300.0,
+    )
+    candidates = [Candidate(first.job, is_own=True, first_setup_s=600.0, later_setup_s=300.0), again]
+
+    state = _follow([0, 1], candidates, NIGHT)
+
+    assert state.cursor == DUSK + timedelta(hours=2, minutes=10)

@@ -116,6 +116,9 @@ def _number(text: Any) -> float | None:
 def frame_matches_request(frame: FrameRecord, request: ExposureRequest) -> bool:
     """Say whether a frame has the settings that a row of a plan asks for.
 
+    A setting the frame does not record is unknown and matches; a recorded one
+    that differs does not.
+
     Parameters
     ----------
     frame : `FrameRecord`
@@ -128,7 +131,7 @@ def frame_matches_request(frame: FrameRecord, request: ExposureRequest) -> bool:
     matches : `bool`
         `True` for a light row with the frame's filter and length (within
         `EXPOSURE_MATCH_SECONDS`), and with its gain, offset and binning
-        where the row names them.
+        where the row names them and the frame records them.
     """
     if request.frame_type != FrameType.LIGHT:
         return False
@@ -139,11 +142,10 @@ def frame_matches_request(frame: FrameRecord, request: ExposureRequest) -> bool:
         return False
     for wanted, found in (
         (request.gain, _number(frame.capture.gain)),
-        # A camera with no offset setting writes none, which counts as 0.
-        (request.offset, float(frame.capture.offset or 0)),
+        (request.offset, _number(frame.capture.offset)),
         (request.binning, _number(frame.capture.binning)),
     ):
-        if wanted is not None and (found is None or abs(found - wanted) > 1e-6):
+        if wanted is not None and found is not None and abs(found - wanted) > 1e-6:
             return False
     return True
 
@@ -495,7 +497,7 @@ class TargetFrameReader:
         count : `int`
             The darks taken that night or later (you may take them the next
             day) at the row's exposure, and its gain, offset and binning where
-            it names them.
+            both the row and the frame name them.
         """
         if self._darks is None:
             try:
@@ -513,7 +515,9 @@ class TargetFrameReader:
             if abs(length - row.exposure_s) > resolve_parameter(EXPOSURE_MATCH_SECONDS).value:
                 continue
             wanted = ((row.gain, capture.gain), (row.offset, capture.offset), (row.binning, capture.binning))
-            if all(want is None or _number(found) == want for want, found in wanted):
+            # What the frame does not record is unknown, and matches.
+            values = ((want, _number(found)) for want, found in wanted)
+            if all(want is None or found is None or found == want for want, found in values):
                 count += 1
         return count
 

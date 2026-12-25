@@ -32,6 +32,7 @@ __all__ = [
     "SCHEDULE_NAME",
     "PlanExposure",
     "PlanTarget",
+    "camera_settings",
     "keep_jobs",
     "read_sequence",
     "send_of",
@@ -58,6 +59,8 @@ class PlanExposure:
     count: int
     delay_s: float = 0.0
     binning: int = 1
+    gain: int | None = None
+    offset: int | None = None
 
 
 @dataclass(frozen=True)
@@ -158,6 +161,56 @@ def _condition(at: datetime | None, otherwise: str) -> str:
     return f"<Condition value={quoteattr(_moment(at))}>At</Condition>"
 
 
+def camera_settings(gain: int | None, offset: int | None) -> str:
+    """Write the gain and offset of a row, as Ekos keeps them.
+
+    A camera has them as two numbers or as parts of one set of controls.
+    Both are written; Ekos 3.8.6 skips what the camera does not have.
+
+    Parameters
+    ----------
+    gain, offset : `int` or `None`
+        The row's settings. `None` leaves the camera as it is.
+
+    Returns
+    -------
+    element : `str`
+        The ``Properties`` element, or nothing.
+    """
+
+    def vector(name: str, elements: str) -> str:
+        """Write one property of the camera.
+
+        Returns
+        -------
+        element : `str`
+            The ``PropertyVector``.
+        """
+        return f"<PropertyVector name='{name}'>{elements}</PropertyVector>"
+
+    def one(name: str, value: int) -> str:
+        """Write one number of a property.
+
+        Returns
+        -------
+        element : `str`
+            The ``OneElement``.
+        """
+        return f"<OneElement name='{name}'>{value:d}</OneElement>"
+
+    vectors, controls = "", ""
+    for value, vector_name, element, control in (
+        (gain, "CCD_GAIN", "GAIN", "Gain"),
+        (offset, "CCD_OFFSET", "OFFSET", "Offset"),
+    ):
+        if value is not None:
+            vectors += vector(vector_name, one(element, value))
+            controls += one(control, value)
+    if not controls:
+        return ""
+    return f"<Properties>{vectors}{vector('CCD_CONTROLS', controls)}</Properties>"
+
+
 def _sequence(target: PlanTarget, send_id: str, pictures_path: str, frame_size_px: tuple[int, int]) -> str:
     """Write the sequence of one target.
 
@@ -173,7 +226,8 @@ def _sequence(target: PlanTarget, send_id: str, pictures_path: str, frame_size_p
         f"<Frame><X>0</X><Y>0</Y><W>{width}</W><H>{height}</H></Frame>"
         + (f"<Filter>{_text(row.filter_name)}</Filter>" if row.filter_name else "")
         + f"<Type>Light</Type><Count>{row.count}</Count><Delay>{row.delay_s:g}</Delay>\n"
-        f"<PlaceholderFormat>/%t/%T/%F/{send_id}/%t_%T_%F_%e_%D</PlaceholderFormat>"
+        + camera_settings(row.gain, row.offset)
+        + f"<PlaceholderFormat>/%t/%T/%F/{send_id}/%t_%T_%F_%e_%D</PlaceholderFormat>"
         f"<PlaceholderSuffix>3</PlaceholderSuffix>\n"
         f"<FITSDirectory>{_text(pictures_path)}</FITSDirectory><UploadMode>0</UploadMode></Job>\n"
         for row in target.exposures
@@ -235,9 +289,15 @@ def write_plan(
         key=lambda place: (targets[place].start_at is not None, targets[place].start_at or 0),
         default=0,
     )
+    seen: dict[str, int] = {}
     for order, target in enumerate(targets):
+        # Jobs that save into one folder count each other's pictures in Ekos,
+        # so a later job of the same target gets a folder of its own.
+        seen[target.target_id] = seen.get(target.target_id, 0) + 1
+        number = seen[target.target_id]
+        saved_as = send_id if number == 1 else f"{send_id}-{number}"
         path = str(folder / f"{order:03d}-t{target.target_id.encode().hex()}.esq")
-        files[path] = _sequence(target, send_id, pictures_path, frame_size_px)
+        files[path] = _sequence(target, saved_as, pictures_path, frame_size_px)
         limit = (
             ""
             if target.minimum_altitude_deg is None

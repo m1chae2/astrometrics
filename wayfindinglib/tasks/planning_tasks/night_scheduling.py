@@ -17,8 +17,11 @@ from typing import TYPE_CHECKING
 from astrometricslib.exceptions import AstrometricsError, ConflictError
 from wayfindinglib.analytics.frame_sharing import run_is_live
 from wayfindinglib.analytics.night_schedule import Candidate, Night, best_order
+from wayfindinglib.analytics.night_window import resolve_night_window
 from wayfindinglib.analytics.run_times import Job, SkySample
 from wayfindinglib.analytics.start_time import measured_setup_s
+from wayfindinglib.data_access.site_profile_reader import resolve_site_location
+from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
 from wayfindinglib.models.planning.observation import FrameType, Observation
 from wayfindinglib.tasks.planning_tasks import planning_context, sky_answers
 from wayfindinglib.tasks.planning_tasks.observation_records import query_observations
@@ -72,10 +75,21 @@ def _night_of(context: PlanningContext, night: str) -> Night:
     Returns
     -------
     night : `Night`
-        From now, or from that day's noon when it is still ahead.
+        From now, or from the noon before it when that is still ahead.
     """
-    noon = datetime.combine(date.fromisoformat(night), datetime.min.time()).replace(hour=12).astimezone()
     now = planning_context.utc_now()
+    # The noon of the Sun at the telescope, 12 hours before the middle of the
+    # night. The clock of this computer may be in another time zone.
+    location = resolve_site_location(context.config)
+    site = SiteProfile(
+        id="here",
+        name="here",
+        latitude_deg=location["latitude"],
+        longitude_deg=location["longitude"],
+        elevation_m=location["elevation"],
+    )
+    dusk, dawn = resolve_night_window(site, date.fromisoformat(night))
+    noon = (dusk + (dawn - dusk) / 2 - timedelta(hours=12)).replace(tzinfo=UTC)
     dark = _dark_after(context, noon)
     # After that night's darkness has ended, the cards show the next one.
     if "up" in dark and dark["up"] <= now:

@@ -200,8 +200,11 @@ def _add(
         `None` when it does not fit wholly there.
     """
     candidate = candidates[index]
-    setup_s = candidate.later_setup_s if state.order else candidate.first_setup_s
     previous = candidates[state.order[-1]].job.target_id if state.order else ""
+    setup_s = candidate.later_setup_s if state.order else candidate.first_setup_s
+    # Observations of one target in a row are one job, set up once.
+    if previous == candidate.job.target_id:
+        setup_s = 0.0
     taken = _take(candidate, state.cursor, previous, setup_s, night)
     if taken is None:
         return None

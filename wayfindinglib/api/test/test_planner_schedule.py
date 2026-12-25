@@ -4,6 +4,9 @@ Description: A stored plan and a stand-in library, at an example site. The
 order itself is tested with ``analytics.night_schedule``.
 """
 
+import time
+from datetime import timedelta
+
 import pytest
 from astropy.coordinates import SkyCoord
 
@@ -90,3 +93,24 @@ def test_a_plan_without_exposures_is_never_taken(placed: Night) -> None:
     package = placed.planner.packages.schedule(night=NIGHT)
 
     assert [item.target_id for item in package.observations] == ["M 57"]
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="The time zone cannot be changed on Windows.")
+@pytest.mark.parametrize("zone", ["UTC", "Asia/Tokyo", "America/Denver"])
+def test_the_night_is_that_of_the_telescope_in_any_time_zone(
+    placed: Night, monkeypatch: pytest.MonkeyPatch, zone: str
+) -> None:
+    """The clock of this computer does not move the night."""
+    monkeypatch.setenv("TZ", zone)
+    time.tzset()
+    try:
+        dark = night_scheduling._night_of(placed.planner._context, NIGHT)
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+    # The example site is in America: the night of the date ends the next day.
+    assert dark.dark_starts is not None and dark.dark_ends is not None
+    assert dark.dark_ends - dark.dark_starts > timedelta(hours=8)
+    assert dark.starts < dark.dark_starts
+    assert f"{dark.dark_ends:%m-%d}" == "10-25"

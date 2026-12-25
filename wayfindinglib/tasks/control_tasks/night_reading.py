@@ -37,6 +37,7 @@ from wayfindinglib.tasks.control_tasks import night_darks
 
 if TYPE_CHECKING:
     from wayfindinglib.api.observatory.context import ControlContext
+    from wayfindinglib.drivers.butler import PlanRecords
 
 __all__ = [
     "ALIGN",
@@ -63,9 +64,12 @@ __all__ = [
     "darks_are_running",
     "darks_of",
     "finish_darks_here",
+    "focus_status_call",
+    "focus_status_of",
     "focused_tonight",
     "forget_counts",
     "is_open",
+    "keep_counts",
     "last_focus",
     "look",
     "mark_focus_pause",
@@ -256,7 +260,7 @@ def look(transport: DBusTransport) -> NightReading:
         read_property(SCHEDULER, "jsonJobs"),
         read_property(SCHEDULER, "currentJobJson"),
         read_property(CAPTURE, "status"),
-        read_property(FOCUS, "status"),
+        focus_status_call(),
     ])
     if any(map(_is_missing, (status, jobs, current))):
         return NightReading(0, [], None, 0, ready=False)
@@ -270,8 +274,34 @@ def look(transport: DBusTransport) -> NightReading:
         current=json.loads(current.value) if current.value else None,
         capture_status=int(capture.value or 0),
         # Only shown, so a failed read is no reason to lose the night.
-        focus_status=int(focus.value or 0),
+        focus_status=focus_status_of(focus),
     )
+
+
+def focus_status_call() -> Call:
+    """Build the read of what the focus tool does.
+
+    Returns
+    -------
+    call : `Call`
+        ``status`` of the main camera's train: a method, not a property.
+    """
+    return ask(FOCUS, "status", "s", FOCUS_TRAIN)
+
+
+def focus_status_of(reply: Reply) -> int:
+    """Read the number in the focus tool's answer.
+
+    Returns
+    -------
+    status : `int`
+        Ekos's focus state; 0 without an answer. D-Bus wraps it in a
+        structure of one.
+    """
+    value = reply.value
+    while isinstance(value, list) and value:
+        value = value[0]
+    return int(value) if isinstance(value, int | float) else 0
 
 
 def sequence_of(job: dict[str, Any]) -> str:
@@ -612,28 +642,106 @@ def _remember(context: ControlContext, night: NightReading) -> None:
     if date is None:
         return
     old = memory.reading if send_id == memory.send_id else None
+    if send_id != memory.send_id:
+        memory.job_counts = {}
     memory.send_id = send_id
-    frames = dict(old.frames) if old else {}
     left_out = dict(old.left_out) if old else {}
+    failed: dict[str, str] = {}
+    going: set[str] = set()
     for job in ours:
         target_id = str(plan_files.target_id_of(sequence_of(job)))
-        asked, taken = frames.get(target_id, (0, 0))
-        asked = max(asked, int(job.get("sequenceCount", 0)))
-        frames[target_id] = (asked, max(taken, int(job.get("completedCount", 0))))
+        # A target can have several jobs, one for each run of its rows.
+        _, asked, taken = memory.job_counts.get(sequence_of(job), (target_id, 0, 0))
+        memory.job_counts[sequence_of(job)] = (
+            target_id,
+            max(asked, int(job.get("sequenceCount", 0))),
+            max(taken, int(job.get("completedCount", 0))),
+        )
         if job.get("state") in _JOB_FAILED:
             why = _WHY_LEFT_OUT.get(memory.stages.get(sequence_of(job), 0), "could not be photographed")
-            left_out.setdefault(target_id, why)
+            failed.setdefault(target_id, why)
         else:
-            # Ekos took it up again, as after a start by hand.
-            left_out.pop(target_id, None)
+            going.add(target_id)
+    for target_id in going:
+        # Ekos took it up again, as after a start by hand.
+        left_out.pop(target_id, None)
+    for target_id, why in failed.items():
+        left_out.setdefault(target_id, why)
     left_out.update(memory.dropped)
+    frames: dict[str, tuple[int, int]] = {}
+    for target_id, asked, taken in memory.job_counts.values():
+        total_asked, total_taken = frames.get(target_id, (0, 0))
+        frames[target_id] = (total_asked + asked, total_taken + taken)
     current = None
     if night.current is not None:
         current = plan_files.target_id_of(sequence_of(night.current))
+    wrong = frozenset(memory.filter_problems)
+    if old is None or frames != old.frames or not night.is_active:
+        _store_counts(context, date, {key: value for key, value in frames.items() if key not in wrong})
     if not night.is_active:
         frames, current = {}, None
-    wrong = frozenset(memory.filter_problems)
     memory.reading = TelescopeNight(date, frames, current, left_out, wrong)
+
+
+def _store_counts(context: ControlContext, night: str, frames: dict[str, tuple[int, int]]) -> None:
+    """Keep what the telescope has taken with tonight's observations.
+
+    A picture then counts from the moment it exists: before its download,
+    after a stop and after a restart of the app. A count never goes down.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the storage.
+    night : `str`
+        The night of the send.
+    frames : `dict` [`str`, `tuple` [`int`, `int`]]
+        By target id, the frames asked of the telescope and taken.
+    """
+
+    def have(counts: tuple[int, int] | None, total: int) -> int:
+        """Say how many frames a pair of counts stands for.
+
+        Returns
+        -------
+        frames : `int`
+            Those from before the send and those taken since.
+        """
+        return 0 if not counts or not counts[0] else max(total - counts[0], 0) + counts[1]
+
+    def mark(records: PlanRecords) -> None:
+        """Write the counts into tonight's package."""
+        package = records.package_for_night(night)
+        items = [
+            item
+            for key in ([] if package is None else package.observation_ids)
+            if (item := records.observations.get(key)) is not None
+        ]
+        for target_id, counts in frames.items():
+            of_target = [item for item in items if item.target_id == target_id]
+            total = sum(
+                row.count for item in of_target for row in item.plan.exposures if row.frame_type == "LIGHT"
+            )
+            for item in of_target:
+                if have(counts, total) > have(item.skip_counts, total):
+                    item.skip_counts = counts
+                    item.revision += 1
+
+    if frames:
+        context.butler.change_plan(mark)
+
+
+def keep_counts(context: ControlContext, night: NightReading) -> None:
+    """Keep what the telescope reports, before its jobs are removed.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Holds the reading.
+    night : `NightReading`
+        What Ekos says now.
+    """
+    _remember(context, night)
 
 
 def mark_left_out(context: ControlContext, target_id: str, why: str) -> None:
@@ -823,6 +931,9 @@ def read_state(context: ControlContext) -> NightSessionState:
     state : `NightSessionState`
         ``idle`` also with no program open to run a night.
     """
+    if context.night_session.darks_starting:
+        # Ekos is being connected and the mount parked: a status, not offline.
+        return _state(context, "running", step="waiting", target_name=night_darks.DARKS)
     transport = transport_for(context)
     if transport is None:
         return _state(context, "idle")
@@ -889,7 +1000,9 @@ def darks_of(
     return held
 
 
-def finish_darks_here(context: ControlContext, transport: DBusTransport) -> None:
+def finish_darks_here(
+    context: ControlContext, transport: DBusTransport, mark: str = night_darks.TAKEN_MARK
+) -> None:
     """End a night that the app held for darks itself: disconnect the devices.
 
     Parameters
@@ -898,11 +1011,11 @@ def finish_darks_here(context: ControlContext, transport: DBusTransport) -> None
         Supplies the folder of the dark files.
     transport : `DBusTransport`
         Reaches the telescope computer.
+    mark : `str`, optional
+        How the wait ended: taken, or given up.
     """
-    folder = night_darks.darks_folder(context)
-    transport.write_files({f"{folder}/{dark_files.WAITING_NAME}": "released"})
+    night_darks.close_marker(transport, night_darks.darks_folder(context), mark)
     transport.run([ask(EKOS, "stop")])
-    context.night_session.darks_finished = True
     context.night_session.active = False
 
 
@@ -931,7 +1044,7 @@ def _describe_darks(
     status = transport.run([ask(CAPTURE, "getSequenceQueueStatus")])[0].value
     if held.here and status == "Complete":
         finish_darks_here(context, transport)
-        return _state(context, "done", message="The darks are taken.")
+        return _state(context, "done", message=night_darks.TAKEN)
     running = night.capture_status != CAPTURE_PAUSED and status == "Running"
     if running and not memory.darks_judged and not _set_aside_bright_dark(context, transport, held):
         running = False
@@ -998,6 +1111,12 @@ def _describe(context: ControlContext, transport: DBusTransport, night: NightRea
     held = darks_of(context, transport, night)
     if held is not None:
         return _describe_darks(context, transport, night, held)
+    if not night.is_active:
+        outcome = night_darks.outcome(context, transport)
+        if outcome == "taken":
+            return _state(context, "done", message=night_darks.TAKEN)
+        if outcome == "missed":
+            return _state(context, "idle", message=night_darks.NOT_TAKEN)
     ended = bool(night.jobs) and all(job.get("state") in JOB_ENDED for job in night.jobs)
     if not night.is_active:
         sent = _night_of_send(plan_files.send_of(sequence_of(night.jobs[0]))) if night.jobs else None
@@ -1012,8 +1131,6 @@ def _describe(context: ControlContext, transport: DBusTransport, night: NightRea
                 context.night_session.done = (_tonight(), _finished_message(transport))
             return _remembered_done(context) or _state(context, "done")
         context.night_session.done = None
-        if context.night_session.darks_finished:
-            return _state(context, "done", message="The darks are taken.")
         return _state(context, "idle", message=context.night_session.focus_message)
     if night.status == _SCHEDULER_SHUTDOWN:
         state = "stopping"
@@ -1037,6 +1154,10 @@ def _describe(context: ControlContext, transport: DBusTransport, night: NightRea
     memory = context.night_session
     if night.focus_status in FOCUS_BUSY:
         values["step"] = "focusing"
+        memory.focus_retried = True
+    elif night.focus_status == FOCUS_COMPLETE and memory.focus_retried:
+        # A later focus worked, so the sentence about a failed one is over.
+        memory.focus_message, memory.focus_retried = None, False
     if memory.focus_holds_pause and state in ("pausing", "paused"):
         # This pause is only for the focus, so to you the night goes on.
         if state == "paused":

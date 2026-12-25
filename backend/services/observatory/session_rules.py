@@ -29,7 +29,7 @@ CHECKING_MESSAGE = "Checking whether a session is running. Try again in a moment
 
 _STEP_LABELS = {
     "waiting": "Waiting",
-    "moving": "Moving",
+    "moving": "Slewing",
     "aligning": "Aligning",
     "focusing": "Focusing",
     "guiding": "Starting guiding",

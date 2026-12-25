@@ -181,9 +181,9 @@ def run_times(
             if kind is None and job.timing == "FINISH_BY" and job.timing_at is not None:
                 if end > job.timing_at + LATE_BY:
                     kind, at = "late", end
-            # A start the user set counts too, though the job waits for dusk.
-            asked = job.timing_at if job.timing == "START_AT" else None
-            if dark_starts is not None and (start + setup < dark_starts or (asked and asked < dark_starts)):
+            # Judged by when the pictures are taken: a set start that has
+            # passed says nothing about that.
+            if dark_starts is not None and start + setup < dark_starts:
                 kind, at, other = "before_dark", dark_starts, None
             elif dark_ends is not None and end > dark_ends:
                 kind, at, other = "after_dawn", dark_ends, None

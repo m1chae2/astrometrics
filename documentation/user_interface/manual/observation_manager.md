@@ -15,7 +15,7 @@ The Execution Queue runs across the top. Below it, the Observations panel is on 
 | Control | Action |
 | --- | --- |
 | Queue cards | One small card for each observation in tonight's queue, in running order. An observation is either in the queue or in the Observations panel. A card shows the target name, when it is expected to run, for example 9:10 – 9:36 PM, its exposures, such as 5 × 300 s L, and the pictures taken of those planned. A click shows it in the editor. Drag a card to another place in the order, or press Alt with the Left or Right arrow on it. × moves it back to Observations, after confirmation. A card that has pictures cannot be edited or taken out. While a session runs or is paused, tonight's order and exposures cannot change |
-| Chip | The top bar of a card holds the name, one chip only when there is something to say, and ✎ and ✕. Drag a card by this bar. The chip tells what the telescope is doing, such as Moving, Aligning, Calibrating or Taking pictures; Paused, Done, Skipped, Incomplete, Waiting for download, No exposures; or why the night left the target behind, such as Alignment failure. Start tries a failed target again, but not a skipped one |
+| Chip | The top bar of a card holds the name, one chip only when there is something to say, and ✎ and ✕. Drag a card by this bar. The chip tells what the telescope is doing, such as Slewing, Aligning, Calibrating or Taking pictures; Paused, Done, Skipped, Incomplete, Waiting for download, No exposures; or why the night left the target behind, such as Alignment failure. Start tries a failed target again, but not a skipped one |
 | Progress | The pictures taken of those planned, for example 12 of 20, also ones not downloaded yet. The card being imaged also shows the time left |
 | Auto schedule, Auto sort | In the head of the Execution Queue. With no target in tonight's queue, Auto schedule fills the night with targets; with targets there, Auto sort puts them in the best order. Both favor targets high in the sky, where there is less air to look through. Undo takes the last change back. Grayed out while a session runs or is paused |
 | Exposure row on a card | Click it, or press Enter on it, to load it into the Image Planner. There Save keeps the change, Remove takes the row out, and Cancel or Escape leaves it as it was. Picking another target also leaves it as it was |
@@ -42,7 +42,7 @@ The same buttons are grayed out here and on a paired phone. While a session runs
 
 ### The session
 
-A *session* is one run of tonight's package. A program on the telescope computer can run it by itself, so the night goes on if the connection drops. When no such program is open, the app takes the pictures itself. The chip on the card of the current target says what the telescope is doing, such as Moving, Aligning, Calibrating, Starting guiding or Taking pictures, and the card lists with the pictures taken of those planned and the time left. This computer does not go to sleep while a session runs.
+A *session* is one run of tonight's package. A program on the telescope computer can run it by itself, so the night goes on if the connection drops. When no such program is open, the app takes the pictures itself. The chip on the card of the current target says what the telescope is doing, such as Slewing, Aligning, Calibrating, Starting guiding or Taking pictures, and the card lists with the pictures taken of those planned and the time left. This computer does not go to sleep while a session runs.
 
 The app sends each filter under the name the filter wheel gives it. A target whose filter the wheel does not have is not sent, and its card says so. If a picture comes back through another filter, the strip says so, and the picture does not count.
 
@@ -51,6 +51,8 @@ The app sends each filter under the name the filter wheel gives it. A target who
 A dark frame is an exposure with no light on the sensor, and the camera has no shutter. Dark rows in tonight's plan are taken last, once for all targets. After the last target, or Next target on it, the telescope parks, the camera stays cooled, and the strip asks you to cover the telescope and press Resume. The app waits as long as you like, into the next day too. Stop, or Next target while the darks wait or run, ends the night without them; they stay on the list. If the first picture is too bright, the app stops and says that the telescope is not covered.
 
 When only darks are left, Start parks the telescope without slewing and asks for the cover, by day too.
+
+If the darks could not be taken, the app says so and Start offers them again.
 
 Your own shutdown tasks in the telescope's software run after the darks. The app names your setting again at the next start.
 

@@ -27,7 +27,7 @@ from typing import Any
 from astrometricslib.exceptions import AstrometricsError, ConflictError, PermissionDeniedError
 from astrometricslib.jobs import report_started_jobs
 from backend.services.error_logging import log_failure
-from backend.services.observatory.plan_service import PlanService, RunProgress
+from backend.services.observatory.plan_service import PlanService, RunProgress, lights_left_s
 from backend.services.observatory.session_rules import (
     CHECKING_MESSAGE,
     GOING_PHASES,
@@ -107,6 +107,22 @@ def _is_left_out(observation: Any) -> bool:
         `True` when it was skipped, given up or not sent.
     """
     return str(getattr(observation, "reason", "")).startswith(_LEFT_OUT_REASON)
+
+
+def _is_darks_only(observation: Any) -> bool:
+    """Say whether only dark frames of an observation are still to be taken.
+
+    Parameters
+    ----------
+    observation : `Observation`
+        One observation of tonight's package.
+
+    Returns
+    -------
+    is_darks_only : `bool`
+        `False` also when what is left of it is not known.
+    """
+    return getattr(observation, "remaining", None) is not None and lights_left_s(observation) <= 0
 
 
 def _aligned_targets(state: SessionState, observations: list[Any]) -> list[str]:
@@ -382,6 +398,16 @@ class _LibraryRun:
             is_complete=bool(observations) and all(item.status == "complete" for item in observations),
             is_offline=is_offline,
         )
+        # With no pictures of the sky left, a start takes the darks, and the
+        # telescope's night names them before any target of the package.
+        takeable = [item for item in unfinished if not _is_left_out(item)]
+        if is_going and takeable and all(_is_darks_only(item) for item in takeable):
+            return SessionState(
+                state=phase,
+                targetName="Darks",
+                step="waiting" if phase in ("running", "pausing") else None,
+                message=self.ended_reason or None,
+            )
         current = None
         if is_going or phase == "paused":
             running = [item for item in observations if item.status == "running"]
@@ -710,7 +736,8 @@ class TargetImagingExecutor:
             self._phase = state.state
             self._since = datetime.now(UTC).isoformat()
         is_going = self._library.is_going()
-        target_id = state.target_id if state.state in GOING_PHASES else None
+        # A paused target keeps its place and the time it was started on.
+        target_id = state.target_id if state.state in (*GOING_PHASES, "paused") else None
         if target_id != self._on_target[0]:
             self._on_target = (target_id, datetime.now(UTC) if target_id else None)
         # Out of reach, a paused session is still taken to be paused.
@@ -731,8 +758,9 @@ class TargetImagingExecutor:
                     is_going=is_going,
                     has_work=any(_frames_left(item) for item in observations),
                     can_command=bool(self._can_command),
-                    can_skip=self._library.can_skip,
-                    can_pause=self._library.can_pause,
+                    # While the telescope parks there is no target to leave.
+                    can_skip=self._library.can_skip and not self._is_parking_at(state),
+                    can_pause=self._library.can_pause and not self._is_parking_at(state),
                 ),
                 "failed": self._library.failed,
                 "controls_locked": self.is_locked(),
@@ -754,12 +782,22 @@ class TargetImagingExecutor:
         return RunProgress(
             target_id=target_id,
             began=began,
-            is_running=self._library.is_going(),
+            is_running=self._library.is_going() or self._is_paused,
             step_label=self._step_label,
             setup_done_s=self._setup_clock.taken_s,
             setup_taken_s=dict(self._setup_clock.taken_by_target),
             setup_s=lambda ids: self._setup_clock.times_s(ids, time.monotonic()),
         )
+
+    def _is_parking_at(self, state: SessionState) -> bool:
+        """Say whether the telescope is being parked.
+
+        Returns
+        -------
+        is_parking : `bool`
+            By a command of this app, or at the end of the night.
+        """
+        return self._is_parking or state.step == "parking"
 
     def _night_totals(self, state: SessionState, observations: list[Any]) -> dict[str, Any]:
         """Add up tonight's package, so that every app shows the same times.
@@ -780,7 +818,7 @@ class TargetImagingExecutor:
             The ``night_*`` fields of `SessionState`.
         """
         is_going = state.state in GOING_PHASES
-        target_id = state.target_id if is_going else None
+        target_id = state.target_id if is_going or state.state == "paused" else None
         self._setup_clock.observe(target_id, state.step, time.monotonic())
         if not observations:
             return {}
@@ -789,8 +827,12 @@ class TargetImagingExecutor:
         # While the mount parks nothing more is taken, so no time is left.
         if state.step == "parking":
             unfinished = []
-        setup_s = self._setup_clock.time_left_s([item.target_id for item in unfinished], read_s)
-        left_s = sum(item.remaining.time_s for item in unfinished if item.remaining is not None)
+        # Darks need no setup, and are merged over the night's observations.
+        lights = [item for item in unfinished if item.remaining is not None and lights_left_s(item) > 0]
+        setup_s = self._setup_clock.time_left_s([item.target_id for item in lights], read_s)
+        darks = getattr(getattr(self, "_package", None), "night_darks", None) or []
+        left_s = sum(lights_left_s(item) for item in lights)
+        left_s += sum(row.exposure_s * max(row.count - row.frames_taken, 0) for row in darks)
         left_s += setup_s or 0.0
         ends_at = None
         if is_going and left_s > 0:

@@ -203,7 +203,6 @@ def test_a_frame_of_other_equipment_is_left_out() -> None:
         {"gain": 0},
         {"offset": 0},
         {"binning": 2},
-        {"binning": None},
     ],
 )
 def test_a_frame_that_differs_in_one_setting_does_not_match(changes: dict) -> None:
@@ -279,3 +278,13 @@ def test_a_set_aside_frame_gets_the_equipment_of_its_neighbors() -> None:
     frames = TargetFrameReader(FakeLibrary({"M 106": [kept, excluded, other]})).read("M 106").frames
 
     assert [frame.configuration_id for frame in frames] == [SETUP, SETUP, None]
+
+
+def test_a_setting_the_frame_does_not_record_matches() -> None:
+    """Unknown is not another value; a recorded one that differs is."""
+    row = _row().model_copy(update={"offset": 10, "gain": 120, "binning": 1})
+    silent = make_frame(0)
+    silent.capture.offset = silent.capture.gain = silent.capture.binning = None
+
+    assert frame_matches_request(silent, row)
+    assert not frame_matches_request(make_frame(0, offset=0), row)

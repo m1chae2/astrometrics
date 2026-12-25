@@ -159,8 +159,9 @@ def local_fits_fingerprints(directories: list[str]) -> set[tuple[str, int]]:
     return fingerprints
 
 
-_SEND_FOLDER = re.compile(r"^\d{8}T\d{6}_[0-9a-f]{10}$")
-"""The folder of one send, inside the folder of the planned filter."""
+_SEND_FOLDER = re.compile(r"^\d{8}T\d{6}_[0-9a-f]{10}(-\d+)?$")
+"""The folder of one send, inside the folder of the planned filter. A later job
+of the same target in one send has a number after it."""
 
 
 def _check_filters(context: ControlContext, target_id: str, folders: list[str]) -> None:

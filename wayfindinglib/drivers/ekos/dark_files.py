@@ -23,6 +23,8 @@ from dataclasses import asdict, dataclass
 from pathlib import PurePosixPath
 from xml.sax.saxutils import escape
 
+from wayfindinglib.drivers.ekos.plan_files import camera_settings
+
 __all__ = [
     "GO_ON_NAME",
     "HERE_NAME",
@@ -140,6 +142,7 @@ def _sequence(
         f"<Binning><X>{row.binning}</X><Y>{row.binning}</Y></Binning>\n"
         f"<Frame><X>0</X><Y>0</Y><W>{width}</W><H>{height}</H></Frame>"
         f"<Type>Dark</Type><Count>{row.count}</Count><Delay>0</Delay>{cooled}\n"
+        f"{camera_settings(row.gain, row.offset)}"
         f"<PlaceholderFormat>/Dark/{send_id}/Dark_%e_%D</PlaceholderFormat>"
         "<PlaceholderSuffix>3</PlaceholderSuffix>\n"
         f"<FITSDirectory>{escape(pictures_path)}</FITSDirectory><UploadMode>0</UploadMode></Job>\n"

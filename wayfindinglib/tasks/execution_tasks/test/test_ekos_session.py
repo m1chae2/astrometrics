@@ -204,11 +204,10 @@ class FakeEkos:
             name = f"{call.path.rsplit('/', 1)[1]}.{call.arguments[1]}"
             if name.split(".")[0] in self.missing:
                 return Reply(ok=False, error=self.missing[name.split(".")[0]])
-            if name == "Focus.status" and self.focus_runs and "Focus.start" in self.log:
-                self.focus = self.focus_runs.pop(0)
-                self.on_focus()
+            if name == "Focus.status":
+                # Ekos 3.8.6 has no such property: `status` is a method.
+                return Reply(ok=False, error="Property status was not found in object /KStars/Ekos/Focus")
             value = {
-                "Focus.status": self.focus,
                 "Scheduler.status": self.status,
                 "Scheduler.jsonJobs": json.dumps(self.jobs),
                 "Scheduler.currentJobJson": ""
@@ -228,6 +227,13 @@ class FakeEkos:
                 self.capture = 4
             return Reply(ok=True, values=[{"type": "v", "data": value}])
         tool = call.path.rsplit("/", 1)[1]
+        if tool == "Focus" and call.method == "status":
+            assert call.arguments == ("Primary",)
+            if self.focus_runs and "Focus.start" in self.log:
+                self.focus = self.focus_runs.pop(0)
+                self.on_focus()
+            # A structure of one number, as busctl prints it.
+            return Reply(ok=True, values=[[self.focus]])
         self.log.append(f"{tool}.{call.method}")
         if self.refuses_resume and call.method == "toggleSequence":
             return Reply(ok=False, error="refused")
@@ -904,7 +910,9 @@ def test_the_plan_counts_what_the_telescope_has_taken(rig: Rig) -> None:
     assert going.status == "running"
     assert going.remaining.exposures[0].frames_taken == 2
     rig.observatory.stop()
-    assert _shown(rig, package)[1].remaining.exposures[0].frames_taken == 0
+    assert _shown(rig, package)[1].remaining.exposures[0].frames_taken == 2
+    rig.observatory = rig.restart()
+    assert _shown(rig, package)[1].remaining.exposures[0].frames_taken == 2
 
 
 def test_a_downloaded_picture_is_not_counted_twice(rig: Rig) -> None:
@@ -1348,7 +1356,7 @@ def test_stop_and_next_target_let_the_night_close(rig: Rig, command: str) -> Non
 
     getattr(rig.observatory, command)()
 
-    assert rig.ekos.files[f"{DARKS}/waiting"] == "released"
+    assert rig.ekos.files[f"{DARKS}/waiting"].startswith("skipped:")
     assert "Capture.abort" in rig.ekos.log
     assert "Scheduler.stop" not in rig.ekos.log
 
@@ -1573,3 +1581,196 @@ def test_the_start_sent_to_the_telescope(rig: Rig, values: dict[str, str], start
     schedule = next(text for path, text in rig.ekos.files.items() if path.endswith(".esl"))
     assert f'<Condition value="{day}T{starts_at}Z">At</Condition>' in schedule
     assert "Twilight" not in schedule
+
+
+def test_every_focus_shows_as_focusing_and_a_good_one_clears_the_failure(rig: Rig) -> None:
+    """Ekos's focus status is read by its method, for any focus run."""
+    rig.observatory.run(rig.tonight())
+    memory = rig.observatory._context.night_session
+    memory.focus_message = "Refocus failed."
+    rig.ekos.stage, rig.ekos.focus = 13, 5
+
+    assert rig.state().step == "focusing"
+
+    rig.ekos.focus = 1
+    assert rig.state().message is None
+
+
+@pytest.mark.parametrize("how", ["stop", "park", "skip"])
+def test_stop_park_and_next_target_abort_a_running_focus(
+    rig: Rig, how: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ekos goes on focusing when only its schedule is stopped."""
+    monkeypatch.setattr(hardware_operations, "park", lambda context: None)
+    rig.observatory.run(rig.tonight())
+    rig.ekos.focus = 5
+    rig.ekos.log.clear()
+
+    if how == "skip":
+        rig.observatory.skip()
+    else:
+        rig.observatory.stop(park=how == "park")
+
+    assert "Focus.abort" in rig.ekos.log
+
+
+def test_counts_of_two_jobs_of_one_target_add_up(rig: Rig) -> None:
+    """M 106, M 57, M 106: two jobs of M 106, each with its own pictures."""
+    package = rig.tonight("M 106", "M 57", "M 106")
+    rig.observatory.run(package)
+
+    names = [job["name"] for job in rig.ekos.jobs]
+    assert names == ["M 106", "M 57", "M 106"]
+
+    rig.ekos.jobs[0]["completedCount"] = 5
+    rig.ekos.jobs[2]["completedCount"] = 2
+    rig.ekos.current = 2
+    rig.state()
+
+    assert [one.remaining.exposures[0].frames_taken if one.remaining else 5 for one in _shown(rig, package)][
+        2
+    ] == 2
+
+
+def test_rows_of_one_target_that_follow_each_other_stay_one_job(rig: Rig) -> None:
+    """No second slew, and the row that may start now does not wait."""
+    later = datetime.now(UTC) + timedelta(hours=3)
+    observations = [
+        rig.planner.observations.create(
+            rig.library.targets.get("M 57"),
+            [ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=60.0, count=2, offset=10)],
+            timing="START_AT",
+            timing_at=at,
+        )
+        for at in (later, datetime.now(UTC) + timedelta(seconds=1))
+    ]
+    time.sleep(1.1)
+    package = rig.planner.packages.create(current_night(datetime.now(UTC)), observations)
+
+    rig.observatory.run(package)
+
+    schedule = next(text for path, text in rig.ekos.files.items() if path.endswith("plan.esl"))
+    assert schedule.count("<Job>") == 1
+    assert "<Condition>ASAP</Condition>" in schedule
+    sequence = next(text for path, text in rig.ekos.files.items() if path.endswith(".esq"))
+    assert "<OneElement name='OFFSET'>10</OneElement>" in sequence
+
+
+def test_the_last_night_is_taken_out_before_the_new_one_loads(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its failed jobs must not read as this night's."""
+    rig.observatory.run(rig.tonight())
+    rig.observatory.stop()
+    rig.ekos.jobs = [{"name": "M 57", "sequence": "file:///x/old/000-t4d203537.esq", "state": 5}]
+    rig.ekos.log.clear()
+
+    rows = [ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=60.0, count=1)]
+    left: list[int] = []
+
+    def assess(_context: object) -> SafetyAssessment:
+        """Count the jobs Ekos still holds while the night is prepared.
+
+        Returns
+        -------
+        assessment : `SafetyAssessment`
+            Safe weather.
+        """
+        left.append(len(rig.ekos.jobs))
+        return SafetyAssessment(verdict=SafetyVerdict.SAFE)
+
+    monkeypatch.setattr(hardware_operations, "refresh_safety_assessment", assess)
+
+    rig.observatory.run(rig.planner.observations.create(rig.library.targets.get("M 106"), rows))
+
+    assert left == [0]
+
+
+def test_darks_that_never_waited_are_said_to_be_missing(rig: Rig) -> None:
+    """The waiting script failed and Ekos disconnected: say so."""
+    _hold(rig)
+    del rig.ekos.files[f"{DARKS}/holding"]
+    rig.ekos.status, rig.ekos.indi_status = 0, 0
+
+    state = rig.state()
+
+    assert (state.state, state.message) == ("idle", "The darks were not taken.")
+    rig.observatory.run(rig.package)
+    assert "Scheduler.loadScheduler" in rig.ekos.log
+
+
+def test_darks_all_in_the_log_are_said_to_be_taken(rig: Rig) -> None:
+    """The sentence stays in place of the finished night's."""
+    send_id = _hold(rig)
+    del rig.ekos.files[f"{DARKS}/holding"]
+    rig.ekos.status, rig.ekos.indi_status = 0, 0
+    rig.ekos.captures = [
+        f"CaptureComplete,1,60,,-1,/p/Dark/{send_id}/{number}.fits,0,400" for number in range(20)
+    ]
+
+    for _look in range(2):
+        state = rig.state()
+        assert (state.state, state.message) == ("done", "The darks are taken.")
+
+
+def test_darks_alone_are_named_darks_at_once_and_stop_is_honored(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While the mount parks: a status, not offline, and Stop ends it."""
+    seen: list[tuple[str, str | None]] = []
+
+    def park(_context: object) -> None:
+        """Look at the state, press Stop, then let the mount arrive."""
+        state = rig.state()
+        seen.append((state.state, state.target_name))
+        rig.observatory.stop()
+        rig.ekos.park_status = 1
+
+    monkeypatch.setattr(hardware_operations, "park", park)
+
+    rig.observatory.run(_darks_only(rig))
+
+    assert seen == [("running", "Darks")]
+    assert rig.ekos.files[f"{DARKS}/waiting"].startswith("skipped:")
+    assert rig.state().state != "paused"
+
+
+def test_a_wait_for_darks_alone_is_found_after_a_restart(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A new app reads the marker files and the capture tool, then resumes."""
+    monkeypatch.setattr(hardware_operations, "park", lambda context: setattr(rig.ekos, "park_status", 1))
+    package = _darks_only(rig)
+    rig.observatory.run(package)
+    rig.ekos.log.clear()
+
+    rig.observatory = rig.restart()
+
+    state = rig.state()
+    assert (state.state, state.target_name, state.message) == (
+        "paused",
+        "Darks",
+        "Cover the telescope, then press Resume.",
+    )
+    assert "Capture.getSequenceQueueStatus" in rig.ekos.log
+    rig.observatory.run(package)
+    assert rig.state().state == "running"
+
+
+@pytest.mark.parametrize("offset", [None, 10])
+def test_stored_darks_of_another_offset_do_not_move_the_limit(tmp_path: Path, offset: int | None) -> None:
+    """Frames cut off at zero and offset 0 are left out of the level."""
+    generator = np.random.default_rng(1)
+    frames = []
+    for number, (stored, level) in enumerate([(0, 0.0)] * 8 + [(0, 100.0)] * 2 + [(10, 396.0)] * 4):
+        path = tmp_path / f"dark{number}.fits"
+        noise = 0.0 if level == 0 else 5.9
+        pixels = np.round(generator.normal(level, noise, (210, 210))).clip(0)
+        fits.PrimaryHDU(pixels.astype(np.uint16)).writeto(path)
+        capture = SimpleNamespace(camera="ZWO", exposure_s=60.0, gain=0, offset=stored)
+        frames.append(SimpleNamespace(path=str(path), capture=capture))
+    library = SimpleNamespace(calibration=SimpleNamespace(frames=SimpleNamespace(query=lambda kind: frames)))
+    context = SimpleNamespace(astrometrics=library, active_camera=lambda: SimpleNamespace(name="ZWO"))
+
+    level, margin = night_darks.expected_level(context, dark_files.DarkRow(60.0, 1, gain=0, offset=offset))
+
+    assert level == pytest.approx(396.0, abs=1.0)
+    assert 4.0 < margin < 8.0

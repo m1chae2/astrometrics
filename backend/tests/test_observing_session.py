@@ -705,3 +705,145 @@ def test_nothing_is_said_about_command_until_the_telescope_answers() -> None:
 
     telescope.status = {"connectionStatus": "Connected"}
     assert executor.get_status()["message"] == "The telescope is run by another program."
+
+
+def test_observations_of_one_target_in_a_row_are_set_up_once() -> None:
+    """They are one job; the same target later in the night has its own."""
+    ids = ["M 57", "M 57", "M 57", "M 81", "M 57"]
+
+    assert SetupClock().times_s(ids, 0.0) == [540.0, 0.0, 0.0, 300.0, 300.0]
+
+
+def test_a_paused_target_keeps_its_start_and_its_setup() -> None:
+    """A pause moves only the end."""
+    observatory = _Observatory()
+    executor = _executor(observatory)
+    executor.get_status()
+    before = executor._run_progress()
+
+    observatory.state = "paused"
+    executor.get_status()
+    after = executor._run_progress()
+
+    assert (after.target_id, after.began, after.is_running) == (before.target_id, before.began, True)
+    assert after.setup_s(["M 81"]) == [0.0]
+
+
+def test_only_darks_left_take_only_their_time() -> None:
+    """A finished target adds nothing, and darks need no move."""
+    row = SimpleNamespace(frames_taken=5, frames_planned=5)
+    done = SimpleNamespace(
+        target_id="M 81",
+        status="complete",
+        reason="",
+        plan=SimpleNamespace(exposures=[SimpleNamespace(frame_type="LIGHT")], exposure_s=300.0),
+        remaining=SimpleNamespace(time_s=0.0, exposures=[row]),
+    )
+    owing = SimpleNamespace(
+        target_id="M 13",
+        status="complete",
+        reason="",
+        plan=SimpleNamespace(exposures=[SimpleNamespace(frame_type="DARK")], exposure_s=30.0),
+        remaining=SimpleNamespace(time_s=30.0, exposures=[SimpleNamespace(frames_taken=0, frames_planned=1)]),
+    )
+    executor = SimpleNamespace(
+        _setup_clock=SetupClock(),
+        _package=SimpleNamespace(night_darks=[SimpleNamespace(exposure_s=30.0, count=1, frames_taken=0)]),
+        _package_read=(0.0, datetime.now(UTC)),
+    )
+
+    totals = TargetImagingExecutor._night_totals(executor, SessionState(state="running"), [done, owing])
+
+    assert (totals["night_left_s"], totals["night_setup_s"]) == (30.0, 0.0)
+
+
+@pytest.mark.parametrize("step", ["imaging", "parking"])
+def test_next_target_is_off_while_the_telescope_parks(step: str) -> None:
+    """There is no target to leave."""
+    observatory = _Observatory()
+    read = observatory.get_status
+
+    def get_status(*, parts: list[str]) -> Any:
+        """Answer with the step of this case.
+
+        Returns
+        -------
+        status : `SimpleNamespace`
+            The part.
+        """
+        status = read(parts=parts)
+        if parts == ["session"]:
+            status.session.step = step
+        return status
+
+    observatory.get_status = get_status
+    can = _executor(observatory).get_status()["can"]
+
+    assert can["skip"] is (step == "imaging")
+
+
+def test_a_move_is_called_slewing() -> None:
+    """The word every screen shows."""
+    assert step_label("moving", None, is_parking=False) == "Slewing"
+
+
+def test_a_start_with_only_darks_left_shows_the_darks_at_once() -> None:
+    """No target of the package is named while the darks are being started."""
+    observatory = _Observatory("idle")
+    release = threading.Event()
+
+    def run(package: Any) -> Any:
+        """Wait before answering.
+
+        Returns
+        -------
+        result : `SimpleNamespace`
+            A run that ended.
+        """
+        release.wait(timeout=5.0)
+        return SimpleNamespace(outcome="ran", reason="")
+
+    observatory.run = run
+    owing = SimpleNamespace(
+        target_id="M 13",
+        status="complete",
+        reason="",
+        plan=SimpleNamespace(exposures=[SimpleNamespace(frame_type="DARK")], exposure_s=30.0),
+        remaining=SimpleNamespace(time_s=30.0, exposures=[SimpleNamespace(frames_taken=0, frames_planned=1)]),
+    )
+    executor = _executor(observatory)
+    executor._library._is_own_run = True
+    executor._library._thread = threading.Thread(target=run, args=(None,))
+    executor._library._thread.start()
+    executor._library._has_ended = False
+
+    state = executor._library.read([owing], {})
+    release.set()
+
+    assert (state.target_name, state.target_id, state.step) == ("Darks", None, "waiting")
+
+
+@pytest.mark.parametrize(
+    ("phase", "message"), [("idle", "The darks were not taken."), ("done", "The darks are taken.")]
+)
+def test_what_became_of_the_darks_reaches_the_screen(phase: str, message: str) -> None:
+    """The library's sentence is passed on as it is."""
+    observatory = _Observatory(phase)
+    read = observatory.get_status
+
+    def get_status(*, parts: list[str]) -> Any:
+        """Answer with the message of this case.
+
+        Returns
+        -------
+        status : `SimpleNamespace`
+            The part.
+        """
+        status = read(parts=parts)
+        if parts == ["session"]:
+            status.session.message = message
+        return status
+
+    observatory.get_status = get_status
+
+    assert _executor(observatory).get_status()["message"] == message

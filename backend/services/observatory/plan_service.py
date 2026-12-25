@@ -43,6 +43,7 @@ from backend.services.observatory.kept_reads import KeptReads
 from backend.services.observatory.outlook import Outlook, outlook
 from backend.services.observatory.plan_views import NightEvent, label_observation, label_package
 from backend.services.observatory.run_times import Job, PastRun, SkySample, night_events, run_times
+from backend.services.observatory.setup_clock import running_first
 from backend.services.subject_resolver import SubjectResolver
 from wayfindinglib import DitherConfig, ExposureRequest, Framing, Observation, ObservationPackage
 
@@ -65,7 +66,7 @@ class RunProgress:
     def __init__(
         self,
         target_id: str | None = None,
-        setup_s: Callable[[list[str]], dict[str, float]] | None = None,
+        setup_s: Callable[[list[str]], list[float]] | None = None,
         began: datetime | None = None,
         is_running: bool = False,
         step_label: str | None = None,
@@ -79,7 +80,7 @@ class RunProgress:
         target_id : `str`, optional
             The target being taken.
         setup_s : callable, optional
-            Gives the setup time still to come by target.
+            Gives the setup time still to come before each observation.
         began : `datetime`, optional
             When the target being taken was started on.
         is_running : `bool`, optional
@@ -126,6 +127,18 @@ def _model_list(model: type, items: list[Any] | None, message: str) -> list[Any]
         raise InvalidArgumentError(message, details={"error": str(error)}) from error
 
 
+def _before(observations: list[Any], item: Any) -> Any:
+    """Give the observation before one in the plan.
+
+    Returns
+    -------
+    observation : `object` or `None`
+        `None` for the first one.
+    """
+    place = next((index for index, other in enumerate(observations) if other.id == item.id), 0)
+    return observations[place - 1] if place else None
+
+
 def _past_run(item: Any, setup_taken_s: dict[str, float]) -> PastRun:
     """Give what is known of an observation that is not to be taken any more.
 
@@ -146,7 +159,7 @@ def _past_run(item: Any, setup_taken_s: dict[str, float]) -> PastRun:
     )
 
 
-def _lights_left_s(observation: Observation) -> float:
+def lights_left_s(observation: Observation) -> float:
     """Give the time the pictures of the sky still take.
 
     Darks are taken after all targets, so they count for no target's times.
@@ -157,7 +170,7 @@ def _lights_left_s(observation: Observation) -> float:
         The time of the light rows left.
     """
     rows = getattr(observation.remaining, "exposures", None)
-    if rows is None:
+    if not rows:
         return observation.remaining.time_s
     planned = observation.plan.exposures
     return sum(
@@ -459,31 +472,40 @@ class PlanService:
             if item.status in ("planned", "running")
             and not str(item.reason).startswith(_LEFT_OUT_STARTS)
             and item.remaining is not None
-            and _lights_left_s(item) > 0
+            and lights_left_s(item) > 0
         ]
         progress = self.run_progress()
-        unfinished.sort(key=lambda item: item.target_id != progress.target_id)
-        setup = progress.setup_s([item.target_id for item in unfinished]) if progress.setup_s else {}
+        order = running_first([item.target_id for item in unfinished], progress.target_id)
+        unfinished = [unfinished[place] for place in order]
+        ids = [item.target_id for item in unfinished]
+        setups = progress.setup_s(ids) if progress.setup_s else [0.0] * len(ids)
+        began, done_s = progress.began, progress.setup_done_s or 0.0
+        # Later observations of the job under way were set up with its first:
+        # their pictures follow on the ones already taken.
+        earlier = _before(package.observations, unfinished[0]) if unfinished else None
+        if earlier is not None and earlier.target_id == progress.target_id and began is not None:
+            ended = getattr(getattr(earlier, "captured", None), "ended_at", None)
+            if ended is not None and earlier not in unfinished:
+                began, done_s = ended, 0.0
         sky = self._sky_samples([item.target_id for item in unfinished])
         lowest = self._lowest_altitude_deg()
         jobs = []
-        for item in unfinished:
+        for index, item in enumerate(unfinished):
             own = item.plan.minimum_altitude_deg
             timing = getattr(item.plan, "timing", "SOONEST")
-            setup_s = setup.pop(item.target_id, 0.0)
             floors = [value for value in (own, lowest) if value is not None]
             jobs.append(
                 Job(
                     observation_id=item.id,
-                    exposures_s=_lights_left_s(item),
-                    setup_s=setup_s,
+                    exposures_s=lights_left_s(item),
+                    setup_s=setups[index],
                     floor_deg=max(floors, default=0.0),
                     sky=sky.get(item.target_id, []),
-                    began=progress.began if item.target_id == progress.target_id else None,
+                    began=began if index == 0 and item.target_id == progress.target_id else None,
                     target_id=item.target_id,
                     timing=str(getattr(timing, "value", timing)),
                     timing_at=getattr(item.plan, "timing_at", None),
-                    setup_done_s=(progress.setup_done_s or 0.0),
+                    setup_done_s=done_s,
                 )
             )
         night = night or {}
@@ -512,11 +534,17 @@ class PlanService:
             [item.id for item in unfinished],
             times,
             past=[
-                _past_run(item, progress.setup_taken_s)
+                # One setup for the observations of a target in a row.
+                _past_run(
+                    item,
+                    {}
+                    if getattr(_before(package.observations, item), "target_id", None) == item.target_id
+                    else progress.setup_taken_s,
+                )
                 for item in package.observations
                 if item not in unfinished
             ],
-            left_s={item.id: _lights_left_s(item) for item in unfinished},
+            left_s={item.id: lights_left_s(item) for item in unfinished},
             running_id=next((item.id for item in unfinished if item.target_id == progress.target_id), None),
             step=progress.step_label,
             darks_s=(darks_left_s or total_s) if darks else None,

@@ -938,3 +938,4 @@ wayfindinglib/tasks/execution_tasks/ekos_session.py,_CONNECT_TRIES,"Network retr
 wayfindinglib/tasks/execution_tasks/ekos_session.py,_PARK_TRIES,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/tasks/execution_tasks/ekos_session.py,_CONNECTED,Numeric code of an Ekos D-Bus value
 wayfindinglib/tasks/execution_tasks/ekos_session.py,_PARKED,Numeric code of an Ekos D-Bus value
+wayfindinglib/tasks/control_tasks/night_darks.py,_CONNECTED,Numeric code of an Ekos D-Bus value

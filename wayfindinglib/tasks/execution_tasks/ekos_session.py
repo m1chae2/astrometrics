@@ -66,6 +66,7 @@ from wayfindinglib.tasks.control_tasks.night_reading import (
     CAPTURE_PAUSED,
     EKOS,
     FOCUS,
+    FOCUS_BUSY,
     FOCUS_TRAIN,
     GUIDE,
     JOB_ENDED,
@@ -83,6 +84,7 @@ from wayfindinglib.tasks.control_tasks.night_reading import (
     focused_tonight,
     forget_counts,
     is_open,
+    keep_counts,
     look,
     mark_focus_pause,
     mark_left_out,
@@ -292,7 +294,10 @@ def _targets(
 ) -> tuple[list[plan_files.PlanTarget], list[str], dict[str, str], list[dark_files.DarkRow]]:
     """Turn what is missing of a plan into the targets to send.
 
-    Observations of one target become one job. A target with no position, or
+    Observations of one target that follow each other become one job; with
+    another target between them they are jobs of their own. A job starts at
+    the earliest time one of its observations asks for. A target with no
+    position, or
     that does not come within the altitude limits in the next day, is left
     out.
 
@@ -307,8 +312,8 @@ def _targets(
     darks : `list` [`DarkRow`]
         The dark frames of the plan still to take, equal ones once.
     """
-    rows: dict[str, list[plan_files.PlanExposure]] = {}
-    starts: dict[str, datetime | None] = {}
+    # Each block: target id, its rows and the earliest start asked for.
+    blocks: list[tuple[str, list[plan_files.PlanExposure], list[datetime | None]]] = []
     observation_ids: list[str] = []
     # By target id, whether its pictures are spectra, images or both.
     kinds: dict[str, set[bool]] = {}
@@ -334,7 +339,9 @@ def _targets(
             continue
         observation_ids.append(entry.id)
         start = entry.computed_start_time
-        starts.setdefault(entry.target_id, start if start is not None and start > now else None)
+        if not blocks or blocks[-1][0] != entry.target_id:
+            blocks.append((entry.target_id, [], []))
+        blocks[-1][2].append(start if start is not None and start > now else None)
         slots = {}
         kinds.setdefault(entry.target_id, set()).update(
             request.filter == FilterType.SPEC for request in lights
@@ -350,13 +357,15 @@ def _targets(
                 why = "which the filter wheel does not have" if names else "and the wheel cannot be read"
                 unusable[entry.target_id] = f"needs the {request.filter.name} filter, {why}"
             slots[request.filter] = slot
-        rows.setdefault(entry.target_id, []).extend(
+        blocks[-1][1].extend(
             plan_files.PlanExposure(
                 filter_name=slots[request.filter],
                 exposure_s=request.exposure_s,
                 count=request.count,
                 delay_s=request.delay_s,
                 binning=request.binning or 1,
+                gain=request.gain,
+                offset=request.offset,
             )
             for request in lights
         )
@@ -368,7 +377,7 @@ def _targets(
     records = context.butler.read_plan().observations
     targets: list[plan_files.PlanTarget] = []
     left_out: dict[str, str] = {}
-    for target_id, exposures in rows.items():
+    for target_id, exposures, asked in blocks:
         # A wrong filter would spoil every picture, so the target is not sent.
         if target_id in unusable:
             left_out[target_id] = unusable[target_id]
@@ -394,7 +403,8 @@ def _targets(
         if not reachable:
             left_out[target_id] = "stays outside the altitude limits"
             continue
-        start = starts[target_id]
+        # One that may start now must not wait for one that may not.
+        start = None if None in asked else min(asked)
         # Ekos has no upper limit, so wait for a target that is above it now.
         if rises_at is not None and ceiling < 90.0:
             start = max(rises_at, start) if start else rises_at
@@ -618,7 +628,6 @@ def start(
     )
     context.night_session.darks_rejected.clear()
     context.night_session.darks_message = None
-    context.night_session.darks_finished = False
     transport.write_files(dark)
     transport.write_files(files)
     _load_and_start(transport, list(files)[-1], len(targets))
@@ -729,7 +738,6 @@ def _hold_here(context: ControlContext, transport: DBusTransport, send_id: str) 
     names = (dark_files.WAITING_NAME, dark_files.HOLDING_NAME, dark_files.HERE_NAME)
     transport.write_files({f"{folder}/{name}": send_id for name in names})
     context.night_session.darks_message = None
-    context.night_session.darks_finished = False
     context.night_session.active = True
 
 
@@ -750,6 +758,7 @@ def _start_darks_only(
     InvalidArgumentError
         With no camera.
     """
+    ends = context.night_session.ends
     if night.is_active:
         raise ConflictError("The telescope is already running a night. Stop it first.")
     if not night.ready:
@@ -757,19 +766,26 @@ def _start_darks_only(
     camera = context.active_camera()
     if camera is None:
         raise InvalidArgumentError("Choose a camera before starting the darks.")
-    _connect(transport)
-    send_id = f"{datetime.now(UTC):%Y%m%dT%H%M%S}_{_plan_key(plan_id)}"
-    files = dark_files.write_darks(
-        darks,
-        folder=night_darks.darks_folder(context),
-        send_id=send_id,
-        pictures_path=context.config.get_remote_pictures_path().rstrip("/"),
-        frame_size_px=(camera.sensor_width_px, camera.sensor_height_px),
-        temperature_c=temperature_c,
-    )
-    context.night_session.darks_rejected.clear()
-    transport.write_files(files)
-    _hold_here(context, transport, send_id)
+    context.night_session.darks_starting = True
+    try:
+        _connect(transport)
+        send_id = f"{datetime.now(UTC):%Y%m%dT%H%M%S}_{_plan_key(plan_id)}"
+        files = dark_files.write_darks(
+            darks,
+            folder=night_darks.darks_folder(context),
+            send_id=send_id,
+            pictures_path=context.config.get_remote_pictures_path().rstrip("/"),
+            frame_size_px=(camera.sensor_width_px, camera.sensor_height_px),
+            temperature_c=temperature_c,
+        )
+        context.night_session.darks_rejected.clear()
+        transport.write_files(files)
+        _hold_here(context, transport, send_id)
+        if context.night_session.ends != ends:
+            # Stop came while the telescope was getting ready.
+            _release_darks(context, transport)
+    finally:
+        context.night_session.darks_starting = False
 
 
 def _your_shutdown(transport: DBusTransport, folder: str) -> dict[str, Any]:
@@ -831,11 +847,11 @@ def _release_darks(context: ControlContext, transport: DBusTransport) -> None:
     held = night_darks.held_darks(context, transport)
     transport.run([ask(CAPTURE, "abort", "s", "")])
     folder = night_darks.darks_folder(context)
-    transport.write_files({f"{folder}/{dark_files.WAITING_NAME}": "released"})
+    night_darks.close_marker(transport, folder, night_darks.SKIPPED_MARK)
     context.night_session.darks_message = None
     context.night_session.active = False
     if held is not None and held.here:
-        finish_darks_here(context, transport)
+        finish_darks_here(context, transport, night_darks.SKIPPED_MARK)
 
 
 def _go_on(
@@ -866,6 +882,20 @@ def _go_on(
         job.mark("completed", 100, progress_total=100, message=ACCEPTED)
     summary = package_run._summary(context.astrometrics, job.job_id, subject)
     return ObservationRunResult(job=summary, outcome="ran", reason=ACCEPTED)
+
+
+def _clear_last_night(context: ControlContext, transport: DBusTransport, night: NightReading) -> None:
+    """Keep the counts of the last send, then take its jobs out of Ekos.
+
+    Its results would else be read as this night's until the new jobs load.
+    """
+    if not night.ready or not night.jobs:
+        return
+    keep_counts(context, night)
+    _send(transport, [ask(SCHEDULER, "removeAllJobs")])
+    memory = context.night_session
+    memory.reading, memory.done, memory.job_counts, memory.send_id = None, None, {}, ""
+    memory.dropped = {}
 
 
 def run_night(context: ControlContext, plan: ObservationPackage | Observation) -> ObservationRunResult:
@@ -907,6 +937,7 @@ def run_night(context: ControlContext, plan: ObservationPackage | Observation) -
         return _go_on(context, transport, night, plan)
     run = package_run.PackageRun(context.butler, context.astrometrics, plan, context.observer_location())
     run.check()
+    _clear_last_night(context, transport, night)
     subject = getattr(plan, "target_id", None) or f"Night of {plan.night}"
     with registered_job(job_type=package_run.JOB_TYPE, target_id=subject) as job:
         run.job = job
@@ -1011,6 +1042,8 @@ def _end(transport: DBusTransport) -> None:
     transport.run([ask(ALIGN, "abort"), ask(GUIDE, "abort")])
     if transport.run([read_property(MOUNT, "status")])[0].value in MOUNT_MOVING:
         _send(transport, [ask(MOUNT, "abort")])
+    # Ending the schedule leaves a focus run going.
+    _abort_focus(transport)
     _send(transport, [ask(SCHEDULER, "removeAllJobs")])
 
 
@@ -1057,12 +1090,15 @@ def stop_night(context: ControlContext, park: bool = False) -> None:
             "which may move again. Check it.",
             report="status",
         )
-    if reached is not None and context.night_session.focus_lock.locked():
+    if reached is not None and (
+        context.night_session.focus_lock.locked() or reached[1].focus_status in FOCUS_BUSY
+    ):
         _abort_focus(reached[0])
     if reached is not None and darks_of(context, *reached) is not None:
         # The scheduler is closing: stopping it would leave the night open.
         _release_darks(context, reached[0])
     elif reached is not None and reached[1].is_active:
+        keep_counts(context, reached[1])
         context.night_session.ending = True
         try:
             _end(reached[0])
@@ -1177,6 +1213,7 @@ def skip_target(context: ControlContext) -> None:
         if place != index and job.get("state") not in JOB_ENDED
     }
     skipped = str(plan_files.target_id_of(sequence))
+    keep_counts(context, night)
     if not keep:
         _store_skip(context, skipped, night.current or {})
         mark_left_out(context, skipped, "was skipped")
@@ -1196,7 +1233,7 @@ def skip_target(context: ControlContext) -> None:
     })
     _store_skip(context, skipped, night.current or {})
     mark_left_out(context, skipped, "was skipped")
-    if context.night_session.focus_lock.locked():
+    if context.night_session.focus_lock.locked() or night.focus_status in FOCUS_BUSY:
         _abort_focus(transport)
     try:
         context.night_session.ending = True

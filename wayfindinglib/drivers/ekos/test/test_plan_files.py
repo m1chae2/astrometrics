@@ -114,3 +114,30 @@ def test_the_dark_files_match_the_golden_files() -> None:
         kept = (GOLDEN / name).read_text(encoding="utf-8")
         assert files[f"{folder}/{name}"].rstrip("\n") == kept.rstrip("\n"), name
     assert files[f"{folder}/waiting"] == "20261224T230000_abc"
+
+
+def test_two_jobs_of_one_target_save_into_folders_of_their_own() -> None:
+    """Ekos would else count the first job's pictures for the second."""
+    target = PlanTarget(
+        target_id="M 57",
+        name="M 57",
+        ra_hours=18.9,
+        dec_deg=33.0,
+        exposures=[PlanExposure(filter_name="L", exposure_s=60.0, count=2)],
+    )
+
+    files = write_plan(
+        [target, target],
+        plans_path="/plans",
+        send_id="20261225T000000_0123456789",
+        profile="Default",
+        pictures_path="/pictures",
+        frame_size_px=(100, 100),
+    )
+
+    folders = [
+        text.split("<PlaceholderFormat>/%t/%T/%F/")[1].split("/")[0]
+        for path, text in files.items()
+        if path.endswith(".esq")
+    ]
+    assert folders == ["20261225T000000_0123456789", "20261225T000000_0123456789-2"]

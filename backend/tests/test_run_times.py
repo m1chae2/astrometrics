@@ -265,3 +265,13 @@ def test_the_first_picture_is_at_dusk_or_the_set_time() -> None:
     assert [_minutes(times[key].start) for key in "ab"] == [50, 195]
     assert [times[key].problem_kind for key in "ab"] == [None, None]
     assert (times["a"].gap_min, times["b"].gap_min) == (None, 105)
+
+
+def test_a_set_start_that_has_passed_is_no_reason_for_before_dark() -> None:
+    """Only when the pictures are really taken counts."""
+    dusk, dawn = NOW - timedelta(minutes=60), NOW + timedelta(minutes=600)
+    passed = _job("a", 30, timing="START_AT", timing_at=dusk - timedelta(minutes=90))
+
+    times = run_times([passed], NOW, is_running=False, dark_starts=dusk, dark_ends=dawn)
+
+    assert times["a"].problem_kind is None

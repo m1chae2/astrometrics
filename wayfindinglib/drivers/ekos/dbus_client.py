@@ -211,6 +211,13 @@ class SessionMemory:
     """By target id, what to tell you of pictures taken in the wrong filter."""
     ending: bool = False
     """Set while the app stops the night, when every job looks given up."""
+    darks_starting: bool = False
+    """Set while darks alone are being started: connect, park, wait."""
+    focus_retried: bool = False
+    """Set once the focus tool has worked again after the sentence in
+    `focus_message`."""
+    job_counts: dict[str, tuple[str, int, int]] = field(default_factory=dict)
+    """By sequence file of the present send: target id, frames asked, taken."""
     sequences: dict[str, Any] = field(default_factory=dict)
     """The exposure rows of each sequence file read, by its path."""
 

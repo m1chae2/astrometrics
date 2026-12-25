@@ -112,17 +112,17 @@ def test_a_night_pauses_focuses_and_goes_on(focusing_rig: Rig) -> None:
 
 
 def test_a_failed_focus_lets_the_night_go_on(focusing_rig: Rig) -> None:
-    """At the old focus, and says so."""
+    """The paused pictures are resumed, and the failure is said."""
     _running(focusing_rig)
     focusing_rig.ekos.focus_runs = list(_FAILS)
 
-    with pytest.raises(HardwareError, match="old focus"):
+    with pytest.raises(HardwareError, match="Refocus failed"):
         refocus(focusing_rig.observatory._context)
 
     state = focusing_rig.state()
     assert (state.state, state.message) == (
         "running",
-        "Refocus failed. The night goes on at the old focus.",
+        "Refocus failed.",
     )
     assert focusing_rig.ekos.capture == 2
 

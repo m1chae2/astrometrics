@@ -16,15 +16,17 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 import numpy as np
 from astropy.io import fits
 
+from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import AstrometricsError
 from wayfindinglib.drivers.ekos import dark_files
-from wayfindinglib.drivers.ekos.dbus_client import DBusTransport
+from wayfindinglib.drivers.ekos.dbus_client import Call, DBusTransport
 
 if TYPE_CHECKING:
     from wayfindinglib.api.observatory.context import ControlContext
@@ -32,11 +34,17 @@ if TYPE_CHECKING:
 __all__ = [
     "DARKS",
     "NOT_COVERED",
+    "NOT_TAKEN",
+    "SKIPPED_MARK",
+    "TAKEN",
+    "TAKEN_MARK",
     "HeldDarks",
+    "close_marker",
     "darks_folder",
     "expected_level",
     "held_darks",
     "newest_dark",
+    "outcome",
     "own_tasks",
     "waits_for",
     "was_waiting",
@@ -49,6 +57,18 @@ DARKS = "Darks"
 
 COVER = "Cover the telescope, then press Resume."
 NOT_COVERED = "The telescope is not covered. Cover it, then press Resume."
+TAKEN = "The darks are taken."
+NOT_TAKEN = "The darks were not taken."
+
+TAKEN_MARK = "taken"
+"""Put before the send id in the waiting file once the app saw the darks
+taken."""
+
+SKIPPED_MARK = "skipped"
+"""The same for darks you gave up with Stop or Next target."""
+
+_CONNECTED = 2
+"""Ekos's number for devices that are connected."""
 
 _MARGIN_SIGMAS = 5.0
 """Frame to frame scatters of the stored darks' medians that a dark may lie
@@ -98,6 +118,63 @@ def _read(transport: DBusTransport, path: str) -> str:
         return transport.read_file(path).strip()
     except AstrometricsError, OSError, KeyError:
         return ""
+
+
+def close_marker(transport: DBusTransport, folder: str, mark: str) -> None:
+    """Note how the wait of a send ended: the waiting script then ends.
+
+    Parameters
+    ----------
+    transport : `DBusTransport`
+        Reaches the telescope computer.
+    folder : `str`
+        The folder of the dark files.
+    mark : `str`
+        `TAKEN_MARK` or `SKIPPED_MARK`.
+    """
+    marker = str(PurePosixPath(folder) / dark_files.WAITING_NAME)
+    send_id = _read(transport, marker).rpartition(":")[2]
+    transport.write_files({marker: f"{mark}:{send_id}"})
+
+
+def outcome(context: ControlContext, transport: DBusTransport) -> str | None:
+    """Say how the darks of the last send ended.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the folder of the dark files.
+    transport : `DBusTransport`
+        Reaches the telescope computer.
+
+    Returns
+    -------
+    outcome : `str` or `None`
+        ``"taken"``, ``"missed"`` or `None` when there is nothing to say:
+        no darks, another night's, or a wait that has not ended.
+    """
+    folder = PurePosixPath(darks_folder(context))
+    marker = _read(transport, str(folder / dark_files.WAITING_NAME))
+    mark, _, send_id = marker.rpartition(":")
+    if not send_id or send_id == "released":
+        return None
+    try:
+        sent = datetime.strptime(send_id.split("_")[0], "%Y%m%dT%H%M%S").replace(tzinfo=UTC)
+    except ValueError:
+        return None
+    recent = observing_night_id(sent.timestamp()) == observing_night_id(datetime.now(UTC).timestamp())
+    if not (recent or send_id == context.night_session.darks_send):
+        return None
+    if mark:
+        return "taken" if mark == TAKEN_MARK else "missed"
+    rows = dark_files.read_rows(_read(transport, str(folder / dark_files.ROWS_NAME)))
+    lines = transport.read_captures(f"/Dark/{send_id}/").split("\n")
+    if rows and sum(bool(line) for line in lines) >= sum(row.count for row in rows):
+        return "taken"
+    # While Ekos holds its devices, its closing may still come to the wait.
+    ekos = ("org.kde.kstars", "/KStars/Ekos", "org.freedesktop.DBus.Properties", "Get", "ss")
+    status = transport.run([Call(*ekos, ("org.kde.kstars.Ekos", "indiStatus"))])[0]
+    return "missed" if status.ok and status.value != _CONNECTED else None
 
 
 def was_waiting(transport: DBusTransport, folder: str) -> bool:
@@ -198,7 +275,10 @@ def expected_level(context: ControlContext, row: dark_files.DarkRow) -> tuple[fl
         except (AttributeError, AstrometricsError, OSError) as error:
             logger.debug("The stored darks could not be listed: %s", error)
             return None
-        levels, noises = [], []
+        # Stored frames of another offset have another level, so each offset
+        # is judged by itself.
+        levels: dict[int | None, list[float]] = {}
+        noises: dict[int | None, list[float]] = {}
         for frame in frames:
             capture = frame.capture
             if camera is not None and (capture.camera or "").casefold() != camera.name.casefold():
@@ -206,7 +286,9 @@ def expected_level(context: ControlContext, row: dark_files.DarkRow) -> tuple[fl
             if kind == "dark" and abs((capture.exposure_s or 0.0) - row.exposure_s) >= 0.5:
                 continue
             wanted = ((row.gain, capture.gain), (row.offset, capture.offset))
-            if any(want is not None and found != want for want, found in wanted):
+            if any(want is not None and found is not None and found != want for want, found in wanted):
+                continue
+            if len(levels.get(capture.offset, [])) == _STORED_DARKS:
                 continue
             try:
                 pixels = fits.getdata(frame.path, memmap=False)[..., ::7, ::7].astype(np.float32)
@@ -214,13 +296,22 @@ def expected_level(context: ControlContext, row: dark_files.DarkRow) -> tuple[fl
                 logger.debug("A stored dark could not be read: %s", error)
                 continue
             level = float(np.median(pixels))
-            levels.append(level)
-            noises.append(1.4826 * float(np.median(np.abs(pixels - level))))
-            if len(levels) == _STORED_DARKS:
-                break
-        noise = float(np.median(noises)) if noises else 0.0
-        if noise > 0:
-            return float(np.median(levels)), max(_MARGIN_SIGMAS * float(np.std(levels)), noise)
+            noise = 1.4826 * float(np.median(np.abs(pixels - level)))
+            # A frame cut off at zero shows no level.
+            if noise <= 0:
+                continue
+            levels.setdefault(capture.offset, []).append(level)
+            noises.setdefault(capture.offset, []).append(noise)
+        judged = [
+            (
+                float(np.median(found)),
+                max(_MARGIN_SIGMAS * float(np.std(found)), float(np.median(noises[offset]))),
+            )
+            for offset, found in levels.items()
+        ]
+        # With the offset unknown, the brightest setting is the fair limit.
+        if judged:
+            return max(judged, key=sum)
     return None
 
 

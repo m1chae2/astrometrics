@@ -31,6 +31,31 @@ LATER_SETUP_S = 300.0
 """What a later target usually takes, before one was measured."""
 
 
+def running_first(target_ids: list[str], current: str | None) -> list[int]:
+    """Put the job under way at the front of the running order.
+
+    Parameters
+    ----------
+    target_ids : `list` [`str`]
+        The target of each observation, in the plan's order.
+    current : `str` or `None`
+        The target being taken.
+
+    Returns
+    -------
+    order : `list` [`int`]
+        The places in `target_ids`: the first run of `current` in a row, then
+        the rest as they were.
+    """
+    start = next((index for index, target in enumerate(target_ids) if target == current), None)
+    if start is None:
+        return list(range(len(target_ids)))
+    end = start
+    while end < len(target_ids) and target_ids[end] == current:
+        end += 1
+    return [*range(start, end), *range(start), *range(end, len(target_ids))]
+
+
 class SetupClock:
     """Time each target from its first setup step to its first picture.
 
@@ -105,35 +130,46 @@ class SetupClock:
         except OSError as error:
             logger.warning("The measured setup times could not be saved: %s", error)
 
-    def times_s(self, unfinished_ids: list[str], now_s: float) -> dict[str, float]:
-        """Estimate the setup time still to come for each target.
+    def times_s(self, unfinished_ids: list[str], now_s: float) -> list[float]:
+        """Estimate the setup time still to come before each observation.
+
+        Observations of one target in a row are one job on the telescope, set
+        up once. The same target later in the night is set up again.
 
         Parameters
         ----------
         unfinished_ids : `list` [`str`]
-            The target of each observation with pictures left.
+            The target of each observation with pictures left, in running
+            order.
         now_s : `float`
             The clock `observe` is given.
 
         Returns
         -------
-        times_s : `dict` [`str`, `float`]
-            The usual time of each target not ready yet, less what the
-            current one has spent.
+        times_s : `list` [`float`]
+            For each observation: the usual time of its job before the first
+            of the job, less what the current one has spent, and 0 before the
+            others.
         """
         later_s = float(median(self._later or self._first or [LATER_SETUP_S]))
         first_s = float(median(self._first or self._later or [FIRST_SETUP_S]))
         is_first = self._is_first
-        times: dict[str, float] = {}
-        # The target under way comes first, whatever its place in the plan.
-        for target_id in sorted(unfinished_ids, key=lambda item: item != self._target):
-            if target_id == self._target and self._is_ready:
+        times = [0.0] * len(unfinished_ids)
+        start = next((index for index, target in enumerate(unfinished_ids) if target == self._target), None)
+        # The job under way comes first, whatever its place in the plan.
+        previous = None
+        for index in running_first(unfinished_ids, self._target):
+            target_id = unfinished_ids[index]
+            if target_id == previous:
+                continue
+            previous = target_id
+            if index == start and self._is_ready:
                 continue
             usual_s = first_s if is_first else later_s
             is_first = False
-            if target_id == self._target and self._since is not None:
+            if index == start and self._since is not None:
                 usual_s = max(usual_s - (now_s - self._since), 0.0)
-            times[target_id] = times.get(target_id, 0.0) + usual_s
+            times[index] = usual_s
         return times
 
     def time_left_s(self, unfinished_ids: list[str], now_s: float) -> float:
@@ -151,4 +187,4 @@ class SetupClock:
         time_left_s : `float`
             The sum of `times_s`.
         """
-        return sum(self.times_s(unfinished_ids, now_s).values())
+        return sum(self.times_s(unfinished_ids, now_s))

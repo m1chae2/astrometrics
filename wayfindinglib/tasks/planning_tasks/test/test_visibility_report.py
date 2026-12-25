@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import astropy.units as u
 import pytest
-from astropy.coordinates import AltAz, EarthLocation, SkyCoord
+from astropy.coordinates import AltAz, EarthLocation, SkyCoord, get_sun
 from astropy.time import Time
 
 from astrometricslib import Target, Telescope
@@ -260,6 +260,21 @@ def _telescope(enabled: bool, minimum_deg: float, maximum_deg: float) -> Telesco
     )
 
 
+_DARK_MOMENT = {**_ONE_MOMENT, "start": Time(START + 8 * 3600.0, format="unix")}
+"""One moment at night, about 23:00 in Denver, so darkness changes nothing."""
+
+
+def test_in_daylight_the_times_are_in_the_coming_dark() -> None:
+    """A time it is given lies in the coming night, never in daylight."""
+    sky = _sky()
+    entry = _table(sky, _object_crossing_after(sky, 4.0), **_ONE_MOMENT).objects[0]
+
+    assert entry.observable_from is not None
+    for moment in (entry.observable_from, entry.observable_until):
+        frame = AltAz(obstime=Time(moment), location=sky.location)
+        assert get_sun(Time(moment)).transform_to(frame).alt.deg < -17.0
+
+
 @pytest.mark.parametrize(
     ("telescope", "leaves_at_altitude"),
     [
@@ -274,9 +289,10 @@ def test_the_observable_times_follow_the_telescope_limits(
 ) -> None:
     """Limits off or empty leave only the 0 degree floor."""
     sky = _sky()
-    sky_object = _object_crossing_after(sky, 0.0)
-    entry = _table(sky, sky_object, **_ONE_MOMENT, telescope=telescope).objects[0]
-    assert entry.observable_from is None
+    sky_object = _object_crossing_after(sky, 5.0)
+    entry = _table(sky, sky_object, **_DARK_MOMENT, telescope=telescope).objects[0]
+    # In the dark it can be observed from the moment asked about.
+    assert entry.observable_from == _DARK_MOMENT["start"].to_datetime(timezone=UTC).replace(microsecond=0)
     altaz = sky_object.sky.transform_to(AltAz(obstime=Time(entry.observable_until), location=sky.location))
     assert altaz.alt.deg == pytest.approx(leaves_at_altitude, abs=0.3)
 
@@ -284,13 +300,13 @@ def test_the_observable_times_follow_the_telescope_limits(
 def test_a_maximum_and_a_zone_narrow_the_observable_times() -> None:
     """Above the maximum now it says when it comes back under it."""
     sky = _sky()
-    sky_object = _object_crossing_after(sky, 0.0)
-    entry = _table(sky, sky_object, **_ONE_MOMENT, telescope=_telescope(True, -90.0, 70.0)).objects[0]
+    sky_object = _object_crossing_after(sky, 8.0)
+    entry = _table(sky, sky_object, **_DARK_MOMENT, telescope=_telescope(True, -90.0, 70.0)).objects[0]
     assert entry.altitude_deg > 70.0
     altaz = sky_object.sky.transform_to(AltAz(obstime=Time(entry.observable_from), location=sky.location))
     assert altaz.alt.deg == pytest.approx(70.0, abs=0.3)
 
     wall = HorizonZone(azimuth_start_deg=0.0, azimuth_end_deg=359.9, min_clear_altitude_deg=89.0)
-    blocked = _table(sky, sky_object, **_ONE_MOMENT, horizon_zones=[wall]).objects[0]
+    blocked = _table(sky, sky_object, **_DARK_MOMENT, horizon_zones=[wall]).objects[0]
     assert (blocked.observable_from, blocked.observable_until, blocked.clear) == (None, None, False)
     assert blocked.model_dump(mode="json")["observable_from"] is None

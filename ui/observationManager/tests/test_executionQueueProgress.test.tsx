@@ -2,14 +2,14 @@
  * @file test_executionQueueProgress.test.tsx
  * @description Tests of the Execution Queue strip's progress for tonight's package: the frame
  * progress bar, the "Running" chip and `aria-current="step"`, the status words, the "as of"
- * time, the progress loading and error states, and the Checklist dialog (ticks, empty state, focus
- * returning to the button).
+ * time, and the progress loading and error states.
  */
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, within, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ExecutionQueue } from '../ExecutionQueue';
+import { DarksCard, ImagingCard } from '../ImagingCard';
 import { formatTotalTime } from '../ImagingCard';
 import { isPlanFixed } from '../observationModel';
 import { beginImagingSession } from '../../common/services/sequencerService';
@@ -61,7 +61,6 @@ const tonight: ObservationPackage = {
 function renderQueue(overrides: Partial<React.ComponentProps<typeof ExecutionQueue>> = {}) {
     const props: React.ComponentProps<typeof ExecutionQueue> = {
         tonight, readAt: new Date(2026, 9, 25, 22, 41).getTime(), onRemove: vi.fn(), onEdit: vi.fn(), onReorder: vi.fn(),
-        onTickChecklistItem: vi.fn(),
         ...overrides,
     };
     render(<ExecutionQueue {...props} />);
@@ -69,11 +68,11 @@ function renderQueue(overrides: Partial<React.ComponentProps<typeof ExecutionQue
 }
 
 describe('ExecutionQueue progress', () => {
-    it('shows "12 of 20 frames" and marks the observation being taken', () => {
+    it('shows "12 of 20" and marks the observation being taken', () => {
         renderQueue();
         const bar = screen.getByRole('progressbar', { name: 'Frames captured for M 81' });
-        expect(bar).toHaveAttribute('aria-valuetext', '12 of 20 frames');
-        expect(screen.getByText('12 of 20 frames')).toBeInTheDocument();
+        expect(bar).toHaveAttribute('aria-valuetext', '12 of 20');
+        expect(screen.getByText('12 of 20')).toBeInTheDocument();
         const imagingCard = screen.getByText('M 81').closest('.imaging-card') as HTMLElement;
         expect(imagingCard).toHaveAttribute('aria-current', 'step');
         expect(within(imagingCard).getByText('Running')).toBeInTheDocument();
@@ -82,12 +81,12 @@ describe('ExecutionQueue progress', () => {
         expect(otherCard).not.toHaveAttribute('aria-current');
     });
 
-    it('shows a status word on every other card, and why one is incomplete', () => {
+    it('shows a status word on every other card, and leaves the reason to the editor', () => {
         renderQueue();
-        expect(within(screen.getByText('M 13').closest('.imaging-card') as HTMLElement).getByText('Planned')).toBeInTheDocument();
+        expect(within(screen.getByText('M 13').closest('.imaging-card') as HTMLElement).queryByText('Planned')).not.toBeInTheDocument();
         expect(within(screen.getByText('M 57').closest('.imaging-card') as HTMLElement).getByText('Done')).toBeInTheDocument();
         expect(within(screen.getByText('M 51').closest('.imaging-card') as HTMLElement).getByText('Incomplete')).toBeInTheDocument();
-        expect(screen.getByText(/Camera offline/)).toBeInTheDocument();
+        expect(screen.queryByText(/Camera offline/)).not.toBeInTheDocument();
         expect(screen.queryByText('Every planned exposure was taken.')).not.toBeInTheDocument();
     });
 
@@ -95,7 +94,7 @@ describe('ExecutionQueue progress', () => {
         const waiting = observation('e5', 'M 82', 5, 0, 'planned', 'Waiting for download. The app took 5 pictures that are not in the library yet.');
         renderQueue({ tonight: { ...tonight, observations: [waiting] } });
         const card = screen.getByText('M 82').closest('.imaging-card') as HTMLElement;
-        expect(within(card).getByText('Waiting for download')).toBeInTheDocument();
+        expect(within(card).getByText('Not downloaded')).toBeInTheDocument();
         expect(within(card).queryByText('Planned')).not.toBeInTheDocument();
         expect(isPlanFixed(waiting)).toBe(true);
     });
@@ -125,8 +124,8 @@ describe('ExecutionQueue progress', () => {
     it('shows the same target twice, each card with its own frames', () => {
         renderQueue({ tonight: { ...tonight, observations: [observations[2], observation('e5', 'M 57', 20, 12, 'planned')] } });
         expect(screen.getAllByText('M 57')).toHaveLength(2);
-        expect(screen.getByText('5 of 5 frames')).toBeInTheDocument();
-        expect(screen.getByText('12 of 20 frames')).toBeInTheDocument();
+        expect(screen.getByText('5 of 5')).toBeInTheDocument();
+        expect(screen.getByText('12 of 20')).toBeInTheDocument();
     });
 
     it('shows the loading and error states of the progress read', async () => {
@@ -140,49 +139,6 @@ describe('ExecutionQueue progress', () => {
         expect(screen.getByRole('alert')).toHaveTextContent('Could not load progress.');
         await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
         expect(onRetry).toHaveBeenCalled();
-    });
-});
-
-describe('ExecutionQueue checklist', () => {
-    it('opens the checklist, ticks an item and returns focus to the button on close', async () => {
-        const props = renderQueue();
-        const opener = screen.getByRole('button', { name: 'Checklist (2)' });
-        await userEvent.click(opener);
-        const dialog = screen.getByRole('dialog', { name: 'Checklist for tonight' });
-        const open = within(dialog).getByRole('checkbox', { name: /Take new flats/ });
-        expect(open).not.toBeChecked();
-        expect(within(dialog).getByRole('checkbox', { name: /Retake the old biases/ })).toBeChecked();
-        await userEvent.click(open);
-        expect(props.onTickChecklistItem).toHaveBeenCalledWith('c1');
-        await userEvent.keyboard('{Escape}');
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-        await waitFor(() => expect(opener).toHaveFocus());
-    });
-
-    it('closes with the Close button and returns focus', async () => {
-        renderQueue();
-        const opener = screen.getByRole('button', { name: /Checklist/ });
-        await userEvent.click(opener);
-        await userEvent.click(screen.getByRole('button', { name: 'Close' }));
-        await waitFor(() => expect(opener).toHaveFocus());
-    });
-
-    it('shows the empty state when the checklist has no items', async () => {
-        renderQueue({ tonight: { ...tonight, checklist: [] } });
-        await userEvent.click(screen.getByRole('button', { name: 'Checklist (0)' }));
-        expect(screen.getByText(/Nothing on the checklist/)).toBeInTheDocument();
-    });
-
-    it('explains that nothing is planned yet', async () => {
-        renderQueue({ tonight: null });
-        await userEvent.click(screen.getByRole('button', { name: 'Checklist (0)' }));
-        expect(screen.getByText('Nothing planned for tonight')).toBeInTheDocument();
-    });
-
-    it('shows a refused tick as an alert', async () => {
-        renderQueue({ tickError: 'Your tick was not saved: conflict' });
-        await userEvent.click(screen.getByRole('button', { name: /Checklist/ }));
-        expect(screen.getByRole('alert')).toHaveTextContent('Your tick was not saved');
     });
 });
 
@@ -212,13 +168,57 @@ describe('ExecutionQueue start and keyboard', () => {
         expect(await screen.findByRole('alert')).toHaveTextContent('Could not start: The telescope is busy');
     });
 
-    it('moves an observation later and earlier with buttons', async () => {
+    /** The cards' names, in the order shown. */
+    const shownOrder = () => screen.getAllByRole('group').map((card) => card.getAttribute('aria-label'));
+    const dataTransfer = () => ({ effectAllowed: '', dropEffect: '' });
+
+    it('saves every id in the new order, with one call, when a card is dropped', () => {
         const props = renderQueue();
-        await userEvent.click(screen.getByRole('button', { name: 'Move M 81 later' }));
+        const [first, , third] = screen.getAllByRole('group');
+        const carried = dataTransfer();
+        fireEvent.pointerDown(third.querySelector('.queue-card__name')!);
+        fireEvent.dragStart(third, { dataTransfer: carried });
+        fireEvent.dragEnter(first, { dataTransfer: carried });
+        // The new order shows before it is saved.
+        expect(shownOrder()).toEqual(['M 57', 'M 81', 'M 13', 'M 51']);
+        expect(props.onReorder).not.toHaveBeenCalled();
+        const [landed] = screen.getAllByRole('group');
+        fireEvent.drop(landed, { dataTransfer: carried });
+        fireEvent.dragEnd(landed, { dataTransfer: carried });
+        expect(vi.mocked(props.onReorder).mock.calls).toEqual([[['e3', 'e1', 'e2', 'e4']]]);
+    });
+
+    it('takes the order back when a drag is given up, and saves nothing', () => {
+        const props = renderQueue();
+        const [first, second] = screen.getAllByRole('group');
+        const carried = dataTransfer();
+        fireEvent.pointerDown(second.querySelector('.queue-card__name')!);
+        fireEvent.dragStart(second, { dataTransfer: carried });
+        fireEvent.dragEnter(first, { dataTransfer: carried });
+        fireEvent.dragEnd(screen.getAllByRole('group')[0], { dataTransfer: carried });
+        expect(shownOrder()).toEqual(['M 81', 'M 13', 'M 57', 'M 51']);
+        expect(props.onReorder).not.toHaveBeenCalled();
+    });
+
+    it('moves a card with Alt and an arrow, keeps focus on it and says its place', () => {
+        const props = renderQueue();
+        const card = screen.getByRole('group', { name: 'M 81' });
+        card.focus();
+        fireEvent.keyDown(card, { key: 'ArrowRight', altKey: true });
         expect(props.onReorder).toHaveBeenLastCalledWith(['e2', 'e1', 'e3', 'e4']);
-        expect(screen.queryByRole('button', { name: 'Move M 51 later' })).not.toBeInTheDocument();
-        await userEvent.click(screen.getByRole('button', { name: 'Move M 81 earlier' }));
-        expect(props.onReorder).toHaveBeenLastCalledWith(['e1', 'e2', 'e3', 'e4']);
+        expect(screen.getByRole('group', { name: 'M 81' })).toHaveFocus();
+        expect(screen.getByText('M 81 is now 2 of 4')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Move/ })).not.toBeInTheDocument();
+    });
+
+    it('takes the plan\'s order again when the change is not saved', () => {
+        const all = { tonight, onRemove: vi.fn(), onEdit: vi.fn(), onReorder: vi.fn() };
+        const { rerender } = render(<ExecutionQueue {...all} />);
+        fireEvent.keyDown(screen.getByRole('group', { name: 'M 81' }), { key: 'ArrowRight', altKey: true });
+        expect(shownOrder()[0]).toBe('M 13');
+        rerender(<ExecutionQueue {...all} orderResets={1} />);
+        expect(shownOrder()[0]).toBe('M 81');
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
     it('shows only the minimal items on a card', () => {
@@ -226,8 +226,8 @@ describe('ExecutionQueue start and keyboard', () => {
         const card = screen.getByText('M 81').closest('.imaging-card') as HTMLElement;
         expect(within(card).getByText('20 min')).toBeInTheDocument();
         expect(within(card).getByText('Running')).toBeInTheDocument();
-        expect(within(card).getByText('12 of 20 frames')).toBeInTheDocument();
-        expect(within(card).getByRole('button', { name: 'Move M 81 later' })).toBeInTheDocument();
+        expect(within(card).getByText('12 of 20')).toBeInTheDocument();
+        expect(card).toHaveAttribute('draggable', 'true');
         expect(card.querySelector('table, .mini-table, .card-body')).toBeNull();
         expect(screen.queryByText(/Timing point/)).not.toBeInTheDocument();
         expect(screen.queryByText(/TTL/)).not.toBeInTheDocument();
@@ -240,19 +240,31 @@ describe('ExecutionQueue start and keyboard', () => {
         expect(formatTotalTime(4800)).toBe('1 h 20 min');
     });
 
-    it('shows an observation in the editor from the pencil or a click on the card', async () => {
+    it('shows an observation in the editor from a click on the card', async () => {
         const props = renderQueue();
-        await userEvent.click(screen.getByRole('button', { name: 'Edit M 13' }));
+        await userEvent.click(screen.getByText('M 13'));
         expect(props.onEdit).toHaveBeenLastCalledWith(observations[1]);
+        expect(screen.queryByRole('button', { name: /^Edit M / })).not.toBeInTheDocument();
         await userEvent.click(screen.getByText('M 81'));
         expect(props.onEdit).toHaveBeenLastCalledWith(observations[0]);
     });
 
-    it('offers no Edit and no Remove on a card that has pictures', () => {
+    it('offers no Remove on a card that has pictures', () => {
         renderQueue();
-        expect(screen.queryByRole('button', { name: 'Edit M 81' })).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Remove M 57' })).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Remove M 13' })).toBeInTheDocument();
+    });
+
+    it('loads a row of a card with a click or Enter, and shows which one is loaded', async () => {
+        const onEditRow = vi.fn();
+        const props = renderQueue({ onEditRow, editingRow: { id: 'e2', index: 0 } });
+        const row = screen.getByRole('button', { name: /^Edit row 1 of M 13/ });
+        expect(row).toHaveAttribute('aria-pressed', 'true');
+        await userEvent.click(row);
+        row.focus();
+        await userEvent.keyboard('{Enter}');
+        expect(onEditRow.mock.calls).toEqual([[observations[1], 0], [observations[1], 0]]);
+        expect(props.onEdit).not.toHaveBeenCalled();
     });
 
     it('asks before it takes an observation out', async () => {
@@ -263,21 +275,76 @@ describe('ExecutionQueue start and keyboard', () => {
         expect(props.onRemove).toHaveBeenCalledWith('e2');
     });
 
-    it('shows a refused change as an alert', () => {
-        renderQueue({ changeError: "Tonight's package was not changed: conflict" });
-        expect(screen.getByRole('alert')).toHaveTextContent('was not changed: conflict');
+    it('offers to try again where a removal was refused, and mutes the times while a change is saved', () => {
+        renderQueue({ failedRemovals: new Set(['e2']), isSaving: true });
+        expect(screen.getByRole('button', { name: 'Remove M 13' })).toHaveTextContent('Try again');
+        expect(screen.getByRole('button', { name: 'Remove M 13' })).toBeEnabled();
+        expect(document.querySelector('.queue-row')).toHaveClass('queue-row--stale');
+    });
+});
+
+describe('queue cards', () => {
+    /** One chip at a time, the most important first. */
+    it.each([
+        ['left out', { status: 'incomplete', left_out_label: 'Skipped', problem_kind: 'sets' }, 'Running step', 'Skipped'],
+        ['running', { status: 'running', problem_kind: 'sets' }, 'Aligning', 'Aligning'],
+        ['warned', { status: 'planned', problem_kind: 'sets' }, null, /^Sets at /],
+    ])('shows one chip in the top bar (%s)', (_, fields, step, word) => {
+        const item = { ...observations[1], ...fields, problem_at_utc: '2026-10-25T21:20:00Z' } as Observation;
+        const live = step ? { controlsLocked: true, state: 'running', stepLabel: step } : null;
+        render(<ImagingCard observation={item} onRemove={vi.fn()} onEdit={vi.fn()} live={live as never} />);
+        const bar = document.querySelector('.queue-card__bar') as HTMLElement;
+        expect(bar.querySelectorAll('.status-chip')).toHaveLength(1);
+        expect(within(bar).getByText(word)).toBeInTheDocument();
     });
 
-    it('keeps Tab inside the checklist dialog', async () => {
+    it('shows one Darks card after the targets, not draggable, with only a Remove button', async () => {
+        const onRemoveDarks = vi.fn();
+        const night_darks = [{ exposure_s: 300, count: 20, frames_taken: 0 }];
+        renderQueue({ tonight: { ...tonight, night_darks }, onRemoveDarks });
+        const card = screen.getByRole('group', { name: 'Darks' });
+        expect(card).toHaveTextContent('After the targets');
+        expect(card).toHaveTextContent('20 × 300 s');
+        expect(card).not.toHaveAttribute('draggable');
+        expect(within(card).getByRole('progressbar')).toHaveAttribute('aria-valuetext', '0 of 20');
+        expect(within(card).getAllByRole('button')).toHaveLength(1);
+        await userEvent.click(within(card).getByRole('button', { name: 'Remove Darks' }));
+        await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
+        expect(onRemoveDarks).toHaveBeenCalled();
+    });
+
+    it('takes a card by its bar only, never by a button or the chip', () => {
         renderQueue();
-        await userEvent.click(screen.getByRole('button', { name: /Checklist/ }));
-        const dialog = screen.getByRole('dialog');
-        const close = within(dialog).getByRole('button', { name: 'Close' });
-        close.focus();
-        await userEvent.tab();
-        expect(dialog.contains(document.activeElement)).toBe(true);
-        await userEvent.tab({ shift: true });
-        await userEvent.tab({ shift: true });
-        expect(dialog.contains(document.activeElement)).toBe(true);
+        const card = screen.getByRole('group', { name: 'M 13' });
+        const carried = { effectAllowed: '', dropEffect: '' };
+        fireEvent.pointerDown(within(card).getByRole('button', { name: 'Remove M 13' }));
+        expect(fireEvent.dragStart(card, { dataTransfer: carried })).toBe(false);
+        fireEvent.pointerDown(card.querySelector('.queue-card__name')!);
+        expect(fireEvent.dragStart(card, { dataTransfer: carried })).toBe(true);
+    });
+
+    it.each([['waiting', 'Paused', 'Cover the telescope, then press Resume'],
+        ['taking', 'Taking pictures', 'After the targets']] as const)(
+        'says what the session does with the darks (%s)', (state, chip, line) => {
+            render(<DarksCard lines={['20 × 300 s']} taken={3} asked={20} state={state} onRemove={vi.fn()} />);
+            const card = screen.getByRole('group', { name: 'Darks' });
+            expect(within(card).getByText(chip)).toBeInTheDocument();
+            expect(within(card).getByText(line)).toBeInTheDocument();
+        }
+    );
+
+    it('names missing calibration after a problem, and leaves dark rows off a target card', () => {
+        const rows = [
+            { frameType: FrameType.LIGHT, filter: FilterType.L, count: 5, exposureS: 300 },
+            { frameType: FrameType.DARK, count: 20, exposureS: 300 },
+        ];
+        const item = {
+            ...observations[1], plan: { exposures: rows }, calibration_label: 'No darks or flats',
+        } as Observation;
+        render(<ImagingCard observation={item} onRemove={vi.fn()} onEdit={vi.fn()} />);
+        expect(screen.getByText('No darks/flats')).toBeInTheDocument();
+        expect(screen.getByText('5 × 300 s L')).toBeInTheDocument();
+        expect(screen.queryByText(/20 × 300/)).not.toBeInTheDocument();
+        expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '0 of 5');
     });
 });

@@ -230,7 +230,7 @@ CLASSIFICATION_RULES = (
     ),
     _rule(r"^processing_acquire_.+_slot$", "change-data", "low", "Takes a work slot (a lock). Check."),
     _rule(
-        r"^planner_(packages|observations)_(create|update|delete)$",
+        r"^planner_(packages|observations)_(create|update|delete|schedule)$",
         "change-data",
         "high",
         "Changes the saved observations, packages or checklist.",
@@ -262,7 +262,7 @@ CLASSIFICATION_RULES = (
     # Hardware.
     _rule(
         r"^observatory_(mount_(slew|sync|park|unpark|set_tracking|move|set_slew_rate|run_.+)"
-        r"|imaging_(capture|stop|set_filter|move_focuser)|guiding_(pulse|capture|start|stop|run_.+)"
+        r"|imaging_(capture|stop|set_filter|move_focuser|refocus)|guiding_(pulse|capture|start|stop|run_.+)"
         r"|safety_(open|close)_enclosure|equipment_(connect|set_device_property))$",
         "actuate",
         "high",

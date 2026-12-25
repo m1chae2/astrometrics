@@ -1,18 +1,16 @@
 /**
  * @file test_executionQueueTimeLeft.test.tsx
- * @description Tests of the time left in the Execution Queue: the rows on the card being taken, the
- * total on the other cards, a backend that sends no time left, the line about a target that sets
- * too soon, the title bar text, the guiding word, and reading the package again while a session runs.
+ * @description Tests of the time left in the Execution Queue: the times and exposure lines on a card,
+ * a backend that sends no time left, the warning about a target that sets too soon, the title bar text, and reading the package again while a session runs.
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, renderHook, screen, within, waitFor } from '@testing-library/react';
+import { act, render, screen, within, waitFor, renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ExecutionQueue } from '../ExecutionQueue';
-import { useLiveGuiding } from '../hooks/useLiveGuiding';
 import { SESSION_REFRESH_MS, useTonightPackage } from '../hooks/useTonightPackage';
 import {
-    FilterType, FrameType, ObjectVisibility, Observation, ObservationPackage, RemainingExposure,
+    FilterType, FrameType, Observation, ObservationPackage, RemainingExposure,
 } from '../../common/types/backendTypes';
 
 const callBackendMock = vi.fn();
@@ -29,11 +27,10 @@ vi.mock('../../common/hooks/useCommandAvailability', () => ({
 /** What the mocked app state answers; tests change the running jobs. */
 const app = vi.hoisted(() => ({
     activeJobs: [] as Record<string, unknown>[],
-    telescope: {} as { guidingRmsTotal?: number | null; guidingLevel?: string | null },
     session: null as Record<string, unknown> | null,
 }));
 vi.mock('../../common/context/AstrometricsContext', () => ({
-    useAstrometrics: () => ({ telescope: app.telescope, session: app.session, activeJobs: app.activeJobs, processing: [], connected: true, hasSystemState: true }),
+    useAstrometrics: () => ({ session: app.session, activeJobs: app.activeJobs, processing: [], connected: true, hasSystemState: true }),
 }));
 
 /** When the package was read: 10:00 PM, local time. */
@@ -77,102 +74,137 @@ function renderQueue(
 /** The card of a target. */
 const cardOf = (targetId: string) => screen.getByText(targetId).closest('.imaging-card') as HTMLElement;
 
-/** A target that sets the given number of minutes after the read. */
-const setsAfter = (id: string, minutes: number): ObjectVisibility =>
-    ({ id, set_utc: new Date(READ_AT + minutes * 60_000).toISOString().slice(11, 19) }) as ObjectVisibility;
-
 describe('Execution Queue time left', () => {
     beforeEach(() => { app.activeJobs = []; app.session = null; });
 
-    it('lists two rows of one filter and the total on the card being taken', () => {
+    it('shows the count and the total time left on the card being taken, and no rows', () => {
         renderQueue(packageOf(observation('M 81', 'running', [row(30, 4, 10, 180), row(60, 0, 5, 4920)])));
         const card = cardOf('M 81');
         expect(within(card).getByText('1 h 25 min left')).toBeInTheDocument();
-        expect(within(card).getByText('L 30 s: 4 of 10 · 3 min left')).toBeInTheDocument();
-        expect(within(card).getByText('L 60 s: 0 of 5 · 1 h 22 min left')).toBeInTheDocument();
-        expect(within(card).queryByRole('progressbar')).not.toBeInTheDocument();
+        expect(within(card).getByText('4 of 15')).toBeInTheDocument();
     });
 
-    it('leaves out finished rows and writes a short time as under 1 min', () => {
+    it('writes a short time as under 1 min', () => {
         renderQueue(packageOf(observation('M 81', 'running', [row(30, 10, 10, 0), row(10, 4, 5, 20)])));
-        const card = cardOf('M 81');
-        expect(within(card).getAllByRole('listitem')).toHaveLength(1);
-        expect(within(card).getByText('L 10 s: 4 of 5 · under 1 min left')).toBeInTheDocument();
-        expect(within(card).getByText('under 1 min left')).toBeInTheDocument();
+        expect(within(cardOf('M 81')).getByText('under 1 min left')).toBeInTheDocument();
     });
 
-    it('shows three rows and counts the rest when more than four are unfinished', () => {
-        const rows = [10, 20, 30, 40, 50].map((exposureS) => row(exposureS, 0, 1, 60));
-        renderQueue(packageOf(observation('M 81', 'running', rows)));
-        const items = within(cardOf('M 81')).getAllByRole('listitem').map((item) => item.textContent);
-        expect(items).toHaveLength(4);
-        expect(items[3]).toBe('2 more');
-    });
-
-    it('keeps another card small and counts pictures not downloaded yet', () => {
+    it('counts pictures not downloaded yet', () => {
         renderQueue(packageOf(observation('M 13', 'planned', [row(60, 2, 5, 2400)])));
         const card = cardOf('M 13');
         expect(within(card).getByText('40 min left')).toBeInTheDocument();
-        expect(within(card).getByText('2 of 5 frames')).toBeInTheDocument();
-        expect(within(card).queryByRole('list')).not.toBeInTheDocument();
+        expect(within(card).getByText('2 of 5')).toBeInTheDocument();
     });
 
-    it('looks as before when the backend sends no time left', () => {
-        renderQueue(packageOf(observation('M 81', 'running')), { guidingNow: { errorArcsec: 0.6, level: 'good' } });
+
+    it('writes when each target runs, as the backend says', () => {
+        const from = new Date(2026, 11, 24, 21, 10).toISOString();
+        const to = new Date(2026, 11, 24, 21, 36).toISOString();
+        renderQueue(packageOf(
+            { ...observation('M 81', 'running', [row(60, 0, 20, 1200)]), expected_start_utc: from, expected_end_utc: to },
+            { ...observation('M 13', 'planned', [row(60, 0, 20, 1200)]), expected_start_utc: from, expected_end_utc: to },
+        ));
+        expect(within(cardOf('M 81')).getByText(/^9:10 – 9:36\sPM · 20 min left$/)).toBeInTheDocument();
+        expect(within(cardOf('M 13')).getByText(/^9:10 – 9:36\sPM$/)).toBeInTheDocument();
+    });
+
+    it.each([['sets', /^Sets at 9:20\sPM$/], ['before_dark', 'Before dark'], ['after_dawn', 'After dawn']])(
+        'warns when the pictures will not all be taken (%s)', (kind, text) => {
+            const at = new Date(2026, 11, 24, 21, 20).toISOString();
+            renderQueue(packageOf(
+                { ...observation('M 81', 'planned', [row(60, 0, 60, 3600)]), problem_kind: kind, problem_at_utc: at },
+            ));
+            expect(within(cardOf('M 81')).getByText(text)).toBeInTheDocument();
+        }
+    );
+
+    it.each([
+        ['overlaps', 'Overlaps'], ['not_up', 'Not up yet'], ['late', /^Ends 9:20\sPM$/],
+    ])('warns when a fixed time cannot be kept (%s)', (kind, text) => {
+        const at = new Date(2026, 11, 24, 21, 20).toISOString();
+        renderQueue(packageOf({
+            ...observation('M 13', 'planned', [row(60, 0, 60, 3600)]),
+            problem_kind: kind, problem_at_utc: at, problem_target: 'M 81',
+        }));
+        expect(within(cardOf('M 13')).getByText(text)).toBeInTheDocument();
+    });
+
+    it('draws the gap and the setup before their target from the night\'s events', () => {
+        const at = (minute: number) => new Date(2026, 11, 24, 23, minute).toISOString();
+        const night_events = [
+            { kind: 'setup', state: 'done', start_utc: at(0), end_utc: at(5), duration_s: 300, observation_id: 'gone' },
+            { kind: 'target', state: 'done', duration_s: 60, observation_id: 'gone' },
+            { kind: 'gap', state: 'next', start_utc: at(5), end_utc: at(42), duration_s: 2220 },
+            { kind: 'setup', state: 'running', duration_s: 300, observation_id: 'M 13', step: 'Aligning' },
+            { kind: 'target', state: 'next', duration_s: 3600, observation_id: 'M 13' },
+        ];
+        const base = packageOf(observation('M 13', 'planned', [row(60, 0, 60, 3600)]));
+        renderQueue({ ...base, night_events: night_events.map((event) => (
+            event.observation_id === 'M 13' ? { ...event, observation_id: base.observations![0].id } : event
+        )) });
+        const gap = screen.getByRole('group', { name: 'Gap of 37 min' });
+        expect(gap).not.toHaveAttribute('draggable');
+        const setup = screen.getByRole('group', { name: 'Slew, Align, Guide for M 13, Aligning, 5 min' });
+        expect(setup).toHaveTextContent('Aligning');
+        expect(setup).not.toHaveAttribute('tabindex');
+        expect(screen.getAllByRole('group', { name: /^Slew, Align, Guide/ })).toHaveLength(1);
+    });
+
+    it('shows the darkness left as a card, alone in an empty queue', () => {
+        const night_events = [{
+            kind: 'dark', state: 'next' as const, duration_s: 27900,
+            start_utc: new Date(2026, 11, 24, 22, 27).toISOString(), end_utc: new Date(2026, 11, 25, 6, 15).toISOString(),
+        }];
+        renderQueue({ ...packageOf(), night_events });
+        const card = screen.getByRole('group', { name: '7 h 45 min of darkness left' });
+        expect(card).toHaveTextContent(/10:27.+6:15\sAM/);
+        expect(screen.queryByText('Nothing planned for tonight')).not.toBeInTheDocument();
+    });
+
+    it('marks the card under way, dims a finished one and keeps the selection', () => {
+        renderQueue(
+            packageOf(
+                observation('M 81', 'complete', [row(60, 0, 5, 300)]),
+                observation('M 13', 'running', [row(60, 0, 60, 3600)]),
+            ),
+            { selectedId: 'M 13' }
+        );
+        expect(cardOf('M 81')).toHaveClass('queue-card--past');
+        expect(cardOf('M 81')).toHaveTextContent('✓ M 81');
+        expect(cardOf('M 13')).toHaveClass('queue-event--running');
+        expect(cardOf('M 13')).toHaveAttribute('aria-current', 'step');
+    });
+
+    it('shows sunset and full darkness at one edge and the morning at the other', () => {
+        const at = (hour: number) => new Date(2026, 11, 24, hour, 0).toISOString();
+        renderQueue({
+            ...packageOf(observation('M 81', 'planned', [row(60, 0, 5, 300)])),
+            sunset_utc: at(17), dark_starts_utc: at(19), dark_ends_utc: at(29), sunrise_utc: at(31),
+        });
+        const names = [...document.querySelectorAll('.night-panel li')].map((item) => item.getAttribute('aria-label'));
+        expect(names.map((name) => name?.replace(/\s?[AP]M$/, ''))).toEqual(
+            ['Sunset 5:00', 'Dark 7:00', 'Dark ends 5:00', 'Sunrise 7:00']
+        );
+    });
+
+    it.each([
+        [1, 1, null],
+        [2, 2, null],
+        [4, 4, null],
+        [8, 6, '+3 more'],
+    ])('writes every exposure line of %i, or five lines and the count of the rest', (count, shown, more) => {
+        renderQueue(packageOf(observation('M 81', 'planned', Array.from({ length: count }, (_, i) => row(10 + i, 0, 5, 300)))));
         const card = cardOf('M 81');
-        expect(within(card).getByText('5 min')).toBeInTheDocument();
-        expect(within(card).getByText('0 of 5 frames')).toBeInTheDocument();
-        expect(within(card).queryByRole('list')).not.toBeInTheDocument();
-        expect(screen.queryByText(/Guiding/)).not.toBeInTheDocument();
-        expect(screen.getByText(/^as of/)).toBeInTheDocument();
+        expect(within(card).getAllByRole('listitem')).toHaveLength(shown);
+        if (more) expect(within(card).getByRole('button', { name: more })).toBeInTheDocument();
+        else expect(within(card).queryByRole('button', { name: /more$/ })).not.toBeInTheDocument();
     });
 
-    it('says how long before it is done the target sets', () => {
-        renderQueue(packageOf(observation('M 81', 'running', [row(60, 0, 60, 3600)])), {
-            visibleTargets: [setsAfter('m81', 20)],
-        });
-        expect(screen.getByText('Sets 40 min before it is done')).toBeInTheDocument();
-    });
-
-    /** A target that leaves the altitude limits the given number of minutes after the read. */
-    const leavesAfter = (minutes: number, extra: Partial<ObjectVisibility> = {}): ObjectVisibility => ({
-        id: 'M 81', transit_utc: '00:00:00', observable_from: null,
-        observable_until: new Date(READ_AT + minutes * 60_000).toISOString(), ...extra,
-    }) as ObjectVisibility;
-
-    it('says a target still rising gets too high, and one past transit too low', () => {
-        const limits = { min: 30, max: 80 };
-        const oneHour = packageOf(observation('M 81', 'running', [row(60, 0, 60, 3600)]));
-        const transitAfter = (minutes: number) =>
-            new Date(READ_AT + minutes * 60_000).toISOString().slice(11, 19);
-        const { unmount } = renderQueue(oneHour, {
-            visibleTargets: [leavesAfter(20, { transit_utc: transitAfter(60) })], altitudeLimits: limits,
-        });
-        expect(screen.getByText('Too high 40 min before it is done')).toBeInTheDocument();
-        unmount();
-        renderQueue(oneHour, {
-            visibleTargets: [leavesAfter(20, { transit_utc: transitAfter(-60) })], altitudeLimits: limits,
-        });
-        expect(screen.getByText('Too low 40 min before it is done')).toBeInTheDocument();
-    });
-
-    it.each([
-        ['it never leaves the limits', { observable_until: null }],
-        ['it is not within the limits yet', { observable_from: new Date(READ_AT + 60_000).toISOString() }],
-    ])('says nothing about the limits when %s', (_, extra) => {
-        renderQueue(packageOf(observation('M 81', 'running', [row(60, 0, 60, 3600)])), {
-            visibleTargets: [leavesAfter(20, extra)],
-        });
-        expect(screen.queryByText(/before it is done/)).not.toBeInTheDocument();
-    });
-
-    it.each([
-        ['there is time enough', [setsAfter('M 81', 90)]],
-        ['it is up all night', [{ id: 'M 81', set_utc: 'Circumpolar' } as ObjectVisibility]],
-        ['it is not in the list', []],
-    ])('says nothing about setting when %s', (_, visibleTargets) => {
-        renderQueue(packageOf(observation('M 81', 'running', [row(60, 0, 60, 3600)])), { visibleTargets });
-        expect(screen.queryByText(/before it is done/)).not.toBeInTheDocument();
+    it('shows the progress at zero, and no chip, before a session on a planned card', () => {
+        renderQueue(packageOf(observation('M 81', 'planned', [row(60, 0, 5, 300)])));
+        const card = cardOf('M 81');
+        expect(within(card).getByRole('progressbar')).toHaveAttribute('aria-valuetext', '0 of 5');
+        expect(within(card).queryByText('Planned')).not.toBeInTheDocument();
     });
 
     /** The backend adds up tonight; the queue only writes its numbers. */
@@ -204,32 +236,8 @@ describe('Execution Queue time left', () => {
         expect(screen.queryByText(/planned$|Done about|as of/)).not.toBeInTheDocument();
     });
 
-    it.each([[0.6, 'good', 'Guiding 0.60″'], [1.234, 'high', 'Guiding 1.23″']] as const)(
-        'shows an error of %s on the card being taken only (judged: %s)', (errorArcsec, level, label) => {
-            renderQueue(packageOf(
-                observation('M 81', 'running', [row(60, 0, 5, 300)]),
-                observation('M 13', 'planned', [row(60, 0, 5, 300)]),
-            ), { guidingNow: { errorArcsec, level } });
-            expect(within(cardOf('M 81')).getByText(label)).toBeInTheDocument();
-            expect(within(cardOf('M 13')).queryByText(label)).not.toBeInTheDocument();
-        }
-    );
-
-    it('shows no guiding when nothing guides', () => {
-        renderQueue(packageOf(observation('M 81', 'running', [row(60, 0, 5, 300)])), { guidingNow: null });
-        expect(screen.queryByText(/Guiding/)).not.toBeInTheDocument();
-    });
 });
 
-describe('guiding now', () => {
-    it('gives the backend total and judgment, only while an observation is being taken', () => {
-        app.telescope = { guidingRmsTotal: 2.4, guidingLevel: 'high' };
-        expect(renderHook(() => useLiveGuiding(false)).result.current).toBeNull();
-        expect(renderHook(() => useLiveGuiding(true)).result.current).toEqual({ errorArcsec: 2.4, level: 'high' });
-        app.telescope = { guidingRmsTotal: null };
-        expect(renderHook(() => useLiveGuiding(true)).result.current).toBeNull();
-    });
-});
 
 describe('reading tonight again while a session runs', () => {
     afterEach(() => { vi.useRealTimers(); app.activeJobs = []; });

@@ -27,7 +27,6 @@ from typing import Any
 from astrometricslib import CaptureSetting, Target
 from astrometricslib.exceptions import AstrometricsError
 from astrometricslib.parameters import (
-    DEFAULT_DARK_TEMPERATURE_TOLERANCE_C,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -35,8 +34,8 @@ from astrometricslib.parameters import (
     resolve_parameter,
 )
 from astrometricslib.reports import QualityMeasurement
-from wayfindinglib.analytics.capture_history import normalize_name, telescope_names
-from wayfindinglib.analytics.result_quality.capture_overheads import EXPOSURE_MATCH_SECONDS
+from wayfindinglib.analytics.calibration_matching import dark_fits, exposures_match, flat_fits
+from wayfindinglib.analytics.capture_history import telescope_names
 from wayfindinglib.analytics.result_quality.frame_observations import FrameObservation, target_observations
 from wayfindinglib.models.planning.observation_package import ChecklistItem
 
@@ -270,7 +269,8 @@ class CalibrationChecklist:
 
         A set fits when its camera, gain, offset and binning are those of the
         frames. A dark also needs their exposure and sensor temperature, and a
-        flat their filter. What a frame does not record is not compared.
+        flat their filter. What a frame does not record is not compared. The
+        fitting sets must hold as many frames as a master needs.
 
         Parameters
         ----------
@@ -293,12 +293,17 @@ class CalibrationChecklist:
         for frame in frames:
             known = warmth[frame.frame_id]
             temperatures[frame.capture_setting] += [] if known is None else [known]
+        config = getattr(self._astrometrics, "config", None)
+        read_minimum = getattr(config, "get_minimum_calibration_frames", None)
+        minimum = 1 if read_minimum is None else read_minimum()
         items = []
         for setting, found in temperatures.items():
             temperature = median(found) if found else None
-            if not any(_dark_fits(setting, temperature, dark) for dark in self._library["dark"]):
+            darks = sum(d.frame_count for d in self._library["dark"] if dark_fits(setting, temperature, d))
+            if darks < minimum:
                 items.append(_gap_item(setting, "darks", _dark_words(setting, temperature)))
-            if not any(_flat_fits(setting, flat) for flat in self._library["flat"]):
+            flats = sum(f.frame_count for f in self._library["flat"] if flat_fits(setting, f))
+            if flats < minimum:
                 items.append(_gap_item(setting, "flats", _flat_words(setting)))
         return items
 
@@ -365,7 +370,7 @@ def _setting_of_group(
     if exposure_s is None:
         match = _GROUP_EXPOSURE.search(subject_id)
         exposure_s = float(match.group(1)) if match else None
-    matches = [setting for setting in used if _exposures_match(setting, exposure_s)]
+    matches = [setting for setting in used if exposures_match(setting.exposure_s, exposure_s)]
     return matches[0] if len(matches) == 1 else None
 
 
@@ -470,84 +475,6 @@ def _gap_item(setting: CaptureSetting, frames: str, words: str) -> ChecklistItem
             f"No {frames} in your library match these frames, so the calibration may be off. "
             f"Take new ones at {words}."
         ),
-    )
-
-
-def _exposures_match(setting: CaptureSetting, exposure_s: float | None) -> bool:
-    """Say whether an exposure is that of a setting.
-
-    Returns
-    -------
-    match : `bool`
-        `True` when both are known and nearly equal.
-    """
-    return (
-        setting.exposure_s is not None
-        and exposure_s is not None
-        and abs(setting.exposure_s - exposure_s) <= resolve_parameter(EXPOSURE_MATCH_SECONDS).value
-    )
-
-
-def _camera_fits(setting: CaptureSetting, found: Any) -> bool:
-    """Say whether a calibration set has the camera values of a setting.
-
-    Returns
-    -------
-    fits : `bool`
-        Whether the camera, gain, offset and binning agree.
-    """
-    return normalize_name(setting.camera) == normalize_name(str(found.camera)) and all(
-        wanted is None or _number(value) == wanted
-        for wanted, value in (
-            (setting.gain, found.gain),
-            (setting.offset, found.offset),
-            (setting.binning, found.binning),
-        )
-    )
-
-
-def _number(value: object) -> float | None:
-    """Read the first number of a value such as ``2``, ``"100"`` or ``"2x2"``.
-
-    Returns
-    -------
-    number : `float` or `None`
-        The number, or `None` when there is none.
-    """
-    match = re.search(r"-?\d+(?:\.\d+)?", str(value))
-    return float(match.group()) if match else None
-
-
-def _dark_fits(setting: CaptureSetting, temperature_c: float | None, dark: Any) -> bool:
-    """Say whether a set of darks fits light frames.
-
-    Returns
-    -------
-    fits : `bool`
-        Whether the camera values, the exposure and the temperature agree.
-    """
-    warmth = _number(dark.sensor_temperature_c)
-    return (
-        _camera_fits(setting, dark)
-        and (setting.exposure_s is None or _exposures_match(setting, _number(dark.exposure_s)))
-        and (
-            temperature_c is None
-            or warmth is None
-            or abs(warmth - temperature_c) <= resolve_parameter(DEFAULT_DARK_TEMPERATURE_TOLERANCE_C).value
-        )
-    )
-
-
-def _flat_fits(setting: CaptureSetting, flat: Any) -> bool:
-    """Say whether a set of flats fits light frames.
-
-    Returns
-    -------
-    fits : `bool`
-        Whether the camera values and the filter agree.
-    """
-    return _camera_fits(setting, flat) and (
-        setting.filter_name is None or str(flat.filter).casefold() == setting.filter_name.casefold()
     )
 
 

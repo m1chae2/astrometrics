@@ -2,9 +2,12 @@
 
 Description: Ekos, the scheduler of KStars on the telescope's computer, can
 take a whole night alone. This module reads it over D-Bus and says what it
-does now. It commands nothing. Everything comes from Ekos, so a restart of
-this app loses nothing. The commands are in
-`tasks.execution_tasks.ekos_session`.
+does now. Everything comes from Ekos, so a restart of this app loses nothing.
+The commands are in `tasks.execution_tasks.ekos_session`.
+
+A read commands one thing only: it resumes a pause that this app made for a
+refocus and could not undo, because it was closed or lost the telescope. A
+file beside the night's plan marks such a pause.
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ import os
 import time
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
@@ -23,10 +27,13 @@ from astrometricslib.arguments import observing_night_id
 from astrometricslib.drivers import is_loopback_host
 from astrometricslib.exceptions import AstrometricsError, ExternalServiceError
 from wayfindinglib.analytics.remaining_time import TelescopeNight
-from wayfindinglib.drivers.ekos import plan_files
+from wayfindinglib.drivers.ekos import dark_files, plan_files
+from wayfindinglib.drivers.ekos.analyze_log_parser import read_focus_lines
 from wayfindinglib.drivers.ekos.dbus_client import Call, DBusTransport, LocalTransport, Reply, SshTransport
 from wayfindinglib.drivers.stellarmate_interface import StellarMateInterface
+from wayfindinglib.models.policy.delegation import ObservatoryCapability
 from wayfindinglib.models.session.night_session import NightSessionExposure, NightSessionState
+from wayfindinglib.tasks.control_tasks import night_darks
 
 if TYPE_CHECKING:
     from wayfindinglib.api.observatory.context import ControlContext
@@ -36,24 +43,38 @@ __all__ = [
     "CAPTURE",
     "CAPTURE_PAUSED",
     "CAPTURE_PAUSE_PLANNED",
+    "EKOS",
+    "FOCUS",
+    "FOCUS_BUSY",
+    "FOCUS_COMPLETE",
+    "FOCUS_TRAIN",
     "GUIDE",
     "JOB_ENDED",
     "MOUNT",
     "MOUNT_MOVING",
     "SCHEDULER",
     "SCHEDULER_PAUSED",
+    "STAGE_CAPTURING",
+    "FocusRecord",
     "NightReading",
     "ask",
     "close_watch",
     "current_index",
+    "darks_are_running",
+    "darks_of",
+    "finish_darks_here",
+    "focused_tonight",
     "forget_counts",
     "is_open",
+    "last_focus",
     "look",
+    "mark_focus_pause",
     "mark_left_out",
     "open_guider",
     "read_property",
     "read_state",
     "sequence_of",
+    "temperature_change_since_focus",
     "transport_for",
 ]
 
@@ -65,6 +86,10 @@ CAPTURE = ("/KStars/Ekos/Capture", "org.kde.kstars.Ekos.Capture")
 GUIDE = ("/KStars/Ekos/Guide", "org.kde.kstars.Ekos.Guide")
 ALIGN = ("/KStars/Ekos/Align", "org.kde.kstars.Ekos.Align")
 MOUNT = ("/KStars/Ekos/Mount", "org.kde.kstars.Ekos.Mount")
+EKOS = ("/KStars/Ekos", "org.kde.kstars.Ekos")
+FOCUS = ("/KStars/Ekos/Focus", "org.kde.kstars.Ekos.Focus")
+FOCUS_TRAIN = "Primary"
+"""The name of the main camera's equipment train in Ekos."""
 
 _NOT_THERE = (
     "No such object",
@@ -91,6 +116,16 @@ CAPTURE_PAUSED = 4
 _JOB_FAILED = (4, 5, 6)  # error, aborted, invalid
 JOB_ENDED = (*_JOB_FAILED, 7)  # and complete
 MOUNT_MOVING = (1, 2)
+FOCUS_COMPLETE = 1
+FOCUS_BUSY = (4, 5, 6, 7)  # waiting, working, showing frames, changing filter
+STAGE_CAPTURING = 13
+_STAGE_FOCUSING = 9
+_FOCUS_REASONS = {1: "by hand", 4: "temperature", 9: "scheduler"}
+_FOCUS_PAUSE_FILE = "refocus-pause"
+"""The file in a send's folder that marks a pause made for a refocus."""
+_FOCUS_PAUSED = "paused"
+_FOCUS_LOG_SECONDS = 30.0
+"""How long the focus lines of the log are kept before they are read again."""
 _STEPS = {
     0: "waiting",
     **dict.fromkeys((1, 2, 7, 8), "moving"),
@@ -112,6 +147,8 @@ class NightReading:
     capture_status: int
     ready: bool = True
     """Whether KStars has its scheduler, made with the Ekos window."""
+    focus_status: int = 0
+    """What Ekos's focus tool does, in its own numbers."""
 
     @property
     def is_active(self) -> bool:
@@ -214,11 +251,12 @@ def look(transport: DBusTransport) -> NightReading:
     ExternalServiceError
         If Ekos is there but does not answer.
     """
-    status, jobs, current, capture = transport.run([
+    status, jobs, current, capture, focus = transport.run([
         read_property(SCHEDULER, "status"),
         read_property(SCHEDULER, "jsonJobs"),
         read_property(SCHEDULER, "currentJobJson"),
         read_property(CAPTURE, "status"),
+        read_property(FOCUS, "status"),
     ])
     if any(map(_is_missing, (status, jobs, current))):
         return NightReading(0, [], None, 0, ready=False)
@@ -231,6 +269,8 @@ def look(transport: DBusTransport) -> NightReading:
         jobs=json.loads(jobs.value or "[]"),
         current=json.loads(current.value) if current.value else None,
         capture_status=int(capture.value or 0),
+        # Only shown, so a failed read is no reason to lose the night.
+        focus_status=int(focus.value or 0),
     )
 
 
@@ -312,6 +352,112 @@ def _exposure(transport: DBusTransport) -> tuple[NightSessionExposure | None, fl
         ),
         remaining,
     )
+
+
+@dataclass(frozen=True)
+class FocusRecord:
+    """The last autofocus that worked, in the present run of KStars."""
+
+    finished_at: datetime
+    position: int | None
+    temperature_c: float | None
+    reason: str
+    """``"by hand"``, ``"temperature"``, ``"scheduler"`` or ``""``."""
+
+
+def _focus_lines(
+    context: ControlContext, transport: DBusTransport | None
+) -> tuple[FocusRecord | None, float | None]:
+    """Read the last autofocus and the focuser temperature now.
+
+    Returns
+    -------
+    record : `FocusRecord` or `None`
+        The autofocus.
+    temperature_c : `float` or `None`
+        The temperature. Both are `None` when they cannot be read.
+    """
+    transport = transport or transport_for(context)
+    if transport is None:
+        return None, None
+    memory = context.night_session
+    now = time.monotonic()
+    if memory.focus_log is None or now - memory.focus_log[0] >= _FOCUS_LOG_SECONDS:
+        try:
+            # A closed KStars leaves a log of a run that is over.
+            text = transport.read_focus_log() if is_open(transport) else ""
+        except (AstrometricsError, OSError) as error:
+            logger.debug("The focus record could not be read: %s", error)
+            text = ""
+        memory.focus_log = (now, text)
+    run, code, temperature = read_focus_lines(memory.focus_log[1])
+    if run is None:
+        return None, temperature
+    record = FocusRecord(
+        finished_at=datetime.fromtimestamp(run.timestamp, UTC),
+        position=run.final_position,
+        temperature_c=run.temperature_c,
+        reason=_FOCUS_REASONS.get(code or 0, ""),
+    )
+    return record, temperature
+
+
+def last_focus(context: ControlContext, transport: DBusTransport | None = None) -> FocusRecord | None:
+    """Give the last autofocus that worked since KStars was started.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the transport.
+    transport : `DBusTransport`, optional
+        One already chosen.
+
+    Returns
+    -------
+    record : `FocusRecord` or `None`
+        `None` when there is none, or it cannot be read.
+    """
+    return _focus_lines(context, transport)[0]
+
+
+def temperature_change_since_focus(context: ControlContext) -> float | None:
+    """Say how far the focuser temperature moved since the last autofocus.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the transport.
+
+    Returns
+    -------
+    change_c : `float` or `None`
+        The temperature now minus the one then, in degrees Celsius. `None`
+        when either is unknown.
+    """
+    record, temperature = _focus_lines(context, None)
+    if record is None or record.temperature_c is None or temperature is None:
+        return None
+    return round(temperature - record.temperature_c, 2)
+
+
+def focused_tonight(context: ControlContext, transport: DBusTransport) -> bool:
+    """Say whether an autofocus has worked in this observing night.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Holds what was read.
+    transport : `DBusTransport`
+        Reaches the telescope computer.
+
+    Returns
+    -------
+    focused : `bool`
+        `False` also when it cannot be read.
+    """
+    context.night_session.focus_log = None
+    record = last_focus(context, transport)
+    return record is not None and observing_night_id(record.finished_at.timestamp()) == _tonight()
 
 
 def open_guider(context: ControlContext) -> Any:
@@ -455,7 +601,10 @@ def _remember(context: ControlContext, night: NightReading) -> None:
         return
     if night.current is not None:
         stage = night.current.get("stage", 0)
-        if stage in _WHY_LEFT_OUT or stage == 13:
+        # A focus during the pictures leaves the job's stage at capturing.
+        if stage == STAGE_CAPTURING and night.focus_status in FOCUS_BUSY:
+            stage = _STAGE_FOCUSING
+        if stage in _WHY_LEFT_OUT or stage == STAGE_CAPTURING:
             memory.stages[sequence_of(night.current)] = stage
     ours = [job for job in night.jobs if plan_files.target_id_of(sequence_of(job))]
     send_id = plan_files.send_of(sequence_of(ours[0])) if ours else memory.send_id
@@ -591,10 +740,78 @@ def _state(context: ControlContext, state: str, **values: Any) -> NightSessionSt
     return NightSessionState(state=state, since=memory.since, **values)
 
 
+def _focus_pause_path(night: NightReading) -> str | None:
+    """Give the file that marks a refocus pause of the running send.
+
+    Returns
+    -------
+    path : `str` or `None`
+        `None` for a night that this app did not send.
+    """
+    job = night.current or (night.jobs[0] if night.jobs else {})
+    path = unquote(sequence_of(job).removeprefix("file://"))
+    if plan_files.target_id_of(path) is None:
+        return None
+    return str(PurePosixPath(path).parent / _FOCUS_PAUSE_FILE)
+
+
+def mark_focus_pause(transport: DBusTransport, night: NightReading, *, paused: bool) -> None:
+    """Note on the telescope computer whether a pause is for a refocus.
+
+    Parameters
+    ----------
+    transport : `DBusTransport`
+        Reaches the telescope computer.
+    night : `NightReading`
+        The running night. One that this app did not send is not marked.
+    paused : `bool`
+        `False` once the pause is over, or is yours.
+    """
+    path = _focus_pause_path(night)
+    if path is None:
+        return
+    try:
+        transport.write_files({path: _FOCUS_PAUSED if paused else "done"})
+    except (AstrometricsError, OSError) as error:
+        logger.debug("The refocus pause could not be noted: %s", error)
+
+
+def _resume_focus_pause(
+    context: ControlContext, transport: DBusTransport, night: NightReading
+) -> NightReading:
+    """Go on after a refocus pause that was left behind.
+
+    Returns
+    -------
+    night : `NightReading`
+        A new reading when the night was resumed, else the given one.
+    """
+    path = _focus_pause_path(night)
+    if (
+        path is None
+        or night.capture_status != CAPTURE_PAUSED
+        or night.focus_status in FOCUS_BUSY
+        or context.night_session.focus_lock.locked()
+        or not context.delegation_policy().is_authoritative(ObservatoryCapability.CAPTURE_ORCHESTRATION)
+    ):
+        return night
+    try:
+        if transport.read_file(path).strip() != _FOCUS_PAUSED:
+            return night
+    except AstrometricsError, OSError:
+        return night
+    if not transport.run([ask(CAPTURE, "toggleSequence")])[0].ok:
+        return night
+    logger.info("The night was resumed after a refocus that was cut off.")
+    mark_focus_pause(transport, night, paused=False)
+    return look(transport)
+
+
 def read_state(context: ControlContext) -> NightSessionState:
     """Say what the night that the telescope runs does now.
 
-    It commands nothing and never raises for a computer that is offline.
+    It never raises for a computer that is offline. It commands nothing, but
+    to resume a refocus pause that was left behind.
 
     Parameters
     ----------
@@ -626,12 +843,148 @@ def read_state(context: ControlContext) -> NightSessionState:
         if not night.ready:
             message = "Open the observing window in the telescope's software to start a night."
             return _remembered_done(context) or _state(context, "idle", message=message)
-        return _describe(context, transport, night)
+        return _describe(context, transport, _resume_focus_pause(context, transport, night))
     except (AstrometricsError, OSError, ValueError, TypeError, KeyError) as error:
         logger.debug("The night could not be read: %s", error)
         what = "software does not answer" if answered else "computer cannot be reached"
         message = f"The telescope {what}. A night that is running goes on by itself."
         return _state(context, "offline", message=message)
+
+
+def darks_of(
+    context: ControlContext, transport: DBusTransport, night: NightReading
+) -> night_darks.HeldDarks | None:
+    """Say whether the darks of this night wait to be taken, or are taken.
+
+    A closing that is not the night's end, such as Ekos waiting hours for a
+    later target, is let go on.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the pictures folder.
+    transport : `DBusTransport`
+        Reaches the telescope computer.
+    night : `NightReading`
+        What Ekos says.
+
+    Returns
+    -------
+    held : `HeldDarks` or `None`
+        The darks, when the closing tasks wait for them.
+    """
+    ended = bool(night.jobs) and all(job.get("state") in JOB_ENDED for job in night.jobs)
+    if not (ended or night.current is None):
+        return None
+    held = night_darks.held_darks(context, transport)
+    if held is None:
+        return None
+    jobs_send = plan_files.send_of(sequence_of(night.jobs[0])) if night.jobs else ""
+    if jobs_send == held.send_id and not ended:
+        folder = PurePosixPath(night_darks.darks_folder(context))
+        transport.write_files({str(folder / dark_files.GO_ON_NAME): held.send_id})
+        return None
+    context.night_session.darks_send = held.send_id
+    context.night_session.active = True
+    return held
+
+
+def finish_darks_here(context: ControlContext, transport: DBusTransport) -> None:
+    """End a night that the app held for darks itself: disconnect the devices.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the folder of the dark files.
+    transport : `DBusTransport`
+        Reaches the telescope computer.
+    """
+    folder = night_darks.darks_folder(context)
+    transport.write_files({f"{folder}/{dark_files.WAITING_NAME}": "released"})
+    transport.run([ask(EKOS, "stop")])
+    context.night_session.darks_finished = True
+    context.night_session.active = False
+
+
+def darks_are_running(transport: DBusTransport) -> bool:
+    """Say whether the capture tool is working through its queue.
+
+    Returns
+    -------
+    is_running : `bool`
+        Whether it says ``Running``.
+    """
+    return transport.run([ask(CAPTURE, "getSequenceQueueStatus")])[0].value == "Running"
+
+
+def _describe_darks(
+    context: ControlContext, transport: DBusTransport, night: NightReading, held: night_darks.HeldDarks
+) -> NightSessionState:
+    """Say how the darks stand, and stop them if the telescope is open.
+
+    Returns
+    -------
+    state : `NightSessionState`
+        ``paused`` while they wait for you, else ``running``.
+    """
+    memory = context.night_session
+    status = transport.run([ask(CAPTURE, "getSequenceQueueStatus")])[0].value
+    if held.here and status == "Complete":
+        finish_darks_here(context, transport)
+        return _state(context, "done", message="The darks are taken.")
+    running = night.capture_status != CAPTURE_PAUSED and status == "Running"
+    if running and not memory.darks_judged and not _set_aside_bright_dark(context, transport, held):
+        running = False
+    if not running:
+        message = memory.darks_message or night_darks.COVER
+        return _state(context, "paused", step="waiting", target_name=night_darks.DARKS, message=message)
+    exposure, remaining = _exposure(transport)
+    if exposure is not None:
+        exposure = exposure.model_copy(update={"filter": "Dark"})
+    return _state(
+        context,
+        "pausing" if night.capture_status == CAPTURE_PAUSE_PLANNED else "running",
+        step="imaging",
+        target_name=night_darks.DARKS,
+        exposure=exposure,
+        remaining_s=remaining,
+    )
+
+
+def _set_aside_bright_dark(
+    context: ControlContext, transport: DBusTransport, held: night_darks.HeldDarks
+) -> bool:
+    """Judge the first dark of a start. A bright one stops the darks.
+
+    The bright picture is moved out of the ``Dark`` folder, so that no
+    download files it as a dark. Nothing is deleted.
+
+    Returns
+    -------
+    may_go_on : `bool`
+        `False` when the darks were stopped.
+    """
+    dark = night_darks.newest_dark(context, transport, held.send_id)
+    if dark is None:
+        return True
+    path, exposure_s, level = dark
+    memory = context.night_session
+    row = next((item for item in held.rows if abs(item.exposure_s - exposure_s) < 0.5), None)
+    expected = None if row is None else night_darks.expected_level(context, row)
+    memory.darks_judged = True
+    if not night_darks.is_too_bright(level, expected):
+        return True
+    if not context.delegation_policy().is_authoritative(ObservatoryCapability.CAPTURE_ORCHESTRATION):
+        return True
+    logger.warning(
+        "The dark %s has a level of %.0f ADU; a dark has at most %.0f.", path, level, sum(expected or ())
+    )
+    transport.run([ask(CAPTURE, "abort", "s", "")])
+    memory.darks_rejected.add(path)
+    memory.darks_message = night_darks.NOT_COVERED
+    rejected = PurePosixPath(night_darks.darks_folder(context)) / "not-dark" / PurePosixPath(path).name
+    transport.move_file(path, str(rejected))
+    return False
 
 
 def _describe(context: ControlContext, transport: DBusTransport, night: NightReading) -> NightSessionState:
@@ -642,17 +995,26 @@ def _describe(context: ControlContext, transport: DBusTransport, night: NightRea
     state : `NightSessionState`
         The state.
     """
+    held = darks_of(context, transport, night)
+    if held is not None:
+        return _describe_darks(context, transport, night, held)
     ended = bool(night.jobs) and all(job.get("state") in JOB_ENDED for job in night.jobs)
     if not night.is_active:
         sent = _night_of_send(plan_files.send_of(sequence_of(night.jobs[0]))) if night.jobs else None
         # Ekos keeps the jobs, so this is known after a restart of the app.
-        if ended and (sent or _tonight()) == _tonight():
+        # A night whose darks you took the next day is still that night.
+        held_it = bool(night.jobs) and plan_files.send_of(sequence_of(night.jobs[0])) == (
+            context.night_session.darks_send
+        )
+        if ended and ((sent or _tonight()) == _tonight() or held_it):
             done = context.night_session.done
             if done is None or done[0] != _tonight() or context.night_session.state != "done":
                 context.night_session.done = (_tonight(), _finished_message(transport))
             return _remembered_done(context) or _state(context, "done")
         context.night_session.done = None
-        return _state(context, "idle")
+        if context.night_session.darks_finished:
+            return _state(context, "done", message="The darks are taken.")
+        return _state(context, "idle", message=context.night_session.focus_message)
     if night.status == _SCHEDULER_SHUTDOWN:
         state = "stopping"
     elif night.capture_status == CAPTURE_PAUSE_PLANNED:
@@ -672,6 +1034,15 @@ def _describe(context: ControlContext, transport: DBusTransport, night: NightRea
     values["next_target_name"] = next(
         (job.get("name") for job in others if job.get("state") not in JOB_ENDED), None
     )
+    memory = context.night_session
+    if night.focus_status in FOCUS_BUSY:
+        values["step"] = "focusing"
+    if memory.focus_holds_pause and state in ("pausing", "paused"):
+        # This pause is only for the focus, so to you the night goes on.
+        if state == "paused":
+            values["step"] = "focusing"
+        state = "running"
+    values["message"] = memory.focus_message
     if night.current is None and ended:
         values["step"] = "parking"
     if values["step"] == "imaging":

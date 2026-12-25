@@ -141,7 +141,7 @@ describe('Observation Manager suggestions', () => {
 
         const alert = await screen.findByText(/removed this suggestion/);
         expect(alert.closest('[role="alert"]')).not.toBeNull();
-        expect(screen.queryByText('Choose an observation or New Observation')).not.toBeInTheDocument();
+        expect(screen.queryByText('Select a target')).not.toBeInTheDocument();
 
         await userEvent.click(screen.getByRole('button', { name: 'Save as Observation' }));
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(

@@ -166,8 +166,8 @@
 }
 
 /* The rows of the Observations tab share their columns, so set times and totals line up: name, when it
-   sets, total time, and the end column. The end column is two parts: Add or "Tonight", and the label or a
-   suggestion's arrow and X. A "Tonight" with nothing beside it takes both, so it ends at the right edge. */
+   sets, total time, and the end column. The end column is two parts: Add, and the label or a suggestion's
+   arrow and X. */
 .observation-row {
     --observation-set-width: 92px;
     --observation-total-width: 76px;
@@ -175,7 +175,7 @@
 
 /* The buttons lie outside the card, so the sizes they share with it are set on the wrapper. */
 .observation-row-wrap {
-    --observation-add-width: 48px;
+    --observation-add-width: 76px;
     --observation-label-width: 80px;
     --observation-column-gap: 6px;
 }
@@ -209,18 +209,8 @@
     grid-area: 1 / 3;
 }
 
-.observation-row__tonight {
-    grid-area: 1 / 4;
-}
-
 .observation-row__label {
     grid-area: 1 / 5;
-}
-
-/* Two classes, so this also wins over the narrow layouts below. */
-.observation-row__tonight.observation-row__tonight--alone {
-    grid-column-end: -1;
-    justify-self: end;
 }
 
 .observation-row__label--long {
@@ -231,7 +221,8 @@
 /* The card's border and padding put the buttons in the same columns as the slots under them. */
 .observation-row__actions {
     position: absolute;
-    top: 3px;
+    /* Centered on the header, as the chip in it is. */
+    top: 5px;
     right: calc(var(--space-2) + 1px);
     display: grid;
     grid-template-columns: var(--observation-add-width) var(--observation-label-width);
@@ -265,10 +256,6 @@
         grid-area: 2 / 2;
     }
 
-    .observation-row__tonight {
-        grid-area: 1 / 3;
-    }
-
     .observation-row__label {
         grid-area: 1 / 4;
     }
@@ -291,10 +278,6 @@
 
     .observation-row__set {
         grid-area: 2 / 2 / auto / -1;
-    }
-
-    .observation-row__tonight {
-        grid-area: 1 / 2;
     }
 
     .observation-row__label {
@@ -340,8 +323,189 @@
     }
 }
 
-.observation-row__explanation {
-    padding: var(--space-1) var(--space-2) var(--space-2);
-    color: var(--text-muted);
+
+/* Exposure rows, in a queue card and in an opened observation row: the text, then its buttons. */
+.exposure-rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-variant-numeric: tabular-nums;
+}
+
+.exposure-rows__row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.exposure-rows__text {
+    flex: 1;
+}
+
+/* A row of a queue card that can be changed: a button that is only its line of text, from the left,
+   lit under the pointer and while it is loaded into the Image Planner. The two class names outrank the
+   button's own width, height, centering and clipping. */
+.exposure-rows .exposure-rows__pick {
+    flex: 1 1 auto;
+    justify-content: flex-start;
+    width: auto;
+    min-width: 0;
+    height: auto;
+    min-height: 18px;
+    max-height: 18px;
+    padding: 0 var(--space-1);
+    margin-inline: calc(-1 * var(--space-1));
+    overflow: hidden;
+    font: inherit;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The focus frame stays inside the row, so it is never wider than the card. */
+.exposure-rows .exposure-rows__pick:focus-visible {
+    outline-offset: -2px;
+}
+
+/* Every row of a card is as high as the others; from four rows on they fill two columns downwards. */
+.queue-card__rows .exposure-rows {
+    display: grid;
+    grid-template-rows: repeat(3, 18px);
+    grid-auto-flow: column;
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: var(--space-3);
+}
+
+.queue-card__rows .exposure-rows--two {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.queue-card__rows .exposure-rows__row {
+    min-width: 0;
+    line-height: 18px;
+}
+
+.exposure-rows .exposure-rows__pick:hover,
+.exposure-rows .exposure-rows__pick[aria-pressed="true"],
+.exposure-table__row:hover,
+.exposure-table__row[data-picked="true"] {
+    background: var(--surface-subtle);
+}
+
+.exposure-rows .exposure-rows__pick[aria-pressed="true"],
+.exposure-table__row[data-picked="true"] {
+    box-shadow: inset 2px 0 0 var(--accent-blue);
+}
+
+.exposure-table__row {
+    cursor: pointer;
+}
+
+/* Small shared buttons, so a row is no taller than its text. */
+.exposure-rows__button,
+.exposure-rows__more {
+    height: 18px;
+    min-height: 18px;
+    padding-block: 0;
+}
+
+.exposure-rows__button {
+    width: 20px;
+    min-width: 20px;
+    padding-inline: 0;
+}
+
+.observation-row__details {
+    padding: 0 var(--space-2) var(--space-1);
     font-size: var(--compact-font-size);
+    color: var(--text-light);
+}
+
+.observation-row__details .observation-row__explanation {
+    padding: var(--space-1) 0 0;
+}
+
+/* The columns of an open tab's rows: name, when it sets, total time, Add, the chip and the tools. */
+.observation-row-wrap {
+    --observation-label-width: 92px;
+    --observation-tools-width: 48px;
+}
+
+.observation-row--open .card__header {
+    grid-template-columns:
+        minmax(0, 1fr) var(--observation-set-width) var(--observation-total-width)
+        var(--observation-add-width) var(--observation-label-width) var(--observation-tools-width);
+}
+
+.observation-row__actions {
+    grid-template-columns:
+        var(--observation-add-width) var(--observation-label-width) var(--observation-tools-width);
+}
+
+.observation-row__tools {
+    grid-area: 1 / 3;
+    display: flex;
+    gap: var(--space-1);
+}
+
+/* A past night's row has its tools beside Plan Again. */
+.observation-row__tools--complete {
+    display: inline-flex;
+}
+
+@container observation-list (max-width: 459px) {
+    .observation-row--open .card__header {
+        grid-template-columns:
+            minmax(0, 1fr) var(--observation-set-width) var(--observation-add-width)
+            var(--observation-label-width) var(--observation-tools-width);
+    }
+}
+
+@container observation-list (max-width: 359px) {
+    .observation-row--open .card__header {
+        grid-template-columns:
+            minmax(0, 1fr) var(--observation-add-width) var(--observation-label-width)
+            var(--observation-tools-width);
+    }
+}
+
+/* The opened row's table, as the app's other tables: headers in sentence case, numbers on the right
+   with equal-width digits, the buttons at the end of each row. */
+.observation-row__details {
+    padding: var(--space-2);
+}
+
+.observation-manager .data-table th {
+    text-transform: none;
+    letter-spacing: normal;
+    font-size: var(--section-label-size);
+}
+
+.exposure-table td,
+.exposure-table th {
+    white-space: nowrap;
+}
+
+.exposure-table .exposure-table__number {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.exposure-table .exposure-table__actions {
+    width: 1%;
+    text-align: right;
+}
+
+/* The night beside the name, only where two observations of one target must be told apart. */
+.observation-row__night {
+    color: var(--text-muted);
+    font-size: var(--small-font-size);
+    font-weight: normal;
+}
+
+/* What the exposures add, set apart from their table by a line. */
+.outlook-facts {
+    margin-top: var(--space-2);
+    border-top: 1px solid var(--border-color);
+    font-variant-numeric: tabular-nums;
 }

@@ -2,10 +2,11 @@
 
 Description: Takes exposures with the main camera (with a filter change
 and dithering between frames), stops the run the app started, turns the
-filter wheel and moves the focuser. What they do now is the ``imaging``
+filter wheel, moves the focuser and has it focus. What they do now is the
+``imaging``
 part of `observatory.get_status`. A capture or
 filter change needs `CAPTURE_ORCHESTRATION` to be `AUTHORITATIVE`; a
-focuser move needs `AUTOFOCUS`.
+focuser move or a refocus needs `AUTOFOCUS`.
 """
 
 from astrometricslib import FilterType
@@ -140,3 +141,24 @@ class ImagingControl(ControlChild):
         from wayfindinglib.tasks.control_tasks import hardware_operations
 
         hardware_operations.move_focuser(self._context, steps)
+
+    def refocus(self) -> None:
+        """Have the telescope focus itself now, and return when it has.
+
+        The program on the telescope computer runs the autofocus. During a
+        night the picture being taken is finished first, and the night then
+        goes on. A focus that fails leaves the focuser where it was.
+
+        Owner:
+            wayfindinglib.tasks.control_tasks.ekos_focus.refocus
+
+        Notes
+        -----
+        Raises `ConflictError` if it cannot focus now,
+        `ExternalServiceError` if the telescope cannot be reached,
+        `HardwareError` if the focus failed and `PermissionDeniedError` in
+        monitor mode.
+        """
+        from wayfindinglib.tasks.control_tasks import ekos_focus
+
+        ekos_focus.refocus(self._context)

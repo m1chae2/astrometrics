@@ -10,15 +10,18 @@ real. The mount is never commanded: the park path is replaced and recorded.
 import json
 import re
 import subprocess
+import time
 from collections.abc import Callable, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 from astropy.io import fits
 
 from astrometricslib import AppConfiguration, FilterType
+from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import (
     ConflictError,
     ExternalServiceError,
@@ -33,7 +36,8 @@ from wayfindinglib.analytics.test.frame_library_helpers import FakeLibrary
 from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.planner import Planner
 from wayfindinglib.drivers.butler import DiskButler
-from wayfindinglib.drivers.ekos.dbus_client import Call, Reply, SshTransport
+from wayfindinglib.drivers.ekos import dark_files
+from wayfindinglib.drivers.ekos.dbus_client import Call, LocalTransport, Reply, SshTransport
 from wayfindinglib.drivers.stellarmate_interface import StellarMateInterface
 from wayfindinglib.models.policy.delegation import (
     CapabilityDelegation,
@@ -42,7 +46,15 @@ from wayfindinglib.models.policy.delegation import (
     ObservatoryCapability,
 )
 from wayfindinglib.models.policy.safety import SafetyAssessment, SafetyVerdict
-from wayfindinglib.tasks.control_tasks import hardware_operations, observing_run, remote_transfer_tasks
+from wayfindinglib.tasks.control_tasks import (
+    ekos_focus,
+    hardware_operations,
+    night_darks,
+    night_reading,
+    observing_run,
+    performance_records,
+    remote_transfer_tasks,
+)
 from wayfindinglib.tasks.execution_tasks import ekos_session, package_run
 
 ODD = "NGC <1>/2 & 'ü'"
@@ -60,6 +72,12 @@ class FakeEkos:
     def __init__(self) -> None:
         """Start open, with no night."""
         self.files: dict[str, str] = {}
+        self.moved: list[tuple[str, str]] = []
+        self.captures: list[str] = []
+        self.queue_status = "Idle"
+        self.settings = ""
+        self.indi_status = 2
+        self.park_status = 2
         self.open = True
         self.offline = False
         self.stops_work = True
@@ -74,7 +92,15 @@ class FakeEkos:
         self.completed = 0
         self.filter_name = "L"
         self.scheduler_log: list[str] = []
+        self.focus = 0
+        self.focus_runs: list[int] = []
+        """The focus statuses to give, one a look, after a start."""
+        self.focus_log = ""
+        self.on_focus: Callable[[], None] = lambda: None
         self.busy_pauses = 0
+        self.refuses_resume = False
+        self.picture_ends = False
+        """Set to have a planned pause take effect after one look."""
         self.on_pause: Callable[[], None] = lambda: None
         self.log: list[str] = []
 
@@ -99,6 +125,30 @@ class FakeEkos:
         """Keep the files."""
         self.files.update(files)
 
+    def move_file(self, path: str, new_path: str) -> None:
+        """Note a file that was set aside."""
+        self.moved.append((path, new_path))
+
+    def read_settings(self) -> str:
+        """Give the settings file.
+
+        Returns
+        -------
+        text : `str`
+            What the test put there.
+        """
+        return self.settings
+
+    def read_captures(self, containing: str) -> str:
+        """Give the lines of saved pictures.
+
+        Returns
+        -------
+        text : `str`
+            Those the test put there that hold the text.
+        """
+        return "\n".join(line for line in self.captures if containing in line)
+
     def read_file(self, path: str) -> str:
         """Give a kept file.
 
@@ -106,8 +156,25 @@ class FakeEkos:
         -------
         text : `str`
             Its text.
+
+        Raises
+        ------
+        HardwareError
+            If there is no such file.
         """
+        if path not in self.files:
+            raise HardwareError("The night's plan could not be read back.")
         return self.files[path]
+
+    def read_focus_log(self) -> str:
+        """Give the focus lines.
+
+        Returns
+        -------
+        text : `str`
+            What the test put there.
+        """
+        return self.focus_log
 
     def _job(self, block: str) -> dict:
         """Read one job of a schedule.
@@ -137,7 +204,11 @@ class FakeEkos:
             name = f"{call.path.rsplit('/', 1)[1]}.{call.arguments[1]}"
             if name.split(".")[0] in self.missing:
                 return Reply(ok=False, error=self.missing[name.split(".")[0]])
+            if name == "Focus.status" and self.focus_runs and "Focus.start" in self.log:
+                self.focus = self.focus_runs.pop(0)
+                self.on_focus()
             value = {
+                "Focus.status": self.focus,
                 "Scheduler.status": self.status,
                 "Scheduler.jsonJobs": json.dumps(self.jobs),
                 "Scheduler.currentJobJson": ""
@@ -149,11 +220,17 @@ class FakeEkos:
                 }),
                 "Scheduler.logText": self.scheduler_log,
                 "Capture.status": self.capture,
+                "Ekos.indiStatus": self.indi_status,
+                "Mount.parkStatus": self.park_status,
                 "Mount.status": self.mount,
             }[name]
+            if name == "Capture.status" and value == 3 and self.picture_ends:
+                self.capture = 4
             return Reply(ok=True, values=[{"type": "v", "data": value}])
         tool = call.path.rsplit("/", 1)[1]
         self.log.append(f"{tool}.{call.method}")
+        if self.refuses_resume and call.method == "toggleSequence":
+            return Reply(ok=False, error="refused")
         values = self._command(tool, call)
         return Reply(ok=True, values=values)
 
@@ -190,6 +267,18 @@ class FakeEkos:
             self.busy_pauses -= 1
             if self.capture == 2 and self.busy_pauses < 0:
                 self.capture = 3
+        elif key == "Ekos.start":
+            self.indi_status = 2
+        elif key == "Ekos.stop":
+            self.indi_status = 0
+        elif key == "Capture.getSequenceQueueStatus":
+            return [self.queue_status]
+        elif key == "Capture.loadSequenceQueue":
+            return [True]
+        elif key == "Capture.start":
+            self.queue_status, self.capture = "Running", 2
+        elif key == "Capture.abort":
+            self.queue_status, self.capture = "Aborted", 6
         elif key == "Capture.toggleSequence":
             self.capture = 2
         elif key == "Capture.getActiveJobID":
@@ -223,9 +312,24 @@ class Rig:
         monkeypatch.setattr(hardware_operations, "filter_names", self._names)
         self.parks: list[bool] = []
         self.low: set[str] = set()
+        self.dusk: datetime | None = None
+        monkeypatch.setattr(package_run, "_darkness", lambda _site: (self.dusk, ""))
         monkeypatch.setattr(ekos_session, "_WAIT_SECONDS", 0.0)
         monkeypatch.setattr(ekos_session, "_PAUSE_RETRY_SECONDS", 0.2)
+        for name in ("_POLL_SECONDS", "_PAUSE_REQUEST_SECONDS", "_FOCUS_START_SECONDS"):
+            monkeypatch.setattr(ekos_focus, name, 0.0 if name == "_POLL_SECONDS" else 0.05)
         monkeypatch.setattr(observing_run, "stop_run", self._stop_run)
+        self.image_refocus_degc: float | None = None
+        monkeypatch.setattr(
+            performance_records,
+            "get_limits",
+            lambda _context: SimpleNamespace(refocus_interval_c=self.image_refocus_degc),
+        )
+        monkeypatch.setattr(
+            ekos_session,
+            "measure_focus_temperature_coefficient",
+            lambda *_: SimpleNamespace(coefficient_steps_per_c=None),
+        )
         monkeypatch.setattr(
             hardware_operations,
             "resolve_destination",
@@ -245,13 +349,13 @@ class Rig:
         monkeypatch.setattr(
             type(context),
             "active_camera",
-            lambda self: SimpleNamespace(sensor_width_px=3008, sensor_height_px=3008),
+            lambda self: SimpleNamespace(sensor_width_px=3008, sensor_height_px=3008, pixel_size_um=3.76),
         )
         monkeypatch.setattr(
             type(context),
             "active_telescope",
             lambda self: SimpleNamespace(
-                altitude_limits_enabled=True, min_altitude_deg=20.0, max_altitude_deg=90.0
+                altitude_limits_enabled=True, min_altitude_deg=20.0, max_altitude_deg=90.0, focal_ratio=5.4
             ),
         )
 
@@ -1138,3 +1242,334 @@ def test_the_status_names_a_filter_one_way(rig: Rig, slot: str, short: str) -> N
     rig.ekos.filter_name = slot
 
     assert rig.state().exposure.filter == short
+
+
+PICTURES = "/home/stellarmate/Pictures"
+DARKS = f"{PICTURES}/.astrometrics-plans/darks"
+
+
+def _with_darks(rig: Rig, names: tuple[str, ...] = ("M 106", "M 57")) -> object:
+    """Make tonight's package with darks on each observation.
+
+    Returns
+    -------
+    package : `ObservationPackage`
+        The package.
+    """
+    observations = [
+        rig.planner.observations.create(
+            rig.library.targets.get(name),
+            [
+                ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=60.0, count=5),
+                ExposureRequest(frame_type="DARK", exposure_s=60.0, count=count),
+            ],
+        )
+        for name, count in zip(names, (10, 20), strict=False)
+    ]
+    return rig.planner.packages.create(current_night(datetime.now(UTC)), observations)
+
+
+def _hold(rig: Rig) -> str:
+    """Run a night with darks to its end, where the closing script waits.
+
+    Returns
+    -------
+    send_id : `str`
+        The send.
+    """
+    rig.package = _with_darks(rig)
+    rig.observatory.run(rig.package)
+    send_id = rig.ekos.files[f"{DARKS}/waiting"]
+    rig.ekos.files[f"{DARKS}/holding"] = send_id
+    rig.ekos.current, rig.ekos.capture = None, 19
+    for job in rig.ekos.jobs:
+        job["state"] = 7
+    rig.ekos.log.clear()
+    return send_id
+
+
+def test_the_darks_are_taken_once_after_the_last_target(rig: Rig) -> None:
+    """Equal darks of two targets, the larger count; no target holds one."""
+    send_id = _hold(rig)
+
+    targets = [text for path, text in rig.ekos.files.items() if "-t4d" in path]
+    assert not any("<Type>Dark</Type>" in text for text in targets)
+    darks = rig.ekos.files[f"{DARKS}/darks.esq"]
+    assert darks.count("<Job>") == 1
+    assert "<Count>20</Count>" in darks
+    assert f"/Dark/{send_id}/" in darks
+    schedule = next(text for path, text in rig.ekos.files.items() if path.endswith("plan.esl"))
+    assert f"<PreShutdownQueue>{DARKS}/after-night.json</PreShutdownQueue>" in schedule
+
+
+def test_a_night_without_darks_closes_as_before(rig: Rig) -> None:
+    """The schedule names no queue, and nothing is written for darks."""
+    rig.observatory.run(rig.tonight())
+
+    schedule = next(text for path, text in rig.ekos.files.items() if path.endswith("plan.esl"))
+    assert "<ShutdownProcedure></ShutdownProcedure>" in schedule
+    assert not any("/darks/" in path for path in rig.ekos.files)
+
+
+def test_the_darks_wait_for_you_and_resume_takes_them(rig: Rig) -> None:
+    """Also after a restart; nothing moves the mount."""
+    _hold(rig)
+    rig.observatory = rig.restart()
+
+    state = rig.state()
+    assert (state.state, state.step, state.target_name, state.target_id) == (
+        "paused",
+        "waiting",
+        "Darks",
+        None,
+    )
+    assert state.message == "Cover the telescope, then press Resume."
+    rig.observatory.pause()
+    assert "Capture.pause" not in rig.ekos.log
+
+    rig.observatory.run(rig.package)
+
+    asked = "Capture.getSequenceQueueStatus"
+    assert [entry for entry in rig.ekos.log if entry.startswith("Capture.") and entry != asked] == [
+        "Capture.clearSequenceQueue",
+        "Capture.loadSequenceQueue",
+        "Capture.start",
+    ]
+    assert not [entry for entry in rig.ekos.log if entry.split(".")[0] in ("Scheduler", "Mount", "Guide")]
+    state = rig.state()
+    assert (state.state, state.step, state.target_name) == ("running", "imaging", "Darks")
+    assert (state.exposure.filter, state.exposure.frames_planned, state.remaining_s) == ("Dark", 5, 120)
+
+
+@pytest.mark.parametrize("command", ["stop", "skip"])
+def test_stop_and_next_target_let_the_night_close(rig: Rig, command: str) -> None:
+    """The scheduler is left to finish its closing."""
+    _hold(rig)
+
+    getattr(rig.observatory, command)()
+
+    assert rig.ekos.files[f"{DARKS}/waiting"] == "released"
+    assert "Capture.abort" in rig.ekos.log
+    assert "Scheduler.stop" not in rig.ekos.log
+
+
+@pytest.mark.parametrize(("level", "covered"), [(505.0, True), (512.0, False)])
+def test_a_dark_that_is_not_dark_stops_them(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, level: float, covered: bool
+) -> None:
+    """The first picture is compared with the library's level and set aside."""
+    send_id = _hold(rig)
+    monkeypatch.setattr(night_darks, "expected_level", lambda context, row: (500.0, 6.0))
+    rig.observatory.run(rig.package)
+    path = f"{PICTURES}/Dark/{send_id}/Dark_60_001.fits"
+    rig.ekos.captures = [f"CaptureComplete,10.0,60.000,,-1.000,{path},0,{level},-1.000,ZWO"]
+
+    state = rig.state()
+
+    if covered:
+        assert (state.state, rig.ekos.moved) == ("running", [])
+        return
+    assert (state.state, state.message) == (
+        "paused",
+        "The telescope is not covered. Cover it, then press Resume.",
+    )
+    assert rig.ekos.moved == [(path, f"{DARKS}/not-dark/Dark_60_001.fits")]
+    assert "Capture.abort" in rig.ekos.log
+
+
+def test_a_closing_before_the_last_target_is_let_go_on(rig: Rig) -> None:
+    """Ekos also closes while it waits hours for a later target."""
+    _hold(rig)
+    rig.ekos.jobs[1]["state"] = 2
+
+    assert rig.state().target_name != "Darks"
+    assert f"{DARKS}/go-on" in rig.ekos.files
+
+
+def test_the_waiting_script_holds_and_lets_go(tmp_path: Path) -> None:
+    """Run in a real shell: it ends when the darks are saved, or released."""
+    folder = tmp_path / "plans" / "darks"
+    pictures = tmp_path / "night's pictures"
+    files = dark_files.write_darks(
+        [dark_files.DarkRow(60.0, 1)],
+        folder=str(folder),
+        send_id="20261225T000000_abc",
+        pictures_path=str(pictures),
+        frame_size_px=(10, 10),
+    )
+    LocalTransport("unused").write_files(files)
+    script = str(folder / "wait-for-darks.sh")
+    saved = pictures / "Dark" / "20261225T000000_abc"
+    saved.mkdir(parents=True)
+    (saved / "Dark_001.fits").write_bytes(b"x")
+
+    subprocess.run([script], check=True, timeout=20)
+
+    assert not (folder / "holding").exists()
+    (folder / "waiting").write_text("released", encoding="utf-8")
+    (saved / "Dark_001.fits").unlink()
+    subprocess.run([script], check=True, timeout=20)
+
+
+def _darks_only(rig: Rig) -> object:
+    """Make tonight's package of darks alone.
+
+    Returns
+    -------
+    package : `ObservationPackage`
+        The package.
+    """
+    observation = rig.planner.observations.create(
+        rig.library.targets.get("M 57"), [ExposureRequest(frame_type="DARK", exposure_s=60.0, count=4)]
+    )
+    return rig.planner.packages.create(current_night(datetime.now(UTC)), [observation])
+
+
+def test_darks_alone_park_and_wait_without_a_slew(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """By day too: no schedule is loaded, and the night ends after them."""
+    parked: list[bool] = []
+
+    def park(_context: object) -> None:
+        """Note the park, and have the mount arrive."""
+        parked.append(True)
+        rig.ekos.park_status = 1
+
+    monkeypatch.setattr(hardware_operations, "park", park)
+    monkeypatch.setattr(
+        hardware_operations,
+        "refresh_safety_assessment",
+        lambda context: SafetyAssessment(verdict=SafetyVerdict.UNSAFE),
+    )
+    rig.ekos.indi_status = 0
+    package = _darks_only(rig)
+
+    rig.observatory.run(package)
+
+    assert parked == [True]
+    assert "Ekos.start" in rig.ekos.log
+    assert not [entry for entry in rig.ekos.log if entry.startswith("Scheduler.")]
+    state = rig.state()
+    assert (state.state, state.target_name) == ("paused", "Darks")
+    assert state.message == "Cover the telescope, then press Resume."
+
+    rig.observatory.run(package)
+    assert rig.state().state == "running"
+    rig.ekos.queue_status = "Complete"
+
+    assert (rig.state().state, rig.state().message) == ("done", "The darks are taken.")
+    assert "Ekos.stop" in rig.ekos.log
+
+
+def test_next_target_on_the_last_target_goes_on_to_the_darks(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The schedule ends, the mount parks and the darks wait."""
+    monkeypatch.setattr(hardware_operations, "park", lambda context: setattr(rig.ekos, "park_status", 1))
+    rig.observatory.run(_with_darks(rig, ("M 106",)))
+
+    rig.observatory.skip()
+
+    state = rig.state()
+    assert (state.state, state.target_name) == ("paused", "Darks")
+    assert rig.parks == []
+    assert "Ekos.stop" not in rig.ekos.log
+
+    rig.observatory.stop()
+    assert "Ekos.stop" in rig.ekos.log
+
+
+def test_your_own_shutdown_tasks_run_after_the_darks_and_come_back(rig: Rig) -> None:
+    """Your park is not repeated; the next night names your queue again."""
+    own = "/home/stellarmate/my-shutdown.json"
+    rig.ekos.settings = f"[Scheduler]\nSchedulerPreShutdownScript={own}\nSchedulerShutdownEnabled=true\n"
+    rig.ekos.files[own] = json.dumps({
+        "tasks": [
+            {"template_id": "mount_park"},
+            {"template_id": "dome_park"},
+            {"template_id": "script_execute", "parameters": {"script_path": "/x/power-off.sh"}},
+        ]
+    })
+    package = _with_darks(rig)
+
+    rig.observatory.run(package)
+
+    names = [task["template_id"] for task in json.loads(rig.ekos.files[f"{DARKS}/after-night.json"])["tasks"]]
+    assert names.count("mount_park") == 1
+    assert names[0] == "mount_park"
+    assert names[-2:] == ["dome_park", "script_execute"]
+    rig.observatory.stop()
+    rig.ekos.jobs, rig.ekos.status = [], 0
+    rig.ekos.files = {path: text for path, text in rig.ekos.files.items() if not path.endswith(".esl")}
+    rows = [ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=60.0, count=1)]
+    without = rig.planner.observations.create(rig.library.targets.get(ODD), rows)
+
+    rig.observatory.run(without)
+
+    schedule = next(text for path, text in rig.ekos.files.items() if path.endswith("plan.esl"))
+    assert f"<PreShutdownQueue>{own}</PreShutdownQueue>" in schedule
+    assert "<ShutdownProcedure enabled='true'>" in schedule
+
+
+def test_the_wait_goes_on_into_the_next_day(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The afternoon after, it is the same session and Resume still works."""
+    _hold(rig)
+    tomorrow = observing_night_id(time.time() + 86400.0)
+    monkeypatch.setattr(night_reading, "_tonight", lambda: tomorrow)
+    monkeypatch.setattr(package_run, "current_night", lambda now: tomorrow)
+    rig.observatory = rig.restart()
+
+    assert (rig.state().state, rig.state().target_name) == ("paused", "Darks")
+    rig.observatory.run(rig.package)
+    assert rig.state().state == "running"
+    rig.ekos.status, rig.ekos.queue_status = 0, "Complete"
+    del rig.ekos.files[f"{DARKS}/holding"]
+
+    assert rig.state().state == "done"
+
+
+def test_the_margin_comes_from_the_stored_darks(tmp_path: Path) -> None:
+    """Their median, and at least one pixel noise above it."""
+    generator = np.random.default_rng(1)
+    frames = []
+    for number in range(4):
+        path = tmp_path / f"dark{number}.fits"
+        fits.PrimaryHDU(np.round(generator.normal(396.0, 5.9, (210, 210))).astype(np.uint16)).writeto(path)
+        capture = SimpleNamespace(camera="ZWO", exposure_s=60.0, gain=0, offset=10)
+        frames.append(SimpleNamespace(path=str(path), capture=capture))
+    library = SimpleNamespace(calibration=SimpleNamespace(frames=SimpleNamespace(query=lambda kind: frames)))
+    context = SimpleNamespace(astrometrics=library, active_camera=lambda: SimpleNamespace(name="ZWO"))
+
+    level, margin = night_darks.expected_level(context, dark_files.DarkRow(60.0, 1, gain=0, offset=10))
+
+    assert level == pytest.approx(396.0, abs=1.0)
+    assert 4.0 < margin < 8.0
+    assert not night_darks.is_too_bright(399.0, (level, margin))
+    assert night_darks.is_too_bright(410.0, (level, margin))
+
+
+@pytest.mark.parametrize(
+    ("values", "starts_at"),
+    [
+        ({}, "02:00:00"),
+        ({"timing": "START_AT", "timing_at": "01:00:00"}, "01:00:00"),
+        ({"timing": "FINISH_BY", "timing_at": "02:01:00"}, "02:00:00"),
+    ],
+    ids=["soonest waits for dark", "a set time is kept", "to finish by is not before dark"],
+)
+def test_the_start_sent_to_the_telescope(rig: Rig, values: dict[str, str], starts_at: str) -> None:
+    """The telescope gets the start, and no twilight rule of its own."""
+    day = (datetime.now(UTC) + timedelta(days=1)).date().isoformat()
+    rig.dusk = datetime.fromisoformat(f"{day}T02:00:00+00:00")
+    if "timing_at" in values:
+        values = {**values, "timing_at": f"{day}T{values['timing_at']}+00:00"}
+    observation = rig.planner.observations.create(
+        rig.library.targets.get("M 106"),
+        [ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=60.0, count=5)],
+        **values,
+    )
+
+    rig.observatory.run(rig.planner.packages.create(current_night(datetime.now(UTC)), [observation]))
+
+    schedule = next(text for path, text in rig.ekos.files.items() if path.endswith(".esl"))
+    assert f'<Condition value="{day}T{starts_at}Z">At</Condition>' in schedule
+    assert "Twilight" not in schedule

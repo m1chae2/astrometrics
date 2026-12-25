@@ -241,6 +241,8 @@ def _refresh(
     checklist_note = _add_calibration_items(context, tonight, [item.target_id for item in outlooks])
     notes = [f"{cause} Left as they are: {', '.join(names)}." for cause, names in missing.items()]
     notes.extend(forecast.inputs.notes)
+    if forecast.sky is not None and not getattr(forecast.sky, "is_fully_dark", True):
+        notes.append("It does not get fully dark that night, so the darkest hours are used.")
     if checklist_note:
         notes.append(checklist_note)
     return [*recorded, *writes.observation_ids], notes

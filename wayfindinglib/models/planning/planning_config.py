@@ -10,6 +10,9 @@ threshold, which is a standard astronomical definition.
 
 from pydantic import BaseModel, ConfigDict, Field
 
+ASTRONOMICAL_NIGHT_SUN_ALTITUDE_DEG = -18.0
+"""The Sun's altitude below which the sky is fully dark."""
+
 
 class PlanningConfig(BaseModel):
     """Configuration parameters for the Observation Planning subsystem."""
@@ -18,7 +21,8 @@ class PlanningConfig(BaseModel):
 
     night_window_time_step_min: float = Field(default=5.0, gt=0.0)
     twilight_sun_altitude_deg: float = Field(
-        default=-12.0, description="Nautical twilight threshold; a standard astronomical definition."
+        default=ASTRONOMICAL_NIGHT_SUN_ALTITUDE_DEG,
+        description="Astronomical twilight threshold; a standard astronomical definition.",
     )
     dither_every_n_frames_default: int = Field(default=3, gt=0)
     dither_pixels_default: float = Field(default=3.0, gt=0.0)

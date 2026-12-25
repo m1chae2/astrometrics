@@ -31,7 +31,8 @@ The package root holds `Wayfinder`, the two records a script reads most
 (`Observation` and `ObservationPackage`), and the models the public methods
 take as input:
 `ExposureRequest`, `DitherConfig`, `Framing`, `ChecklistItem`,
-`MosaicPanel` and `HorizonZone`. Three public modules hold the
+`MosaicPanel`, `HorizonZone` and `ObservationTiming`. Three public modules
+hold the
 rest:
 
 - `wayfindinglib.exceptions`: the errors that belong to this library. The
@@ -78,7 +79,12 @@ if TYPE_CHECKING:
     from wayfindinglib.api.observatory.internal_calls import InternalCalls
     from wayfindinglib.api.planner import Planner
     from wayfindinglib.models.planning.framing import Framing, MosaicPanel
-    from wayfindinglib.models.planning.observation import DitherConfig, ExposureRequest, Observation
+    from wayfindinglib.models.planning.observation import (
+        DitherConfig,
+        ExposureRequest,
+        Observation,
+        ObservationTiming,
+    )
     from wayfindinglib.models.planning.observation_package import ChecklistItem, ObservationPackage
     from wayfindinglib.models.planning.visibility import HorizonZone
 
@@ -92,6 +98,7 @@ except PackageNotFoundError:  # running from a source tree without an install
 _LAZY_EXPORTS = {
     "Observation": "wayfindinglib.models.planning.observation",
     "ObservationPackage": "wayfindinglib.models.planning.observation_package",
+    "ObservationTiming": "wayfindinglib.models.planning.observation",
     # The input models of the planner's methods.
     "ChecklistItem": "wayfindinglib.models.planning.observation_package",
     "DitherConfig": "wayfindinglib.models.planning.observation",

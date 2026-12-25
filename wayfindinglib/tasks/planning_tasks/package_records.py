@@ -21,6 +21,7 @@ are checked against what the camera can do.
 import uuid
 from collections.abc import Iterable, Sequence
 from datetime import UTC, date
+from functools import partial
 from typing import Any
 
 from pydantic import ValidationError
@@ -28,6 +29,7 @@ from pydantic import ValidationError
 from astrometricslib import ObservatoryConfiguration
 from astrometricslib.arguments import Page, TimeInput, check_limit
 from astrometricslib.exceptions import ConfigurationError, ConflictError, InvalidArgumentError, NotFoundError
+from wayfindinglib.analytics.data_versions import one_reading
 from wayfindinglib.drivers.butler import PlanRecords
 from wayfindinglib.models.planning.delete_result import DeleteResult
 from wayfindinglib.models.planning.observation import Observation
@@ -74,9 +76,21 @@ def get_package(context: PlanningContext, package_id: str) -> ObservationPackage
     package : `ObservationPackage` or `None`
         The package, or `None` when none has that id.
     """
-    reader = observation_reader(context)
-    stored = reader.records.packages.get(package_id)
-    return None if stored is None else reader.read_package(stored)
+
+    def read() -> ObservationPackage | None:
+        """Read the package as it is stored now.
+
+        Returns
+        -------
+        package : `ObservationPackage` or `None`
+            The package.
+        """
+        reader = observation_reader(context)
+        stored = reader.records.packages.get(package_id)
+        return None if stored is None else reader.read_package(stored)
+
+    version = partial(planning_context.plan_version, context)
+    return context.read_cache.get_or_build(("package", package_id), version, read)
 
 
 def query_packages(
@@ -115,25 +129,50 @@ def query_packages(
     check_limit(offset, 0, None, name="offset", allow_none=False)
     first, last = wanted_dates(since, until)
     wanted_night = None if night is None else night_text(night)
-    reader = observation_reader(context)
-    found = [
-        package
-        for package in reader.records.packages.values()
-        if (wanted_night is None or package.night == wanted_night)
-        and (first is None or package.night >= first)
-        and (last is None or package.night <= last)
-    ]
-    # A night's own package comes before a suggested one.
-    found.sort(key=lambda package: (package.night, package.state == "planned"), reverse=True)
-    if statuses is None:
-        page = Page.of(found, offset=offset, limit=limit)
-        return Page(
-            items=[reader.read_package(package) for package in page.items],
-            total=page.total,
-            next_offset=page.next_offset,
-        )
-    packages = [package for package in map(reader.read_package, found) if package.status in statuses]
-    return Page.of(packages, offset=offset, limit=limit)
+    statuses_key = None if statuses is None else tuple(sorted(statuses))
+    return context.read_cache.get_or_build(
+        ("packages", wanted_night, statuses_key, first, last, limit, offset),
+        partial(planning_context.plan_version, context),
+        partial(_read_matching, context, wanted_night, statuses, first, last, limit, offset),
+    )
+
+
+def _read_matching(
+    context: PlanningContext,
+    wanted_night: str | None,
+    statuses: set[str] | None,
+    first: str | None,
+    last: str | None,
+    limit: int | None,
+    offset: int,
+) -> Page[ObservationPackage]:
+    """Read the packages that `query_packages` asks for.
+
+    Returns
+    -------
+    packages : `Page` [`ObservationPackage`]
+        The matching packages.
+    """
+    with one_reading():
+        reader = observation_reader(context)
+        found = [
+            package
+            for package in reader.records.packages.values()
+            if (wanted_night is None or package.night == wanted_night)
+            and (first is None or package.night >= first)
+            and (last is None or package.night <= last)
+        ]
+        # A night's own package comes before a suggested one.
+        found.sort(key=lambda package: (package.night, package.state == "planned"), reverse=True)
+        if statuses is None:
+            page = Page.of(found, offset=offset, limit=limit)
+            return Page(
+                items=[reader.read_package(package) for package in page.items],
+                total=page.total,
+                next_offset=page.next_offset,
+            )
+        packages = [package for package in map(reader.read_package, found) if package.status in statuses]
+        return Page.of(packages, offset=offset, limit=limit)
 
 
 def _check_exposures(

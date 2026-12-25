@@ -8,17 +8,29 @@ The Observation Manager plans imaging. An observation is one target, planned and
 
 A usual night starts in the [Planetarium](planetarium.md), where you pick targets on the sky and add them to tonight's package. Then you fill in the exposures here and start the run.
 
-The Execution Queue runs across the top. Below it, the left column holds the Observations panel and the rest holds the editor. In the editor, the Image Planner (Exposures and Dither tabs) is on the left with the Image List below it, and Last Image is on the right. The editor shows one observation, the one picked in the Observations panel or in the Execution Queue.
+The Execution Queue runs across the top. Below it, the Observations panel is on the left. The right column holds the Image Planner with the Weather panel beside it, and Last Image under them. In a narrow window, the Weather panel moves below the Image Planner. The first line of the Image Planner is for the whole target (Start, Dither, Add missing darks), and the second for one set of pictures. The editor shows one observation, the one picked in the Observations panel or in the Execution Queue.
 
 ## Execution Queue
 
 | Control | Action |
 | --- | --- |
-| Queue cards | One card for each observation in tonight's package, in order. A card shows the target name, the time left or No exposures, the status and the frame progress. A click shows the observation in the editor. Drag cards to reorder. × takes an observation out after confirmation, and it stays in the list as Planned. A card that has pictures cannot be edited or taken out. While a session runs or is paused, tonight's order and exposures cannot change: nothing is moved, edited, taken out or added |
-| Status | A chip on each card: Planned, Running, Waiting for download, Done or Incomplete. A target that the night left behind says why in its place: Alignment failure, Focus failure, Guiding failure, Failed or Skipped. Start tries a failed target again, but not a skipped one; to take that one after all, add it to tonight again. Waiting for download means that all pictures are taken but still on the telescope computer. A progress bar reads, for example, 12 of 20 frames. It counts every picture taken, also one not downloaded yet. An incomplete card says why. The status is counted from the frames that have arrived in the library, so it is right whichever program runs the night |
-| Card being imaged | In place of the progress bar, one line for each kind of exposure still to take, for example L 30 s: 4 of 10 · 3 min left. When more than four kinds are left, it shows three and counts the rest |
-| Guiding, such as Guiding 0.60″ | On the card being imaged while guiding runs. The number is the guiding error in arcseconds. It turns yellow when the error is more than one pixel of the main camera on the sky |
-| Too low or Too high before it is done | On the card being imaged when the target leaves the [altitude limits](observatory_manager.md#telescope-controls) before all its pictures can be taken, for example Too low 40 min before it is done |
+| Queue cards | One small card for each observation in tonight's queue, in running order. An observation is either in the queue or in the Observations panel. A card shows the target name, when it is expected to run, for example 9:10 – 9:36 PM, its exposures, such as 5 × 300 s L, and the pictures taken of those planned. A click shows it in the editor. Drag a card to another place in the order, or press Alt with the Left or Right arrow on it. × moves it back to Observations, after confirmation. A card that has pictures cannot be edited or taken out. While a session runs or is paused, tonight's order and exposures cannot change |
+| Chip | The top bar of a card holds the name, one chip only when there is something to say, and ✎ and ✕. Drag a card by this bar. The chip tells what the telescope is doing, such as Moving, Aligning, Calibrating or Taking pictures; Paused, Done, Skipped, Incomplete, Waiting for download, No exposures; or why the night left the target behind, such as Alignment failure. Start tries a failed target again, but not a skipped one |
+| Progress | The pictures taken of those planned, for example 12 of 20, also ones not downloaded yet. The card being imaged also shows the time left |
+| Auto schedule, Auto sort | In the head of the Execution Queue. With no target in tonight's queue, Auto schedule fills the night with targets; with targets there, Auto sort puts them in the best order. Both favor targets high in the sky, where there is less air to look through. Undo takes the last change back. Grayed out while a session runs or is paused |
+| Exposure row on a card | Click it, or press Enter on it, to load it into the Image Planner. There Save keeps the change, Remove takes the row out, and Cancel or Escape leaves it as it was. Picking another target also leaves it as it was |
+| Slew, Align, Guide card | Before each target, a slim card shows how long the move, alignment and start of guiding are expected to take, from what earlier sessions took. While it runs it names the step, such as Aligning. It goes with its target when that is dragged |
+| Marks during a session | The card under way has a cyan border and top bar, yellow while the session is paused. A finished card is dimmed and has a check mark before its name; a skipped one is dimmed too |
+| Selection | Click a card or a row to open it in the Image Planner. A click anywhere else, or Escape, lets go of it, and the Image Planner reads Select a target. When the display is first opened the card being taken is selected, else none |
+| Darkness card | After the last target, a dashed card with a crescent moon shows how much full darkness is left and from when to when. With an empty queue it shows the whole night |
+| Gap card | When the telescope stands still for five minutes or more before a target, a dashed card before it shows how long and from when to when, such as 1 h 37 min |
+| Start | In the Image Planner. Soonest (the default), Start at or Finish by, with a time of the coming night; 1:30 AM means after midnight. Soonest and Start at set when the first picture is taken; the telescope moves and aligns before that. A card warns when the plan cannot keep the time: Overlaps the target before, Not up yet, or Ends and the time. The order of the cards stays as you set it |
+| Missing calibration | A warning when the library has no darks or flats for the planned pictures, such as No 600 s darks or No L flats. Start still works. Flats need an even light and are taken in the [Observatory Manager](observatory_manager.md) |
+| Add missing darks | In the Image List, shown when darks are missing. Ticked, the dark rows are added to the observation; unticked, they leave |
+| Darks card | After the last target, when any observation has dark rows. Equal rows count once, with the largest count. ✕ takes the darks out of all of them. When the session waits, cover the telescope and press Resume |
+| Sunset and sunrise | At the left edge of the queue, sunset and the time it is fully dark (the Sun 18 degrees below the horizon). At the right edge, when full darkness ends and sunrise |
+| Before dark, After dawn | A red warning on a card that would be taken outside full darkness. Start still works |
+| Sets at | A warning on a card whose target goes below its [lowest altitude](observatory_manager.md#telescope-controls) before its pictures are done, for example Sets at 9:20 PM |
 | Time in the title bar | While a session runs, about when it will be done, for example Done about 2:40 AM. Otherwise, how long tonight's plan is, for example 6 h 10 min planned. A paired phone shows the same numbers |
 | Start | Takes tonight's observations in order. Only the exposures that are missing are taken. After Pause it reads Resume. If a weather sensor reports a danger, no pictures are taken. Without a weather sensor the app does not know the weather, so watch the sky yourself |
 | Pause | Holds the session after the picture being taken, and reads Pausing after this picture until then. When the app takes the pictures itself, it holds after the current observation |
@@ -33,6 +45,14 @@ The same buttons are grayed out here and on a paired phone. While a session runs
 A *session* is one run of tonight's package. A program on the telescope computer can run it by itself, so the night goes on if the connection drops. When no such program is open, the app takes the pictures itself. The chip on the card of the current target says what the telescope is doing, such as Moving, Aligning, Calibrating, Starting guiding or Taking pictures, and the card lists with the pictures taken of those planned and the time left. This computer does not go to sleep while a session runs.
 
 The app sends each filter under the name the filter wheel gives it. A target whose filter the wheel does not have is not sent, and its card says so. If a picture comes back through another filter, the strip says so, and the picture does not count.
+
+### Darks
+
+A dark frame is an exposure with no light on the sensor, and the camera has no shutter. Dark rows in tonight's plan are taken last, once for all targets. After the last target, or Next target on it, the telescope parks, the camera stays cooled, and the strip asks you to cover the telescope and press Resume. The app waits as long as you like, into the next day too. Stop, or Next target while the darks wait or run, ends the night without them; they stay on the list. If the first picture is too bright, the app stops and says that the telescope is not covered.
+
+When only darks are left, Start parks the telescope without slewing and asks for the cover, by day too.
+
+Your own shutdown tasks in the telescope's software run after the darks. The app names your setting again at the next start.
 
 ### Time left
 
@@ -57,9 +77,9 @@ For example, the package holds M 106 with 20 frames, then M 57, then M 106 again
 | Add Target | Opens the [Add New Target dialog](window.md#add-new-target-dialog), for a target not yet in the library |
 | Refresh | Beside the tabs while Observations is shown. Asks the library to work out the suggestions for tonight again |
 | Observation card | Shows the target name, the night if it has one, and the total exposure time: planned, suggested or, for a past night, taken. A past night also shows how many frames were taken and how many of them were set aside, for example 121 frames, 1 set aside. The arrow on a suggested card opens the reason below, with the exposure to add, and closes it again |
-| Time window | On a card of the Observations tab. Says when the target is within the [altitude limits](observatory_manager.md#telescope-controls), in your local time: Until 2:50 AM, From 9:15 PM, Up all night, Too low all night or Too high all night. It looks 24 hours ahead. The hour angle limit is not counted |
+| Time window | On a card of the Observations tab. Says when in the night the target can be observed: in the dark of the coming night by day, or of this night in the dark, and within the [altitude limits](observatory_manager.md#telescope-controls), in your local time: All night, Until 8:04 PM, From 11:43 PM, 8:11 PM – 2:10 AM or Not tonight. Of two times in one night, the longer one is shown. The hour angle limit is not counted |
 | ✕ and Undo | The ✕ on a suggested card hides the suggestion until the stack of the target changes. Undo brings it back |
-| Add | On a card of the Observations tab. Adds the observation to the end of tonight's package without opening it. A card that is in the package shows Tonight. A card with nothing to take shows No exposures, and can be added too, so you can fill in the exposures later |
+| Add | On a card of the Observations tab. Moves the observation to the end of tonight's queue without opening it. It reads Adding until the answer comes, and Try again when that failed. A card with nothing to take shows No exposures, and can be added too, so you can fill in the exposures later |
 | Plan Again | On a complete card. Plans the target again with the same exposures |
 
 ## Editor
@@ -68,15 +88,21 @@ For example, the package holds M 106 with 20 frames, then M 57, then M 106 again
 | --- | --- |
 | Image Planner: Type | Light, Dark, Flat or Bias |
 | Exposures tab | Count, Filter, Exposure and Delay: the number of frames, the filter, the exposure time in seconds and the pause between frames in seconds. The Filter list holds the filters listed under Available Filters in the Observatory tab of Settings |
-| Add to List | Adds the row to the observation. While a row is edited, the buttons read Update and Cancel |
-| Test Image | Takes one frame with the current Type, Exposure and Filter. Last Image shows it. It is grayed out while a session runs or is paused, and while another program controls the equipment |
-| Dither tab | Dither shifts the pointing slightly between frames. Dither between frames turns it on. Every sets the number of frames between shifts, and Scale sets the size of the shift in pixels |
-| Image List | Lists the rows with #, Type, Count, Exposure, Delay and Filter, and a pencil and an × that edit and remove a row |
-| Add to Tonight | In the Image List title bar. Adds the observation to the end of tonight's package, with or without exposures. If it is already in an earlier night's package, the target is planned again with the same exposures and added |
-| Delete Observation | In the Image List title bar. Asks for confirmation and cannot be undone |
+| Add to List | Adds the row to the selected observation, named in the Image Planner's title. While a row is edited, the buttons read Cancel and Save |
+| Test Image | At the top of Last Image. Takes one frame with the current Type, Exposure and Filter, and Last Image shows it. It is grayed out while a session runs or is paused, and while another program controls the equipment |
+| Dither | Dither shifts the pointing slightly between frames. Choose Off, or how many frames stand between shifts. While it is on, Scale sets the size of the shift in pixels |
+| Opened observation | Click a row, or its arrow, to show its exposures as a table of Type, Filter, Count, Exposure and Delay. ✎ loads a row into the Image Planner and ✕ removes it. Under the table, You have is the time the stack of this target holds, and With this is the time it would hold after these exposures. Result says how much less noise it would then have, as a range. It is said only when the exposures are as long as those already stacked; with no stack it reads First pictures |
+| Add | In the Observations panel. Moves the observation to the end of tonight's queue. If it was taken on an earlier night, the target is planned again with the same exposures |
+| ✕ on an observation | Deletes one of your own, after asking. It dismisses a suggestion. Rows the app made from your data carry the chip Suggested; a suggestion you change becomes your own |
 | Last Image | Shows the newest captured frame, with its target, filter, exposure and age underneath. The list in its title bar switches between Linear and Auto Stretch |
 
-The plan of an observation is fixed once it has pictures. The Image Planner then says so, offers Plan Again and shows how many frames were taken.
+The plan of an observation is fixed once it has pictures. The Image Planner then shows its exposures to read, offers Plan Again and shows how many frames were taken. While it is being taken, only the exposures show.
+
+## Weather
+
+The Weather panel shows the forecast for cloud on the planned night. It has one square for each hour from sunset to sunrise: the evening hours on the first row and the morning hours on the second. Dark blue means a clear sky, and white means an overcast one. When you select a target, the hours its pictures cover are outlined.
+
+The forecast comes from [Open-Meteo](https://open-meteo.com/). Astrometrics sends it the latitude and longitude of your observatory, rounded to about 1 km, and nothing about you or your plan. Without a forecast, for example with no internet connection, the panel reads No forecast. The forecast never changes or stops a session.
 
 ## Related settings
 

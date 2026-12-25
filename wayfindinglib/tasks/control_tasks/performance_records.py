@@ -41,6 +41,7 @@ from wayfindinglib.analytics.data_versions import (
     library_counter,
     night_performance_versions,
     nights_context_signs,
+    read_once,
 )
 from wayfindinglib.analytics.line_fit import MINIMUM_POINTS_FOR_SLOPE_ERROR
 from wayfindinglib.analytics.night_index import NightIndex, build_night_index
@@ -210,7 +211,9 @@ def _read_nights(context: ControlContext, now: float | None = None) -> _Nights:
     nights : `_Nights`
         The recorded data. It is shared: treat it as read-only.
     """
-    tonight = observing_night_id(time.time() if now is None else now)
+    if now is None:
+        return read_once(f"nights {id(context)}", lambda: _read_nights(context, time.time()))
+    tonight = observing_night_id(now)
     signs = nights_context_signs(context.config)
 
     def version() -> Hashable | None:

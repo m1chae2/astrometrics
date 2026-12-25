@@ -30,33 +30,31 @@
     height: auto;
 }
 
-/* There is no right column. The observation rows need the room: a name, when it sets, the total time
-   and the buttons on one line in a wide window. */
+/* Two columns under the queue: the observations, and the planner over the last image. */
 .observation-manager__body > .layout {
-    --layout-left-col-width: 320px;
+    --layout-left-col-width: max(440px, 45vw);
 }
 
-@media (min-width: 1280px) {
-    .observation-manager__body > .layout {
-        --layout-left-col-width: clamp(400px, 27vw, 520px);
-    }
-}
-
-/* Execution Queue strip: cards in one row. The strip is as tall as its tallest card, so nothing
-   scrolls vertically; the row scrolls sideways only when the cards are wider than the window. The card
-   being taken is taller than the others, which line up with its top. */
+/* Execution Queue strip: cards of one size in one row. Nothing scrolls vertically; the row scrolls
+   sideways only when the cards are wider than the window. */
 .execution-queue-strip {
     height: auto;
 }
 
+.execution-queue-strip {
+    --queue-panel-padding: 10px;
+    padding-inline: var(--queue-panel-padding);
+}
+
 .execution-queue-strip .panel__content {
-    padding: var(--space-1) var(--space-2);
-    overflow: hidden;
+    padding: var(--space-1) 0;
+    /* The night panels reach past this box to the edges of the panel. */
+    overflow: visible;
 }
 
 .execution-queue-strip .queue-list {
     flex-direction: row;
-    align-items: flex-start;
+    align-items: stretch;
     gap: var(--space-2);
     height: auto;
     overflow-x: auto;

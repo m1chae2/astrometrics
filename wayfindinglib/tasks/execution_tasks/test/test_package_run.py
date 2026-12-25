@@ -68,6 +68,7 @@ class Rig:
             "refresh_safety_assessment",
             lambda context: SafetyAssessment(verdict=self.verdict),
         )
+        monkeypatch.setattr(imaging_queue.hardware_operations, "observer_location", lambda _context: None)
         monkeypatch.setattr(imaging_queue, "slew_to", self._slew)
         monkeypatch.setattr(imaging_queue, "SETTLE_SECONDS", 0.0)
         monkeypatch.setattr(

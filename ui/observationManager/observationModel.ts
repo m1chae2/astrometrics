@@ -2,12 +2,13 @@
  * @file observationModel.ts
  * @description Small display helpers for observations in the Observation Manager: the confidence
  * and status words, the conversion between the Image Planner's labels and the plan's frame types, the
- * time a target can be observed, the guiding word, and the counts and rows on a card. These functions only format or reshape values; they never rank, group or
+ * time a target can be observed, and the counts on a card. These functions only format or reshape values; they never rank, group or
  * decide anything (the library does that).
  */
+import { BackendError } from '../common/services/backendError';
 import { SuggestionRefreshCounts } from '../common/queries/observationQueryKeys';
-import { CapturedFrames, DitherConfig, FrameType, ObjectVisibility, Observation } from '../common/types/backendTypes';
-import { AltitudeLimits, observableText } from '../common/utils/observableText';
+import { CapturedFrames, DarkRow, DitherConfig, ExposureRequest, FrameType, RemainingTime, ObjectVisibility, Observation } from '../common/types/backendTypes';
+import { ObservableFields, observableText } from '../common/utils/observableText';
 import type { StatusChipStatus } from '../common/components/StatusChip';
 
 /** Labels shown for each frame type, in the Image Planner's words. */
@@ -93,43 +94,6 @@ export function refreshNoticeText(counts: SuggestionRefreshCounts): string | nul
     return parts.length > 0 ? `Suggestions updated: ${parts.join(', ')}` : null;
 }
 
-/** One exposure row of an observation that still has time to run. */
-export interface UnfinishedRow {
-    /** What the row takes, such as "L 30 s" or "Dark 30 s". */
-    name: string;
-    framesTaken: number;
-    framesPlanned: number;
-    /** The time the row still needs, in seconds. */
-    timeS: number;
-}
-
-/**
- * Lists the exposure rows that still have pictures to take or are under way.
- * @param observation The observation.
- * @return The rows in plan order; none when nothing is left or the library did not say.
- */
-export function unfinishedRows(observation: Observation): UnfinishedRow[] {
-    return (observation.remaining?.exposures ?? []).flatMap((row, index) => {
-        if (row.frames_taken >= row.frames_planned && row.time_s <= 0) return [];
-        const frameType = observation.plan?.exposures?.[index]?.frameType ?? FrameType.LIGHT;
-        const kind = frameType === FrameType.LIGHT ? filterLabel(row.filter) : labelFromFrameType(frameType);
-        return [{
-            name: `${kind} ${row.exposure_s} s`,
-            framesTaken: row.frames_taken,
-            framesPlanned: row.frames_planned,
-            timeS: row.time_s,
-        }];
-    });
-}
-
-/** The guiding now. */
-export interface GuidingNow {
-    /** The total error in arcseconds, both axes together, the same number as GUIDE in the status header. */
-    errorArcsec: number;
-    /** The backend's judgment, or null when no limit is known. */
-    level: string | null;
-}
-
 /** The word and chip look shown for each status of an observation. */
 const STATUS_DISPLAY: Record<string, { word: string; status: StatusChipStatus }> = {
     running: { word: 'Running', status: 'info' },
@@ -206,19 +170,18 @@ export function targetKey(name: string): string {
 }
 
 /**
- * Writes when a target can be observed. A backend that says when the target is within the
- * telescope's altitude limits is followed (see `observableText`). An older one gives only when a
- * target that is up now sets, as a UTC time of day; it is shown as local clock time.
+ * Writes when a target can be observed. A backend that says when in the night it can be is followed
+ * (see `observableText`). An older one gives only when a target that is up now sets, as a UTC time of
+ * day; it is shown as local clock time.
  * @param target The library's answer for the target, or undefined when it listed none.
- * @param limits The telescope's altitude limits, or null when they are not known.
  * @param now The time now.
- * @return Text such as "Until 2:50 AM", "Sets 10:39 PM" or "Below horizon", or null when not known.
+ * @return Text such as "Until 8:04 PM", "Sets 10:39 PM" or "Below horizon", or null when not known.
  */
 export function setTimeText(
-    target: ObjectVisibility | undefined, limits: AltitudeLimits | null, now: Date
+    target: (ObjectVisibility & ObservableFields) | undefined, now: Date
 ): string | null {
     if (!target) return 'Below horizon';
-    if (target.observable_from !== undefined) return observableText(target, limits);
+    if (target.observable_kind !== undefined) return observableText(target);
     if (target.set_utc === 'Circumpolar') return 'Up all night';
     const setsAt = nextSetTime(target.set_utc, now);
     return setsAt === null ? null : `Sets ${formatAsOfTime(setsAt)}`;
@@ -266,4 +229,148 @@ export function hasExposures(observation: Observation): boolean {
 export function formatAsOfTime(readAt: number | undefined): string | null {
     if (!readAt) return null;
     return new Date(readAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+/**
+ * Writes a moment as local clock time, such as "9:10 PM".
+ * @param iso The moment, as the backend sends it.
+ * @return The time.
+ */
+export function clockTime(iso: string): string {
+    return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+/**
+ * Writes when a target runs, such as "9:10 – 9:36 PM". The first AM or PM is left out when both are
+ * the same.
+ * @param startIso The expected start.
+ * @param endIso The expected end.
+ * @return The range.
+ */
+export function timeRangeText(startIso: string, endIso: string): string {
+    const start = clockTime(startIso);
+    const end = clockTime(endIso);
+    const halfOfDay = /\s?[AP]\.?M\.?$/i;
+    const same = end.match(halfOfDay)?.[0];
+    return `${same && start.endsWith(same) ? start.slice(0, -same.length) : start} – ${end}`;
+}
+
+/**
+ * Writes the problem the backend names for a target, such as "Sets at 9:20 PM".
+ * @param observation The observation.
+ * @return The label, or null when there is no problem.
+ */
+export function problemText(observation: Observation): string | null {
+    const { problem_kind: kind, problem_at_utc: at, problem_target: other } = observation;
+    if (!kind || !at) return null;
+    if (kind === 'before_dark') return 'Before dark';
+    if (kind === 'after_dawn') return 'After dawn';
+    if (kind === 'overlaps') return `Overlaps ${other ?? 'the one before'}`;
+    if (kind === 'not_up') return 'Not up yet';
+    if (kind === 'late') return `Ends ${clockTime(at)}`;
+    return `Sets at ${clockTime(at)}`;
+}
+
+/** The problems that spoil the pictures, shown in red. */
+const RED_PROBLEMS = ['before_dark', 'after_dawn'];
+
+/**
+ * Says how a problem's chip looks.
+ * @param observation The observation.
+ * @return "error" for a run outside full darkness, else "warning".
+ */
+export function problemStatus(observation: Observation): 'error' | 'warning' {
+    return RED_PROBLEMS.includes(observation.problem_kind ?? '') ? 'error' : 'warning';
+}
+
+
+/** Says whether a row takes pictures of the sky; a row with no type does. */
+const isLightRow = (row: ExposureRequest) => (row.frameType ?? FrameType.LIGHT) === FrameType.LIGHT;
+
+/**
+ * Adds up the time of the pictures of the sky: of the plan's exposures, or of what is left of them.
+ * @param exposures The plan's rows.
+ * @param remaining What is left of each row, in the same order; left out for the whole plan.
+ * @return The seconds.
+ */
+export function lightSeconds(exposures: ExposureRequest[] | undefined, remaining?: RemainingTime | null): number {
+    if (remaining) {
+        return remaining.exposures.reduce((total, left, index) => {
+            const row = exposures?.[index];
+            return !row || isLightRow(row) ? total + left.time_s : total;
+        }, 0);
+    }
+    if (remaining === null) return 0;
+    return (exposures ?? []).filter(isLightRow).reduce((total, row) => total + row.count * row.exposureS, 0);
+}
+
+/** The most lines a card writes out; with more rows, the last line counts the rest. */
+export const MOST_ROWS = 6;
+
+/**
+ * Picks the rows a card writes out: all of them, or with more than {@link MOST_ROWS} one fewer, which
+ * leaves the last line for their count.
+ * @param rows The rows.
+ * @return The rows written out.
+ */
+export function shownRows<Row>(rows: Row[]): Row[] {
+    return rows.length > MOST_ROWS ? rows.slice(0, MOST_ROWS - 1) : rows;
+}
+
+/**
+ * Writes the merged dark rows for the Darks card, such as "20 × 300 s", one line a row.
+ * @param rows The night's dark rows, as the backend merges them.
+ * @return The lines.
+ */
+export function darkLines(rows: DarkRow[]): string[] {
+    const lines = shownRows(rows).map((row) => `${row.count} × ${row.exposure_s} s`);
+    if (rows.length > lines.length) lines.push(`+${rows.length - lines.length} more`);
+    return lines;
+}
+
+/** One exposure row as a line of text, with its place in the plan. */
+export interface ExposureLine {
+    text: string;
+    index: number;
+}
+
+/**
+ * Writes the exposure rows of a plan, such as "5 × 300 s L" or "20 × 300 s Dark". A delay is added
+ * only when there is one.
+ * @param observation The observation.
+ * @param lightsOnly True for the pictures of the sky alone, as a queue card lists them.
+ * @return The lines, in plan order.
+ */
+export function exposureLines(observation: Observation, lightsOnly = false): ExposureLine[] {
+    return (observation.plan?.exposures ?? []).flatMap((row, index) => {
+        if (lightsOnly && !isLightRow(row)) return [];
+        const kind = isLightRow(row) ? filterLabel(String(row.filter ?? '')) : labelFromFrameType(row.frameType!);
+        const delay = row.delayS ? `, ${row.delayS} s delay` : '';
+        return [{ text: `${`${row.count} × ${row.exposureS} s ${kind}`.trim()}${delay}`, index }];
+    });
+}
+
+/** Words that a person cannot use: a method's name, or how a request failed underneath. */
+const TECHNICAL = /timed out|\b[a-z]+:[a-z_]+|fetch|socket|network|abort/i;
+
+/**
+ * Gives the backend's sentence about a refusal, when it is one a person can read.
+ * @param error What was thrown.
+ * @return The sentence, or null for a technical failure, which the control shows itself.
+ */
+export function plainMessage(error: unknown): string | null {
+    const message = error instanceof Error ? error.message : String(error);
+    return TECHNICAL.test(message) ? null : message;
+}
+
+/**
+ * Says whether a write was refused only because the plan changed since it was read.
+ * @param error What was thrown.
+ * @return The stored revision when the backend names it, else true; false for any other failure.
+ */
+export function revisionConflict(error: unknown): number | boolean {
+    if (!(error instanceof BackendError) || error.code !== 'conflict') return false;
+    const current = error.details.current_revision;
+    if (typeof current === 'number') return current;
+    return /changed since/i.test(error.message);
 }

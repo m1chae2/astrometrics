@@ -165,6 +165,42 @@ class PlannerPackages:
 
         return update_package(self._context, package, changes)
 
+    def schedule(
+        self, package: ObservationPackage | None = None, *, night: str | date | None = None
+    ) -> ObservationPackage:
+        """Put a night in the order with the least air mass, or build it.
+
+        With a package, or when the night has one, only its order changes,
+        and what does not fit the night goes to its end. Without one, or with
+        an empty one, it is filled from your planned observations and then the
+        suggestions, with what fits wholly in the dark. A start at or finish
+        by time is kept. No exposure is changed.
+
+        Owner:
+            wayfindinglib.tasks.planning_tasks.night_scheduling.schedule
+
+        Parameters
+        ----------
+        package : `ObservationPackage`, optional
+            The package to sort, as last read.
+        night : `str` or `datetime.date`, optional
+            The observing night, when no package is given. Tonight when
+            omitted.
+
+        Returns
+        -------
+        package : `ObservationPackage`
+            The stored package.
+
+        Notes
+        -----
+        Raises `ConflictError` while a session runs, or if the package changed
+        since it was read.
+        """
+        from wayfindinglib.tasks.planning_tasks.night_scheduling import schedule
+
+        return schedule(self._context, package, night)
+
     def delete(self, package: ObservationPackage) -> DeleteResult:
         """Remove a package. Its observations stay planned, with no night.
 

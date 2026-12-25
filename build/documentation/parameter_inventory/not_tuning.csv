@@ -71,6 +71,7 @@ astrometricslib/_internal/drivers/outside_services/services.py,DEFAULT_REQUESTS_
 astrometricslib/_internal/drivers/outside_services/services.py,DOWNLOAD_TIMEOUT_SECONDS,Network timeout; affects only failure handling (AST-D27)
 astrometricslib/_internal/drivers/outside_services/services.py,ESA_TIMEOUT_SECONDS,Network timeout; affects only failure handling (AST-D27)
 astrometricslib/_internal/drivers/outside_services/services.py,FAILURES_BEFORE_BACKOFF,Back-off after trouble with an outside service; affects only failure handling (AST-D27)
+astrometricslib/_internal/drivers/outside_services/services.py,OPEN_METEO_TIMEOUT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 astrometricslib/_internal/drivers/outside_services/services.py,RETRY_AFTER_CAP_SECONDS,Back-off after trouble with an outside service; affects only failure handling (AST-D27)
 astrometricslib/_internal/drivers/outside_services/services.py,SIMBAD_REGION_TIMEOUT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 astrometricslib/_internal/drivers/outside_services/services.py,SIMBAD_TIMEOUT_SECONDS,Network timeout; affects only failure handling (AST-D27)
@@ -634,12 +635,18 @@ astrometricslib/visualization/layers/dispersion_overlay.py,DispersionOverlay.ren
 astrometricslib/visualization/layers/image_overlay.py,ImageOverlay.render.percentile,Display stretch percentile; not used in results
 astrometricslib/visualization/layers/star_overlay.py,StarOverlay.render.active_index,Index of the highlighted star; 0 means the first
 astrometricslib/visualization/sky_placement.py,GRID_POINTS_PER_SIDE,Grid points for drawing a stack picture on a sky chart; display only
+wayfindinglib/analytics/calibration_matching.py,_UNKNOWN_FLAT_EXPOSURE_S,"Placeholder in a suggested row, which the user sets"
 wayfindinglib/analytics/envelope_assembly.py,_SAMPLE_READ_LIMIT,Read limit never cuts a night; plumbing
 wayfindinglib/analytics/guider_calibration_check.py,_SAME_CALIBRATION_SHARE,Rounding of the logged speeds; decides which runs share a calibration
 wayfindinglib/analytics/guiding_spectrum.py,_FREQUENCY_POINTS,Frequency grid resolution; algorithm structure
 wayfindinglib/analytics/guiding_spectrum.py,_MAXIMUM_FREQUENCY_HZ,Nyquist-type upper frequency tied to 2 s guide cycle
 wayfindinglib/analytics/guiding_spectrum.py,_MAXIMUM_PEAKS,Count of peaks reported; display size
+wayfindinglib/analytics/kept_observations.py,_LIVE_SECONDS,"How long a kept answer may be reused; affects speed only"
 wayfindinglib/analytics/line_fit.py,MINIMUM_POINTS_FOR_SLOPE_ERROR,"Mathematical minimum: a line has two parameters, so three points are the fewest that leave scatter to estimate the slope's error"
+wayfindinglib/analytics/night_schedule.py,_HORIZON_AIRMASS,Stand-in for no air mass
+wayfindinglib/analytics/night_schedule.py,_KEEP,"Weight that only orders the search; far above any real difference"
+wayfindinglib/analytics/night_window.py,_KEPT_NIGHTS,software plumbing
+wayfindinglib/analytics/night_window.py,_TWILIGHT_FALLBACK_DEG,Standard definition of nautical twilight
 wayfindinglib/analytics/observation_reading.py,IMAGING_NOW_WINDOW_SECONDS,Display window; plumbing
 wayfindinglib/analytics/performance_envelope.py,EARLIER_BLUR_TOLERANCE_FRACTION,Limit made for star values of definition version 1; kept so old results keep their warnings
 wayfindinglib/analytics/performance_envelope.py,MAD_TO_SIGMA,unit or physical constant
@@ -660,6 +667,8 @@ wayfindinglib/analytics/result_quality/sky_model.py,MOON_PHASE_LINEAR_COEFFICIEN
 wayfindinglib/analytics/result_quality/sky_model.py,MOON_PHASE_MAGNITUDE_OFFSET,Krisciunas and Schaefer literature constant
 wayfindinglib/analytics/result_quality/sky_model.py,MOON_PHASE_QUARTIC_COEFFICIENT,Krisciunas and Schaefer literature constant
 wayfindinglib/analytics/result_quality/sky_model.py,RAYLEIGH_OFFSET,Literature scattering constant
+wayfindinglib/analytics/run_times.py,DARK_SUN_ALTITUDE_DEG,Rule of what the cards name
+wayfindinglib/analytics/run_times.py,NAUTICAL_SUN_ALTITUDE_DEG,Rule of what the cards name
 wayfindinglib/analytics/star_definitions.py,EARLIER_STAR_DEFINITION,Metric definition version
 wayfindinglib/analytics/star_definitions.py,PRESENT_STAR_DEFINITION,Metric definition version
 wayfindinglib/analytics/tracking_risk.py,DEC_STEP_DEG,Grid spacing for risk map; resolution only
@@ -818,6 +827,7 @@ wayfindinglib/drivers/stellarmate_interface.py,_SSH_CONFIG_TIMEOUT_SECONDS,ssh -
 wayfindinglib/drivers/stellarmate_interface.py,_SSH_PORT,software plumbing
 wayfindinglib/models/equipment_and_site/equipment_fingerprint.py,_FOCAL_LENGTH_DECIMALS,software plumbing
 wayfindinglib/models/equipment_and_site/equipment_fingerprint.py,_PIXEL_SCALE_DECIMALS,software plumbing
+wayfindinglib/models/planning/planning_config.py,ASTRONOMICAL_NIGHT_SUN_ALTITUDE_DEG,Standard definition of astronomical twilight
 wayfindinglib/models/planning/sky_source.py,BRIGHTEST_CATALOG_MAGNITUDE,"validity limit copied from astrometricslib, held equal by a test"
 wayfindinglib/models/session/ekos_session.py,EKOS_SESSION_CONTEXT_SCHEMA_VERSION,software plumbing
 wayfindinglib/models/session/equipment_performance.py,_LABEL_WIDTH,Column width of printed text
@@ -840,17 +850,27 @@ wayfindinglib/tasks/control_tasks/control_records.py,MAXIMUM_SOURCE_NOTE_LENGTH,
 wayfindinglib/tasks/control_tasks/control_records.py,MAXIMUM_THERMAL_COEFFICIENT_STEPS_PER_C,Input sanity limit
 wayfindinglib/tasks/control_tasks/control_records.py,query_focus_models.offset,Query paging offset; 0 means from the first item
 wayfindinglib/tasks/control_tasks/control_records.py,query_guider_calibrations.offset,Query paging offset; 0 means from the first item
+wayfindinglib/tasks/control_tasks/ekos_focus.py,_FOCUS_START_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/tasks/control_tasks/ekos_focus.py,_FOCUS_WAIT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/tasks/control_tasks/ekos_focus.py,_PAUSE_REQUEST_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/tasks/control_tasks/ekos_focus.py,_PICTURE_WAIT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/tasks/control_tasks/ekos_focus.py,_POLL_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/tasks/control_tasks/external_alignment.py,ExternalRecorder.close.timeout_seconds,Wait for a thread to end; plumbing
 wayfindinglib/tasks/control_tasks/live_guiding.py,RUN_GAP_FRAMES,Display rule: which samples the live guiding error covers
 wayfindinglib/tasks/control_tasks/live_guiding.py,RUN_GAP_MINIMUM_SECONDS,Display rule: which samples the live guiding error covers
 wayfindinglib/tasks/control_tasks/night_reading.py,CAPTURE_PAUSED,Status numbers of the telescope program (KStars)
 wayfindinglib/tasks/control_tasks/night_reading.py,CAPTURE_PAUSE_PLANNED,Status numbers of the telescope program (KStars)
+wayfindinglib/tasks/control_tasks/night_reading.py,FOCUS_BUSY,Status numbers of the telescope program (KStars)
+wayfindinglib/tasks/control_tasks/night_reading.py,FOCUS_COMPLETE,Status numbers of the telescope program (KStars)
 wayfindinglib/tasks/control_tasks/night_reading.py,MOUNT_MOVING,Status numbers of the telescope program (KStars)
 wayfindinglib/tasks/control_tasks/night_reading.py,SCHEDULER_PAUSED,Status numbers of the telescope program (KStars)
+wayfindinglib/tasks/control_tasks/night_reading.py,STAGE_CAPTURING,Status numbers of the telescope program (KStars)
+wayfindinglib/tasks/control_tasks/night_reading.py,_FOCUS_LOG_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/tasks/control_tasks/night_reading.py,_GUIDER_PATIENCE_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/tasks/control_tasks/night_reading.py,_JOB_FAILED,Status numbers of the telescope program (KStars)
 wayfindinglib/tasks/control_tasks/night_reading.py,_SCHEDULER_IDLE,Status numbers of the telescope program (KStars)
 wayfindinglib/tasks/control_tasks/night_reading.py,_SCHEDULER_SHUTDOWN,Status numbers of the telescope program (KStars)
+wayfindinglib/tasks/control_tasks/night_reading.py,_STAGE_FOCUSING,Status numbers of the telescope program (KStars)
 wayfindinglib/tasks/control_tasks/performance_records.py,query_performance.offset,Pagination start; 0 means from the first row
 wayfindinglib/tasks/control_tasks/observing_run.py,STOP_SETTLE_SECONDS,Wait timeout; plumbing
 wayfindinglib/tasks/control_tasks/observing_run.py,_POLL_SECONDS,Poll interval; plumbing
@@ -892,21 +912,29 @@ wayfindinglib/tasks/execution_tasks/queue_runner.py,POLL_SECONDS,Queue poll inte
 wayfindinglib/tasks/planning_tasks/catalog_answers.py,query_catalogs.offset,Paging start that callers pass; 0 is the first match
 wayfindinglib/tasks/planning_tasks/catalog_answers.py,query_sources.radius_deg,Search radius a caller passes; 1 degree is only a starting view
 wayfindinglib/tasks/planning_tasks/mosaic_tasks.py,calculate_panels.rotation_deg,0 means no rotation; the caller passes the angle
+wayfindinglib/tasks/planning_tasks/night_scheduling.py,_MOST_CANDIDATES,Search size; affects speed only
+wayfindinglib/tasks/planning_tasks/night_scheduling.py,_STEP_MINUTES,Sampling step
 wayfindinglib/tasks/planning_tasks/observation_records.py,query_observations.offset,Paging start that callers pass; 0 is the first match
 wayfindinglib/tasks/planning_tasks/package_records.py,query_packages.offset,Paging start that callers pass; 0 is the first match
+wayfindinglib/tasks/planning_tasks/planning_context.py,_KEPT_OBSERVATIONS,"How many answers are kept; affects speed only"
+wayfindinglib/tasks/planning_tasks/planning_context.py,_LIVE_DATA_SECONDS,"How long a kept answer may be reused; affects speed only"
 wayfindinglib/tasks/planning_tasks/sky_answers.py,get_panels.cols,Grid size the caller chooses; 1 is a single panel
 wayfindinglib/tasks/planning_tasks/sky_answers.py,get_panels.overlap_pct,0 means no overlap; the caller passes the overlap
 wayfindinglib/tasks/planning_tasks/sky_answers.py,get_panels.rotation_deg,0 means no rotation; the caller passes the angle
 wayfindinglib/tasks/planning_tasks/sky_answers.py,get_panels.rows,Grid size the caller chooses; 1 is a single panel
 wayfindinglib/tasks/planning_tasks/sky_answers.py,get_visibility.minimum_altitude_deg,0 is the horizon; callers pass the site limit
-wayfindinglib/tasks/planning_tasks/visibility_report.py,ASTRONOMICAL_NIGHT_SUN_ALTITUDE_DEG,Standard astronomical night definition
 wayfindinglib/tasks/planning_tasks/visibility_report.py,DEFAULT_STEP_MINUTES,Display step default
 wayfindinglib/tasks/planning_tasks/visibility_report.py,MAXIMUM_SPAN_OBJECTS,Table size cap
 wayfindinglib/tasks/planning_tasks/visibility_report.py,MAXIMUM_TIME_STEPS,Table size cap
 wayfindinglib/tasks/planning_tasks/visibility_report.py,SIDEREAL_DAY_HOURS,unit or physical constant
 wayfindinglib/tasks/planning_tasks/visibility_report.py,SIDEREAL_RATE,unit or physical constant
-wayfindinglib/tasks/planning_tasks/visibility_tasks.py,WINDOW_SPAN_SECONDS,"How far ahead the times are worked out: one day, after which the sky repeats"
 wayfindinglib/tasks/planning_tasks/visibility_tasks.py,WINDOW_STEP_SECONDS,Numerical sampling step refined around each crossing; not a tuned value
 wayfindinglib/tasks/planning_tasks/visibility_tasks.py,WINDOW_REFINE_STEPS,Numerical sampling step refined around each crossing; not a tuned value
 wayfindinglib/drivers/phd2/phd2_events.py,LOST_AFTER_SECONDS,Delay before a missing guide star is shown as lost; affects only the status shown
 wayfindinglib/drivers/phd2/phd2_events.py,SETTLE_FALLBACK_SECONDS,Stands in for a SettleDone event that never comes; affects only which live readings are counted
+wayfindinglib/drivers/ekos/dark_files.py,_SLICE_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/drivers/ekos/dark_files.py,_SLICES,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/tasks/execution_tasks/ekos_session.py,_CONNECT_TRIES,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/tasks/execution_tasks/ekos_session.py,_PARK_TRIES,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/tasks/execution_tasks/ekos_session.py,_CONNECTED,Numeric code of an Ekos D-Bus value
+wayfindinglib/tasks/execution_tasks/ekos_session.py,_PARKED,Numeric code of an Ekos D-Bus value

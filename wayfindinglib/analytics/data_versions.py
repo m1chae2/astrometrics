@@ -32,6 +32,9 @@ import hashlib
 import json
 import logging
 import os
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from astrometricslib.drivers import read_data_versions
@@ -307,3 +310,52 @@ def recorded_sessions_data_version(context: Any) -> Hashable | None:
         logger.warning("Could not work out the data version of the recorded sessions.", exc_info=True)
         return None
     return None if versions is None else tuple(sorted(versions.items()))
+
+
+_READING: ContextVar[dict[str, Any] | None] = ContextVar("one_reading", default=None)
+"""What was read once for the query under way."""
+
+
+@contextmanager
+def one_reading() -> Generator[None]:
+    """Read shared sources once for everything inside.
+
+    A query over hundreds of observations would otherwise read the versions
+    and the equipment again for each one.
+
+    Yields
+    ------
+    nothing : `None`
+        While the query runs.
+    """
+    if _READING.get() is not None:
+        yield
+        return
+    token = _READING.set({})
+    try:
+        yield
+    finally:
+        _READING.reset(token)
+
+
+def read_once[Value](key: str, build: Callable[[], Value]) -> Value:
+    """Give what `build` reads, once within `one_reading`.
+
+    Parameters
+    ----------
+    key : `str`
+        What is read.
+    build : `~collections.abc.Callable`
+        Reads it.
+
+    Returns
+    -------
+    value : `object`
+        What was read, now or earlier in the same query.
+    """
+    kept = _READING.get()
+    if kept is None:
+        return build()
+    if key not in kept:
+        kept[key] = build()
+    return kept[key]

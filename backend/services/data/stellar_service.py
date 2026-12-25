@@ -17,6 +17,7 @@ import os
 import threading
 import time
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -262,6 +263,37 @@ def _overlay_reference_image_path(target: Any, default_configuration_id: str | N
     return newest_stack_path(target, spectral=False, default_configuration_id=default_configuration_id)
 
 
+_DARK_EDGE_SLACK = timedelta(minutes=2)
+"""A time this close to an end of the darkness is taken to be at it."""
+
+
+def observable_kind(
+    observable_from: str | None, observable_until: str | None, dark_from: datetime, dark_until: datetime
+) -> str:
+    """Say how an object's time lies in the darkness.
+
+    Parameters
+    ----------
+    observable_from, observable_until : `str` or `None`
+        The library's times (ISO 8601); both `None` when not tonight.
+    dark_from, dark_until : `datetime`
+        The darkness; during it, ``dark_from`` is the present moment.
+
+    Returns
+    -------
+    kind : `str`
+        ``"all_night"``, ``"until"`` (from the start of the dark), ``"from"``
+        (to its end), ``"between"`` or ``"not_tonight"``.
+    """
+    if observable_from is None or observable_until is None:
+        return "not_tonight"
+    at_start = datetime.fromisoformat(observable_from) - dark_from <= _DARK_EDGE_SLACK
+    at_end = dark_until - datetime.fromisoformat(observable_until) <= _DARK_EDGE_SLACK
+    if at_start:
+        return "all_night" if at_end else "until"
+    return "from" if at_end else "between"
+
+
 class StellarService:
     """Answer the app's star catalog, sky map and visibility requests."""
 
@@ -284,6 +316,8 @@ class StellarService:
         self._counts_cache = VersionedCache(maximum_entries=_COUNTS_CACHE_SIZE)
         self.astrometrics = astrometrics or Astrometrics(config)
         self._wayfinder = wayfinder
+        # When it was worked out, and the start and end of that darkness.
+        self._dark_kept: tuple[datetime, datetime, datetime] | None = None
         self._detected_field_objects = DetectedFieldObjects(self.astrometrics)
         self._detected_stars = DetectedStars(self.astrometrics)
         self._period_search_slots = threading.BoundedSemaphore(_MAXIMUM_CONCURRENT_PERIOD_SEARCHES)
@@ -1799,7 +1833,59 @@ class StellarService:
         report = self.wayfinder.planner.sky.get_visibility(
             resolved, time=time, until=end, include=include if include is not None else ["meridian"]
         )
-        return [entry.model_dump(mode="json") for entry in report.objects]
+        moment = datetime.fromisoformat(time) if time else None
+        return self._with_night_kind([entry.model_dump(mode="json") for entry in report.objects], moment)
+
+    def _with_night_kind(self, entries: list[dict], moment: datetime | None = None) -> list[dict]:
+        """Add how each object's time lies in the dark, for the apps' words.
+
+        Parameters
+        ----------
+        entries : `list` [`dict`]
+            `ObjectVisibility` records.
+        moment : `datetime`, optional
+            The moment they were worked out for. Defaults to now.
+
+        Returns
+        -------
+        entries : `list` [`dict`]
+            The same records, each with ``observable_kind`` (see
+            `observable_kind`). Unchanged when the dark span is not known.
+        """
+        moment = moment or datetime.now(UTC)
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=UTC)
+        dark = self._dark_span(moment) if entries else None
+        if dark is not None:
+            for entry in entries:
+                entry["observable_kind"] = observable_kind(
+                    entry.get("observable_from"), entry.get("observable_until"), max(dark[0], moment), dark[1]
+                )
+        return entries
+
+    def _dark_span(self, moment: datetime) -> tuple[datetime, datetime] | None:
+        """Give the darkness that is going on at a moment, or the next one.
+
+        Returns
+        -------
+        span : `tuple` [`datetime`, `datetime`] or `None`
+            Its start and end. `None` when the Sun does not get fully dark.
+        """
+        kept = self._dark_kept
+        if kept is not None and kept[0] <= moment < kept[2]:
+            return kept[1], kept[2]
+        report = self.wayfinder.planner.sky.get_visibility(
+            [_star_at("zenith", "zenith", 0.0, 0.0)],
+            time=moment.isoformat(),
+            until=(moment + timedelta(hours=36)).isoformat(),
+            step_min=15.0,
+        )
+        spans = report.night.astronomical_night if report.night is not None else []
+        if not spans:
+            return None
+        start, end = (datetime.fromisoformat(text) for text in (spans[0].start, spans[0].end))
+        self._dark_kept = (moment, start, end)
+        return start, end
 
     def get_target_status(self, target_id: str) -> dict:
         """Say where one target is in the sky now.
@@ -1832,4 +1918,4 @@ class StellarService:
             One `ObjectVisibility` per target listed, highest first.
         """
         report = self.wayfinder.planner.sky.get_visibility(clear_only=not all_targets)
-        return [entry.model_dump(mode="json") for entry in report.objects]
+        return self._with_night_kind([entry.model_dump(mode="json") for entry in report.objects])

@@ -6,11 +6,11 @@ straddles midnight correctly and both bounds fall on the twilight
 threshold as expected.
 """
 
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 
+from wayfindinglib.analytics.night_window import coming_dark, resolve_night_window
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
 from wayfindinglib.models.planning.planning_config import PlanningConfig
-from wayfindinglib.tasks.planning_tasks.night_window import resolve_night_window
 
 
 def _denver() -> SiteProfile:
@@ -74,4 +74,22 @@ def test_the_window_reaches_dawn_far_west_of_greenwich() -> None:
     """In winter, dawn in Denver comes after noon in Greenwich."""
     dusk, dawn = resolve_night_window(_denver(), date(2026, 12, 22))
     assert (dusk.day, dawn.day) == (23, 23)
-    assert dawn.hour == 13
+    assert dawn.hour == 12
+
+
+def test_a_night_that_never_gets_dark_is_not_empty() -> None:
+    """Far north in midsummer the darkest hours serve."""
+    dusk, dawn, is_fully_dark = coming_dark(62.0, -105.0, 0.0, datetime(2026, 6, 20, 20, tzinfo=UTC))
+
+    assert not is_fully_dark
+    assert timedelta(minutes=10) < dawn - dusk < timedelta(hours=8)
+
+
+def test_the_coming_dark_is_the_next_one_after_dawn() -> None:
+    """In the morning the night of that day is given."""
+    morning = datetime(2026, 12, 22, 16, tzinfo=UTC)
+
+    dusk, dawn, is_fully_dark = coming_dark(40.0, -105.0, 1600.0, morning)
+
+    assert is_fully_dark
+    assert morning < dusk < dawn

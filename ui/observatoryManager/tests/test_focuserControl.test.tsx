@@ -20,7 +20,7 @@ vi.mock('../../common/utils/emitToast', () => ({
 
 vi.mock('../../common/components/plotting/TimeSeriesPlot', () => ({ TimeSeriesPlot: () => null }));
 
-import { FocuserControl } from '../panels/FocuserControl';
+import { FocuserControl, REFOCUS_TIMEOUT_MS } from '../panels/FocuserControl';
 import { CameraPanel } from '../panels/CameraPanel';
 import { addTemperatureSample } from '../hooks/temperatureHistory';
 
@@ -106,6 +106,28 @@ describe('FocuserControl', () => {
         expect(emitToastMock).not.toHaveBeenCalled();
     });
 
+    /** Refocus asks the telescope and says so until it has finished. */
+    it('refocuses and shows Refocusing meanwhile', async () => {
+        let finish: (value: boolean) => void = () => {};
+        answerBackend(() => new Promise<boolean>((resolve) => { finish = resolve; }));
+        draw(<FocuserControl />);
+        await screen.findByText('1234');
+        fireEvent.click(screen.getByRole('button', { name: 'Refocus' }));
+        expect(callBackendMock).toHaveBeenCalledWith('telescope:refocus', {}, { timeoutMs: REFOCUS_TIMEOUT_MS });
+        expect((screen.getByRole('button', { name: 'Refocusing' }) as HTMLButtonElement).disabled).toBe(true);
+        expect((screen.getByRole('button', { name: 'Focus in' }) as HTMLButtonElement).disabled).toBe(true);
+        await act(async () => { finish(true); });
+        expect(await screen.findByRole('button', { name: 'Refocus' })).toBeTruthy();
+    });
+
+    /** A running session turns the moves off and leaves Refocus on. */
+    it('keeps Refocus on while the moves are off', async () => {
+        answerBackend();
+        draw(<FocuserControl disabled refocusDisabled={false} />);
+        await screen.findByText('1234');
+        expect((screen.getByRole('button', { name: 'Refocus' }) as HTMLButtonElement).disabled).toBe(false);
+    });
+
     /** Behind the command gate nothing can move, but reading the position is not commanding. */
     it('still shows the position when commands are disabled', async () => {
         answerBackend();
@@ -127,8 +149,9 @@ describe('Camera panel', () => {
         expect(screen.getByRole('heading', { name: 'Focus' })).toBeTruthy();
         expect(await screen.findByText('1234')).toBeTruthy();
         expect(screen.queryByTestId('command-gate')).toBeNull();
-        // Not built yet, so they are off even while commands are allowed.
-        for (const name of ['Refocus', 'Warm Up']) expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled, name).toBe(true);
+        expect((screen.getByRole('button', { name: 'Refocus' }) as HTMLButtonElement).disabled).toBe(false);
+        // Not built yet, so it is off even while commands are allowed.
+        expect((screen.getByRole('button', { name: 'Warm Up' }) as HTMLButtonElement).disabled).toBe(true);
     });
 
     /** A delegated focuser greys only the focuser. */

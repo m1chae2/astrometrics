@@ -4,7 +4,8 @@ Description: Before the first picture of a target the telescope moves, aligns
 and starts guiding, and before the first target of a night it also calibrates
 the guider, which takes much longer. Both times are measured while a session
 runs, from the first of those steps to the first picture, and kept in a small
-file, so that a night's time left holds them from the start.
+file, so that a night's time left holds them from the start. Before anything
+was measured, the usual times of the practice nights count.
 """
 
 import json
@@ -20,6 +21,14 @@ SETUP_STEPS = frozenset({"moving", "aligning", "focusing", "guiding"})
 KEPT_SAMPLES = 10
 """How many of the newest measurements count, so that the usual time follows
 the conditions."""
+
+
+FIRST_SETUP_S = 540.0
+"""What a night's first target usually takes, before one was measured. The
+library plans with the same value; a test compares them."""
+
+LATER_SETUP_S = 300.0
+"""What a later target usually takes, before one was measured."""
 
 
 class SetupClock:
@@ -41,6 +50,10 @@ class SetupClock:
         self._since: float | None = None
         self._is_ready = False
         self._is_first = True
+        self.taken_s: float | None = None
+        """What the target under way took to get ready."""
+        self.taken_by_target: dict[str, float] = {}
+        """What each target took since the program started."""
         if path is None or not path.is_file():
             return
         try:
@@ -66,6 +79,7 @@ class SetupClock:
             self._is_first = True
         if target_id != self._target:
             self._target, self._since, self._is_ready = target_id, None, False
+            self.taken_s = None
         if target_id is None or self._is_ready:
             return
         if step in SETUP_STEPS:
@@ -73,7 +87,9 @@ class SetupClock:
                 self._since = now_s
         elif step == "imaging":
             if self._since is not None:
-                self._keep(now_s - self._since)
+                self.taken_s = now_s - self._since
+                self.taken_by_target[target_id] = self.taken_s
+                self._keep(self.taken_s)
             self._is_ready = True
             self._is_first = False
 
@@ -89,8 +105,8 @@ class SetupClock:
         except OSError as error:
             logger.warning("The measured setup times could not be saved: %s", error)
 
-    def time_left_s(self, unfinished_ids: list[str], now_s: float) -> float | None:
-        """Estimate the setup time still to come.
+    def times_s(self, unfinished_ids: list[str], now_s: float) -> dict[str, float]:
+        """Estimate the setup time still to come for each target.
 
         Parameters
         ----------
@@ -101,16 +117,14 @@ class SetupClock:
 
         Returns
         -------
-        time_left_s : `float` or `None`
-            The usual time for each target not ready yet, less what the
-            current one has spent, or `None` before any measurement.
+        times_s : `dict` [`str`, `float`]
+            The usual time of each target not ready yet, less what the
+            current one has spent.
         """
-        if not (self._first or self._later):
-            return None
-        later_s = float(median(self._later or self._first))
-        first_s = float(median(self._first or self._later))
+        later_s = float(median(self._later or self._first or [LATER_SETUP_S]))
+        first_s = float(median(self._first or self._later or [FIRST_SETUP_S]))
         is_first = self._is_first
-        total_s = 0.0
+        times: dict[str, float] = {}
         # The target under way comes first, whatever its place in the plan.
         for target_id in sorted(unfinished_ids, key=lambda item: item != self._target):
             if target_id == self._target and self._is_ready:
@@ -119,5 +133,22 @@ class SetupClock:
             is_first = False
             if target_id == self._target and self._since is not None:
                 usual_s = max(usual_s - (now_s - self._since), 0.0)
-            total_s += usual_s
-        return total_s
+            times[target_id] = times.get(target_id, 0.0) + usual_s
+        return times
+
+    def time_left_s(self, unfinished_ids: list[str], now_s: float) -> float:
+        """Estimate all the setup time still to come.
+
+        Parameters
+        ----------
+        unfinished_ids : `list` [`str`]
+            The target of each observation with pictures left.
+        now_s : `float`
+            The clock `observe` is given.
+
+        Returns
+        -------
+        time_left_s : `float`
+            The sum of `times_s`.
+        """
+        return sum(self.times_s(unfinished_ids, now_s).values())

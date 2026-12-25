@@ -18,7 +18,8 @@ Published policies, as far as they are known:
 - ESA Gaia archive: no requests-per-second figure is published. The archive
   limits job size and run time instead. One request per second is a
   conservative estimate.
-- SkyBoT (IMCCE), the Astrometry.net web service and file downloads: no figure
+- SkyBoT (IMCCE), the Astrometry.net web service, the Open-Meteo forecast and
+  file downloads: no figure
   is published; one request per second per host.
 - The CDS TAP server that Siril asks for Gaia stars in a color calibration
   (``tapvizier.u-strasbg.fr``): the program only opens a connection to it, to
@@ -85,6 +86,9 @@ SKYBOT_TIMEOUT_SECONDS = 60.0
 # A solve on Astrometry.net's servers can run for minutes.
 ASTROMETRY_NET_TIMEOUT_SECONDS = 300.0
 DOWNLOAD_TIMEOUT_SECONDS = 60.0
+# The cloud forecast is a small answer that only fills a panel, so a slow
+# server is given up on quickly.
+OPEN_METEO_TIMEOUT_SECONDS = 5.0
 # Siril waited 2 min 24 s on this server when it did not answer (measured
 # 2026-11-23), and held the one Siril slot meanwhile. A server that answers
 # does so within a second, so a few seconds are enough to call it down.
@@ -141,6 +145,7 @@ ASTROMETRY_NET = OutsideService(
     "Astrometry.net", ("nova.astrometry.net",), timeout_seconds=ASTROMETRY_NET_TIMEOUT_SECONDS
 )
 DOWNLOADS = OutsideService("Downloads", ("downloads",), timeout_seconds=DOWNLOAD_TIMEOUT_SECONDS)
+OPEN_METEO = OutsideService("Open-Meteo", ("api.open-meteo.com",), timeout_seconds=OPEN_METEO_TIMEOUT_SECONDS)
 SIRIL_GAIA_CATALOG = OutsideService(
     "Siril Gaia catalog",
     ("tapvizier.u-strasbg.fr",),
@@ -150,5 +155,14 @@ SIRIL_GAIA_CATALOG = OutsideService(
 #: Every service by name.
 SERVICES: dict[str, OutsideService] = {
     service.name: service
-    for service in (SIMBAD, VIZIER, ESA_GAIA, SKYBOT, ASTROMETRY_NET, DOWNLOADS, SIRIL_GAIA_CATALOG)
+    for service in (
+        SIMBAD,
+        VIZIER,
+        ESA_GAIA,
+        SKYBOT,
+        ASTROMETRY_NET,
+        DOWNLOADS,
+        SIRIL_GAIA_CATALOG,
+        OPEN_METEO,
+    )
 }

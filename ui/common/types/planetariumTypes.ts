@@ -40,10 +40,8 @@ export interface PlanetariumSource {
   observableFrom?: string | null;
   /** When it next leaves them (ISO). */
   observableUntil?: string | null;
-  /** True when it is above 0 degrees and the horizon zone at its azimuth. */
-  clearOfHorizon?: boolean;
-  /** The telescope's altitude limits, read only when both times are empty. */
-  altitudeLimits?: import('../utils/observableText').AltitudeLimits | null;
+  /** How its time lies in the darkness, as the backend says; left out by an older backend. */
+  observableKind?: import('../utils/observableText').ObservableKind;
   /** Online catalog driver that produced this source. Undefined for local library sources. */
   catalogSource?: 'deep_stars' | 'hipparcos';
   /** Associated alignment attempt metadata when type === 'alignment'. */

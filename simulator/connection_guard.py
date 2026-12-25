@@ -14,6 +14,11 @@ connection that comes in to it. The backend refuses all of those but a
 phone's, and what a phone commands goes to the backend's own telescope, which
 here is the simulated one.
 A UDP socket with no peer (a listener) is not a connection and is skipped.
+
+There is one exception. In the simulator that the app starts for the user,
+the backend asks Open-Meteo for the cloud forecast, so the launcher takes
+secure web connections to that host's addresses out of the list
+(`without_forecast`). To know the addresses it looks the host name up.
 It needs no root rights and opens no connection itself.
 
 This guard sees a connection after it exists. It ends the session; it does
@@ -22,13 +27,87 @@ what prevent traffic. If ``ss`` itself fails, `non_loopback_connections`
 raises `OSError`, so the caller can count the failure and fail closed.
 """
 
+import ipaddress
 import re
+import socket
 import subprocess
 from pathlib import Path
 
 from astrometricslib.drivers import is_loopback_host
 
-__all__ = ["descendant_pids", "non_loopback_connections", "parse_ss_connections"]
+__all__ = [
+    "descendant_pids",
+    "forecast_addresses",
+    "non_loopback_connections",
+    "parse_ss_connections",
+    "without_forecast",
+]
+
+#: The host of the cloud forecast, and the only port it is asked on.
+FORECAST_HOST = "api.open-meteo.com"
+FORECAST_PORT = "443"
+
+
+def _plain_address(text: str) -> str:
+    """Write an address one way, so that two spellings of it compare equal.
+
+    Parameters
+    ----------
+    text : `str`
+        An IPv4 or IPv6 address, as ``ss`` or a name lookup gives it.
+
+    Returns
+    -------
+    address : `str`
+        Without brackets and zone, and an IPv4 address inside IPv6 as IPv4.
+        Text that is no address comes back as it is.
+    """
+    name = text.strip("[]").split("%")[0]
+    try:
+        address = ipaddress.ip_address(name)
+    except ValueError:
+        return name
+    return str(getattr(address, "ipv4_mapped", None) or address)
+
+
+def forecast_addresses() -> set[str]:
+    """Look up the addresses of the cloud forecast's host.
+
+    Returns
+    -------
+    addresses : `set` [`str`]
+        The addresses, empty when the name cannot be looked up.
+    """
+    try:
+        found = socket.getaddrinfo(FORECAST_HOST, int(FORECAST_PORT), type=socket.SOCK_STREAM)
+    except OSError:
+        return set()
+    return {_plain_address(str(entry[4][0])) for entry in found}
+
+
+def without_forecast(offending: list[str], addresses: set[str]) -> list[str]:
+    """Take the connections to the cloud forecast out of the list.
+
+    Parameters
+    ----------
+    offending : `list` [`str`]
+        Lines from `non_loopback_connections`.
+    addresses : `set` [`str`]
+        The addresses of the forecast's host.
+
+    Returns
+    -------
+    offending : `list` [`str`]
+        The lines that are not a TCP connection to one of those addresses on
+        the secure web port.
+    """
+    kept = []
+    for line in offending:
+        parts = line.split()
+        address, _, port = parts[5].rpartition(":")
+        if not (parts[0] == "tcp" and port == FORECAST_PORT and _plain_address(address) in addresses):
+            kept.append(line)
+    return kept
 
 
 def descendant_pids(root_pid: int) -> set[int]:

@@ -12,6 +12,7 @@ import importlib
 import inspect
 import re
 import typing
+from enum import Enum
 from typing import Any
 
 # In-memory cache for generated markdown content to avoid redundant reflection
@@ -146,7 +147,8 @@ def _short_annotation(annotation: Any) -> Any:
 def format_signature(function: Any, hide_private_return: bool = False) -> str:
     """Write a callable's signature with short type names.
 
-    Only the types are shortened; default values are printed as they are.
+    Only the types are shortened; default values are printed as they are, but a
+    member of an enumeration is printed as its value.
 
     Parameters
     ----------
@@ -172,7 +174,10 @@ def format_signature(function: Any, hide_private_return: bool = False) -> str:
     if hide_private_return and "_internal" in str(signature.return_annotation):
         signature = signature.replace(return_annotation=inspect.Signature.empty)
     parameters = [
-        parameter.replace(annotation=_short_annotation(parameter.annotation))
+        parameter.replace(
+            annotation=_short_annotation(parameter.annotation),
+            default=parameter.default.value if isinstance(parameter.default, Enum) else parameter.default,
+        )
         for parameter in signature.parameters.values()
     ]
     return str(

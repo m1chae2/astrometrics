@@ -57,6 +57,35 @@ recheck (10 s), so a shorter poll would not find it sooner.
 """
 
 
+class _LibraryFocus:
+    """Every call to the library about autofocus, in one place."""
+
+    def __init__(self, wayfinder: Any) -> None:
+        """Keep the Wayfinder whose observatory does the work."""
+        self._wayfinder = wayfinder
+
+    def refocus(self) -> None:
+        """Focus now, and return when the telescope has finished."""
+        self._wayfinder.observatory.imaging.refocus()
+
+    @staticmethod
+    def temperature_change_c(imaging: Any) -> float | None:
+        """Read the focuser temperature now minus the one at the last focus.
+
+        Parameters
+        ----------
+        imaging : `object`
+            The ``imaging`` part of the observatory's status.
+
+        Returns
+        -------
+        change_c : `float` or `None`
+            In degrees Celsius, or `None` when unknown.
+        """
+        change = getattr(imaging, "temperature_change_since_focus_c", None)
+        return float(change) if isinstance(change, int | float) else None
+
+
 def _short_filter(name: str | None) -> str | None:
     """Give the one short name of a filter, whatever the wheel calls it.
 
@@ -138,6 +167,7 @@ class TelescopeService:
         # False until the poll has reached the telescope once. Until then
         # the alerts are unknown, not empty.
         self._alerts_known = False
+        self._download_folder: Callable[[], str | None] = lambda: None
 
     def set_filter_alerts(self, filter_alerts: Callable[[], list[dict[str, str]]]) -> None:
         """Add the alerts about the filter to those the poll publishes.
@@ -148,6 +178,17 @@ class TelescopeService:
             Gives the alerts raised now (`WrongFilterWatch.alerts`).
         """
         self._filter_alerts = filter_alerts
+
+    def set_download_folder(self, download_folder: Callable[[], str | None]) -> None:
+        """Say which folder a finished frame belongs to, when not the target's.
+
+        Parameters
+        ----------
+        download_folder : callable
+            Gives the folder, such as ``"Dark"`` while a session takes its
+            darks, or `None` for the target's own.
+        """
+        self._download_folder = download_folder
 
     def set_session_step(self, session_step: Callable[[], str | None]) -> None:
         """Attach what says which step a running session is at.
@@ -361,7 +402,8 @@ class TelescopeService:
         except Exception:  # a status detail must never break the telescope poll
             logger.debug("Could not check for lost guiding", exc_info=True)
         if self._auto_download_service:
-            self._auto_download_service.on_camera_status(data.get("cameraStatus"), data.get("targetName"))
+            folder = self._download_folder() or data.get("targetName")
+            self._auto_download_service.on_camera_status(data.get("cameraStatus"), folder)
         return data
 
     def get_status(self) -> dict[str, Any]:
@@ -398,6 +440,7 @@ class TelescopeService:
                 "filter": _short_filter(imaging.current_filter),
                 "focuserPosition": imaging.focuser_position,
                 "cameraTemperature": imaging.camera_temperature,
+                "temperatureChangeSinceFocusC": _LibraryFocus.temperature_change_c(imaging),
             })
             if self._alignment_service:
                 self._alignment_service.note_last_alignment(mount.last_alignment_at)
@@ -423,6 +466,7 @@ class TelescopeService:
                 "humidity": "0.0",
                 "filter": "None",
                 "focuserPosition": 0,
+                "temperatureChangeSinceFocusC": None,
             }
 
         if data.get("connectionStatus") == "Disconnected":
@@ -739,6 +783,17 @@ class TelescopeService:
             return True
         except ValueError as e:
             raise InvalidArgumentError(str(e)) from e
+
+    def refocus(self) -> bool:
+        """Have the telescope focus now. A running session allows this.
+
+        Returns
+        -------
+        result : `bool`
+            `True` once the telescope has focused.
+        """
+        _LibraryFocus(self.wayfinder).refocus()
+        return True
 
     def get_focuser_position(self) -> int:
         """Get current focuser position via the high-level interface.

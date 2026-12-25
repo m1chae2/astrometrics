@@ -8,18 +8,19 @@ it takes. A night's group of observations is an
 observations in one night, each with its own plan and its own share of the
 frames.
 
-`status`, `reason`, `captured`, `remaining` and `frames` are worked out when an
+`status`, `reason`, `captured`, `remaining`, `missing_calibration` and
+`frames` are worked out when an
 observation is read, from the frames in the library. They are not stored. What
 is stored is `StoredObservation` (`stored_plan.py`).
 
-`ExposureRequest`, `DitherConfig` and `Framing` are the parts a script builds
-to make a plan.
+`ExposureRequest`, `DitherConfig`, `Framing` and `ObservationTiming` are the
+parts a script builds to make a plan.
 """
 
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
 from astrometricslib import FilterType, FrameRecord
 from wayfindinglib.models.planning.framing import Framing
@@ -32,6 +33,7 @@ __all__ = [
     "FrameType",
     "Observation",
     "ObservationPlan",
+    "ObservationTiming",
     "RemainingExposure",
     "RemainingTime",
     "Suggestion",
@@ -45,6 +47,19 @@ class FrameType(StrEnum):
     DARK = "DARK"
     FLAT = "FLAT"
     BIAS = "BIAS"
+
+
+class ObservationTiming(StrEnum):
+    """When an observation is to run."""
+
+    SOONEST = "SOONEST"
+    """After the target before it, or once it can be seen. No picture is taken
+    before full darkness."""
+    START_AT = "START_AT"
+    """The first picture not before a time; the move comes earlier."""
+    FINISH_BY = "FINISH_BY"
+    """Started early enough to be done by a time. An estimate: nothing is cut
+    off at that time."""
 
 
 class DitherConfig(BaseModel):
@@ -95,12 +110,31 @@ class ObservationPlan(BaseModel):
     minimum_altitude_deg: float | None = Field(
         default=None, ge=-90.0, le=90.0, description="The lowest altitude to photograph the target at."
     )
-    start_at: datetime | None = Field(
-        default=None, description="A fixed start, or `None` for as soon as possible."
+    timing: ObservationTiming = Field(default=ObservationTiming.SOONEST, description="When it is to run.")
+    timing_at: datetime | None = Field(
+        default=None, description="The time `timing` is about. `None` with ``SOONEST``."
     )
     framing: Framing | None = Field(
         default=None, description="Where the camera points, with any mosaic panels."
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _read_old_start(cls, data: object) -> object:
+        """Read a stored plan that has a fixed start under its old name.
+
+        Returns
+        -------
+        data : `object`
+            The values, with ``start_at`` as ``timing`` and ``timing_at``.
+        """
+        if not isinstance(data, dict) or "start_at" not in data:
+            return data
+        values = dict(data)
+        start = values.pop("start_at")
+        if start is not None and "timing" not in values:
+            values["timing"], values["timing_at"] = ObservationTiming.START_AT, start
+        return values
 
     @computed_field(description="The total planned exposure, in seconds.")
     @property
@@ -197,6 +231,12 @@ class Observation(BaseModel):
         default=None,
         description="What is left to take and how long it takes. `None` when nothing is left, "
         "or the plan has no exposures.",
+    )
+    missing_calibration: list[ExposureRequest] = Field(
+        default_factory=list,
+        description="The dark and flat rows that the library does not hold for the light rows and the plan "
+        "does not ask for, ready to be added to the plan. Empty when nothing is missing, or when it cannot "
+        "be told.",
     )
     performance: ObservationPerformance | None = Field(
         default=None,

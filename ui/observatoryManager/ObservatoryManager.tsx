@@ -158,6 +158,11 @@ export const ObservatoryManager: React.FC = () => {
             safetyDisabled={safetyDisabled}
             capabilityGates={capabilityGates}
             focuserGate={gateFor(ObservatoryCapability.AUTOFOCUS)}
+            // Refocus waits for the picture and the night goes on, so a session leaves it on.
+            refocusGate={{
+                disabled: !availability.canCommandCapability(ObservatoryCapability.AUTOFOCUS) || !isLive,
+                reason: !isLive ? liveOnlyReason : availability.reasonForCapability(ObservatoryCapability.AUTOFOCUS),
+            }}
             // The cooler is set as a raw device property.
             coolingGate={{
                 disabled: !canCommandAnything || !isLive || isSessionRunning, reason: commandsDisabledReason,

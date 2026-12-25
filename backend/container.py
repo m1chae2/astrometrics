@@ -74,6 +74,7 @@ class Container:
         self.alignment_service = None
         self.mosaic_service = None
         self.plan_service = None
+        self.cloud_forecast_service = None
         self.performance_service = None
         self.analysis_orchestrator = None
         self.job_repository = None
@@ -409,6 +410,12 @@ class Container:
             available_filters=self.config_service.get_available_filters,
         )
 
+        from backend.services.observatory.cloud_forecast import CloudForecastService
+
+        self.cloud_forecast_service = CloudForecastService(
+            self.config_service, night_times=self.plan_service.night_times
+        )
+
         from backend.services.observatory.guiding_judgment import main_pixel_limit_arcsec
         from backend.services.observatory.performance_service import PerformanceService
 
@@ -423,6 +430,7 @@ class Container:
             astrometrics_service=self.astrometrics_service,
         )
         self.telescope_service.set_session_step(self.target_imaging_executor.current_step)
+        self.telescope_service.set_download_folder(self.target_imaging_executor.dark_folder)
         filter_watch = WrongFilterWatch(
             lambda target: getattr(self.wayfinder.astrometrics.targets.get(target), "frames", [])
         )

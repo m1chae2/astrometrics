@@ -8,6 +8,10 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 
 The plan is two kinds of file: a schedule that lists the targets, and one list of exposures for each target. The app writes them to the telescope computer and asks Ekos to load and start them. Ekos gives up on a target after five failed tries and goes on with the next. The commands travel over D-Bus, the way one program on a Linux desktop asks another to do something.
 
+## Focus
+
+Ekos does the autofocus. The plan has it focus once after the first slew, and again only when the focuser temperature has changed by a set amount. Without an autofocus, Ekos counts the change from the temperature when it first read the sensor. The app can also ask for one, after the picture being taken. If that one fails, the night goes on at the old focus. The last good autofocus and the temperature now come from the analyze log.
+
 ## What is read
 
 1. **The analyze log.** It records where the mount pointed, the temperature, each finished or cancelled exposure, each autofocus run and the changes of the guider. The star size and shape are kept only when Ekos measured them. The right ascension and hour angle are left out, because Ekos writes them in mixed units.
@@ -21,6 +25,7 @@ Local times are changed to universal time. A damaged line is skipped, and the re
 | File | Purpose |
 | --- | --- |
 | `plan_files.py` | Writes the schedule and exposure files of a night |
+| `dark_files.py` | Writes the files that hold a night open for its dark frames |
 | `dbus_client.py` | Calls Ekos on this computer, or on the telescope computer over SSH |
 | `analyze_log_parser.py` | Reads the analyze log of a session |
 | `kstars_log_parser.py` | Reads the dithers from a KStars text log |

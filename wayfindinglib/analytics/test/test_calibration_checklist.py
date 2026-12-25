@@ -153,6 +153,7 @@ def _items(*rows: QualityMeasurement, dark: Any = DARK, flat: Any = FLAT) -> lis
         quality=SimpleNamespace(records=SimpleNamespace(query=_query_of([*STACK_ROWS, *rows]))),
         equipment=equipment_of("Scope"),
         calibration=SimpleNamespace(query=lambda kind: [{"dark": dark, "flat": flat}[kind]]),
+        config=SimpleNamespace(get_minimum_calibration_frames=lambda: 3),
     )
     items = CalibrationChecklist(library).items_for(TARGET)
     for item in items:
@@ -168,7 +169,14 @@ def test_a_fitting_dark_and_flat_leave_nothing_to_do() -> None:
 
 
 @pytest.mark.parametrize(
-    "change", [{"gain": 0}, {"exposure_s": 120.0}, {"sensor_temperature_c": 5.0}, {"frame_count": 0}]
+    "change",
+    [
+        {"gain": 0},
+        {"exposure_s": 120.0},
+        {"sensor_temperature_c": 5.0},
+        {"frame_count": 0},
+        {"frame_count": 1},
+    ],
 )
 def test_a_missing_dark_names_the_settings_to_take(change: dict[str, float]) -> None:
     """The item asks for the light frames' settings and temperature."""

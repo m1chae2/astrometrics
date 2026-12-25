@@ -11,7 +11,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 | `data/` | Targets with their stacks and frames, stars, images, links to a textbook, the constellation lines, and copies of deleted records |
 | `processing/` | Adding frames, stacking, the calibration frames, quality measurements and the job list |
 | `analysis/` | Runs astrometry, photometry and spectroscopy as one job |
-| `observatory/` | The telescope, cameras, guiding, night plan, advice and automatic downloads |
+| `observatory/` | The telescope, cameras, guiding, night plan, cloud forecast, advice and automatic downloads |
 | `infrastructure/` | Settings, messages to the app, security, backups, downloads from the telescope computer, and the order of the work |
 | `subject_resolver.py` | Finds the target, star or camera that an id names |
 | `rpc_protocol.py` | The form of requests and answers |

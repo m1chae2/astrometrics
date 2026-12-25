@@ -11,51 +11,8 @@
     padding-right: 0;
 }
 
-.target-planner__top-row {
-    display: flex;
-    gap: 8px;
-    flex: 1;
-    min-height: 0;
-}
-
-.target-planner__row {
-    display: flex;
-    gap: 8px;
-    width: 100%;
-    flex-shrink: 0;
-}
-
-.target-planner__row .panel {
-    --parameter-label-width: 50px;
-}
-
-.target-planner__row .target-details__grid {
-    grid-template-columns: 1fr;
-}
-
-/* The editor's fields and table are short, so its column has a set width and Last Image, which is
-   what is watched during a session, takes the rest. */
-.target-planner__left-column {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    flex: 0 0 clamp(360px, 24vw, 460px);
-    min-height: 0;
-}
-
-.target-planner__right-column {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-height: 0;
-}
-
-/* Left column of the editor: the Image Planner (Exposures and Dither tabs) is as tall as its
-   content, and the Image List under it takes the rest and scrolls inside itself. Last Image fills
-   the right column. */
-.target-planner__left-column > .target-planner__planner {
+/* One column: the Image Planner is as tall as its content, and Last Image takes the rest. */
+.target-planner > .target-planner__planner {
     flex: 0 0 auto;
 }
 
@@ -66,9 +23,25 @@
     overflow: visible;
 }
 
-.target-planner__left-column > .target-planner__image-list {
+.target-planner__last-image {
+    display: flex;
     flex: 1 1 0;
-    min-height: 120px;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.start-line .parameter {
+    width: auto;
+}
+
+/* The picture's box gives way, so the line under it is always inside the panel. */
+.target-planner__last-image .last-image-viewer__container {
+    min-height: 0;
+    flex: 1 1 0;
+}
+
+.target-planner__last-image .last-image-viewer__footer {
+    flex-shrink: 0;
 }
 
 /* The words shown in the planner when the observation has pictures. */
@@ -90,10 +63,7 @@
 .target-planner__frames {
     flex-basis: 100%;
     color: var(--text-muted);
-}
-
-.image-planner__action-fill {
-    flex: 1;
+    font-size: var(--small-font-size);
 }
 
 /* Target List Panel */
@@ -198,18 +168,67 @@
     font-size: var(--small-font-size);
 }
 
-/* Two fields a row where each half holds a label and the filter's name, else one. */
-.image-planner__grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
-    gap: 8px;
-    --parameter-label-width: 70px;
+/* A compact group of fields from the left, each with its label above, as wide as its content. It
+   wraps once in a narrow window. */
+.image-planner__fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-2);
 }
 
-.image-planner__actions {
+.image-planner__fields .image-planner__select {
+    width: 96px;
+}
+
+/* The first line, for the whole target, with a thin line under it. The labels are before their fields. */
+.image-planner__target {
     display: flex;
-    gap: 8px;
-    margin-top: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    margin-bottom: var(--space-2);
+    padding-bottom: var(--space-2);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.dither-line,
+.image-planner__buttons {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.dither-line {
+    --parameter-label-width: auto;
+}
+
+.dither-line .parameter {
+    width: auto;
+}
+
+.last-image-viewer__head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+/* The Start line: its label as wide as its word, and a time field wide enough for "12:00 PM". */
+.start-line {
+    --parameter-label-width: auto;
+}
+
+.start-line .parameter {
+    width: auto;
+}
+
+.start-line .start-line__time {
+    width: 120px;
+}
+
+.start-line__refusal {
+    color: var(--danger-red);
+    font-size: var(--small-font-size);
 }
 
 /* Mosaic Planner Sidebar Section */
@@ -233,58 +252,6 @@
 
 .mosaic-planner__actions {
     margin-top: 8px;
-}
-
-/* Image List: headers in sentence case as on the Observatory Manager, numbers on the right with
-   equal-width digits, and the edit and remove buttons at the end of each row. */
-.image-list-wrapper {
-    padding: 0;
-}
-
-.observation-manager .data-table th {
-    text-transform: none;
-    letter-spacing: normal;
-    font-size: var(--section-label-size);
-}
-
-.image-list__table td,
-.image-list__table th {
-    white-space: nowrap;
-}
-
-.image-list__number {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-}
-
-.image-list__table th.image-list__number {
-    text-align: right;
-}
-
-.image-list__actions {
-    width: 1%;
-    text-align: right;
-}
-
-.image-list__empty {
-    color: var(--text-muted);
-    text-align: center;
-    padding: var(--space-3);
-    cursor: default;
-}
-
-.image-list-info {
-    display: flex;
-    flex-direction: column;
-}
-
-/* The row buttons are shared ghost icon buttons; this rule only keeps them small. */
-.image-list__edit-btn,
-.image-list__remove-btn {
-    width: 24px;
-    height: 24px;
-    min-width: 24px;
-    padding: 0;
 }
 
 .no-data {
@@ -361,4 +328,12 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+/* A group for turning all the planner's fields off at once; it draws nothing itself. */
+.image-planner__form {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
 }

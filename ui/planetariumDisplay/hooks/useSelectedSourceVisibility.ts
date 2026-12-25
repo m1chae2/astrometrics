@@ -6,9 +6,9 @@
  * meridian. The answer is added to the selected object, so its card can show it.
  */
 
+import type { ObservableFields } from '../../common/utils/observableText';
 import React, { useEffect, useState } from 'react';
 import { callBackend } from '../../common/services/backendApi';
-import { altitudeLimitsOf } from '../../common/utils/observableText';
 import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import type { PlanetariumSource } from '../../common/types/planetariumTypes';
 
@@ -57,13 +57,6 @@ export const useSelectedSourceVisibility = (
           },
           { signal: controller.signal }
         );
-        // Only "all night" or "never" needs the telescope's limits to tell which.
-        const needsLimits = details?.[0]?.observable_from === null && details[0].observable_until === null;
-        const altitudeLimits = needsLimits
-          ? altitudeLimitsOf(await Promise.resolve(
-              callBackend('observatory:get_active_telescope', {}, { signal: controller.signal })
-            ).catch(() => undefined))
-          : null;
         if (active && details && details.length > 0) {
           setSelectedSource(prev => {
             if (!prev || prev.id !== selectedSource.id) return prev;
@@ -82,8 +75,7 @@ export const useSelectedSourceVisibility = (
               aboveHorizon: details[0].above_horizon,
               observableFrom: details[0].observable_from,
               observableUntil: details[0].observable_until,
-              clearOfHorizon: details[0].clear,
-              altitudeLimits
+              observableKind: (details[0] as ObservableFields).observable_kind
             };
           });
         }

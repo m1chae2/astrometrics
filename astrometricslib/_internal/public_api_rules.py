@@ -46,6 +46,7 @@ VERBS = frozenset({
     "compare",
     "find_stars",
     "suggest",
+    "schedule",
 })
 """The verbs a method name may be, on their own.
 
@@ -67,6 +68,7 @@ DEVICE_ACTIONS = frozenset({
     "pause",
     "skip",
     "move",
+    "refocus",
     "solve",
     "close",
 })

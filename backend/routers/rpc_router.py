@@ -96,6 +96,7 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "telescope:abort_motion": ("telescope_service", "abort_motion"),
     "telescope:focus_move": ("telescope_service", "focus_move"),
     "telescope:get_focuser_position": ("telescope_service", "get_focuser_position"),
+    "telescope:refocus": ("telescope_service", "refocus"),
     "telescope:manual_move": ("telescope_service", "manual_move"),
     "telescope:park": ("target_imaging_executor", "park_telescope"),
     "telescope:set_filter": ("telescope_service", "set_filter"),
@@ -252,10 +253,13 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # A write to the package sends the `plan:changed` event, a write to an
     # observation `observations:changed`; a stale `expected_revision` answers
     # with the `conflict` error and the current revision in its details.
-    "plan:current_package": ("plan_service", "current_package"),
+    "plan:current_package": ("plan_service", "read_current_package"),
     "plan:edit_package": ("plan_service", "edit_package"),
     "plan:add_to_tonight": ("plan_service", "add_to_tonight"),
-    "plan:list_observations": ("plan_service", "list_observations"),
+    "plan:schedule": ("plan_service", "schedule"),
+    "plan:get_outlook": ("plan_service", "get_outlook"),
+    "plan:get_clouds": ("cloud_forecast_service", "get_clouds"),
+    "plan:list_observations": ("plan_service", "read_observations"),
     "plan:create_observation": ("plan_service", "create_observation"),
     "plan:plan_again": ("plan_service", "plan_again"),
     "plan:edit_observation": ("plan_service", "edit_observation"),
@@ -513,6 +517,7 @@ LIBRARY_WRITE_METHODS: dict[str, str | None] = {
     # Planning and control records (the services send their own events)
     "plan:edit_package": None,
     "plan:add_to_tonight": None,
+    "plan:schedule": None,
     "plan:create_observation": None,
     "plan:plan_again": None,
     "plan:edit_observation": None,

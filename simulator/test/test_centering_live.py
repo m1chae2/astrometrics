@@ -71,12 +71,14 @@ def test_centering_syncs_the_mount_with_the_correct_units(
             )
             time.sleep(1.0)
             session = observatory._context.driver
-            if keeps_side:
-                # From its start on the horizon the way there could dip.
-                observatory.mount.slew(SkyPosition(ra_deg=(sidereal_deg + 45.0) % 360.0, dec_deg=40.0))
+            # From where the simulator starts the way down could dip.
+            declinations = (support.NEAR_POLE_DEC, 40.0) if keeps_side else (support.NEAR_POLE_DEC,)
+            for declination in declinations:
+                observatory.mount.slew(SkyPosition(ra_deg=(sidereal_deg + 45.0) % 360.0, dec_deg=declination))
                 time.sleep(1.0)
                 while session.is_mount_slewing():
                     time.sleep(0.5)
+            if keeps_side:
                 monkeypatch.setattr(MotionGate, "_pier_side", lambda self, device_name: "WEST")
             with (
                 patch.object(session, "sync_coordinates", wraps=session.sync_coordinates) as sync,

@@ -205,7 +205,8 @@ _LOCKED_METHODS = frozenset({
     "imaging:stop_capture",
 })
 """The app's commands that a running session refuses. Stopping a move
-(``telescope:abort_motion``, ``telescope:alignment_stop``) is never refused."""
+(``telescope:abort_motion``, ``telescope:alignment_stop``) is never refused,
+and nor is ``telescope:refocus``, which waits for the picture and goes on."""
 
 _LOCKED_LIBRARY_PATHS = frozenset({
     "observatory.run",
@@ -293,7 +294,7 @@ def is_plan_change(method: str, params: dict[str, Any], tonight_ids: set[str]) -
         `True` for adding to tonight, reordering or removing, and editing or
         deleting an observation of tonight.
     """
-    if method in ("plan:add_to_tonight", "plan:edit_package"):
+    if method in ("plan:add_to_tonight", "plan:edit_package", "plan:schedule"):
         return True
     if method == "plan:edit_observation":
         return str(params.get("observation_id")) in tonight_ids

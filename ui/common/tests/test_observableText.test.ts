@@ -1,49 +1,32 @@
 /**
  * @file test_observableText.test.ts
- * @description Tests of the phrase that says when an object is within the altitude limits.
+ * @description Tests of the phrase that says when an object can be observed in the night.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { altitudeLimitsOf, observableText } from '../utils/observableText';
-import type { Telescope } from '../types/backendTypes';
-
-const limits = { min: 30, max: 80 };
-const neither = { observable_from: null, observable_until: null, clear: true, altitude_deg: 50 };
+import { observableText } from '../utils/observableText';
 
 describe('observableText', () => {
     beforeEach(() => { vi.stubEnv('TZ', 'America/Denver'); });
     afterEach(() => { vi.unstubAllEnvs(); });
 
-    it('writes the local time it leaves the limits or comes within them', () => {
-        expect(observableText({ ...neither, observable_until: '2026-12-24T09:50:00Z' }, limits))
-            .toBe('Until 2:50 AM');
-        // The coming in is written even when the leaving is known too.
-        expect(observableText(
-            { observable_from: '2026-12-24T04:15:00+00:00', observable_until: '2026-12-24T09:50:00Z' }, limits
-        )).toBe('From 9:15 PM');
-    });
+    const from = '2026-12-25T03:11:00Z';
+    const until = '2026-12-25T09:10:00Z';
 
     it.each([
-        ['within them', {}, 'Up all night'],
-        ['under the minimum', { altitude_deg: 12 }, 'Too low all night'],
-        ['behind the horizon', { clear: false }, 'Too low all night'],
-        ['over the maximum', { altitude_deg: 85 }, 'Too high all night'],
-    ])('tells the cases with no time apart: %s', (_, changes, expected) => {
-        expect(observableText({ ...neither, ...changes }, limits)).toBe(expected);
+        ['all_night', /^All night$/],
+        ['until', /^Until 2:10\sAM$/],
+        ['from', /^From 8:11\sPM$/],
+        ['between', /^8:11\sPM – 2:10\sAM$/],
+    ] as const)('says %s', (kind, expected) => {
+        expect(observableText({ observable_from: from, observable_until: until, observable_kind: kind })).toMatch(expected);
     });
 
-    it('says nothing for an older backend or for unknown limits', () => {
-        expect(observableText({ clear: true, altitude_deg: 50 }, limits)).toBeNull();
-        expect(observableText(neither, null)).toBeNull();
+    it('says not tonight', () => {
+        expect(observableText({ observable_from: null, observable_until: null, observable_kind: 'not_tonight' }))
+            .toBe('Not tonight');
     });
-});
 
-describe('altitudeLimitsOf', () => {
-    const telescope = { altitude_limits_enabled: true, min_altitude_deg: -90, max_altitude_deg: 80 } as Telescope;
-
-    it('never goes below the horizon and ignores limits that are off', () => {
-        expect(altitudeLimitsOf(telescope)).toEqual({ min: 0, max: 80 });
-        expect(altitudeLimitsOf({ ...telescope, altitude_limits_enabled: false })).toEqual({ min: 0, max: 90 });
-        expect(altitudeLimitsOf(null)).toEqual({ min: 0, max: 90 });
-        expect(altitudeLimitsOf(undefined)).toBeNull();
+    it('says nothing for an older backend', () => {
+        expect(observableText({ observable_from: null, observable_until: null })).toBeNull();
     });
 });

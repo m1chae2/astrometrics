@@ -30,6 +30,8 @@ export interface CameraPanelProps {
     cooling: CapabilityGate;
     /** Whether the focuser may be moved, and why not. */
     focuser: CapabilityGate;
+    /** Whether Refocus may be pressed, which a running session leaves on. `focuser` when left out. */
+    refocus?: CapabilityGate;
     /** Whether the filter may be changed, and why not. */
     filter: CapabilityGate;
 }
@@ -39,7 +41,7 @@ export interface CameraPanelProps {
  * @param props See {@link CameraPanelProps}.
  * @return The panel.
  */
-export const CameraPanel: React.FC<CameraPanelProps> = ({ cooling, focuser, filter }) => {
+export const CameraPanel: React.FC<CameraPanelProps> = ({ cooling, focuser, refocus = focuser, filter }) => {
     const history = useTemperatureHistory();
     const lines = useMemo(() => TEMPERATURE_LINES
         .filter(({ key }) => history.some((sample) => sample[key] !== null))
@@ -80,7 +82,7 @@ export const CameraPanel: React.FC<CameraPanelProps> = ({ cooling, focuser, filt
                 <section className="camera-panel__section" aria-labelledby="camera-focus-heading">
                     <h4 id="camera-focus-heading" className="limits-tab__heading">Focus</h4>
                     <CommandGate disabled={focuser.disabled} reason={focuser.reason}>
-                        <FocuserControl disabled={focuser.disabled} />
+                        <FocuserControl disabled={focuser.disabled} refocusDisabled={refocus.disabled} />
                     </CommandGate>
                     <CommandGate disabled={filter.disabled} reason={filter.reason}>
                         <FilterControl disabled={filter.disabled} />

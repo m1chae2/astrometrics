@@ -37,7 +37,7 @@ Telescope Control has three tabs: Mount, Manual and Limits.
 | --- | --- |
 | Cooling | The sensor temperature of the main camera, with Changing, Steady or Off, and the cooler power when the camera reports it. Set sends the temperature to hold, from -30 to 30 °C. The camera itself decides how fast it cools. Cooler On and Cooler Off switch the cooler. Warm Up, in the title bar, is not available yet |
 | Filter | The filter in place. Pick another one to turn the filter wheel. A dash means that there is no filter wheel |
-| Focus | The focuser position and temperature. In and Out move the focuser by the number of steps chosen in Step size. Refocus is not available yet |
+| Focus | The focuser position and temperature. In and Out move the focuser by the number of steps chosen in Step size. Refocus has the telescope focus itself. During a session it waits for the picture being taken, and the session then goes on |
 | Temperature graph | The temperatures of the camera and the focuser since the app was opened. A straight line for the camera means that it holds its temperature. A line ends when its device stops reporting. After 3 minutes with no temperature at all, the graph is hidden |
 
 ## Guiding panels

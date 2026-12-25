@@ -243,9 +243,12 @@
   margin: 0;
 }
 
-/* Only the spacing above the Details button; the look comes from Button. */
-.planetarium-info-card__details-button {
-  margin-top: var(--space-2);
+/* Details is a drawer: its button and table share a shade a step from the card's, over the full width. */
+.planetarium-info-card__drawer {
+  margin: var(--space-3) -16px -16px;
+  padding: var(--space-1) 16px var(--space-2);
+  background-color: var(--surface-hover);
+  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
 }
 
 .planetarium-info-card__table {

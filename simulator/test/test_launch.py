@@ -17,12 +17,16 @@ import textwrap
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from simulator import launch
+from astrometricslib._internal.drivers.outside_services import OPEN_METEO
+from astrometricslib.foundation import offline
+from simulator import connection_guard, launch
 from simulator.launch import (
     GUARD_EXIT_CODE,
     LOCKED_EXIT_CODE,
@@ -710,6 +714,113 @@ def test_the_simulated_backend_child_gets_the_offline_backstop_flag(tmp_path: Pa
     rig = Rig(tmp_path, "exit:0", SIMULATED)
     assert rig.launcher().run() == 0
     assert rig.starts()[0]["environment"]["ASTROMETRICS_OFFLINE"] == "1"
+
+
+def test_the_apps_own_start_lets_the_cloud_forecast_through(tmp_path: Path) -> None:
+    """Only then does the simulated backend get the forecast value."""
+    rig = Rig(tmp_path, "exit:0", SIMULATED)
+    assert rig.launcher(allow_cloud_forecast=True).run() == 0
+    assert rig.starts()[0]["environment"]["ASTROMETRICS_OFFLINE"] == "cloud-forecast"
+
+
+def test_a_failed_simulator_stays_fully_offline(tmp_path: Path) -> None:
+    """The offline world of a failed start gets no exception."""
+    rig = Rig(tmp_path, "exit:0", SIMULATED)
+
+    def failed(root: Path, environ: dict[str, str]) -> World:
+        """Give the offline world of a failed start.
+
+        Returns
+        -------
+        world : `World`
+            A world with no telescope.
+        """
+        return replace(rig.world(root, environ), source=NO_TELESCOPE, error="it broke")
+
+    assert rig.launcher(allow_cloud_forecast=True, world_builder=failed).run() == 0
+    assert rig.starts()[0]["environment"]["ASTROMETRICS_OFFLINE"] == "1"
+
+
+def test_a_launcher_started_offline_stays_fully_offline(tmp_path: Path) -> None:
+    """An offline launcher passes no exception on."""
+    rig = Rig(tmp_path, "exit:0", SIMULATED)
+    rig.environ["ASTROMETRICS_OFFLINE"] = "1"
+    assert rig.launcher(allow_cloud_forecast=True).run() == 0
+    assert rig.starts()[0]["environment"]["ASTROMETRICS_OFFLINE"] == "1"
+
+
+@pytest.mark.parametrize(("arguments", "allowed"), [([], False), (["--cloud-forecast"], True)])
+def test_the_forecast_is_asked_for_only_by_option(
+    monkeypatch: pytest.MonkeyPatch, arguments: list[str], allowed: bool
+) -> None:
+    """The command line decides whether the launcher allows the forecast."""
+    made: list[dict] = []
+
+    def fake_launcher(**settings: object) -> object:
+        """Keep the settings and give a launcher that does nothing.
+
+        Returns
+        -------
+        launcher : `object`
+            Its `run` gives 0.
+        """
+        made.append(settings)
+        return SimpleNamespace(run=lambda: 0)
+
+    monkeypatch.setattr(launch, "Launcher", fake_launcher)
+    monkeypatch.setattr(launch, "install_signal_handlers", lambda _launcher: None)
+
+    assert launch.main(arguments) == 0
+    assert made[0]["allow_cloud_forecast"] is allowed
+
+
+def test_the_launcher_names_the_value_the_library_reads() -> None:
+    """The two spellings of the forecast value and host agree."""
+    assert launch.OFFLINE_BUT_FORECAST == offline._OFFLINE_BUT_FORECAST
+    assert (connection_guard.FORECAST_HOST,) == OPEN_METEO.hosts
+
+
+def test_only_the_forecast_host_is_let_through_the_guard() -> None:
+    """Another address, another port and a UDP socket still count."""
+    lines = [
+        'tcp ESTAB 0 0 10.0.0.2:5555 192.0.2.7:443 users:(("p",pid=1,fd=3))',
+        'tcp ESTAB 0 0 [::1]:5555 [::ffff:192.0.2.7]:443 users:(("p",pid=1,fd=3))',
+        'tcp ESTAB 0 0 10.0.0.2:5555 192.0.2.8:443 users:(("p",pid=1,fd=3))',
+        'tcp ESTAB 0 0 10.0.0.2:5555 192.0.2.7:80 users:(("p",pid=1,fd=3))',
+        'udp ESTAB 0 0 10.0.0.2:5555 192.0.2.7:443 users:(("p",pid=1,fd=3))',
+    ]
+    assert connection_guard.without_forecast(lines, {"192.0.2.7"}) == lines[2:]
+
+
+@pytest.mark.parametrize(("allowed", "status"), [(True, 0), (False, GUARD_EXIT_CODE)])
+def test_the_guard_lets_a_forecast_connection_pass_only_when_allowed(
+    tmp_path: Path, allowed: bool, status: int
+) -> None:
+    """The same connection ends a session that has no allowance."""
+    rig = Rig(tmp_path, "wait", SIMULATED)
+    line = 'tcp ESTAB 0 0 10.0.0.2:5555 192.0.2.7:443 users:(("p",pid=1,fd=3))'
+    looks: list[int] = []
+
+    def look(pid: int) -> list[str]:
+        """Report the connection and count the looks.
+
+        Returns
+        -------
+        offending : `list` [`str`]
+            The one line.
+        """
+        looks.append(pid)
+        return [line]
+
+    launcher = rig.launcher(
+        allow_cloud_forecast=allowed, connection_check=look, forecast_lookup=lambda: {"192.0.2.7"}
+    )
+    if allowed:
+        threading.Thread(
+            target=lambda: wait_for(lambda: len(looks) >= 3) and launcher.request_stop(), daemon=True
+        ).start()
+
+    assert launcher.run() == status
 
 
 def _world_with_phd2(rig: Rig, root: Path, environ: dict[str, str]) -> World:

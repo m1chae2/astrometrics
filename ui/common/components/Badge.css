@@ -189,3 +189,14 @@
     border-color: color-mix(in srgb, var(--accent-sky) 70%, transparent);
     color: var(--white);
 }
+
+/* A status chip on a tinted bar: its icon and word in white, with no background or border. */
+.badge.status-chip--plain {
+    border-color: transparent;
+    background: transparent;
+    color: var(--white);
+}
+
+.badge.status-chip--plain .badge__icon {
+    color: var(--white);
+}

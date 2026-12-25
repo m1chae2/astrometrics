@@ -39,7 +39,15 @@ from astropy.coordinates import AltAz, SkyCoord
 from astropy.time import Time
 
 from astrometricslib import CaptureSetting, FilterType, Target, Telescope
-from astrometricslib.parameters import resolve_parameter
+from astrometricslib.parameters import (
+    EvidenceStatus,
+    HardcodedKind,
+    ParameterRole,
+    ParameterSource,
+    TunedParameter,
+    resolve_parameter,
+)
+from wayfindinglib.analytics.night_window import resolve_night_window
 from wayfindinglib.analytics.result_quality.allowed_capture_values import (
     AllowedCaptureValues,
     allowed_capture_values_for_camera,
@@ -67,11 +75,11 @@ from wayfindinglib.analytics.result_quality.stack_frames import (
     read_stack_frames,
 )
 from wayfindinglib.astronomy.coordinate_transforms import earth_location
+from wayfindinglib.astronomy.solar_position import solar_altitude_deg
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
 from wayfindinglib.models.planning.observation import ExposureRequest, FrameType
 from wayfindinglib.models.planning.planning_config import PlanningConfig
 from wayfindinglib.models.planning.stored_plan import SuggestionRecord
-from wayfindinglib.tasks.planning_tasks.night_window import resolve_night_window
 from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
 from wayfindinglib.tasks.planning_tasks.visibility_tasks import effective_altitude_floor
 
@@ -86,6 +94,31 @@ _NEVER_SUGGESTED = {
     "calibration": "It is a calibration folder.",
 }
 """The kinds of target (`TargetObjectType` values) that are left out."""
+
+
+NOISE_RANGE_HALF_WIDTH = TunedParameter(
+    name="wayfinding.noise_range_half_width",
+    default=5.0,
+    unit="percent",
+    description="A forecast of less noise is shown as a range this many points to each side of it.",
+    role=ParameterRole.RECOMMENDATION,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("NGC 7331", "M 81"),
+)
+"""On 2026-12-25 the forecast was within 5 points in 13 of 19 cases on real
+stacks."""
+
+SMALL_NOISE_GAIN = TunedParameter(
+    name="wayfinding.small_noise_gain",
+    default=7.0,
+    unit="percent",
+    description="A forecast under this much less noise is said to be under 10 percent.",
+    role=ParameterRole.RECOMMENDATION,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+)
 
 
 class Verdict(StrEnum):
@@ -235,6 +268,14 @@ class NightSky:
     def __init__(self, night: str, site: SiteProfile, telescope: Telescope | None) -> None:
         dusk, dawn = resolve_night_window(site, date.fromisoformat(night))
         self.dusk, self.dawn = dusk.replace(tzinfo=UTC), dawn.replace(tzinfo=UTC)
+        midpoint = self.dusk + (self.dawn - self.dusk) / 2
+        self.is_fully_dark = (
+            solar_altitude_deg(
+                earth_location(site.latitude_deg, site.longitude_deg, site.elevation_m),
+                Time(midpoint.replace(tzinfo=None)),
+            )
+            <= PlanningConfig().twilight_sun_altitude_deg
+        )
         self._site = site
         self._lowest_deg, self._highest_deg = 0.0, 90.0
         if telescope is not None and telescope.altitude_limits_enabled:
@@ -545,8 +586,8 @@ class SuggestionForecast:
             return Outlook(
                 target.id,
                 Verdict.ENOUGH,
-                "More time barely helps: as much exposure again would lower the noise by only about "
-                f"{(1.0 - doubled.noise_ratio) * 100:.0f}%. {CHECK_CALIBRATION_TEXT}",
+                "More time barely helps: as much exposure again would give only "
+                f"{noise_words(doubled.noise_ratio)}. {CHECK_CALIBRATION_TEXT}",
             )
         length = stack.usual_exposure_s
         setting = dominant_setting([
@@ -584,9 +625,11 @@ class SuggestionForecast:
         more, now = (
             _duration_text(round(seconds / 60.0) * 60.0) for seconds in (count * length, stack.exposure_s)
         )
+        # The new exposures are as long as most of the stack's, the case in
+        # which the forecast was found to be close.
         reason = (
-            f"Another {more} of exposure would make the {thing} about "
-            f"{(1.0 - planned.noise_ratio) * 100:.0f}% less noisy. It has {now} now."
+            f"Another {more} of exposure would give the {thing} {noise_words(planned.noise_ratio)}. "
+            f"It has {now} now."
         )
         floor_known = stack.more_time_helps is not None
         if not floor_known:
@@ -619,6 +662,31 @@ class SuggestionForecast:
             configuration_id=configuration_id,
             stacked_at=stack.stack.created_at,
         )
+
+
+def noise_words(noise_ratio: float) -> str:
+    """Say how much less noise a forecast gives, as a range.
+
+    The forecast is not close enough for one number (see
+    `astrometricslib`'s noise forecast). The apps show the same ranges
+    (``backend/services/observatory/outlook.py``).
+
+    Parameters
+    ----------
+    noise_ratio : `float`
+        The noise afterwards over the noise now.
+
+    Returns
+    -------
+    words : `str`
+        Such as ``"20–30% less noise"``, or ``"under 10% less noise"``.
+    """
+    less = (1.0 - noise_ratio) * 100.0
+    if less < resolve_parameter(SMALL_NOISE_GAIN).value:
+        return "under 10% less noise"
+    side = resolve_parameter(NOISE_RANGE_HALF_WIDTH).value
+    low, high = (int(5 * round((less + step) / 5.0)) for step in (-side, side))
+    return f"{low}–{high}% less noise"
 
 
 def _fingerprint(use: str, stack: StackFrames) -> str:

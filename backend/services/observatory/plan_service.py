@@ -27,19 +27,72 @@ revision in its details. Tonight comes from the library's `observing_night_id`,
 never from the app.
 """
 
+import logging
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
 
 from astrometricslib import Target
 from astrometricslib.arguments import observing_night_id
-from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
-from backend.services.observatory.plan_views import label_observation, label_package
+from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
+from backend.services.observatory.kept_reads import KeptReads
+from backend.services.observatory.outlook import Outlook, outlook
+from backend.services.observatory.plan_views import NightEvent, label_observation, label_package
+from backend.services.observatory.run_times import Job, PastRun, SkySample, night_events, run_times
 from backend.services.subject_resolver import SubjectResolver
 from wayfindinglib import DitherConfig, ExposureRequest, Framing, Observation, ObservationPackage
+
+logger = logging.getLogger(__name__)
+
+OUTLOOKS_KEPT = 64
+"""How many answers about what exposures would add are kept."""
+
+SKY_STEP_MINUTES = 10.0
+"""The spacing of the altitudes a day is looked at with."""
+
+_LEFT_OUT_STARTS = ("Skipped by you", "Left out tonight")
+"""How the library's reason starts for a target the night will not come back
+to."""
+
+
+class RunProgress:
+    """What the session says about the run, for the expected times."""
+
+    def __init__(
+        self,
+        target_id: str | None = None,
+        setup_s: Callable[[list[str]], dict[str, float]] | None = None,
+        began: datetime | None = None,
+        is_running: bool = False,
+        step_label: str | None = None,
+        setup_done_s: float | None = None,
+        setup_taken_s: dict[str, float] | None = None,
+    ) -> None:
+        """Keep the parts.
+
+        Parameters
+        ----------
+        target_id : `str`, optional
+            The target being taken.
+        setup_s : callable, optional
+            Gives the setup time still to come by target.
+        began : `datetime`, optional
+            When the target being taken was started on.
+        is_running : `bool`, optional
+            Whether a session runs.
+        """
+        self.target_id = target_id
+        self.setup_s = setup_s
+        self.began = began
+        self.is_running = is_running
+        self.step_label = step_label
+        self.setup_done_s = setup_done_s
+        self.setup_taken_s = setup_taken_s or {}
+
 
 PLANNED_STATUSES = ("planned", "running", "complete", "incomplete")
 """The statuses of a package the user made. The library also suggests one."""
@@ -73,6 +126,57 @@ def _model_list(model: type, items: list[Any] | None, message: str) -> list[Any]
         raise InvalidArgumentError(message, details={"error": str(error)}) from error
 
 
+def _past_run(item: Any, setup_taken_s: dict[str, float]) -> PastRun:
+    """Give what is known of an observation that is not to be taken any more.
+
+    Returns
+    -------
+    run : `PastRun`
+        With the times of its pictures, when it has any.
+    """
+    captured = getattr(item, "captured", None)
+    if captured is None:
+        return PastRun(item.id)
+    return PastRun(
+        item.id,
+        getattr(captured, "started_at", None),
+        getattr(captured, "ended_at", None),
+        getattr(captured, "exposure_s", 0.0) or 0.0,
+        setup_taken_s.get(item.target_id),
+    )
+
+
+def _lights_left_s(observation: Observation) -> float:
+    """Give the time the pictures of the sky still take.
+
+    Darks are taken after all targets, so they count for no target's times.
+
+    Returns
+    -------
+    seconds : `float`
+        The time of the light rows left.
+    """
+    rows = getattr(observation.remaining, "exposures", None)
+    if rows is None:
+        return observation.remaining.time_s
+    planned = observation.plan.exposures
+    return sum(
+        left.time_s for row, left in zip(planned, rows, strict=False) if str(row.frame_type) == "LIGHT"
+    )
+
+
+_EXPECTED_TIMES = (
+    "expected_start_utc",
+    "expected_end_utc",
+    "problem_kind",
+    "problem_at_utc",
+    "problem_target",
+    "wait_kind",
+    "wait_until_utc",
+)
+"""The fields of an observation that follow the clock."""
+
+
 class PlanService:
     """Read and change the plan of a night, and announce each change."""
 
@@ -98,10 +202,101 @@ class PlanService:
             Gives the filters of the equipment in use. Without it, or with
             none set, filters are not checked.
         """
+        self._outlooks: dict[tuple, Outlook] = {}
         self.wayfinder = wayfinder
         self._available_filters = available_filters
         self._socket_manager = socket_manager
         self._refresh_worker = refresh_worker
+        self.run_progress: Callable[[], RunProgress] = RunProgress
+        """Set by the session, which knows how far the run is."""
+        self._nights: dict[datetime, dict[str, datetime]] = {}
+        self._sky: tuple[tuple[str, ...], datetime, dict[str, list[SkySample]]] | None = None
+        logs = getattr(getattr(wayfinder, "config", None), "get_logs_db_path", lambda: None)()
+        self._kept = KeptReads(
+            Path(logs).parent / "kept_plan_reads.json" if isinstance(logs, str) else None,
+            self._announce_read_again,
+        )
+
+    def read_current_package(self) -> ObservationPackage | None:
+        """Read tonight's package for the apps, at once after a start.
+
+        Returns
+        -------
+        package : `ObservationPackage` or `None`
+            As `current_package`. Right after a start it may be the one kept
+            by the last run, without expected times.
+        """
+
+        def dump(package: ObservationPackage | None) -> Any:
+            """Turn the package into plain data, without its times of day.
+
+            Returns
+            -------
+            data : `object`
+                The package, under the night it is for.
+            """
+            if package is None:
+                return {"night": None}
+            data = package.model_dump(mode="json")
+            for item in data["observations"]:
+                for name in _EXPECTED_TIMES:
+                    item[name] = None
+            return {"night": package.night, "package": data}
+
+        def load(data: Any) -> ObservationPackage | None:
+            """Turn kept data back into the package of tonight.
+
+            Returns
+            -------
+            package : `ObservationPackage`
+                The kept one.
+
+            Raises
+            ------
+            ValueError
+                If it is of another night.
+            """
+            if data.get("night") != observing_night_id(time.time()):
+                raise ValueError("The kept package is not tonight's.")
+            return ObservationPackage.model_validate(data["package"])
+
+        return self._kept.read("package", self.current_package, dump, load)
+
+    def read_observations(
+        self,
+        status: str | list[str] | None = None,
+        target: str | None = None,
+        night: str | None = None,
+        order_by: str | None = None,
+        limit: int | None = None,
+    ) -> list[Observation]:
+        """List observations for the apps, at once after a start.
+
+        Parameters
+        ----------
+        status, target, night, order_by, limit : optional
+            As `list_observations`.
+
+        Returns
+        -------
+        observations : `list` [`Observation`]
+            As `list_observations`. Right after a start they may be the ones
+            kept by the last run.
+        """
+        arguments = (status, target, night, order_by, limit)
+        return self._kept.read(
+            f"observations {arguments}",
+            lambda: self.list_observations(*arguments),
+            lambda found: [item.model_dump(mode="json") for item in found],
+            lambda data: [Observation.model_validate(item) for item in data],
+        )
+
+    def _announce_read_again(self) -> None:
+        """Tell the apps that the plan they were given may have been old."""
+        if self._socket_manager is None:
+            return
+        self._socket_manager.broadcast_ui_event_sync("plan:changed", {"changed": ["read"]})
+        self._socket_manager.broadcast_ui_event_sync("observations:changed", {"kind": "read"})
 
     def _target(self, target: str, *, from_catalog: bool = False) -> Target:
         """Turn the target name the app sent into the library target.
@@ -224,7 +419,303 @@ class PlanService:
             Reading never makes one.
         """
         package = self._tonight()
-        return None if package is None else label_package(package)
+        return None if package is None else self._as_the_apps_read(package)
+
+    def _as_the_apps_read(self, package: ObservationPackage) -> ObservationPackage:
+        """Give a package of tonight its labels and expected times.
+
+        Parameters
+        ----------
+        package : `ObservationPackage`
+            The library's record.
+
+        Returns
+        -------
+        package : `ObservationPackage`
+            The same values, with what only the apps need.
+        """
+        labeled = label_package(package)
+        night = self._night_times(datetime.now(UTC))
+        for name, moment in night.items():
+            setattr(labeled, name, moment)
+        self._add_run_times(labeled, night)
+        return labeled
+
+    def _add_run_times(self, package: ObservationPackage, night: dict[str, datetime] | None = None) -> None:
+        """Set the expected start, end and problem of each observation.
+
+        Parameters
+        ----------
+        package : `ObservationPackage`
+            Tonight's labeled package; its observations are changed.
+        night : `dict` [`str`, `datetime`], optional
+            The night's times, from `_night_times`.
+        """
+        unfinished = [
+            item
+            for item in package.observations
+            if item.status in ("planned", "running")
+            and not str(item.reason).startswith(_LEFT_OUT_STARTS)
+            and item.remaining is not None
+            and _lights_left_s(item) > 0
+        ]
+        progress = self.run_progress()
+        unfinished.sort(key=lambda item: item.target_id != progress.target_id)
+        setup = progress.setup_s([item.target_id for item in unfinished]) if progress.setup_s else {}
+        sky = self._sky_samples([item.target_id for item in unfinished])
+        lowest = self._lowest_altitude_deg()
+        jobs = []
+        for item in unfinished:
+            own = item.plan.minimum_altitude_deg
+            timing = getattr(item.plan, "timing", "SOONEST")
+            setup_s = setup.pop(item.target_id, 0.0)
+            floors = [value for value in (own, lowest) if value is not None]
+            jobs.append(
+                Job(
+                    observation_id=item.id,
+                    exposures_s=_lights_left_s(item),
+                    setup_s=setup_s,
+                    floor_deg=max(floors, default=0.0),
+                    sky=sky.get(item.target_id, []),
+                    began=progress.began if item.target_id == progress.target_id else None,
+                    target_id=item.target_id,
+                    timing=str(getattr(timing, "value", timing)),
+                    timing_at=getattr(item.plan, "timing_at", None),
+                    setup_done_s=(progress.setup_done_s or 0.0),
+                )
+            )
+        night = night or {}
+        times = run_times(
+            jobs,
+            datetime.now(UTC),
+            is_running=progress.is_running,
+            dark_starts=night.get("dark_starts_utc"),
+            dark_ends=night.get("dark_ends_utc"),
+        )
+        for item in unfinished:
+            expected = times.get(item.id)
+            if expected is not None:
+                item.expected_start_utc = expected.pictures_from or expected.start
+                item.expected_end_utc = expected.end
+                item.problem_kind = expected.problem_kind
+                item.problem_at_utc = expected.problem_at
+                item.problem_target = expected.problem_target
+                item.wait_kind = expected.wait_kind
+                item.wait_until_utc = expected.wait_until
+                item.gap_before_min = expected.gap_min
+        darks = getattr(package, "night_darks", [])
+        darks_left_s = sum(row.exposure_s * max(row.count - row.frames_taken, 0) for row in darks)
+        total_s = sum(row.exposure_s * row.count for row in darks)
+        events = night_events(
+            [item.id for item in unfinished],
+            times,
+            past=[
+                _past_run(item, progress.setup_taken_s)
+                for item in package.observations
+                if item not in unfinished
+            ],
+            left_s={item.id: _lights_left_s(item) for item in unfinished},
+            running_id=next((item.id for item in unfinished if item.target_id == progress.target_id), None),
+            step=progress.step_label,
+            darks_s=(darks_left_s or total_s) if darks else None,
+            darks_left=darks_left_s > 0,
+            is_running=progress.is_running,
+            dark_starts=night.get("dark_starts_utc"),
+            dark_ends=night.get("dark_ends_utc"),
+        )
+        package.night_events = [
+            NightEvent(
+                kind=event.kind,
+                state=event.state,
+                start_utc=event.start,
+                end_utc=event.end,
+                duration_s=event.duration_s,
+                observation_id=event.observation_id,
+                step=event.step,
+            )
+            for event in events
+        ]
+
+    def night_times(self) -> dict[str, datetime]:
+        """Give the Sun's times of the night that the plan shows.
+
+        Returns
+        -------
+        times : `dict` [`str`, `datetime`]
+            As `_night_times`.
+        """
+        return self._night_times(datetime.now(UTC))
+
+    def _night_times(self, now: datetime) -> dict[str, datetime]:
+        """Give the sunset, full darkness and sunrise of the night to come.
+
+        Parameters
+        ----------
+        now : `datetime`
+            The present moment. During a night, that night's times are given;
+            after its sunrise, the next night's.
+
+        Returns
+        -------
+        times : `dict` [`str`, `datetime`]
+            ``sunset_utc``, ``dark_starts_utc``, ``dark_ends_utc`` and
+            ``sunrise_utc``; one the night does not have is left out.
+        """
+        return self._times_after(self._night_noon(now))
+
+    def _night_noon(self, now: datetime) -> datetime:
+        """Give the local noon before the night that the plan shows.
+
+        Returns
+        -------
+        noon : `datetime`
+            That of the night in progress; after its sunrise, the next one's.
+        """
+        here = now.astimezone()
+        noon = here.replace(hour=12, minute=0, second=0, microsecond=0)
+        if here < noon:
+            noon -= timedelta(days=1)
+        sunrise = self._times_after(noon).get("sunrise_utc")
+        if sunrise is not None and sunrise < now:
+            noon += timedelta(days=1)
+        return noon
+
+    def _times_after(self, noon: datetime) -> dict[str, datetime]:
+        """Read the Sun's times of the day that follows a noon, once.
+
+        Returns
+        -------
+        times : `dict` [`str`, `datetime`]
+            As `_night_times`.
+        """
+        if noon in self._nights:
+            return self._nights[noon]
+        sky = getattr(self.wayfinder.planner, "sky", None)
+        if sky is None:
+            return {}
+        try:
+            report = sky.get_visibility(
+                [{"id": "point", "ra_deg": 0.0, "dec_deg": 0.0}],
+                time=noon,
+                until=noon + timedelta(hours=24),
+                step_min=SKY_STEP_MINUTES,
+            )
+        except (AstrometricsError, OSError, RuntimeError, ValueError) as error:
+            logger.debug("The night's times could not be worked out: %s", error)
+            return {}
+        names = {
+            ("-0.833", "down"): "sunset_utc",
+            ("-18", "down"): "dark_starts_utc",
+            ("-18", "up"): "dark_ends_utc",
+            ("-0.833", "up"): "sunrise_utc",
+        }
+        times: dict[str, datetime] = {}
+        for event in report.night.sun_events if report.night is not None else []:
+            altitude = event.event.split()[2]
+            name = names.get((altitude, event.going))
+            if name is not None:
+                times[name] = datetime.fromisoformat(event.time)
+        self._nights = {noon: times, **dict(list(self._nights.items())[:1])}
+        return times
+
+    def _lowest_altitude_deg(self) -> float | None:
+        """Read the telescope's lowest altitude, when its limits are on.
+
+        It comes from the equipment the plan is made for, in the settings, so
+        that reading the plan asks no device.
+
+        Returns
+        -------
+        altitude_deg : `float` or `None`
+            The limit, or `None` when off or not known.
+        """
+        try:
+            setup = self.wayfinder.astrometrics.equipment.get_default()
+        except (AttributeError, AstrometricsError, OSError, RuntimeError) as error:
+            logger.debug("The altitude limits are not known: %s", error)
+            return None
+        telescope = None if setup is None else setup.telescope
+        if telescope is None or not getattr(telescope, "altitude_limits_enabled", False):
+            return None
+        return float(telescope.min_altitude_deg)
+
+    def warm_sky(self) -> None:
+        """Work out tonight's altitudes of what may be added to the plan.
+
+        So that the first Add of a target does not wait for them.
+        """
+        waiting = self.wayfinder.planner.observations.query(status=["planned", "suggested"])
+        self._sky_samples([item.target_id for item in waiting])
+
+    def _sky_samples(self, target_ids: list[str]) -> dict[str, list[SkySample]]:
+        """Give the altitudes of the Sun and the targets for the night.
+
+        They run from the noon before the night to the noon after it, and are
+        kept for that night: they do not change with the plan or the clock.
+
+        Parameters
+        ----------
+        target_ids : `list` [`str`]
+            The targets.
+
+        Returns
+        -------
+        samples : `dict` [`str`, `list` [`SkySample`]]
+            By target id. A target with no position, or any target when the
+            site is not known, is left out.
+        """
+        key = tuple(sorted(set(target_ids)))
+        noon = self._night_noon(datetime.now(UTC))
+        kept = self._sky[2] if self._sky is not None and self._sky[1] == noon else {}
+        missing = [name for name in key if name not in kept]
+        if not missing:
+            return kept
+        sky = getattr(self.wayfinder.planner, "sky", None)
+        if sky is None:
+            return {}
+        found = {name: self.wayfinder.astrometrics.targets.get(name) for name in missing}
+        targets = [target for target in found.values() if target is not None and target.sky is not None]
+        # A target with no position is kept with none, so it is not read again.
+        samples: dict[str, list[SkySample]] = {**kept, **{name: [] for name in missing}}
+        if targets:
+            try:
+                report = sky.get_visibility(
+                    targets,
+                    time=noon,
+                    until=noon + timedelta(hours=24),
+                    step_min=SKY_STEP_MINUTES,
+                    include=["samples"],
+                )
+            except (AstrometricsError, OSError, RuntimeError, ValueError) as error:
+                logger.debug("The sky over tonight could not be worked out: %s", error)
+                return {}
+            for entry in report.objects:
+                rows = entry.span.samples if entry.span is not None else None
+                samples[entry.id] = [
+                    SkySample(datetime.fromisoformat(row.time), row.sun_altitude_deg, row.altitude_deg)
+                    for row in rows or []
+                ]
+        self._sky = (key, noon, samples)
+        return samples
+
+    def last_package(self) -> ObservationPackage | None:
+        """Read the newest package up to tonight.
+
+        A session that waits for its darks may be resumed the next day, when
+        tonight has no package of its own.
+
+        Returns
+        -------
+        package : `ObservationPackage` or `None`
+            The package, or `None` if none was ever made.
+        """
+        tonight = observing_night_id(time.time())
+        packages = [
+            package
+            for package in self.wayfinder.planner.packages.query(status=PLANNED_STATUSES)
+            if package.night <= tonight
+        ]
+        return label_package(max(packages, key=lambda item: item.night)) if packages else None
 
     def _tonight(self) -> ObservationPackage | None:
         """Read tonight's package as the library gives it.
@@ -301,6 +792,37 @@ class PlanService:
         self._refresh_worker.request(target_ids)
         return {"started": True}
 
+    def _refuse_time_outside_the_night(self, target_id: str, timing_at: str) -> None:
+        """Refuse a fixed time that has passed or is not in the dark.
+
+        Parameters
+        ----------
+        target_id : `str`
+            The observation's target, whose night is looked at.
+        timing_at : `str`
+            The time, as ISO 8601 text.
+
+        Raises
+        ------
+        InvalidArgumentError
+            If the time has passed, or the sky is not dark then. A time the
+            sky cannot be worked out for is taken as it is.
+        """
+        try:
+            moment = datetime.fromisoformat(timing_at)
+        except ValueError:
+            return  # The library refuses text that is no time.
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=UTC)
+        if moment <= datetime.now(UTC):
+            raise InvalidArgumentError("That time has passed.")
+        samples = self._sky_samples([target_id]).get(target_id, [])
+        # The minutes of one sample either side still count as dark.
+        near = [s for s in samples if abs((s.at - moment).total_seconds()) <= SKY_STEP_MINUTES * 60.0]
+        # A time in twilight is yours to choose; only daylight is refused.
+        if near and all(sample.sun_deg > 0.0 for sample in near):
+            raise InvalidArgumentError("That time is not in tonight's dark hours.")
+
     def _refuse_missing_filters(self, exposures: list[ExposureRequest]) -> None:
         """Refuse exposures through a filter the telescope does not have.
 
@@ -336,7 +858,8 @@ class PlanService:
         exposures: list[dict[str, Any]] | None,
         dither: dict[str, Any] | None,
         minimum_altitude_deg: float | None,
-        start_at: str | None,
+        timing: str | None,
+        timing_at: str | None,
         framing: dict[str, Any] | None,
     ) -> dict[str, Any]:
         """Turn the parts of a plan the app sent into the library's models.
@@ -349,8 +872,10 @@ class PlanService:
             How to dither.
         minimum_altitude_deg : `float` or `None`
             The lowest altitude.
-        start_at : `str` or `None`
-            A fixed start, as an ISO 8601 time.
+        timing : `str` or `None`
+            ``"SOONEST"``, ``"START_AT"`` or ``"FINISH_BY"``.
+        timing_at : `str` or `None`
+            The time of ``START_AT`` or ``FINISH_BY``, as ISO 8601.
         framing : `dict` or `None`
             The field center, camera rotation and mosaic panels.
 
@@ -368,8 +893,10 @@ class PlanService:
             values["dither"] = _model_list(DitherConfig, [dither], message)[0]
         if minimum_altitude_deg is not None:
             values["minimum_altitude_deg"] = minimum_altitude_deg
-        if start_at is not None:
-            values["start_at"] = start_at
+        if timing is not None:
+            values["timing"] = timing
+        if timing_at is not None:
+            values["timing_at"] = timing_at
         if framing is not None:
             values["framing"] = _model_list(Framing, [framing], message)[0]
         return values
@@ -380,7 +907,8 @@ class PlanService:
         exposures: list[dict[str, Any]] | None = None,
         dither: dict[str, Any] | None = None,
         minimum_altitude_deg: float | None = None,
-        start_at: str | None = None,
+        timing: str | None = None,
+        timing_at: str | None = None,
         framing: dict[str, Any] | None = None,
         notes: str | None = None,
     ) -> Observation:
@@ -399,8 +927,10 @@ class PlanService:
             How to dither.
         minimum_altitude_deg : `float`, optional
             The lowest altitude to photograph the target at.
-        start_at : `str`, optional
-            A fixed start, as an ISO 8601 time.
+        timing : `str`, optional
+            ``"SOONEST"``, ``"START_AT"`` or ``"FINISH_BY"``.
+        timing_at : `str`, optional
+            The time to start at or to finish by, as ISO 8601.
         framing : `dict`, optional
             The field center, camera rotation and mosaic panels.
         notes : `str`, optional
@@ -411,7 +941,7 @@ class PlanService:
         observation : `Observation`
             The stored observation.
         """
-        values = self._plan_values(exposures, dither, minimum_altitude_deg, start_at, framing)
+        values = self._plan_values(exposures, dither, minimum_altitude_deg, timing, timing_at, framing)
         observation = self.wayfinder.planner.observations.create(
             self._target(target, from_catalog=True), notes=notes or "", **values
         )
@@ -449,7 +979,8 @@ class PlanService:
         exposures: list[dict[str, Any]] | None = None,
         dither: dict[str, Any] | None = None,
         minimum_altitude_deg: float | None = None,
-        start_at: str | None = None,
+        timing: str | None = None,
+        timing_at: str | None = None,
         framing: dict[str, Any] | None = None,
         notes: str | None = None,
         status: str | None = None,
@@ -468,8 +999,10 @@ class PlanService:
             The new dithering.
         minimum_altitude_deg : `float`, optional
             The new lowest altitude.
-        start_at : `str`, optional
-            The new fixed start, as an ISO 8601 time.
+        timing : `str`, optional
+            The new ``"SOONEST"``, ``"START_AT"`` or ``"FINISH_BY"``.
+        timing_at : `str`, optional
+            The new time to start at or to finish by, as ISO 8601.
         framing : `dict`, optional
             The new field center, camera rotation and mosaic panels.
         notes : `str`, optional
@@ -493,7 +1026,7 @@ class PlanService:
             If a delete comes with a change.
         """
         observations = self.wayfinder.planner.observations
-        changes = self._plan_values(exposures, dither, minimum_altitude_deg, start_at, framing)
+        changes = self._plan_values(exposures, dither, minimum_altitude_deg, timing, timing_at, framing)
         if notes is not None:
             changes["notes"] = notes
         if status is not None:
@@ -501,6 +1034,8 @@ class PlanService:
         if delete and changes:
             raise InvalidArgumentError("delete cannot be combined with a change.")
         observation = self._observation(observation_id, expected_revision)
+        if "timing_at" in changes:
+            self._refuse_time_outside_the_night(observation.target_id, changes["timing_at"])
         if delete:
             observations.delete(observation)
             self._announce_observation(observation, "deleted")
@@ -508,6 +1043,48 @@ class PlanService:
         observation = observations.update(observation, **changes)
         self._announce_observation(observation, status or "edited")
         return label_observation(observation)
+
+    def get_outlook(self, observation_id: str, exposures: list[dict] | None = None) -> Outlook:
+        """Say what an observation's picture rows would add to its target.
+
+        It is worked out only for the observation the app has opened, so that
+        reading the plan stays quick.
+
+        Parameters
+        ----------
+        observation_id : `str`
+            The observation.
+        exposures : `list` [`dict`], optional
+            The rows as the app shows them now. Left out, the stored ones.
+
+        Returns
+        -------
+        outlook : `Outlook`
+            One line for each filter.
+        """
+        observation = self._observation(observation_id)
+        requests = (
+            [ExposureRequest.model_validate(row) for row in exposures]
+            if exposures is not None
+            else observation.plan.exposures
+        )
+        rows = tuple(
+            (str(getattr(row.filter, "value", row.filter) or ""), float(row.exposure_s), int(row.count))
+            for row in requests
+            if str(getattr(row.frame_type, "value", row.frame_type)).upper() == "LIGHT"
+        )
+        astrometrics = self.wayfinder.astrometrics
+        target = astrometrics.targets.get(observation.target_id)
+        stacks = tuple(
+            (stack.configuration_id, str(stack.filter), stack.created_at)
+            for stack in getattr(target, "stacks", None) or []
+        )
+        key = (observation.target_id, observation.configuration_id, rows, stacks)
+        if key not in self._outlooks:
+            if len(self._outlooks) >= OUTLOOKS_KEPT:
+                self._outlooks.pop(next(iter(self._outlooks)))
+            self._outlooks[key] = outlook(astrometrics, target, observation.configuration_id, rows)
+        return self._outlooks[key]
 
     def add_to_tonight(self, observation_id: str) -> ObservationPackage:
         """Put an observation at the end of tonight's package.
@@ -537,7 +1114,19 @@ class PlanService:
             package = packages.update(current, observations=[*current.observations, observation])
         self._announce_package(package, "observations_changed")
         self._announce_observation(package.observations[-1], "planned")
-        return label_package(package)
+        return self._as_the_apps_read(package)
+
+    def schedule(self) -> ObservationPackage:
+        """Sort tonight's package for the least air mass, or build it.
+
+        Returns
+        -------
+        package : `ObservationPackage`
+            Tonight's package as stored.
+        """
+        package = self.wayfinder.planner.packages.schedule(night=observing_night_id(time.time()))
+        self._announce_package(package, "observations_changed")
+        return self._as_the_apps_read(package)
 
     def edit_package(
         self, package_id: str, observation_ids: list[str], expected_revision: int | None = None
@@ -577,7 +1166,7 @@ class PlanService:
         self._announce_package(changed, "observations_changed")
         for key in members.keys() - set(observation_ids):
             self._announce_observation(members[key], "edited")
-        return label_package(changed)
+        return self._as_the_apps_read(changed)
 
     def tick_checklist_item(
         self,
@@ -648,6 +1237,7 @@ class PlanService:
         change : `str`
             What the write did.
         """
+        self._kept.changed()
         if self._socket_manager is None:
             return
         self._socket_manager.broadcast_ui_event_sync(
@@ -664,6 +1254,7 @@ class PlanService:
         kind : `str`
             What the write did.
         """
+        self._kept.changed()
         if self._socket_manager is None:
             return
         self._socket_manager.broadcast_ui_event_sync(

@@ -9,11 +9,13 @@
  * is refused). The `observations:changed` socket event refreshes the lists (handler in ui/App.tsx).
  * Refusals are returned as text for the panel to show; they never become empty lists.
  */
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { callBackend } from '../../common/services/backendApi';
 import { OBSERVATIONS_QUERY_KEY, TONIGHT_PACKAGE_QUERY_KEY } from '../../common/queries/observationQueryKeys';
-import { DitherConfig, ExposureRequest, Observation } from '../../common/types/backendTypes';
+import { plainMessage, revisionConflict } from '../observationModel';
+import { inOrder } from './changeQueue';
+import { DitherConfig, ExposureRequest, Observation, ObservationTiming } from '../../common/types/backendTypes';
 
 /** The three lists of the library, each in the order the library returned it. */
 export interface ObservationLibraryLists {
@@ -58,6 +60,9 @@ export const useObservationLibrary = () => {
 export interface PlanFields {
     exposures?: ExposureRequest[];
     dither?: DitherConfig;
+    /** When to run, sent together with `timing_at`; Soonest has no time. */
+    timing?: ObservationTiming;
+    timing_at?: string;
 }
 
 /**
@@ -81,7 +86,9 @@ export const useObservationActions = () => {
             void queryClient.invalidateQueries({ queryKey: TONIGHT_PACKAGE_QUERY_KEY });
             return saved;
         } catch (error) {
-            setActionError(`${failureText}: ${(error as Error).message}`);
+            // A technical failure is not put on screen: the control shows that nothing changed.
+            const message = plainMessage(error);
+            if (message !== null) setActionError(`${failureText}: ${message}`);
             return null;
         }
     }, [queryClient]);
@@ -98,19 +105,39 @@ export const useObservationActions = () => {
         `Could not plan ${observation.target_id} again`
     ), [write]);
 
+    /** The revision each observation had after its last save here, which the next save builds on. */
+    const revisions = useRef<Map<string, number>>(new Map());
+
     /** Saves a changed plan with the revision the editor last saw. */
     const editObservation = useCallback((
         observationId: string,
         fields: PlanFields,
         expectedRevision: number | undefined
-    ) => write(
-        () => callBackend(
+    ) => {
+        /** Saves against one revision. */
+        const send = (revision: number | undefined) => callBackend(
             'plan:edit_observation',
-            { observation_id: observationId, ...fields, expected_revision: expectedRevision },
+            { observation_id: observationId, ...fields, expected_revision: revision },
             { silent: true }
-        ),
-        'Could not save the observation'
-    ), [write]);
+        );
+        return inOrder(() => write(async () => {
+            /** Sends and remembers the revision it gave. */
+            const save = async (revision: number | undefined) => {
+                const saved = await send(revision);
+                if (typeof saved?.revision === 'number') revisions.current.set(observationId, saved.revision);
+                return saved;
+            };
+            const known = revisions.current.get(observationId);
+            try {
+                return await save(known === undefined ? expectedRevision : Math.max(known, expectedRevision ?? 0));
+            } catch (error) {
+                // Changed since it was read: once more against the stored revision.
+                const current = revisionConflict(error);
+                if (typeof current !== 'number') throw error;
+                return save(current);
+            }
+        }, 'Could not save the observation'));
+    }, [write]);
 
     /** Deletes an observation with the revision last seen. */
     const deleteObservation = useCallback((observation: Observation) => write(

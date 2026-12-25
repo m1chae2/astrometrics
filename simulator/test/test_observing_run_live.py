@@ -38,6 +38,7 @@ from wayfindinglib.models.policy.delegation import (
     ObservatoryCapability,
 )
 from wayfindinglib.models.policy.safety import SafetyRule, SafetyRuleSet
+from wayfindinglib.tasks.execution_tasks import package_run
 
 pytestmark = support.needs_indi_simulators
 
@@ -241,6 +242,7 @@ def simulators(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Night]:
                 )
             # The Moon moves, so the library gives it no position.
             assert wayfinder.astrometrics.targets.create("Moon").sky is None
+            night.slew(-3.0, support.NEAR_POLE_DEC)
             night.slew(-3.0, 40.0)
             yield night
         finally:
@@ -250,7 +252,7 @@ def simulators(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Night]:
 
 
 @pytest.fixture
-def night(simulators: Night) -> Iterator[Night]:
+def night(simulators: Night, monkeypatch: pytest.MonkeyPatch) -> Iterator[Night]:
     """Give the simulators with an empty plan.
 
     Yields
@@ -258,6 +260,8 @@ def night(simulators: Night) -> Iterator[Night]:
     night : `Night`
         No exposure was noted yet.
     """
+    # These tests run at any time of day, so nothing waits for darkness.
+    monkeypatch.setattr(package_run, "_darkness", lambda _site: (None, ""))
     simulators.wayfinder.observatory._context.butler.change_plan(
         lambda records: (records.observations.clear(), records.packages.clear())
     )

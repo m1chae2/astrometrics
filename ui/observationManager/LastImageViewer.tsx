@@ -15,7 +15,12 @@ import { socketClient } from '../common/utils/socketClient';
 import './observationManager.css';
 
 import { Skeleton } from '../common/components/Skeleton';
-export const LastImageViewer: React.FC = () => {
+/**
+ * Shows the last picture.
+ * @param props ``actions`` are buttons for the panel's head, left of the stretch select.
+ * @return The panel.
+ */
+export const LastImageViewer: React.FC<{ actions?: React.ReactNode }> = ({ actions = null }) => {
     const [imageData, setImageData] = useState<string | null>(null);
     const [displayMode, setDisplayMode] = useState<DisplayMode>(DEFAULT_DISPLAY_MODE);
     // The FITS file itself, read in Linear mode so the viewer holds its pixel values.
@@ -71,7 +76,10 @@ export const LastImageViewer: React.FC = () => {
             title="Last Image"
             className="last-image-viewer"
             headerContent={
-                <DisplayModeSelect mode={displayMode} onChange={setDisplayMode} showLabel={false} />
+                <span className="last-image-viewer__head">
+                    {actions}
+                    <DisplayModeSelect mode={displayMode} onChange={setDisplayMode} showLabel={false} />
+                </span>
             }
         >
             <div className="last-image-viewer__container">

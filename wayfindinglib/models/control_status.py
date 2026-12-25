@@ -81,6 +81,13 @@ class ImagingStatus(BaseModel):
     filter_names: list[str] | None = Field(default=None, description="Filter wheel slot names, in order.")
     current_filter: str | None = Field(default=None, description="The filter in the beam now.")
     focuser_position: int | None = Field(default=None, description="Focuser position in steps.")
+    temperature_change_since_focus_c: float | None = Field(
+        default=None,
+        description=(
+            "The focuser temperature now minus the one at the last autofocus that worked, in degrees "
+            "Celsius. `None` when unknown."
+        ),
+    )
     camera_temperature: str | None = Field(
         default=None, description='The sensor temperature, such as "-10.0°C", or a dash if unknown.'
     )

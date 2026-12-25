@@ -13,16 +13,26 @@ of the planning owners; tests replace it to control the time.
 """
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from datetime import UTC, date, datetime
 from functools import partial
 from typing import Any
 
+from pydantic import BaseModel
+
 from astrometricslib import AppConfiguration, Astrometrics, Target
-from astrometricslib.drivers import read_data_versions
-from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
+from astrometricslib.arguments import Page
+from astrometricslib.drivers import VersionedCache, read_data_versions
+from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
+from wayfindinglib.analytics.data_versions import config_signs, equipment_signs, library_counter
 from wayfindinglib.analytics.frame_sharing import SetAsideFrames, TargetFrameReader
-from wayfindinglib.analytics.observation_reading import ObservationReader, PerformanceMeasure, fold_target_id
+from wayfindinglib.analytics.kept_observations import KeptObservations
+from wayfindinglib.analytics.observation_reading import (
+    ObservationReader,
+    PerformanceMeasure,
+    current_night,
+    fold_target_id,
+)
 from wayfindinglib.analytics.remaining_time import OverheadLookup, TelescopeNight
 from wayfindinglib.drivers.butler import DiskButler, PlanRecords
 
@@ -34,6 +44,39 @@ __all__ = [
     "observation_reader",
     "utc_now",
 ]
+
+_SOURCE_TABLES = (
+    "wayfinding_observation_sessions",
+    "ekos_session_contexts",
+    "guiding_runs",
+    "guiding_samples_bulk",
+    "guider_calibrations",
+    "focus_models",
+    "site_profiles",
+)
+"""The counters of ``wayfinding.db`` that what an observation shows is read
+from."""
+
+_KEPT_OBSERVATIONS = 4000
+"""How many read observations are kept: years of nights."""
+
+_PLAN_TABLES = (
+    "observations",
+    "night_packages",
+    "observation_packages",
+    "wayfinding_observation_sessions",
+    "ekos_session_contexts",
+    "guiding_runs",
+    "guiding_samples_bulk",
+    "guider_calibrations",
+    "focus_models",
+    "site_profiles",
+    "target_depth_goals",
+)
+"""The counters of ``wayfinding.db`` that a plan read watches."""
+
+_LIVE_DATA_SECONDS = 600
+"""How long a plan read may lag behind live guide samples."""
 
 
 def utc_now() -> datetime:
@@ -106,6 +149,10 @@ class PlanningContext:
         itself. `Wayfinder` puts the observatory's in, and it reads memory."""
         self.butler = butler
         self._astrometrics = astrometrics
+        self.read_cache = VersionedCache()
+        """Plan reads kept until what they are read from changes."""
+        self.observation_cache = VersionedCache(maximum_entries=_KEPT_OBSERVATIONS)
+        """Each observation read, kept until what it shows changes."""
         self._set_aside: SetAsideFrames | None = None
         self._overheads: tuple[int, OverheadLookup] | None = None
         self._sky_engine: Any = None
@@ -206,7 +253,32 @@ def observation_reader(context: PlanningContext, records: PlanRecords | None = N
         context.measure_performance,
         context.overheads,
         context.telescope_night(),
+        KeptObservations(context.observation_cache, partial(_observation_sources, context)),
     )
+
+
+def _observation_sources(context: PlanningContext) -> Hashable | None:
+    """Read the version of what every observation is read from.
+
+    The stored plan is not part of it: each observation takes its own records.
+
+    Returns
+    -------
+    version : `~collections.abc.Hashable` or `None`
+        `None` when it cannot be told.
+    """
+    try:
+        counters = context.butler.control_records.data_versions(_SOURCE_TABLES)
+        library = library_counter(context.astrometrics, "targets")
+        quality = library_counter(context.astrometrics, "quality")
+        signs = (equipment_signs(context.config), config_signs(context.config))
+        calibration = context.config.get_library_file_path("calibration_frames.json")
+        changed = calibration.stat().st_mtime_ns if calibration.is_file() else 0
+    except AttributeError, AstrometricsError, OSError, TypeError:
+        return None
+    if counters is None or library is None or quality is None:
+        return None
+    return (tuple(sorted(counters.items())), library, quality, signs, changed)
 
 
 def library_target(astrometrics: Any, target_id: str) -> Target:
@@ -233,3 +305,64 @@ def library_target(astrometrics: Any, target_id: str) -> Target:
     if target is None:
         raise NotFoundError(f"No target with id {target_id!r} in the library.", details={"target": target_id})
     return target
+
+
+def plan_version(context: PlanningContext) -> Hashable | None:
+    """Read everything that a plan read depends on, without reading the plan.
+
+    The write counters of both libraries say whether anything was written.
+    Live guide samples are written every few seconds, so they are not counted:
+    what they change is read again after `_LIVE_DATA_SECONDS`.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+
+    Returns
+    -------
+    version : `~collections.abc.Hashable` or `None`
+        Equal as long as a read would give the same answer. `None` when that
+        cannot be told, or a run of the app is taking pictures.
+    """
+    try:
+        counters = context.butler.control_records.data_versions(_PLAN_TABLES)
+        library = tuple(library_counter(context.astrometrics, kind) for kind in ("targets", "stars"))
+        quality = library_counter(context.astrometrics, "quality")
+        records = context.butler.read_plan()
+        signs = (equipment_signs(context.config), config_signs(context.config))
+        calibration = context.config.get_library_file_path("calibration_frames.json")
+        changed = calibration.stat().st_mtime_ns if calibration.is_file() else 0
+    except AttributeError, AstrometricsError, OSError, TypeError:
+        return None
+    is_running = any(run.is_open for item in records.observations.values() for run in item.runs)
+    if counters is None or None in library or quality is None or is_running:
+        return None
+    return (
+        tuple(sorted(counters.items())),
+        library,
+        quality,
+        signs,
+        changed,
+        current_night(utc_now()),
+        int(utc_now().timestamp() // _LIVE_DATA_SECONDS),
+        repr(context.telescope_night()),
+    )
+
+
+def own_page[Item: BaseModel](page: Page[Item]) -> Page[Item]:
+    """Give a caller its own records of a page that is kept.
+
+    Each record and its plan are copied, not every frame count and number
+    below them: a deep copy of a long list takes longer than the reader should.
+
+    Returns
+    -------
+    page : `Page`
+        The same values in new records.
+    """
+    items = []
+    for item in page.items:
+        plan = getattr(item, "plan", None)
+        items.append(item.model_copy(update={} if plan is None else {"plan": plan.model_copy(deep=True)}))
+    return Page(items=items, total=page.total, next_offset=page.next_offset)

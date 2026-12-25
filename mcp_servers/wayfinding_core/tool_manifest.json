@@ -65,6 +65,13 @@
       "interim_block": "",
       "note": "Commanding a device (mount, cameras, focuser, filter wheel, enclosure) is out of scope."
     },
+    "observatory_imaging_refocus": {
+      "tool_class": "actuate",
+      "category": "observatory-control",
+      "disposition": "drop",
+      "interim_block": "",
+      "note": "Commanding a device (mount, cameras, focuser, filter wheel, enclosure) is out of scope."
+    },
     "observatory_imaging_set_filter": {
       "tool_class": "actuate",
       "category": "observatory-control",
@@ -274,6 +281,13 @@
       "disposition": "keep",
       "interim_block": "",
       "note": ""
+    },
+    "planner_packages_schedule": {
+      "tool_class": "change-data",
+      "category": "planner",
+      "disposition": "withhold",
+      "interim_block": "",
+      "note": "The AI is read-only, so a tool that writes is not offered."
     },
     "planner_packages_update": {
       "tool_class": "change-data",

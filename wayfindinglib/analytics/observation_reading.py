@@ -26,13 +26,20 @@ oldest plan for the target that has no night yet and needs one of the frames,
 else a new observation with no plan.
 """
 
+import logging
 import uuid
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime, timedelta
+from functools import cached_property
+from statistics import median
+from typing import Any
 
 from astrometricslib import Astrometrics, FrameRecord
 from astrometricslib.arguments import observing_night_id
+from astrometricslib.exceptions import AstrometricsError
+from wayfindinglib.analytics.calibration_matching import filter_name, missing_calibration, read_number
+from wayfindinglib.analytics.capture_history import normalize_name
 from wayfindinglib.analytics.frame_sharing import (
     TargetFrameReader,
     count_rows,
@@ -43,6 +50,7 @@ from wayfindinglib.analytics.frame_sharing import (
     run_is_live,
     share_frames,
 )
+from wayfindinglib.analytics.kept_observations import KeptObservations
 from wayfindinglib.analytics.remaining_time import (
     OverheadLookup,
     TelescopeNight,
@@ -53,6 +61,7 @@ from wayfindinglib.analytics.result_quality.capture_overheads import CaptureOver
 from wayfindinglib.drivers.butler import DiskButler, PlanRecords
 from wayfindinglib.models.planning.observation import (
     CapturedFrames,
+    ExposureRequest,
     FrameType,
     Observation,
     RemainingExposure,
@@ -75,6 +84,8 @@ __all__ = [
     "fold_target_id",
     "record_captured_observations",
 ]
+
+logger = logging.getLogger(__name__)
 
 IMAGING_NOW_WINDOW_SECONDS = 600.0
 """An observation is being taken when its newest frame began this recently.
@@ -214,6 +225,18 @@ def _is_done(observation: StoredObservation, share: Sequence[FrameRecord]) -> bo
     return all(count >= row.count for row, count in zip(exposures, taken, strict=True))
 
 
+def _whole(value: object) -> int | None:
+    """Read a camera setting as a whole number.
+
+    Returns
+    -------
+    number : `int` or `None`
+        `None` when there is none, or it is below zero.
+    """
+    number = None if value is None else read_number(value)
+    return None if number is None or number < 0 else int(number)
+
+
 class ObservationReader:
     """Read observations and packages with their frames, counts and status.
 
@@ -246,7 +269,9 @@ class ObservationReader:
         measure_performance: PerformanceMeasure | None = None,
         overheads: Callable[[float], CaptureOverheads] | None = None,
         telescope: TelescopeNight | None = None,
+        kept: KeptObservations | None = None,
     ) -> None:
+        self._kept = kept
         self.records = records
         self._frames = frames
         self._now = now
@@ -254,6 +279,8 @@ class ObservationReader:
         self._overheads = overheads or OverheadLookup(list)
         self._telescope = telescope
         self._shares: dict[tuple[str, str], dict[str, list[FrameRecord]]] = {}
+        self._camera_names: dict[str | None, tuple[str, ...]] = {}
+        self._histories: dict[tuple[str, ...], tuple[int | None, int | None, float | None]] = {}
 
     def share_of(self, observation: StoredObservation) -> list[FrameRecord]:
         """Give the frames that belong to an observation.
@@ -313,6 +340,15 @@ class ObservationReader:
             telescope while it runs the night.
         """
         missing = missing_exposures(observation, self.share_of(observation))
+        if observation.night is not None:
+            # Darks never join a target: the calibration library counts them.
+            for index, row in enumerate(observation.plan.exposures):
+                if row.frame_type == FrameType.DARK and index in missing:
+                    left = min(missing[index], row.count - self._frames.darks_taken(observation.night, row))
+                    if left > 0:
+                        missing[index] = left
+                    else:
+                        del missing[index]
         readings = []
         if observation.skip_counts is not None and observation.night is not None:
             # What the telescope had taken at the skip, kept after the night.
@@ -338,6 +374,23 @@ class ObservationReader:
         for reading in readings:
             missing = with_telescope(missing, observation, of_target, reading)
         return missing
+
+    def _missing_pictures(self, observation: StoredObservation) -> list[int]:
+        """List the rows of sky pictures with frames still to take.
+
+        Parameters
+        ----------
+        observation : `StoredObservation`
+            The observation.
+
+        Returns
+        -------
+        rows : `list` [`int`]
+            Their places in the plan. Darks, taken after the night's last
+            target, are not among them.
+        """
+        rows = observation.plan.exposures
+        return [index for index in self._missing(observation) if rows[index].frame_type == FrameType.LIGHT]
 
     def possible_statuses(self, observation: StoredObservation) -> set[str]:
         """List the statuses an observation may have, without its frames.
@@ -447,7 +500,7 @@ class ObservationReader:
             return "incomplete", f"Skipped by you after {have} of {planned} pictures."
         telescope = self._telescope
         if telescope is not None and observation.night == telescope.night:
-            if observation.plan.exposures and not self._missing(observation):
+            if observation.plan.exposures and not self._missing_pictures(observation):
                 return "complete", "Every planned exposure was taken. Waiting for download."
             if observation.target_id == telescope.current_target_id:
                 return "running", "The telescope is taking it now."
@@ -515,7 +568,145 @@ class ObservationReader:
         ]
         return self._measure_performance(observation.night, observation.target_id, share, others)
 
+    @cached_property
+    def _calibration(self) -> tuple[list[Any], list[Any]] | None:
+        """The dark and flat sets that hold frames, or `None` when unread."""
+        try:
+            library = self._frames.astrometrics.calibration
+            darks, flats = (
+                [found for found in library.query(kind) if found.frame_count] for kind in ("dark", "flat")
+            )
+        except (AttributeError, AstrometricsError, OSError) as error:
+            logger.warning("The calibration frames could not be read, so none is called missing: %s", error)
+            return None
+        return darks, flats
+
+    def _cameras(self, configuration_id: str | None) -> tuple[str, ...]:
+        """Give every name of the camera an observation is planned for.
+
+        Returns
+        -------
+        names : `tuple` [`str`, ...]
+            Empty when it is not known.
+        """
+        if configuration_id not in self._camera_names:
+            try:
+                equipment = self._frames.astrometrics.equipment
+                setup = equipment.get(configuration_id) if configuration_id else equipment.get_default()
+                camera = None if setup is None else setup.camera
+                names = () if camera is None else (camera.name, *getattr(camera, "aliases", ()))
+            except (AttributeError, AstrometricsError, OSError) as error:
+                logger.debug("The camera of a plan could not be read: %s", error)
+                names = ()
+            self._camera_names[configuration_id] = names
+        return self._camera_names[configuration_id]
+
+    @cached_property
+    def _flat_exposures(self) -> dict[str, list[float]]:
+        """The exposures of the library's flats, by their filter."""
+        found: dict[str, list[float]] = defaultdict(list)
+        try:
+            for frame in self._frames.astrometrics.calibration.frames.query(kind="flat"):
+                exposure_s = frame.capture.exposure_s
+                if exposure_s is not None and exposure_s > 0:
+                    found[filter_name(frame.capture.filter)].append(float(exposure_s))
+        except (AttributeError, AstrometricsError, OSError) as error:
+            logger.debug("The flats could not be listed: %s", error)
+        return dict(found)
+
+    def _camera_history(self, cameras: tuple[str, ...]) -> tuple[int | None, int | None, float | None]:
+        """Say how a camera has taken its light frames.
+
+        The planner does not command the camera, so what it is set to is taken
+        from its newest light frame.
+
+        Returns
+        -------
+        gain, offset : `int` or `None`
+            Those of the newest light frame.
+        temperature_c : `float` or `None`
+            The median sensor temperature on the night of that frame. An
+            older night may have been taken at another setting.
+        """
+        if cameras not in self._histories:
+            names = {normalize_name(name) for name in cameras}
+            try:
+                targets = self._frames.astrometrics.targets.query().items
+                captures = [
+                    frame.capture
+                    for target in targets
+                    for frame in target.frames
+                    if normalize_name(str(frame.capture.camera)) in names
+                ]
+            except (AttributeError, AstrometricsError, OSError) as error:
+                logger.debug("The past frames of a camera could not be read: %s", error)
+                captures = []
+            dated = [capture for capture in captures if capture.started_at is not None]
+            newest = max(dated, key=lambda capture: capture.started_at, default=None)
+            night = None if newest is None else observing_night_id(newest.started_at.timestamp())
+            temperatures = [
+                capture.sensor_temperature_c
+                for capture in dated
+                if capture.sensor_temperature_c is not None
+                and observing_night_id(capture.started_at.timestamp()) == night
+            ]
+            self._histories[cameras] = (
+                None if newest is None else _whole(newest.gain),
+                None if newest is None else _whole(newest.offset),
+                median(temperatures) if temperatures else None,
+            )
+        return self._histories[cameras]
+
+    def _missing_calibration(self, observation: StoredObservation) -> list[ExposureRequest]:
+        """List the dark and flat rows an observation lacks.
+
+        Returns
+        -------
+        rows : `list` [`ExposureRequest`]
+            Empty also when the library cannot be read or the camera is not
+            known.
+        """
+        if not any(row.frame_type == FrameType.LIGHT for row in observation.plan.exposures):
+            return []
+        cameras = self._cameras(observation.configuration_id)
+        if not cameras or self._calibration is None:
+            return []
+        config = getattr(self._frames.astrometrics, "config", None)
+        if config is None:
+            return []
+        darks, flats = self._calibration
+        gain, offset, temperature_c = self._camera_history(cameras)
+        return missing_calibration(
+            observation.plan.exposures,
+            cameras,
+            temperature_c,
+            darks,
+            flats,
+            config.get_minimum_calibration_frames(),
+            gain=gain,
+            offset=offset,
+            flat_exposures_s=self._flat_exposures,
+        )
+
     def read(self, observation: StoredObservation) -> Observation:
+        """Give the observation a caller gets, from memory when unchanged.
+
+        Parameters
+        ----------
+        observation : `StoredObservation`
+            The stored observation.
+
+        Returns
+        -------
+        observation : `Observation`
+            The record with its frames, counts and status.
+        """
+        if self._kept is None:
+            return self._build(observation)
+        tonight = current_night(self._now)
+        return self._kept.read(self.records, observation, self._now, tonight, self._telescope, self._build)
+
+    def _build(self, observation: StoredObservation) -> Observation:
         """Build the observation a caller gets.
 
         Parameters
@@ -569,6 +760,7 @@ class ObservationReader:
             plan=observation.plan.model_copy(deep=True),
             captured=captured,
             remaining=remaining,
+            missing_calibration=self._missing_calibration(observation),
             performance=None if status == "running" else self._performance(observation, share),
             suggestion=_shown_suggestion(observation.suggestion, observation.plan.exposure_s),
             notes=observation.notes,

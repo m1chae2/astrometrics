@@ -32,6 +32,7 @@ from wayfindinglib.tasks.planning_tasks.suggestion_forecast import (
     NightSky,
     SuggestionForecast,
     Verdict,
+    noise_words,
     why_never_suggested,
 )
 from wayfindinglib.test.camera_profile_support import NO_CAMERAS
@@ -200,7 +201,8 @@ def test_the_exposures_are_as_much_again_as_the_stack_holds(context: PlanningCon
         20,
     )
     assert (row.gain, row.offset, row.binning) == (100, 10, 1)
-    assert suggestion.reason.startswith("Another 20 min of exposure would make the image about ")
+    assert suggestion.reason.startswith("Another 20 min of exposure would give the image ")
+    assert "% less noise." in suggestion.reason
     assert suggestion.reason.endswith("It has 20 min now.")
     assert (suggestion.use, suggestion.confidence) == ("imaging", "partly_measured")
     assert outlook.configuration_id == SETUP.id
@@ -301,7 +303,7 @@ def test_a_stack_that_more_time_barely_helps_is_enough(context: PlanningContext)
     outlook = _forecast(context, library).judge(_only(library))
 
     assert outlook.verdict == Verdict.ENOUGH
-    assert "only about 6%. Check the flats and darks." in outlook.cause
+    assert "only under 10% less noise. Check the flats and darks." in outlook.cause
 
 
 def test_a_best_case_says_so(context: PlanningContext) -> None:
@@ -370,3 +372,12 @@ def test_a_blocked_part_of_the_sky_ends_the_clear_time() -> None:
 
     assert free.start <= free.highest <= free.end
     assert blocked is None or blocked.end - blocked.start < free.end - free.start
+
+
+@pytest.mark.parametrize(
+    ("ratio", "words"),
+    [(0.75, "20–30% less noise"), (0.92, "5–15% less noise"), (0.94, "under 10% less noise")],
+)
+def test_a_forecast_is_said_as_a_range(ratio: float, words: str) -> None:
+    """Ten points around the forecast, with ends rounded to five."""
+    assert noise_words(ratio) == words

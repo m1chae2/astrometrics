@@ -1,8 +1,8 @@
 /**
  * @file FocuserControl.tsx
  * @description The Focus section of the Camera panel. It shows where the focuser
- * is and its temperature, and moves it in or out by a chosen number of steps. The position is read
- * while the panel is visible and again after each move. With no focuser the
+ * is and its temperature, moves it in or out by a chosen number of steps, and has the telescope
+ * focus again by itself. The position is read while the panel is visible and again after each move. With no focuser the
  * position shows a dash and the buttons are off.
  */
 
@@ -24,9 +24,17 @@ export const DEFAULT_FOCUSER_STEP = 100;
 /** Milliseconds between position reads while the section is visible. */
 export const FOCUSER_POLL_INTERVAL_MS = 3000;
 
+/**
+ * Milliseconds to wait for a refocus. The telescope first ends the picture being taken, up to
+ * half an hour, and the autofocus itself can take a quarter of an hour.
+ */
+export const REFOCUS_TIMEOUT_MS = 46 * 60 * 1000;
+
 export interface FocuserControlProps {
     /** True when the app may not command the equipment. Reads stop and the buttons are off. */
     disabled?: boolean;
+    /** True when Refocus is off too. A running session leaves it on. Follows `disabled` when left out. */
+    refocusDisabled?: boolean;
 }
 
 /**
@@ -36,10 +44,11 @@ export interface FocuserControlProps {
  * @param props See {@link FocuserControlProps}.
  * @return The section body.
  */
-export const FocuserControl: React.FC<FocuserControlProps> = ({ disabled = false }) => {
+export const FocuserControl: React.FC<FocuserControlProps> = ({ disabled = false, refocusDisabled = disabled }) => {
     const [position, setPosition] = useState<number | null>(null);
     const [step, setStep] = useState<number>(DEFAULT_FOCUSER_STEP);
     const [moving, setMoving] = useState(false);
+    const [refocusing, setRefocusing] = useState(false);
     const displayActive = useIsDisplayActive();
     const windowVisible = useWindowVisible();
     const mountedRef = useRef(true);
@@ -82,10 +91,23 @@ export const FocuserControl: React.FC<FocuserControlProps> = ({ disabled = false
         }
     };
 
+    /** Has the telescope focus again, and reads the new position when it has. */
+    const refocus = async (): Promise<void> => {
+        setRefocusing(true);
+        try {
+            await callBackend('telescope:refocus', {}, { timeoutMs: REFOCUS_TIMEOUT_MS });
+        } catch {
+            // callBackend has already shown the reason.
+        } finally {
+            if (mountedRef.current) setRefocusing(false);
+            await refreshPosition();
+        }
+    };
+
     const { data: devices = [] } = useIndiDevices();
     const temperature = focuserTemperature(devices);
     const noFocuser = position === null;
-    const buttonsOff = disabled || noFocuser;
+    const buttonsOff = disabled || noFocuser || refocusing;
 
     return (
         <div className="camera-control">
@@ -127,8 +149,16 @@ export const FocuserControl: React.FC<FocuserControlProps> = ({ disabled = false
                 >
                     Out
                 </Button>
-                {/* Not built yet: an autofocus run started from here. */}
-                <Button size="small" variant="secondary" disabled>Refocus</Button>
+                <Button
+                    id="btn-refocus"
+                    size="small"
+                    variant="secondary"
+                    pending={refocusing}
+                    disabled={refocusDisabled || noFocuser || refocusing}
+                    onClick={() => { void refocus(); }}
+                >
+                    {refocusing ? 'Refocusing' : 'Refocus'}
+                </Button>
             </div>
         </div>
     );

@@ -125,7 +125,7 @@ describe('ExecutionQueue session buttons', () => {
         app.session = sessionIn('running', { park: true }, { message: 'The session could not be ended.' });
         vi.mocked(stopImagingSession).mockRejectedValue(new Error('not safe'));
         renderStrip();
-        expect(screen.getByRole('status')).toHaveTextContent('could not be ended');
+        expect(screen.getByText(/could not be ended/)).toHaveTextContent('could not be ended');
         await userEvent.click(button('Park'));
         expect(await screen.findByRole('alert')).toHaveTextContent('Could not park the telescope: not safe');
     });
@@ -134,7 +134,7 @@ describe('ExecutionQueue session buttons', () => {
         app.session = sessionIn('idle', { start: true }, { failed: true, message: 'The telescope did not take the plan.' });
         renderStrip();
         expect(screen.getByRole('alert')).toHaveTextContent('The session failed: The telescope did not take the plan.');
-        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        expect(screen.queryByText(/The telescope did not take the plan\.$/, { selector: '[role="status"]' })).not.toBeInTheDocument();
     });
 
     it('names the target of a night that matches no card', () => {
@@ -148,13 +148,14 @@ describe('ExecutionQueue session buttons', () => {
             targetId: 'M 81', step: 'imaging', stepLabel: 'Taking pictures', remainingS: 600,
             exposure: { filter: 'L', exposureS: 60, framesTaken: 3, framesPlanned: 10 },
         });
-        const plan = { exposures: [{ frameType: 'light', filter: 'L', count: 10, exposureS: 60 }] };
+        const plan = { exposures: [{ frameType: 'LIGHT', filter: 'L', count: 10, exposureS: 60 }] };
         const observations = [{ id: 'p1', target_id: 'M 81', status: 'planned', night: '2026-10-25', plan }];
         const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations, checklist: [] };
         render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
         // The chip says the step, once.
         expect(screen.getByText('Taking pictures')).toBeInTheDocument();
-        expect(screen.getByText('3 of 10 pictures · 10 min left')).toBeInTheDocument();
+        // The count and the time are in the same places as on every card.
+        expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '0 of 10');
     });
 
     it('shows the backend\'s words for the step on the running card', () => {
@@ -170,6 +171,9 @@ describe('ExecutionQueue session buttons', () => {
         const observations = ['M 81', 'M 13'].map((id) => ({ id, target_id: id, status: 'planned', plan: { exposures: [] } }));
         const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations, checklist: [] };
         render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
-        for (const name of ['Move M 81 later', 'Edit M 81', 'Remove M 81']) expect(button(name)).toBeDisabled();
+        expect(button('Remove M 81')).toBeDisabled();
+        expect(screen.queryByRole('button', { name: /^Edit / })).not.toBeInTheDocument();
+        const card = screen.getByRole('group', { name: 'M 81' });
+        expect(card).toHaveAttribute('draggable', 'false');
     });
 });

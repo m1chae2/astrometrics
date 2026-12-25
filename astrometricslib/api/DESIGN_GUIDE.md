@@ -30,9 +30,10 @@ The data has four main shapes: a target, a star, an observation (one target, pla
 | `find`, `match`, `compare`, `resolve`, `check`, `suggest` | Answer the question that the name asks |
 | `plot`, `render` | Draw a chart, or make a picture |
 | `set` | Change one setting |
+| `schedule` | Put a night in order, or build it |
 | `download` | Copy what is new from the telescope computer |
 
-A device has its own verbs, such as `slew`, `park`, `capture` and `stop`.
+A device has its own verbs, such as `slew`, `park`, `capture`, `refocus` and `stop`.
 
 ## Word list
 

@@ -99,7 +99,7 @@ export function picturesText(frames: KeptFrame[]): string {
  * @param now The moment to count from.
  * @returns Text such as "10:39 PM", or null when the value is not a time.
  */
-function nextLocalTime(utcTime: string, now: Date): string | null {
+export function nextLocalTime(utcTime: string, now: Date): string | null {
   const parts = /^(\d{2}):(\d{2}):(\d{2})$/.exec(utcTime);
   if (!parts) return null;
   let when = Date.UTC(

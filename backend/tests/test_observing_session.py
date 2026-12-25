@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from astrometricslib.exceptions import ConflictError, HardwareError
+from astrometricslib.exceptions import ConflictError, HardwareError, PermissionDeniedError
 from astrometricslib.jobs import registered_job
 from backend.services.observatory.session_rules import (
     SessionState,
@@ -25,7 +25,7 @@ from backend.services.observatory.session_rules import (
     step_label,
 )
 from backend.services.observatory.setup_clock import SetupClock
-from backend.services.observatory.target_imaging_executor import TargetImagingExecutor
+from backend.services.observatory.target_imaging_executor import TargetImagingExecutor, _frames_left
 
 
 def _policy(state: str = "AUTHORITATIVE") -> Any:
@@ -206,6 +206,14 @@ def test_a_running_session_refuses_a_command(method: str, params: dict[str, Any]
     with pytest.raises(ConflictError, match="only Park and Stop") as refusal:
         executor.refuse_if_locked(method, params)
     assert refusal.value.details == {"sessionLocked": True}
+
+
+def test_a_running_session_takes_a_refocus() -> None:
+    """Refocus waits for the picture and goes on, so it is not locked."""
+    executor = _executor(_Observatory())
+    executor.get_status()
+    assert not is_locked_command("telescope:refocus", {})
+    executor.refuse_if_locked("telescope:refocus", {})
 
 
 @pytest.mark.parametrize(
@@ -540,7 +548,7 @@ def test_a_session_refuses_changes_of_tonight(method: str, params: dict[str, Any
 def test_the_night_totals_count_the_measured_setup() -> None:
     """Once a target's setup was timed, the targets to come include it."""
     clock = SetupClock()
-    assert clock.time_left_s(["M 81"], 0.0) is None
+    assert clock.time_left_s(["M 81", "M 13"], 0.0) == pytest.approx(840.0)
     clock.observe("M 81", "moving", 0.0)
     clock.observe("M 81", "guiding", 60.0)
     clock.observe("M 81", "imaging", 100.0)
@@ -558,7 +566,7 @@ def test_the_session_adds_up_tonight() -> None:
     executor = _executor(_Observatory())
     executor._plan_service = SimpleNamespace(current_package=lambda: package)
     state = executor.get_status()
-    assert (state["nightExposureS"], state["nightLeftS"], state["nightSetupS"]) == (600.0, 420.0, None)
+    assert (state["nightExposureS"], state["nightLeftS"], state["nightSetupS"]) == (600.0, 420.0, 0.0)
     assert state["nightEndsAt"]
 
 
@@ -647,3 +655,53 @@ def test_no_time_is_left_while_the_mount_parks() -> None:
 
     assert totals["night_left_s"] == pytest.approx(0.0)
     assert totals["night_ends_at"] is None
+
+
+def test_the_darks_are_downloaded_from_their_own_folder() -> None:
+    """While the session takes them, not from the last target's folder."""
+    executor = SimpleNamespace(_library=SimpleNamespace(reported=SessionState(targetName="Darks")))
+    assert TargetImagingExecutor.dark_folder(executor) == "Dark"
+
+    executor._library.reported = SessionState(targetName="M 27")
+    assert TargetImagingExecutor.dark_folder(executor) is None
+
+
+def test_darks_left_keep_start_on_and_a_later_day_keeps_the_package() -> None:
+    """Darks left are still work, and keep the package a day later."""
+    row = SimpleNamespace(frames_taken=0, frames_planned=10)
+    observation = SimpleNamespace(
+        status="complete",
+        reason="",
+        plan=SimpleNamespace(exposures=[object()]),
+        remaining=SimpleNamespace(exposures=[row]),
+    )
+    assert _frames_left(observation)
+    row.frames_taken = 10
+    assert not _frames_left(observation)
+
+    earlier = object()
+    executor = SimpleNamespace(
+        _plan_service=SimpleNamespace(current_package=lambda: None, last_package=lambda: earlier),
+        _library=SimpleNamespace(dark_folder_wanted=True),
+    )
+    assert TargetImagingExecutor._session_package(executor) is earlier
+
+
+def test_nothing_is_said_about_command_until_the_telescope_answers() -> None:
+    """Just after a start, "another program" is only not known yet."""
+    telescope = SimpleNamespace(status={"connectionStatus": "Disconnected"})
+    telescope.get_last_status = lambda: telescope.status
+    observatory = _Observatory("idle")
+    observatory.get_status = lambda *, parts: (
+        SimpleNamespace(safety=_policy("MONITORING"))
+        if parts == ["safety"]
+        else _Observatory.get_status(observatory, parts=parts)
+    )
+    executor = _executor(observatory, telescope_service=telescope)
+
+    assert executor.get_status()["message"] != "The telescope is run by another program."
+    with pytest.raises(PermissionDeniedError, match="Checking"):
+        executor.skip_target()
+
+    telescope.status = {"connectionStatus": "Connected"}
+    assert executor.get_status()["message"] == "The telescope is run by another program."

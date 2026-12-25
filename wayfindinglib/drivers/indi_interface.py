@@ -1940,7 +1940,8 @@ class IndiInterface(IndiClient):
         -------
         Optional[Tuple[float, float, float]]
             (latitude, longitude, elevation) if connected and
-            available, else None.
+            available, else None. INDI counts longitude from 0 to 360 east;
+            it is given here from -180 to 180.
         """
         telescope = self._find_telescope_device()
         if not telescope or self.status.get("CONNECTION_STATUS") != "Connected":
@@ -1951,7 +1952,7 @@ class IndiInterface(IndiClient):
             return None
 
         latitude = geographic_coordinates[0].value
-        longitude = geographic_coordinates[1].value
+        longitude = (geographic_coordinates[1].value + 180.0) % 360.0 - 180.0
         elevation = geographic_coordinates[2].value if len(geographic_coordinates) > 2 else 0.0
         return latitude, longitude, elevation
 

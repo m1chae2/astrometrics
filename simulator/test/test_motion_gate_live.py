@@ -319,6 +319,15 @@ def ready(world: World) -> Iterator[World]:
         equipment.set_device_property(support.DOME_DEVICE, "DOME_SHUTTER", element="SHUTTER_OPEN")
         wait_until(lambda: shutter.getState() != PyIndi.IPS_BUSY and shutter[0].getState() == 1, 60)
         time.sleep(0.5)
+    coordinates = world.listener.getDevice(support.MOUNT_DEVICE).getNumber("EQUATORIAL_EOD_COORD")
+    is_low = world.altitude() < 20.0
+    # The simulator starts at the pole. From there, and from low in the sky,
+    # the way to the start position can dip, so it goes by way of the pole.
+    if is_low:
+        # Up along the same hour angle first, which only raises the telescope.
+        world.slew(hours_past_meridian(coordinates[0].getValue()), support.NEAR_POLE_DEC)
+    if is_low or coordinates[1].getValue() > support.NEAR_POLE_DEC + 0.5:
+        world.slew(-3.0, support.NEAR_POLE_DEC)
     world.slew(-3.0, 40.0)
     yield world
     world.wayfinder.observatory.mount.stop()
@@ -344,14 +353,16 @@ def test_a_mount_with_no_site_and_a_closed_dome_is_not_moved(world: World) -> No
     assert reason_of(lambda: world.raw("GEOGRAPHIC_COORD", "LONG", 241.0)) == "site_mismatch"
     world.raw("GEOGRAPHIC_COORD", "LONG", 255.0)
     time.sleep(0.5)
-    assert reason_of(lambda: mount.slew(sky_position(-3.0, 40.0))) == "enclosure_closed"
+    # Next to the pole, so that nothing but the dome stands in the way.
+    near_pole = sky_position(-3.0, support.NEAR_POLE_DEC)
+    assert reason_of(lambda: mount.slew(near_pole)) == "enclosure_closed"
     mount.stop()
 
 
 def test_an_allowed_slew_arrives(ready: World) -> None:
     """A target high in the east is reached, and the mount tracks it."""
     ready.slew(-2.0, 30.0)
-    assert ready.altitude() == pytest.approx(61.9, abs=0.3)
+    assert ready.altitude() == pytest.approx(63.6, abs=0.3)
     assert ready.switch("TELESCOPE_TRACK_STATE")["TRACK_ON"]
 
 
@@ -379,7 +390,7 @@ def test_a_slew_just_past_the_meridian_is_allowed_and_tracks(ready: World) -> No
     assert ready.switch("TELESCOPE_PIER_SIDE")["PIER_EAST"]
     time.sleep(5.0)
     assert ready.switch("TELESCOPE_TRACK_STATE")["TRACK_ON"]
-    assert ready.altitude() == pytest.approx(81.0, abs=2.0)
+    assert ready.altitude() == pytest.approx(82.3, abs=2.0)
 
 
 def test_a_mount_on_the_old_side_past_the_meridian_can_be_synced_and_slewed(ready: World) -> None:

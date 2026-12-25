@@ -1,93 +1,61 @@
 /**
  * @file DitherSettings.tsx
- * @description The Dither tab of the Image Planner: a "Dither between frames" check box, how many
- * frames between dithers and the dither scale in pixels. The two numbers are greyed while dither
- * is off.
+ * @description The dither of the picked observation, on the Image Planner's first line: one choice of
+ * Off or how many frames stand between dithers, and, while dither is on, its size in pixels.
  */
-import React, { useState } from 'react';
-import { Checkbox } from '../common/components/Checkbox';
+import React from 'react';
 import { NumberInput } from '../common/components/NumberInput';
-import { ControlColumn, ParameterRow } from '../common/components/ControlLayoutComponents';
+import { ParameterRow } from '../common/components/ControlLayoutComponents';
+import { PopoverSelect } from '../common/components/PopoverSelect';
 import '../common/styles/panels.css';
 
-export interface DitherConfig {
+/** The numbers of frames offered. A plan with another number shows it too. */
+const EVERY_FRAMES = [1, 2, 3, 4, 5, 10];
+
+/** Writes one choice, such as "Every 3 frames". */
+const everyLabel = (frames: number) => (frames === 1 ? 'Every frame' : `Every ${frames} frames`);
+
+interface DitherSettingsProps {
     enabled: boolean;
     everyN: number;
     scale: number;
+    onChange: (enabled: boolean, everyN: number, scale: number) => void;
 }
 
-interface DitherSettingsProps {
-    enabled?: boolean;
-    everyN?: number;
-    scale?: number;
-    onChange?: (enabled: boolean, everyN: number, scale: number) => void;
-    // Optional: could accept 'values' prop of type DitherConfig too, but flat props are fine for now.
-}
-
-export const DitherSettings: React.FC<DitherSettingsProps> = ({
-    enabled: propEnabled,
-    everyN: propEveryN,
-    scale: propScale,
-    onChange
-}) => {
-    const [localEnabled, setLocalEnabled] = useState(false);
-    const [localEveryN, setLocalEveryN] = useState(1);
-    const [localPixels, setLocalPixels] = useState(2.0);
-
-    const isControlled = onChange !== undefined;
-
-    const enabled = isControlled ? (propEnabled ?? false) : localEnabled;
-    const everyN = isControlled ? (propEveryN ?? 1) : localEveryN;
-    const pixels = isControlled ? (propScale ?? 2.0) : localPixels;
-
-    const update = (newEnabled: boolean, newEveryN: number, newPixels: number) => {
-        if (isControlled && onChange) {
-            onChange(newEnabled, newEveryN, newPixels);
-        } else {
-            setLocalEnabled(newEnabled);
-            setLocalEveryN(newEveryN);
-            setLocalPixels(newPixels);
-        }
-    };
-
+/**
+ * Shows the dither choice.
+ * @param props See {@link DitherSettingsProps}.
+ * @return The fields.
+ */
+export const DitherSettings: React.FC<DitherSettingsProps> = ({ enabled, everyN, scale, onChange }) => {
+    const choices = EVERY_FRAMES.includes(everyN) ? EVERY_FRAMES : [...EVERY_FRAMES, everyN].sort((a, b) => a - b);
     return (
-        <div className="dither-settings__container">
-            <Checkbox
-                className="dither-settings__toggle"
-                label="Dither between frames"
-                checked={enabled}
-                onChange={(e) => update(e.target.checked, everyN, pixels)}
-            />
-            <ControlColumn>
-                <ParameterRow label="Every">
-                    <span className="dither-settings__field">
-                        <NumberInput
-                            min="1"
-                            value={everyN}
-                            onChange={(e) => update(enabled, parseInt(e.target.value) || 1, pixels)}
-                            disabled={!enabled}
-                            aria-label="Dither every this many frames"
-                            width="short"
-                        />
-                        <span className="dither-settings__unit">frames</span>
-                    </span>
+        <div className="dither-line">
+            <ParameterRow label="Dither">
+                <PopoverSelect
+                    label="Dither"
+                    options={[
+                        { id: 'off', label: 'Off' },
+                        ...choices.map((frames) => ({ id: String(frames), label: everyLabel(frames) })),
+                    ]}
+                    selectedId={enabled ? String(everyN) : 'off'}
+                    onSelect={(id) => (id === null || id === 'off'
+                        ? onChange(false, everyN, scale)
+                        : onChange(true, Number(id), scale))}
+                />
+            </ParameterRow>
+            {enabled && (
+                <ParameterRow label="Scale (px)">
+                    <NumberInput
+                        width="short"
+                        min="0.1"
+                        step="0.1"
+                        value={scale}
+                        aria-label="Dither scale in pixels"
+                        onChange={(event) => onChange(enabled, everyN, parseFloat(event.target.value) || 0)}
+                    />
                 </ParameterRow>
-
-                <ParameterRow label="Scale">
-                    <span className="dither-settings__field">
-                        <NumberInput
-                            min="0.1"
-                            step="0.1"
-                            value={pixels}
-                            onChange={(e) => update(enabled, everyN, parseFloat(e.target.value) || 0)}
-                            disabled={!enabled}
-                            aria-label="Dither scale in pixels"
-                            width="short"
-                        />
-                        <span className="dither-settings__unit">pixels</span>
-                    </span>
-                </ParameterRow>
-            </ControlColumn>
+            )}
         </div>
     );
 };

@@ -27,7 +27,7 @@ from typing import Any
 from astrometricslib.exceptions import AstrometricsError, ConflictError, PermissionDeniedError
 from astrometricslib.jobs import report_started_jobs
 from backend.services.error_logging import log_failure
-from backend.services.observatory.plan_service import PlanService
+from backend.services.observatory.plan_service import PlanService, RunProgress
 from backend.services.observatory.session_rules import (
     CHECKING_MESSAGE,
     GOING_PHASES,
@@ -77,11 +77,15 @@ def _frames_left(observation: Any) -> bool:
     Returns
     -------
     has_frames_left : `bool`
-        `True` when it has exposures and is not complete.
+        `True` when it has exposures and is not complete, or has darks left.
     """
     if str(getattr(observation, "reason", "")).startswith(_SKIPPED_REASON):
         return False
-    return observation.status != "complete" and bool(observation.plan.exposures)
+    if observation.status != "complete":
+        return bool(observation.plan.exposures)
+    # Complete means the pictures of the sky: darks may still be to take.
+    rows = getattr(getattr(observation, "remaining", None), "exposures", None) or ()
+    return any(row.frames_taken < row.frames_planned for row in rows)
 
 
 _LEFT_OUT_REASON = "Left out tonight"
@@ -242,6 +246,11 @@ class _LibraryRun:
     def reported(self) -> SessionState:
         """The library's latest report of the telescope's night."""
         return self._reported
+
+    @property
+    def dark_folder_wanted(self) -> bool:
+        """Whether the session takes or waits for its darks."""
+        return self._reported.target_name == "Darks"
 
     @property
     def can_skip(self) -> bool:
@@ -539,6 +548,7 @@ class TargetImagingExecutor:
         self._library = _LibraryRun(wayfinder, self._run_ended)
         self._is_paused = False
         self._is_session_read = False
+        self._step_label: str | None = None
         self._plan_service = plan_service or PlanService(wayfinder=wayfinder)
         self._telescope_service = telescope_service
         self._astrometrics_service = astrometrics_service
@@ -549,10 +559,14 @@ class TargetImagingExecutor:
         # Kept beside the library, so the first night after a start has them.
         logs = getattr(getattr(wayfinder, "config", None), "get_logs_db_path", lambda: None)()
         self._is_parking = False
+        # The target the run is on, and when it was first seen on it.
+        self._on_target: tuple[str | None, datetime | None] = (None, None)
         self._setup_clock = SetupClock(
             Path(logs).parent / "session_setup_times.json" if isinstance(logs, str) else None
         )
-        self._can_command = False
+        self._plan_service.run_progress = self._run_progress
+        # `None` until it was read while the telescope could be reached.
+        self._can_command: bool | None = None
         self._read_at: float | None = None
         self._has_read = False
         self._message = ""
@@ -627,6 +641,30 @@ class TargetImagingExecutor:
         status = self._telescope_service.get_last_status() or {}
         return status.get("connectionStatus") == "Connected"
 
+    def _session_package(self) -> Any:
+        """Give tonight's package, or the one a waiting session belongs to.
+
+        Returns
+        -------
+        package : `ObservationPackage` or `None`
+            While darks wait, a later day's read still gives their package.
+        """
+        package = self._plan_service.current_package()
+        if package is None and self._library.dark_folder_wanted:
+            package = self._plan_service.last_package()
+        return package
+
+    def _is_telescope_reached(self) -> bool:
+        """Report whether the telescope has answered, or cannot be asked.
+
+        Returns
+        -------
+        is_reached : `bool`
+            `True` once a poll reached it, and always without a telescope
+            service.
+        """
+        return self._telescope_service is None or self._is_telescope_connected()
+
     def note_plan_changed(self) -> None:
         """Read tonight's package again at the next look."""
         self._read_at = None
@@ -639,14 +677,18 @@ class TargetImagingExecutor:
             # The first read ends the wait, whatever it found.
             self._is_session_read = True
         age_allowed = RUNNING_READ_SECONDS if self._library.is_going() else IDLE_READ_SECONDS
-        if self._read_at is not None and time.monotonic() - self._read_at < age_allowed:
+        # Just after a start it is read again as soon as the telescope answers.
+        is_unknown = self._can_command is None and self._is_telescope_reached()
+        if not is_unknown and self._read_at is not None and time.monotonic() - self._read_at < age_allowed:
             return
         self._read_at = time.monotonic()
         self._has_read = True
         try:
-            self._package = self._plan_service.current_package()
+            self._package = self._session_package()
             self._package_read = (self._read_at, datetime.now(UTC))
-            self._can_command = self._library.can_command()
+            can_command = self._library.can_command()
+            # Before the telescope answers, a "no" is not yet an answer.
+            self._can_command = can_command if can_command or self._is_telescope_reached() else None
         except (AstrometricsError, OSError, RuntimeError) as error:
             # The last read stays; an unreachable computer is not an error.
             logger.debug("Could not read the plan for the session: %s", error)
@@ -668,24 +710,27 @@ class TargetImagingExecutor:
             self._phase = state.state
             self._since = datetime.now(UTC).isoformat()
         is_going = self._library.is_going()
+        target_id = state.target_id if state.state in GOING_PHASES else None
+        if target_id != self._on_target[0]:
+            self._on_target = (target_id, datetime.now(UTC) if target_id else None)
         # Out of reach, a paused session is still taken to be paused.
         if state.state != "offline":
             self._is_paused = state.state == "paused"
         message = self._message or self._library.ended_reason or state.message
-        if not message and self._has_read and not self._can_command:
+        if not message and self._can_command is False:
             message = "The telescope is run by another program."
+        label = step_label(state.step, (telescope or {}).get("guidingState"), is_parking=self._is_parking)
+        self._step_label = label
         return state.model_copy(
             update={
                 "message": message or None,
                 "since": state.since or self._since,
-                "step_label": step_label(
-                    state.step, (telescope or {}).get("guidingState"), is_parking=self._is_parking
-                ),
+                "step_label": label,
                 "can": session_actions(
                     state.state,
                     is_going=is_going,
                     has_work=any(_frames_left(item) for item in observations),
-                    can_command=self._can_command,
+                    can_command=bool(self._can_command),
                     can_skip=self._library.can_skip,
                     can_pause=self._library.can_pause,
                 ),
@@ -694,6 +739,26 @@ class TargetImagingExecutor:
                 **self._night_totals(state, observations),
                 "aligned_targets": _aligned_targets(state, observations),
             }
+        )
+
+    def _run_progress(self) -> RunProgress:
+        """Say how far the run is, for the expected times of the targets.
+
+        Returns
+        -------
+        progress : `RunProgress`
+            The target being taken, when it was started on, and the measured
+            setup times.
+        """
+        target_id, began = self._on_target
+        return RunProgress(
+            target_id=target_id,
+            began=began,
+            is_running=self._library.is_going(),
+            step_label=self._step_label,
+            setup_done_s=self._setup_clock.taken_s,
+            setup_taken_s=dict(self._setup_clock.taken_by_target),
+            setup_s=lambda ids: self._setup_clock.times_s(ids, time.monotonic()),
         )
 
     def _night_totals(self, state: SessionState, observations: list[Any]) -> dict[str, Any]:
@@ -715,7 +780,8 @@ class TargetImagingExecutor:
             The ``night_*`` fields of `SessionState`.
         """
         is_going = state.state in GOING_PHASES
-        self._setup_clock.observe(state.target_id if is_going else None, state.step, time.monotonic())
+        target_id = state.target_id if is_going else None
+        self._setup_clock.observe(target_id, state.step, time.monotonic())
         if not observations:
             return {}
         read_s, read_at = self._package_read
@@ -760,6 +826,16 @@ class TargetImagingExecutor:
             first read. It never waits for the telescope.
         """
         return self._publish().get("step") if self._has_read else None
+
+    def dark_folder(self) -> str | None:
+        """Give the folder the session's darks come from. Reads no device.
+
+        Returns
+        -------
+        folder : `str` or `None`
+            ``"Dark"`` while the session takes or waits for its darks.
+        """
+        return "Dark" if self._library.reported.target_name == "Darks" else None
 
     def taking(self) -> tuple[str, tuple[str, ...], tuple[float, ...]] | None:
         """Say what is being taken and through which filters. Reads no device.
@@ -853,7 +929,7 @@ class TargetImagingExecutor:
             # A paused night's plan is locked, so the last read serves and the
             # resume does not wait for a new one.
             package = self._package if self._is_paused else None
-            package = package or self._plan_service.current_package()
+            package = package or self._session_package()
             if package is None or not package.observations:
                 raise ConflictError("Nothing is planned for tonight.")
             self._library.start(package)
@@ -901,7 +977,11 @@ class TargetImagingExecutor:
             be skipped.
         """
         if not self._library.can_command():
-            raise PermissionDeniedError("The telescope is run by another program.")
+            raise PermissionDeniedError(
+                "The telescope is run by another program."
+                if self._is_telescope_reached()
+                else CHECKING_MESSAGE
+            )
         if not self._library.is_going():
             raise ConflictError("No session is running.")
         if target_id is not None and self.get_status()["targetId"] != target_id:

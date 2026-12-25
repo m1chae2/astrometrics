@@ -7,6 +7,7 @@ become the library's objects, that every write announces itself once and a
 refused one not at all, and that a target can be added to tonight twice.
 """
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -17,8 +18,10 @@ from astrometricslib import AppConfiguration, Target
 from astrometricslib.exceptions import ConflictError, InvalidArgumentError, NotFoundError
 from backend.public_interface import RPC_METHODS, UI_EVENTS
 from backend.routers import rpc_router
+from backend.services.data.stellar_service import StellarService
 from backend.services.observatory.plan_service import PlanService
 from backend.services.observatory.plan_views import label_package
+from backend.services.observatory.run_times import Job, run_times
 from backend.services.rpc_protocol import serialize_rpc_result
 from wayfindinglib import ChecklistItem, ExposureRequest
 from wayfindinglib.analytics.test.frame_library_helpers import FakeLibrary
@@ -93,6 +96,9 @@ def test_the_methods_and_the_events_are_declared_and_served() -> None:
         "plan:current_package",
         "plan:edit_package",
         "plan:add_to_tonight",
+        "plan:schedule",
+        "plan:get_outlook",
+        "plan:get_clouds",
         "plan:list_observations",
         "plan:create_observation",
         "plan:plan_again",
@@ -102,7 +108,9 @@ def test_the_methods_and_the_events_are_declared_and_served() -> None:
     }
     assert {name for name in RPC_METHODS if name.startswith("plan:")} == methods
     assert {name for name in rpc_router._HANDLERS if name.startswith("plan:")} == methods
-    assert all(hasattr(PlanService, rpc_router._HANDLERS[name][1]) for name in methods)
+    # The cloud forecast has a service of its own.
+    of_the_plan = methods - {"plan:get_clouds"}
+    assert all(hasattr(PlanService, rpc_router._HANDLERS[name][1]) for name in of_the_plan)
     assert {"plan:changed", "observations:changed"} <= {event.name for event in UI_EVENTS}
 
 
@@ -290,3 +298,90 @@ def test_a_filter_the_telescope_does_not_have_is_refused(service: PlanService) -
         service.edit_observation(planned.id, exposures=[{**ROWS[0], "filter": "Red"}])
     dark = {**ROWS[0], "frameType": "DARK", "filter": "None"}
     assert service.create_observation("M 57", exposures=[dark]).id
+
+
+def test_tonight_waits_for_darkness(service: PlanService) -> None:
+    """The expected start comes from the library's Sun and target altitudes."""
+    service.wayfinder.astrometrics.targets.get = lambda name: Target(
+        id=name, sky=SkyCoord(10.0, 41.0, unit="deg")
+    )
+    exposure = {"frameType": "LIGHT", "filter": "Luminance", "exposureS": 60, "count": 10}
+    observation = service.create_observation("M 81", exposures=[exposure])
+
+    (member,) = service.add_to_tonight(observation.id).observations
+
+    samples = service._sky[2]["M 81"]
+    dark = next(sample for sample in samples if sample.sun_deg <= -12.0 and sample.target_deg >= 0.0)
+    assert member.expected_end_utc > member.expected_start_utc
+    before = [sample for sample in samples if sample.at <= member.expected_start_utc]
+    assert before[-1].sun_deg <= -12.0 or member.expected_start_utc == dark.at
+
+
+def test_a_passed_time_is_refused(service: PlanService) -> None:
+    """A fixed time must still lie ahead."""
+    observation = service.create_observation("M 81")
+    with pytest.raises(InvalidArgumentError, match="has passed"):
+        service.edit_observation(observation.id, timing="START_AT", timing_at="2020-01-01T03:00:00+00:00")
+
+
+def test_tonight_carries_the_nights_times(service: PlanService) -> None:
+    """Sunset, full darkness and sunrise come in order from the library."""
+    service.add_to_tonight(service.create_observation("M 81").id)
+
+    package = service.current_package()
+
+    assert package.sunset_utc < package.dark_starts_utc < package.dark_ends_utc < package.sunrise_utc
+
+
+def test_tonight_merges_the_darks_and_names_what_is_missing(service: PlanService) -> None:
+    """Equal dark rows of two targets are one, with the larger count."""
+    light = {"frameType": "LIGHT", "filter": "Luminance", "exposureS": 60, "count": 5}
+    for name, count in (("M 81", 10), ("M 57", 20)):
+        dark = {"frameType": "DARK", "exposureS": 60, "count": count}
+        service.add_to_tonight(service.create_observation(name, exposures=[light, dark]).id)
+
+    package = service.current_package()
+
+    assert [(row.exposure_s, row.count, row.frames_taken) for row in package.night_darks] == [(60.0, 20, 0)]
+    assert {item.calibration_label for item in package.observations} <= {None, "No L flats"}
+
+
+def test_a_soonest_target_starts_when_its_row_says(service: PlanService) -> None:
+    """The card's start and the row's time are the same moment."""
+    service.wayfinder.astrometrics.targets.get = lambda name: Target(
+        id=name, sky=SkyCoord(float(name), 20.0, unit="deg")
+    )
+    sky = service.wayfinder.planner.sky
+    moment = datetime.now(UTC)
+    names = [str(hours * 15) for hours in range(0, 24, 2)]
+    report = sky.get_visibility(
+        [service.wayfinder.astrometrics.targets.get(name) for name in names],
+        time=moment,
+        minimum_altitude_deg=30.0,
+    )
+    samples = service._sky_samples(names)
+    night = service._night_times(moment)
+    for entry in report.objects:
+        if entry.observable_from is None:
+            continue
+        job = Job("a", exposures_s=60.0, floor_deg=30.0, sky=samples[entry.id])
+        start = run_times(
+            [job],
+            moment,
+            is_running=False,
+            dark_starts=night["dark_starts_utc"],
+            dark_ends=night["dark_ends_utc"],
+        )["a"].start
+        assert abs((start - entry.observable_from).total_seconds()) < 120.0, entry.id
+
+
+def test_each_listed_time_says_how_it_lies_in_the_dark(service: PlanService) -> None:
+    """The finished facts for the words, worked out with the real planner."""
+    stellar = StellarService.__new__(StellarService)
+    stellar._wayfinder, stellar._dark_kept = service.wayfinder, None
+    report = service.wayfinder.planner.sky.get_visibility([
+        Target(id="up", sky=SkyCoord(0.0, 89.0, unit="deg")),
+        Target(id="never", sky=SkyCoord(0.0, -89.0, unit="deg")),
+    ])
+    entries = stellar._with_night_kind([entry.model_dump(mode="json") for entry in report.objects])
+    assert [entry["observable_kind"] for entry in entries] == ["all_night", "not_tonight"]

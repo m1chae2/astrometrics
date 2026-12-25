@@ -1,26 +1,28 @@
 /**
  * @file ObservationManager.tsx
  * @description Main container for the Observation Manager display. The Execution Queue spans the top;
- * under it are the observations (left) and the editor. One
- * observation is picked at a time, in the lists or in the queue, and the editor shows it.
+ * under it are the observations (left) and the editor. An observation is in one place: in tonight's
+ * queue, or else in the lists. One observation is picked at a time, as a card or a row, and the
+ * editor shows it.
  */
 import React from 'react';
 import { ObservationLibraryPanel } from './ObservationLibraryPanel';
 import { ObservationEditor } from './ObservationEditor';
 import { ExecutionQueue } from './ExecutionQueue';
+import { WeatherPanel } from './WeatherPanel';
 import { useObservationLibrary, useObservationActions } from './hooks/useObservationLibrary';
 import { useTonightPackage } from './hooks/useTonightPackage';
-import { useLiveGuiding } from './hooks/useLiveGuiding';
-import { useTargetVisibility } from './hooks/useTargetVisibility';
+import { useDeselect } from './hooks/useDeselect';
+import { useIsDisplayActive } from '../common/context/DisplayActiveContext';
 import { useObservationDraft } from './hooks/useObservationDraft';
-import { refreshNoticeText } from './observationModel';
+import { refreshNoticeText, targetKey } from './observationModel';
 import { useOptionalAstrometrics } from '../common/context/AstrometricsContext';
 import { useTargetContext } from '../common/context/TargetContext';
 import { AddTargetModal } from '../common/components/AddTargetModal';
 import { createTarget } from '../common/services/targetService';
 import { GenericDisplayLayout } from '../common/components/GenericDisplayLayout';
 import { useReportModeReady } from '../common/utils/appBootReadiness';
-import { Observation } from '../common/types/backendTypes';
+import { FrameType, Observation } from '../common/types/backendTypes';
 import { useQuery } from '@tanstack/react-query';
 import { SUGGESTION_REFRESH_NOTICE_QUERY_KEY, SuggestionRefreshCounts } from '../common/queries/observationQueryKeys';
 import { callBackend } from '../common/services/backendApi';
@@ -32,14 +34,11 @@ import './observationManagerLayout.css';
  */
 export const ObservationManager: React.FC = () => {
     const { setSelectedTarget, setPendingTarget, forceReload } = useTargetContext();
-    const isSessionOn = !!useOptionalAstrometrics()?.session?.controlsLocked;
+    const session = useOptionalAstrometrics()?.session;
+    const isSessionOn = !!session?.controlsLocked;
     const library = useObservationLibrary();
     const tonight = useTonightPackage();
     useReportModeReady('Observation Manager', !tonight.isLoading);
-    // The guiding and the setting time matter only while an observation is being taken.
-    const isImaging = !!tonight.tonight?.observations?.some((item) => item.status === 'running');
-    const guidingNow = useLiveGuiding(isImaging);
-    const { visibleTargets, altitudeLimits } = useTargetVisibility(isImaging);
     // The newest refresh result, written by App.tsx when `observations:changed` (kind refreshed) arrives.
     const refreshResult = useQuery<(SuggestionRefreshCounts & { receivedAt: number }) | null>({
         queryKey: SUGGESTION_REFRESH_NOTICE_QUERY_KEY,
@@ -64,9 +63,23 @@ export const ObservationManager: React.FC = () => {
     /** The last read copy of the shown observation, kept so the form survives its removal. */
     const [lastSeen, setLastSeen] = React.useState<Observation | null>(null);
 
+    const queued = React.useMemo(() => tonight.tonight?.observations ?? [], [tonight.tonight]);
+    /** What the lists show: everything that is not in tonight's queue. */
+    const listed = React.useMemo(() => {
+        const ids = new Set(queued.map((item) => item.id));
+        const targets = new Set(queued.map((item) => targetKey(item.target_id)));
+        /** Drops an open observation of a queued target, by id or by name. */
+        const open = (item: Observation) => !ids.has(item.id) && !targets.has(targetKey(item.target_id));
+        return {
+            suggested: library.lists.suggested.filter(open),
+            planned: library.lists.planned.filter(open),
+            // A past night of a queued target is a record of its own.
+            complete: library.lists.complete.filter((item) => !ids.has(item.id)),
+        };
+    }, [library.lists, queued]);
+    // The queue comes first: it has the newest copy of what it holds.
     const found = [
-        ...library.lists.suggested, ...library.lists.planned, ...library.lists.complete,
-        ...(tonight.tonight?.observations ?? []),
+        ...queued, ...library.lists.suggested, ...library.lists.planned, ...library.lists.complete,
     ].find((candidate) => candidate.id === selectedId) ?? null;
     if (found && found !== lastSeen) setLastSeen(found);
     // A suggestion open in the editor can be deleted by a refresh. The refresh event names the
@@ -76,10 +89,19 @@ export const ObservationManager: React.FC = () => {
         && pickedSnapshot?.id === selectedId && pickedSnapshot.status === 'suggested';
     const kept = lastSeen?.id === selectedId ? lastSeen : null;
     const shown = found ?? (isOpenSuggestionRemoved ? kept : null) ?? pickedSnapshot;
-    const { draft, addExposure, updateExposure, removeExposure, setDither } = useObservationDraft(
+    const { draft, addExposure, updateExposure, removeExposure, setExposures, setDither, setTiming } =
+        useObservationDraft(
         shown,
         isOpenSuggestionRemoved ? undefined : editorActions.editObservation
     );
+
+    // A row changed in the editor shows on its card at once, before the plan is read again.
+    const shownPackage = React.useMemo(() => tonight.tonight && {
+        ...tonight.tonight,
+        observations: (tonight.tonight.observations ?? []).map((item) => (
+            draft && item.id === draft.id ? { ...item, plan: draft.plan } : item
+        )),
+    }, [tonight.tonight, draft]);
 
     /** Persists a newly created target and re-fetches the list. */
     const handleAddTargetSubmit = async (name: string, ra: string, dec: string) => {
@@ -95,19 +117,18 @@ export const ObservationManager: React.FC = () => {
         setSelectedTarget(observation.target_id);
     };
 
-    // Opening with nothing picked: show the first one in the list the panel opens on (Planned), else
-    // the first Suggested, else the first Complete, so the editor is never empty. This runs once. It
-    // does not change the shared target; only the user's own pick does.
+    // At the first opening the card being taken is picked, else nothing. Nothing is picked on its own
+    // after that. It does not change the shared target; only the user's own pick does.
     const defaultChosen = React.useRef(false);
     React.useEffect(() => {
-        if (defaultChosen.current || library.isLoading) return;
-        const first = library.lists.planned[0] ?? library.lists.suggested[0] ?? library.lists.complete[0];
-        if (!first) return;
+        if (defaultChosen.current || library.isLoading || tonight.isLoading) return;
+        const running = queued.find((item) => item.status === 'running'
+            || (isSessionOn && item.target_id === session?.targetId));
         defaultChosen.current = true;
-        if (selectedId) return;
-        setSelectedId(first.id);
-        setPickedSnapshot(first);
-    }, [library.isLoading, library.lists, selectedId]);
+        if (!running || selectedId) return;
+        setSelectedId(running.id);
+        setPickedSnapshot(running);
+    }, [library.isLoading, tonight.isLoading, queued, isSessionOn, session?.targetId, selectedId]);
 
     /** The targets whose New Observation request is still running, so a second click cannot start another. */
     const newInFlight = React.useRef<Set<string>>(new Set());
@@ -143,9 +164,9 @@ export const ObservationManager: React.FC = () => {
         if (again) handleSelect(again);
     };
 
-    /** Deletes the shown observation (after the editor's confirmation) and clears the selection. */
+    /** Deletes an observation (after the panel's confirmation), and clears the selection if it was picked. */
     const handleDelete = async (observation: Observation) => {
-        if (await editorActions.deleteObservation(observation)) {
+        if (await editorActions.deleteObservation(observation) && observation.id === selectedId) {
             setSelectedId(null);
             setPickedSnapshot(null);
         }
@@ -183,21 +204,65 @@ export const ObservationManager: React.FC = () => {
         if (refreshResult) setRefreshStartedText(null);
     }, [refreshResult]);
 
+    /** The exposure row loaded into the Image Planner, of which observation. */
+    const [editing, setEditing] = React.useState<{ id: string; index: number } | null>(null);
+
+    const isDisplayActive = useIsDisplayActive();
+    const clearSelection = React.useCallback(() => {
+        setSelectedId(null);
+        setPickedSnapshot(null);
+    }, []);
+    useDeselect(isDisplayActive && !!selectedId, !!editing && editing.id === selectedId, clearSelection);
+
+    /** Picks the observation and loads one of its rows into the Image Planner. */
+    const handleEditRow = (observation: Observation, index: number) => {
+        if (observation.id !== selectedId) handleSelect(observation);
+        setEditing({ id: observation.id, index });
+    };
+
+    // Picking another target leaves the row without saving.
+    React.useEffect(() => {
+        setEditing((current) => (current && current.id !== selectedId ? null : current));
+    }, [selectedId]);
+
+    /** Removes one exposure row; the picked observation shows it at once. */
+    const handleRemoveRow = (observation: Observation, index: number) => {
+        setEditing(null);
+        if (observation.id === selectedId) {
+            removeExposure(index);
+            return;
+        }
+        const rows = (observation.plan?.exposures ?? []).filter((_, position) => position !== index);
+        void editorActions.editObservation(observation.id, { exposures: rows }, observation.revision);
+    };
+
     /** Saves tonight's observations as a new list of ids. */
     const saveTonight = (observationIds: string[]) => {
         if (tonight.tonight) void tonight.setObservationIds(tonight.tonight, observationIds);
     };
 
-    const tonightIds = React.useMemo(
-        () => new Set((tonight.tonight?.observations ?? []).map((item) => item.id)),
-        [tonight.tonight]
-    );
+    /** Takes the dark rows out of every observation of tonight that has them. */
+    const handleRemoveDarks = async () => {
+        for (const item of queued) {
+            const rows = item.plan?.exposures ?? [];
+            const lights = rows.filter((row) => row.frameType !== FrameType.DARK);
+            if (lights.length === rows.length) continue;
+            await editorActions.editObservation(item.id, { exposures: lights }, item.revision);
+        }
+    };
 
-    const tonightLeftS = React.useMemo(() => new Map(
-        (tonight.tonight?.observations ?? []).flatMap((item) => (
-            item.remaining ? [[item.id, item.remaining.time_s] as const] : []
-        ))
-    ), [tonight.tonight]);
+    /**
+     * Moves an observation to tonight's queue. A target planned once more gets a new id there, and a
+     * selection of the old one goes with it.
+     */
+    const handleAddToTonight = async (observation: Observation) => {
+        const saved = await tonight.addToTonight(observation);
+        const members = saved?.observations ?? [];
+        if (!saved || selectedId !== observation.id || members.some((item) => item.id === observation.id)) return;
+        const moved = [...members].reverse()
+            .find((item) => targetKey(item.target_id) === targetKey(observation.target_id));
+        if (moved) handleSelect(moved);
+    };
 
     return (
         <div className="observation-manager">
@@ -208,33 +273,35 @@ export const ObservationManager: React.FC = () => {
             />
             <div className="observation-manager__queue">
                 <ExecutionQueue
-                    tonight={tonight.tonight}
+                    tonight={shownPackage}
                     readAt={tonight.readAt}
-                    visibleTargets={visibleTargets}
-                    altitudeLimits={altitudeLimits}
-                    guidingNow={guidingNow}
                     selectedId={selectedId}
                     onEdit={handleSelect}
                     onRemove={(id) => saveTonight(
                         (tonight.tonight?.observations ?? []).map((item) => item.id).filter((itemId) => itemId !== id)
                     )}
                     onReorder={saveTonight}
-                    changeError={tonight.changeError}
-                    onDismissChangeError={tonight.dismissChangeError}
+                    onRemoveDarks={() => { void handleRemoveDarks(); }}
+                    onEditRow={handleEditRow}
+                    editingRow={editing}
+                    isSaving={tonight.isSaving}
+                    onSchedule={() => { void tonight.schedule(); }}
+                    scheduleState={tonight.scheduleState}
+                    onUndoSchedule={tonight.undoSchedule ? () => { void tonight.undoSchedule?.(); } : null}
+                    nothingFits={tonight.nothingFits}
+                    orderResets={tonight.orderResets}
+                    failedRemovals={tonight.failedRemovals}
+                    addStates={tonight.addStates}
                     isLoading={tonight.isLoading}
                     loadError={tonight.error}
                     onRetry={tonight.retry}
-                    onTickChecklistItem={(itemId) => {
-                        if (tonight.tonight) void tonight.tickChecklistItem(tonight.tonight, itemId);
-                    }}
-                    tickError={tonight.tickError}
                 />
             </div>
             <div className="observation-manager__body">
                 <GenericDisplayLayout
                     leftPanel={
                         <ObservationLibraryPanel
-                            lists={library.lists}
+                            lists={listed}
                             isLoading={library.isLoading}
                             isCompleteLoading={library.isCompleteLoading}
                             error={library.error}
@@ -246,11 +313,15 @@ export const ObservationManager: React.FC = () => {
                             actionError={libraryActions.actionError}
                             onDismissActionError={libraryActions.dismissActionError}
                             onDismissSuggestion={handleDismiss}
+                            draft={draft}
+                            onEditRow={handleEditRow}
+                            editingRow={editing}
+                            onRemoveRow={handleRemoveRow}
+                            onDelete={(observation) => { void handleDelete(observation); }}
                             onPlanAgain={handlePlanAgain}
-                            tonightIds={tonightIds}
-                            tonightLeftS={tonightLeftS}
                             isTonightLocked={isSessionOn}
-                            onAddToTonight={(observation) => { void tonight.addToTonight(observation.id); }}
+                            addStates={tonight.addStates}
+                            onAddToTonight={(observation) => { void handleAddToTonight(observation); }}
                             onRefreshSuggestions={handleRefreshSuggestions}
                             refreshStartedText={refreshStartedText}
                             refreshNotice={refreshNotice}
@@ -264,16 +335,21 @@ export const ObservationManager: React.FC = () => {
                     centerPanel={
                         <ObservationEditor
                             edited={draft}
+                            beside={<WeatherPanel tonight={shownPackage} selectedId={selectedId} />}
                             onAddExposure={addExposure}
                             onUpdateExposure={updateExposure}
                             onRemoveExposure={removeExposure}
                             onChangeDither={setDither}
-                            onAddToTonight={(observation) => { void tonight.addToTonight(observation.id); }}
-                            isTonight={(tonight.tonight?.observations ?? []).some((item) => item.id === selectedId)}
+                            onChangeTiming={setTiming}
+                            onSetExposures={setExposures}
+                            isTonight={queued.some((item) => item.id === selectedId)}
                             onPlanAgain={handlePlanAgain}
                             errorMessage={editorActions.actionError}
                             onDismissError={editorActions.dismissActionError}
-                            onDelete={isOpenSuggestionRemoved ? undefined : handleDelete}
+                            editingIndex={editing && editing.id === selectedId ? editing.index : null}
+                            onEditingIndexChange={(index) => setEditing(
+                                index === null || !selectedId ? null : { id: selectedId, index }
+                            )}
                             removedNotice={isOpenSuggestionRemoved ? {
                                 text: 'The library removed this suggestion because it no longer asks for these frames. Your form is still open.',
                                 onSave: handleSaveRemoved,

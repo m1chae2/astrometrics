@@ -16,6 +16,7 @@ again. Every change checks the revision the caller last read.
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
+from functools import partial
 from typing import Any
 
 from pydantic import ValidationError
@@ -23,6 +24,8 @@ from pydantic import ValidationError
 from astrometricslib import ObservatoryConfiguration, Target
 from astrometricslib.arguments import Page, TimeInput, check_choice, check_limit, to_epoch_seconds
 from astrometricslib.exceptions import ConflictError, InvalidArgumentError, NotFoundError
+from wayfindinglib.analytics.data_versions import one_reading
+from wayfindinglib.analytics.observation_reading import ObservationReader
 from wayfindinglib.drivers.butler import PlanRecords
 from wayfindinglib.models.planning.delete_result import DeleteResult
 from wayfindinglib.models.planning.framing import Framing
@@ -31,6 +34,7 @@ from wayfindinglib.models.planning.observation import (
     ExposureRequest,
     Observation,
     ObservationPlan,
+    ObservationTiming,
 )
 from wayfindinglib.models.planning.stored_plan import StoredObservation
 from wayfindinglib.tasks.planning_tasks import planning_context
@@ -61,7 +65,7 @@ STATUSES = ("suggested", "dismissed", "planned", "running", "complete", "incompl
 OBSERVATION_ORDERS = ("newest", "time", "gain")
 """What `query_observations` can order by."""
 
-PLAN_FIELDS = ("exposures", "dither", "minimum_altitude_deg", "start_at", "framing")
+PLAN_FIELDS = ("exposures", "dither", "minimum_altitude_deg", "timing", "timing_at", "framing")
 """The parts of the plan that `update_observation` changes."""
 
 UPDATE_FIELDS = (*PLAN_FIELDS, "configuration", "notes", "status")
@@ -248,7 +252,69 @@ def query_observations(
     first, last = wanted_dates(since, until)
     wanted_night = None if night is None else night_text(night)
     wanted_target = None if target is None else fold_target_id(target.id)
-    reader = observation_reader(context)
+    statuses_key = None if statuses is None else tuple(sorted(statuses))
+    key = ("observations", wanted_target, wanted_night, statuses_key, first, last, order, limit, offset)
+    page = context.read_cache.get_or_build(
+        key,
+        partial(planning_context.plan_version, context),
+        partial(
+            _read_matching, context, wanted_target, wanted_night, statuses, first, last, order, limit, offset
+        ),
+        copy_result=False,
+    )
+    return planning_context.own_page(page)
+
+
+def _read_matching(
+    context: PlanningContext,
+    wanted_target: str | None,
+    wanted_night: str | None,
+    statuses: set[str] | None,
+    first: str | None,
+    last: str | None,
+    order: str,
+    limit: int | None,
+    offset: int,
+) -> Page[Observation]:
+    """Read the observations that `query_observations` asks for.
+
+    Returns
+    -------
+    observations : `Page` [`Observation`]
+        The matching observations.
+    """
+    with one_reading():
+        return _select(
+            observation_reader(context),
+            wanted_target,
+            wanted_night,
+            statuses,
+            first,
+            last,
+            order,
+            limit,
+            offset,
+        )
+
+
+def _select(
+    reader: ObservationReader,
+    wanted_target: str | None,
+    wanted_night: str | None,
+    statuses: set[str] | None,
+    first: str | None,
+    last: str | None,
+    order: str,
+    limit: int | None,
+    offset: int,
+) -> Page[Observation]:
+    """Choose and read the observations that match.
+
+    Returns
+    -------
+    observations : `Page` [`Observation`]
+        The matching observations.
+    """
     found = [
         item
         for item in reader.records.observations.values()
@@ -300,16 +366,26 @@ def _plan(values: dict[str, Any]) -> ObservationPlan:
     Returns
     -------
     plan : `ObservationPlan`
-        The plan. A start time with no zone is taken as UTC.
+        The plan. A time with no zone is taken as UTC.
 
     Raises
     ------
     InvalidArgumentError
         If a value is not valid.
     """
-    start = values.get("start_at")
-    if start is not None:
-        values = {**values, "start_at": datetime.fromtimestamp(to_epoch_seconds(start, "start_at") or 0, UTC)}
+    try:
+        timing = ObservationTiming(values.get("timing") or ObservationTiming.SOONEST)
+    except ValueError as error:
+        choices = ", ".join(item.value for item in ObservationTiming)
+        raise InvalidArgumentError(f"timing takes one of: {choices}.") from error
+    at = values.get("timing_at")
+    if at is not None:
+        at = datetime.fromtimestamp(to_epoch_seconds(at, "timing_at") or 0, UTC)
+    if timing == ObservationTiming.SOONEST and at is not None:
+        raise InvalidArgumentError("A time cannot be given with the soonest start.")
+    if timing != ObservationTiming.SOONEST and at is None:
+        raise InvalidArgumentError("Give the time to start at or to finish by.")
+    values = {**values, "timing": timing, "timing_at": at}
     try:
         return ObservationPlan.model_validate(values)
     except ValidationError as error:
@@ -324,7 +400,8 @@ def create_observation(
     exposures: Sequence[ExposureRequest] = (),
     dither: DitherConfig | None = None,
     minimum_altitude_deg: float | None = None,
-    start_at: TimeInput | None = None,
+    timing: ObservationTiming = ObservationTiming.SOONEST,
+    timing_at: TimeInput | None = None,
     framing: Framing | None = None,
     configuration: ObservatoryConfiguration | None = None,
     notes: str = "",
@@ -343,8 +420,10 @@ def create_observation(
         How to dither.
     minimum_altitude_deg : `float`, optional
         The lowest altitude to photograph the target at.
-    start_at : `TimeInput`, optional
-        A fixed start. As soon as possible when omitted.
+    timing : `ObservationTiming`, optional
+        When it is to run.
+    timing_at : `TimeInput`, optional
+        The time to start at or to finish by. Only with such a `timing`.
     framing : `Framing`, optional
         Where the camera points.
     configuration : `ObservatoryConfiguration`, optional
@@ -375,7 +454,8 @@ def create_observation(
             "exposures": list(exposures),
             "dither": dither,
             "minimum_altitude_deg": minimum_altitude_deg,
-            "start_at": start_at,
+            "timing": timing,
+            "timing_at": timing_at,
             "framing": framing,
         }),
         notes=notes,
@@ -495,7 +575,11 @@ def update_observation(
         if plan_changes:
             if plan_changes.get("exposures", ()) is None:
                 plan_changes["exposures"] = []
-            stored.plan = _plan({**stored.plan.model_dump(), **plan_changes})
+            merged = {**stored.plan.model_dump(), **plan_changes}
+            # Back to the soonest start, the time goes too.
+            if "timing" in plan_changes and plan_changes["timing"] in (None, ObservationTiming.SOONEST):
+                merged["timing_at"] = plan_changes.get("timing_at")
+            stored.plan = _plan(merged)
         if "configuration" in changes:
             configuration = changes["configuration"]
             stored.configuration_id = None if configuration is None else configuration.id

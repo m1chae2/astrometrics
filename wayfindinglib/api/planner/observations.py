@@ -18,7 +18,12 @@ from astrometricslib import ObservatoryConfiguration, Target
 from astrometricslib.arguments import Page, TimeInput
 from wayfindinglib.models.planning.delete_result import DeleteResult
 from wayfindinglib.models.planning.framing import Framing
-from wayfindinglib.models.planning.observation import DitherConfig, ExposureRequest, Observation
+from wayfindinglib.models.planning.observation import (
+    DitherConfig,
+    ExposureRequest,
+    Observation,
+    ObservationTiming,
+)
 from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
 
 __all__ = ["PlannerObservations"]
@@ -110,7 +115,8 @@ class PlannerObservations:
         *,
         dither: DitherConfig | None = None,
         minimum_altitude_deg: float | None = None,
-        start_at: TimeInput | None = None,
+        timing: ObservationTiming = ObservationTiming.SOONEST,
+        timing_at: TimeInput | None = None,
         framing: Framing | None = None,
         configuration: ObservatoryConfiguration | None = None,
         notes: str = "",
@@ -133,8 +139,13 @@ class PlannerObservations:
             omitted.
         minimum_altitude_deg : `float`, optional
             The lowest altitude to photograph the target at.
-        start_at : `TimeInput`, optional
-            A fixed start. As soon as possible when omitted.
+        timing : `ObservationTiming`, optional
+            When it is to run: as soon as possible, not before a time, or
+            done by a time. Done by a time is an estimate from what the
+            exposures need; nothing is cut off then.
+        timing_at : `TimeInput`, optional
+            The time to start at or to finish by. Needed with such a
+            `timing`, and refused without one.
         framing : `Framing`, optional
             Where the camera points.
         configuration : `ObservatoryConfiguration`, optional
@@ -155,7 +166,8 @@ class PlannerObservations:
             exposures,
             dither,
             minimum_altitude_deg,
-            start_at,
+            timing,
+            timing_at,
             framing,
             configuration,
             notes,
@@ -174,7 +186,8 @@ class PlannerObservations:
             one.
         **changes : `Any`
             The plan: ``exposures``, ``dither``, ``minimum_altitude_deg``,
-            ``start_at``, ``framing`` and ``configuration``. Changing the
+            ``timing``, ``timing_at``, ``framing`` and ``configuration``.
+            ``timing`` of ``SOONEST`` clears the time. Changing the
             plan of a suggestion accepts it. ``notes``. ``status``:
             ``"planned"`` accepts a suggestion, ``"dismissed"`` hides it
             until its evidence changes, and ``"suggested"`` brings it back.

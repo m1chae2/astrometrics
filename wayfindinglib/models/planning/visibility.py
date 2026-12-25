@@ -126,17 +126,16 @@ class ObjectVisibility(BaseModel):
     observable_from: datetime | None = Field(
         default=None,
         description=(
-            "The next time it comes within the telescope's altitude limits, in UTC with its time zone. "
-            "None when it is within them at the start moment, or does not come within them in the next "
-            "24 hours."
+            "When it can first be observed in the dark of this night, or by day of the coming one: within "
+            "the telescope's altitude limits, in UTC with its time zone. The start of the dark, or the "
+            "start moment in the dark, when it can be observed from then. None when not at all."
         ),
     )
     observable_until: datetime | None = Field(
         default=None,
         description=(
-            "The next time after observable_from (or after the start moment) that it leaves the "
-            "telescope's altitude limits, in UTC with its time zone. None when it does not leave them "
-            "in the next 24 hours, or is never within them."
+            "When that time ends, in UTC with its time zone; the end of the dark when it lasts so long. "
+            "Of two such times in one night, the longer one is given. None when it cannot be observed."
         ),
     )
     meridian: MeridianStatus | None = Field(

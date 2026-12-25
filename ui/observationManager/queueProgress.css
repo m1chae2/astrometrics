@@ -1,47 +1,7 @@
 /*
- * Styles of the progress part of the Execution Queue cards, the strip header and the checklist
- * dialog. Only tokens from ui/common/styles/theme.css are used for colors, font sizes, spacing
+ * Styles of the Execution Queue cards and the strip header. Only tokens from ui/common/styles/theme.css are used for colors, font sizes, spacing
  * and radii.
  */
-.card-progress {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    padding: var(--space-1) var(--space-3) var(--space-2);
-}
-
-.card-progress__note {
-    color: var(--text-dim);
-    font-size: var(--small-font-size);
-}
-
-.card-chips {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-}
-
-/* One short line for each exposure row that is still to be taken. */
-.card-rows {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    font-size: var(--compact-font-size);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-}
-
-.card-progress__sets {
-    font-size: var(--small-font-size);
-    white-space: nowrap;
-}
-
-.imaging-card[aria-current='step'] {
-    border-color: var(--accent-blue);
-    border-left-width: var(--space-1);
-}
-
 .queue-header {
     display: flex;
     align-items: center;
@@ -61,154 +21,261 @@
     font-size: var(--small-font-size);
 }
 
-.checklist-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 1000;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background-color: var(--surface-overlay);
+/* Queue cards: one width, and one height, whatever they hold; from the left in running order. The rest of the row
+   stays empty, and more cards than fit scroll sideways. These rules load last. */
+.execution-queue-strip .queue-list {
+    min-height: var(--queue-card-height);
 }
 
-.checklist-dialog {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    min-width: 320px;
-    max-width: 480px;
-    max-height: 70vh;
-    padding: var(--space-4);
-    overflow-y: auto;
-    background-color: var(--grey-darkest);
-    border: 1px solid var(--grey-light);
-    border-radius: var(--radius-lg);
-    color: var(--text-primary);
-}
-
-.checklist-dialog__title {
-    margin: 0;
-    font-size: var(--compact-font-size);
-}
-
-.checklist-dialog__list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-
-.checklist-dialog__item {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-2);
-    font-size: var(--compact-font-size);
-}
-
-.checklist-dialog__ticked-at {
-    color: var(--text-dim);
-    font-size: var(--small-font-size);
-}
-
-.checklist-dialog__error {
-    color: var(--danger-red);
-    font-size: var(--compact-font-size);
-}
-
-.checklist-dialog__actions {
-    display: flex;
-    justify-content: flex-end;
-}
-
-.checklist-dialog__item input:focus-visible,
-.checklist-dialog:focus-visible {
-    outline: var(--focus-outline);
-}
-
-/* Queue strip cards: wide enough that the target, time and four buttons share one line. They share
-   the width of the strip, up to a limit, and the strip scrolls sideways only when there are more
-   cards than fit; it never scrolls vertically. These rules load last and win over older card rules. */
 .execution-queue-strip .queue-list > .imaging-card {
-    flex: 1 0 300px;
-    max-width: 480px;
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 var(--queue-card-width);
+    width: var(--queue-card-width);
+    height: var(--queue-card-height);
     box-sizing: border-box;
-    max-height: none;
     overflow: hidden;
 }
 
-.execution-queue-strip .imaging-card .card-header {
-    flex-wrap: nowrap;
-    gap: var(--space-2);
-    padding: var(--space-1) var(--space-2);
+.imaging-card:focus-visible {
+    outline: var(--focus-outline);
 }
 
-.execution-queue-strip .imaging-card .card-title {
-    /* The name takes the free room and shortens with an ellipsis only for a very long name. */
+/* The top bar: the name, one chip and the buttons. As high with a chip as without. */
+.queue-card__bar {
+    display: flex;
+    flex: 0 0 28px;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0 var(--space-1) 0 var(--space-2);
+    background-color: var(--surface-hover);
+    white-space: nowrap;
+}
+
+/* The name gives way to the chip and the buttons, and shortens only when it must. */
+.queue-card__name {
     flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
     font-size: var(--compact-font-size);
+    font-weight: bold;
+    color: var(--white);
 }
 
-.execution-queue-strip .imaging-card .card-meta {
-    flex: 0 0 auto;
-    gap: var(--space-1);
-    white-space: nowrap;
-}
-
-.execution-queue-strip .imaging-card .card-duration {
-    white-space: nowrap;
+.queue-card__time,
+.queue-card__plan,
+.queue-card__progress {
+    padding: 0 var(--space-2);
     font-size: var(--small-font-size);
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 
-.execution-queue-strip .imaging-card .card-progress {
-    flex-shrink: 0;
-    padding: var(--space-1) var(--space-2) var(--space-2);
+/* As much room above the first line as at the sides. */
+.queue-card__time {
+    box-sizing: content-box;
+    padding-top: var(--space-2);
+    min-height: 1lh;
+    overflow: hidden;
+    color: var(--text-muted);
 }
 
-/* One line under the card title: the status chip at its own width, then the progress bar and its
-   frame count side by side. A note, when there is one, wraps onto its own line. */
-.execution-queue-strip .imaging-card .card-progress {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1) var(--space-2);
+/* Room for three rows, filled or not. */
+.queue-card__plan {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-height: 54px;
 }
 
-.execution-queue-strip .imaging-card .card-progress .progress-bar {
-    flex: 1 1 0;
+.queue-card__rows {
+    display: flex;
+    flex-direction: column;
     min-width: 0;
+}
+
+/* The progress stays at the foot of the card. */
+.queue-card__progress {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    min-height: 1lh;
+    padding-bottom: var(--space-2);
+}
+
+.queue-card__controls {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+}
+
+.queue-card__progress .progress-bar {
+    display: flex;
+    flex: 1;
     flex-direction: row;
     align-items: center;
     gap: var(--space-2);
 }
 
-.execution-queue-strip .imaging-card .card-progress .progress-bar__track {
-    flex: 1 1 0;
+.queue-card__progress .progress-bar__track {
+    flex: 1;
     min-width: 0;
 }
 
-.execution-queue-strip .imaging-card .card-progress .progress-bar__text {
+/* The row: a night panel at each edge of the queue's panel, the cards scrolling between them. */
+.queue-row {
+    display: flex;
+    align-items: stretch;
+    gap: var(--space-2);
+}
+
+.execution-queue-strip .queue-row > .queue-list {
+    flex: 1;
+    min-width: 0;
+    /* Room for a card's rings, which the scrolling row would clip. */
+    padding: 2px;
+}
+
+.night-panel {
+    display: flex;
     flex: 0 0 auto;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--space-2);
+    height: var(--queue-card-height);
+    box-sizing: border-box;
+    margin: 0;
+    padding: var(--space-2);
+    list-style: none;
+    background-color: var(--surface-subtle);
+    color: var(--text-muted);
+    font-size: var(--small-font-size);
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
 
-.execution-queue-strip .imaging-card .card-progress__note {
-    flex: 1 0 100%;
+.night-panel--start {
+    margin-left: calc(-1 * var(--queue-panel-padding));
+    border-radius: 0 var(--radius-md) var(--radius-md) 0;
 }
 
-/* Smaller card buttons, so the title line is no taller than the text. */
-.execution-queue-strip .imaging-card .card-edit-btn,
-.execution-queue-strip .imaging-card .card-remove-btn {
-    width: 22px;
-    height: 22px;
-    min-width: 22px;
-    padding: 0;
-    display: inline-flex;
+.night-panel--end {
+    margin-right: calc(-1 * var(--queue-panel-padding));
+    border-radius: var(--radius-md) 0 0 var(--radius-md);
+}
+
+.night-panel li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+/* A card's exposure rows, from the left under its time. Nothing in a card scrolls. */
+.queue-card__rows {
+    width: 100%;
+}
+
+
+
+/* The time the telescope stands still between two cards: as high as they are, narrower, outlined by a
+   dashed line with nothing behind it. It is not a place to drop on. */
+.queue-gap {
+    display: flex;
+    flex: 0 0 110px;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
+    gap: var(--space-1);
+    height: var(--queue-card-height);
+    box-sizing: border-box;
+    border: 1px dashed var(--border-color);
+    border-radius: var(--radius-md);
+    color: var(--text-muted);
+    font-size: var(--compact-font-size);
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.queue-gap__span {
+    font-size: var(--small-font-size);
+}
+
+.queue-gap--hidden {
+    visibility: hidden;
+}
+
+/* Times and gaps from before a change that is still being saved. */
+.queue-row--stale .queue-card__time,
+.queue-row--stale .queue-gap {
+    opacity: 0.5;
+}
+
+/* The move and calibration before a target: slim, quiet and solidly outlined; lit and a little wider
+   while it runs, to name its step. */
+.queue-setup {
+    display: flex;
+    flex: 0 0 64px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    height: var(--queue-card-height);
+    box-sizing: border-box;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    color: var(--text-muted);
+    font-size: var(--small-font-size);
+    white-space: nowrap;
+}
+
+.queue-setup.queue-event {
+    flex-basis: 110px;
+    background: color-mix(in srgb, var(--event-color) 14%, transparent);
+    color: var(--white);
+}
+
+.queue-row--stale .queue-setup {
+    opacity: 0.5;
+}
+
+/* The event the session is on: its border and top bar in the cyan of the target's name in the header,
+   yellow while it stands still. The border is two pixels, one of them drawn inside, so the card keeps
+   its size; a selected card shows no second border. */
+.queue-event--running {
+    --event-color: var(--status-cyan);
+}
+
+.queue-event--paused {
+    --event-color: var(--status-yellow);
+}
+
+.execution-queue-strip .queue-list > .queue-event {
+    border-color: var(--event-color);
+    outline: 1px solid var(--event-color);
+    outline-offset: -2px;
+}
+
+/* One border only: the open Image Planner shows the selection. */
+.execution-queue-strip .queue-list > .imaging-card--selected.queue-event {
+    box-shadow: none;
+}
+
+.queue-event .queue-card__bar {
+    background-color: color-mix(in srgb, var(--event-color) 22%, var(--surface-hover));
+}
+
+/* Done with, or left behind: dimmed, still readable. The chip keeps its own color. */
+.queue-card--past .queue-card__name,
+.queue-card--past .queue-card__time,
+.queue-card--past .queue-card__plan,
+.queue-card--past .queue-card__progress {
+    opacity: 0.6;
+}
+
+.queue-card--past {
+    background-color: transparent;
 }

@@ -16,11 +16,19 @@ import pytest
 
 from astrometricslib import AppConfiguration, Target
 from astrometricslib.exceptions import ConfigurationError, ConflictError, InvalidArgumentError, NotFoundError
-from wayfindinglib import ChecklistItem, DitherConfig, ExposureRequest, Framing, Observation
+from wayfindinglib import (
+    ChecklistItem,
+    DitherConfig,
+    ExposureRequest,
+    Framing,
+    Observation,
+    ObservationTiming,
+)
 from wayfindinglib.analytics.observation_reading import record_captured_observations
 from wayfindinglib.analytics.test.frame_library_helpers import NIGHT_START, SETUP, FakeLibrary, make_frame
 from wayfindinglib.api.planner import Planner
 from wayfindinglib.drivers.butler import DiskButler, PlanRecords
+from wayfindinglib.models.planning.observation import ObservationPlan
 from wayfindinglib.models.planning.stored_plan import ObservationRun, StoredObservation, SuggestionRecord
 from wayfindinglib.tasks.planning_tasks import planning_context
 from wayfindinglib.test.camera_profile_support import use_camera_profile
@@ -308,7 +316,8 @@ def test_the_plan_holds_everything_that_was_given(night: Night) -> None:
         [row(3)],
         dither=DitherConfig(enabled=True, every_n_frames=2),
         minimum_altitude_deg=30.0,
-        start_at="2026-10-25T02:00:00",
+        timing=ObservationTiming.START_AT,
+        timing_at="2026-10-25T02:00:00",
         framing=Framing(center_ra_deg=184.7, center_dec_deg=47.3),
         notes="Dust lanes.",
     )
@@ -316,7 +325,8 @@ def test_the_plan_holds_everything_that_was_given(night: Night) -> None:
     assert observation.configuration_id == SETUP
     assert observation.plan.exposure_s == pytest.approx(180.0)
     assert observation.plan.dither.every_n_frames == 2
-    assert observation.plan.start_at == datetime.fromisoformat("2026-10-25T02:00:00+00:00")
+    assert observation.plan.timing == ObservationTiming.START_AT
+    assert observation.plan.timing_at == datetime.fromisoformat("2026-10-25T02:00:00+00:00")
     assert observation.plan.framing.center_ra_deg == pytest.approx(184.7)
 
     observation = night.planner.observations.update(observation, dither=None, exposures=[row(4)])
@@ -521,3 +531,57 @@ def test_a_download_records_the_nights_of_the_new_frames(
 
     monkeypatch.setattr(remote_sync, "record_captured_observations", refuse)
     assert remote_sync.download_frames(context, night.target()).success is True
+
+
+def test_a_time_goes_with_its_timing_and_only_then(night: Night) -> None:
+    """It is needed, refused, kept or cleared."""
+    observations = night.planner.observations
+    for values in ({"timing": ObservationTiming.FINISH_BY}, {"timing_at": "2026-10-25T02:00:00"}):
+        with pytest.raises(InvalidArgumentError):
+            observations.create(night.target(), [row(3)], **values)
+    observation = observations.create(
+        night.target(), [row(3)], timing="FINISH_BY", timing_at="2026-10-25T02:00:00"
+    )
+
+    observation = observations.update(observation, timing=ObservationTiming.START_AT)
+    assert observation.plan.timing_at is not None
+    observation = observations.update(observation, timing=ObservationTiming.SOONEST)
+
+    assert (observation.plan.timing, observation.plan.timing_at) == (ObservationTiming.SOONEST, None)
+
+
+@pytest.mark.parametrize(
+    ("start", "timing"),
+    [("2026-10-25T02:00:00Z", ObservationTiming.START_AT), (None, ObservationTiming.SOONEST)],
+)
+def test_a_plan_stored_with_a_fixed_start_keeps_its_time(
+    start: str | None, timing: ObservationTiming
+) -> None:
+    """The old field is read as a start at that time."""
+    plan = ObservationPlan.model_validate({"exposures": [], "start_at": start})
+
+    assert plan.timing == timing
+    assert plan.timing_at == (None if start is None else datetime.fromisoformat("2026-10-25T02:00:00+00:00"))
+
+
+def test_an_observation_says_which_calibration_rows_it_lacks(night: Night) -> None:
+    """Until the library holds the frames, or the plan asks for them."""
+    night.library.config = SimpleNamespace(get_minimum_calibration_frames=lambda: 3)
+    night.library.calibration = SimpleNamespace(query=lambda kind: [])
+    observation = night.plan()
+
+    missing = observation.missing_calibration
+
+    assert [(row.frame_type.value, row.exposure_s, row.count) for row in missing] == [
+        ("DARK", 60.0, 30),
+        ("FLAT", 1.0, 30),
+    ]
+    observation = night.planner.observations.update(
+        observation, exposures=[*observation.plan.exposures, *missing]
+    )
+    assert observation.missing_calibration == []
+
+
+def test_an_unreadable_library_calls_nothing_missing(night: Night) -> None:
+    """No false alarm."""
+    assert night.plan().missing_calibration == []

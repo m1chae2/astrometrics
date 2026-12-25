@@ -19,6 +19,7 @@ import json
 import os
 import shlex
 import subprocess
+import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -111,6 +112,18 @@ def _reply(return_code: int, output: str) -> Reply:
         return Reply(ok=False, error=output.strip())
 
 
+_FOCUS_LINES = ("AnalyzeStartTime,", "AutofocusComplete,", "Temperature,")
+"""The starts of the analyze log lines that tell about focus."""
+
+_LOG_FOLDERS = (".local/share/kstars/analyze", ".var/app/org.kde.kstars/data/kstars/analyze")
+"""Where KStars keeps its analyze logs under the home folder: installed, or as
+a Flatpak."""
+
+
+_SETTINGS_FILES = (".config/kstarsrc", ".var/app/org.kde.kstars/config/kstarsrc")
+"""Where KStars keeps its settings under the home folder."""
+
+
 class DBusTransport(Protocol):
     """Reach the desktop of the computer that KStars runs on."""
 
@@ -126,6 +139,22 @@ class DBusTransport(Protocol):
         """Read a text file on that computer."""
         ...
 
+    def read_focus_log(self) -> str:
+        """Read the focus lines of the newest analyze log, or nothing."""
+        ...
+
+    def move_file(self, path: str, new_path: str) -> None:
+        """Move a file on that computer, making the folder."""
+        ...
+
+    def read_captures(self, containing: str) -> str:
+        """Read the log lines of saved pictures whose path holds a text."""
+        ...
+
+    def read_settings(self) -> str:
+        """Read the settings file of KStars, or nothing."""
+        ...
+
 
 @dataclass
 class SessionMemory:
@@ -135,6 +164,27 @@ class SessionMemory:
     since: str = ""
     transport: DBusTransport | None = None
     """A transport that a test puts in place of the real ones."""
+    darks_send: str = ""
+    """The send whose darks this process has seen waiting."""
+    darks_finished: bool = False
+    """Set once the app itself ended a night after its darks."""
+    darks_judged: bool = False
+    """Set once the level of the darks being taken was looked at."""
+    darks_message: str | None = None
+    """What to tell you of darks that are not dark."""
+    darks_rejected: set[str] = field(default_factory=set)
+    """Pictures set aside as not dark."""
+    focus_lock: threading.Lock = field(default_factory=threading.Lock)
+    """Held while this app has the telescope focus."""
+    focus_holds_pause: bool = False
+    """Set while the night is paused only so that the telescope can focus."""
+    focus_message: str | None = None
+    """What to tell you of a focus that failed."""
+    pauses: int = 0
+    """Pauses asked for, so that a focus does not resume a night you paused."""
+    focus_log: tuple[float, str] | None = None
+    """When the focus lines were last read, on the forward-only clock, and
+    the lines."""
     active: bool = field(default=False)
     """Whether the last answer from the telescope showed a night going on."""
     ends: int = 0
@@ -227,6 +277,8 @@ class LocalTransport:
                 path = Path(name)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text, encoding="utf-8")
+                if path.suffix == ".sh":
+                    path.chmod(0o755)
         except OSError as error:
             raise HardwareError("The night's plan could not be saved for the telescope.") from error
 
@@ -252,6 +304,87 @@ class LocalTransport:
             return Path(path).read_text(encoding="utf-8")
         except OSError as error:
             raise HardwareError("The night's plan could not be read back.") from error
+
+    def read_focus_log(self) -> str:
+        """Read the focus lines of the newest analyze log.
+
+        Returns
+        -------
+        text : `str`
+            The start time, each good autofocus and the last temperature.
+            Empty without a log.
+        """
+        logs = [path for folder in _LOG_FOLDERS for path in (Path.home() / folder).glob("ekos-*.analyze")]
+        try:
+            newest = max(logs, key=lambda path: path.stat().st_mtime, default=None)
+            if newest is None:
+                return ""
+            lines = newest.read_text(encoding="utf-8", errors="replace").split("\n")
+        except OSError:
+            return ""
+        kept = [line for line in lines if line.startswith(_FOCUS_LINES[:2])]
+        kept += [line for line in lines if line.startswith(_FOCUS_LINES[2])][-1:]
+        return "\n".join(kept)
+
+    def move_file(self, path: str, new_path: str) -> None:
+        """Move a file.
+
+        Parameters
+        ----------
+        path, new_path : `str`
+            From where to where.
+
+        Raises
+        ------
+        HardwareError
+            If it cannot be moved.
+        """
+        try:
+            Path(new_path).parent.mkdir(parents=True, exist_ok=True)
+            Path(path).rename(new_path)
+        except OSError as error:
+            raise HardwareError("The picture could not be set aside.") from error
+
+    def read_captures(self, containing: str) -> str:
+        """Read the lines of saved pictures from the newest analyze log.
+
+        Parameters
+        ----------
+        containing : `str`
+            Keep the lines that hold this text.
+
+        Returns
+        -------
+        text : `str`
+            The lines; empty without a log.
+        """
+        logs = [path for folder in _LOG_FOLDERS for path in (Path.home() / folder).glob("ekos-*.analyze")]
+        try:
+            newest = max(logs, key=lambda path: path.stat().st_mtime, default=None)
+            lines = [] if newest is None else newest.read_text(encoding="utf-8", errors="replace").split("\n")
+        except OSError:
+            return ""
+        return "\n".join(line for line in lines if line.startswith("CaptureComplete,") and containing in line)
+
+    def read_settings(self) -> str:
+        """Read the settings file of KStars.
+
+        Returns
+        -------
+        text : `str`
+            The newest of the installed and the Flatpak file; empty without
+            one.
+        """
+        files = [Path.home() / name for name in _SETTINGS_FILES]
+        try:
+            newest = max(
+                (path for path in files if path.is_file()),
+                key=lambda path: path.stat().st_mtime,
+                default=None,
+            )
+            return "" if newest is None else newest.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
 
 
 class SshTransport:
@@ -339,6 +472,8 @@ class SshTransport:
                 f"mkdir -p {shlex.quote(str(PurePosixPath(name).parent))} && "
                 f"printf %s {data} | base64 -d > {partial} && mv {partial} {path}"
             )
+            if name.endswith(".sh"):
+                command += f" && chmod 755 {path}"
             code, _ = self._batch([command])[0]
             if code != 0:
                 raise HardwareError("The night's plan could not be saved on the telescope computer.")
@@ -365,3 +500,77 @@ class SshTransport:
         if code != 0:
             raise HardwareError("The night's plan could not be read back.")
         return output + "\n"
+
+    def read_focus_log(self) -> str:
+        """Read the focus lines of the newest analyze log.
+
+        Returns
+        -------
+        text : `str`
+            The start time, each good autofocus and the last temperature.
+            Empty without a log.
+        """
+        folders = " ".join(f'"$HOME/{folder}"/ekos-*.analyze' for folder in _LOG_FOLDERS)
+        starts, temperature = "|".join(_FOCUS_LINES[:2]), _FOCUS_LINES[2]
+        command = (
+            f'{{ newest=$(ls -t {folders} 2>/dev/null | head -n 1); if [ -n "$newest" ]; then '
+            f"grep -a -E '^({starts})' \"$newest\"; grep -a '^{temperature}' \"$newest\" | tail -n 1; fi; "
+            "true; }"
+        )
+        code, output = self._batch([command])[0]
+        return output if code == 0 else ""
+
+    def move_file(self, path: str, new_path: str) -> None:
+        """Move a file.
+
+        Parameters
+        ----------
+        path, new_path : `str`
+            From where to where.
+
+        Raises
+        ------
+        HardwareError
+            If it cannot be moved.
+        """
+        folder = shlex.quote(str(PurePosixPath(new_path).parent))
+        code, _ = self._batch([f"mkdir -p {folder} && mv {shlex.quote(path)} {shlex.quote(new_path)}"])[0]
+        if code != 0:
+            raise HardwareError("The picture could not be set aside.")
+
+    def read_captures(self, containing: str) -> str:
+        """Read the lines of saved pictures from the newest analyze log.
+
+        Parameters
+        ----------
+        containing : `str`
+            Keep the lines that hold this text.
+
+        Returns
+        -------
+        text : `str`
+            The lines; empty without a log.
+        """
+        folders = " ".join(f'"$HOME/{folder}"/ekos-*.analyze' for folder in _LOG_FOLDERS)
+        command = (
+            f'{{ newest=$(ls -t {folders} 2>/dev/null | head -n 1); if [ -n "$newest" ]; then '
+            f"grep -a '^CaptureComplete,' \"$newest\" | grep -a -F -- {shlex.quote(containing)}; fi; true; }}"
+        )
+        code, output = self._batch([command])[0]
+        return output if code == 0 else ""
+
+    def read_settings(self) -> str:
+        """Read the settings file of KStars.
+
+        Returns
+        -------
+        text : `str`
+            The newest of the installed and the Flatpak file; empty without
+            one.
+        """
+        files = " ".join(f'"$HOME/{name}"' for name in _SETTINGS_FILES)
+        command = (
+            f'{{ newest=$(ls -t {files} 2>/dev/null | head -n 1); [ -n "$newest" ] && cat "$newest"; true; }}'
+        )
+        code, output = self._batch([command])[0]
+        return output if code == 0 else ""

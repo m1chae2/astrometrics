@@ -1488,9 +1488,9 @@ export interface ObjectVisibility {
   set_utc: string;
   /** UTC time of day it crosses the meridian. */
   transit_utc: string;
-  /** The next time it comes within the telescope's altitude limits, in UTC with its time zone. None when it is within them at the start moment, or does not come within them in the next 24 hours. */
+  /** When it can first be observed in the dark of this night, or by day of the coming one: within the telescope's altitude limits, in UTC with its time zone. The start of the dark, or the start moment in the dark, when it can be observed from then. None when not at all. */
   observable_from?: string | null;
-  /** The next time after observable_from (or after the start moment) that it leaves the telescope's altitude limits, in UTC with its time zone. None when it does not leave them in the next 24 hours, or is never within them. */
+  /** When that time ends, in UTC with its time zone; the end of the dark when it lasts so long. Of two such times in one night, the longer one is given. None when it cannot be observed. */
   observable_until?: string | null;
   /** Hour angle and flip status. Filled with include=["meridian"]. */
   meridian?: MeridianStatus | null;
@@ -2490,6 +2490,35 @@ export interface ObservationPackage {
   created_at?: string;
   /** Counts the changes. A change made from an older copy is refused. */
   revision?: number;
+  /** When the Sun sets before this night. */
+  sunset_utc?: string | null;
+  /** When it is fully dark (Sun 18 degrees down). `None` if it never is. */
+  dark_starts_utc?: string | null;
+  /** When full darkness ends. */
+  dark_ends_utc?: string | null;
+  /** When the Sun rises after this night. */
+  sunrise_utc?: string | null;
+  /** The dark frames of all observations, equal rows merged. */
+  night_darks?: DarkRow[];
+  /** The night in running order: before each target its gap and setup, the darks last. */
+  night_events?: NightEvent[];
+}
+
+/**
+ * What an observation's exposures would add, one line for each filter.
+ */
+export interface Outlook {
+  lines?: OutlookLine[];
+}
+
+/**
+ * The cloud of the planned night, hour by hour.
+ */
+export interface CloudForecast {
+  /** From sunset to sunrise, in order. */
+  hours?: CloudHour[];
+  /** When the forecast was had. `None` with no hours. */
+  fetched_at_utc?: string | null;
 }
 
 /**
@@ -2513,6 +2542,8 @@ export interface Observation {
   captured?: CapturedFrames | null;
   /** What is left to take and how long it takes. `None` when nothing is left, or the plan has no exposures. */
   remaining?: RemainingTime | null;
+  /** The dark and flat rows that the library does not hold for the light rows and the plan does not ask for, ready to be added to the plan. Empty when nothing is missing, or when it cannot be told. */
+  missing_calibration?: ExposureRequest[];
   /** How the equipment did. `None` until frames were taken, and while they are taken. */
   performance?: ObservationPerformance | null;
   /** Why the library suggested it. Kept after you accept it. */
@@ -2526,6 +2557,24 @@ export interface Observation {
   revision?: number;
   /** Why the night left it behind, in a word or two, such as "Skipped". `None` otherwise. */
   left_out_label?: string | null;
+  /** When it is expected to start. `None` outside tonight's package and when done. */
+  expected_start_utc?: string | null;
+  /** When it is expected to end. */
+  expected_end_utc?: string | null;
+  /** ``"before_dark"``, ``"after_dawn"``, ``"overlaps"``, ``"not_up"``, ``"sets"`` or ``"late"`` when the plan cannot be kept, else `None`. */
+  problem_kind?: string | null;
+  /** When that happens. */
+  problem_at_utc?: string | null;
+  /** The target not done at a fixed start, for ``"overlaps"``. */
+  problem_target?: string | null;
+  /** ``"start_time"``, ``"altitude"`` or ``"darkness"`` when the telescope waits for it. */
+  wait_kind?: string | null;
+  /** When that wait ends. */
+  wait_until_utc?: string | null;
+  /** Minutes the telescope stands still before it, after the observation before it, or after full darkness for the first one. `None` when under five. */
+  gap_before_min?: number | null;
+  /** Which calibration frames are missing, such as "No 600 s darks". `None` when none are. */
+  calibration_label?: string | null;
 }
 
 /**
@@ -3382,6 +3431,62 @@ export interface Fault {
 }
 
 /**
+ * Dark frames the session takes after all the targets.
+ */
+export interface DarkRow {
+  /** The exposure of one frame, in seconds. */
+  exposure_s: number;
+  gain?: number | null;
+  offset?: number | null;
+  binning?: number | null;
+  /** Frames asked for: the largest count of any observation. */
+  count: number;
+  /** Frames taken tonight. */
+  frames_taken: number;
+}
+
+/**
+ * One thing the night holds, in running order.
+ */
+export interface NightEvent {
+  kind: any;
+  state: any;
+  start_utc?: string | null;
+  end_utc?: string | null;
+  /** How long it takes, in seconds. */
+  duration_s?: number;
+  /** Of a setup or a target. */
+  observation_id?: string | null;
+  /** What a setup under way does, in words. */
+  step?: string | null;
+}
+
+/**
+ * What the exposures through one filter would add.
+ */
+export interface OutlookLine {
+  filter?: string | null;
+  /** In the stack now. `None` with no stack. */
+  have_s?: number | null;
+  /** In the stack after these exposures, or their time with no stack. */
+  with_s: number;
+  /** ``range``: between `low` and `high` percent less noise. ``under``: under `high` percent. ``first``: no stack yet. `None`: not said, because the exposures are of another length. */
+  result?: any | null;
+  low?: number | null;
+  high?: number | null;
+}
+
+/**
+ * The cloud of one hour of the night.
+ */
+export interface CloudHour {
+  /** When the hour starts. */
+  start_utc: string;
+  /** How much of the sky is under cloud, 0 to 100. `None` when not forecast. */
+  cloud_percent?: number | null;
+}
+
+/**
  * What an observation asks for.
  */
 export interface ObservationPlan {
@@ -3391,8 +3496,10 @@ export interface ObservationPlan {
   dither?: DitherConfig | null;
   /** The lowest altitude to photograph the target at. */
   minimum_altitude_deg?: number | null;
-  /** A fixed start, or `None` for as soon as possible. */
-  start_at?: string | null;
+  /** When it is to run. */
+  timing?: ObservationTiming;
+  /** The time `timing` is about. `None` with ``SOONEST``. */
+  timing_at?: string | null;
   /** Where the camera points, with any mosaic panels. */
   framing?: Framing | null;
   /** The total planned exposure, in seconds. */
@@ -3853,6 +3960,15 @@ export interface DitherConfig {
 }
 
 /**
+ * When an observation is to run.
+ */
+export enum ObservationTiming {
+  SOONEST = "SOONEST",
+  START_AT = "START_AT",
+  FINISH_BY = "FINISH_BY"
+}
+
+/**
  * Where the camera points and how it is turned, with any mosaic panels.
  *
  * The rotation is in degrees east of north, the way Ekos and KStars give
@@ -4027,6 +4143,7 @@ export const RPC_METHODS = [
   "telescope:get_focuser_position",
   "telescope:manual_move",
   "telescope:park",
+  "telescope:refocus",
   "telescope:set_filter",
   "telescope:set_slew_rate",
   "telescope:set_tracking",
@@ -4132,6 +4249,9 @@ export const RPC_METHODS = [
   "plan:current_package",
   "plan:edit_package",
   "plan:add_to_tonight",
+  "plan:schedule",
+  "plan:get_outlook",
+  "plan:get_clouds",
   "plan:list_observations",
   "plan:create_observation",
   "plan:plan_again",

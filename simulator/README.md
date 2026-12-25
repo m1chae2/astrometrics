@@ -8,7 +8,7 @@ Terms are defined in the [glossary](../documentation/Glossary.md).
 
 1. **Read the choice.** A launcher starts first and reads which observatory was chosen. For the real telescope it starts the app's backend and does nothing more.
 2. **Build a world.** A *world* is one temporary folder for the session. It holds copies of the databases and shows the real frames read only. The finished copies are kept for the next start, which uses them again while the real databases are unchanged. They take as much disk space as the databases.
-3. **Fit the simulators.** The recorded nights show how the real telescope behaves. The simulated mount and cameras are set to match. The guide speed is the middle value over all nights with a good calibration. A repeating error is simulated only when the runs agree on one. The measurements are kept, and read again only when the recorded data, the settings or the code change. So the first start after new data takes longer.
+3. **Fit the simulators.** The recorded nights show how the real telescope behaves. The simulated mount and cameras are set to match. The guide speed is the middle value over all nights with a good calibration. A repeating error is simulated only when the runs agree on one. The result is kept and used again. When the recorded data or the code changed, the session starts with the last result and fits again in the background, for the next start. A start waits for the fit only when there is no result yet or the equipment changed.
 4. **Start the stand-ins.** The mount points at a library target that is up. A *stand-in* takes the place of a real device or computer. The INDI simulators play the devices, and a folder plays the telescope computer. The real guiding program PHD2 runs on a hidden screen; if it cannot start, a stand-in plays a recorded guide log.
 5. **Run the app.** The backend runs as it would at a real telescope. For a target with real frames, the camera can deliver those instead of drawn ones.
 6. **Clean up.** When the backend ends, the launcher stops the stand-ins and deletes the world's library.
@@ -16,7 +16,7 @@ Terms are defined in the [glossary](../documentation/Glossary.md).
 ## Design rules
 
 - **The real library is never written.** A session is refused if its settings name a real folder.
-- **Nothing leaves this computer.** The session ends if the app's backend has a connection to another computer. A phone that connects to the app is let through.
+- **Nothing leaves this computer, except for the cloud forecast.** The session ends if the app's backend has a connection to another computer. A phone that connects to the app is let through. When the app itself starts the simulator, it also asks Open-Meteo how cloudy the night will be. This sends the observatory's latitude and longitude, rounded to about 1 km. Tests and a failed simulator send nothing.
 - **A failed simulator never falls back to the real telescope.** The app then runs with no telescope and shows SIMULATOR FAILED.
 - **Drawn frames are marked.** Their noise and depth do not describe a real sky, so their quality measurements carry a warning.
 - **The app does not depend on this folder.** A change to the app must also help a real observatory.
@@ -58,7 +58,7 @@ The INDI programs are required. PHD2, `xvfb-run` and the `gsc` star catalog are 
 | `steps.py` | Runs the fit so that a stop always ends it, and clears what an earlier session left running |
 | `settings.py`, `device_settings.py` | The settings of the world and of the simulated devices |
 | `library_copy.py`, `path_guard.py`, `kept_copy.py` | The temporary library, the check that its paths stay inside it, and the copy kept for the next start |
-| `fit/` | Turns recorded nights into simulator settings |
+| `fit/` | Turns recorded nights into simulator settings, and keeps the result for later starts |
 | `standin_gsc.sh` | Stands in front of the star catalog, so that the main camera draws faint stars |
 | `app_exposures.py` | Tells the app's own exposures from those of Ekos, which are not filed |
 | `focus_drift.py` | Cools the focuser and moves the best focus, so that stars widen until the next autofocus |

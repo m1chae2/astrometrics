@@ -8,7 +8,7 @@
 <StartupCondition><Condition>ASAP</Condition></StartupCondition>
 <Constraints><Constraint value='15'>MinimumAltitude</Constraint></Constraints>
 <CompletionCondition><Condition>Sequence</Condition></CompletionCondition>
-<Steps><Step>Track</Step><Step>Align</Step><Step>Guide</Step></Steps>
+<Steps><Step>Track</Step><Step>Focus</Step><Step>Align</Step><Step>Guide</Step></Steps>
 </Job>
 <Job>
 <Name>NGC 1 &lt;&amp;&gt; 'x'-y ü</Name><Priority>10</Priority>

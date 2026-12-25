@@ -45,6 +45,7 @@ EXPECTED_EXPORTS = frozenset({
     "MosaicPanel",
     "Observation",
     "ObservationPackage",
+    "ObservationTiming",
     "Wayfinder",
 })
 """What `from wayfindinglib import ...` offers."""
@@ -78,6 +79,7 @@ PLANNER_GROUPS = {
         "create",
         "update",
         "delete",
+        "schedule",
     }),
     "sky": frozenset({"get_visibility", "get_panels"}),
     "catalogs": frozenset({
@@ -91,7 +93,7 @@ PLANNER_GROUPS = {
 
 OBSERVATORY_GROUPS = {
     "mount": {"slew", "move", "stop", "park", "unpark", "set_tracking", "set_slew_rate"},
-    "imaging": {"capture", "stop", "set_filter", "move_focuser"},
+    "imaging": {"capture", "stop", "set_filter", "move_focuser", "refocus"},
     "guiding": {"start", "stop", "capture"},
     "safety": {"set_mode"},
     "equipment": {"connect", "get_settings", "update_settings", "set_device_property"},

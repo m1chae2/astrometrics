@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ObservationLibraryPanel, ObservationLibraryPanelProps } from '../ObservationLibraryPanel';
 import { ExposureRequest, FilterType, FrameType, Observation, ObjectVisibility } from '../../common/types/backendTypes';
@@ -39,11 +39,11 @@ const suggested: Observation = {
 /** What the mocked visibility read answers; tests change it. */
 const visibility = vi.hoisted(() => ({
     visibleTargets: [] as Partial<ObjectVisibility>[],
-    altitudeLimits: null as { min: number; max: number } | null,
     loaded: false,
     error: null as string | null,
 }));
 vi.mock('../hooks/useTargetVisibility', () => ({ useTargetVisibility: () => visibility }));
+vi.mock('../OutlookFacts', () => ({ OutlookFacts: () => <div>Outlook stub</div> }));
 
 /** Renders the panel with defaults that tests override. */
 function renderPanel(overrides: Partial<ObservationLibraryPanelProps> = {}) {
@@ -85,25 +85,46 @@ describe('ObservationLibraryPanel', () => {
         expect(screen.getByText('1 h 30 min')).toBeInTheDocument();
     });
 
-    it('opens and closes the reason of a suggestion', async () => {
+    it('shows what the exposures add in the opened row, and no sentence', async () => {
         renderPanel();
         await userEvent.click(screen.getByRole('tab', { name: /Observations/ }));
+        const arrow = screen.getByRole('button', { name: 'Show the exposures of M 13' });
+        await userEvent.click(arrow);
+        expect(screen.getByText('Outlook stub')).toBeInTheDocument();
         expect(screen.queryByText('It has 25 min now.')).not.toBeInTheDocument();
-
-        const arrow = screen.getByRole('button', { name: 'Why M 13 is suggested' });
-        expect(arrow).toHaveAttribute('aria-expanded', 'false');
-        await userEvent.click(arrow);
-        expect(arrow).toHaveAttribute('aria-expanded', 'true');
-        expect(screen.getByText('It has 25 min now.')).toBeInTheDocument();
-        await userEvent.click(arrow);
-        await waitFor(() => expect(screen.queryByText('It has 25 min now.')).not.toBeInTheDocument());
     });
 
-    it('opens the reason when the suggestion is chosen', async () => {
-        renderPanel();
-        await userEvent.click(screen.getByRole('tab', { name: /Observations/ }));
-        await userEvent.click(screen.getByRole('button', { name: 'M 13, suggested, It has 25 min now.' }));
-        expect(screen.getByText('It has 25 min now.')).toBeInTheDocument();
+    it('opens one row at a time, the user\'s own too, with its exposures and their buttons', async () => {
+        const onEditRow = vi.fn();
+        const onRemoveRow = vi.fn();
+        renderPanel({ onEditRow, onRemoveRow });
+        await userEvent.click(screen.getByRole('button', { name: 'Show the exposures of M 81' }));
+        const table = screen.getByRole('table', { name: 'Exposures of M 81' });
+        expect(within(table).getAllByRole('columnheader').map((head) => head.textContent)).toEqual(
+            ['Type', 'Filter', 'Count', 'Exposure', 'Delay', '']
+        );
+        expect(within(table).getByText('20')).toBeInTheDocument();
+        expect(within(table).getByText('300 s')).toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: 'Edit row 2 of M 81' }));
+        expect(onEditRow).toHaveBeenCalledWith(planned, 1);
+        await userEvent.click(screen.getByRole('button', { name: 'Remove row 1 of M 81' }));
+        expect(onRemoveRow).toHaveBeenCalledWith(planned, 0);
+        await userEvent.click(screen.getByRole('button', { name: 'Show the exposures of M 13' }));
+        await waitFor(() => expect(screen.queryByRole('table', { name: 'Exposures of M 81' })).not.toBeInTheDocument());
+        expect(screen.getByRole('table', { name: 'Exposures of M 13' })).toBeInTheDocument();
+    });
+
+    it('marks what the app suggested, and asks before it deletes one of the user\'s own', async () => {
+        const onDelete = vi.fn();
+        const onDismissSuggestion = vi.fn();
+        renderPanel({ onDelete, onDismissSuggestion });
+        expect(screen.getAllByText('Suggested')).toHaveLength(1);
+        await userEvent.click(screen.getByRole('button', { name: 'Dismiss M 13' }));
+        expect(onDismissSuggestion).toHaveBeenCalledWith(suggested);
+        await userEvent.click(screen.getByRole('button', { name: 'Delete M 81' }));
+        expect(onDelete).not.toHaveBeenCalled();
+        await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+        expect(onDelete).toHaveBeenCalledWith(planned);
     });
 
     it('shows the empty state of a tab', async () => {
@@ -159,9 +180,9 @@ describe('ObservationLibraryPanel suggestions and refresh', () => {
     it('labels plans and suggestions, and offers the X on suggestions only', async () => {
         const onDismissSuggestion = vi.fn();
         renderPanel({ onDismissSuggestion });
-        expect(screen.getByText('Planned')).toBeInTheDocument();
-        // A suggestion has no label: its arrow and X mark it.
-        expect(screen.queryByText('Suggested')).not.toBeInTheDocument();
+        expect(screen.queryByText('Planned')).not.toBeInTheDocument();
+        // Only what the app suggested is marked.
+        expect(screen.getAllByText('Suggested')).toHaveLength(1);
         const dismissButtons = screen.getAllByRole('button', { name: /^Dismiss/ });
         expect(dismissButtons.map((button) => button.getAttribute('aria-label'))).toEqual(['Dismiss M 13']);
         await userEvent.click(dismissButtons[0]);
@@ -230,28 +251,6 @@ describe('ObservationLibraryPanel add to tonight', () => {
         expect(props.onSelectObservation).not.toHaveBeenCalled();
     });
 
-    it('says Tonight, with no button, for one already on the queue, and keeps focus on its card', async () => {
-        const props: ObservationLibraryPanelProps = {
-            lists: { suggested: [], planned: [planned], complete: [] },
-            isLoading: false, error: null, onRetry: vi.fn(), selectedObservationId: null,
-            onSelectObservation: vi.fn(), onNewObservation: vi.fn(), onAddTarget: vi.fn(), onAddToTonight: vi.fn(),
-        };
-        const { rerender } = render(<ObservationLibraryPanel {...props} />);
-        await userEvent.click(screen.getByRole('button', { name: 'Add M 81 to tonight' }));
-        rerender(<ObservationLibraryPanel {...props} tonightIds={new Set(['p1'])} />);
-        expect(screen.queryByRole('button', { name: 'Add M 81 to tonight' })).not.toBeInTheDocument();
-        expect(screen.getByText('Tonight')).toBeInTheDocument();
-        expect(screen.queryByText('Planned')).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'M 81, planned, in tonight' })).toHaveFocus();
-    });
-
-    it('puts a lone "Tonight" at the right edge, and beside the arrow and X of a suggestion', () => {
-        renderPanel({ onAddToTonight: vi.fn(), tonightIds: new Set(['p1', 'p2']) });
-        const [plan, suggestion] = screen.getAllByText('Tonight');
-        expect(plan).toHaveClass('observation-row__tonight--alone');
-        expect(suggestion).not.toHaveClass('observation-row__tonight--alone');
-    });
-
     it('says No exposures, and still offers Add, for a plan with nothing to take', async () => {
         const empty = { ...planned, plan: { exposures: [] } };
         const onAddToTonight = vi.fn();
@@ -273,7 +272,7 @@ describe('ObservationLibraryPanel add to tonight', () => {
 describe('ObservationLibraryPanel set times and frames taken', () => {
     /** Sets what the visibility read answers for one test, and puts it back after. */
     afterEach(() => {
-        Object.assign(visibility, { visibleTargets: [], altitudeLimits: null, loaded: false, error: null });
+        Object.assign(visibility, { visibleTargets: [], loaded: false, error: null });
         vi.useRealTimers();
         vi.unstubAllEnvs();
     });
@@ -295,20 +294,19 @@ describe('ObservationLibraryPanel set times and frames taken', () => {
         expect(screen.getByRole('button', { name: new RegExp(`^M 81, planned, Sets ${local}`) })).toBeInTheDocument();
     });
 
-    it('says when each target is within the altitude limits, and nothing for one not listed', () => {
+    it('says when in the night each target can be observed, and nothing for one not listed', () => {
         vi.stubEnv('TZ', 'America/Denver');
         const circumpolar = { ...planned, id: 'p5', target_id: 'M 82' };
         Object.assign(visibility, {
             loaded: true,
-            altitudeLimits: { min: 30, max: 90 },
             visibleTargets: [
-                { id: 'M 81', observable_from: '2026-12-24T04:15:00Z', observable_until: null },
-                { id: 'M 82', observable_from: null, observable_until: null, clear: true, altitude_deg: 12 },
+                { id: 'M 81', observable_from: '2026-12-24T04:15:00Z', observable_until: '2026-12-24T13:00:00Z', observable_kind: 'from' },
+                { id: 'M 82', observable_from: null, observable_until: null, observable_kind: 'not_tonight' },
             ],
         });
         renderPanel({ lists: { suggested: [suggested], planned: [planned, circumpolar], complete: [] } });
         expect(screen.getByText('From 9:15 PM')).toBeInTheDocument();
-        expect(screen.getByText('Too low all night')).toBeInTheDocument();
+        expect(screen.getByText('Not tonight')).toBeInTheDocument();
         expect(screen.queryByText('Below horizon')).not.toBeInTheDocument();
     });
 

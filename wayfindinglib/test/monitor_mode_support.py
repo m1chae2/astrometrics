@@ -120,6 +120,7 @@ SAMPLE_ARGUMENTS: dict[str, dict[str, Any]] = {
     "observatory_guiding_stop": {},
     "observatory_imaging_capture": {"exposure_s": 1.0},
     "observatory_imaging_move_focuser": {"steps": 10},
+    "observatory_imaging_refocus": {},
     "observatory_imaging_set_filter": {"filter": "L"},
     "observatory_imaging_stop": {},
     "observatory_mount_stop": {},

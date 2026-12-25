@@ -283,7 +283,7 @@ def warm_start_up_caches() -> None:
 
 
 def warm_night_performance() -> None:
-    """Work out how the equipment did on each night the pickers list.
+    """Work out how the equipment did on each night, and read the plan.
 
     This runs after `warm_start_up_caches` has finished, so it never slows
     the splash screen. It only reads, starts no job and writes no record. It
@@ -300,6 +300,18 @@ def warm_night_performance() -> None:
                 "Night performance warm-up failed; the first Observatory Manager open will be slow",
                 exc_info=True,
             )
+        try:
+            plan_started_at = time.monotonic()
+            container.plan_service.read_current_package()
+            container.plan_service.warm_sky()
+            # The three lists the Observation Manager asks for.
+            container.plan_service.read_observations("suggested", order_by="gain")
+            container.plan_service.read_observations(["planned", "running"])
+            container.plan_service.read_observations(["complete", "incomplete"])
+            logger.info("The plan warmed in %.1fs", time.monotonic() - plan_started_at)
+        except Exception:
+            # Only the first plan read gets slower.
+            logger.debug("The plan was not read at start-up", exc_info=True)
 
 
 TARGET_WARMUP_COUNT = 3

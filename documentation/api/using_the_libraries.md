@@ -224,6 +224,10 @@ again = planner.observations.create(target, exposures)
 package = planner.packages.create("2026-12-22", [first, again])
 ```
 
+An observation takes its first picture as soon as the sky is fully dark, and the telescope moves to it before that. Give `timing` and `timing_at` to take its first picture no earlier than a time, or to have it finished by one. The second is an estimate from what the exposures need, and nothing is cut off at that time. `missing_calibration` lists the dark and flat rows that your library lacks for it, ready to be added to its plan.
+
+`planner.packages.schedule()` puts tonight's package in the order that looks through the least air, or builds one from your planned observations and the suggestions.
+
 Later the same observations say what was taken. `status` is `"complete"` when every planned frame is there, `reason` says why it is not, `captured` holds the counts and `frames` the frames themselves. `remaining` says what is left: for each row of the plan the frames taken and planned, and the time it still needs by the clock. The time counts the exposures, the waits between them, the downloads and the dithers, but not autofocus or the moves between targets. It is `None` when nothing is left. A plan is fixed once it has pictures; to take more, make another observation. Without a plan, a night that Ekos ran gets an observation when its frames are downloaded.
 
 ```python

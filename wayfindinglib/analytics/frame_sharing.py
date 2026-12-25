@@ -473,6 +473,49 @@ class TargetFrameReader:
         self._astrometrics = astrometrics
         self._set_aside = set_aside or SetAsideFrames(astrometrics)
         self._cache: dict[str, TargetFrames] = {}
+        self._darks: list[Any] | None = None
+
+    @property
+    def astrometrics(self) -> Astrometrics:
+        """The science library handle."""
+        return self._astrometrics
+
+    def darks_taken(self, night: str, row: ExposureRequest) -> int:
+        """Count the library's darks that fill a dark row of a night.
+
+        Parameters
+        ----------
+        night : `str`
+            The observing night.
+        row : `ExposureRequest`
+            A dark row of a plan.
+
+        Returns
+        -------
+        count : `int`
+            The darks taken that night or later (you may take them the next
+            day) at the row's exposure, and its gain, offset and binning where
+            it names them.
+        """
+        if self._darks is None:
+            try:
+                self._darks = list(self._astrometrics.calibration.frames.query(kind="dark"))
+            except (AttributeError, AstrometricsError, OSError) as error:
+                logger.debug("The darks could not be listed: %s", error)
+                self._darks = []
+        count = 0
+        for frame in self._darks:
+            capture = frame.capture
+            length = _number(capture.exposure_s)
+            taken_on = night_of_frame(frame)
+            if taken_on is None or taken_on < night or length is None:
+                continue
+            if abs(length - row.exposure_s) > resolve_parameter(EXPOSURE_MATCH_SECONDS).value:
+                continue
+            wanted = ((row.gain, capture.gain), (row.offset, capture.offset), (row.binning, capture.binning))
+            if all(want is None or _number(found) == want for want, found in wanted):
+                count += 1
+        return count
 
     def read(self, target_id: str) -> TargetFrames:
         """Read one target's frames.

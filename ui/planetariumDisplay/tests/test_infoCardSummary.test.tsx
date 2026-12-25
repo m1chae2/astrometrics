@@ -197,8 +197,7 @@ describe('the words', () => {
 describe('when the object is within the altitude limits', () => {
   /** The library's times are written in place of rise and set; an older backend keeps those. */
   it.each([
-    ['says the altitude limit phrase', { observableFrom: null, observableUntil: null, altitudeLimits: { min: 30, max: 90 },
-      clearOfHorizon: true, altitude: 10, setTime: 'Circumpolar' }, 'Too low all night'],
+    ['says when in the night', { observableKind: 'not_tonight' as const, setTime: 'Circumpolar' }, 'Not tonight'],
     ['falls back to the set words', { setTime: 'Circumpolar' }, 'Up all night'],
   ])('%s', async (_, fields, expected) => {
     setBackend();

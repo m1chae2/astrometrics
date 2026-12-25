@@ -1,0 +1,114 @@
+/*
+ * The Weather panel and its place beside the Image Planner. Only tokens from
+ * ui/common/styles/theme.css are used for colors and font sizes.
+ */
+
+/* The Image Planner and the Weather panel share a line and a height. In a narrow window the
+   Weather panel drops below. */
+.weather-row {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: var(--space-2);
+}
+
+.weather-row > .target-planner__planner {
+    flex: 1000 1 600px;
+    min-width: 0;
+}
+
+.weather-row > .weather-panel {
+    flex: 1 0 340px;
+    min-width: 0;
+}
+
+.weather-panel .panel__content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    overflow: hidden;
+}
+
+/* A size container, so the squares take the room there is and never make the panel taller. */
+.weather-panel__night {
+    container-type: size;
+    flex: 1 1 auto;
+    min-height: 110px;
+}
+
+.weather-panel__rows {
+    --weather-gap: 8px;
+    --weather-label: 16px;
+    /* Room around a square for its outline. */
+    --weather-ring: 4px;
+    /* As wide as the columns allow, or as tall as two rows allow. */
+    --weather-square: min(
+        calc((100cqw - 2 * var(--weather-ring) - (var(--weather-columns) - 1) * var(--weather-gap)) / var(--weather-columns)),
+        calc((100cqh - 2 * var(--weather-label) - 3 * var(--weather-gap)) / 2)
+    );
+
+    display: flex;
+    flex-direction: column;
+    gap: var(--weather-gap);
+    height: 100%;
+    justify-content: center;
+}
+
+.weather-panel__row {
+    display: grid;
+    grid-template-columns: repeat(var(--weather-columns), var(--weather-square));
+    gap: var(--weather-gap);
+    justify-content: center;
+    margin: 0;
+    padding: var(--weather-ring) 0;
+    list-style: none;
+}
+
+.weather-hour {
+    display: flex;
+    flex-direction: column;
+    gap: var(--weather-ring);
+}
+
+.weather-hour__time {
+    height: var(--weather-label);
+    line-height: var(--weather-label);
+    color: var(--text-dim);
+    font-size: var(--small-font-size);
+    text-align: center;
+    white-space: nowrap;
+}
+
+.weather-hour__square {
+    width: var(--weather-square);
+    height: var(--weather-square);
+}
+
+.weather-hour__square--1 { background: var(--cloud-1); }
+.weather-hour__square--2 { background: var(--cloud-2); }
+.weather-hour__square--3 { background: var(--cloud-3); }
+.weather-hour__square--4 { background: var(--cloud-4); }
+.weather-hour__square--5 { background: var(--cloud-5); }
+
+/* An hour with no value is an empty box. */
+.weather-hour__square--none {
+    box-sizing: border-box;
+    border: 1px dashed var(--grey-lightest);
+}
+
+/* The hours the picked target's pictures cover. The gap inside keeps the outline apart from a
+   white square as from a dark one. */
+.weather-hour__square[aria-current] {
+    outline: 2px solid var(--cloud-outline);
+    outline-offset: 2px;
+}
+
+.weather-panel__empty {
+    margin: 0;
+    color: var(--text-dim);
+}
+
+.weather-panel__credit {
+    text-align: right;
+}

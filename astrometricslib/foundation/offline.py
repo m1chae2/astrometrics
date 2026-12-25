@@ -9,6 +9,11 @@ computer calls `require_online` (an internet service) or `require_local_host`
 A connection to this computer itself (``localhost``, ``127.x.x.x``, ``::1``)
 stays allowed, because the stand-in programs of a simulator listen there.
 
+There is one exception. When ``ASTROMETRICS_OFFLINE`` is ``cloud-forecast``,
+everything above still holds, but `require_online` lets the Open-Meteo cloud
+forecast through, which is sent the observatory's rounded latitude and
+longitude. The simulator that the app starts for the user sets this value.
+
 The refusal is an `OfflineModeError`. It is an `ExternalServiceError` that
 reports as a status, and also a `ConnectionError`, so the code that already
 handles "the service cannot be reached" (the tuple ``ONLINE_QUERY_ERRORS``,
@@ -27,8 +32,27 @@ logger = logging.getLogger(__name__)
 
 #: Environment variable a launcher sets to ``1`` or ``true`` for a world that
 #: must send nothing off the computer. It works even when the settings file
-#: cannot be read, so it is a second switch behind ``offline = true``.
+#: cannot be read, so it is a second switch behind ``offline = true``. Every
+#: value but an empty one, ``0`` and ``false`` counts as offline.
 OFFLINE_VARIABLE = "ASTROMETRICS_OFFLINE"
+
+# Values of OFFLINE_VARIABLE that leave the launch online.
+_ONLINE_VALUES = ("", "0", "false")
+# The value that keeps everything offline but the cloud forecast.
+_OFFLINE_BUT_FORECAST = "cloud-forecast"
+# The cloud forecast service's name, as the outside-service gateway has it.
+_FORECAST_SERVICE = "Open-Meteo"
+
+
+def _offline_value() -> str:
+    """Read the offline variable.
+
+    Returns
+    -------
+    value : `str`
+        Its value in lower case without spaces around it, or ``""``.
+    """
+    return os.environ.get(OFFLINE_VARIABLE, "").strip().lower()
 
 
 class OfflineModeError(ExternalServiceError, ConnectionError):
@@ -50,13 +74,14 @@ def network_is_offline() -> bool:
     Returns
     -------
     offline : `bool`
-        `True` when ``ASTROMETRICS_OFFLINE`` is ``1`` or ``true``, or when the
+        `True` when ``ASTROMETRICS_OFFLINE`` is set to anything but an empty
+        value, ``0`` or ``false`` (``cloud-forecast`` included), or when the
         settings in use have ``offline = true`` (or a value that is not
         clearly false) in their ``[Launch]`` section. A ``[Launch]`` section
         that cannot be read also counts as offline. No ``[Launch]`` section
         is an ordinary, online run.
     """
-    if os.environ.get(OFFLINE_VARIABLE, "").strip().lower() in ("1", "true"):
+    if _offline_value() not in _ONLINE_VALUES:
         return True
     identity = get_configuration().get_launch_identity()
     return identity is not None and identity.offline
@@ -104,8 +129,11 @@ def require_online(service: str) -> None:
     Raises
     ------
     OfflineModeError
-        If the launch is offline.
+        If the launch is offline, unless `service` is the cloud forecast and
+        the launch allows that one.
     """
+    if service == _FORECAST_SERVICE and _offline_value() == _OFFLINE_BUT_FORECAST:
+        return
     if network_is_offline():
         raise OfflineModeError(f"{service} is not available: this launch sends nothing off the computer.")
 

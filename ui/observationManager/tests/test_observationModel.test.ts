@@ -11,7 +11,7 @@ const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-d
 
 /** What an older backend says about a target: only when it sets. */
 const olderText = (setUtc: string, now: Date) =>
-    setTimeText({ id: 't', set_utc: setUtc } as ObjectVisibility, null, now);
+    setTimeText({ id: 't', set_utc: setUtc } as ObjectVisibility, now);
 
 describe('setTimeText in a fixed time zone', () => {
     beforeEach(() => { vi.stubEnv('TZ', 'America/Denver'); });
@@ -40,18 +40,19 @@ describe('setTimeText in a fixed time zone', () => {
     });
 });
 
-describe('setTimeText with the altitude limit times', () => {
+describe('setTimeText with the times in the night', () => {
     const now = new Date('2026-12-24T02:00:00Z');
 
     it('writes them instead of the setting time', () => {
         const target = {
-            id: 't', set_utc: '05:39:00', observable_from: null, observable_until: '2026-12-24T09:50:00Z',
-        } as ObjectVisibility;
-        expect(setTimeText(target, { min: 30, max: 90 }, now)).toMatch(/^Until /);
+            id: 't', set_utc: '05:39:00', observable_from: '2026-12-24T01:00:00Z',
+            observable_until: '2026-12-24T09:50:00Z', observable_kind: 'until',
+        } as unknown as ObjectVisibility;
+        expect(setTimeText(target, now)).toMatch(/^Until /);
     });
 
     it('says a target that was not listed is below the horizon', () => {
-        expect(setTimeText(undefined, null, now)).toBe('Below horizon');
+        expect(setTimeText(undefined, now)).toBe('Below horizon');
     });
 });
 

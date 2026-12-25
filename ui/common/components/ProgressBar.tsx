@@ -26,7 +26,7 @@ export const ProgressBar: React.FC<ProgressBarProps> = ({ value, max, unit, labe
     const safeMax = max > 0 ? max : 0;
     const clampedValue = Math.min(Math.max(value, 0), safeMax);
     const percent = safeMax > 0 ? (clampedValue / safeMax) * 100 : 0;
-    const text = `${clampedValue} of ${safeMax} ${unit}`;
+    const text = `${clampedValue} of ${safeMax} ${unit}`.trim();
 
     return (
         <div className="progress-bar">

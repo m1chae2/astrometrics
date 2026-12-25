@@ -23,6 +23,7 @@ from wayfindinglib.models.control_status import (
     SafetyStatus,
 )
 from wayfindinglib.tasks.control_tasks import hardware_operations
+from wayfindinglib.tasks.control_tasks.night_reading import temperature_change_since_focus
 
 if TYPE_CHECKING:
     from wayfindinglib.api.observatory.context import ControlContext
@@ -95,6 +96,7 @@ def _read_imaging(context: ControlContext) -> ImagingStatus:
         filter_names=hardware_operations.filter_names(context),
         current_filter=hardware_operations.current_filter(context),
         focuser_position=hardware_operations.focuser_position(context),
+        temperature_change_since_focus_c=temperature_change_since_focus(context),
         camera_temperature=temperature,
         camera_status=camera_status,
         focus_model=context.active_focus_model(),

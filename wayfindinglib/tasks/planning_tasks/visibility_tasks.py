@@ -44,9 +44,6 @@ def effective_altitude_floor(telescope: Telescope, package_minimum_altitude_deg:
     return max(telescope_floor, package_minimum_altitude_deg)
 
 
-WINDOW_SPAN_SECONDS = 24 * 3600.0
-"""How far ahead `altitude_windows` looks."""
-
 WINDOW_STEP_SECONDS = 300.0
 """Time between the first, coarse samples. A stretch within the limits that is
 shorter than this can be missed."""
@@ -64,13 +61,14 @@ def altitude_windows(
     coordinates: SkyCoord,
     location: EarthLocation,
     start: Time,
+    end: Time,
     floor_at_azimuth: Callable[[np.ndarray], np.ndarray],
     ceiling_deg: float,
 ) -> list[tuple[datetime | None, datetime | None]]:
-    """Find when each object next comes within and leaves the limits.
+    """Find the longest time each object is within the limits in one span.
 
-    All objects are worked out together: first at coarse steps over 24
-    hours, then in finer steps around each change that is reported.
+    All objects are worked out together: first at coarse steps over the
+    span, then in finer steps around each change that is reported.
 
     Parameters
     ----------
@@ -78,8 +76,8 @@ def altitude_windows(
         A one-dimensional array of positions.
     location : `astropy.coordinates.EarthLocation`
         The observatory.
-    start : `astropy.time.Time`
-        The moment to look ahead from.
+    start, end : `astropy.time.Time`
+        The span looked at, such as one night's darkness.
     floor_at_azimuth : `~collections.abc.Callable`
         The lowest allowed altitude, in degrees, for an array of azimuths.
     ceiling_deg : `float`
@@ -88,15 +86,14 @@ def altitude_windows(
     Returns
     -------
     windows : `list` [`tuple`]
-        One ``(observable_from, observable_until)`` per object, in UTC and
-        good to about half a minute. ``observable_from`` is `None` when the
-        object is within the limits at ``start`` or does not come within
-        them. ``observable_until`` is the first time after that at which it
-        leaves them, or `None` when it does not leave them, or is never
-        within them.
+        One ``(observable_from, observable_until)`` per object, in UTC good
+        to about half a minute. A time that begins at ``start`` or lasts to
+        ``end`` gives that moment. Both are `None` when the object is never
+        within the limits.
     """
-    offsets = np.arange(0.0, WINDOW_SPAN_SECONDS + 1.0, WINDOW_STEP_SECONDS)
-    fine = np.linspace(0.0, WINDOW_STEP_SECONDS, WINDOW_REFINE_STEPS + 1)[1:]
+    length = max(0.0, float(end.unix - start.unix))
+    offsets = np.append(np.arange(0.0, length, WINDOW_STEP_SECONDS), length)
+    fine = np.linspace(0.0, 1.0, WINDOW_REFINE_STEPS + 1)[1:]
 
     def within_limits(positions: SkyCoord, seconds: np.ndarray) -> np.ndarray:
         """Say which positions are within the limits at which times.
@@ -122,28 +119,54 @@ def altitude_windows(
     with _INTERPOLATOR_LOCK, erfa_astrom.set(ErfaAstromInterpolator(WINDOW_STEP_SECONDS * u.s)):
         within = within_limits(coordinates[:, np.newaxis], offsets)
 
+        # The sample each stretch within the limits begins at, and the first
+        # one after it; only the longest stretch of an object is kept.
+        longest: list[tuple[int, int] | None] = []
+        for row in within:
+            edges = np.flatnonzero(np.diff(np.concatenate(([False], row, [False])).astype(int)))
+            stretches = [
+                (int(first), int(after)) for first, after in zip(edges[::2], edges[1::2], strict=True)
+            ]
+            longest.append(
+                max(stretches, key=lambda s: offsets[s[1] - 1] - offsets[s[0]]) if stretches else None
+            )
+
         # Each change to report: which object, the coarse step it ends, and
         # whether it is the coming in (0) or the leaving (1).
-        changes: list[tuple[int, int, int]] = []
-        for index, row in enumerate(within):
-            steps = np.flatnonzero(row[1:] != row[:-1]) + 1
-            # Within at the start: the first change is the leaving. Otherwise
-            # the first is the coming in and the second the leaving.
-            kinds = (1,) if row[0] else (0, 1)
-            changes.extend((index, int(step), kind) for step, kind in zip(steps, kinds, strict=False))
+        changes = [
+            (index, step, kind)
+            for index, stretch in enumerate(longest)
+            if stretch is not None
+            for kind, step in enumerate(stretch)
+            if 0 < step < len(offsets)
+        ]
 
-        windows: list[list[datetime | None]] = [[None, None] for _row in within]
+        def as_time(seconds_after_start: float) -> datetime:
+            """Give a moment of the span in UTC.
+
+            Returns
+            -------
+            moment : `datetime.datetime`
+                To the whole second.
+            """
+            return datetime.fromtimestamp(round(float(start.unix + seconds_after_start)), tz=UTC)
+
+        windows: list[list[datetime | None]] = [
+            [None, None] if stretch is None else [as_time(offsets[0]), as_time(offsets[-1])]
+            for stretch in longest
+        ]
         if changes:
             rows = np.array([index for index, _step, _kind in changes])
             before = offsets[[step - 1 for _index, step, _kind in changes]]
-            seconds = before[:, np.newaxis] + fine
+            widths = offsets[[step for _index, step, _kind in changes]] - before
+            seconds = before[:, np.newaxis] + widths[:, np.newaxis] * fine
             refined = within_limits(coordinates[rows][:, np.newaxis], seconds)
-            for (index, _step, kind), states, times in zip(changes, refined, seconds, strict=True):
-                entering = kind == 0
-                first = int(np.argmax(states == entering))
+            for (index, _step, kind), states, times, width in zip(
+                changes, refined, seconds, widths, strict=True
+            ):
+                first = int(np.argmax(states == (kind == 0)))
                 # The change lies in the fine step that ends at this sample.
-                moment = start.unix + times[first] - fine[0] / 2.0
-                windows[index][kind] = datetime.fromtimestamp(round(float(moment)), tz=UTC)
+                windows[index][kind] = as_time(times[first] - width / WINDOW_REFINE_STEPS / 2.0)
     return [(entry[0], entry[1]) for entry in windows]
 
 

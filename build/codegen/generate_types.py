@@ -111,7 +111,9 @@ from backend.services.infrastructure.system_status_service import (
     SystemPulse,
     TelescopePulse,
 )
+from backend.services.observatory.cloud_forecast import CloudForecast
 from backend.services.observatory.guiding_judgment import GuidingVerdict
+from backend.services.observatory.outlook import Outlook
 from backend.services.observatory.plan_views import Observation, ObservationPackage
 from backend.services.observatory.session_rules import SessionActions, SessionExposure, SessionState
 from backend.services.processing.calibration_service import CalibrationQueryResult
@@ -678,6 +680,8 @@ def render_types() -> str:
         generate_closure(
             [
                 ObservationPackage,
+                Outlook,
+                CloudForecast,
                 Observation,
                 Telescope,
                 ExposureRequest,

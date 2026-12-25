@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from xml.etree import ElementTree
 
+from wayfindinglib.drivers.ekos.dark_files import DarkRow, merge_darks, write_darks
 from wayfindinglib.drivers.ekos.plan_files import (
     PlanExposure,
     PlanTarget,
@@ -38,6 +39,7 @@ def _plan() -> dict[str, str]:
             dec_deg=41.269,
             exposures=[PlanExposure("L", 20.0, 6), PlanExposure("SPEC", 20.0, 3, delay_s=1.0)],
             minimum_altitude_deg=15.0,
+            refocus_degc=2.8,
         ),
         PlanTarget(
             target_id=ODD_NAME,
@@ -91,3 +93,23 @@ def test_keeping_jobs_takes_out_the_others() -> None:
     assert PurePosixPath(first[0]).name not in kept
     assert "<ErrorHandlingStrategy value='0'>" in kept
     ElementTree.fromstring(kept.split("?>", 1)[1])
+    assert "<Step>Focus</Step>" not in kept
+    assert keep_jobs(schedule[1], {PurePosixPath(second[0]).name}, focus=True).count("Focus</Step>") == 1
+
+
+def test_the_dark_files_match_the_golden_files() -> None:
+    """The queue, the script, the sequence and the schedule that names them."""
+    rows = merge_darks([DarkRow(60.0, 10), DarkRow(60.0, 20), DarkRow(5.0, 3, gain=100, offset=50)])
+    folder = "/home/stellarmate/Pictures/.astrometrics-plans/darks"
+    files = write_darks(
+        rows,
+        folder=folder,
+        send_id="20261224T230000_abc",
+        pictures_path="/home/stellarmate/Pictures",
+        frame_size_px=(3008, 3008),
+    )
+
+    assert [row.count for row in rows] == [20, 3]
+    for name in ("darks.esq", "darks.json", "wait-for-darks.sh", "after-night.json"):
+        assert files[f"{folder}/{name}"] == (GOLDEN / name).read_text(encoding="utf-8"), name
+    assert files[f"{folder}/waiting"] == "20261224T230000_abc"

@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { EarlyEnd, formatTotalTime, ImagingCard, liveText } from './ImagingCard';
-import { ChecklistDialog } from './ChecklistDialog';
-import { formatAsOfTime, GuidingNow, hasExposures, nextSetTime, targetKey } from './observationModel';
+import { DarksCard, formatTotalTime, ImagingCard, liveText } from './ImagingCard';
+import { NightPanel } from './NightPanel';
+import { GapCard } from './GapCard';
+import { SetupCard } from './SetupCard';
+import { beforeTargets } from './nightEvents';
+import { darkLines, formatAsOfTime, plainMessage } from './observationModel';
 import type { ObservingSession } from '../common/hooks/useObservingSession';
-import { AltitudeLimits } from '../common/utils/observableText';
-import { ObjectVisibility, Observation, ObservationPackage } from '../common/types/backendTypes';
+import { Observation, ObservationPackage } from '../common/types/backendTypes';
 import { SectionPanel } from '../common/components/SectionPanel';
 import { useAstrometrics } from '../common/context/AstrometricsContext';
 import { ConfirmDialog } from '../common/components/ConfirmDialog';
@@ -17,6 +19,10 @@ import './observationManagerLayout.css';
 import './queueProgress.css';
 import { Button } from '../common/components/Button';
 
+/** How near an end of the row a dragged card scrolls it, and by how much. */
+const SCROLL_EDGE_PX = 40;
+const SCROLL_STEP_PX = 20;
+
 interface Props {
     /** Tonight's package, or null when none exists yet. */
     tonight: ObservationPackage | null;
@@ -24,29 +30,37 @@ interface Props {
     readAt?: number;
     /** Takes an observation out of the package. */
     onRemove: (id: string) => void;
+    /** Takes the dark rows out of every observation of tonight. */
+    onRemoveDarks?: () => void;
+    /** Loads an exposure row of an observation into the Image Planner. */
+    onEditRow?: (observation: Observation, index: number) => void;
+    /** The exposure row loaded into the Image Planner, or null. */
+    editingRow?: { id: string; index: number } | null;
     /** Shows an observation in the editor. */
     onEdit: (observation: Observation) => void;
     /** Id of the observation shown in the editor, or null. Only its card shows the selected look. */
     selectedId?: string | null;
     /** Saves a new order, as the ids of the observations. */
     onReorder: (observationIds: string[]) => void;
-    /** Text of a refused change to the package, or null. */
-    changeError?: string | null;
-    onDismissChangeError?: () => void;
+    /** True while a new order or a removal is being saved. */
+    isSaving?: boolean;
+    /** Goes up when a change of the order was not saved, so the plan's order shows again. */
+    orderResets?: number;
+    /** Observations whose removal was refused: their button offers to try again. */
+    failedRemovals?: ReadonlySet<string>;
+    /** Observations whose add is slow to answer. */
+    addStates?: ReadonlyMap<string, 'adding' | 'failed'>;
+    /** Fills tonight's plan, or puts it in the best order. Left out, the button is not shown. */
+    onSchedule?: () => void;
+    scheduleState?: 'idle' | 'busy' | 'failed';
+    /** Takes back the last schedule or sort, or null when the plan changed since. */
+    onUndoSchedule?: (() => void) | null;
+    /** True when the schedule found nothing to put in the night. */
+    nothingFits?: boolean;
     isLoading?: boolean;
     /** Text of a failed read, or null. */
     loadError?: string | null;
     onRetry?: () => void;
-    /** Called with the item id when the user ticks a checklist item. */
-    onTickChecklistItem?: (itemId: string) => void;
-    /** Text of a refused tick, or null. */
-    tickError?: string | null;
-    /** Where the targets are, with when each sets or leaves the altitude limits. */
-    visibleTargets?: ObjectVisibility[];
-    /** The telescope's altitude limits, or null when they are not known. */
-    altitudeLimits?: AltitudeLimits | null;
-    /** How the guiding is now, or null when nothing guides. */
-    guidingNow?: GuidingNow | null;
 }
 
 /**
@@ -73,52 +87,6 @@ function queueTimeText(
 }
 
 /**
- * Says which limit a target leaves through. A target still rising at that moment (its next transit
- * is less than 12 hours later) can only leave above the maximum altitude.
- * @param target The library's answer for the target.
- * @param leavesAt When it leaves the limits, in milliseconds since 1970.
- * @param limits The telescope's altitude limits, or null when they are not known.
- * @return "Too high" or "Too low".
- */
-function leavingReason(target: ObjectVisibility, leavesAt: number, limits: AltitudeLimits | null): string {
-    if (!limits || limits.max >= 90) return 'Too low';
-    const transit = nextSetTime(target.transit_utc, new Date(leavesAt));
-    return transit !== null && transit - leavesAt < 12 * 60 * 60 * 1000 ? 'Too high' : 'Too low';
-}
-
-/**
- * Says how long before its end a target leaves the altitude limits, or sets for an older backend.
- * @param observation The observation being taken.
- * @param visibleTargets Where the targets are.
- * @param limits The telescope's altitude limits, or null when they are not known.
- * @param readAt When the time left was read, in milliseconds since 1970.
- * @return The missing time in seconds and why, or null when there is time enough or it is not known.
- */
-function endsEarly(
-    observation: Observation, visibleTargets: ObjectVisibility[], limits: AltitudeLimits | null,
-    readAt: number | undefined
-): EarlyEnd | null {
-    if (observation.status !== 'running' || !observation.remaining) return null;
-    const key = targetKey(observation.target_id);
-    const target = visibleTargets.find((candidate) => targetKey(candidate.id) === key);
-    if (!target) return null;
-    const from = readAt || Date.now();
-    // Undefined from an older backend, null when it does not leave or is not within the limits.
-    let endsAt: number | null = null;
-    if (target.observable_until === undefined) {
-        endsAt = nextSetTime(target.set_utc, new Date(from));
-    } else if (!target.observable_from && target.observable_until) {
-        endsAt = Date.parse(target.observable_until);
-    }
-    if (endsAt === null) return null;
-    const short = (from + observation.remaining.time_s * 1000 - endsAt) / 1000;
-    // Less than a minute short is inside the error of the estimate.
-    if (short < 60) return null;
-    const reason = target.observable_until === undefined ? 'Sets' : leavingReason(target, endsAt, limits);
-    return { reason, seconds: short };
-}
-
-/**
  * The Execution Queue strip: tonight's observations as cards in a row, with Start, Pause, Next
  * target, Stop and Park. The backend says which of the buttons are on, so the desktop app and a
  * phone grey out the same ones. Next target and Stop ask first; Park acts at once. Park and Stop
@@ -128,21 +96,12 @@ function endsEarly(
  * the time left that the library gives for each observation that is not complete.
  */
 export const ExecutionQueue: React.FC<Props> = ({
-    tonight, readAt, onRemove, onEdit, onReorder, selectedId = null, changeError = null, onDismissChangeError,
+    tonight, readAt, onRemove, onEdit, onReorder, selectedId = null, isSaving = false, orderResets = 0, failedRemovals, addStates,
+    onSchedule, scheduleState = 'idle', onUndoSchedule = null, nothingFits = false,
     isLoading = false, loadError = null, onRetry,
-    onTickChecklistItem, tickError = null, visibleTargets = [], altitudeLimits = null, guidingNow = null,
+    onRemoveDarks, onEditRow, editingRow = null,
 }) => {
-    const [isChecklistOpen, setIsChecklistOpen] = useState(false);
-    /** The Checklist button, so focus can return to it when the dialog closes. */
-    const checklistButtonRef = React.useRef<HTMLButtonElement>(null);
     const observations = React.useMemo(() => tonight?.observations ?? [], [tonight]);
-    const checklist = tonight?.checklist ?? [];
-
-    /** Closes the checklist dialog and puts focus back on the button that opened it. */
-    const closeChecklist = React.useCallback(() => {
-        setIsChecklistOpen(false);
-        window.setTimeout(() => checklistButtonRef.current?.focus(), 0);
-    }, []);
 
     const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
     const [localQueue, setLocalQueue] = useState<Observation[]>(observations);
@@ -158,73 +117,117 @@ export const ExecutionQueue: React.FC<Props> = ({
     const isLocked = !!session?.controlsLocked;
     /** The target shown when Next target was pressed, so a late confirm cannot end another one. */
     const [skipTargetId, setSkipTargetId] = useState<string | null>(null);
+    const darks = tonight?.night_darks ?? [];
+    /** What the session does with the darks: it names them "Darks". */
+    let darkState: 'waiting' | 'taking' | null = null;
+    if (session?.targetName === 'Darks') darkState = session.state === 'paused' ? 'waiting' : 'taking';
     /** The id of the card of the target the session is on, if any. */
     const liveId = observations.find(
         (item) => item.target_id === session?.targetId && item.status !== 'complete'
     )?.id;
     // A night that the app did not send matches no card, so its target is named here.
-    const unmatchedText = session?.controlsLocked && !liveId && session.targetName
-        ? [session.targetName, liveText(session, true)].filter(Boolean).join(' · ')
+    const unmatchedText = session?.controlsLocked && !liveId && session.targetName && session.targetName !== 'Darks'
+        ? [session.targetName, liveText(session)].filter(Boolean).join(' · ')
         : null;
 
-    // Sync local queue when prop changes from outside (e.g. initial load or other users)
-    // but only if we are not currently dragging
+    // Takes the plan's order, except while a card is being dragged. A change that was not saved takes
+    // it again.
     React.useEffect(() => {
         if (draggedIdx === null) {
             setLocalQueue(observations);
         }
-    }, [observations, draggedIdx]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- a drag that ends takes no order by itself
+    }, [observations, orderResets]);
+
+    /** The gap and setup before each target. */
+    const before = beforeTargets(tonight?.night_events, observations);
+    /** The darkness left after the last target, or nothing. */
+    const darkLeft = tonight?.night_events?.find((event) => event.kind === 'dark');
+    /** Which event runs now, so the row can follow it. */
+    const runningKey = (tonight?.night_events ?? [])
+        .filter((event) => event.state === 'running')
+        .map((event) => `${event.kind}:${event.observation_id}`)
+        .join();
+
+    /** True from a drop on the strip until the drag ends, so a drag given up changes nothing. */
+    const wasDropped = React.useRef(false);
+    /** The scrolling row of cards. */
+    const listRef = React.useRef<HTMLDivElement>(null);
+    // The running event scrolls into view when it changes.
+    React.useEffect(() => {
+        if (!runningKey) return;
+        listRef.current
+            ?.querySelector('[data-running="true"], [aria-current="step"]')
+            ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }, [runningKey]);
+    /** Where a card was just moved to by keyboard, read out once. */
+    const [movedText, setMovedText] = useState('');
+    /** The card to focus after a move by keyboard. */
+    const movedId = React.useRef<string | null>(null);
+
+    React.useEffect(() => {
+        if (movedId.current === null) return;
+        const cards = listRef.current?.querySelectorAll<HTMLElement>('.imaging-card') ?? [];
+        cards[localQueue.findIndex((item) => item.id === movedId.current)]?.focus();
+        movedId.current = null;
+    }, [localQueue]);
+
+    /**
+     * Saves an order with one call. Every observation of the plan is sent, so that none leaves the night:
+     * one added since the order was taken goes at the end.
+     * @param order The cards as shown.
+     */
+    const saveOrder = (order: Observation[]) => {
+        const planned = observations.map((item) => item.id);
+        const ids = order.map((item) => item.id).filter((id) => planned.includes(id));
+        const all = [...ids, ...planned.filter((id) => !ids.includes(id))];
+        if (all.join('|') !== planned.join('|')) onReorder(all);
+    };
 
     const handleDragStart = (e: React.DragEvent, index: number) => {
+        wasDropped.current = false;
         setDraggedIdx(index);
-        e.dataTransfer.effectAllowed = "move";
-
-        // Make the item being dragged look lighter
-        const target = e.currentTarget as HTMLElement;
-        setTimeout(() => {
-            target.classList.add('dragging');
-        }, 0);
+        e.dataTransfer.effectAllowed = 'move';
     };
 
-    const handleDragEnd = (e: React.DragEvent) => {
-        const target = e.currentTarget as HTMLElement;
-        target.classList.remove('dragging');
-
+    const handleDragEnd = () => {
         setDraggedIdx(null);
-        setDraggedIdx(null);
-        // Persist the final order to the server
-        onReorder(localQueue.map((item) => item.id));
+        if (!wasDropped.current) setLocalQueue(observations);
     };
 
-    const handleDragEnter = (e: React.DragEvent, targetIdx: number) => {
+    const handleDrop = (e: React.DragEvent) => {
+        e.preventDefault();
+        if (draggedIdx === null) return;
+        wasDropped.current = true;
+        saveOrder(localQueue);
+    };
+
+    const handleDragEnter = (targetIdx: number) => {
         if (draggedIdx === null || draggedIdx === targetIdx) return;
 
-        // Perform the swap in local state
+        // Show at once where the card will land.
         const newQueue = [...localQueue];
         const [movedItem] = newQueue.splice(draggedIdx, 1);
         newQueue.splice(targetIdx, 0, movedItem);
-
-        const updateState = () => {
-            setDraggedIdx(targetIdx);
-            setLocalQueue(newQueue);
-        };
-
-        // Use View Transition API for smooth layout animations if supported
-        if ((document as any).startViewTransition) {
-            (document as any).startViewTransition(updateState);
-        } else {
-            updateState();
-        }
+        setDraggedIdx(targetIdx);
+        setLocalQueue(newQueue);
     };
 
     const handleDragOver = (e: React.DragEvent) => {
+        if (draggedIdx === null) return;
         e.preventDefault();
-        e.dataTransfer.dropEffect = "move";
+        e.dataTransfer.dropEffect = 'move';
+        const list = listRef.current;
+        if (!list) return;
+        // The row scrolls while a card is held near one of its ends.
+        const { left, right } = list.getBoundingClientRect();
+        if (e.clientX > right - SCROLL_EDGE_PX) list.scrollLeft += SCROLL_STEP_PX;
+        else if (e.clientX < left + SCROLL_EDGE_PX) list.scrollLeft -= SCROLL_STEP_PX;
     };
 
     /**
-     * Moves one observation one place earlier or later and saves the new order.
-     * @param index The observation's place in the queue now.
+     * Moves one card one place earlier or later, by keyboard, and saves the new order.
+     * @param index The card's place now.
      * @param step -1 for earlier, 1 for later.
      */
     const moveEntry = (index: number, step: -1 | 1) => {
@@ -233,8 +236,10 @@ export const ExecutionQueue: React.FC<Props> = ({
         const next = [...localQueue];
         const [moved] = next.splice(index, 1);
         next.splice(target, 0, moved);
+        movedId.current = moved.id;
         setLocalQueue(next);
-        onReorder(next.map((item) => item.id));
+        setMovedText(`${moved.target_id} is now ${target + 1} of ${next.length}`);
+        saveOrder(next);
     };
 
     /**
@@ -248,7 +253,8 @@ export const ExecutionQueue: React.FC<Props> = ({
         try {
             await action();
         } catch (error) {
-            setActionError(`${failure}: ${error instanceof Error ? error.message : String(error)}`);
+            const message = plainMessage(error);
+            setActionError(message === null ? `${failure}. Try again.` : `${failure}: ${message}`);
         }
     };
 
@@ -258,6 +264,11 @@ export const ExecutionQueue: React.FC<Props> = ({
         await send(beginImagingSession, 'Could not start');
         setIsStarting(false);
     };
+
+    const hasTargets = observations.length > 0;
+    let scheduleLabel = hasTargets ? 'Auto sort' : 'Auto schedule';
+    if (scheduleState === 'busy') scheduleLabel = hasTargets ? 'Sorting' : 'Scheduling';
+    if (scheduleState === 'failed') scheduleLabel = 'Try again';
 
     let startLabel = session?.state === 'paused' ? 'Resume' : 'Start';
     if (isStarting) startLabel = 'Starting...';
@@ -278,13 +289,18 @@ export const ExecutionQueue: React.FC<Props> = ({
                     {!isLoading && !loadError && timeText && (
                         <span className="queue-header__status">{timeText}</span>
                     )}
-                    <Button
-                        size="small"
-                        ref={checklistButtonRef}
-                        onClick={() => setIsChecklistOpen(true)}
-                    >
-                        Checklist ({checklist.length})
-                    </Button>
+                    {onSchedule && (
+                        <Button
+                            size="small"
+                            onClick={onSchedule}
+                            disabled={isLocked || scheduleState === 'busy' || isSaving || isLoading || !!loadError}
+                        >
+                            {scheduleLabel}
+                        </Button>
+                    )}
+                    {onUndoSchedule && !isLocked && (
+                        <Button size="small" onClick={onUndoSchedule} disabled={isSaving}>Undo</Button>
+                    )}
                     <Button variant="primary" size="small" onClick={handleStart} disabled={!can.start || isStarting}>
                         {startLabel}
                     </Button>
@@ -324,13 +340,6 @@ export const ExecutionQueue: React.FC<Props> = ({
             {actionError && (
                 <div className="queue-header__error" role="alert">
                     <span>{actionError}</span>
-                    <Button size="small" onClick={() => setActionError(null)}>Dismiss</Button>
-                </div>
-            )}
-            {changeError && (
-                <div className="queue-header__error" role="alert">
-                    <span>{changeError}</span>
-                    <Button size="small" onClick={onDismissChangeError}>Dismiss</Button>
                 </div>
             )}
             <ConfirmDialog
@@ -351,44 +360,93 @@ export const ExecutionQueue: React.FC<Props> = ({
                 onConfirm={() => send(() => stopImagingSession(false), 'Could not stop')}
                 onCancel={() => setAsking(null)}
             />
-            <div className="queue-list">
-                {localQueue.length === 0 && (
-                    <div className="queue-empty">Nothing planned for tonight</div>
-                )}
-                {localQueue.map((item, idx) => (
-                    <ImagingCard
-                        key={item.id}
-                        observation={item}
-                        guidingNow={guidingNow}
-                        live={item.id === liveId ? session : null}
-                        earlyEnd={endsEarly(item, visibleTargets, altitudeLimits, readAt)}
-                        onRemove={onRemove}
-                        onEdit={() => onEdit(item)}
-                        onMoveEarlier={idx > 0 ? () => moveEntry(idx, -1) : undefined}
-                        onMoveLater={idx < localQueue.length - 1 ? () => moveEntry(idx, 1) : undefined}
-                        isSelected={selectedId === item.id}
-                        isLocked={isLocked}
-                        draggable={!isLocked}
-                        onDragStart={(e) => handleDragStart(e, idx)}
-                        onDragEnd={handleDragEnd}
-                        onDragEnter={(e) => handleDragEnter(e, idx)}
-                        onDragOver={handleDragOver}
-                        className={`imaging-card ${draggedIdx === idx ? 'dragging' : ''}`}
-                        style={{
-                            viewTransitionName: item.id.replace(/[^a-zA-Z0-9]/g, '_')
-                        } as React.CSSProperties}
-                    />
-                ))}
-            </div>
-            {isChecklistOpen && (
-                <ChecklistDialog
-                    items={checklist}
-                    hasPackage={tonight !== null}
-                    onTick={(itemId) => onTickChecklistItem?.(itemId)}
-                    errorMessage={tickError}
-                    onClose={closeChecklist}
+            <span className="queue-moved" role="status" aria-live="polite">{movedText}</span>
+            <div className={isSaving ? 'queue-row queue-row--stale' : 'queue-row'}>
+                <NightPanel
+                    edge="start"
+                    times={[
+                        { icon: 'sunset', word: 'Sunset', at: tonight?.sunset_utc },
+                        { icon: 'dark', word: 'Dark', at: tonight?.dark_starts_utc },
+                    ]}
                 />
-            )}
+                <div className="queue-list" ref={listRef} onDragOver={handleDragOver} onDrop={handleDrop}>
+                    {localQueue.length === 0 && !darkLeft && (
+                        <div className="queue-empty">
+                            {nothingFits ? 'Nothing fits tonight' : 'Nothing planned for tonight'}
+                        </div>
+                    )}
+                    {localQueue.map((item, idx) => (
+                        <React.Fragment key={item.id}>
+                        {before.get(item.id)?.gap && (
+                            <GapCard
+                                seconds={before.get(item.id)!.gap!.duration_s ?? 0}
+                                startsAt={before.get(item.id)!.gap!.start_utc}
+                                endsAt={before.get(item.id)!.gap!.end_utc}
+                                isHidden={draggedIdx !== null}
+                            />
+                        )}
+                        {before.get(item.id)?.setup && (
+                            <SetupCard
+                                isPaused={session?.state === 'paused'}
+                                seconds={before.get(item.id)!.setup!.duration_s ?? 0}
+                                target={item.target_id}
+                                step={before.get(item.id)!.setup!.state !== 'running' ? null
+                                    : session?.state === 'paused' ? 'Paused'
+                                        : session?.stepLabel ?? before.get(item.id)!.setup!.step}
+                            />
+                        )}
+                        <ImagingCard
+                            observation={item}
+                            live={item.id === liveId ? session : null}
+                            onRemove={onRemove}
+                            onEdit={() => onEdit(item)}
+                            onEditRow={onEditRow ? (index) => onEditRow(item, index) : undefined}
+                            editingIndex={editingRow?.id === item.id ? editingRow.index : null}
+                            onMove={isLocked ? undefined : (step) => moveEntry(idx, step)}
+                            isSelected={selectedId === item.id}
+                            isLocked={isLocked}
+                            hasFailedRemoval={failedRemovals?.has(item.id)}
+                            mark={before.get(item.id)?.setup?.state === 'running'
+                                || !(item.status === 'running' || (isLocked && item.id === liveId))
+                                ? null
+                                : session?.state === 'paused' ? 'paused' : 'running'}
+                            isAdding={addStates?.get(item.id) === 'adding'}
+                            draggable={!isLocked}
+                            onDragStart={(e) => handleDragStart(e, idx)}
+                            onDragEnd={handleDragEnd}
+                            onDragEnter={() => handleDragEnter(idx)}
+                            className={`imaging-card ${draggedIdx === idx ? 'dragging' : ''}`}
+                        />
+                        </React.Fragment>
+                    ))}
+                    {darkLeft && (
+                        <GapCard
+                            kind="dark"
+                            seconds={darkLeft.duration_s ?? 0}
+                            startsAt={darkLeft.start_utc}
+                            endsAt={darkLeft.end_utc}
+                            isHidden={draggedIdx !== null}
+                        />
+                    )}
+                    {darks.length > 0 && (
+                        <DarksCard
+                            lines={darkLines(darks)}
+                            taken={darks.reduce((total, row) => total + row.frames_taken, 0)}
+                            asked={darks.reduce((total, row) => total + row.count, 0)}
+                            state={darkState}
+                            isLocked={isLocked}
+                            onRemove={() => onRemoveDarks?.()}
+                        />
+                    )}
+                </div>
+                <NightPanel
+                    edge="end"
+                    times={[
+                        { icon: 'darkEnds', word: 'Dark ends', at: tonight?.dark_ends_utc },
+                        { icon: 'sunrise', word: 'Sunrise', at: tonight?.sunrise_utc },
+                    ]}
+                />
+            </div>
         </SectionPanel>
     );
 };

@@ -15,6 +15,7 @@ job, and says what came of it. The pause and the stop are in
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
@@ -23,9 +24,11 @@ from astrometricslib import JobSummary
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.jobs import registered_job
 from wayfindinglib.analytics.frame_sharing import TargetFrameReader, missing_exposures
+from wayfindinglib.analytics.night_window import coming_dark
 from wayfindinglib.analytics.observation_reading import ObservationReader, current_night
 from wayfindinglib.analytics.remaining_time import OverheadLookup
-from wayfindinglib.models.planning.observation import Observation
+from wayfindinglib.analytics.start_time import measured_setup_s, planned_start
+from wayfindinglib.models.planning.observation import Observation, ObservationTiming
 from wayfindinglib.models.planning.stored_plan import ObservationRun, StoredObservation
 from wayfindinglib.models.session.observation_run_result import ObservationRunResult
 from wayfindinglib.models.session.package_run_state import (
@@ -64,6 +67,26 @@ NOTHING_MISSING = "No exposure is missing."
 """Why a run with nothing to do was skipped."""
 
 
+def _darkness(site: Mapping[str, float] | None) -> tuple[datetime | None, str]:
+    """Say when the sky is next dark enough to start.
+
+    Returns
+    -------
+    dusk : `datetime` or `None`
+        `None` without a site.
+    note : `str`
+        What to tell of a night that never gets fully dark, or an empty
+        string.
+    """
+    if site is None:
+        return None, ""
+    dusk, _dawn, is_fully_dark = coming_dark(
+        site["latitude"], site["longitude"], site.get("elevation", 0.0), datetime.now(UTC)
+    )
+    note = "" if is_fully_dark else "It does not get fully dark tonight, so the darkest hours are used."
+    return dusk, note
+
+
 class PackageRun:
     """One run of a plan: what it has done, and what is left.
 
@@ -77,12 +100,20 @@ class PackageRun:
     plan : `ObservationPackage` or `Observation`
         What to take. A single observation is taken alone, also when it is in
         a package.
+    site : `~collections.abc.Mapping`, optional
+        ``latitude``, ``longitude`` and ``elevation``. Without it nothing
+        waits for darkness.
     """
 
     def __init__(
-        self, butler: DiskButler, astrometrics: Astrometrics, plan: ObservationPackage | Observation
+        self,
+        butler: DiskButler,
+        astrometrics: Astrometrics,
+        plan: ObservationPackage | Observation,
+        site: Mapping[str, float] | None = None,
     ) -> None:
         self._butler = butler
+        self._dusk, self.night_note = _darkness(site)
         self._frames = TargetFrameReader(astrometrics)
         self._overheads = OverheadLookup(partial(butler.get_all, "ekos_session_context"))
         self._observation_id = plan.id if isinstance(plan, Observation) else None
@@ -209,10 +240,29 @@ class PackageRun:
                     ],
                     plan_rows=list(missing),
                     dither_config=observation.plan.dither,
-                    computed_start_time=observation.plan.start_at or now,
+                    computed_start_time=self._start_of(observation, reader, not state.queue) or now,
                 )
             )
         return state
+
+    def _start_of(
+        self, observation: StoredObservation, reader: ObservationReader, is_first: bool
+    ) -> datetime | None:
+        """Give the earliest start the plan of an observation asks for.
+
+        Returns
+        -------
+        start : `datetime` or `None`
+            `None` for as soon as possible.
+        """
+        plan = observation.plan
+        config = getattr(self._frames.astrometrics, "config", None)
+        logs = getattr(config, "get_logs_db_path", None)
+        setup_s = 0.0 if logs is None else measured_setup_s(logs(), is_first=is_first)
+        # What is left is only needed to count back from a finish time.
+        is_counted = plan.timing == ObservationTiming.FINISH_BY
+        remaining = reader.read(observation).remaining if is_counted else None
+        return planned_start(plan, remaining, setup_s, self._dusk)
 
     def entry_started(self, entry: QueuedObservation) -> None:
         """Store that the app begins to take an observation.
@@ -406,9 +456,12 @@ class PackageRun:
             observations=observations,
             reason=reason or ("" if self.started else self.nothing_reason()),
             notes=[
-                f"{observation.target_id}: {observation.reason}"
-                for observation in observations
-                if observation.status == "incomplete"
+                *([self.night_note] if self.night_note else []),
+                *(
+                    f"{observation.target_id}: {observation.reason}"
+                    for observation in observations
+                    if observation.status == "incomplete"
+                ),
             ],
         )
 
@@ -460,7 +513,7 @@ def run_observations(context: ControlContext, plan: ObservationPackage | Observa
         require_authoritative(context, capability)
     observing = context.observing_run
     with observing.going(context):
-        run = PackageRun(context.butler, context.astrometrics, plan)
+        run = PackageRun(context.butler, context.astrometrics, plan, context.observer_location())
         run.check()
         dependencies = imaging_dependencies(context, run)
 

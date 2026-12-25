@@ -73,6 +73,8 @@ export interface ControlPanelProps {
     capabilityGates?: TelescopeCapabilityGates;
     /** Whether the focuser may be moved. */
     focuserGate: CapabilityGate;
+    /** Whether Refocus may be pressed. A running session does not turn it off. */
+    refocusGate?: CapabilityGate;
     /** Whether the camera's cooler may be set. */
     coolingGate: CapabilityGate;
 
@@ -131,6 +133,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
     safetyDisabled,
     capabilityGates,
     focuserGate,
+    refocusGate,
     coolingGate,
     cameras,
     camerasLoading,
@@ -178,7 +181,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                     capabilityGates={capabilityGates}
                 />
 
-                <CameraPanel cooling={coolingGate} focuser={focuserGate} filter={capabilityGates?.capture ?? { disabled: commandsDisabled, reason: commandsDisabledReason }} />
+                <CameraPanel cooling={coolingGate} focuser={focuserGate} refocus={refocusGate} filter={capabilityGates?.capture ?? { disabled: commandsDisabled, reason: commandsDisabledReason }} />
             </div>
 
             {/* Guiding Row: Trends | Alignment and Guiding (two tabs) */}

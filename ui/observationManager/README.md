@@ -20,12 +20,13 @@ The queue's Start, Pause, Next target, Stop and Park buttons are turned on by th
 | Path | What it holds |
 | --- | --- |
 | `ObservationManager.tsx` | The display and its one selected observation |
-| `ExecutionQueue.tsx`, `ImagingCard.tsx`, `ChecklistDialog.tsx` | Tonight's queue, its cards and the checklist |
-| `hooks/useTonightPackage.ts`, `hooks/useLiveGuiding.ts` | Reads tonight's package, often while a session runs, and gives the guiding error |
+| `ExecutionQueue.tsx`, `ImagingCard.tsx` | Tonight's queue and its cards |
+| `hooks/useTonightPackage.ts` | Reads tonight's package, often while a session runs |
 | `../common/hooks/useObservingSession.ts` | Reads the session and keeps the computer awake while it runs |
 | `ObservationLibraryPanel.tsx`, `NewObservationSearch.tsx` | The lists of observations, and the search that starts a new one |
-| `ObservationEditor.tsx`, `ImagePlanner.tsx`, `DitherSettings.tsx`, `ImageList.tsx` | The editor for one observation |
+| `ObservationEditor.tsx`, `ImagePlanner.tsx`, `DitherSettings.tsx` | The editor for one observation |
 | `LastImageViewer.tsx` | The newest frame |
+| `WeatherPanel.tsx` | The cloud forecast of the night, beside the Image Planner |
 | `observationModel.ts` | Turns stored values into the words on screen |
 | `hooks/`, `context/` | Reading and saving the observations and tonight's package |
 | `tests/` | The tests |

@@ -17,6 +17,7 @@ import { safeParse, formatRA, formatDec, formatNumber } from '../utils/coordinat
 import { formatCatalogMagnitude } from '../layers/StarOverlay';
 import { navigateToElement } from '../../common/utils/displayCoordinator';
 import { useDisplayEnabled } from '../../common/hooks/useDisplayEnabled';
+import { useLoadingLimit } from '../hooks/useLoadingLimit';
 import { useTargetObservation } from '../hooks/useTargetObservation';
 import { Skeleton } from '../../common/components/Skeleton';
 import { calculateLST } from '../utils/siderealTime';
@@ -28,7 +29,7 @@ import type { PlacedAlignment } from '../../common/types/planetariumTypes';
 import { AlignmentSection } from './AlignmentPointCard';
 import { Reveal } from '../../common/components/Reveal';
 import { useCardLibraryFacts } from '../hooks/useCardLibraryFacts';
-import { exposureText, picturesText, timePerFilter, upText, MAX_FILTERS_ON_LINE } from '../utils/cardFacts';
+import { exposureText, picturesText, timePerFilter, upText, MAX_FILTERS_ON_LINE, nextLocalTime } from '../utils/cardFacts';
 import { observableText } from '../../common/utils/observableText';
 
 /**
@@ -178,15 +179,18 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
   const moment = atTime ?? new Date();
   const isUp = source.aboveHorizon ?? (altitude !== undefined && altitude > 0);
   // A backend without the altitude limit times gives only rise and set.
-  const whenUp = source.observableFrom === undefined
+  const whenUp = source.observableKind === undefined
     ? upText(isUp, source.riseTime, source.setTime, moment)
     : observableText({
         observable_from: source.observableFrom,
         observable_until: source.observableUntil,
-        clear: source.clearOfHorizon,
-        altitude_deg: source.altitude,
-      }, source.altitudeLimits ?? null);
-  const isWaitingForTimes = visibilityPending && !source.riseTime && !source.setTime;
+        observable_kind: source.observableKind,
+      });
+  // A busy computer can take long: after a while the loading bars go, and the answers show when they come.
+  const isPatient = useLoadingLimit(source.id);
+  const isWaitingForTimes = isPatient && visibilityPending && !source.riseTime && !source.setTime;
+  /** A rise, set or transit time (UTC) as local clock time; words such as "Circumpolar" stay. */
+  const localClock = (text: string | undefined) => (text ? nextLocalTime(text, moment) ?? text : '--');
 
   const measuredType = source.measuredSpectralType;
   const hasSpectrum = isTarget ? facts.hasSpectra : !!source.hasSpectra;
@@ -251,7 +255,7 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
       </div>
 
       <div className="planetarium-info-card__content">
-        {facts.isLoading ? (
+        {facts.isLoading && isPatient ? (
           <Skeleton variant="line" count={2} label="Reading your library" />
         ) : (
           <div className="planetarium-info-card__lines" data-testid="planetarium-info-card-lines">
@@ -313,45 +317,48 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
           </div>
         )}
 
-        <Button
-          variant="ghost"
-          size="small"
-          fullWidth
-          className="planetarium-info-card__details-button"
-          aria-expanded={isDetailsOpen}
-          aria-controls={detailsId}
-          onClick={() => setOpenDetailsFor(isDetailsOpen ? null : source.id)}
-        >
-          Details
-          <span aria-hidden="true">{isDetailsOpen ? ' \u25B4' : ' \u25BE'}</span>
-        </Button>
-        <Reveal isOpen={isDetailsOpen} id={detailsId}>
-          <table className="planetarium-info-card__table">
-            <tbody>
-              <DetailRow label="Object">{isTarget ? 'Target' : 'Star'}</DetailRow>
-              {!isTarget && (
-                <>
-                  <DetailRow label="Magnitude">{magnitude}</DetailRow>
-                  <DetailRow label="Spectral Type">{shownType || 'N/A'}</DetailRow>
-                </>
-              )}
-              {times.length > MAX_FILTERS_ON_LINE && times.map((time) => (
-                <DetailRow key={time.filter} label={time.filter}>{exposureText(time.seconds)}</DetailRow>
-              ))}
-              <DetailRow label="RA/Dec (Dec)">{formatNumber(source.ra, 4)}° / {formatNumber(source.dec, 4)}°</DetailRow>
-              <DetailRow label="RA/Dec (Sexa)">{formatRA(source.ra)} / {formatDec(source.dec)}</DetailRow>
-              <DetailRow label="Alt/Az">{formatNumber(altitude, 2)}° / {formatNumber(azimuth, 2)}°</DetailRow>
-              <DetailRow label="Hour Angle">{formatNumber(hourAngle, 4)} h</DetailRow>
-              <DetailRow label="Rise/Set (UTC)">
-                {isWaitingForTimes
-                  ? <Skeleton variant="line" count={1} label="Working out rise and set" />
-                  : `${source.riseTime || '--'} / ${source.setTime || '--'}`}
-              </DetailRow>
-              {source.transitTime && <DetailRow label="Transit (UTC)">{source.transitTime}</DetailRow>}
-              {flipMessage && <DetailRow label="Meridian flip">{flipMessage}</DetailRow>}
-            </tbody>
-          </table>
-        </Reveal>
+        {/* The button and what it opens share one shade, over the full width of the card. */}
+        <div className="planetarium-info-card__drawer">
+          <Button
+            variant="ghost"
+            size="small"
+            fullWidth
+            className="planetarium-info-card__details-button"
+            aria-expanded={isDetailsOpen}
+            aria-controls={detailsId}
+            onClick={() => setOpenDetailsFor(isDetailsOpen ? null : source.id)}
+          >
+            Details
+            <span aria-hidden="true">{isDetailsOpen ? ' \u25B4' : ' \u25BE'}</span>
+          </Button>
+          <Reveal isOpen={isDetailsOpen} id={detailsId}>
+            <table className="planetarium-info-card__table">
+              <tbody>
+                <DetailRow label="Object">{isTarget ? 'Target' : 'Star'}</DetailRow>
+                {!isTarget && (
+                  <>
+                    <DetailRow label="Magnitude">{magnitude}</DetailRow>
+                    <DetailRow label="Spectral Type">{shownType || 'N/A'}</DetailRow>
+                  </>
+                )}
+                {times.length > MAX_FILTERS_ON_LINE && times.map((time) => (
+                  <DetailRow key={time.filter} label={time.filter}>{exposureText(time.seconds)}</DetailRow>
+                ))}
+                <DetailRow label="RA/Dec (Dec)">{formatNumber(source.ra, 4)}° / {formatNumber(source.dec, 4)}°</DetailRow>
+                <DetailRow label="RA/Dec (Sexa)">{formatRA(source.ra)} / {formatDec(source.dec)}</DetailRow>
+                <DetailRow label="Alt/Az">{formatNumber(altitude, 2)}° / {formatNumber(azimuth, 2)}°</DetailRow>
+                <DetailRow label="Hour Angle">{formatNumber(hourAngle, 4)} h</DetailRow>
+                <DetailRow label="Rise/Set">
+                  {isWaitingForTimes
+                    ? <Skeleton variant="line" count={1} label="Working out rise and set" />
+                    : `${localClock(source.riseTime)} / ${localClock(source.setTime)}`}
+                </DetailRow>
+                {source.transitTime && <DetailRow label="Transit">{localClock(source.transitTime)}</DetailRow>}
+                {flipMessage && <DetailRow label="Meridian flip">{flipMessage}</DetailRow>}
+              </tbody>
+            </table>
+          </Reveal>
+        </div>
       </div>
 
       {alignment && (

@@ -39,6 +39,12 @@ MOUNT_DEVICE = "Telescope Simulator"
 DOME_DEVICE = "Dome Simulator"
 SIMULATOR_PREFIX = "indi_simulator_"
 
+NEAR_POLE_DEC = 89.0
+"""The declination of the first slew of a mount simulator. It starts at the
+pole, with an hour axis that depends on the time of day. A slew that ends next
+to the pole stays high whatever that axis does, and from there a slew along
+one hour angle only turns the declination axis."""
+
 _PROGRAMS = ("indiserver", "indi_getprop", "indi_setprop", MOUNT_DRIVER, DOME_DRIVER, CAMERA_DRIVER)
 
 needs_indi_simulators = pytest.mark.skipif(

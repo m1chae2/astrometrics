@@ -156,6 +156,8 @@
   --slate-blue-light: #4b8ec8;    /* primary button edge */
   --slate-blue-hover: #295d86;    /* primary button on hover */
   --icon-font-size: 18px;         /* the glyph in a square icon button */
+  --queue-card-width: 260px;      /* one card of the Execution Queue */
+  --queue-card-height: 140px;     /* the same in every state, so the queue never changes height */
   --success-green: #26a269;
   --warning-amber: #f6d32d;
   --warning-orange: #ff9800;      /* caution, one step worse than amber */
@@ -186,6 +188,15 @@
   --star-color-c: #e8392f;       /* C: carbon stars, deep red */
   --star-color-w: #b07cff;       /* W: Wolf-Rayet stars, violet */
   --star-color-none: #9a9a9a;    /* no type known: neutral gray */
+
+  /* Weather panel: cloud over one hour, in five steps from a clear sky (dark blue) to an
+     overcast one (white), and the outline of the hours a target's pictures cover. */
+  --cloud-1: #1e4a9a;
+  --cloud-2: #4470b4;
+  --cloud-3: #7699cb;
+  --cloud-4: #aec2df;
+  --cloud-5: #f5f7fa;
+  --cloud-outline: var(--accent-sky);
 
   /* A child section joined under a floating card, one step lighter than the card
      (the Planetarium's framing section under the selected object's card). */

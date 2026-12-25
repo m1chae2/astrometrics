@@ -264,6 +264,7 @@ export interface ActionRegistry {
     "telescope:abort_motion": { payload: Record<string, never>; response: boolean };
     "telescope:focus_move": { payload: { steps: number }; response: boolean };
     "telescope:get_focuser_position": { payload: Record<string, never>; response: number };
+    "telescope:refocus": { payload: Record<string, never>; response: boolean };
     "telescope:set_filter": { payload: { filter_name: string }; response: boolean };
     "telescope:indi_devices": { payload: Record<string, never>; response: string[] };
     "telescope:indi_properties": { payload: { device_name: string }; response: Record<string, any> };
@@ -295,11 +296,14 @@ export interface ActionRegistry {
     // details) when `expected_revision` is out of date.
     "plan:current_package": { payload: Record<string, never>; response: import('../types/backendTypes').ObservationPackage | null };
     "plan:edit_package": { payload: { package_id: string; observation_ids: string[]; expected_revision?: number }; response: import('../types/backendTypes').ObservationPackage };
+    "plan:schedule": { payload: Record<string, never>; response: import('../types/backendTypes').ObservationPackage };
+    "plan:get_outlook": { payload: { observation_id: string; exposures?: import('../types/backendTypes').ExposureRequest[] }; response: import('../types/backendTypes').Outlook };
+    "plan:get_clouds": { payload: Record<string, never>; response: import('../types/backendTypes').CloudForecast };
     "plan:add_to_tonight": { payload: { observation_id: string }; response: import('../types/backendTypes').ObservationPackage };
     "plan:list_observations": { payload: { status?: string | string[]; target?: string; night?: string; order_by?: 'newest' | 'time' | 'gain'; limit?: number }; response: import('../types/backendTypes').Observation[] };
-    "plan:create_observation": { payload: { target: string; exposures?: import('../types/backendTypes').ExposureRequest[]; dither?: import('../types/backendTypes').DitherConfig; minimum_altitude_deg?: number; start_at?: string; framing?: import('../types/backendTypes').Framing; notes?: string }; response: import('../types/backendTypes').Observation };
+    "plan:create_observation": { payload: { target: string; exposures?: import('../types/backendTypes').ExposureRequest[]; dither?: import('../types/backendTypes').DitherConfig; minimum_altitude_deg?: number; timing?: import('../types/backendTypes').ObservationTiming; timing_at?: string; framing?: import('../types/backendTypes').Framing; notes?: string }; response: import('../types/backendTypes').Observation };
     "plan:plan_again": { payload: { observation_id: string }; response: import('../types/backendTypes').Observation };
-    "plan:edit_observation": { payload: { observation_id: string; exposures?: import('../types/backendTypes').ExposureRequest[]; dither?: import('../types/backendTypes').DitherConfig; minimum_altitude_deg?: number; start_at?: string; framing?: import('../types/backendTypes').Framing; notes?: string; status?: 'planned' | 'dismissed' | 'suggested'; delete?: boolean; expected_revision?: number }; response: import('../types/backendTypes').Observation };
+    "plan:edit_observation": { payload: { observation_id: string; exposures?: import('../types/backendTypes').ExposureRequest[]; dither?: import('../types/backendTypes').DitherConfig; minimum_altitude_deg?: number; timing?: import('../types/backendTypes').ObservationTiming; timing_at?: string; framing?: import('../types/backendTypes').Framing; notes?: string; status?: 'planned' | 'dismissed' | 'suggested'; delete?: boolean; expected_revision?: number }; response: import('../types/backendTypes').Observation };
     "plan:refresh_suggestions": { payload: { target_ids?: string[] }; response: { started: boolean } };
     "plan:tick_checklist_item": { payload: { package_id: string; item_id: string; expected_revision?: number; note?: string; ticked_at?: string }; response: import('../types/backendTypes').ObservationPackage };
 
@@ -598,6 +602,8 @@ const IDEMPOTENT_READ_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
     'performance:query_newest_alignments',
     'performance:get_limits',
     'plan:current_package',
+    'plan:get_clouds',
+    'plan:get_outlook',
     'plan:list_observations',
     'target:get_frame_statuses',
     'processing:stack_summary',

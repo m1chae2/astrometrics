@@ -36,6 +36,8 @@ from astropy.time import Time
 from astrometricslib import StellarObject, Target, Telescope
 from astrometricslib.arguments import to_epoch_seconds
 from astrometricslib.exceptions import InvalidArgumentError
+from wayfindinglib.analytics.night_window import coming_dark
+from wayfindinglib.models.planning.planning_config import ASTRONOMICAL_NIGHT_SUN_ALTITUDE_DEG
 from wayfindinglib.models.planning.sky_source import SkySource
 from wayfindinglib.models.planning.star_values import star_position_degrees
 from wayfindinglib.models.planning.visibility import (
@@ -65,9 +67,6 @@ logger = logging.getLogger(__name__)
 INCLUDE_SECTIONS = ("meridian", "samples")
 """The optional sections `get_visibility` can add to each object."""
 
-ASTRONOMICAL_NIGHT_SUN_ALTITUDE_DEG = -18.0
-"""The Sun's altitude below which the sky is fully dark."""
-
 SIDEREAL_DAY_HOURS = 23.9344696
 """Hours between two meridian crossings of the same star."""
 
@@ -92,6 +91,31 @@ SUN_ALTITUDE_EVENTS = (
 """The Sun altitudes, in degrees, at which each twilight stage begins or
 ends. The first is the usual rim-on-the-horizon value that allows for
 refraction."""
+
+
+def _sun_edge(location: Any, edge: datetime) -> datetime:
+    """Give the moment the Sun reaches full darkness, near a sampled one.
+
+    `coming_dark` gives the first of its samples after the Sun crosses; this
+    finds the crossing itself, so the times match the report's dark span.
+
+    Returns
+    -------
+    moment : `datetime.datetime`
+        The crossing, or `edge` when the Sun does not cross just before it.
+    """
+    seconds = np.arange(-600.0, 1.0, 60.0)
+    times = Time(edge) + seconds * u.s
+    margin = (
+        get_sun(times).transform_to(AltAz(obstime=times, location=location)).alt.deg
+        - ASTRONOMICAL_NIGHT_SUN_ALTITUDE_DEG
+    )
+    crossings = np.flatnonzero(np.diff(np.sign(margin)) != 0)
+    if not crossings.size:
+        return edge
+    index = int(crossings[-1])
+    part = margin[index] / (margin[index] - margin[index + 1])
+    return edge + timedelta(seconds=float(seconds[index] + part * 60.0))
 
 
 def to_astropy_time(time: str | datetime | Time | None, name: str = "time") -> Time:
@@ -499,7 +523,8 @@ def build_visibility_report(
         The UTC offset to write times in.
     telescope : `Telescope`, optional
         Its altitude limits, when on, narrow ``observable_from`` and
-        ``observable_until``.
+        ``observable_until``. These are within the
+        darkness of this night, or else the coming one.
 
     Returns
     -------
@@ -538,10 +563,16 @@ def build_visibility_report(
         floor_deg = effective_altitude_floor(telescope, floor_deg)
         if telescope.altitude_limits_enabled:
             ceiling_deg = telescope.max_altitude_deg
+    moment = start.to_datetime(timezone=UTC)
+    dusk, dawn, _is_fully_dark = coming_dark(
+        float(sky.latitude), float(sky.longitude), float(sky.elevation), moment
+    )
     windows = altitude_windows(
         coordinates,
         sky.location,
-        start,
+        # In the dark, what is left of this night counts.
+        Time(max(moment, _sun_edge(sky.location, dusk))),
+        Time(_sun_edge(sky.location, dawn)),
         lambda azimuth: _required_altitudes(azimuth, floor_deg, horizon_zones),
         ceiling_deg,
     )

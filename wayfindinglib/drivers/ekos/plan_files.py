@@ -9,6 +9,12 @@ The library's target id travels in the name of the sequence file, written as
 hexadecimal digits, so that any id maps back exactly. The job name is the
 target's name, because Ekos names the picture folders after it.
 
+Ekos also focuses by itself. Every sequence says, in full, when to focus
+again: after the focuser temperature has changed by a set amount, and at no
+other time. Full means that settings left in Ekos from earlier do not stay.
+One job of a send also focuses after its slew, which gives Ekos the
+temperature to measure the change from.
+
 Each send has its own id. It names the folder of the plan files and a folder
 inside the filter folder of the pictures. Ekos skips exposures whose files it
 finds (its "remember job progress" option), so without that folder the
@@ -71,6 +77,38 @@ class PlanTarget:
     minimum_altitude_deg: float | None = None
     start_at: datetime | None = None
     end_at: datetime | None = None
+    refocus_degc: float | None = None
+    """Focus again after the focuser temperature changed this much, in
+    degrees Celsius. `None` never focuses again."""
+
+
+_STEPS = "<Steps><Step>Track</Step><Step>Align</Step><Step>Guide</Step></Steps>"
+"""What a job does before its pictures."""
+
+_FOCUS_STEPS = "<Steps><Step>Track</Step><Step>Focus</Step><Step>Align</Step><Step>Guide</Step></Steps>"
+"""The same with an autofocus after the slew."""
+
+_STARTS_AT_ONCE = "<StartupCondition><Condition>ASAP</Condition></StartupCondition>"
+"""Marks a job that waits for no time."""
+
+
+def _refocus_rules(degc: float | None) -> str:
+    """Write when Ekos focuses again during a sequence.
+
+    Returns
+    -------
+    elements : `str`
+        The four rules, each on its own line.
+    """
+    delta = (
+        "<RefocusOnTemperatureDelta enabled='false'>1</RefocusOnTemperatureDelta>"
+        if degc is None
+        else f"<RefocusOnTemperatureDelta enabled='true'>{degc:g}</RefocusOnTemperatureDelta>"
+    )
+    return (
+        f"<HFRCheck enabled='false'></HFRCheck>\n{delta}\n"
+        "<RefocusEveryN enabled='false'>60</RefocusEveryN>\n<RefocusOnMeridianFlip enabled='false'/>\n"
+    )
 
 
 def _text(value: str) -> str:
@@ -140,7 +178,10 @@ def _sequence(target: PlanTarget, send_id: str, pictures_path: str, frame_size_p
         f"<FITSDirectory>{_text(pictures_path)}</FITSDirectory><UploadMode>0</UploadMode></Job>\n"
         for row in target.exposures
     )
-    return f"<?xml version='1.0' encoding='UTF-8'?>\n<SequenceQueue version='2.6'>\n{jobs}</SequenceQueue>\n"
+    return (
+        "<?xml version='1.0' encoding='UTF-8'?>\n<SequenceQueue version='2.6'>\n"
+        f"{_refocus_rules(target.refocus_degc)}{jobs}</SequenceQueue>\n"
+    )
 
 
 def write_plan(
@@ -151,12 +192,15 @@ def write_plan(
     profile: str,
     pictures_path: str,
     frame_size_px: tuple[int, int],
+    after_night: str | None = None,
+    shutdown_enabled: bool = True,
 ) -> dict[str, str]:
     """Write the schedule and the sequences of one send.
 
     Every target is tracked, aligned by plate solving and guided. A target
     that fails is given up after Ekos's own five tries and is not started
     again (error handling strategy 0), so the night goes on with the next.
+    The job that starts first also focuses.
 
     Parameters
     ----------
@@ -172,6 +216,11 @@ def write_plan(
         The folder on the telescope computer that pictures are saved under.
     frame_size_px : `tuple` [`int`, `int`]
         The width and height of the camera's sensor.
+    after_night : `str`, optional
+        A queue of closing tasks to run in place of the usual one
+        (`dark_files`). Without it the schedule leaves that as it is set.
+    shutdown_enabled : `bool`, optional
+        Whether the named queue runs; with `after_night` only.
 
     Returns
     -------
@@ -181,6 +230,11 @@ def write_plan(
     folder = PurePosixPath(plans_path) / send_id
     files: dict[str, str] = {}
     jobs = []
+    first = min(
+        range(len(targets)),
+        key=lambda place: (targets[place].start_at is not None, targets[place].start_at or 0),
+        default=0,
+    )
     for order, target in enumerate(targets):
         path = str(folder / f"{order:03d}-t{target.target_id.encode().hex()}.esq")
         files[path] = _sequence(target, send_id, pictures_path, frame_size_px)
@@ -197,19 +251,35 @@ def write_plan(
             f"<StartupCondition>{_condition(target.start_at, 'ASAP')}</StartupCondition>\n"
             f"<Constraints>{limit}</Constraints>\n"
             f"<CompletionCondition>{_condition(target.end_at, 'Sequence')}</CompletionCondition>\n"
-            "<Steps><Step>Track</Step><Step>Align</Step><Step>Guide</Step></Steps>\n</Job>\n"
+            f"{_FOCUS_STEPS if order == first else _STEPS}\n</Job>\n"
         )
     files[str(folder / SCHEDULE_NAME)] = (
         "<?xml version='1.0' encoding='UTF-8'?>\n<SchedulerList version='1.6'>\n"
         f"<Profile>{_text(profile)}</Profile>\n{''.join(jobs)}"
         "<ErrorHandlingStrategy value='0'><delay>0</delay></ErrorHandlingStrategy>\n"
-        "<StartupProcedure></StartupProcedure>\n<ShutdownProcedure></ShutdownProcedure>\n"
+        f"<StartupProcedure></StartupProcedure>\n{_shutdown(after_night, shutdown_enabled)}\n"
         "</SchedulerList>\n"
     )
     return files
 
 
-def keep_jobs(schedule: str, sequences: set[str]) -> str:
+def _shutdown(after_night: str | None, enabled: bool) -> str:
+    """Write the shutdown procedure of a schedule.
+
+    Returns
+    -------
+    element : `str`
+        Empty, or naming the queue to run.
+    """
+    if after_night is None:
+        return "<ShutdownProcedure></ShutdownProcedure>"
+    return (
+        f"<ShutdownProcedure enabled='{str(enabled).lower()}'>"
+        f"<PreShutdownQueue>{_text(after_night)}</PreShutdownQueue></ShutdownProcedure>"
+    )
+
+
+def keep_jobs(schedule: str, sequences: set[str], *, focus: bool = False) -> str:
     """Take out of a schedule every job but those with the given sequences.
 
     Parameters
@@ -218,6 +288,9 @@ def keep_jobs(schedule: str, sequences: set[str]) -> str:
         A schedule that `write_plan` made.
     sequences : `set` [`str`]
         The names of the sequence files to keep.
+    focus : `bool`, optional
+        Whether a kept job is to focus after its slew: the first that waits
+        for no time, or else the first. No other job does.
 
     Returns
     -------
@@ -234,9 +307,16 @@ def keep_jobs(schedule: str, sequences: set[str]) -> str:
             The job's text, or an empty string.
         """
         job = match.group(0)
-        return job if any(f"/{name}</Sequence>" in job for name in sequences) else ""
+        if not any(f"/{name}</Sequence>" in job for name in sequences):
+            return ""
+        return job.replace(_FOCUS_STEPS, _STEPS)
 
-    return _JOB_PATTERN.sub(kept, schedule)
+    result = _JOB_PATTERN.sub(kept, schedule)
+    jobs = _JOB_PATTERN.findall(result)
+    if focus and jobs:
+        chosen = next((job for job in jobs if _STARTS_AT_ONCE in job), jobs[0])
+        result = result.replace(chosen, chosen.replace(_STEPS, _FOCUS_STEPS), 1)
+    return result
 
 
 def read_sequence(text: str) -> list[PlanExposure]:

@@ -93,6 +93,20 @@ class Observation(LibraryObservation):
         default=None,
         description='Which calibration frames are missing, such as "No 600 s darks". `None` when none are.',
     )
+    moon_distance_deg: float | None = Field(
+        default=None,
+        description=(
+            "Degrees between the Moon and the target in the middle of its expected time or, without one, "
+            "of the time it is high enough in full darkness. `None` outside tonight's package."
+        ),
+    )
+    moon_is_close: bool = Field(
+        default=False,
+        description=(
+            "Whether moonlight is likely to spoil it: the Moon within 30 degrees, more than half lit and up "
+            "during its expected pictures or, without them, while it is high enough in full darkness."
+        ),
+    )
 
 
 class NightEvent(BaseModel):
@@ -105,6 +119,29 @@ class NightEvent(BaseModel):
     duration_s: float = Field(default=0.0, description="How long it takes, in seconds.")
     observation_id: str | None = Field(default=None, description="Of a setup or a target.")
     step: str | None = Field(default=None, description="What a setup under way does, in words.")
+    meridian_flip_utc: datetime | None = Field(
+        default=None,
+        description=(
+            "Of a target: when the mount changes sides while its pictures are taken. `None` when it does "
+            "not. The times do not allow for how long that takes."
+        ),
+    )
+
+
+class NightMoon(BaseModel):
+    """The Moon during the night that the plan shows."""
+
+    illumination_percent: float = Field(description="The lit part of the Moon, from 0 to 100.")
+    up_at_sunset: bool = Field(
+        default=False,
+        description="Whether it is up at sunset. With no rise or set, it says if it is up all night.",
+    )
+    rise_utc: datetime | None = Field(
+        default=None, description="When it rises between sunset and sunrise. `None` if it does not."
+    )
+    set_utc: datetime | None = Field(
+        default=None, description="When it sets between sunset and sunrise. `None` if it does not."
+    )
 
 
 class ObservationPackage(LibraryPackage):
@@ -123,6 +160,9 @@ class ObservationPackage(LibraryPackage):
     night_events: list[NightEvent] = Field(
         default_factory=list,
         description="The night in running order: before each target its gap and setup, the darks last.",
+    )
+    moon: NightMoon | None = Field(
+        default=None, description="The Moon this night. `None` when the site is not known."
     )
 
 

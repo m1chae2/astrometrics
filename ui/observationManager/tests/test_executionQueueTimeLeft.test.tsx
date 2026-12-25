@@ -150,6 +150,16 @@ describe('Execution Queue time left', () => {
         expect(screen.getAllByRole('group', { name: /^Slew, Align, Guide/ })).toHaveLength(1);
     });
 
+    it('marks the meridian flip beside the times of a target still to take', () => {
+        const at = new Date(2026, 11, 24, 23, 42).toISOString();
+        const night_events = ['M 81', 'M 13'].map((id) => ({
+            kind: 'target' as const, state: 'next' as const, duration_s: 60, observation_id: id, meridian_flip_utc: at,
+        }));
+        renderQueue({ ...packageOf(observation('M 81', 'complete'), observation('M 13', 'planned')), night_events });
+        expect(within(cardOf('M 13')).getByText(/^Flip 11:42\sPM$/)).toBeInTheDocument();
+        expect(within(cardOf('M 81')).queryByText(/Flip/)).not.toBeInTheDocument();
+    });
+
     it('shows the darkness left as a card, alone in an empty queue', () => {
         const night_events = [{
             kind: 'dark', state: 'next' as const, duration_s: 27900,

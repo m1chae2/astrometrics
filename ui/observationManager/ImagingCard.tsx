@@ -17,7 +17,7 @@ import { Observation } from '../common/types/backendTypes';
 import type { ObservingSession } from '../common/hooks/useObservingSession';
 import {
     exposureLines, hasExposures, isPlanFixed, lightSeconds, pictureCounts, problemStatus, problemText, statusDisplay,
-    timeRangeText, shownRows, MOST_ROWS,
+    timeRangeText, clockTime, shownRows, MOST_ROWS,
 } from './observationModel';
 import { ExposureRows, exposureRowsClass } from './ExposureRows';
 import './queueProgress.css';
@@ -34,6 +34,8 @@ interface Props extends React.HTMLAttributes<HTMLDivElement> {
     isAdding?: boolean;
     /** How the session stands on this card, or null when it is not the event under way. */
     mark?: EventMark;
+    /** When the mount changes sides during its pictures, or null. */
+    flipAt?: string | null;
     onRemove: (id: string) => void;
     /** Shows the observation in the editor. */
     onEdit: () => void;
@@ -97,6 +99,8 @@ interface FrameProps extends React.HTMLAttributes<HTMLDivElement> {
     chip?: CardChip | null;
     /** The line under the top bar. */
     timeText: string;
+    /** A short mark after the time, left out when the line is too narrow for it. */
+    timeMark?: string | null;
     /** The exposure lines. */
     rows: React.ReactNode;
     /** The progress bar and its count, under the exposure lines. */
@@ -116,7 +120,7 @@ interface FrameProps extends React.HTMLAttributes<HTMLDivElement> {
  * @return The card element.
  */
 const QueueCard: React.FC<FrameProps> = ({
-    name, chip = null, timeText, rows, progress = null, controls, children,
+    name, chip = null, timeText, rows, timeMark = null, progress = null, controls, children,
     mark = null, isDone = false, isPast = false, className = '',
     onPointerDown, onDragStart, ...divProps
 }) => {
@@ -156,7 +160,10 @@ const QueueCard: React.FC<FrameProps> = ({
                 />}
                 <div className="queue-card__controls">{controls}</div>
             </div>
-            <span className="queue-card__time">{timeText}</span>
+            <span className="queue-card__time">
+                <span>{timeText}</span>
+                {timeMark && <span className="queue-card__mark">{timeMark}</span>}
+            </span>
             <div className="queue-card__plan">
                 <div className="queue-card__rows">{rows}</div>
             </div>
@@ -237,7 +244,7 @@ export const DarksCard: React.FC<DarksProps> = ({
  * @return The card element.
  */
 export const ImagingCard: React.FC<Props> = ({
-    observation, isSelected = false, isLocked = false, hasFailedRemoval = false, isAdding = false, mark = null, onRemove, onEdit, onMove, onEditRow, editingIndex = null,
+    observation, isSelected = false, isLocked = false, hasFailedRemoval = false, isAdding = false, mark = null, flipAt = null, onRemove, onEdit, onMove, onEditRow, editingIndex = null,
     live = null, ...divProps
 }) => {
     const [showConfirm, setShowConfirm] = useState(false);
@@ -323,6 +330,7 @@ export const ImagingCard: React.FC<Props> = ({
             name={observation.target_id}
             chip={chip}
             timeText={timeText}
+            timeMark={flipAt && observation.status !== 'complete' ? `Flip ${clockTime(flipAt)}` : null}
             rows={(
                 <ExposureRows
                     lines={shownRows(lines)}

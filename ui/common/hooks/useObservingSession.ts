@@ -17,7 +17,7 @@ import type { SessionActions, SessionExposure, SessionState } from '../types/bac
 export type SessionPhase = 'idle' | 'running' | 'pausing' | 'paused' | 'stopping' | 'done' | 'offline';
 
 /** What the telescope does while a session runs. */
-export type SessionStep = 'moving' | 'aligning' | 'focusing' | 'guiding' | 'imaging' | 'waiting' | 'parking';
+export type SessionStep = 'moving' | 'aligning' | 'focusing' | 'guiding' | 'imaging' | 'dithering' | 'waiting' | 'parking';
 
 /** The session as the backend sends it. */
 export interface ObservingSession extends SessionState {

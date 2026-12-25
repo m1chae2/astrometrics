@@ -35,6 +35,7 @@ from wayfindinglib.models.policy.delegation import ObservatoryCapability
 from wayfindinglib.tasks.control_tasks import hardware_operations
 from wayfindinglib.tasks.control_tasks.night_reading import (
     CAPTURE,
+    CAPTURE_DITHERING,
     CAPTURE_PAUSE_PLANNED,
     CAPTURE_PAUSED,
     FOCUS,
@@ -71,6 +72,9 @@ _POLL_SECONDS = 1.0
 
 _PAUSE_REQUEST_SECONDS = 10.0
 """How long to ask for a pause, long enough for a download and a dither."""
+
+_DITHER_PAUSE_SECONDS = 90.0
+"""The longest the pause waits for a dither and its settling to end."""
 
 _PICTURE_WAIT_SECONDS = 1800.0
 """The longest wait for the picture being taken to end."""
@@ -203,6 +207,7 @@ def _refocus_in_night(context: ControlContext, transport: DBusTransport, night: 
     keep_mark = False
     try:
         if not was_paused:
+            dithered = False
 
             def asked() -> bool:
                 """Ask for the pause.
@@ -212,11 +217,18 @@ def _refocus_in_night(context: ControlContext, transport: DBusTransport, night: 
                 taken : `bool`
                     Whether the pause was taken.
                 """
+                nonlocal dithered
                 transport.run([ask(CAPTURE, "pause")])
-                return look(transport).capture_status in paused
+                status = look(transport).capture_status
+                dithered = dithered or status == CAPTURE_DITHERING
+                return status in paused
 
-            if not _wait_until(context, ends, _PAUSE_REQUEST_SECONDS, asked):
-                raise ConflictError(_NOT_NOW)
+            longest = time.monotonic() + _DITHER_PAUSE_SECONDS
+            while not _wait_until(context, ends, _PAUSE_REQUEST_SECONDS, asked):
+                # Ekos takes no pause during a dither, so ask again after it.
+                if not dithered or time.monotonic() >= longest:
+                    raise ConflictError(_NOT_NOW)
+                dithered = False
         if night.status != SCHEDULER_PAUSED and not _wait_until(
             context,
             ends,

@@ -12,6 +12,10 @@ The plan is two kinds of file: a schedule that lists the targets, and one list o
 
 Ekos does the autofocus. The plan has it focus once after the first slew, and again only when the focuser temperature has changed by a set amount. Without an autofocus, Ekos counts the change from the temperature when it first read the sensor. The app can also ask for one, after the picture being taken. If that one fails, the app says so and resumes the pictures. If a focus that Ekos runs by itself fails, Ekos retries it, then gives up the target and goes on to the next. The last good autofocus and the temperature now come from the analyze log.
 
+## Dithering
+
+A *dither* is a small move of the telescope between pictures. Each row of the plan says after how many pictures Ekos dithers, or never. Whether Ekos dithers at all, and how far, are settings for the whole night, so the largest size of the plan is used, turned into pixels of the guide camera. Your own two settings are saved on the telescope computer and put back after the night, unless you changed them meanwhile. A plan with no dithering leaves them alone.
+
 ## What is read
 
 1. **The analyze log.** It records where the mount pointed, the temperature, each finished or cancelled exposure, each autofocus run and the changes of the guider. The star size and shape are kept only when Ekos measured them. The right ascension and hour angle are left out, because Ekos writes them in mixed units.

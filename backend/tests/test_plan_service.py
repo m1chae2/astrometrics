@@ -13,14 +13,16 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from astropy import units as u
 from astropy.coordinates import SkyCoord
+from astropy.time import Time
 
 from astrometricslib import AppConfiguration, Target
 from astrometricslib.exceptions import ConflictError, InvalidArgumentError, NotFoundError
 from backend.public_interface import RPC_METHODS, UI_EVENTS
 from backend.routers import rpc_router
 from backend.services.data.stellar_service import StellarService
-from backend.services.observatory.plan_service import PlanService, RunProgress
+from backend.services.observatory.plan_service import PlanService, RunProgress, TargetSky
 from backend.services.observatory.plan_views import label_package
 from backend.services.observatory.run_times import Job, run_times
 from backend.services.observatory.setup_clock import SetupClock
@@ -425,3 +427,108 @@ def test_a_target_twice_in_a_row_has_one_setup(service: PlanService) -> None:
     first, second = package.observations[:2]
     assert second.expected_start_utc == first.expected_end_utc
     assert [event.kind for event in package.night_events].count("setup") == 3
+
+
+def test_tonight_carries_the_moon_and_the_meridian_flip(service: PlanService) -> None:
+    """The night has its Moon, and a target crossing the meridian its flip."""
+    night = service._night_times(datetime.now(UTC))
+    crossing = max(datetime.now(UTC), night["dark_starts_utc"]) + timedelta(minutes=90)
+    location = service.wayfinder.planner.sky.get_visibility([]).site
+    ra_deg = Time(crossing).sidereal_time("apparent", longitude=location.longitude_deg * u.deg).deg
+    service.wayfinder.astrometrics.targets.get = lambda name: Target(
+        id=name, sky=SkyCoord(ra_deg, 80.0, unit="deg")
+    )
+    light = {"frameType": "LIGHT", "filter": "Luminance", "exposureS": 60, "count": 180}
+    service.add_to_tonight(service.create_observation("M 81", exposures=[light]).id)
+
+    package = service.current_package()
+
+    moon = package.moon
+    assert 0.0 <= moon.illumination_percent <= 100.0
+    assert moon.up_at_sunset in (True, False)
+    assert package.observations[0].moon_is_close in (True, False)
+    for moment in (moon.rise_utc, moon.set_utc):
+        assert moment is None or package.sunset_utc < moment < package.sunrise_utc
+    (member,) = package.observations
+    assert 0.0 <= member.moon_distance_deg <= 180.0
+    (event,) = [event for event in package.night_events if event.kind == "target"]
+    delay = event.meridian_flip_utc - crossing
+    assert timedelta(0) < delay < timedelta(minutes=20)
+
+
+def test_a_flip_needs_pictures_on_both_sides() -> None:
+    """Pictures that start after the meridian see no change of side."""
+    noon = datetime(2026, 12, 25, 18, tzinfo=UTC)
+    crossing, due = noon + timedelta(hours=10), noon + timedelta(hours=10, minutes=4)
+    sky = TargetSky(crossings=[(crossing, due)])
+    hour = timedelta(hours=1)
+
+    assert sky.flip_between(crossing - hour, crossing + hour) == due
+    assert sky.flip_between(crossing + timedelta(minutes=1), crossing + hour) is None
+    assert sky.flip_between(crossing - hour, crossing) is None
+
+
+def test_the_moon_distance_is_that_of_the_middle() -> None:
+    """Of the expected time, else of the dark time the target is high."""
+    dusk = datetime(2026, 12, 26, 1, tzinfo=UTC)
+    rows = [(dusk + timedelta(hours=step), -30.0, 10.0 * step, 40.0 + step) for step in range(6)]
+    sky = TargetSky(moon=rows)
+
+    assert sky.moon_distance(dusk, dusk + timedelta(hours=2), 0.0) == 41
+    assert sky.moon_distance(None, None, 20.0) == 44
+    assert sky.moon_distance(None, None, 80.0) is None
+
+
+def test_the_moon_is_close_only_when_near_bright_and_up() -> None:
+    """All three are needed, over the expected or the usable time."""
+    dusk = datetime(2026, 12, 26, 1, tzinfo=UTC)
+    hour = timedelta(hours=1)
+    near = TargetSky(moon=[(dusk + hour * step, -30.0, 50.0, 20.0) for step in range(6)])
+    far = TargetSky(moon=[(dusk + hour * step, -30.0, 50.0, 31.0) for step in range(6)])
+    up = [(dusk, dusk + 2 * hour)]
+
+    assert near.is_moon_close(dusk, dusk + hour, 20.0, 0.8, up)
+    assert near.is_moon_close(None, None, 20.0, 0.8, up)
+    assert not near.is_moon_close(dusk + 3 * hour, dusk + 4 * hour, 20.0, 0.8, up)
+    assert not near.is_moon_close(dusk, dusk + hour, 20.0, 0.5, up)
+    assert not near.is_moon_close(None, None, 60.0, 0.8, up)
+    assert not far.is_moon_close(dusk, dusk + hour, 20.0, 0.8, up)
+
+
+@pytest.mark.parametrize(
+    ("spans", "expected"),
+    [
+        ([(-8, 20)], (True, None, None)),
+        ([], (False, None, None)),
+        ([(-8, 4)], (True, None, 4)),
+        ([(5, 20)], (False, 5, None)),
+    ],
+)
+def test_a_moon_up_all_night_is_told_from_one_never_up(
+    service: PlanService, spans: list[tuple[int, int]], expected: tuple[bool, int | None, int | None]
+) -> None:
+    """Without a rise or set, `up_at_sunset` says which."""
+    sunset = datetime(2026, 12, 26, 0, tzinfo=UTC)
+    night = {"sunset_utc": sunset, "sunrise_utc": sunset + timedelta(hours=14)}
+    noon = sunset - timedelta(hours=5)
+    service._night_noon = lambda now: noon
+    service._moons = {
+        noon: SimpleNamespace(
+            illumination_fraction=0.75,
+            above_horizon=[
+                SimpleNamespace(
+                    start=(sunset + timedelta(hours=a)).isoformat(),
+                    end=(sunset + timedelta(hours=b)).isoformat(),
+                )
+                for a, b in spans
+            ],
+        )
+    }
+
+    moon = service._night_moon(night)
+
+    hours = [
+        None if value is None else int((value - sunset).total_seconds() // 3600)
+        for value in (moon.rise_utc, moon.set_utc)
+    ]
+    assert (moon.up_at_sunset, *hours) == expected

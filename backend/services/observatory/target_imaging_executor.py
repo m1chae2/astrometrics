@@ -149,7 +149,11 @@ def _aligned_targets(state: SessionState, observations: list[Any]) -> list[str]:
         if item.status == "complete"
         or (item.remaining is not None and any(row.frames_taken for row in item.remaining.exposures))
     ]
-    if state.step in ("guiding", "imaging") and state.target_id and state.target_id not in found:
+    if (
+        _picture_step(state.step) in ("guiding", "imaging")
+        and state.target_id
+        and state.target_id not in found
+    ):
         found.append(state.target_id)
     return found
 
@@ -195,6 +199,17 @@ def _current_row(observation: Any) -> Any:
         return None
     rows = observation.remaining.exposures
     return next((row for row in rows if row.frames_taken < row.frames_planned), None)
+
+
+def _picture_step(step: str | None) -> str | None:
+    """Read a dither as part of taking pictures, for all but the label.
+
+    Returns
+    -------
+    step : `str` or `None`
+        ``imaging`` in place of ``dithering``.
+    """
+    return "imaging" if step == "dithering" else step
 
 
 def _step_of(status: dict[str, Any]) -> SessionStep:
@@ -279,7 +294,7 @@ class _LibraryRun:
 
         A night on the telescope can only be paused while it takes a picture.
         """
-        return not self._reported_going or self._reported.step == "imaging"
+        return not self._reported_going or _picture_step(self._reported.step) == "imaging"
 
     def is_call_running(self) -> bool:
         """Report whether the library's run call has not returned.
@@ -819,7 +834,7 @@ class TargetImagingExecutor:
         """
         is_going = state.state in GOING_PHASES
         target_id = state.target_id if is_going or state.state == "paused" else None
-        self._setup_clock.observe(target_id, state.step, time.monotonic())
+        self._setup_clock.observe(target_id, _picture_step(state.step), time.monotonic())
         if not observations:
             return {}
         read_s, read_at = self._package_read
@@ -867,7 +882,7 @@ class TargetImagingExecutor:
             One of `SessionStep`, or `None` without a session or before the
             first read. It never waits for the telescope.
         """
-        return self._publish().get("step") if self._has_read else None
+        return _picture_step(self._publish().get("step")) if self._has_read else None
 
     def dark_folder(self) -> str | None:
         """Give the folder the session's darks come from. Reads no device.

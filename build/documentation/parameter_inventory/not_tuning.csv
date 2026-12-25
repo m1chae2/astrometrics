@@ -939,3 +939,6 @@ wayfindinglib/tasks/execution_tasks/ekos_session.py,_PARK_TRIES,"Network retry, 
 wayfindinglib/tasks/execution_tasks/ekos_session.py,_CONNECTED,Numeric code of an Ekos D-Bus value
 wayfindinglib/tasks/execution_tasks/ekos_session.py,_PARKED,Numeric code of an Ekos D-Bus value
 wayfindinglib/tasks/control_tasks/night_darks.py,_CONNECTED,Numeric code of an Ekos D-Bus value
+wayfindinglib/tasks/control_tasks/ekos_focus.py,_DITHER_PAUSE_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/tasks/execution_tasks/ekos_session.py,_DITHER_PAUSE_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/tasks/control_tasks/night_reading.py,CAPTURE_DITHERING,Numeric code of an Ekos D-Bus value

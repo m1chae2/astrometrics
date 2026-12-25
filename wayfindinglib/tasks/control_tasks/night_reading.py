@@ -33,7 +33,7 @@ from wayfindinglib.drivers.ekos.dbus_client import Call, DBusTransport, LocalTra
 from wayfindinglib.drivers.stellarmate_interface import StellarMateInterface
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
 from wayfindinglib.models.session.night_session import NightSessionExposure, NightSessionState
-from wayfindinglib.tasks.control_tasks import night_darks
+from wayfindinglib.tasks.control_tasks import ekos_dither, night_darks
 
 if TYPE_CHECKING:
     from wayfindinglib.api.observatory.context import ControlContext
@@ -42,6 +42,7 @@ if TYPE_CHECKING:
 __all__ = [
     "ALIGN",
     "CAPTURE",
+    "CAPTURE_DITHERING",
     "CAPTURE_PAUSED",
     "CAPTURE_PAUSE_PLANNED",
     "EKOS",
@@ -117,6 +118,7 @@ SCHEDULER_PAUSED = 3
 _SCHEDULER_SHUTDOWN = 4
 CAPTURE_PAUSE_PLANNED = 3
 CAPTURE_PAUSED = 4
+CAPTURE_DITHERING = 9
 _JOB_FAILED = (4, 5, 6)  # error, aborted, invalid
 JOB_ENDED = (*_JOB_FAILED, 7)  # and complete
 MOUNT_MOVING = (1, 2)
@@ -951,6 +953,7 @@ def read_state(context: ControlContext) -> NightSessionState:
         _remember(context, night)
         if not night.is_active:
             close_watch(context)
+            ekos_dither.restore_left(context, transport)
         if not night.ready:
             message = "Open the observing window in the telescope's software to start a night."
             return _remembered_done(context) or _state(context, "idle", message=message)
@@ -1170,6 +1173,9 @@ def _describe(context: ControlContext, transport: DBusTransport, night: NightRea
         values["exposure"], values["remaining_s"] = _exposure(transport)
     if night.current is not None and values.get("exposure") is None:
         values["exposure"], values["remaining_s"] = _planned_exposure(context, transport, night.current)
+    # The move between two pictures, with its settling.
+    if values["step"] == "imaging" and night.capture_status == CAPTURE_DITHERING:
+        values["step"] = "dithering"
     if state == "stopping":
         values["step"] = "parking" if ended else None
     elif _guider_is_stuck(context):

@@ -2502,6 +2502,8 @@ export interface ObservationPackage {
   night_darks?: DarkRow[];
   /** The night in running order: before each target its gap and setup, the darks last. */
   night_events?: NightEvent[];
+  /** The Moon this night. `None` when the site is not known. */
+  moon?: NightMoon | null;
 }
 
 /**
@@ -2575,6 +2577,10 @@ export interface Observation {
   gap_before_min?: number | null;
   /** Which calibration frames are missing, such as "No 600 s darks". `None` when none are. */
   calibration_label?: string | null;
+  /** Degrees between the Moon and the target in the middle of its expected time or, without one, of the time it is high enough in full darkness. `None` outside tonight's package. */
+  moon_distance_deg?: number | null;
+  /** Whether moonlight is likely to spoil it: the Moon within 30 degrees, more than half lit and up during its expected pictures or, without them, while it is high enough in full darkness. */
+  moon_is_close?: boolean;
 }
 
 /**
@@ -3459,6 +3465,22 @@ export interface NightEvent {
   observation_id?: string | null;
   /** What a setup under way does, in words. */
   step?: string | null;
+  /** Of a target: when the mount changes sides while its pictures are taken. `None` when it does not. The times do not allow for how long that takes. */
+  meridian_flip_utc?: string | null;
+}
+
+/**
+ * The Moon during the night that the plan shows.
+ */
+export interface NightMoon {
+  /** The lit part of the Moon, from 0 to 100. */
+  illumination_percent: number;
+  /** Whether it is up at sunset. With no rise or set, it says if it is up all night. */
+  up_at_sunset?: boolean;
+  /** When it rises between sunset and sunrise. `None` if it does not. */
+  rise_utc?: string | null;
+  /** When it sets between sunset and sunrise. `None` if it does not. */
+  set_utc?: string | null;
 }
 
 /**

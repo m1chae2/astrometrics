@@ -30,6 +30,7 @@ never from the app.
 import logging
 import time
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -41,7 +42,7 @@ from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
 from backend.services.observatory.kept_reads import KeptReads
 from backend.services.observatory.outlook import Outlook, outlook
-from backend.services.observatory.plan_views import NightEvent, label_observation, label_package
+from backend.services.observatory.plan_views import NightEvent, NightMoon, label_observation, label_package
 from backend.services.observatory.run_times import Job, PastRun, SkySample, night_events, run_times
 from backend.services.observatory.setup_clock import running_first
 from backend.services.subject_resolver import SubjectResolver
@@ -58,6 +59,124 @@ SKY_STEP_MINUTES = 10.0
 _LEFT_OUT_STARTS = ("Skipped by you", "Left out tonight")
 """How the library's reason starts for a target the night will not come back
 to."""
+
+
+CLOSE_MOON_DEG = 30.0
+"""The Moon is close within this angle. In the usual model of a moonlit sky
+(Krisciunas and Schaefer, 1991), the sky 30 degrees from the Moon is about 2.5
+times as bright as 90 degrees away, and it brightens fast closer in."""
+
+CLOSE_MOON_LIT = 0.5
+"""A close Moon counts only when more of it than this is lit. A thinner Moon
+gives under a tenth of the light of a full one."""
+
+
+@dataclass
+class TargetSky:
+    """What the night's sky holds for one target, apart from its altitudes."""
+
+    moon: list[tuple[datetime, float, float, float]] = field(default_factory=list)
+    """Each step's time, Sun and target altitude, and distance to the Moon."""
+
+    crossings: list[tuple[datetime, datetime]] = field(default_factory=list)
+    """When it crosses the meridian, and when the mount then changes sides."""
+
+    def flip_between(self, start: datetime, end: datetime) -> datetime | None:
+        """Say when the mount changes sides while pictures are taken.
+
+        Returns
+        -------
+        flip : `datetime` or `None`
+            `None` when the pictures start after the meridian or end before
+            the change.
+        """
+        return next((due for crossing, due in self.crossings if start < crossing and due < end), None)
+
+    def moon_distance(self, start: datetime | None, end: datetime | None, floor_deg: float) -> float | None:
+        """Give the distance to the Moon at the middle of the target's time.
+
+        Parameters
+        ----------
+        start, end : `datetime` or `None`
+            The expected time, when the target has one.
+        floor_deg : `float`
+            The lowest altitude it is taken at.
+
+        Returns
+        -------
+        degrees : `float` or `None`
+            `None` when it has no expected time and is never high enough in
+            full darkness.
+        """
+        if start is not None and end is not None:
+            middle = start + (end - start) / 2
+            nearest = min(self.moon, key=lambda row: abs(row[0] - middle), default=None)
+            return None if nearest is None else round(nearest[3])
+        high = self._usable(floor_deg)
+        return round(high[len(high) // 2][3]) if high else None
+
+    def _usable(self, floor_deg: float) -> list[tuple[datetime, float, float, float]]:
+        """Give the steps with the target high enough in full darkness.
+
+        Returns
+        -------
+        rows : `list` [`tuple`]
+            As in `moon`.
+        """
+        return [row for row in self.moon if row[1] <= -18.0 and row[2] >= floor_deg]
+
+    def is_moon_close(
+        self,
+        start: datetime | None,
+        end: datetime | None,
+        floor_deg: float,
+        lit_fraction: float,
+        moon_up: list[tuple[datetime, datetime]],
+    ) -> bool:
+        """Say whether moonlight is likely to spoil the target's pictures.
+
+        Parameters
+        ----------
+        start, end : `datetime` or `None`
+            The expected time, when the target has one.
+        floor_deg : `float`
+            The lowest altitude it is taken at.
+        lit_fraction : `float`
+            The lit part of the Moon, from 0 to 1.
+        moon_up : `list` [`tuple` [`datetime`, `datetime`]]
+            When the Moon is above the horizon.
+
+        Returns
+        -------
+        is_close : `bool`
+            `True` within `CLOSE_MOON_DEG` of a Moon more than
+            `CLOSE_MOON_LIT` lit that is up during the expected time or,
+            without one, at some usable step.
+        """
+        distance = self.moon_distance(start, end, floor_deg)
+        if distance is None or distance > CLOSE_MOON_DEG or lit_fraction <= CLOSE_MOON_LIT:
+            return False
+        if start is not None and end is not None:
+            return any(rises < end and start < sets for rises, sets in moon_up)
+        return any(rises <= row[0] <= sets for row in self._usable(floor_deg) for rises, sets in moon_up)
+
+
+def _moon_up(moon: Any) -> list[tuple[datetime, datetime]]:
+    """Give when the Moon is above the horizon.
+
+    Parameters
+    ----------
+    moon : `object`
+        The library's account of the Moon over a span.
+
+    Returns
+    -------
+    spans : `list` [`tuple` [`datetime`, `datetime`]]
+        The start and end of each.
+    """
+    return [
+        (datetime.fromisoformat(span.start), datetime.fromisoformat(span.end)) for span in moon.above_horizon
+    ]
 
 
 class RunProgress:
@@ -223,6 +342,9 @@ class PlanService:
         self.run_progress: Callable[[], RunProgress] = RunProgress
         """Set by the session, which knows how far the run is."""
         self._nights: dict[datetime, dict[str, datetime]] = {}
+        # The Moon of each night in `_nights`, and each target's sky tonight.
+        self._moons: dict[datetime, Any] = {}
+        self._target_skies: dict[str, TargetSky] = {}
         # When the noon was worked out, the noon, and until when it holds.
         self._noon: tuple[datetime, datetime, datetime] | None = None
         self._sky: tuple[tuple[str, ...], datetime, dict[str, list[SkySample]]] | None = None
@@ -454,7 +576,28 @@ class PlanService:
         for name, moment in night.items():
             setattr(labeled, name, moment)
         self._add_run_times(labeled, night)
+        labeled.moon = self._night_moon(night)
         return labeled
+
+    def _night_moon(self, night: dict[str, datetime]) -> NightMoon | None:
+        """Give the Moon between sunset and sunrise, from the night's report.
+
+        Returns
+        -------
+        moon : `NightMoon` or `None`
+            `None` when the night is not known.
+        """
+        moon = self._moons.get(self._night_noon(datetime.now(UTC)))
+        sunset, sunrise = night.get("sunset_utc"), night.get("sunrise_utc")
+        if moon is None or sunset is None or sunrise is None:
+            return None
+        up = _moon_up(moon)
+        return NightMoon(
+            illumination_percent=round(moon.illumination_fraction * 100.0),
+            up_at_sunset=any(rises <= sunset < sets for rises, sets in up),
+            rise_utc=next((rises for rises, _sets in up if sunset < rises < sunrise), None),
+            set_utc=next((sets for _rises, sets in up if sunset < sets < sunrise), None),
+        )
 
     def _add_run_times(self, package: ObservationPackage, night: dict[str, datetime] | None = None) -> None:
         """Set the expected start, end and problem of each observation.
@@ -487,7 +630,7 @@ class PlanService:
             ended = getattr(getattr(earlier, "captured", None), "ended_at", None)
             if ended is not None and earlier not in unfinished:
                 began, done_s = ended, 0.0
-        sky = self._sky_samples([item.target_id for item in unfinished])
+        sky = self._sky_samples([item.target_id for item in package.observations])
         lowest = self._lowest_altitude_deg()
         jobs = []
         for index, item in enumerate(unfinished):
@@ -527,6 +670,16 @@ class PlanService:
                 item.wait_kind = expected.wait_kind
                 item.wait_until_utc = expected.wait_until
                 item.gap_before_min = expected.gap_min
+        moon = self._moons.get(self._night_noon(datetime.now(UTC)))
+        for item in package.observations:
+            seen = self._target_skies.get(item.target_id)
+            if seen is None:
+                continue
+            floors = [value for value in (item.plan.minimum_altitude_deg, lowest) if value is not None]
+            when = (item.expected_start_utc, item.expected_end_utc, max(floors, default=0.0))
+            item.moon_distance_deg = seen.moon_distance(*when)
+            if moon is not None:
+                item.moon_is_close = seen.is_moon_close(*when, moon.illumination_fraction, _moon_up(moon))
         darks = getattr(package, "night_darks", [])
         darks_left_s = sum(row.exposure_s * max(row.count - row.frames_taken, 0) for row in darks)
         total_s = sum(row.exposure_s * row.count for row in darks)
@@ -553,6 +706,13 @@ class PlanService:
             dark_starts=night.get("dark_starts_utc"),
             dark_ends=night.get("dark_ends_utc"),
         )
+        flips = {
+            item.id: self._target_skies[item.target_id].flip_between(
+                item.expected_start_utc, item.expected_end_utc
+            )
+            for item in unfinished
+            if item.target_id in self._target_skies and item.expected_start_utc is not None
+        }
         package.night_events = [
             NightEvent(
                 kind=event.kind,
@@ -562,6 +722,7 @@ class PlanService:
                 duration_s=event.duration_s,
                 observation_id=event.observation_id,
                 step=event.step,
+                meridian_flip_utc=flips.get(event.observation_id) if event.kind == "target" else None,
             )
             for event in events
         ]
@@ -608,7 +769,7 @@ class PlanService:
         if kept is not None and kept[0] <= now < kept[2]:
             return kept[1]
         # Half an hour, because the library gives at most 150 steps.
-        events = self._sun_events(now - timedelta(hours=24), now + timedelta(hours=48), 30)
+        events, _moon = self._sun_events(now - timedelta(hours=24), now + timedelta(hours=48), 30)
         sunrise = min((time for name, time in events if name == "sunrise_utc" and time > now), default=None)
         sunsets = [time for name, time in events if name == "sunset_utc"]
         sunset = None if sunrise is None else max((time for time in sunsets if time < sunrise), default=None)
@@ -630,13 +791,17 @@ class PlanService:
         """
         if noon in self._nights:
             return self._nights[noon]
-        times = dict(self._sun_events(noon, noon + timedelta(hours=24), SKY_STEP_MINUTES))
+        events, moon = self._sun_events(noon, noon + timedelta(hours=24), SKY_STEP_MINUTES)
+        times = dict(events)
         if times:
             self._nights = {noon: times, **dict(list(self._nights.items())[:1])}
+            self._moons = {noon: moon, **{kept: self._moons.get(kept) for kept in list(self._nights)[1:]}}
         return times
 
-    def _sun_events(self, start: datetime, end: datetime, step_min: float) -> list[tuple[str, datetime]]:
-        """List when the Sun sets, rises and passes full darkness.
+    def _sun_events(
+        self, start: datetime, end: datetime, step_min: float
+    ) -> tuple[list[tuple[str, datetime]], Any]:
+        """List when the Sun sets, rises and passes full dark, and the Moon.
 
         Parameters
         ----------
@@ -650,10 +815,12 @@ class PlanService:
         events : `list` [`tuple` [`str`, `datetime`]]
             The name of each, as in `_night_times`, with its time, in order.
             Empty when the site is not known.
+        moon : `object` or `None`
+            The library's account of the Moon over the span.
         """
         sky = getattr(self.wayfinder.planner, "sky", None)
         if sky is None:
-            return []
+            return [], None
         try:
             report = sky.get_visibility(
                 [{"id": "point", "ra_deg": 0.0, "dec_deg": 0.0}],
@@ -663,7 +830,7 @@ class PlanService:
             )
         except (AstrometricsError, OSError, RuntimeError, ValueError) as error:
             logger.debug("The night's times could not be worked out: %s", error)
-            return []
+            return [], None
         names = {
             ("-0.833", "down"): "sunset_utc",
             ("-18", "down"): "dark_starts_utc",
@@ -675,7 +842,7 @@ class PlanService:
             name = names.get((event.event.split()[2], event.going))
             if name is not None:
                 events.append((name, datetime.fromisoformat(event.time)))
-        return events
+        return events, getattr(report.night, "moon", None)
 
     def _lowest_altitude_deg(self) -> float | None:
         """Read the telescope's lowest altitude, when its limits are on.
@@ -726,6 +893,8 @@ class PlanService:
         key = tuple(sorted(set(target_ids)))
         noon = self._night_noon(datetime.now(UTC))
         kept = self._sky[2] if self._sky is not None and self._sky[1] == noon else {}
+        if not kept:
+            self._target_skies = {}
         missing = [name for name in key if name not in kept]
         if not missing:
             return kept
@@ -750,6 +919,21 @@ class PlanService:
                 return {}
             for entry in report.objects:
                 rows = entry.span.samples if entry.span is not None else None
+                self._target_skies[entry.id] = TargetSky(
+                    [
+                        (
+                            datetime.fromisoformat(row.time),
+                            row.sun_altitude_deg,
+                            row.altitude_deg,
+                            row.moon_separation_deg,
+                        )
+                        for row in rows or []
+                    ],
+                    [
+                        (datetime.fromisoformat(pair.crossing), datetime.fromisoformat(pair.flip_due))
+                        for pair in (entry.span.meridian_crossings if entry.span is not None else [])
+                    ],
+                )
                 samples[entry.id] = [
                     SkySample(datetime.fromisoformat(row.time), row.sun_altitude_deg, row.altitude_deg)
                     for row in rows or []

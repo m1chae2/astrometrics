@@ -1,9 +1,9 @@
 /**
  * @file WeatherPanel.tsx
- * @description The Weather panel beside the Image Planner: one square for each hour from sunset to
- * sunrise of the planned night, dark blue for a clear sky through to white for an overcast one. The
- * evening hours stand in one row and the morning hours in the next. The hours that the picked target's
- * pictures cover have an outline. The backend gets the forecast; a phone can show the same.
+ * @description The Weather panel beside the Image Planner: a few words on the cloud of the planned
+ * night, one strip from sunset to sunrise (dark blue for a clear hour through to grey for an overcast
+ * one), times under it, and the Moon when it is known. The hours the picked target's pictures cover have
+ * one outline. The backend gets the forecast; a phone can show the same.
  */
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -13,6 +13,8 @@ import { SectionPanel } from '../common/components/SectionPanel';
 import { ExternalLink } from '../common/components/ExternalLink';
 import type { CloudHour, ObservationPackage } from '../common/types/backendTypes';
 import './WeatherPanel.css';
+import { cloudWords, hourLabel } from './cloudWords';
+import { MoonLine, TimeStretch } from './MoonLine';
 
 /** How often the panel reads the forecast again. */
 const REFRESH_MS = 30 * 60 * 1000;
@@ -22,11 +24,8 @@ const HOUR_MS = 60 * 60 * 1000;
 /** The number of color steps, `--cloud-1` to `--cloud-5` in the theme. */
 const STEPS = 5;
 
-/** A stretch of time, in milliseconds since 1970. */
-interface Span {
-    start: number;
-    end: number;
-}
+/** How many times are written under the strip, at most. */
+const TIME_LABELS = 5;
 
 /**
  * Finds when the pictures of one observation are taken.
@@ -34,7 +33,7 @@ interface Span {
  * @param selectedId The picked observation.
  * @return The stretches of time; empty when the night has none for it.
  */
-function pictureSpans(tonight: ObservationPackage | null | undefined, selectedId: string | null): Span[] {
+function pictureSpans(tonight: ObservationPackage | null | undefined, selectedId: string | null): TimeStretch[] {
     if (!selectedId) return [];
     let times = (tonight?.night_events ?? [])
         .filter((event) => event.kind === 'target' && event.observation_id === selectedId)
@@ -71,52 +70,81 @@ export const WeatherPanel: React.FC<Props> = ({ tonight, selectedId }) => {
         retry: false,
     });
     const hours = data?.hours ?? [];
+    const axis = hours.length > 0
+        ? { start: Date.parse(hours[0].start_utc), end: Date.parse(hours[hours.length - 1].start_utc) + HOUR_MS }
+        : null;
+    // The Moon's bar keeps the strip's axis, or the night's own ends where there is no forecast.
+    const night = axis ?? (tonight?.sunset_utc && tonight.sunrise_utc
+        ? { start: Date.parse(tonight.sunset_utc), end: Date.parse(tonight.sunrise_utc) }
+        : null);
+    const picking = tonight?.observations?.find((item) => item.id === selectedId);
+    const close = picking?.moon_is_close && picking.moon_distance_deg !== null && picking.moon_distance_deg !== undefined
+        ? { target: picking.target_id, degrees: picking.moon_distance_deg }
+        : null;
+    /** A moment's place along the strip, in percent. */
+    const place = (moment: number) => Math.min(100, Math.max(0, ((moment - axis!.start) / (axis!.end - axis!.start)) * 100));
+    // One outline over all the time the picked target's pictures take.
     const spans = pictureSpans(tonight, selectedId);
-    const evening = hours.filter((hour) => new Date(hour.start_utc).getHours() >= 12);
-    const morning = hours.filter((hour) => new Date(hour.start_utc).getHours() < 12);
-    const rows = [evening, morning].filter((row) => row.length > 0);
+    const picked = axis && spans.length > 0
+        ? {
+            left: place(Math.min(...spans.map((span) => span.start))),
+            right: place(Math.max(...spans.map((span) => span.end))),
+        }
+        : null;
+    const labels = hours.length > 0
+        ? [...new Set(Array.from({ length: TIME_LABELS }, (_, index) => (
+            Math.round((index * hours.length) / (TIME_LABELS - 1))
+        )))]
+        : [];
 
-    /** Draws one hour: its local time above its square. */
+    /** Draws one hour of the strip. */
     const renderHour = ({ start_utc: startUtc, cloud_percent: percent }: CloudHour) => {
-        const start = Date.parse(startUtc);
-        const time = new Date(start).toLocaleTimeString([], { hour: 'numeric' });
+        const time = hourLabel(Date.parse(startUtc));
         const isKnown = percent !== null && percent !== undefined;
         const step = isKnown ? Math.min(STEPS, Math.floor((percent * STEPS) / 100) + 1) : 'none';
-        const isCovered = spans.some((span) => start < span.end && start + HOUR_MS > span.start);
         return (
-            <li key={startUtc} className="weather-hour">
-                <span className="weather-hour__time" aria-hidden="true">{time}</span>
-                <span
-                    role="img"
-                    aria-label={isKnown ? `${time}, ${percent}% cloud` : `${time}, no forecast`}
-                    aria-current={isCovered ? 'time' : undefined}
-                    className={`weather-hour__square weather-hour__square--${step}`}
-                />
-            </li>
+            <li
+                key={startUtc}
+                className={`weather-strip__hour weather-strip__hour--${step}`}
+                aria-label={isKnown ? `${time}, ${percent}% cloud` : `${time}, no forecast`}
+            />
         );
     };
 
     return (
         <SectionPanel title="Weather" className="weather-panel">
-            {rows.length === 0 ? (
-                !isPending && <p className="weather-panel__empty">No forecast</p>
-            ) : (
-                <>
-                    <div className="weather-panel__night">
-                        <div
-                            className="weather-panel__rows"
-                            style={{ '--weather-columns': Math.max(...rows.map((row) => row.length)) } as React.CSSProperties}
-                        >
-                            {rows.map((row) => (
-                                <ul key={row[0].start_utc} className="weather-panel__row">{row.map(renderHour)}</ul>
-                            ))}
-                        </div>
-                    </div>
-                    <div className="weather-panel__credit">
-                        <ExternalLink href="https://open-meteo.com/">Open-Meteo</ExternalLink>
-                    </div>
-                </>
-            )}
+            <div className="weather-panel__line">
+                <span className="weather-panel__words">{isPending ? '' : cloudWords(hours)}</span>
+                {hours.length > 0 && <ExternalLink href="https://open-meteo.com/" quiet>Open-Meteo</ExternalLink>}
+            </div>
+            <div className="weather-strip">
+                {hours.length > 0
+                    ? <ul className="weather-strip__hours" aria-label="Cloud by hour">{hours.map(renderHour)}</ul>
+                    : <div className="weather-strip__hours weather-strip__hour--none" />}
+                {picked && (
+                    <span
+                        className="weather-strip__picked"
+                        data-testid="picked-hours"
+                        aria-hidden="true"
+                        style={{ left: `${picked.left}%`, width: `${picked.right - picked.left}%` }}
+                    />
+                )}
+            </div>
+            <div className="weather-panel__times" aria-hidden="true">
+                {labels.map((index) => (
+                    <span
+                        key={index}
+                        className="weather-panel__time"
+                        style={{ left: `${(index / hours.length) * 100}%`, translate: `-${(index / hours.length) * 100}%` }}
+                    >
+                        {hourLabel(axis!.start + index * HOUR_MS)}
+                    </span>
+                ))}
+            </div>
+            {/* The Moon's place is kept, so the panel is as high before its data arrives. */}
+            <div className="weather-panel__moon">
+                {tonight?.moon && <MoonLine moon={tonight.moon} axis={night} close={close} />}
+            </div>
         </SectionPanel>
     );
 };

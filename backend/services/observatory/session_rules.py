@@ -14,7 +14,9 @@ from pydantic import BaseModel, ConfigDict, Field
 SessionPhase = Literal["idle", "running", "pausing", "paused", "stopping", "done", "offline"]
 """Where the session stands."""
 
-SessionStep = Literal["moving", "aligning", "focusing", "guiding", "imaging", "waiting", "parking"]
+SessionStep = Literal[
+    "moving", "aligning", "focusing", "guiding", "imaging", "dithering", "waiting", "parking"
+]
 """What the telescope does now, while a session runs."""
 
 GOING_PHASES: frozenset[str] = frozenset({"running", "pausing", "stopping"})
@@ -34,6 +36,7 @@ _STEP_LABELS = {
     "focusing": "Focusing",
     "guiding": "Starting guiding",
     "imaging": "Taking pictures",
+    "dithering": "Dithering",
 }
 
 

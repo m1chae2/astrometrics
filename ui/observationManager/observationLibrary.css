@@ -169,21 +169,21 @@
    sets, total time, and the end column. The end column is two parts: Add, and the label or a suggestion's
    arrow and X. */
 .observation-row {
-    --observation-set-width: 92px;
-    --observation-total-width: 76px;
+    --observation-set-width: 116px;
+    --observation-total-width: 86px;
 }
 
 /* The buttons lie outside the card, so the sizes they share with it are set on the wrapper. */
 .observation-row-wrap {
     --observation-add-width: 76px;
-    --observation-label-width: 80px;
+    --observation-label-width: 128px;
     --observation-column-gap: 6px;
 }
 
 .observation-row--open .card__header {
     display: grid;
     grid-template-columns:
-        minmax(0, 1fr) var(--observation-set-width) var(--observation-total-width)
+        minmax(72px, 1fr) minmax(0, var(--observation-set-width)) var(--observation-total-width)
         var(--observation-add-width) var(--observation-label-width);
     column-gap: var(--observation-column-gap);
 }
@@ -196,9 +196,22 @@
     display: contents;
 }
 
+/* Each place is as high as a chip, with or without one, so every row has the same height and the
+   buttons over it sit in the same spot. Text wider than its column runs out to the left, so the right
+   edges of a column stay in line. */
 .observation-row__slots > * {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    min-height: 24px;
     white-space: nowrap;
+}
+
+/* In a narrow list a time span, such as "8:11 PM – 2:10 AM", takes two lines inside the row's height. */
+.observation-row__slots > .observation-row__set {
+    white-space: normal;
     text-align: right;
+    line-height: 1;
 }
 
 .observation-row__set {
@@ -211,11 +224,6 @@
 
 .observation-row__label {
     grid-area: 1 / 5;
-}
-
-.observation-row__label--long {
-    grid-area: 3 / 1 / auto / -1;
-    justify-self: end;
 }
 
 /* The card's border and padding put the buttons in the same columns as the slots under them. */
@@ -242,7 +250,7 @@
 }
 
 /* A narrow list: when it sets goes under the total time; narrower still, both go under the name. */
-@container observation-list (max-width: 459px) {
+@container observation-list (max-width: 539px) {
     .observation-row--open .card__header {
         grid-template-columns:
             minmax(0, 1fr) var(--observation-set-width) var(--observation-add-width) var(--observation-label-width);
@@ -259,13 +267,9 @@
     .observation-row__label {
         grid-area: 1 / 4;
     }
-
-    .observation-row__label--long {
-        grid-area: 3 / 1 / auto / -1;
-    }
 }
 
-@container observation-list (max-width: 359px) {
+@container observation-list (max-width: 459px) {
     .observation-row--open .card__header {
         grid-template-columns:
             minmax(0, 1fr) var(--observation-add-width) var(--observation-label-width);
@@ -283,10 +287,6 @@
     .observation-row__label {
         grid-area: 1 / 3;
     }
-
-    .observation-row__label--long {
-        grid-area: 3 / 1 / auto / -1;
-    }
 }
 
 /* A past night: its frames, total time and label go to a second line when the name needs the room. */
@@ -296,10 +296,11 @@
 
 .observation-row__meta {
     display: flex;
+    align-items: center;
+    min-height: 24px;
     flex-wrap: wrap;
     justify-content: flex-end;
     margin-left: auto;
-    align-items: center;
     gap: var(--space-2);
 }
 
@@ -427,13 +428,13 @@
 
 /* The columns of an open tab's rows: name, when it sets, total time, Add, the chip and the tools. */
 .observation-row-wrap {
-    --observation-label-width: 92px;
+    --observation-label-width: 128px;
     --observation-tools-width: 48px;
 }
 
 .observation-row--open .card__header {
     grid-template-columns:
-        minmax(0, 1fr) var(--observation-set-width) var(--observation-total-width)
+        minmax(72px, 1fr) minmax(0, var(--observation-set-width)) var(--observation-total-width)
         var(--observation-add-width) var(--observation-label-width) var(--observation-tools-width);
 }
 
@@ -453,7 +454,7 @@
     display: inline-flex;
 }
 
-@container observation-list (max-width: 459px) {
+@container observation-list (max-width: 539px) {
     .observation-row--open .card__header {
         grid-template-columns:
             minmax(0, 1fr) var(--observation-set-width) var(--observation-add-width)
@@ -461,7 +462,7 @@
     }
 }
 
-@container observation-list (max-width: 359px) {
+@container observation-list (max-width: 459px) {
     .observation-row--open .card__header {
         grid-template-columns:
             minmax(0, 1fr) var(--observation-add-width) var(--observation-label-width)

@@ -7,7 +7,8 @@
     flex-direction: column;
     gap: 8px;
     height: 100%;
-    overflow: hidden;
+    /* In a low, narrow window the column scrolls, so the Weather panel is never cut off. */
+    overflow: hidden auto;
     padding-right: 0;
 }
 

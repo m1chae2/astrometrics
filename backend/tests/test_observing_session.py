@@ -25,7 +25,12 @@ from backend.services.observatory.session_rules import (
     step_label,
 )
 from backend.services.observatory.setup_clock import SetupClock
-from backend.services.observatory.target_imaging_executor import TargetImagingExecutor, _frames_left
+from backend.services.observatory.target_imaging_executor import (
+    TargetImagingExecutor,
+    _frames_left,
+    _LibraryRun,
+    _picture_step,
+)
 
 
 def _policy(state: str = "AUTHORITATIVE") -> Any:
@@ -625,6 +630,7 @@ def test_the_setup_times_are_kept_for_the_next_night(tmp_path: Path) -> None:
         ("guiding", "calibrating", "Calibrating"),
         ("guiding", "settling", "Starting guiding"),
         ("imaging", "settling", "Taking pictures"),
+        ("dithering", "settling", "Dithering"),
         (None, None, None),
     ],
 )
@@ -847,3 +853,11 @@ def test_what_became_of_the_darks_reaches_the_screen(phase: str, message: str) -
     observatory.get_status = get_status
 
     assert _executor(observatory).get_status()["message"] == message
+
+
+def test_a_dither_counts_as_taking_pictures_for_all_but_the_label() -> None:
+    """A pause stays on offer, and no setup time is taken from it."""
+    assert _picture_step("dithering") == "imaging"
+    assert _picture_step("aligning") == "aligning"
+    night = SimpleNamespace(_reported_going=True, _reported=SimpleNamespace(step="dithering"))
+    assert _LibraryRun.can_pause.fget(night)

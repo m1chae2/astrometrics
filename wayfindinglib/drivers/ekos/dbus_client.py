@@ -57,6 +57,8 @@ class Call:
     method: str
     signature: str = ""
     arguments: tuple[str, ...] = ()
+    no_reply: bool = False
+    """For a method that sends no answer, which would else be waited for."""
 
     def tokens(self) -> list[str]:
         """Give the words that follow ``busctl ... call``.
@@ -66,7 +68,8 @@ class Call:
         tokens : `list` [`str`]
             The words.
         """
-        words = [self.destination, self.path, self.interface, self.method]
+        words = ["--expect-reply=no"] if self.no_reply else []
+        words += [self.destination, self.path, self.interface, self.method]
         if self.signature:
             words += [self.signature, *self.arguments]
         return words
@@ -216,6 +219,10 @@ class SessionMemory:
     focus_retried: bool = False
     """Set once the focus tool has worked again after the sentence in
     `focus_message`."""
+    dither_checked: bool = False
+    """Set once no dither setting of a night is left to give back."""
+    dither_sending: bool = False
+    """Set while a night is being sent, when its settings must stay."""
     job_counts: dict[str, tuple[str, int, int]] = field(default_factory=dict)
     """By sequence file of the present send: target id, frames asked, taken."""
     sequences: dict[str, Any] = field(default_factory=dict)

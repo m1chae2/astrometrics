@@ -26,7 +26,7 @@ The queue's Start, Pause, Next target, Stop and Park buttons are turned on by th
 | `ObservationLibraryPanel.tsx`, `NewObservationSearch.tsx` | The lists of observations, and the search that starts a new one |
 | `ObservationEditor.tsx`, `ImagePlanner.tsx`, `DitherSettings.tsx` | The editor for one observation |
 | `LastImageViewer.tsx` | The newest frame |
-| `WeatherPanel.tsx` | The cloud forecast of the night, beside the Image Planner |
+| `WeatherPanel.tsx`, `cloudWords.ts`, `MoonLine.tsx` | The cloud forecast of the night beside the Image Planner, in words and a strip, and the Moon |
 | `observationModel.ts` | Turns stored values into the words on screen |
 | `hooks/`, `context/` | Reading and saving the observations and tonight's package |
 | `tests/` | The tests |

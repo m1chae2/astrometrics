@@ -23,6 +23,7 @@ The Execution Queue runs across the top. Below it, the Observations panel is on 
 | Marks during a session | The card under way has a cyan border and top bar, yellow while the session is paused. A finished card is dimmed and has a check mark before its name; a skipped one is dimmed too |
 | Selection | Click a card or a row to open it in the Image Planner. A click anywhere else, or Escape, lets go of it, and the Image Planner reads Select a target. When the display is first opened the card being taken is selected, else none |
 | Darkness card | After the last target, a dashed card with a crescent moon shows how much full darkness is left and from when to when. With an empty queue it shows the whole night |
+| Flip | On the line with a card's times, when the mount changes sides while the pictures are taken, such as Flip 11:42 PM. It is left out when the line is too narrow |
 | Gap card | When the telescope stands still for five minutes or more before a target, a dashed card before it shows how long and from when to when, such as 1 h 37 min |
 | Start | In the Image Planner. Soonest (the default), Start at or Finish by, with a time of the coming night; 1:30 AM means after midnight. Soonest and Start at set when the first picture is taken; the telescope moves and aligns before that. A card warns when the plan cannot keep the time: Overlaps the target before, Not up yet, or Ends and the time. The order of the cards stays as you set it |
 | Missing calibration | A warning when the library has no darks or flats for the planned pictures, such as No 600 s darks or No L flats. Start still works. Flats need an even light and are taken in the [Observatory Manager](observatory_manager.md) |
@@ -92,7 +93,7 @@ For example, the package holds M 106 with 20 frames, then M 57, then M 106 again
 | Exposures tab | Count, Filter, Exposure and Delay: the number of frames, the filter, the exposure time in seconds and the pause between frames in seconds. The Filter list holds the filters listed under Available Filters in the Observatory tab of Settings |
 | Add to List | Adds the row to the selected observation, named in the Image Planner's title. While a row is edited, the buttons read Cancel and Save |
 | Test Image | At the top of Last Image. Takes one frame with the current Type, Exposure and Filter, and Last Image shows it. It is grayed out while a session runs or is paused, and while another program controls the equipment |
-| Dither | Dither shifts the pointing slightly between frames. Choose Off, or how many frames stand between shifts. While it is on, Scale sets the size of the shift in pixels |
+| Dither | Dither shifts the pointing slightly between frames. Choose Off, or how many frames stand between shifts. While it is on, Scale sets the size of the shift in pixels. The telescope uses one size for the whole night, the largest any target asks for |
 | Opened observation | Click a row, or its arrow, to show its exposures as a table of Type, Filter, Count, Exposure and Delay. ✎ loads a row into the Image Planner and ✕ removes it. Under the table, You have is the time the stack of this target holds, and With this is the time it would hold after these exposures. Result says how much less noise it would then have, as a range. It is said only when the exposures are as long as those already stacked; with no stack it reads First pictures |
 | Add | In the Observations panel. Moves the observation to the end of tonight's queue. If it was taken on an earlier night, the target is planned again with the same exposures |
 | ✕ on an observation | Deletes one of your own, after asking. It dismisses a suggestion. Rows the app made from your data carry the chip Suggested; a suggestion you change becomes your own |
@@ -102,7 +103,9 @@ The plan of an observation is fixed once it has pictures. The Image Planner then
 
 ## Weather
 
-The Weather panel shows the forecast for cloud on the planned night. It has one square for each hour from sunset to sunrise: the evening hours on the first row and the morning hours on the second. Dark blue means a clear sky, and white means an overcast one. When you select a target, the hours its pictures cover are outlined.
+The Weather panel shows the forecast for cloud on the planned night. A line of words names the longest clear run, such as Clear 11 PM to 5 AM, or says that the night is clear or cloudy throughout. Under it, one strip runs from sunset to sunrise with a part for each hour. Dark blue means a clear sky and gray an overcast one, and a hatched part is an hour with no forecast. When you select a target, the time its pictures cover is outlined. The data come from Open-Meteo.
+
+Under the strip, a thin bar shows when the Moon is up, with its lit part, such as Moon 93%, up from 7 PM. When moonlight is likely to spoil the selected target, the line gives the distance from it instead. The line shows once something is planned.
 
 The forecast comes from [Open-Meteo](https://open-meteo.com/). Astrometrics sends it the latitude and longitude of your observatory, rounded to about 1 km, and nothing about you or your plan. Without a forecast, for example with no internet connection, the panel reads No forecast. The forecast never changes or stops a session.
 

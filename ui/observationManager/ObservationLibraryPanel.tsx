@@ -370,8 +370,9 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
     const accessibleName = suggestion
         ? [title, 'suggested', ...spokenState].filter(Boolean).join(', ')
         : [title, shownStatus.word.toLowerCase(), ...spokenState].filter(Boolean).join(', ');
-    // "Waiting for download" is too long for their column, so it gets a line of its own.
-    const isLongLabel = (missing ?? shownStatus.word).length > 'Incomplete'.length;
+    // The words of the queue cards, short enough for the chip's column.
+    const missingWord = missing?.replace('darks or flats', 'darks/flats');
+    const statusWord = shownStatus.word.replace('Waiting for download', 'Not downloaded');
     /** Forgets the focused card only when focus goes to another element. */
     const handleBlur = (event: React.FocusEvent) => {
         if (event.relatedTarget) onBlurCard();
@@ -415,10 +416,10 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
                     <span className="observation-row__slots">
                         <span className="observation-row__time observation-row__set">{setText}</span>
                         <span className="observation-row__time observation-row__total">{shownTime}</span>
-                        <span className={`observation-row__label${isLongLabel ? ' observation-row__label--long' : ''}`}>
+                        <span className="observation-row__label">
                             {suggestion && <StatusChip status="info" label="Suggested" hideIcon />}
-                            {missing && <StatusChip status="warning" label={missing} />}
-                            {hasLabel && !missing && <StatusChip status={shownStatus.status} label={shownStatus.word} />}
+                            {missingWord && <StatusChip status="warning" label={missingWord} />}
+                            {hasLabel && !missing && <StatusChip status={shownStatus.status} label={statusWord} />}
                         </span>
                     </span>
                 ) : (framesText || shownTime || hasLabel) && (

@@ -74,7 +74,13 @@
 }
 
 /* As much room above the first line as at the sides. */
+/* One line: a mark that does not fit beside the time drops to a second line, which is not shown. */
 .queue-card__time {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    column-gap: var(--space-2);
+    height: 1lh;
     box-sizing: content-box;
     padding-top: var(--space-2);
     min-height: 1lh;

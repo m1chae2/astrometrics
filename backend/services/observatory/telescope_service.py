@@ -168,6 +168,7 @@ class TelescopeService:
         # the alerts are unknown, not empty.
         self._alerts_known = False
         self._download_folder: Callable[[], str | None] = lambda: None
+        self._camera_says_darks = False
 
     def set_filter_alerts(self, filter_alerts: Callable[[], list[dict[str, str]]]) -> None:
         """Add the alerts about the filter to those the poll publishes.
@@ -403,6 +404,9 @@ class TelescopeService:
             logger.debug("Could not check for lost guiding", exc_info=True)
         if self._auto_download_service:
             folder = self._download_folder() or data.get("targetName")
+            if not folder and self._camera_says_darks:
+                # The last dark can end after the session has.
+                folder = "Dark"
             self._auto_download_service.on_camera_status(data.get("cameraStatus"), folder)
         return data
 
@@ -500,10 +504,19 @@ class TelescopeService:
         # by driver (e.g. from camera FITS_HEADER / OBJECT or mount metadata),
         # then fall back to coordinate matching against catalog targets.
         target_name = data.get("targetName") or data.get("target_name")
+        # The camera keeps the last picture's object name. After darks it says
+        # "Darks", which is not a target.
+        self._camera_says_darks = str(target_name or "").casefold() == "darks"
+        if self._camera_says_darks:
+            target_name = None
+            data.pop("target_name", None)
         if target_name and self._position_disagrees(target_name, data.get("ra"), data.get("dec")):
             target_name = None
             data.pop("target_name", None)
-        if not target_name:
+        # While the session takes its darks, the telescope is on no target.
+        if self._download_folder() is not None:
+            target_name = None
+        elif not target_name:
             target_name = self._infer_target_at_coordinates(data.get("ra"), data.get("dec"))
         # Always sent, so that an app never keeps the name of the last target.
         data["targetName"] = target_name or None

@@ -27,88 +27,99 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
-    overflow: hidden;
 }
 
-/* A size container, so the squares take the room there is and never make the panel taller. */
-.weather-panel__night {
-    container-type: size;
-    flex: 1 1 auto;
-    min-height: 110px;
-}
-
-.weather-panel__rows {
-    --weather-gap: 8px;
-    --weather-label: 16px;
-    /* Room around a square for its outline. */
-    --weather-ring: 4px;
-    /* As wide as the columns allow, or as tall as two rows allow. */
-    --weather-square: min(
-        calc((100cqw - 2 * var(--weather-ring) - (var(--weather-columns) - 1) * var(--weather-gap)) / var(--weather-columns)),
-        calc((100cqh - 2 * var(--weather-label) - 3 * var(--weather-gap)) / 2)
-    );
-
+/* The words at the left, the source at the right. */
+.weather-panel__line {
     display: flex;
-    flex-direction: column;
-    gap: var(--weather-gap);
-    height: 100%;
-    justify-content: center;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-height: 1lh;
+    color: var(--text-light);
+    font-size: var(--compact-font-size);
 }
 
-.weather-panel__row {
-    display: grid;
-    grid-template-columns: repeat(var(--weather-columns), var(--weather-square));
-    gap: var(--weather-gap);
-    justify-content: center;
+.weather-strip {
+    position: relative;
+    /* Room around the strip for the outline of the picked target's time. */
+    padding: 3px 0;
+}
+
+.weather-strip__hours {
+    display: flex;
+    height: 30px;
+    box-sizing: border-box;
     margin: 0;
-    padding: var(--weather-ring) 0;
+    padding: 0;
     list-style: none;
 }
 
-.weather-hour {
-    display: flex;
-    flex-direction: column;
-    gap: var(--weather-ring);
+.weather-strip__hour {
+    flex: 1;
 }
 
-.weather-hour__time {
-    height: var(--weather-label);
-    line-height: var(--weather-label);
+.weather-strip__hour--1 { background: var(--cloud-1); }
+.weather-strip__hour--2 { background: var(--cloud-2); }
+.weather-strip__hour--3 { background: var(--cloud-3); }
+.weather-strip__hour--4 { background: var(--cloud-4); }
+.weather-strip__hour--5 { background: var(--cloud-5); }
+
+/* An hour with no value is hatched: neither a clear sky nor a cloudy one. */
+.weather-strip__hour--none {
+    background: repeating-linear-gradient(135deg, transparent 0 4px, var(--grey-light) 4px 6px);
+}
+
+/* The time the picked target's pictures cover, also when it starts or ends inside an hour. */
+.weather-strip__picked {
+    position: absolute;
+    top: 1px;
+    bottom: 1px;
+    box-sizing: border-box;
+    min-width: 4px;
+    border: 2px solid var(--cloud-outline);
+    border-radius: var(--radius-sm);
+}
+
+/* Each time stands at its place on the strip's axis; the first and last stay inside its ends. */
+.weather-panel__times {
+    position: relative;
+    height: 1lh;
     color: var(--text-dim);
     font-size: var(--small-font-size);
-    text-align: center;
+}
+
+.weather-panel__time {
+    position: absolute;
     white-space: nowrap;
 }
 
-.weather-hour__square {
-    width: var(--weather-square);
-    height: var(--weather-square);
+.weather-panel__moon {
+    min-height: 26px;
 }
 
-.weather-hour__square--1 { background: var(--cloud-1); }
-.weather-hour__square--2 { background: var(--cloud-2); }
-.weather-hour__square--3 { background: var(--cloud-3); }
-.weather-hour__square--4 { background: var(--cloud-4); }
-.weather-hour__square--5 { background: var(--cloud-5); }
-
-/* An hour with no value is an empty box. */
-.weather-hour__square--none {
-    box-sizing: border-box;
-    border: 1px dashed var(--grey-lightest);
+.weather-moon {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    color: var(--text-light);
+    font-size: var(--small-font-size);
 }
 
-/* The hours the picked target's pictures cover. The gap inside keeps the outline apart from a
-   white square as from a dark one. */
-.weather-hour__square[aria-current] {
-    outline: 2px solid var(--cloud-outline);
-    outline-offset: 2px;
+.weather-moon__bar {
+    position: relative;
+    height: 4px;
+    border-radius: var(--radius-sm);
+    background: var(--moon-track);
 }
 
-.weather-panel__empty {
-    margin: 0;
-    color: var(--text-dim);
+.weather-moon__up {
+    position: absolute;
+    height: 100%;
+    border-radius: var(--radius-sm);
+    background: var(--moon-up);
 }
 
-.weather-panel__credit {
-    text-align: right;
+.weather-moon__words--close {
+    color: var(--status-yellow);
 }

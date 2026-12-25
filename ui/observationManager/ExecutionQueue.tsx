@@ -410,6 +410,8 @@ export const ExecutionQueue: React.FC<Props> = ({
                                 || !(item.status === 'running' || (isLocked && item.id === liveId))
                                 ? null
                                 : session?.state === 'paused' ? 'paused' : 'running'}
+                            flipAt={tonight?.night_events?.find((event) => event.kind === 'target'
+                                && event.observation_id === item.id)?.meridian_flip_utc}
                             isAdding={addStates?.get(item.id) === 'adding'}
                             draggable={!isLocked}
                             onDragStart={(e) => handleDragStart(e, idx)}

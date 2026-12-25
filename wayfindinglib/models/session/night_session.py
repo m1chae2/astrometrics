@@ -33,9 +33,10 @@ class NightSessionState(BaseModel):
     )
     target_id: str | None = Field(default=None, description="The library target being taken.")
     target_name: str | None = Field(default=None, description="Its name.")
-    step: Literal["moving", "aligning", "focusing", "guiding", "imaging", "waiting", "parking"] | None = (
-        Field(default=None, description="What the telescope does for the target.")
-    )
+    step: (
+        Literal["moving", "aligning", "focusing", "guiding", "imaging", "dithering", "waiting", "parking"]
+        | None
+    ) = Field(default=None, description="What the telescope does for the target.")
     exposure: NightSessionExposure | None = Field(
         default=None, description="The exposures being taken, while the telescope takes pictures."
     )

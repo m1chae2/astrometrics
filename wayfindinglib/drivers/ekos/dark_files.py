@@ -143,6 +143,7 @@ def _sequence(
         f"<Frame><X>0</X><Y>0</Y><W>{width}</W><H>{height}</H></Frame>"
         f"<Type>Dark</Type><Count>{row.count}</Count><Delay>0</Delay>{cooled}\n"
         f"{camera_settings(row.gain, row.offset)}"
+        "<GuideDitherPerJob>-1</GuideDitherPerJob>\n"
         f"<PlaceholderFormat>/Dark/{send_id}/Dark_%e_%D</PlaceholderFormat>"
         "<PlaceholderSuffix>3</PlaceholderSuffix>\n"
         f"<FITSDirectory>{escape(pictures_path)}</FITSDirectory><UploadMode>0</UploadMode></Job>\n"

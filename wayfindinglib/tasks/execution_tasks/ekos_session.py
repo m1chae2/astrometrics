@@ -53,6 +53,7 @@ from wayfindinglib.drivers.ekos.dbus_client import Call, DBusTransport, Reply
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
 from wayfindinglib.models.session.observation_run_result import ObservationRunResult
 from wayfindinglib.tasks.control_tasks import (
+    ekos_dither,
     hardware_operations,
     night_darks,
     observing_run,
@@ -62,6 +63,7 @@ from wayfindinglib.tasks.control_tasks.focus_model_tasks import measure_focus_te
 from wayfindinglib.tasks.control_tasks.night_reading import (
     ALIGN,
     CAPTURE,
+    CAPTURE_DITHERING,
     CAPTURE_PAUSE_PLANNED,
     CAPTURE_PAUSED,
     EKOS,
@@ -154,6 +156,9 @@ _UNKNOWN = (
 _PAUSE_RETRY_SECONDS = 10.0
 """How long a pause waits for the next picture, long enough for a download, a
 dither and its settling."""
+
+_DITHER_PAUSE_SECONDS = 90.0
+"""The longest a pause waits for a dither and its settling to end."""
 
 _CONNECTED = 2
 """Ekos's number for devices that are connected."""
@@ -317,6 +322,8 @@ def _targets(
     observation_ids: list[str] = []
     # By target id, whether its pictures are spectra, images or both.
     kinds: dict[str, set[bool]] = {}
+    # By target id, the largest dither its observations ask for.
+    sizes: dict[str, float] = {}
     unusable: dict[str, str] = {}
     wheel: list[str] | None = None
     now = datetime.now(UTC)
@@ -343,6 +350,11 @@ def _targets(
             blocks.append((entry.target_id, [], []))
         blocks[-1][2].append(start if start is not None and start > now else None)
         slots = {}
+        dither = entry.dither_config
+        every = -1
+        if dither is not None and dither.enabled:
+            every = dither.every_n_frames
+            sizes[entry.target_id] = max(dither.pixels, sizes.get(entry.target_id, 0.0))
         kinds.setdefault(entry.target_id, set()).update(
             request.filter == FilterType.SPEC for request in lights
         )
@@ -366,6 +378,7 @@ def _targets(
                 binning=request.binning or 1,
                 gain=request.gain,
                 offset=request.offset,
+                dither_every=every,
             )
             for request in lights
         )
@@ -417,6 +430,7 @@ def _targets(
                 exposures=exposures,
                 minimum_altitude_deg=floor,
                 start_at=start,
+                dither_pixels=sizes.get(target_id),
                 # With both kinds, the stricter amount serves both.
                 refocus_degc=min(spectrum_degc if spectrum else image_degc for spectrum in kinds[target_id]),
             )
@@ -630,8 +644,16 @@ def start(
     context.night_session.darks_message = None
     transport.write_files(dark)
     transport.write_files(files)
-    _load_and_start(transport, list(files)[-1], len(targets))
-    context.night_session.active = True
+    context.night_session.dither_sending = True
+    try:
+        # One size serves the night: the largest that a target asks for.
+        size = max((target.dither_pixels or 0.0 for target in targets), default=0.0)
+        if size:
+            ekos_dither.apply(context, transport, ekos_dither.guide_pixels(context, size))
+        _load_and_start(transport, list(files)[-1], len(targets))
+        context.night_session.active = True
+    finally:
+        context.night_session.dither_sending = False
 
 
 def _is_plan(night: NightReading, plan_id: str) -> bool:
@@ -1009,6 +1031,7 @@ def pause_night(context: ControlContext) -> None:
     transport, night = reached
     paused = (CAPTURE_PAUSE_PLANNED, CAPTURE_PAUSED)
     deadline = time.monotonic() + _PAUSE_RETRY_SECONDS
+    longest = time.monotonic() + _DITHER_PAUSE_SECONDS
     if night.capture_status in paused:
         # This pause is yours now, so no later read may resume it.
         mark_focus_pause(transport, night, paused=False)
@@ -1019,6 +1042,9 @@ def pause_night(context: ControlContext) -> None:
         night = look(transport)
         if not night.is_active or night.capture_status in paused:
             return
+        if night.capture_status == CAPTURE_DITHERING:
+            # Ekos takes no pause during a dither, so ask again after it.
+            deadline = min(time.monotonic() + _PAUSE_RETRY_SECONDS, longest)
         if time.monotonic() >= deadline:
             raise ConflictError(
                 "The telescope can only be paused while it takes a picture. "
@@ -1111,6 +1137,9 @@ def stop_night(context: ControlContext, park: bool = False) -> None:
             )
         finally:
             context.night_session.ending = False
+    if reached is not None:
+        context.night_session.dither_checked = False
+        ekos_dither.restore_left(context, reached[0])
     observing_run.stop_run(context, park)
     if failure is not None:
         raise failure

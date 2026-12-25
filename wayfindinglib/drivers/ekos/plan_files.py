@@ -61,6 +61,8 @@ class PlanExposure:
     binning: int = 1
     gain: int | None = None
     offset: int | None = None
+    dither_every: int = -1
+    """Dither after this many frames; -1 never."""
 
 
 @dataclass(frozen=True)
@@ -80,6 +82,8 @@ class PlanTarget:
     minimum_altitude_deg: float | None = None
     start_at: datetime | None = None
     end_at: datetime | None = None
+    dither_pixels: float | None = None
+    """The size of the dither in main camera pixels, if the target dithers."""
     refocus_degc: float | None = None
     """Focus again after the focuser temperature changed this much, in
     degrees Celsius. `None` never focuses again."""
@@ -227,6 +231,7 @@ def _sequence(target: PlanTarget, send_id: str, pictures_path: str, frame_size_p
         + (f"<Filter>{_text(row.filter_name)}</Filter>" if row.filter_name else "")
         + f"<Type>Light</Type><Count>{row.count}</Count><Delay>{row.delay_s:g}</Delay>\n"
         + camera_settings(row.gain, row.offset)
+        + f"<GuideDitherPerJob>{row.dither_every}</GuideDitherPerJob>\n"
         + f"<PlaceholderFormat>/%t/%T/%F/{send_id}/%t_%T_%F_%e_%D</PlaceholderFormat>"
         f"<PlaceholderSuffix>3</PlaceholderSuffix>\n"
         f"<FITSDirectory>{_text(pictures_path)}</FITSDirectory><UploadMode>0</UploadMode></Job>\n"

@@ -29,7 +29,7 @@ from astrometricslib.exceptions import (
     InvalidArgumentError,
     PermissionDeniedError,
 )
-from wayfindinglib import ExposureRequest, Observation
+from wayfindinglib import DitherConfig, ExposureRequest, Observation
 from wayfindinglib.analytics.observation_reading import current_night
 from wayfindinglib.analytics.remaining_time import TelescopeNight, with_telescope
 from wayfindinglib.analytics.test.frame_library_helpers import FakeLibrary
@@ -47,6 +47,7 @@ from wayfindinglib.models.policy.delegation import (
 )
 from wayfindinglib.models.policy.safety import SafetyAssessment, SafetyVerdict
 from wayfindinglib.tasks.control_tasks import (
+    ekos_dither,
     ekos_focus,
     hardware_operations,
     night_darks,
@@ -76,6 +77,8 @@ class FakeEkos:
         self.captures: list[str] = []
         self.queue_status = "Idle"
         self.settings = ""
+        self.options: dict[str, object] = {"DitherEnabled": False, "DitherPixels": 2.0}
+        self.refuses_options = False
         self.indi_status = 2
         self.park_status = 2
         self.open = True
@@ -227,6 +230,16 @@ class FakeEkos:
                 self.capture = 4
             return Reply(ok=True, values=[{"type": "v", "data": value}])
         tool = call.path.rsplit("/", 1)[1]
+        if tool == "KStars" and call.method == "getOption":
+            value = self.options[call.arguments[0]]
+            return Reply(ok=True, values=[{"type": "v", "data": value}])
+        if tool == "KStars" and call.method == "setOption":
+            assert call.no_reply, "KStars sends no answer to a change"
+            name, kind, text = call.arguments
+            self.log.append(f"set {name}={text}")
+            if not self.refuses_options:
+                self.options[name] = text == "true" if kind == "b" else float(text)
+            return Reply(ok=True)
         if tool == "Focus" and call.method == "status":
             assert call.arguments == ("Primary",)
             if self.focus_runs and "Focus.start" in self.log:
@@ -1774,3 +1787,138 @@ def test_stored_darks_of_another_offset_do_not_move_the_limit(tmp_path: Path, of
 
     assert level == pytest.approx(396.0, abs=1.0)
     assert 4.0 < margin < 8.0
+
+
+def _dithering(rig: Rig, **sizes: float) -> object:
+    """Make tonight's package with one row each, some with dithering.
+
+    Parameters
+    ----------
+    rig : `Rig`
+        The planner.
+    **sizes : `float`
+        By target name with ``_`` for a space, the dither size; 0 for none.
+
+    Returns
+    -------
+    package : `ObservationPackage`
+        The package.
+    """
+    rows = [ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=60.0, count=4)]
+    observations = [
+        rig.planner.observations.create(
+            rig.library.targets.get(name.replace("_", " ")),
+            rows,
+            dither=DitherConfig(enabled=size > 0, every_n_frames=2, pixels=size or 3.0),
+        )
+        for name, size in sizes.items()
+    ]
+    return rig.planner.packages.create(current_night(datetime.now(UTC)), observations)
+
+
+def _rows_dither(rig: Rig) -> list[str]:
+    """Give what each sequence says about dithering, in the plan's order.
+
+    Returns
+    -------
+    values : `list` [`str`]
+        The text of each ``GuideDitherPerJob``.
+    """
+    return [
+        value
+        for path, text in sorted(rig.ekos.files.items())
+        if path.endswith(".esq") and "/darks/" not in path
+        for value in re.findall(r"<GuideDitherPerJob>(-?\d+)<", text)
+    ]
+
+
+@pytest.fixture
+def sizes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make 1 main camera pixel 0.3 guide camera pixels."""
+    monkeypatch.setattr(ekos_dither, "guide_pixels", lambda context, pixels: round(pixels * 0.3, 2))
+
+
+def test_a_plan_without_dithering_leaves_the_options_alone(rig: Rig, sizes: None) -> None:
+    """Every row says -1."""
+    rig.observatory.run(_dithering(rig, M_106=0, M_57=0))
+
+    assert _rows_dither(rig) == ["-1", "-1"]
+    assert not [entry for entry in rig.ekos.log if entry.startswith("set ")]
+
+
+def test_the_largest_size_serves_the_night_and_stop_gives_yours_back(rig: Rig, sizes: None) -> None:
+    """Frequency stays per row."""
+    rig.observatory.run(_dithering(rig, M_106=3.0, M_57=5.0))
+
+    assert _rows_dither(rig) == ["2", "2"]
+    assert rig.ekos.options == {"DitherEnabled": True, "DitherPixels": 1.5}
+    rig.observatory.stop()
+    assert rig.ekos.options == {"DitherEnabled": False, "DitherPixels": 2.0}
+
+
+def test_a_restart_and_a_second_send_do_not_save_our_values(rig: Rig, sizes: None) -> None:
+    """A lost app and a night that ended meanwhile: yours come back."""
+    package = _dithering(rig, M_106=3.0)
+    rig.observatory.run(package)
+    rig.observatory = rig.restart()
+    rig.ekos.status, rig.ekos.current, rig.ekos.jobs = 0, None, []
+    rig.observatory._context.night_session.dither_sending = True
+    rig.observatory.run(package)
+    rig.ekos.status, rig.ekos.current, rig.ekos.jobs = 0, None, []
+    rig.observatory = rig.restart()
+
+    rig.state()
+
+    assert rig.ekos.options == {"DitherEnabled": False, "DitherPixels": 2.0}
+
+
+def test_a_value_you_changed_meanwhile_stays(rig: Rig, sizes: None) -> None:
+    """Only what still holds our value is put back."""
+    rig.observatory.run(_dithering(rig, M_106=3.0))
+    rig.ekos.options["DitherPixels"] = 4.0
+
+    rig.observatory.stop()
+
+    assert rig.ekos.options == {"DitherEnabled": False, "DitherPixels": 4.0}
+
+
+def test_the_night_starts_when_ekos_takes_no_dither_setting(rig: Rig, sizes: None) -> None:
+    """It is not dithered then."""
+    rig.ekos.refuses_options = True
+
+    rig.observatory.run(_dithering(rig, M_106=3.0))
+
+    assert "Scheduler.start" in rig.ekos.log
+
+
+def test_a_dither_shows_as_dithering_and_keeps_the_count(rig: Rig) -> None:
+    """Then as taking pictures again; the phase stays running."""
+    rig.observatory.run(rig.tonight())
+    rig.ekos.stage, rig.ekos.capture = 13, 9
+
+    state = rig.state()
+    assert (state.state, state.step, state.exposure.frames_taken) == ("running", "dithering", 2)
+
+    rig.ekos.capture = 2
+    assert rig.state().step == "imaging"
+
+
+def test_a_pause_waits_out_a_long_dither(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ekos takes no pause during a dither; the pause is asked again."""
+    monkeypatch.setattr(ekos_session, "_WAIT_SECONDS", 0.05)
+    rig.observatory.run(rig.tonight())
+    rig.ekos.stage, rig.ekos.capture = 13, 9
+    looks: list[int] = []
+
+    def dithering() -> None:
+        """End the dither well after the usual wait for a pause."""
+        looks.append(1)
+        if len(looks) == 10:
+            rig.ekos.capture = 2
+
+    rig.ekos.on_pause = dithering
+
+    rig.observatory.pause()
+
+    assert rig.state().state == "pausing"
+    assert len(looks) >= 10

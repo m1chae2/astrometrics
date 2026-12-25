@@ -7,12 +7,15 @@ down again. `TelescopeService` must feed it from the background poll only and
 put the alert in the system state.
 """
 
+import json
 from datetime import datetime
+from pathlib import Path
 from unittest.mock import MagicMock
 
 from backend.services.infrastructure.astrometrics_service import AstrometricsService
 from backend.services.observatory.guiding_loss_watch import GuidingLossWatch
 from backend.services.observatory.telescope_service import TelescopeService
+from wayfindinglib.drivers.phd2.phd2_events import GuideStateTracker
 
 POLL_SECONDS = 2.0
 """Seconds between two statuses, as the background loop polls."""
@@ -31,6 +34,7 @@ class Night:
         self.reading: float | None = None
         self.error = 1.0
         self.history: list[dict] = []
+        self.guider: str | None = None
         self.watch = GuidingLossWatch(clock=lambda: self.now, limit=lambda: 6.4)
 
     def step(self) -> None:
@@ -44,6 +48,7 @@ class Night:
                 "cameraStatus": self.camera,
                 "trackingStatus": self.tracking,
                 "guidingHistory": self.history,
+                "guidingState": self.guider,
             },
             self.step_name,
         )
@@ -284,3 +289,133 @@ def test_a_session_that_aligns_the_next_target_is_no_loss() -> None:
     night.step_name = "imaging"
     assert night.run(50) == []
     assert len(night.run(20)) == 1
+
+
+def test_failed_settles_raise_the_alert_and_a_good_one_ends_it() -> None:
+    """The guider reads lost while its readings still come in."""
+    night = Night()
+    night.error = 40.0
+    night.guider = "guiding"
+    night.run(20)
+    night.guider = "lost"
+
+    assert night.run(4)[0].startswith("guiding_lost:")
+    night.guider, night.error = "guiding", 1.0
+    assert night.run(4) == []
+
+
+def test_failed_settles_with_good_guiding_since_are_over() -> None:
+    """A minute within the limit ends the alert, and it is not raised again."""
+    night = Night()
+    night.error, night.guider = 40.0, "guiding"
+    night.run(20)
+    night.guider = "lost"
+    assert night.run(4) != []
+    night.error = 1.0
+
+    assert night.run(100) == []
+
+
+def test_a_lost_star_is_still_told_after_a_minute_only() -> None:
+    """No reading comes with it, unlike a failed settle."""
+    night = Night()
+    night.guider = "guiding"
+    night.run(30)
+    # PHD2 reads lost only once the star has been gone for ten seconds.
+    night.run(12, guiding=False)
+    night.guider = "lost"
+
+    assert night.run(30) == []
+
+
+def test_long_dithers_between_short_pictures_do_not_hide_a_loss() -> None:
+    """Settling is neither a picture nor a pause between two."""
+    night = Night()
+    night.guider = "guiding"
+    night.run(30)
+    night.guiding = False
+    raised: list[str] = []
+    for _picture in range(8):
+        night.guider = "guiding"
+        raised = night.run(12, camera="Exposing (10s)")
+        night.guider = "settling"
+        raised = raised or night.run(46, camera="Idle")
+
+    assert raised != []
+
+
+def test_dithers_pauses_and_moves_raise_nothing() -> None:
+    """Also a refocus, a meridian flip and the end of a target."""
+    night = Night()
+    night.guider = "guiding"
+    night.run(120)
+    for _dither in range(4):
+        night.guider = "settling"
+        assert night.run(46, camera="Idle") == []
+        night.guider = "guiding"
+        assert night.run(30, camera="Exposing (30s)") == []
+    for step, guider in (
+        ("waiting", "guiding"),
+        ("focusing", None),
+        ("moving", None),
+        ("aligning", None),
+        ("guiding", "calibrating"),
+    ):
+        night.step_name, night.guider = step, guider
+        assert night.run(120, camera="Exposing (5s)", guiding=False) == [], step
+    night.step_name, night.guider = "imaging", "guiding"
+    assert night.run(120, camera="Exposing (30s)", guiding=True) == []
+
+
+def _replay(name: str) -> list[str]:
+    """Feed one recorded stretch of guiding to the guider and the watch.
+
+    Parameters
+    ----------
+    name : `str`
+        Which stretch of `guiding_settle_replay.json`.
+
+    Returns
+    -------
+    raised : `list` [`str`]
+        The id of every alert seen.
+    """
+    events = json.loads((Path(__file__).parent / "guiding_settle_replay.json").read_text())[name]
+    night = Night()
+    tracker = GuideStateTracker()
+    start, raised, history = night.now, [], []
+    pending = list(events)
+    # Ekos takes no picture while the guider settles.
+    is_settling = False
+    # Up to the last event: what follows the recording is not known.
+    while night.now - start < events[-1][0] - events[0][0]:
+        night.now += POLL_SECONDS
+        while pending and pending[0][0] - events[0][0] <= night.now - start:
+            moment, event, *value = pending.pop(0)
+            at = start + moment - events[0][0]
+            tracker.observe({"Event": event, "Status": value[0] if value else 0}, at)
+            if event in ("SettleBegin", "SettleDone"):
+                is_settling = event == "SettleBegin"
+            if event == "GuideStep":
+                history.append({"time": at, "dra": value[0], "ddec": 0.0})
+        night.watch.observe(
+            {
+                "cameraStatus": "Idle" if is_settling else "Exposing (5s)",
+                "trackingStatus": "Tracking",
+                "guidingHistory": history[-100:],
+                "guidingState": tracker.state(night.now),
+            },
+            None,
+        )
+        raised += [alert["id"] for alert in night.watch.alerts() if alert["id"] not in raised]
+    return raised
+
+
+def test_the_recorded_runaway_star_is_told() -> None:
+    """Three dithers failed to settle as the star ran over 100 pixels away."""
+    assert _replay("far_off") != []
+
+
+def test_the_recorded_run_with_a_fresh_calibration_is_quiet() -> None:
+    """Every dither settled."""
+    assert _replay("fresh_calibration") == []

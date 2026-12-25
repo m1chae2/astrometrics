@@ -27,6 +27,8 @@ export interface BadgeProps extends Omit<React.HTMLAttributes<HTMLSpanElement>, 
     value?: React.ReactNode;
     /** With `onClick`, makes the badge a toggle: `true` draws it pressed (on) and the button says so to screen readers. */
     pressed?: boolean;
+    /** With `onClick`, turns the badge off: it keeps its place, greyed, and cannot be pressed. */
+    disabled?: boolean;
     /** The text of the badge. */
     children?: React.ReactNode;
 }

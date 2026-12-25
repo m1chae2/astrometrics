@@ -262,6 +262,8 @@ class _LibraryRun:
         self._reported_paused = False
         self._on_ended = on_ended
         self._has_ended = False
+        self.is_starting = False
+        """Set from the press of Start until the run call is under way."""
         self.failed = False
         """Whether the latest start was refused, or its run broke off."""
         # Whether the latest start is, so far, a run of the app itself.
@@ -305,7 +307,9 @@ class _LibraryRun:
             `True` while this app takes the pictures itself, or while the
             telescope has not accepted the plan yet.
         """
-        return self._thread is not None and self._thread.is_alive() and not self._has_ended
+        return self.is_starting or (
+            self._thread is not None and self._thread.is_alive() and not self._has_ended
+        )
 
     def is_going(self) -> bool:
         """Report whether a session runs now. It reads no device.
@@ -373,8 +377,11 @@ class _LibraryRun:
         """
         is_offline = telescope.get("connectionStatus") == "Disconnected"
         state = self._reported
-        if self._is_own_run and state.state in ("idle", "done"):
-            return self._derive(observations, telescope, is_offline)
+        # From the press of Start until the call returns, the night is being
+        # started: what was last read of the telescope is of the night before.
+        is_starting = self.is_call_running() and state.state in ("idle", "done", "offline")
+        if is_starting or (self._is_own_run and state.state in ("idle", "done")):
+            return self._derive(observations, telescope, is_offline and not is_starting)
         if not self.is_going():
             self.stop_requested = False
         if self.stop_requested and state.state in GOING_PHASES:
@@ -478,7 +485,7 @@ class _LibraryRun:
         return of the library's `run` does not say that the session ended: a
         night handed to the telescope goes on.
         """
-        if self.is_going():
+        if self._reported_going:
             raise ConflictError("A session is already running.")
         answered = threading.Event()
         refusals: list[Exception] = []
@@ -489,10 +496,6 @@ class _LibraryRun:
                 with report_started_jobs(lambda job: answered.set()):
                     result = self._wayfinder.observatory.run(package)
                 logger.info("The run call ended: %s %s", result.outcome, result.reason)
-                # A reason with "ran" means the telescope took the plan and
-                # runs the night by itself. The return is not its end.
-                if result.outcome == "ran" and result.reason:
-                    self._is_own_run = False
                 if result.outcome == "stopped" and not self.is_pausing:
                     self.ended_reason = str(result.reason)
             except Exception as error:  # ruff: ignore[blind-except] the top of a thread: never lose it
@@ -503,6 +506,9 @@ class _LibraryRun:
                 else:
                     refusals.append(error)
             finally:
+                # A night the telescope took goes on: read that before the call
+                # counts as over, so that no look sees it idle in between.
+                self.refresh()
                 self._has_ended = True
                 answered.set()
                 self._on_ended()
@@ -635,6 +641,17 @@ class TargetImagingExecutor:
         """
         return self._library.holds() or self._is_paused
 
+    def is_session_going(self) -> bool:
+        """Report whether a session holds the telescope, or may. Reads nothing.
+
+        Returns
+        -------
+        is_session_going : `bool`
+            `True` while a session runs or is paused, and while a telescope
+            that answers has not yet said whether it runs one.
+        """
+        return self.is_locked() or (not self._is_session_read and self._is_telescope_connected())
+
     def _run_ended(self) -> None:
         """Tell every app at once that the library's run call is over."""
         self.note_plan_changed()
@@ -754,10 +771,13 @@ class TargetImagingExecutor:
             self._phase = state.state
             self._since = datetime.now(UTC).isoformat()
         is_going = self._library.is_going()
-        # A paused target keeps its place and the time it was started on.
+        # A paused target keeps its place and the time it was started on. A
+        # target that only waits, for dark or for a set time, is not started
+        # on: its time counts from its first step.
         target_id = state.target_id if state.state in (*GOING_PHASES, "paused") else None
-        if target_id != self._on_target[0]:
-            self._on_target = (target_id, datetime.now(UTC) if target_id else None)
+        is_started = target_id is not None and state.step not in (None, "waiting")
+        if target_id != self._on_target[0] or (is_started and self._on_target[1] is None):
+            self._on_target = (target_id, datetime.now(UTC) if is_started else None)
         # Out of reach, a paused session is still taken to be paused.
         if state.state != "offline":
             self._is_paused = state.state == "paused"
@@ -981,7 +1001,15 @@ class TargetImagingExecutor:
         Also raises the library's own refusal, such as in monitor mode or
         while a run goes on.
         """
+        if self._library.is_call_running():
+            # Start was pressed already.
+            return self._answer()
         self._message = ""
+        is_resume = self._is_paused
+        if not is_resume:
+            # A new send: the target is timed from this Start.
+            self._on_target = (None, None)
+            self._setup_clock.observe(None, None, time.monotonic())
         if not self._library.is_going():
             self._library.ended_reason = ""
             self._library.failed = False
@@ -989,10 +1017,15 @@ class TargetImagingExecutor:
             # A paused night's plan is locked, so the last read serves and the
             # resume does not wait for a new one.
             package = self._package if self._is_paused else None
-            package = package or self._session_package()
-            if package is None or not package.observations:
-                raise ConflictError("Nothing is planned for tonight.")
-            self._library.start(package)
+            self._library.is_starting = True
+            try:
+                self._publish()
+                package = package or self._session_package()
+                if package is None or not package.observations:
+                    raise ConflictError("Nothing is planned for tonight.")
+                self._library.start(package)
+            finally:
+                self._library.is_starting = False
         except Exception as error:
             # Every app shows why, not only the one that pressed Start.
             if not self._library.is_going():

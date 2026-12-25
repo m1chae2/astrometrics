@@ -30,7 +30,7 @@ import logging
 import uuid
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from functools import cached_property
 from statistics import median
 from typing import Any
@@ -194,6 +194,20 @@ def _captured(observation: StoredObservation, share: Sequence[FrameRecord]) -> C
     )
 
 
+def _sent_at(send_id: str) -> datetime | None:
+    """Read the time of a send from its id.
+
+    Returns
+    -------
+    sent : `datetime` or `None`
+        The time; `None` for an id that does not start with one.
+    """
+    try:
+        return datetime.strptime(send_id.split("_")[0], "%Y%m%dT%H%M%S").replace(tzinfo=UTC)
+    except ValueError:
+        return None
+
+
 def _is_done(observation: StoredObservation, share: Sequence[FrameRecord]) -> bool:
     """Say whether every planned exposure is there and was kept.
 
@@ -325,8 +339,10 @@ class ObservationReader:
             )
         return self._shares[key].get(observation.id, [])
 
-    def _missing(self, observation: StoredObservation) -> dict[int, int]:
+    def missing(self, observation: StoredObservation) -> dict[int, int]:
         """Say how many frames of each row are still to be taken.
+
+        It is what the card shows and what a start sends.
 
         Parameters
         ----------
@@ -336,8 +352,8 @@ class ObservationReader:
         Returns
         -------
         missing : `dict` [`int`, `int`]
-            By the row's place in the plan: from the library, and from the
-            telescope while it runs the night.
+            By the row's place in the plan: from the library, and from what
+            the telescope counted of frames the library does not hold yet.
         """
         missing = missing_exposures(observation, self.share_of(observation))
         if observation.night is not None:
@@ -352,14 +368,13 @@ class ObservationReader:
         live = self._telescope
         if live is not None and observation.night != live.night:
             live = None
-        # What the telescope had taken, kept with this observation alone.
-        kept = [observation.skip_counts] if observation.night is not None else []
-        if live is not None and live.counts is not None:
-            kept.append(live.counts.get(observation.id))
-        for counts in kept:
-            if counts is not None:
-                reading = TelescopeNight(observation.night, {observation.target_id: counts})
-                missing = with_telescope(missing, observation, [observation], reading)
+        counted = self._telescope_counted(observation, live)
+        for index, have in counted.items():
+            left = min(missing.get(index, 0), observation.plan.exposures[index].count - have)
+            if left > 0:
+                missing[index] = left
+            else:
+                missing.pop(index, None)
         if live is None or live.counts is not None:
             return missing
         package = self.records.package_for_night(observation.night)
@@ -377,6 +392,47 @@ class ObservationReader:
         )
         return with_telescope(missing, observation, of_target, live)
 
+    def _telescope_counted(
+        self, observation: StoredObservation, live: TelescopeNight | None
+    ) -> dict[int, int]:
+        """Give what the telescope counted for each row of an observation.
+
+        A frame that came in and was set aside is taken off again, so that it
+        can be taken once more. Once the send's download is complete, nothing
+        is kept and the library alone counts.
+
+        Returns
+        -------
+        counted : `dict` [`int`, `int`]
+            Frames by the row's place in the plan.
+        """
+        if observation.night is None:
+            return {}
+        counted = dict(observation.telescope_rows or {})
+        if live is not None and live.counts is not None:
+            for index, have in live.counts.get(observation.id, {}).items():
+                counted[index] = max(counted.get(index, 0), have)
+        if not counted:
+            return {}
+        exposures = observation.plan.exposures
+        sent = _sent_at(observation.telescope_send or (live.send_id if live is not None else ""))
+        bad = count_rows(
+            exposures,
+            (
+                frame
+                for frame in self.share_of(observation)
+                if frame.exclusion is not None
+                and sent is not None
+                and frame.capture.started_at is not None
+                and frame.capture.started_at >= sent
+            ),
+        )
+        return {
+            index: max(min(have, exposures[index].count) - bad[index], 0)
+            for index, have in counted.items()
+            if index < len(exposures) and exposures[index].frame_type == FrameType.LIGHT
+        }
+
     def _missing_pictures(self, observation: StoredObservation) -> list[int]:
         """List the rows of sky pictures with frames still to take.
 
@@ -392,7 +448,7 @@ class ObservationReader:
             target, are not among them.
         """
         rows = observation.plan.exposures
-        return [index for index in self._missing(observation) if rows[index].frame_type == FrameType.LIGHT]
+        return [index for index in self.missing(observation) if rows[index].frame_type == FrameType.LIGHT]
 
     def possible_statuses(self, observation: StoredObservation) -> set[str]:
         """List the statuses an observation may have, without its frames.
@@ -495,13 +551,14 @@ class ObservationReader:
             return "complete", "Every planned exposure was taken."
         if observation.skipped_at is not None:
             rows = observation.plan.exposures
-            missing = self._missing(observation)
+            missing = self.missing(observation)
             light = [index for index, row in enumerate(rows) if row.frame_type == FrameType.LIGHT]
             planned = sum(rows[index].count for index in light)
             have = planned - sum(missing.get(index, 0) for index in light)
             return "incomplete", f"Skipped by you after {have} of {planned} pictures."
         telescope = self._telescope
-        under_way = False
+        # What the telescope was sent, it counts itself.
+        under_way = observation.telescope_send is not None
         if telescope is not None and observation.night == telescope.night:
             sent = telescope.sent_ids is None or observation.id in telescope.sent_ids
             # Darks alone are not taken with the sky pictures.
@@ -512,7 +569,7 @@ class ObservationReader:
                 taken_now = observation.target_id == telescope.current_target_id
             else:
                 taken_now = observation.id in telescope.current_ids
-                under_way = bool(telescope.current_ids) and not taken_now
+                under_way = under_way or (bool(telescope.current_ids) and not taken_now)
             if taken_now:
                 return "running", "The telescope is taking it now."
             why = telescope.left_out.get(observation.target_id)
@@ -535,6 +592,12 @@ class ObservationReader:
         planned = sum(row.count for row in exposures)
         coming = sum(frames_in_flight(observation, share))
         have = sum(count_rows(exposures, (frame for frame in share if frame.exclusion is None))) + coming
+        if observation.telescope_rows:
+            # The same count as the card's.
+            have = planned - sum(self.missing(observation).values())
+            lights = any(row.frame_type == FrameType.LIGHT for row in exposures)
+            if lights and not self._missing_pictures(observation):
+                return "complete", "Every planned exposure was taken. Waiting for download."
         stop_reason = observation.runs[-1].stop_reason if observation.runs else ""
         if stop_reason:
             return "incomplete", f"{stop_reason} {have} of {planned} exposures were taken."
@@ -551,7 +614,7 @@ class ObservationReader:
                 return "incomplete", f"The night ended after {have} of {planned} exposures."
             return "incomplete", "No picture was taken that night."
         if not exposures:
-            return "planned", "It asks for no exposures yet."
+            return "planned", ""
         return "planned", note or waiting
 
     def _performance(
@@ -735,16 +798,13 @@ class ObservationReader:
         share = self.share_of(observation)
         captured = _captured(observation, share)
         status, reason = self._status(observation, captured)
-        missing = self._missing(observation)
+        missing = self.missing(observation)
         remaining = remaining_time(observation, missing, self._overheads, self._now)
         telescope = self._telescope
-        if (
-            not missing
-            and telescope is not None
-            and observation.night == telescope.night
-            and observation.plan.exposures
-            and not _is_done(observation, share)
-        ):
+        counted = observation.telescope_rows is not None or (
+            telescope is not None and observation.night == telescope.night
+        )
+        if not missing and counted and observation.plan.exposures and not _is_done(observation, share):
             # Status and counts come from the same reading: every row is full,
             # though the library does not hold the pictures yet.
             rows = [

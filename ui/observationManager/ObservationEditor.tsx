@@ -4,17 +4,16 @@
  * picked in the library or in the Execution Queue. Its title names the target. The first line is for the
  * whole target: when it is to run, the dither and "Add missing darks". The second is for one set of
  * pictures: it adds a row, or saves the row whose pencil was pressed. An observation that has pictures
- * cannot be changed: its rows are then only read, with "Plan Again" and how many frames were taken; the
- * one being taken shows the rows alone.
- * Last Image takes the rest of the column, with Test Image in its head.
- * With nothing picked, the planner's fields and buttons are off under "Select a target".
+ * cannot be changed: its rows are then only read.
+ * Last Image, with Image Quality beside it, takes the rest of the column, with Test Image in its head.
+ * With nothing picked, the planner's fields and buttons are off.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Checkbox } from '../common/components/Checkbox';
 import { ImagePlanner, ImageConfig } from './ImagePlanner';
 import { StartLine } from './StartLine';
 import { DitherSettings } from './DitherSettings';
-import { LastImageViewer } from './LastImageViewer';
+import { ImageRow } from './ImageRow';
 import { PlanItem } from './context/PlanningContext';
 import { ExposureTable } from './ExposureTable';
 import { SectionPanel } from '../common/components/SectionPanel';
@@ -24,7 +23,7 @@ import { useOptionalAstrometrics } from '../common/context/AstrometricsContext';
 import { captureTestFrame } from '../common/services/imaging/captureService';
 import { emitToast } from '../common/utils/emitToast';
 import { DitherConfig, ExposureRequest, FilterType, FrameType, Observation, ObservatoryCapability, ObservationTiming } from '../common/types/backendTypes';
-import { capturedFramesText, ditherValuesOf, frameTypeFromLabel, isPlanFixed, labelFromFrameType } from './observationModel';
+import { ditherValuesOf, frameTypeFromLabel, isPlanFixed, labelFromFrameType } from './observationModel';
 import { useAvailableFilters } from './hooks/useAvailableFilters';
 import '../common/styles/panels.css';
 import './observationLibrary.css';
@@ -46,8 +45,6 @@ export interface ObservationEditorProps {
     onSetExposures?: (rows: ExposureRequest[]) => void;
     /** Saves when the observation is to run. */
     onChangeTiming?: (timing: ObservationTiming, timingAt: string | null) => void;
-    /** Called when the user chooses Plan Again on an observation that has pictures. */
-    onPlanAgain?: (edited: Observation) => void;
     /** Text of a refused save (for example a revision conflict), or null. Stays until dismissed. */
     errorMessage?: string | null;
     onDismissError?: () => void;
@@ -67,7 +64,7 @@ export interface ObservationEditorProps {
  */
 export const ObservationEditor: React.FC<ObservationEditorProps> = ({
     edited, onAddExposure, onUpdateExposure, onRemoveExposure, onChangeDither,
-    onChangeTiming, onSetExposures, isTonight = false, onPlanAgain, errorMessage = null, onDismissError,
+    onChangeTiming, onSetExposures, isTonight = false, errorMessage = null, onDismissError,
     editingIndex = null, onEditingIndexChange, removedNotice = null, beside,
 }) => {
     /** Test image is a device command: greyed while another program controls the equipment and while a session runs. */
@@ -161,17 +158,14 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
             emitToast('Choose an observation before capturing a test frame', 'error');
             return;
         }
-        emitToast(`Capturing test frame: ${exposure}s ${filter || ''} ${type}`.replace(/\s+/g, ' '), 'info');
         const jobId = await captureTestFrame({
             targetId: edited.target_id,
             exposureS: exposure,
             imageType: type,
             filterName: filter || undefined,
         });
-        emitToast(
-            jobId ? 'Test frame capture started' : 'Test frame capture failed',
-            jobId ? 'success' : 'error'
-        );
+        // The camera's state and Last Image show that it started; only a failure is said.
+        if (!jobId) emitToast('Test frame capture failed', 'error');
     };
 
     const hasPictures = !!edited && isPlanFixed(edited);
@@ -202,28 +196,17 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
                 title={edited ? `Image Planner – ${edited.target_id}` : 'Image Planner'}
                 className="target-planner__planner"
             >
-                        {edited?.reason && edited.status !== 'complete' && edited.status !== 'suggested' && (
-                            <p className="image-planner__hint">{edited.reason}</p>
-                        )}
                         {isSent && !hasPictures && !isBeingTaken && (
-                            <p className="image-planner__hint">A session is running, so the plan cannot change.</p>
+                            <p className="screen-reader-only">A session is running, so the plan cannot change.</p>
                         )}
                         {edited && isFixed && requests.length > 0 && (
                             <ExposureTable rows={requests} target={edited.target_id} />
                         )}
-                        {edited && hasPictures && !isBeingTaken && (
-                            <div className="target-planner__fixed">
-                                {onPlanAgain && (
-                                    <Button variant="primary" size="small" fit onClick={() => onPlanAgain(edited)}>
-                                        Plan Again
-                                    </Button>
-                                )}
-                                {edited.captured && (
-                                    <span className="target-planner__frames">{capturedFramesText(edited.captured)}</span>
-                                )}
-                            </div>
+                        {edited && isFixed && requests.length === 0 && (
+                            <p className="image-planner__hint">No exposures</p>
                         )}
-                        {!edited && <p className="image-planner__hint">{NO_OBSERVATION_MESSAGE}</p>}
+                        {/* Heard, not shown: the greyed fields say it on screen, and the panel keeps its height. */}
+                        {!edited && <p className="screen-reader-only">{NO_OBSERVATION_MESSAGE}</p>}
                         {!isFixed && (
                             // One place for the fields, so what was typed in them stays when nothing is picked.
                             <fieldset className="image-planner__form" disabled={!edited}>
@@ -279,24 +262,22 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
             </SectionPanel>
             {beside}
             </div>
-            <div className="target-planner__last-image">
-                <LastImageViewer
-                    actions={edited && !isFixed && (
-                        <>
-                            {!cameraCommandable && <InfoButton label="Why unavailable?" text={cameraReason} />}
-                            <Button
-                                size="small"
-                                fit
-                                onClick={handleTestImage}
-                                disabled={!cameraCommandable}
-                                aria-disabled={!cameraCommandable}
-                            >
-                                Test Image
-                            </Button>
-                        </>
-                    )}
-                />
-            </div>
+            <ImageRow
+                actions={edited && !isFixed && (
+                    <>
+                        {!cameraCommandable && <InfoButton label="Why unavailable?" text={cameraReason} />}
+                        <Button
+                            size="small"
+                            fit
+                            onClick={handleTestImage}
+                            disabled={!cameraCommandable}
+                            aria-disabled={!cameraCommandable}
+                        >
+                            Test Image
+                        </Button>
+                    </>
+                )}
+            />
         </div>
     );
 };

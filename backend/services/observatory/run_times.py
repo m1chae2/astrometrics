@@ -187,7 +187,10 @@ def run_times(
                 kind, at, other = "before_dark", dark_starts, None
             elif dark_ends is not None and end > dark_ends:
                 kind, at, other = "after_dawn", dark_ends, None
-            since = cursor if position or dark_starts is None else max(cursor, dark_starts - setup)
+            # A session that runs waits from now; before it, the night starts
+            # at dark.
+            at_dark = not position and not is_running and dark_starts is not None
+            since = max(cursor, dark_starts - setup) if at_dark else cursor
             gap = start - since
             gap_min = round(gap.total_seconds() / 60.0) if gap >= WAIT_WORTH_SAYING else None
             times[job.observation_id] = RunTime(
@@ -302,14 +305,18 @@ def night_events(
             continue
         pictures = time.pictures_from or time.start
         is_current = is_running and key == running_id
+        # Until its setup may begin, the target only waits.
+        is_waiting = is_current and time.start > now
         if time.gap_min is not None:
             gap = timedelta(minutes=time.gap_min)
             began = time.start - gap
-            state = "running" if is_running and began <= now < time.start else "next"
+            # The gap's length is in whole minutes, so its start may be off.
+            is_under_way = is_waiting or (is_running and began <= now < time.start)
+            state = "running" if is_under_way else "next"
             events.append(Event("gap", state, began, time.start, gap.total_seconds()))
-        is_setting_up = is_current and step != "Taking pictures" and pictures > now
+        is_setting_up = is_current and not is_waiting and step != "Taking pictures" and pictures > now
         if pictures > time.start:
-            state = "running" if is_setting_up else ("done" if is_current else "next")
+            state = "running" if is_setting_up else ("done" if is_current and not is_waiting else "next")
             events.append(
                 Event(
                     "setup",
@@ -321,7 +328,7 @@ def night_events(
                     step if is_setting_up else None,
                 )
             )
-        state = "running" if is_current and not is_setting_up else "next"
+        state = "running" if is_current and not is_setting_up and not is_waiting else "next"
         events.append(Event("target", state, pictures, time.end, (time.end - pictures).total_seconds(), key))
         last_end = time.end
     if dark_starts is not None and dark_ends is not None:

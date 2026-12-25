@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from astrometricslib.drivers import get_cloud_cover
 from astrometricslib.exceptions import AstrometricsError
+from backend.services.observatory.plan_views import NightMoon
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +52,9 @@ class CloudForecast(BaseModel):
     fetched_at_utc: datetime | None = Field(
         default=None, description="When the forecast was had. `None` with no hours."
     )
+    moon: NightMoon | None = Field(
+        default=None, description="The Moon that night. `None` when the site is not known."
+    )
 
 
 class CloudForecastService:
@@ -61,6 +65,7 @@ class CloudForecastService:
         config: Any,
         night_times: Callable[[], dict[str, datetime]],
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        night_moon: Callable[[], NightMoon | None] = lambda: None,
     ) -> None:
         """Keep what the forecast depends on.
 
@@ -72,7 +77,10 @@ class CloudForecastService:
             Gives ``sunset_utc`` and ``sunrise_utc`` of the planned night.
         clock : callable, optional
             Gives the present moment.
+        night_moon : callable, optional
+            Gives the Moon of the planned night.
         """
+        self._night_moon = night_moon
         self._config = config
         self._night_times = night_times
         self._clock = clock
@@ -89,26 +97,28 @@ class CloudForecastService:
         -------
         forecast : `CloudForecast`
             With no hours when no site is set, the night has no sunset and
-            sunrise, or there is no forecast less than six hours old.
+            sunrise, or there is no forecast less than six hours old. The
+            Moon is given with or without hours, when the site is set.
         """
         place = self._site()
         if place is None:
             return CloudForecast()
         night = self._night_times()
+        moon = self._night_moon()
         sunset, sunrise = night.get("sunset_utc"), night.get("sunrise_utc")
         if sunset is None or sunrise is None:
-            return CloudForecast()
+            return CloudForecast(moon=moon)
         self._refresh(place)
         cover, fetched_at = self._cover, self._fetched_at
         if self._place != place or fetched_at is None or self._clock() - fetched_at >= OLDEST_SHOWN:
-            return CloudForecast()
+            return CloudForecast(moon=moon)
         hour = sunset.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
         hours = []
         while hour < sunrise:
             percent = cover.get(hour)
             hours.append(CloudHour(start_utc=hour, cloud_percent=None if percent is None else round(percent)))
             hour += timedelta(hours=1)
-        return CloudForecast(hours=hours, fetched_at_utc=fetched_at)
+        return CloudForecast(hours=hours, fetched_at_utc=fetched_at, moon=moon)
 
     def _site(self) -> tuple[float, float] | None:
         """Read the observatory's place from the settings.

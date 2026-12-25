@@ -285,3 +285,15 @@
 .queue-card--past {
     background-color: transparent;
 }
+
+/* The row is as high with its scroll bar as without it. */
+.execution-queue-strip .queue-row > .queue-list {
+    box-sizing: border-box;
+    height: calc(var(--queue-card-height) + 4px + var(--queue-scrollbar-height));
+}
+
+/* The darkness left over takes the rest of the row up to the morning's panel, and keeps the width of
+   a gap card when the cards fill the row. */
+.queue-gap.queue-gap--dark {
+    flex: 1 0 110px;
+}

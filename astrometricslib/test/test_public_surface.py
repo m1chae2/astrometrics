@@ -431,6 +431,8 @@ FRAME_FIELDS = {
         "sky_glow",
         "sensitivity_mag",
         "saturated_fraction",
+        "saturated_star_fraction",
+        "drift_px",
     },
 }
 """The public fields of `FrameRecord`, and of each of its groups (#214)."""

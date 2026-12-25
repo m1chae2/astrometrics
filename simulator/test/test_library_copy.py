@@ -17,7 +17,10 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from astropy import units as u
+from astropy.coordinates import SkyCoord
 
+from astrometricslib import Target
 from simulator import library_copy, path_guard
 from simulator.errors import SimulationUnavailableError
 from simulator.observatory import missing_programs
@@ -499,3 +502,52 @@ def test_nearest_target_id_picks_the_closest_within_the_radius() -> None:
     assert library_copy.nearest_target_id(targets, 3.0, -50.0) is None
     assert library_copy.nearest_target_id([], 1.0, 1.0) is None
     assert library_copy.nearest_target_id(targets, 16.695, 36.46, radius_degrees=0.0001) is None
+
+
+def test_the_offline_catalogs_reach_the_simulated_app_read_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The kind words are the real app's, and no write reaches the user."""
+    if not _overlay_works(tmp_path):
+        pytest.skip("fuse-overlayfs cannot mount here")
+    environment, _library, _stacks = _make_real(tmp_path, nested_stacks=True)
+    environment["ASTROMETRICS_REAL_CACHE_HOME"] = str(tmp_path / "real_cache")
+    catalogs = tmp_path / "real_cache" / "astrometrics" / "catalogs"
+    (catalogs / "openngc").mkdir(parents=True)
+    (catalogs / "openngc" / "NGC.csv").write_text(
+        "Name;Type;RA;Dec;Const;MajAx;MinAx;PosAng;B-Mag\nNGC1432;HII;03:45:49.60;+24:22:04.0;Tau;60.00;;;;\n"
+    )
+    (catalogs / "catalog_answers.db").write_bytes(b"cached answers")
+    before = _fingerprint(catalogs)
+    root = tmp_path / "simulator"
+    root.mkdir()
+
+    report = library_copy.prepare_library_copy(root, real=real_folders(environment))
+    try:
+        # As the launcher starts the backend.
+        monkeypatch.setenv("XDG_CACHE_HOME", str(root / "xdg_cache"))
+        seen = root / "xdg_cache" / "astrometrics" / "catalogs"
+        cluster = Target(
+            id="M 45",
+            sky=SkyCoord(56.87, 24.11, unit="deg"),
+            catalog={"object_type": "OpC", "major_axis": 76.0 * u.arcmin},
+        )
+        assert report["catalogs"] == ["openngc"]
+        assert cluster.kind == "Star cluster with nebula"
+        assert not (seen / "catalog_answers.db").exists()
+        (seen / "openngc" / "NGC.csv").write_text("changed")
+        (seen / "openngc" / "derived.cache").write_text("new")
+    finally:
+        assert library_copy.teardown(root)
+    assert _fingerprint(catalogs) == before
+    assert not (root / "xdg_cache" / "astrometrics" / "catalogs" / "openngc").exists()
+
+
+def test_a_user_with_no_catalogs_gets_none(tmp_path: Path) -> None:
+    """Nothing breaks and nothing is made up."""
+    root = tmp_path / "simulator"
+    root.mkdir()
+
+    assert library_copy.mount_catalogs(tmp_path / "no_cache", root) == []
+    assert not (root / "xdg_cache").exists()
+    assert library_copy.teardown(root)

@@ -86,9 +86,10 @@ class PlanTarget:
     minimum_altitude_deg: float | None = None
     start_at: datetime | None = None
     end_at: datetime | None = None
-    observations: tuple[tuple[str, int, int], ...] = ()
-    """The observations the job holds: each id, the sky pictures its plan asks
-    for in all, and those still missing when it was sent."""
+    observations: tuple[tuple[str, tuple[tuple[int, int, int], ...]], ...] = ()
+    """The observations the job holds: each id with its rows of sky pictures,
+    as their place in the plan, the pictures they ask for in all, and those the
+    job takes."""
     dither_pixels: float | None = None
     """The size of the dither in main camera pixels, if the target dithers."""
     refocus_degc: float | None = None

@@ -26,7 +26,6 @@ The dialog has six tabs on the left: General, Observatory, Equipment, Processing
 | Mount Hostname | The computer name or address where the INDI server runs, as [Monitoring, control and planning](../../observatory/planning_control_review.md#equipment-connection) describes |
 | INDI Port | The port of the INDI server |
 | Remote Pictures Path | The folder on the telescope computer that holds captured frames |
-| Minimum Altitude (deg) and Maximum Altitude (deg) | Altitude limits for observing |
 | Available Filters | Filter names separated by commas. They should match the filters in the wheel |
 | Allow Telescope Commands | Lets the app move the mount and run the camera. See [Telescope command permission](../../observatory/planning_control_review.md#telescope-command-permission). The change takes effect at once, without Save |
 

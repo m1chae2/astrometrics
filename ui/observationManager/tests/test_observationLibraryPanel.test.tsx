@@ -1,7 +1,7 @@
 /**
  * @file test_observationLibraryPanel.test.tsx
  * @description Tests of the Observations panel: tabs with counts, cards, the loading, empty and
- * error states, the set times, the frames taken, and the New Observation search.
+ * error states, the set times, the frames taken, and the Add Target search.
  */
 import React from 'react';
 import { afterEach, describe, it, expect, vi } from 'vitest';
@@ -43,7 +43,6 @@ const visibility = vi.hoisted(() => ({
     error: null as string | null,
 }));
 vi.mock('../hooks/useTargetVisibility', () => ({ useTargetVisibility: () => visibility }));
-vi.mock('../OutlookFacts', () => ({ OutlookFacts: () => <div>Outlook stub</div> }));
 
 /** Renders the panel with defaults that tests override. */
 function renderPanel(overrides: Partial<ObservationLibraryPanelProps> = {}) {
@@ -85,12 +84,11 @@ describe('ObservationLibraryPanel', () => {
         expect(screen.getByText('1 h 30 min')).toBeInTheDocument();
     });
 
-    it('shows what the exposures add in the opened row, and no sentence', async () => {
+    it('shows the exposures of the opened row, and no sentence', async () => {
         renderPanel();
         await userEvent.click(screen.getByRole('tab', { name: /Observations/ }));
-        const arrow = screen.getByRole('button', { name: 'Show the exposures of M 13' });
-        await userEvent.click(arrow);
-        expect(screen.getByText('Outlook stub')).toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: 'Show the exposures of M 13' }));
+        expect(screen.getByRole('table', { name: 'Exposures of M 13' })).toBeInTheDocument();
         expect(screen.queryByText('It has 25 min now.')).not.toBeInTheDocument();
     });
 
@@ -160,19 +158,12 @@ describe('ObservationLibraryPanel', () => {
         expect(onDismissActionError).toHaveBeenCalled();
     });
 
-    it('opens the target search from New Observation and plans the pick', async () => {
-        const props = renderPanel();
-        await userEvent.click(screen.getByRole('button', { name: 'New Observation' }));
-        expect(screen.getByRole('searchbox', { name: 'Search library targets' })).toBeInTheDocument();
-        await userEvent.click(screen.getByRole('button', { name: 'M 82' }));
-        expect(props.onNewObservation).toHaveBeenCalledWith('M_82');
-        expect(screen.queryByRole('searchbox', { name: 'Search library targets' })).not.toBeInTheDocument();
-    });
-
-    it('calls onAddTarget from Add Target', async () => {
+    it('opens one box from Add Target and picks a library target', async () => {
         const props = renderPanel();
         await userEvent.click(screen.getByRole('button', { name: 'Add Target' }));
-        expect(props.onAddTarget).toHaveBeenCalled();
+        await userEvent.click(screen.getByRole('button', { name: 'M 82' }));
+        expect(props.onNewObservation).toHaveBeenCalledWith('M_82');
+        expect(screen.queryByRole('searchbox', { name: 'Target name' })).not.toBeInTheDocument();
     });
 });
 
@@ -197,16 +188,17 @@ describe('ObservationLibraryPanel suggestions and refresh', () => {
         expect(onUndo).toHaveBeenCalled();
     });
 
-    it('offers Plan Again on a past card, which shows its night and whether exposures are missing', async () => {
+    it('offers "Add Observation" on a past row, which shows its night in a column of its own', async () => {
         const onPlanAgain = vi.fn();
         const past = { ...planned, id: 'p3', target_id: 'M 51', night: '2026-10-20', status: 'complete' };
         const partial = { ...past, id: 'p4', night: '2026-10-21', status: 'incomplete' };
         renderPanel({ lists: { suggested: [], planned: [], complete: [partial, past] }, onPlanAgain });
         await userEvent.click(screen.getByRole('tab', { name: /Complete/ }));
-        expect(screen.getByRole('button', { name: 'M 51, 2026-10-20, complete' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'M 51, 2026-10-21, incomplete' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'M 51, complete, Oct 20, 2026' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'M 51, incomplete, Oct 21, 2026' })).toBeInTheDocument();
         expect(screen.getAllByText('Incomplete')).toHaveLength(1);
-        await userEvent.click(screen.getAllByRole('button', { name: 'Plan M 51 again' })[1]);
+        expect(screen.getByText('Oct 20, 2026')).toHaveClass('observation-row__set');
+        await userEvent.click(screen.getAllByRole('button', { name: 'Add Observation, M 51' })[1]);
         expect(onPlanAgain).toHaveBeenCalledWith(past);
     });
 
@@ -214,16 +206,6 @@ describe('ObservationLibraryPanel suggestions and refresh', () => {
         renderPanel({ refreshNotice: 'Suggestions updated: 1 added, 2 removed' });
         const line = screen.getByText('Suggestions updated: 1 added, 2 removed');
         expect(line).toHaveAttribute('aria-live', 'polite');
-    });
-
-    it('calls onRefreshSuggestions from the button on the Observations tab', async () => {
-        const onRefreshSuggestions = vi.fn();
-        renderPanel({ onRefreshSuggestions, refreshStartedText: 'Refresh started. Changes will appear here.' });
-        expect(screen.getByText('Refresh started. Changes will appear here.')).toBeInTheDocument();
-        await userEvent.click(screen.getByRole('button', { name: 'Refresh suggestions' }));
-        expect(onRefreshSuggestions).toHaveBeenCalledTimes(1);
-        await userEvent.click(screen.getByRole('tab', { name: /Complete/ }));
-        expect(screen.queryByRole('button', { name: 'Refresh suggestions' })).not.toBeInTheDocument();
     });
 
     it('moves focus to the next card when the focused card goes away', async () => {
@@ -326,25 +308,27 @@ describe('ObservationLibraryPanel set times and frames taken', () => {
         const clean = { ...past, id: 'p4', night: '2026-10-21', captured: { ...captured, frames_excluded: 0 } };
         renderPanel({ lists: { suggested: [], planned: [], complete: [past, clean] } });
         await userEvent.click(screen.getByRole('tab', { name: /Complete/ }));
-        expect(screen.getByText('121 frames, 1 set aside')).toBeInTheDocument();
-        expect(screen.getByText('121 frames')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'M 81, 2026-10-20, complete, 121 frames, 1 set aside, 1 h' }))
+        expect(screen.getByRole('button', { name: 'M 81, complete, Oct 20, 2026, 121 frames, 1 set aside, 1 h' }))
             .toBeInTheDocument();
+        // The counts stand in the opened row, under the table.
+        expect(screen.queryByText('121 frames, 1 set aside')).not.toBeInTheDocument();
+        await userEvent.click(screen.getAllByRole('button', { name: 'Show the exposures of M 81' })[0]);
+        expect(screen.getByText('121 frames, 1 set aside')).toBeInTheDocument();
     });
 });
 
 describe('ObservationLibraryPanel search and notices', () => {
-    it('returns focus to New Observation when the search closes', async () => {
+    it('returns focus to Add Target when the box closes', async () => {
         renderPanel();
-        await userEvent.click(screen.getByRole('button', { name: 'New Observation' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Add Target' }));
         await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-        await waitFor(() => expect(screen.getByRole('button', { name: 'New Observation' })).toHaveFocus());
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Add Target' })).toHaveFocus());
     });
 
     it('shows an error with Try again when the target list cannot load', async () => {
         targetList.isError = true;
         renderPanel();
-        await userEvent.click(screen.getByRole('button', { name: 'New Observation' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Add Target' }));
         expect(screen.getByRole('alert')).toHaveTextContent('Could not load the target list.');
         await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
         expect(targetList.refetchTargets).toHaveBeenCalled();
@@ -386,16 +370,28 @@ describe('ObservationLibraryPanel search and filters', () => {
         expect(names()).toEqual(['M 81', 'Vega']);
     });
 
-    it('narrows by one kind at a time and by variable, and shows chips only for what there is', async () => {
+    it('narrows by one kind at a time and by variable, and greys a chip with nothing to show', async () => {
         renderPanel({ lists: { suggested: [galaxy], planned: [star], complete: [] } });
-        expect(screen.queryByRole('button', { name: 'Nebulae' })).not.toBeInTheDocument();
+        // A chip with no match is greyed, not removed.
+        expect(screen.getByRole('button', { name: 'Nebulae' })).toBeDisabled();
         const galaxies = screen.getByRole('button', { name: 'Galaxies' });
         await userEvent.click(galaxies);
         expect(names()).toEqual(['M 81']);
-        await userEvent.click(screen.getByRole('button', { name: 'Variable' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Variable stars' }));
         expect(screen.getByText('Nothing matches')).toBeInTheDocument();
         await userEvent.click(galaxies);
         expect(names()).toEqual(['Vega']);
+    });
+
+    it('narrows by both kinds of star at once, and keeps the other tab\'s count', async () => {
+        const both = { ...star, is_variable: true, has_emission_star: true };
+        const past = { ...both, id: 'c1', target_id: 'Sheliak', status: 'complete', night: '2026-10-25' };
+        renderPanel({ lists: { suggested: [galaxy], planned: [star], complete: [past] } });
+        await userEvent.click(screen.getByRole('button', { name: 'Emission stars' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Variable stars' }));
+        expect(screen.getByText('Nothing matches')).toBeInTheDocument();
+        expect(screen.getByRole('tab', { name: /Observations \(0\)/ })).toBeInTheDocument();
+        expect(screen.getByRole('tab', { name: /Complete \(1\)/ })).toBeInTheDocument();
     });
 
     it('shows no chips for a backend that names no kinds', () => {
@@ -403,18 +399,10 @@ describe('ObservationLibraryPanel search and filters', () => {
         expect(screen.queryByRole('group', { name: 'Kind of target' })).not.toBeInTheDocument();
     });
 
-    it('hides with Tonight only what cannot be observed, and orders by name', async () => {
-        Object.assign(visibility, {
-            loaded: true,
-            visibleTargets: [{ id: 'M 81', observable_kind: 'not_tonight' }],
-        });
+    it('orders by name', async () => {
         renderPanel({ lists: { suggested: [galaxy], planned: [star], complete: [] } });
-        await userEvent.click(screen.getByRole('checkbox', { name: 'Tonight' }));
-        expect(names()).toEqual(['Vega']);
-        await userEvent.click(screen.getByRole('checkbox', { name: 'Tonight' }));
         await userEvent.click(screen.getByRole('button', { name: /^Sort:/ }));
         await userEvent.click(screen.getByRole('button', { name: 'Name' }));
         expect(names()).toEqual(['M 81', 'Vega']);
-        Object.assign(visibility, { visibleTargets: [], loaded: false });
     });
 });

@@ -23,7 +23,6 @@ import { Skeleton } from '../../common/components/Skeleton';
 import { calculateLST } from '../utils/siderealTime';
 import { getAltAz } from '../utils/projectionMath';
 import { Button } from '../../common/components/Button';
-import { useOptionalAstrometrics } from '../../common/context/AstrometricsContext';
 import { AlignmentAttempt } from '../../common/types/backendTypes';
 import type { PlacedAlignment } from '../../common/types/planetariumTypes';
 import { AlignmentSection } from './AlignmentPointCard';
@@ -162,12 +161,10 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
   const azimuth = source.azimuth ?? local?.azimuth;
   const hourAngle = source.hourAngle ?? local?.hourAngle;
   const observationEnabled = useDisplayEnabled('Observation Manager');
-  // Tonight's plan cannot change while a session runs or is paused.
-  const isSessionOn = !!useOptionalAstrometrics()?.session?.controlsLocked;
-  const { isWorking, refusal, isInTonight, planTarget, addToTonight, dismissRefusal } = useTargetObservation(
+  const { isWorking, refusal, isAdded, addObservation, dismissRefusal } = useTargetObservation(
     source.name,
     isLibraryTarget,
-    { libraryId: isLibraryTarget ? source.id : undefined, watchesTonight: observationEnabled },
+    { libraryId: isLibraryTarget ? source.id : undefined, watchesList: observationEnabled },
   );
   const astronomyEnabled = useDisplayEnabled('Astronomy Manager');
   const spectralClass = (source.spectralType || 'A').charAt(0).toUpperCase();
@@ -266,28 +263,17 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
           </div>
         )}
 
-        {/* One column with one gap; the two planning buttons share the first row. */}
+        {/* One column with one gap. */}
         <div className="planetarium-info-card__actions" data-testid="planetarium-info-card-actions">
           {observationEnabled && (
-            <div className="planetarium-info-card__planning">
-              <Button
-                fullWidth
-                onClick={() => void planTarget()}
-                disabled={isWorking}
-                aria-disabled={isWorking}
-              >
-                Plan this target
-              </Button>
-              <Button
-                variant="secondary"
-                fullWidth
-                onClick={() => void addToTonight()}
-                disabled={isWorking || isInTonight || isSessionOn}
-                aria-disabled={isWorking || isInTonight || isSessionOn}
-              >
-                {isInTonight ? 'In Tonight' : 'Add to Tonight'}
-              </Button>
-            </div>
+            <Button
+              fullWidth
+              onClick={() => void addObservation()}
+              disabled={isWorking || isAdded}
+              aria-disabled={isWorking || isAdded}
+            >
+              {isAdded ? 'Added' : 'Add Observation'}
+            </Button>
           )}
           {observationEnabled && onToggleFraming && (
             <Button

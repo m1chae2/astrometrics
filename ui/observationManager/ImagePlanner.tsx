@@ -9,6 +9,7 @@ import React, { useState, useEffect } from 'react';
 import { NumberInput } from '../common/components/NumberInput';
 import { PlanItem } from './context/PlanningContext';
 import { filterLabel } from './observationModel';
+import { EXPOSURE_STEPS_S } from './exposureSteps';
 import { FilterType } from '../common/types/backendTypes';
 import { PopoverSelect } from '../common/components/PopoverSelect';
 import { ParameterRow } from '../common/components/ControlLayoutComponents';
@@ -173,7 +174,7 @@ export const ImagePlanner: React.FC<ImagePlannerProps> = ({
                     <NumberInput
                         width="short"
                         min="0.0"
-                        step="0.1"
+                        steps={EXPOSURE_STEPS_S}
                         value={exposure}
                         onChange={(e) => update({ exposure: parseFloat(e.target.value) || 0 })}
                     />
@@ -187,9 +188,12 @@ export const ImagePlanner: React.FC<ImagePlannerProps> = ({
                     />
                 </ParameterRow>
                 <div className="image-planner__buttons">
-                    <Button variant="primary" fit onClick={handleAdd}>{isEditing ? 'Save' : 'Add to List'}</Button>
-                    {isEditing && onRemove && <Button fit onClick={onRemove}>Remove</Button>}
-                    {isEditing && <Button fit onClick={onCancel}>Cancel</Button>}
+                    <Button variant="primary" size={isEditing ? 'small' : 'regular'} fit onClick={handleAdd}>
+                        {isEditing ? 'Save' : 'Add to List'}
+                    </Button>
+                    {/* Small, so the three stay on the fields' line. */}
+                    {isEditing && onRemove && <Button size="small" fit onClick={onRemove}>Remove</Button>}
+                    {isEditing && <Button size="small" fit onClick={onCancel}>Cancel</Button>}
                 </div>
             </div>
             {filterOptions.length === 0 && (

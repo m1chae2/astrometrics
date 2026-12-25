@@ -233,6 +233,8 @@ class FrameQuality(_FramePart, ProductQuality):
             "sensitivity_mag", "Sensitivity", "input", unit="mag (such a star gives 1 electron per second)"
         ),
         QualityLine("saturated_fraction", "Saturated pixels", "input", digits=3, unit="%", scale=100.0),
+        QualityLine("saturated_star_fraction", "Saturated stars", "input", digits=1, unit="%", scale=100.0),
+        QualityLine("drift_px", "Drift", "input", unit="px"),
     )
 
     # How wide the stars look (full width at half maximum): the middle star of
@@ -255,6 +257,13 @@ class FrameQuality(_FramePart, ProductQuality):
     sensitivity_mag: float | None = None
     # The part of the pixels that are saturated, from 0 to 1.
     saturated_fraction: float | None = None
+    # The share of the brightest stars listed (at most 1000) that have
+    # saturated pixels, from 0 to 1. `None` for a spectral frame, and for a
+    # frame measured before this was kept.
+    saturated_star_fraction: float | None = None
+    # How far the stars have moved since the first picture of the session, in
+    # pixels. Nothing measures it yet, so it is always `None`.
+    drift_px: float | None = None
 
     # The version of the method that gave `star_width_px` and
     # `star_roundness` (`STAR_WIDTH_METHOD`). A value stored with no version is

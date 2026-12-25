@@ -96,9 +96,12 @@ class TelescopeNight:
     miscounted: frozenset[str] = frozenset()
     """Targets whose pictures came in the wrong filter: the telescope's count
     of them is not used."""
-    counts: Mapping[str, tuple[int, int]] | None = None
-    """By observation id, the sky frames of its plan and those it has. `None`
-    when which observations were sent is not known; `frames` then serves."""
+    counts: Mapping[str, Mapping[int, int]] | None = None
+    """By observation id, and by a row's place in its plan, the sky frames the
+    row has. `None` when which observations were sent is not known; `frames`
+    then serves."""
+    send_id: str = ""
+    """The id of the send."""
     sent_ids: frozenset[str] | None = None
     """The observations of the send, or `None` when not known."""
     sent_targets: frozenset[str] = frozenset()

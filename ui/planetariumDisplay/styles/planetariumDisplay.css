@@ -772,13 +772,6 @@
   margin-top: var(--space-3);
 }
 
-/* The two planning buttons, side by side in equal halves. */
-.planetarium-info-card__planning {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-2);
-}
-
 
 .planetarium-info-card__refusal {
   margin-top: var(--space-2);

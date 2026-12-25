@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from astrometricslib import JobSummary
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.jobs import registered_job
-from wayfindinglib.analytics.frame_sharing import TargetFrameReader, missing_exposures
+from wayfindinglib.analytics.frame_sharing import TargetFrameReader
 from wayfindinglib.analytics.night_window import coming_dark
 from wayfindinglib.analytics.observation_reading import ObservationReader, current_night
 from wayfindinglib.analytics.remaining_time import OverheadLookup
@@ -227,7 +227,7 @@ class PackageRun:
             if observation.id in self._finished:
                 state.queue.append(self._finished[observation.id])
                 continue
-            missing = missing_exposures(observation, reader.share_of(observation))
+            missing = reader.missing(observation)
             if not missing or observation.skipped_at is not None:
                 continue
             state.queue.append(
@@ -421,10 +421,7 @@ class PackageRun:
         Raises `NotFoundError` if the plan is no longer stored.
         """
         reader = self._reader()
-        skipped = any(
-            item.skipped_at is not None and missing_exposures(item, reader.share_of(item))
-            for item in self._planned(reader)
-        )
+        skipped = any(item.skipped_at is not None and reader.missing(item) for item in self._planned(reader))
         return SKIPPED_ALL if skipped else NOTHING_MISSING
 
     def result(self, job: JobSummary, reason: str) -> ObservationRunResult:

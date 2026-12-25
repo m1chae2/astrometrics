@@ -1095,6 +1095,7 @@ def merge_quality_stamps(existing_target: Target | None, updated_target: Target)
             if stamped.quality._star_width_method is not None:
                 frame.quality.star_width_px = stamped.quality.star_width_px
                 frame.quality.star_roundness = stamped.quality.star_roundness
+                frame.quality.saturated_star_fraction = stamped.quality.saturated_star_fraction
                 frame.quality._star_width_method = stamped.quality._star_width_method
     return existing_target
 

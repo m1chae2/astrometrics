@@ -42,7 +42,7 @@ The status header is visible in every view. It switches views and shows the moun
 
 ## Guiding alert
 
-The app warns when pictures are being taken but the guiding that ran before has stopped. This happens when the guide star is lost during a picture, or when guiding does not come back after the telescope moves to another target. The warning reads "Guiding lost. Check the guide star and the guider." It comes after about a minute of pictures without guiding, in every view. When you are away from the app, a desktop notification is also sent.
+The app warns when pictures are being taken but the guiding that ran before has stopped. This happens when the guide star is lost during a picture, when guiding does not come back after the telescope moves to another target, or when the guide star fails to settle twice in a row. The warning reads "Guiding lost. Check the guide star and the guider." It comes after about a minute of pictures without guiding, in every view. When you are away from the app, a desktop notification is also sent.
 
 Guiding can also run and still spoil the pictures, for example with a calibration made on the other side of the mount. When the guiding error stays far above what your equipment can take for about a minute, the warning reads "Guiding is far off, and the pictures are trailing. Calibrate the guider again."
 

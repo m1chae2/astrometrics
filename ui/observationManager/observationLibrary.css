@@ -8,6 +8,8 @@
 }
 
 .observation-library__body {
+    /* The search, chips and order above the list fit themselves to this width. */
+    container: observation-body / inline-size;
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
@@ -107,25 +109,6 @@
     white-space: nowrap;
 }
 
-/* Refresh sits at the right end of the tab row. Both halves draw the line under the row, so it runs
-   the whole width; in a very narrow column Refresh wraps to its own line. */
-.observation-library__tab-row {
-    display: flex;
-    flex-wrap: wrap;
-}
-
-.observation-library__tab-row > .observation-library__tabs {
-    flex: 1 0 auto;
-}
-
-.observation-library__tab-actions {
-    display: flex;
-    flex: 1 0 auto;
-    align-items: center;
-    justify-content: flex-end;
-    border-bottom: 1px solid var(--grey-light);
-}
-
 .observation-library__status {
     color: var(--text-dim);
     font-size: var(--small-font-size);
@@ -170,17 +153,17 @@
    arrow and X. */
 .observation-row {
     --observation-set-width: 116px;
-    --observation-total-width: 86px;
+    --observation-total-width: 88px;
 }
 
 /* The buttons lie outside the card, so the sizes they share with it are set on the wrapper. */
 .observation-row-wrap {
-    --observation-add-width: 76px;
-    --observation-label-width: 128px;
-    --observation-column-gap: 6px;
+    --observation-add-width: 108px;
+    --observation-label-width: 118px;
+    --observation-column-gap: 4px;
 }
 
-.observation-row--open .card__header {
+.observation-row .card__header {
     display: grid;
     grid-template-columns:
         minmax(72px, 1fr) minmax(0, var(--observation-set-width)) var(--observation-total-width)
@@ -188,7 +171,7 @@
     column-gap: var(--observation-column-gap);
 }
 
-.observation-row--open .card__title {
+.observation-row .card__title {
     grid-area: 1 / 1;
 }
 
@@ -251,7 +234,7 @@
 
 /* A narrow list: when it sets goes under the total time; narrower still, both go under the name. */
 @container observation-list (max-width: 539px) {
-    .observation-row--open .card__header {
+    .observation-row .card__header {
         grid-template-columns:
             minmax(0, 1fr) var(--observation-set-width) var(--observation-add-width) var(--observation-label-width);
     }
@@ -270,7 +253,7 @@
 }
 
 @container observation-list (max-width: 459px) {
-    .observation-row--open .card__header {
+    .observation-row .card__header {
         grid-template-columns:
             minmax(0, 1fr) var(--observation-add-width) var(--observation-label-width);
     }
@@ -287,21 +270,6 @@
     .observation-row__label {
         grid-area: 1 / 3;
     }
-}
-
-/* A past night: its frames, total time and label go to a second line when the name needs the room. */
-.observation-row--complete .card__title {
-    flex-basis: 130px;
-}
-
-.observation-row__meta {
-    display: flex;
-    align-items: center;
-    min-height: 24px;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    margin-left: auto;
-    gap: var(--space-2);
 }
 
 .observation-row__time {
@@ -428,11 +396,11 @@
 
 /* The columns of an open tab's rows: name, when it sets, total time, Add, the chip and the tools. */
 .observation-row-wrap {
-    --observation-label-width: 128px;
+    --observation-label-width: 118px;
     --observation-tools-width: 48px;
 }
 
-.observation-row--open .card__header {
+.observation-row .card__header {
     grid-template-columns:
         minmax(72px, 1fr) minmax(0, var(--observation-set-width)) var(--observation-total-width)
         var(--observation-add-width) var(--observation-label-width) var(--observation-tools-width);
@@ -449,13 +417,8 @@
     gap: var(--space-1);
 }
 
-/* A past night's row has its tools beside Plan Again. */
-.observation-row__tools--complete {
-    display: inline-flex;
-}
-
 @container observation-list (max-width: 539px) {
-    .observation-row--open .card__header {
+    .observation-row .card__header {
         grid-template-columns:
             minmax(0, 1fr) var(--observation-set-width) var(--observation-add-width)
             var(--observation-label-width) var(--observation-tools-width);
@@ -463,7 +426,7 @@
 }
 
 @container observation-list (max-width: 459px) {
-    .observation-row--open .card__header {
+    .observation-row .card__header {
         grid-template-columns:
             minmax(0, 1fr) var(--observation-add-width) var(--observation-label-width)
             var(--observation-tools-width);
@@ -504,36 +467,38 @@
     font-weight: normal;
 }
 
-/* What the exposures add, set apart from their table by a line. */
-.outlook-facts {
-    margin-top: var(--space-2);
-    border-top: 1px solid var(--border-color);
-    font-variant-numeric: tabular-nums;
-}
-
-/* Above the lists: search, "Tonight" and the order, then the chips. Both lines wrap; nothing scrolls. */
+/* Above the lists, one line: the search box, the chips and, at the right end, the order. The search box
+   gives way first; in a list too narrow for all of it the chips take a second line. Nothing scrolls. */
 .list-filters {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-}
-
-.list-filters__line,
-.list-filters__chips,
-.list-filters__end {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-1) var(--space-2);
 }
 
-.list-filters__line {
-    justify-content: space-between;
+.list-filters .list-filters__search {
+    flex: 1 1 140px;
+    width: auto;
+    min-width: 140px;
+    max-width: 250px;
 }
 
-.list-filters__line .list-filters__search {
-    flex: 0 1 250px;
-    min-width: 120px;
+.list-filters__chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+.list-filters__order {
+    margin-left: auto;
+}
+
+@container observation-body (max-width: 699px) {
+    .list-filters__chips {
+        flex: 0 0 100%;
+        order: 1;
+    }
 }
 
 .observation-library__none {
@@ -544,4 +509,39 @@
     padding: var(--space-3);
     color: var(--text-muted);
     font-size: var(--compact-font-size);
+}
+
+/* What was taken on a past night, under its exposure table. */
+.observation-row__frames {
+    padding-top: var(--space-1);
+    color: var(--text-muted);
+}
+
+/* The word that marks the entry for a name the library does not list. */
+.observation-search__new {
+    color: var(--text-muted);
+    font-size: var(--small-font-size);
+}
+
+/* The coordinates of a name nothing knows. */
+.observation-search__position {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+.observation-search__position > span {
+    flex: 0 0 100%;
+    font-size: var(--compact-font-size);
+}
+
+.observation-search__position .observation-search__coordinate {
+    flex: 1 1 140px;
+    width: auto;
+}
+
+/* A past night's date stays on one line. */
+.observation-row--complete .observation-row__slots > .observation-row__set {
+    white-space: nowrap;
 }

@@ -200,3 +200,10 @@
 .badge.status-chip--plain .badge__icon {
     color: var(--white);
 }
+
+/* A chip that nothing matches: greyed in place, with no background of a button that is off. */
+.badge.badge--plain:disabled,
+.badge.badge--plain:disabled:hover {
+    background-color: transparent;
+    opacity: 0.4;
+}

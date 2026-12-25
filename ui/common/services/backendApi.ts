@@ -176,6 +176,7 @@ export interface ActionRegistry {
     "target:list": { payload: Record<string, never>; response: TargetObject[] };
     "target:get": { payload: { target_id?: string; detail?: "full" | "summary" }; response: TargetObject[] | TargetObject | null };
     "target:create": { payload: { target_id: string; ra?: string; dec?: string }; response: TargetObject | null };
+    "target:lookup": { payload: { name: string }; response: import('../types/backendTypes').TargetLookup };
     "target:update": { payload: { target_id: string; updates: Partial<TargetObject> }; response: TargetObject | null };
     "target:delete": { payload: { target_id: string; token?: string }; response: DeleteAnswer | null };
     "target:get_files": { payload: { target_id: string }; response: TargetFileList };
@@ -297,7 +298,6 @@ export interface ActionRegistry {
     "plan:current_package": { payload: Record<string, never>; response: import('../types/backendTypes').ObservationPackage | null };
     "plan:edit_package": { payload: { package_id: string; observation_ids: string[]; expected_revision?: number }; response: import('../types/backendTypes').ObservationPackage };
     "plan:schedule": { payload: Record<string, never>; response: import('../types/backendTypes').ObservationPackage };
-    "plan:get_outlook": { payload: { observation_id: string; exposures?: import('../types/backendTypes').ExposureRequest[] }; response: import('../types/backendTypes').Outlook };
     "plan:get_clouds": { payload: Record<string, never>; response: import('../types/backendTypes').CloudForecast };
     "plan:add_to_tonight": { payload: { observation_id: string }; response: import('../types/backendTypes').ObservationPackage };
     "plan:list_observations": { payload: { status?: string | string[]; target?: string; night?: string; order_by?: 'newest' | 'time' | 'gain'; limit?: number }; response: import('../types/backendTypes').Observation[] };
@@ -374,6 +374,7 @@ export interface ActionRegistry {
     "images:measure_detections": { payload: { path: string }; response: import('../types/backendTypes').FoundStars };
     "images:delete": { payload: { paths: string[]; target_id: string; token?: string }; response: DeleteAnswer };
     "images:last": { payload: { stretch?: boolean }; response: { id: string; min: number; max: number; image_data: string; path: string } | null };
+    "images:last_quality": { payload: Record<string, never>; response: import('../types/backendTypes').ImageQuality | null };
 
     // Calibration
     "calibration:measure_sensor_noise": { payload: { camera_id: string; gain: number; offset: number; binning?: string; temperature_c?: number; exposure_s?: number; telescope?: string; filter_name?: string; save?: boolean }; response: import('../types/backendTypes').SensorNoiseMeasurement };
@@ -589,6 +590,7 @@ const HEAVY_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
     'astronomy:target_data_availability',
     'astronomy:spectral_class_summary',
     'images:last',
+    'images:last_quality',
     'telescope:slew_target',
 ]);
 
@@ -603,7 +605,6 @@ const IDEMPOTENT_READ_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
     'performance:get_limits',
     'plan:current_package',
     'plan:get_clouds',
-    'plan:get_outlook',
     'plan:list_observations',
     'target:get_frame_statuses',
     'processing:stack_summary',

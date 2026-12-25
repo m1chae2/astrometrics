@@ -157,6 +157,9 @@
   --slate-blue-hover: #295d86;    /* primary button on hover */
   --icon-font-size: 18px;         /* the glyph in a square icon button */
   --queue-card-width: 260px;      /* one card of the Execution Queue */
+  --queue-scrollbar-height: 10px; /* kept free under the queue's cards, with or without a scroll bar */
+  --image-planner-height: 178px;  /* the same in every state, so the picture under it never moves */
+  --image-planner-height-wrapped: 222px; /* where the planner is too narrow to keep its buttons beside the fields */
   --queue-card-height: 140px;     /* the same in every state, so the queue never changes height */
   --success-green: #26a269;
   --warning-amber: #f6d32d;

@@ -1,7 +1,7 @@
 /**
  * @module useTargetObservation
- * @fileoverview Gives the Planetarium its planning actions: "Plan this target", "Add to Tonight" and
- * "Send framing to the plan". All work on the waiting observation of the chosen target. When the target
+ * @fileoverview Gives the Planetarium its planning actions: "Add Observation" and "Send framing to the
+ * plan". Neither says for which night. Both work on the open observation of the chosen target. When the target
  * has none, the backend plans it (`plan:create_observation`), and it also adds a missing catalog target
  * to the library. A refusal stays as visible text until the user dismisses it.
  */
@@ -11,8 +11,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { callBackend } from '../../common/services/backendApi';
 import { BackendError } from '../../common/services/backendError';
 import { useToast } from '../../common/hooks/useToast';
-import { OBSERVATIONS_QUERY_KEY, TONIGHT_PACKAGE_QUERY_KEY } from '../../common/queries/observationQueryKeys';
-import type { Framing, Observation, ObservationPackage } from '../../common/types/backendTypes';
+import { OBSERVATIONS_QUERY_KEY } from '../../common/queries/observationQueryKeys';
+import type { Framing, Observation } from '../../common/types/backendTypes';
 
 /** The observation found or made for a target, and whether this call made it. */
 interface EnsuredObservation {
@@ -29,40 +29,21 @@ interface TargetObservationOptions {
    * place of the shown name, which may be a common name such as "Hercules Globular Cluster".
    */
   libraryId?: string;
-  /** Whether to read tonight's package, to tell if the target is in it. */
-  watchesTonight?: boolean;
+  /** Whether to read the target's open observation, to tell if it is added already. */
+  watchesList?: boolean;
 }
 
-/**
- * Reduces a target name the way the library matches ids: spaces, underscores and capital
- * letters do not count.
- *
- * @param name The name or id.
- * @returns The comparison key.
- */
-function libraryKey(name: string): string {
-  return name.toLowerCase().replace(/[ _]/g, '');
-}
+/** The states of an observation that is still in the Observations list or being taken. */
+const OPEN_STATES: Observation['status'][] = ['planned', 'suggested', 'running'];
 
 /**
- * Tells whether a package already holds an observation of one of these names.
+ * Reads the open observations of a target.
  *
- * @param tonight Tonight's package, or null or undefined when there is none or it is not read yet.
- * @param names The names and ids the target goes by.
- * @returns True when an observation's target matches one of them.
+ * @param target The target's name or library id.
+ * @returns Its planned, suggested and running observations.
  */
-function holdsTarget(tonight: ObservationPackage | null | undefined, names: string[]): boolean {
-  const keys = new Set(names.map(libraryKey));
-  return (tonight?.observations ?? []).some((observation) => keys.has(libraryKey(observation.target_id)));
-}
-
-/**
- * Reads tonight's package from the backend.
- *
- * @returns The package, or null when none was made yet.
- */
-function readTonight() {
-  return callBackend('plan:current_package', {}, { silent: true });
+function readOpen(target: string) {
+  return callBackend('plan:list_observations', { target, status: OPEN_STATES }, { silent: true });
 }
 
 /**
@@ -70,14 +51,14 @@ function readTonight() {
  *
  * @param targetName The chosen target's name, or null when none is chosen.
  * @param isLibraryTarget Whether the target is already in the library (only changes the toast words).
- * @param options The library id, and whether to watch tonight's package.
- * @returns The three actions, whether the target is in tonight, the working flag, and the refusal
- *   text with its dismiss function.
+ * @param options The library id, and whether to watch for an open observation.
+ * @returns The two actions, whether the target is added, the working flag, and the refusal text with
+ *   its dismiss function.
  */
 export function useTargetObservation(
   targetName: string | null,
   isLibraryTarget: boolean,
-  { libraryId, watchesTonight = false }: TargetObservationOptions = {},
+  { libraryId, watchesList = false }: TargetObservationOptions = {},
 ) {
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -86,19 +67,18 @@ export function useTargetObservation(
   // Set at once, so a second click cannot start before the screen shows the button as busy.
   const isAddingRef = useRef(false);
   const backendName = libraryId ?? targetName;
-  const { data: tonight } = useQuery({
-    queryKey: TONIGHT_PACKAGE_QUERY_KEY,
-    queryFn: readTonight,
-    enabled: watchesTonight && targetName !== null,
+  const { data: open } = useQuery({
+    // Under the observations key, so every change to an observation reads it again.
+    queryKey: [...OBSERVATIONS_QUERY_KEY, 'open-of', backendName],
+    queryFn: () => readOpen(backendName as string),
+    enabled: watchesList && backendName !== null,
   });
-  const targetNames = [targetName, libraryId].filter((name): name is string => Boolean(name));
-  const isInTonight = holdsTarget(tonight, targetNames);
+  const isAdded = (open?.length ?? 0) > 0;
 
-  /** Finds the target's waiting plan or suggestion, or plans it. Throws what the backend refuses with. */
+  /** Finds the target's open observation, or plans it. Throws what the backend refuses with. */
   const ensureObservation = useCallback(async (target: string): Promise<EnsuredObservation> => {
-    const waiting = await callBackend(
-      'plan:list_observations', { target, status: ['planned', 'suggested'] }, { silent: true },
-    );
+    // Read again just before writing: another window may have added it.
+    const waiting = await readOpen(target);
     const existing = waiting.find((candidate) => candidate.status === 'planned') ?? waiting[0];
     if (existing) return { observation: existing, wasCreated: false };
     const created = await callBackend('plan:create_observation', { target }, { silent: true });
@@ -106,56 +86,28 @@ export function useTargetObservation(
     return { observation: created, wasCreated: true };
   }, [queryClient]);
 
-  /** Plans the target, or says it is planned or suggested already. */
-  const planTarget = useCallback(async (): Promise<void> => {
-    if (targetName === null || backendName === null || isWorking) return;
-    setIsWorking(true);
-    setRefusal(null);
-    try {
-      const { observation, wasCreated } = await ensureObservation(backendName);
-      if (!wasCreated) {
-        toast.show(`${targetName} is ${observation.status} already`, 'info');
-      } else if (isLibraryTarget) {
-        toast.show(`Planned ${targetName}`, 'success');
-      } else {
-        toast.show(`${targetName} is now a library target and is planned`, 'success');
-      }
-    } catch (error) {
-      setRefusal(`Could not plan ${targetName}: ${(error as Error).message}`);
-    } finally {
-      setIsWorking(false);
-    }
-  }, [targetName, backendName, isWorking, isLibraryTarget, ensureObservation, toast]);
-
-  /**
-   * Puts the target in tonight's package, planning it first when needed. A target that is in
-   * the package is left alone: adding it again would plan it a second time.
-   */
-  const addToTonight = useCallback(async (): Promise<void> => {
+  /** Puts the target in the Observations list. One that has an open observation is left alone. */
+  const addObservation = useCallback(async (): Promise<void> => {
     if (targetName === null || backendName === null || isWorking || isAddingRef.current) return;
     isAddingRef.current = true;
     setIsWorking(true);
     setRefusal(null);
     try {
-      // Read again just before writing: another window may have added it.
-      const current = await readTonight();
-      if (holdsTarget(current, [targetName, backendName])) {
-        queryClient.setQueryData(TONIGHT_PACKAGE_QUERY_KEY, current);
-        return;
+      const { wasCreated } = await ensureObservation(backendName);
+      if (!wasCreated) {
+        void queryClient.invalidateQueries({ queryKey: OBSERVATIONS_QUERY_KEY });
+      } else if (isLibraryTarget) {
+        toast.show(`Added ${targetName}`, 'success');
+      } else {
+        toast.show(`${targetName} is now a library target and is added`, 'success');
       }
-      const { observation } = await ensureObservation(backendName);
-      const saved = await callBackend('plan:add_to_tonight', { observation_id: observation.id }, { silent: true });
-      queryClient.setQueryData(TONIGHT_PACKAGE_QUERY_KEY, saved);
-      void queryClient.invalidateQueries({ queryKey: OBSERVATIONS_QUERY_KEY });
-      const count = saved.observations?.length ?? 0;
-      toast.show(`Added ${targetName} to tonight (${count} ${count === 1 ? 'target' : 'targets'})`, 'success');
     } catch (error) {
-      setRefusal(`Could not add ${targetName} to tonight: ${(error as Error).message}`);
+      setRefusal(`Could not add ${targetName}: ${(error as Error).message}`);
     } finally {
       isAddingRef.current = false;
       setIsWorking(false);
     }
-  }, [targetName, backendName, isWorking, ensureObservation, queryClient, toast]);
+  }, [targetName, backendName, isWorking, isLibraryTarget, ensureObservation, queryClient, toast]);
 
   /** Writes the framing to the target's plan, planning the target first when needed. */
   const sendFraming = useCallback(async (framing: Framing): Promise<void> => {
@@ -188,5 +140,5 @@ export function useTargetObservation(
 
   const dismissRefusal = useCallback(() => setRefusal(null), []);
 
-  return { isWorking, refusal, isInTonight, planTarget, addToTonight, sendFraming, dismissRefusal };
+  return { isWorking, refusal, isAdded, addObservation, sendFraming, dismissRefusal };
 }

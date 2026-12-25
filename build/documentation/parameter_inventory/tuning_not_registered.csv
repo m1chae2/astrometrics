@@ -17,3 +17,4 @@ wayfindinglib/tasks/control_tasks/night_darks.py,_STORED_DARKS,"Set from the noi
 wayfindinglib/tasks/control_tasks/ekos_dither.py,_SETTLE_EXPOSURES,"Design estimate, not measured; to be declared once the settle times of real dithers are measured"
 wayfindinglib/tasks/control_tasks/ekos_dither.py,_LONGEST_SETTLE_SECONDS,"Design estimate, not measured; to be declared once the settle times of real dithers are measured"
 wayfindinglib/tasks/control_tasks/ekos_dither.py,_USUAL_GUIDE_EXPOSURE_SECONDS,"Design estimate, not measured; to be declared once the settle times of real dithers are measured"
+wayfindinglib/drivers/phd2/phd2_events.py,FAILED_SETTLES_LOST,"Design choice: one failed settle can be a gust; to be declared once judged on real nights"

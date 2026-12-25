@@ -16,7 +16,6 @@ interface ObservatoryFormProps {
 }
 
 const TELESCOPE_SECTION = 'Observatory.Telescope';
-const CONSTRAINTS_SECTION = 'Observatory.Constraints';
 const FILTERS_SECTION = 'Observatory.Filters';
 
 export const ObservatoryForm: React.FC<ObservatoryFormProps> = ({
@@ -57,24 +56,6 @@ export const ObservatoryForm: React.FC<ObservatoryFormProps> = ({
                         disabled={loadingConfig}
                     />
                 </label>
-            </div>
-
-            <div className="settings__divider">
-                <h4>Altitude Constraints</h4>
-                <SettingsRow label="Minimum Altitude (deg)" isInput>
-                    <TextInput
-                        value={String(configData[CONSTRAINTS_SECTION]?.['min_altitude'] ?? '')}
-                        onChange={(e) => handleConfigChange(CONSTRAINTS_SECTION, 'min_altitude', e.target.value)}
-                        disabled={loadingConfig}
-                    />
-                </SettingsRow>
-                <SettingsRow label="Maximum Altitude (deg)" isInput>
-                    <TextInput
-                        value={String(configData[CONSTRAINTS_SECTION]?.['max_altitude'] ?? '')}
-                        onChange={(e) => handleConfigChange(CONSTRAINTS_SECTION, 'max_altitude', e.target.value)}
-                        disabled={loadingConfig}
-                    />
-                </SettingsRow>
             </div>
 
             <div className="settings__divider">

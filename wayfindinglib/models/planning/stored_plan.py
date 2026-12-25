@@ -92,9 +92,17 @@ class StoredObservation(BaseModel):
         default=None,
         description="When the user ended this target for good tonight. No later run takes it.",
     )
-    skip_counts: tuple[int, int] | None = Field(
+    telescope_rows: dict[int, int] | None = Field(
         default=None,
-        description="At the skip: the frames of the target the telescope was asked for, and had taken.",
+        description="By a row's place in the plan, the frames the telescope's count stands for: those "
+        "from before the send and those taken since. `None` once the library alone counts.",
+    )
+    telescope_send: str | None = Field(
+        default=None, description="The id of the latest send to the telescope that held this observation."
+    )
+    telescope_settled: bool = Field(
+        default=False,
+        description="Set once that send's frames were downloaded, so its count is no longer kept.",
     )
     job_id: str | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))

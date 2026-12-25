@@ -17,10 +17,14 @@ import './observationManager.css';
 import { Skeleton } from '../common/components/Skeleton';
 /**
  * Shows the last picture.
- * @param props ``actions`` are buttons for the panel's head, left of the stretch select.
+ * @param props ``actions`` are buttons for the panel's head, left of the stretch select; ``onPicture``
+ * is told the file of the picture shown.
  * @return The panel.
  */
-export const LastImageViewer: React.FC<{ actions?: React.ReactNode }> = ({ actions = null }) => {
+export const LastImageViewer: React.FC<{
+    actions?: React.ReactNode;
+    onPicture?: (path: string) => void;
+}> = ({ actions = null, onPicture }) => {
     const [imageData, setImageData] = useState<string | null>(null);
     const [displayMode, setDisplayMode] = useState<DisplayMode>(DEFAULT_DISPLAY_MODE);
     // The FITS file itself, read in Linear mode so the viewer holds its pixel values.
@@ -39,6 +43,7 @@ export const LastImageViewer: React.FC<{ actions?: React.ReactNode }> = ({ actio
             const data = await fetchLastImage(true);
             if (data && read === newestRead.current) {
                 setImageData(data.image_data);
+                onPicture?.(data.path);
                 setFacts(lastImageFacts(data.headers ?? [], data.id));
                 setFitsFile(displayMode === 'linear' ? await fetchFitsFileByPath(data.path) : null);
             }
@@ -47,7 +52,7 @@ export const LastImageViewer: React.FC<{ actions?: React.ReactNode }> = ({ actio
         } finally {
             setLoading(false);
         }
-    }, [displayMode]);
+    }, [displayMode, onPicture]);
 
     // Initial load
     useEffect(() => {

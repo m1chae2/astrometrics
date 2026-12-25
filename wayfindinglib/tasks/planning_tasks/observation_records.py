@@ -583,7 +583,7 @@ def update_observation(
             stored.plan = _plan(merged)
             if stored.plan.exposures != exposures:
                 # The telescope's counts were for the rows as they were.
-                stored.skip_counts = None
+                stored.telescope_rows, stored.telescope_send = None, None
         if "configuration" in changes:
             configuration = changes["configuration"]
             stored.configuration_id = None if configuration is None else configuration.id

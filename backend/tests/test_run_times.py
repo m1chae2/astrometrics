@@ -275,3 +275,32 @@ def test_a_set_start_that_has_passed_is_no_reason_for_before_dark() -> None:
     times = run_times([passed], NOW, is_running=False, dark_starts=dusk, dark_ends=dawn)
 
     assert times["a"].problem_kind is None
+
+
+@pytest.mark.parametrize(
+    ("values", "start_min", "why"),
+    [
+        ({"sky": _sky(dark_from=200)}, 195, "darkness"),
+        ({"sky": _sky(rises_at=200)}, 200, "altitude"),
+        ({"timing": "START_AT", "timing_at": NOW + timedelta(minutes=200)}, 195, "start_time"),
+    ],
+)
+def test_a_session_that_waits_shows_the_wait_and_then_the_setup(
+    values: dict[str, object], start_min: int, why: str
+) -> None:
+    """For dusk, a low target or a set time: a gap, not a setup under way."""
+    dusk = NOW + timedelta(minutes=200) if why == "darkness" else NOW
+    job = _job("a", 30, setup_s=300.0, **values)
+
+    times = run_times([job], NOW, is_running=True, dark_starts=dusk, dark_ends=NOW + timedelta(hours=10))
+    events = night_events(["a"], times, running_id="a", step="Waiting", is_running=True, now=NOW)
+
+    start = times["a"].start
+    assert abs(start - (NOW + timedelta(minutes=start_min))) < timedelta(minutes=10)
+    assert (times["a"].wait_kind, times["a"].wait_until) == (why, start)
+    assert times["a"].pictures_from == start + timedelta(seconds=300)
+    assert [(event.kind, event.state, event.step) for event in events] == [
+        ("gap", "running", None),
+        ("setup", "next", None),
+        ("target", "next", None),
+    ]

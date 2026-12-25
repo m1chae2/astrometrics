@@ -104,6 +104,13 @@ SETTLE_FALLBACK_SECONDS = 30.0
 comes, in seconds. PHD2 sends none when the guiding was started in its own
 window."""
 
+FAILED_SETTLES_LOST = 2
+"""Failed settles in a row after which guiding counts as lost. One alone can
+be a gust of wind."""
+
+FAILED_SETTLE_KEPT_SECONDS = 600.0
+"""How long the failed settles of a guider that has stopped are told."""
+
 _SETTLE_EVENTS = frozenset({"StartGuiding", "SettleBegin", "Settling", "GuidingDithered"})
 _CALIBRATION_EVENTS = frozenset({"StartCalibration", "Calibrating", "CalibrationComplete"})
 _STOP_EVENTS = frozenset({
@@ -137,6 +144,8 @@ class GuideStateTracker:
         self._settled_from: float | None = None
         self._lost_since: float | None = None
         self._calibration_step = 0.0
+        self._failed_settles = 0
+        self._failed_at = 0.0
 
     def observe(self, event: dict[str, Any], now: float | None = None) -> None:
         """Take in one event.
@@ -151,6 +160,9 @@ class GuideStateTracker:
         now = time.time() if now is None else now
         name = event.get("Event")
         with self._lock:
+            if name == "Version":
+                # A new connection to PHD2 starts afresh.
+                self._failed_settles = 0
             if name == "AppState":
                 state = str(event.get("State"))
                 self._running = _APP_STATES.get(state)
@@ -160,6 +172,9 @@ class GuideStateTracker:
             elif name in _STOP_EVENTS:
                 self._running = self._settled_from = self._lost_since = None
             elif name in _CALIBRATION_EVENTS:
+                if name == "CalibrationComplete":
+                    # A new calibration is what a failing settle asks for.
+                    self._failed_settles = 0
                 self._running = "calibrating"
                 self._calibration_step = now
                 self._settled_from = self._lost_since = None
@@ -168,6 +183,11 @@ class GuideStateTracker:
                 self._settled_from = now
             elif name == "SettleDone":
                 self._settled_from = None
+                if event.get("Status"):
+                    self._failed_settles += 1
+                    self._failed_at = now
+                else:
+                    self._failed_settles = 0
             elif name in ("StarLost", "LockPositionLost"):
                 if self._lost_since is None:
                     self._lost_since = now
@@ -190,10 +210,16 @@ class GuideStateTracker:
         -------
         state : `str` or `None`
             ``"calibrating"``, ``"settling"``, ``"guiding"``, ``"lost"``, or
-            `None` when it does not guide.
+            `None` when it does not guide. ``"lost"`` also after
+            `FAILED_SETTLES_LOST` failed settles in a row, whether it was a
+            dither or a start of guiding, until one succeeds.
         """
         now = time.time() if now is None else now
         with self._lock:
+            if self._failed_settles >= FAILED_SETTLES_LOST and (
+                self._running is not None or now - self._failed_at <= FAILED_SETTLE_KEPT_SECONDS
+            ):
+                return "lost"
             if self._running is None:
                 return None
             if self._lost_since is not None and now - self._lost_since > LOST_AFTER_SECONDS:

@@ -2,7 +2,7 @@
  * @file test_observationManagerDisplay.test.tsx
  * @description Tests of the whole Observation Manager display with the backend mocked: the layout
  * (queue on top; no Target Status, Mosaic Planner or Calibration Library), the observation
- * lists, New Observation planning a target, adding to tonight only once, edits saving with the revision, and tonight's package.
+ * lists, Add Target planning a target, adding to tonight only once, edits saving with the revision, and tonight's package.
  */
 import { BackendError } from '../../common/services/backendError';
 import React from 'react';
@@ -31,6 +31,7 @@ vi.mock('../../common/context/AstrometricsContext', () => ({
     useAstrometrics: () => ({ activeJobs: [], processing: [], connected: true, hasSystemState: true }),
     useOptionalAstrometrics: () => undefined,
 }));
+vi.mock('../ImageQualityPanel', () => ({ ImageQualityPanel: () => null }));
 vi.mock('../LastImageViewer', () => ({ LastImageViewer: () => <div>Last Image stub</div> }));
 vi.mock('../../common/hooks/useTargetListLogic', () => ({
     useTargetListLogic: () => ({
@@ -64,9 +65,9 @@ function renderDisplay() {
     );
 }
 
-/** Picks M 31 in the New Observation search. */
+/** Picks M 31 in the Add Target search. */
 async function pickNewTarget() {
-    await userEvent.click(screen.getByRole('button', { name: 'New Observation' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add Target' }));
     await userEvent.click(screen.getByRole('button', { name: 'M 31' }));
 }
 
@@ -78,7 +79,7 @@ describe('ObservationManager display', () => {
         const { container } = renderDisplay();
         const queue = container.querySelector('.observation-manager__queue') as HTMLElement;
         const body = container.querySelector('.observation-manager__body') as HTMLElement;
-        expect(queue).toHaveTextContent('Execution Queue');
+        expect(queue).toHaveTextContent('Observation Schedule');
         expect(queue.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         expect(screen.queryByText('Target Status')).not.toBeInTheDocument();
         expect(screen.queryByText('Mosaic Planner')).not.toBeInTheDocument();
@@ -148,7 +149,7 @@ describe('ObservationManager display', () => {
         expect(await screen.findByRole('alert')).toHaveTextContent('revision conflict');
     });
 
-    it('plans the target picked under New Observation', async () => {
+    it('plans the target picked under Add Target', async () => {
         answerBackend();
         renderDisplay();
         await screen.findByRole('button', { name: /^M 81, planned/ });

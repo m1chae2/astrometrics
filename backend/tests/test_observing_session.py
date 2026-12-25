@@ -8,7 +8,7 @@ library's place.
 
 import contextlib
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -17,6 +17,7 @@ import pytest
 
 from astrometricslib.exceptions import ConflictError, HardwareError, PermissionDeniedError
 from astrometricslib.jobs import registered_job
+from backend.services.observatory import target_imaging_executor
 from backend.services.observatory.session_rules import (
     SessionState,
     is_locked_command,
@@ -376,7 +377,7 @@ def test_a_handed_over_night_is_not_over_when_run_returns() -> None:
             An accepted night.
         """
         observatory.state = "running"
-        return SimpleNamespace(outcome="ran", reason="The telescope has the plan.")
+        return SimpleNamespace(outcome="ran", reason="")
 
     observatory.run = run
     executor = _executor(observatory)
@@ -829,9 +830,7 @@ def test_a_start_with_only_darks_left_shows_the_darks_at_once() -> None:
     assert (state.target_name, state.target_id, state.step) == ("Darks", None, "waiting")
 
 
-@pytest.mark.parametrize(
-    ("phase", "message"), [("idle", "The darks were not taken."), ("done", "The darks are taken.")]
-)
+@pytest.mark.parametrize(("phase", "message"), [("idle", "The darks were not taken.")])
 def test_what_became_of_the_darks_reaches_the_screen(phase: str, message: str) -> None:
     """The library's sentence is passed on as it is."""
     observatory = _Observatory(phase)
@@ -885,3 +884,115 @@ def test_a_plan_change_during_a_read_leaves_the_read_its_time() -> None:
 
     assert isinstance(executor._package_read[0], float)
     assert executor._read_at is None
+
+
+@pytest.mark.parametrize(("state", "is_going"), [("running", True), ("paused", True), ("idle", False)])
+def test_a_session_is_going_while_it_runs_or_is_paused(state: str, is_going: bool) -> None:
+    """The nightly refresh waits for it."""
+    executor = _executor(_Observatory(state))
+    executor.get_status()
+
+    assert executor.is_session_going() is is_going
+
+
+def test_from_the_press_of_start_the_session_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """While the plan is read and sent, not idle or offline; no second send."""
+    monkeypatch.setattr(target_imaging_executor, "START_WAIT_SECONDS", 0.05)
+    observatory = _Observatory("done")
+    release = threading.Event()
+    seen: list[str] = []
+
+    def run(package: Any) -> Any:
+        """Stay busy, as while Ekos connects.
+
+        Returns
+        -------
+        result : `SimpleNamespace`
+            An accepted night.
+        """
+        observatory._call("run")
+        release.wait(timeout=5.0)
+        observatory.state = "running"
+        return SimpleNamespace(outcome="ran", reason="")
+
+    observatory.run = run
+    executor = _executor(observatory, telescope_service=_telescope("Disconnected"))
+    read = executor._session_package
+
+    def slow_read() -> Any:
+        """Look at the state while the plan is being read.
+
+        Returns
+        -------
+        package : `SimpleNamespace`
+            Tonight's package.
+        """
+        if executor._library.is_starting and not seen:
+            seen.append(executor._publish()["state"])
+        return read()
+
+    monkeypatch.setattr(executor, "_session_package", slow_read)
+
+    first = executor.begin_imaging()
+    second = executor.begin_imaging()
+    release.set()
+    executor._library._thread.join(timeout=5.0)
+
+    assert seen == ["running"]
+    assert (first["state"], first["can"]["start"]) == ("running", False)
+    assert second["state"] == "running"
+    assert observatory.calls.count("run") == 1
+    assert executor.get_status()["state"] == "running"
+
+
+def test_a_new_start_times_the_target_anew(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The time of the send before belongs to another job."""
+    monkeypatch.setattr(target_imaging_executor, "START_WAIT_SECONDS", 0.05)
+    executor = _executor(_Observatory("idle"))
+    earlier = datetime.now(UTC) - timedelta(hours=1)
+    executor._on_target = ("M 81", earlier)
+
+    executor.begin_imaging()
+    executor._library._thread.join(timeout=5.0)
+
+    assert executor._on_target[1] > earlier
+
+
+def test_a_target_that_waits_is_not_timed_until_it_sets_up() -> None:
+    """Waiting for dark is neither time on the target nor setup."""
+    observatory = _Observatory("running")
+    steps = ["waiting"]
+    answer = observatory.get_status
+
+    def get_status(*, parts: list[str]) -> Any:
+        """Report the step of the test.
+
+        Returns
+        -------
+        status : `SimpleNamespace`
+            The part.
+        """
+        status = answer(parts=parts)
+        if parts == ["session"]:
+            status.session.step = steps[-1]
+        return status
+
+    observatory.get_status = get_status
+    executor = _executor(observatory)
+    executor.get_status()
+    assert executor._on_target == ("M 81", None)
+
+    steps.append("moving")
+    executor.get_status()
+    began = executor._on_target[1]
+    assert began is not None
+
+    steps.append("waiting")
+    executor.get_status()
+    assert executor._on_target == ("M 81", began)
+
+    clock = SetupClock()
+    clock.observe("M 81", "waiting", 0.0)
+    clock.observe("M 81", "moving", 7200.0)
+    clock.observe("M 81", "imaging", 7500.0)
+    assert clock.taken_s == pytest.approx(300.0)

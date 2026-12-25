@@ -40,6 +40,7 @@ if TYPE_CHECKING:
 
     from astrometricslib import Target
     from wayfindinglib.api.observatory.context import ControlContext
+    from wayfindinglib.drivers.butler import PlanRecords
 
 __all__ = [
     "FOLDER_KINDS",
@@ -235,6 +236,39 @@ def _calibration_folder(context: ControlContext, kind: str) -> str:
     raise NotFoundError(f"No {kind} folder on the observatory computer.")
 
 
+def _settle_counts(context: ControlContext, target_names: Iterable[str]) -> None:
+    """Let the library alone count, once a night's frames are all in it.
+
+    The telescope's count stands in for frames that are not downloaded yet. A
+    copy made after the night brings every frame there is, so one that never
+    arrived, or turns out bad, can then be taken again.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the storage and the session.
+    target_names : `~collections.abc.Iterable` [`str`]
+        The targets that were copied.
+    """
+    memory = context.night_session
+    reading = memory.reading
+    # Only when the telescope is known to have ended its night.
+    if reading is None or reading.frames or reading.current_target_id or memory.active:
+        return
+    if memory.connecting or memory.dither_sending or memory.ending:
+        return
+    wanted = set(target_names)
+
+    def mark(records: PlanRecords) -> None:
+        """Drop the counts of the copied targets."""
+        for item in records.observations.values():
+            if item.target_id in wanted and item.telescope_rows is not None:
+                item.telescope_rows, item.telescope_settled = None, True
+                item.revision += 1
+
+    context.butler.change_plan(mark)
+
+
 def _record_observations(context: ControlContext, target_names: Iterable[str]) -> None:
     """Give the nights of the new frames an observation, where they have none.
 
@@ -309,6 +343,7 @@ def download_frames(
             tasks.sync_all_remote_folders(context, job.info if job is not None else None)
         )
         _record_observations(context, result.succeeded or [])
+        _settle_counts(context, result.succeeded or [])
         return result
     folder = target.id if target is not None else _calibration_folder(context, kind or "")
     if dry_run:
@@ -317,6 +352,8 @@ def download_frames(
         result = FrameDownloadResult.model_validate(_sync_folder(context, folder, files, dry_run, force))
         if target is not None:
             _record_observations(context, [target.id])
+            if result.success:
+                _settle_counts(context, [target.id])
         return result
 
 

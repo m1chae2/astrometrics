@@ -41,7 +41,6 @@ from astrometricslib import Target
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
 from backend.services.observatory.kept_reads import KeptReads
-from backend.services.observatory.outlook import Outlook, outlook
 from backend.services.observatory.plan_views import NightEvent, NightMoon, label_observation, label_package
 from backend.services.observatory.run_times import Job, PastRun, SkySample, night_events, run_times
 from backend.services.observatory.setup_clock import running_first
@@ -50,9 +49,6 @@ from backend.services.subject_resolver import SubjectResolver
 from wayfindinglib import DitherConfig, ExposureRequest, Framing, Observation, ObservationPackage
 
 logger = logging.getLogger(__name__)
-
-OUTLOOKS_KEPT = 64
-"""How many answers about what exposures would add are kept."""
 
 SKY_STEP_MINUTES = 10.0
 """The spacing of the altitudes a day is looked at with."""
@@ -335,7 +331,6 @@ class PlanService:
             Gives the filters of the equipment in use. Without it, or with
             none set, filters are not checked.
         """
-        self._outlooks: dict[tuple, Outlook] = {}
         self._target_facts = TargetFacts(getattr(wayfinder, "astrometrics", None))
         self.wayfinder = wayfinder
         self._available_filters = available_filters
@@ -631,7 +626,8 @@ class PlanService:
         earlier = _before(package.observations, unfinished[0]) if unfinished else None
         if earlier is not None and earlier.target_id == progress.target_id and began is not None:
             ended = getattr(getattr(earlier, "captured", None), "ended_at", None)
-            if ended is not None and earlier not in unfinished:
+            # One that ended before this start was of an earlier send.
+            if ended is not None and ended > began and earlier not in unfinished:
                 began, done_s = ended, 0.0
         sky = self._sky_samples([item.target_id for item in package.observations])
         lowest = self._lowest_altitude_deg()
@@ -729,6 +725,19 @@ class PlanService:
             )
             for event in events
         ]
+
+    def night_moon(self) -> NightMoon | None:
+        """Give the Moon of the night that the plan shows.
+
+        It comes from the report that gives the night its times, so it is
+        worked out once for each night, with or without a plan.
+
+        Returns
+        -------
+        moon : `NightMoon` or `None`
+            As the package's. `None` when the site is not known.
+        """
+        return self._night_moon(self._night_times(datetime.now(UTC)))
 
     def night_times(self) -> dict[str, datetime]:
         """Give the Sun's times of the night that the plan shows.
@@ -1291,48 +1300,6 @@ class PlanService:
         observation = observations.update(observation, **changes)
         self._announce_observation(observation, status or "edited")
         return label_observation(observation)
-
-    def get_outlook(self, observation_id: str, exposures: list[dict] | None = None) -> Outlook:
-        """Say what an observation's picture rows would add to its target.
-
-        It is worked out only for the observation the app has opened, so that
-        reading the plan stays quick.
-
-        Parameters
-        ----------
-        observation_id : `str`
-            The observation.
-        exposures : `list` [`dict`], optional
-            The rows as the app shows them now. Left out, the stored ones.
-
-        Returns
-        -------
-        outlook : `Outlook`
-            One line for each filter.
-        """
-        observation = self._observation(observation_id)
-        requests = (
-            [ExposureRequest.model_validate(row) for row in exposures]
-            if exposures is not None
-            else observation.plan.exposures
-        )
-        rows = tuple(
-            (str(getattr(row.filter, "value", row.filter) or ""), float(row.exposure_s), int(row.count))
-            for row in requests
-            if str(getattr(row.frame_type, "value", row.frame_type)).upper() == "LIGHT"
-        )
-        astrometrics = self.wayfinder.astrometrics
-        target = astrometrics.targets.get(observation.target_id)
-        stacks = tuple(
-            (stack.configuration_id, str(stack.filter), stack.created_at)
-            for stack in getattr(target, "stacks", None) or []
-        )
-        key = (observation.target_id, observation.configuration_id, rows, stacks)
-        if key not in self._outlooks:
-            if len(self._outlooks) >= OUTLOOKS_KEPT:
-                self._outlooks.pop(next(iter(self._outlooks)))
-            self._outlooks[key] = outlook(astrometrics, target, observation.configuration_id, rows)
-        return self._outlooks[key]
 
     def add_to_tonight(self, observation_id: str) -> ObservationPackage:
         """Put an observation at the end of tonight's package.

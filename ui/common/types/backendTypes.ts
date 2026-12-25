@@ -2507,13 +2507,6 @@ export interface ObservationPackage {
 }
 
 /**
- * What an observation's exposures would add, one line for each filter.
- */
-export interface Outlook {
-  lines?: OutlookLine[];
-}
-
-/**
  * The cloud of the planned night, hour by hour.
  */
 export interface CloudForecast {
@@ -2521,6 +2514,40 @@ export interface CloudForecast {
   hours?: CloudHour[];
   /** When the forecast was had. `None` with no hours. */
   fetched_at_utc?: string | null;
+  /** The Moon that night. `None` when the site is not known. */
+  moon?: NightMoon | null;
+}
+
+/**
+ * The newest picture's quality, each value with whether it is off.
+ */
+export interface ImageQuality {
+  /** The picture's file, as Last Image reads it. */
+  path: string;
+  /** The width of the stars. */
+  star_width_arcsec?: number | null;
+  star_width_is_off?: boolean;
+  /** How far the stars moved since the session's first picture. */
+  drift_px?: number | null;
+  drift_is_off?: boolean;
+  /** The share of the brightest stars listed that have saturated pixels. */
+  saturated_stars_percent?: number | null;
+  saturated_stars_is_off?: boolean;
+  /** How much the camera's read noise adds to the noise. `None` when that noise was not measured at the frame's setting. */
+  camera_noise_percent?: number | null;
+  camera_noise_is_off?: boolean;
+  /** One word on the picture. `None` for now. */
+  verdict?: string | null;
+}
+
+/**
+ * What a typed name means, before a target is made of it.
+ */
+export interface TargetLookup {
+  /** The library target the name means. `None` when there is none. */
+  target_id?: string | null;
+  /** Whether a target can be made from the name alone: its position is known or it moves. */
+  found?: boolean;
 }
 
 /**
@@ -2561,6 +2588,8 @@ export interface Observation {
   target_kinds?: string[];
   /** The target is a known variable star, or a variable star was found in its field. */
   is_variable?: boolean;
+  /** Your spectra found a star with emission lines in the target's field, or the target is such a star. A possible line counts; a glowing nebula does not. */
+  has_emission_star?: boolean;
   /** Why the night left it behind, in a word or two, such as "Skipped". `None` otherwise. */
   left_out_label?: string | null;
   /** When it is expected to start. `None` outside tonight's package and when done. */
@@ -3488,21 +3517,6 @@ export interface NightMoon {
 }
 
 /**
- * What the exposures through one filter would add.
- */
-export interface OutlookLine {
-  filter?: string | null;
-  /** In the stack now. `None` with no stack. */
-  have_s?: number | null;
-  /** In the stack after these exposures, or their time with no stack. */
-  with_s: number;
-  /** ``range``: between `low` and `high` percent less noise. ``under``: under `high` percent. ``first``: no stack yet. `None`: not said, because the exposures are of another length. */
-  result?: any | null;
-  low?: number | null;
-  high?: number | null;
-}
-
-/**
  * The cloud of one hour of the night.
  */
 export interface CloudHour {
@@ -4223,6 +4237,7 @@ export const RPC_METHODS = [
   "target:list",
   "target:get",
   "target:create",
+  "target:lookup",
   "target:update",
   "target:delete",
   "target:add_data",
@@ -4270,13 +4285,13 @@ export const RPC_METHODS = [
   "images:measure_detections",
   "images:delete",
   "images:last",
+  "images:last_quality",
   "calibration:measure_sensor_noise",
   "mosaic:preview",
   "plan:current_package",
   "plan:edit_package",
   "plan:add_to_tonight",
   "plan:schedule",
-  "plan:get_outlook",
   "plan:get_clouds",
   "plan:list_observations",
   "plan:create_observation",

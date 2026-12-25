@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { DarksCard, formatTotalTime, ImagingCard, liveText } from './ImagingCard';
+import { DarksCard, formatTotalTime, ImagingCard } from './ImagingCard';
 import { NightPanel } from './NightPanel';
 import { GapCard } from './GapCard';
 import { SetupCard } from './SetupCard';
@@ -10,6 +10,7 @@ import type { ObservingSession } from '../common/hooks/useObservingSession';
 import { Observation, ObservationPackage } from '../common/types/backendTypes';
 import { SectionPanel } from '../common/components/SectionPanel';
 import { useAstrometrics } from '../common/context/AstrometricsContext';
+import { tellRefusal } from '../common/utils/sessionFailures';
 import { ConfirmDialog } from '../common/components/ConfirmDialog';
 import {
     beginImagingSession, pauseImagingSession, skipImagingTarget, stopImagingSession,
@@ -109,8 +110,6 @@ export const ExecutionQueue: React.FC<Props> = ({
     const [isStarting, setIsStarting] = useState(false);
     /** The button whose question is open, or null. */
     const [asking, setAsking] = useState<'skip' | 'stop' | null>(null);
-    /** Text of a refused button, shown as an alert until dismissed, or null. */
-    const [actionError, setActionError] = useState<string | null>(null);
     const { session = null } = useAstrometrics();
     const can = session?.can ?? { start: false, pause: false, skip: false, stop: true, park: true };
     const timeText = queueTimeText(observations, readAt, session);
@@ -124,11 +123,6 @@ export const ExecutionQueue: React.FC<Props> = ({
     if (session?.targetName === 'Darks') darkState = session.state === 'paused' ? 'waiting' : 'taking';
     /** The id of the card under way, if any. None while the dark frames are taken. */
     const liveId = darkState ? undefined : liveCardId(observations, tonight?.night_events, session?.targetId);
-    // A night that the app did not send matches no card, so its target is named here.
-    const unmatchedText = session?.controlsLocked && !liveId && session.targetName && session.targetName !== 'Darks'
-        ? [session.targetName, liveText(session)].filter(Boolean).join(' · ')
-        : null;
-
     // Takes the plan's order, except while a card is being dragged. A change that was not saved takes
     // it again.
     React.useEffect(() => {
@@ -159,6 +153,13 @@ export const ExecutionQueue: React.FC<Props> = ({
             ?.querySelector('[data-running="true"], [aria-current="step"]')
             ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }, [runningKey]);
+    // While the session waits for the darks, their card says what to do, so it is brought into view.
+    React.useEffect(() => {
+        if (darkState !== 'waiting') return;
+        listRef.current
+            ?.querySelector('[role="group"][aria-label="Darks"]')
+            ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }, [darkState, darks.length]);
     /** Where a card was just moved to by keyboard, read out once. */
     const [movedText, setMovedText] = useState('');
     /** The card to focus after a move by keyboard. */
@@ -242,18 +243,17 @@ export const ExecutionQueue: React.FC<Props> = ({
     };
 
     /**
-     * Sends one button of the session. A refusal is shown to the user.
+     * Sends one button of the session. A refusal goes to the notifications.
      * @param action The call to make.
      * @param failure What could not be done, to start the message with.
      */
     const send = async (action: () => Promise<void>, failure: string) => {
         setAsking(null);
-        setActionError(null);
         try {
             await action();
         } catch (error) {
             const message = plainMessage(error);
-            setActionError(message === null ? `${failure}. Try again.` : `${failure}: ${message}`);
+            tellRefusal(message === null ? `${failure}. Try again.` : `${failure}: ${message}`);
         }
     };
 
@@ -274,7 +274,7 @@ export const ExecutionQueue: React.FC<Props> = ({
 
     return (
         <SectionPanel
-            title="Execution Queue"
+            title="Observation Schedule"
             className="execution-queue-panel execution-queue-strip"
             headerContent={
                 <span className="queue-header">
@@ -327,20 +327,6 @@ export const ExecutionQueue: React.FC<Props> = ({
                 </span>
             }
         >
-            {unmatchedText && <div className="queue-header__status">{unmatchedText}</div>}
-            {session?.message && !session.failed && (
-                <div className="queue-header__status" role="status">{session.message}</div>
-            )}
-            {session?.failed && !actionError && (
-                <div className="queue-header__error" role="alert">
-                    <span>{`The session failed: ${session.message}`}</span>
-                </div>
-            )}
-            {actionError && (
-                <div className="queue-header__error" role="alert">
-                    <span>{actionError}</span>
-                </div>
-            )}
             <ConfirmDialog
                 open={asking === 'skip'}
                 title="Next target"
@@ -436,6 +422,7 @@ export const ExecutionQueue: React.FC<Props> = ({
                             taken={darks.reduce((total, row) => total + row.frames_taken, 0)}
                             asked={darks.reduce((total, row) => total + row.count, 0)}
                             state={darkState}
+                            isNotTaken={!!session?.message?.startsWith('The darks were not taken')}
                             isLocked={isLocked}
                             onRemove={() => onRemoveDarks?.()}
                         />

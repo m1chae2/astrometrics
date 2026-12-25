@@ -28,6 +28,7 @@ from wayfindinglib.analytics.observation_reading import record_captured_observat
 from wayfindinglib.analytics.test.frame_library_helpers import NIGHT_START, SETUP, FakeLibrary, make_frame
 from wayfindinglib.api.planner import Planner
 from wayfindinglib.drivers.butler import DiskButler, PlanRecords
+from wayfindinglib.drivers.ekos.dbus_client import SessionMemory
 from wayfindinglib.models.planning.observation import ObservationPlan
 from wayfindinglib.models.planning.stored_plan import ObservationRun, StoredObservation, SuggestionRecord
 from wayfindinglib.tasks.planning_tasks import planning_context
@@ -506,7 +507,7 @@ def test_a_download_records_the_nights_of_the_new_frames(
     """The night is there right after the copy; a failure is only logged."""
     from wayfindinglib.tasks.control_tasks import remote_sync
 
-    context = SimpleNamespace(butler=night.butler, astrometrics=night.library)
+    context = SimpleNamespace(butler=night.butler, astrometrics=night.library, night_session=SessionMemory())
     monkeypatch.setattr(remote_sync, "_sync_folder", lambda *_arguments: {"success": True})
     monkeypatch.setattr(
         remote_sync.tasks, "sync_all_remote_folders", lambda *_arguments: {"succeeded": ["Bias", "M 57"]}

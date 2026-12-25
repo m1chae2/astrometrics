@@ -1,11 +1,10 @@
 /**
  * @file ListFilterBar.tsx
- * @description The controls above the observation lists: a search box, "Tonight" and the order on one
- * line, and under them the chips for a kind of target and for variable stars.
+ * @description The controls above the observation lists: one line with a search box, the chips for a kind of target, variable stars and
+ * emission stars, and the order.
  */
 import React from 'react';
 import { Badge } from '../common/components/Badge';
-import { Checkbox } from '../common/components/Checkbox';
 import { PopoverSelect } from '../common/components/PopoverSelect';
 import { TextInput } from '../common/components/TextInput';
 import { ToolbarDivider } from '../common/components/Toolbar';
@@ -14,22 +13,32 @@ import { LIST_ORDERS, ListFilters, ListOrder, TARGET_KINDS, TargetKind } from '.
 interface Props {
     filters: ListFilters;
     onChange: (filters: ListFilters) => void;
-    /** Whether "Tonight" makes sense for the tab shown. */
-    showsTonight: boolean;
-    /** The kinds some target has; a kind with none gets no chip. */
-    kinds: TargetKind[];
-    /** Whether some target is variable. */
-    hasVariable: boolean;
+    /** The chips to draw: those of the fields the backend sends. */
+    shown: { kinds: boolean; variable: boolean; emission: boolean };
+    /** Chips that no target of either tab matches; drawn greyed, so the line never changes. */
+    empty: ReadonlySet<TargetKind | 'variable' | 'emission'>;
 }
 
 /**
  * Shows the controls.
  * @param props See {@link Props}.
- * @return The two lines.
+ * @return The line.
  */
-export const ListFilterBar: React.FC<Props> = ({ filters, onChange, showsTonight, kinds, hasVariable }) => (
-    <div className="list-filters">
-        <div className="list-filters__line">
+export const ListFilterBar: React.FC<Props> = ({ filters, onChange, shown, empty }) => {
+    /** One chip; greyed when nothing matches it, unless it is on and must be turned off again. */
+    const chip = (id: TargetKind | 'variable' | 'emission', label: string, isOn: boolean, toggle: () => void) => (
+        <Badge
+            key={id}
+            appearance="plain"
+            pressed={isOn}
+            disabled={!isOn && empty.has(id)}
+            onClick={toggle}
+        >
+            {label}
+        </Badge>
+    );
+    return (
+        <div className="list-filters">
             <TextInput
                 type="search"
                 size="small"
@@ -39,15 +48,24 @@ export const ListFilterBar: React.FC<Props> = ({ filters, onChange, showsTonight
                 value={filters.search}
                 onChange={(event) => onChange({ ...filters, search: event.target.value })}
             />
-            <span className="list-filters__end">
-                {showsTonight && (
-                    <Checkbox
-                        size="compact"
-                        label="Tonight"
-                        checked={filters.isTonightOnly}
-                        onChange={(event) => onChange({ ...filters, isTonightOnly: event.target.checked })}
-                    />
-                )}
+            {(shown.kinds || shown.variable || shown.emission) && (
+                <div className="list-filters__chips" role="group" aria-label="Kind of target">
+                    {shown.kinds && TARGET_KINDS.map((kind) => chip(
+                        kind.id, kind.label, filters.kind === kind.id,
+                        () => onChange({ ...filters, kind: filters.kind === kind.id ? null : kind.id })
+                    ))}
+                    {shown.kinds && (shown.variable || shown.emission) && <ToolbarDivider />}
+                    {shown.variable && chip(
+                        'variable', 'Variable stars', filters.isVariableOnly,
+                        () => onChange({ ...filters, isVariableOnly: !filters.isVariableOnly })
+                    )}
+                    {shown.emission && chip(
+                        'emission', 'Emission stars', filters.isEmissionOnly,
+                        () => onChange({ ...filters, isEmissionOnly: !filters.isEmissionOnly })
+                    )}
+                </div>
+            )}
+            <span className="list-filters__order">
                 <PopoverSelect
                     size="compact"
                     label="Sort"
@@ -57,29 +75,5 @@ export const ListFilterBar: React.FC<Props> = ({ filters, onChange, showsTonight
                 />
             </span>
         </div>
-        {(kinds.length > 0 || hasVariable) && (
-            <div className="list-filters__chips" role="group" aria-label="Kind of target">
-                {TARGET_KINDS.filter((kind) => kinds.includes(kind.id)).map((kind) => (
-                    <Badge
-                        key={kind.id}
-                        appearance="plain"
-                        pressed={filters.kind === kind.id}
-                        onClick={() => onChange({ ...filters, kind: filters.kind === kind.id ? null : kind.id })}
-                    >
-                        {kind.label}
-                    </Badge>
-                ))}
-                {kinds.length > 0 && hasVariable && <ToolbarDivider />}
-                {hasVariable && (
-                    <Badge
-                        appearance="plain"
-                        pressed={filters.isVariableOnly}
-                        onClick={() => onChange({ ...filters, isVariableOnly: !filters.isVariableOnly })}
-                    >
-                        Variable
-                    </Badge>
-                )}
-            </div>
-        )}
-    </div>
-);
+    );
+};

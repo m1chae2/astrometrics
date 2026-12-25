@@ -8,6 +8,11 @@ system state carries to the desktop app and to a phone. Guiding that stops
 for a move, or while the camera is idle, raises nothing. A parked mount ends
 the night's guiding, so darks taken afterward raise nothing either.
 
+A dither or the start of guiding ends with the guider saying whether the star
+settled. Two failures in a row count as lost too; the guider's state then
+reads ``lost`` while its readings still come in. The time a guider spends
+settling counts neither as taking pictures nor as a pause between them.
+
 Guiding can also run and still ruin the pictures, for example with a
 calibration made on the other side of the pier: the star then drifts away
 although the guider reports no fault. So an error that stays far above what
@@ -45,6 +50,11 @@ PICTURE_GAP_SECONDS = 10.0
 
 IDLE_CLEAR_SECONDS = 600.0
 """Seconds without a picture after which the alert is taken down."""
+
+UNSETTLED_READING_MAX_AGE_SECONDS = 10.0
+"""Seconds within which a reading must have come for a ``lost`` state to mean
+that settling failed. A guider without its star, which is told by
+`UNGUIDED_LIMIT_SECONDS`, has no reading that new."""
 
 FAR_OFF_SECONDS = 60.0
 """Seconds of guide readings that are judged together. One jump, a dither or
@@ -133,6 +143,12 @@ class GuidingLossWatch:
         self._limit = limit
         self._limit_arcsec: float | None = None
         self._limit_read_at: float | None = None
+        # The time of the last status, to leave settling out of a run.
+        self._seen: float | None = None
+        # Set while the alert comes from failed settles.
+        self._unsettled = False
+        # Set once those failures are over, until the guider says so too.
+        self._settles_passed = False
         # True once guiding was seen running, until its loss is reported.
         self._was_guiding = False
         # The newest guide reading that showed guiding running.
@@ -163,12 +179,17 @@ class GuidingLossWatch:
             without a session.
         """
         now = self._clock()
+        since_seen = 0.0 if self._seen is None else now - self._seen
+        self._seen = now
         reading = _newest_reading(status.get("guidingHistory"))
+        guider = status.get("guidingState")
         if status.get("trackingStatus") == "Parked":
             self._parked_reading = max(self._parked_reading, reading or 0.0)
             self._was_guiding = False
             self._ran_away = False
             self._alert = None
+            self._unsettled = False
+            self._settles_passed = guider == "lost"
         elif (
             reading is not None
             and reading > self._parked_reading
@@ -178,14 +199,21 @@ class GuidingLossWatch:
             self._last_guided = reading
             # A guider that stopped is back with its first reading. One that
             # ran away is back only once its readings are good again.
-            if not self._ran_away or self._is_good_again(status, now):
+            if not self._unsettled and (not self._ran_away or self._is_good_again(status, now)):
                 self._alert = None
                 self._ran_away = False
+
+        self._judge_settling(status, now, reading)
 
         is_other_step = step is not None and step != "imaging"
         if is_other_step:
             self._run_start = None
-        if not is_other_step and _TAKING_A_PICTURE.search(str(status.get("cameraStatus") or "")):
+        if not is_other_step and guider == "settling":
+            # Neither a picture nor a pause between two: the run stands still.
+            if self._run_start is not None:
+                self._run_start += since_seen
+                self._last_picture = now
+        elif not is_other_step and _TAKING_A_PICTURE.search(str(status.get("cameraStatus") or "")):
             if self._run_start is None:
                 self._run_start = now
             self._last_picture = now
@@ -223,6 +251,60 @@ class GuidingLossWatch:
             since=datetime.fromtimestamp(unguided_since, UTC).isoformat(),
         )
 
+    def _judge_settling(self, status: dict[str, Any], now: float, reading: float | None) -> None:
+        """Raise or take down the alert for settles that failed in a row.
+
+        Parameters
+        ----------
+        status : `dict`
+            The polled telescope status.
+        now : `float`
+            The time now.
+        reading : `float` or `None`
+            The time of the newest guide reading.
+        """
+        if status.get("trackingStatus") == "Parked":
+            return
+        guider = status.get("guidingState")
+        if guider in ("guiding", "settling"):
+            # The guider settled again.
+            self._settles_passed = False
+            if self._unsettled:
+                self._unsettled, self._alert = False, None
+            return
+        if self._unsettled:
+            if self._is_good_again(status, now):
+                self._unsettled, self._alert = False, None
+                self._settles_passed = True
+            return
+        if (
+            guider != "lost"
+            or self._settles_passed
+            or self._alert is not None
+            or reading is None
+            or now - reading > UNSETTLED_READING_MAX_AGE_SECONDS
+        ):
+            return
+        self._refresh_limit(now)
+        if self._is_good_again(status, now):
+            self._settles_passed = True
+            return
+        self._unsettled = True
+        self._alert = SystemAlert(
+            id=f"guiding_lost:{int(reading)}",
+            kind="guiding_lost",
+            message="Guiding lost. Check the guide star and the guider.",
+            since=datetime.fromtimestamp(reading, UTC).isoformat(),
+        )
+
+    def _refresh_limit(self, now: float) -> None:
+        """Read the equipment's limit when it is old."""
+        if self._limit is not None and (
+            self._limit_read_at is None or now - self._limit_read_at > LIMIT_REFRESH_SECONDS
+        ):
+            self._limit_read_at = now
+            self._limit_arcsec = self._limit()
+
     def _is_good_again(self, status: dict[str, Any], now: float) -> bool:
         """Say whether guiding runs well after it ran away.
 
@@ -246,9 +328,7 @@ class GuidingLossWatch:
         usual = _usual_error(status.get("guidingHistory"), now - FAR_OFF_SECONDS)
         if usual is None or self._limit is None:
             return None
-        if self._limit_read_at is None or now - self._limit_read_at > LIMIT_REFRESH_SECONDS:
-            self._limit_read_at = now
-            self._limit_arcsec = self._limit()
+        self._refresh_limit(now)
         error, first = usual
         return first if self._limit_arcsec is not None and error > self._limit_arcsec else None
 

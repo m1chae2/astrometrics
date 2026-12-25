@@ -60,6 +60,8 @@ class _Library:
         """Start with nothing measured."""
         self.reads = 0
         self.found_variable: list[str] = []
+        self.found_emission: list[str] = []
+        self.own_emits = False
         self.verdict: str | None = None
         self.code: str | None = None
         self.star_name = "X"
@@ -67,7 +69,9 @@ class _Library:
         self.targets = SimpleNamespace(get=lambda name: _target(name, self.code))
         self.stars = SimpleNamespace(query=self._query, get=self._get)
 
-    def _query(self, variable: bool | None = None, near: Any = None, radius: Any = None) -> Any:
+    def _query(
+        self, variable: bool | None = None, emission: bool | None = None, near: Any = None, radius: Any = None
+    ) -> Any:
         """List the variable fields, or the star at the target.
 
         Returns
@@ -78,7 +82,10 @@ class _Library:
         self.reads += 1
         if variable:
             return SimpleNamespace(items=[SimpleNamespace(target_ids=self.found_variable)])
-        return SimpleNamespace(items=[SimpleNamespace(id="own", name=self.star_name)])
+        if emission:
+            return SimpleNamespace(items=[SimpleNamespace(target_ids=self.found_emission)])
+        own = SimpleNamespace(id="own", name=self.star_name, emission=self.own_emits)
+        return SimpleNamespace(items=[own])
 
     def _get(self, star_id: str) -> Any:
         """Give the star with the catalog's verdict.
@@ -148,3 +155,35 @@ def test_a_neighbor_says_nothing_about_the_target(tmp_path: Path) -> None:
     TargetFacts(library).mark([item])
 
     assert item.is_variable
+
+
+def test_a_find_in_the_field_marks_every_target_with_that_star(tmp_path: Path) -> None:
+    """Such a star belongs to each target it was seen in."""
+    library = _Library(tmp_path)
+    library.code = "OpC"
+    library.found_variable, library.found_emission = ["A", "B"], ["B"]
+    items = [SimpleNamespace(target_id=name) for name in ("A", "B", "C")]
+
+    TargetFacts(library).mark(items)
+
+    assert [(item.is_variable, item.has_emission_star) for item in items] == [
+        (True, False),
+        (True, True),
+        (False, False),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("code", "emits", "expected"), [("**", True, True), ("**", False, False), ("Sy2", True, False)]
+)
+def test_a_star_target_has_the_emission_of_its_own_star(
+    tmp_path: Path, code: str, emits: bool, expected: bool
+) -> None:
+    """Also when its spectrum was taken as part of another field."""
+    library = _Library(tmp_path)
+    library.code, library.own_emits = code, emits
+    item = SimpleNamespace(target_id="X")
+
+    TargetFacts(library).mark([item])
+
+    assert item.has_emission_star is expected

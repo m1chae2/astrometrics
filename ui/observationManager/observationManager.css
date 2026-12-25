@@ -17,11 +17,40 @@
     flex: 0 0 auto;
 }
 
-.target-planner__planner .panel__content {
+/* One height in every state, so what stands under it keeps its place and size. A plan with many rows
+   scrolls inside. */
+.weather-row {
+    container: planner-row / inline-size;
+}
+
+.weather-row > .target-planner__planner {
     display: flex;
     flex-direction: column;
+    height: var(--image-planner-height);
+    box-sizing: border-box;
+}
+
+.target-planner__planner .panel__content {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
     gap: var(--space-2);
-    overflow: visible;
+    min-height: 0;
+    overflow: hidden auto;
+}
+
+/* The planner is narrower than 640 px where the row is under that, or barely holds the Weather panel
+   (340 px and the gap) beside it: there the buttons of an edited row take a line of their own. */
+@container planner-row (max-width: 639px) {
+    .weather-row > .target-planner__planner {
+        height: var(--image-planner-height-wrapped);
+    }
+}
+
+@container planner-row (min-width: 948px) and (max-width: 987px) {
+    .weather-row > .target-planner__planner {
+        height: var(--image-planner-height-wrapped);
+    }
 }
 
 .target-planner__last-image {
@@ -45,26 +74,10 @@
     flex-shrink: 0;
 }
 
-/* The words shown in the planner when the observation has pictures. */
-.target-planner__fixed {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--spacing-sm);
-    padding: var(--spacing-sm);
-}
-
 .target-planner__header-actions {
     display: inline-flex;
     gap: var(--space-1);
     align-items: center;
-}
-
-/* The count of frames taken has a line of its own under those words. */
-.target-planner__frames {
-    flex-basis: 100%;
-    color: var(--text-muted);
-    font-size: var(--small-font-size);
 }
 
 /* Target List Panel */
@@ -179,7 +192,7 @@
 }
 
 .image-planner__fields .image-planner__select {
-    width: 96px;
+    width: 82px;
 }
 
 /* The first line, for the whole target, with a thin line under it. The labels are before their fields. */
@@ -198,6 +211,10 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
+}
+
+.image-planner__buttons {
+    gap: var(--space-1);
 }
 
 .dither-line {
@@ -337,4 +354,15 @@
     margin: 0;
     padding: 0;
     border: 0;
+}
+
+/* Read out by a screen reader and not shown: what the screen says already in another way. */
+.screen-reader-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }

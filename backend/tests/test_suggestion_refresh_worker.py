@@ -10,6 +10,8 @@ and that a measurement announcement and a finished sync both start a refresh.
 
 import threading
 import time
+from collections.abc import Callable
+from datetime import datetime
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import create_autospec
@@ -70,7 +72,9 @@ class _Planning:
         )
 
 
-def _worker(planning: _Planning, sockets: _Sockets | None = None) -> SuggestionRefreshWorker:
+def _worker(
+    planning: _Planning, sockets: _Sockets | None = None, **options: float
+) -> SuggestionRefreshWorker:
     """Build a worker over the planning stand-in; the catalog knows M 81.
 
     Returns
@@ -80,7 +84,7 @@ def _worker(planning: _Planning, sockets: _Sockets | None = None) -> SuggestionR
     """
     targets = SimpleNamespace(get=lambda target_id: Target(id=target_id) if target_id == "M 81" else None)
     wayfinder = SimpleNamespace(planner=planning, astrometrics=SimpleNamespace(targets=targets))
-    return SuggestionRefreshWorker(wayfinder, sockets)
+    return SuggestionRefreshWorker(wayfinder, sockets, **options)
 
 
 def _names(call: Any) -> list[str] | None:
@@ -158,14 +162,13 @@ def test_a_failing_refresh_is_logged_and_the_worker_goes_on(
     planning = _Planning()
     planning.suggest.side_effect = [error, SimpleNamespace(observations=[])]
     sockets = _Sockets()
-    worker = _worker(planning, sockets)
+    worker = _worker(planning, sockets, retry_first_s=0.01)
 
     worker.request(["M 81"])
     assert worker.wait_until_idle()
-    worker.request(["M 13"])
-    assert worker.wait_until_idle()
 
-    assert planning.suggest.call_count == 2
+    # The failed targets are tried again, without a new request.
+    assert [_names(call) for call in planning.suggest.call_args_list] == [["M 81"], ["M 81"]]
     assert "The suggestion refresh failed" in caplog.text
     assert sockets.events == []
 
@@ -311,3 +314,40 @@ def test_the_telescope_methods_pass_limits_through_an_autospec() -> None:
     for method in ("observatory:get_active_telescope", "observatory:set_active_telescope"):
         assert method in RPC_METHODS
         assert rpc_registry._handlers[method][0] == "equipment_service"
+
+
+def _wait_for(condition: Callable[[], bool]) -> bool:
+    """Wait a little for something a thread does.
+
+    Returns
+    -------
+    met : `bool`
+        Whether it happened.
+    """
+    for _ in range(500):
+        if condition():
+            return True
+        time.sleep(0.01)
+    return condition()
+
+
+def test_each_new_night_is_refreshed_once_and_not_during_a_session() -> None:
+    """At the start, then when the package's night changes."""
+    planning = _Planning()
+    worker = _worker(planning)
+    # Before and after the local noon that starts a new night.
+    now = [datetime(2026, 12, 25, 11, 0).timestamp()]
+    going = [True]
+    worker.watch_nights(lambda: going[0], clock=lambda: now[0], check_s=0.01)
+    try:
+        time.sleep(0.05)
+        planning.suggest.assert_not_called()
+        going[0] = False
+        assert _wait_for(lambda: planning.suggest.call_count == 1)
+        time.sleep(0.05)
+        assert planning.suggest.call_count == 1
+        now[0] = datetime(2026, 12, 25, 13, 0).timestamp()
+        assert _wait_for(lambda: planning.suggest.call_count == 2)
+    finally:
+        worker.stop_watching()
+    assert [_names(call) for call in planning.suggest.call_args_list] == [None, None]

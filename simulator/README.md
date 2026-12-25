@@ -16,6 +16,7 @@ Terms are defined in the [glossary](../documentation/Glossary.md).
 ## Design rules
 
 - **The real library is never written.** A session is refused if its settings name a real folder.
+- **Downloaded catalog files are shown read-only.** The app in the simulator reads the same offline catalogs as the real app, and keeps its own cached online answers.
 - **Nothing leaves this computer, except for the cloud forecast.** The session ends if the app's backend has a connection to another computer. A phone that connects to the app is let through. When the app itself starts the simulator, it also asks Open-Meteo how cloudy the night will be. This sends the observatory's latitude and longitude, rounded to about 1 km. Tests and a failed simulator send nothing.
 - **A failed simulator never falls back to the real telescope.** The app then runs with no telescope and shows SIMULATOR FAILED.
 - **Drawn frames are marked.** Their noise and depth do not describe a real sky, so their quality measurements carry a warning.

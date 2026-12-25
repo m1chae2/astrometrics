@@ -97,10 +97,11 @@ from astrometricslib.models.wavelength_scale import (
 )
 from backend.public_interface import DISPLAYS, ROUTES, RPC_METHODS, UI_EVENTS
 from backend.services.data.delete_answer import DeleteAnswer, DeleteCount, DeleteFailure
+from backend.services.data.image_quality import ImageQuality
 from backend.services.data.image_service import TargetPicture, ViewerImage
 from backend.services.data.offline_catalog_status import OfflineCatalogEntry, OfflineCatalogReport
 from backend.services.data.star_transfer import StarTransfer
-from backend.services.data.target_service import ListedFile, ListedStack, TargetFileList
+from backend.services.data.target_service import ListedFile, ListedStack, TargetFileList, TargetLookup
 from backend.services.data.target_transfer import SetAsideFrameTransfer, TargetTransfer
 from backend.services.infrastructure.system_status_service import (
     FrameCopyPulse,
@@ -113,7 +114,6 @@ from backend.services.infrastructure.system_status_service import (
 )
 from backend.services.observatory.cloud_forecast import CloudForecast
 from backend.services.observatory.guiding_judgment import GuidingVerdict
-from backend.services.observatory.outlook import Outlook
 from backend.services.observatory.plan_views import Observation, ObservationPackage
 from backend.services.observatory.session_rules import SessionActions, SessionExposure, SessionState
 from backend.services.processing.calibration_service import CalibrationQueryResult
@@ -680,8 +680,9 @@ def render_types() -> str:
         generate_closure(
             [
                 ObservationPackage,
-                Outlook,
                 CloudForecast,
+                ImageQuality,
+                TargetLookup,
                 Observation,
                 Telescope,
                 ExposureRequest,

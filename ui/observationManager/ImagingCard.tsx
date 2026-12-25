@@ -186,6 +186,8 @@ interface DarksProps {
     asked: number;
     /** What the session does with them now, or null before and after. */
     state?: 'waiting' | 'taking' | null;
+    /** True when the session ended without taking them. */
+    isNotTaken?: boolean;
     /** Takes the dark rows out of every observation. */
     onRemove: () => void;
     /** True while a session runs or is paused. */
@@ -198,12 +200,13 @@ interface DarksProps {
  * @return The card element.
  */
 export const DarksCard: React.FC<DarksProps> = ({
-    lines, taken, asked, state = null, onRemove, isLocked = false,
+    lines, taken, asked, state = null, isNotTaken = false, onRemove, isLocked = false,
 }) => {
     const [showConfirm, setShowConfirm] = useState(false);
     let chip: CardChip | null = null;
     if (state === 'waiting') chip = { status: 'warning', word: 'Paused' };
     if (state === 'taking') chip = { status: 'info', word: 'Taking pictures' };
+    if (state === null && isNotTaken) chip = { status: 'warning', word: 'Not taken' };
     return (
         <QueueCard
             name="Darks"
@@ -386,7 +389,7 @@ export const ImagingCard: React.FC<Props> = ({
             <ConfirmDialog
                 open={showConfirm}
                 title="Remove from Tonight"
-                message={`Take ${observation.target_id} out of tonight's queue? It goes back to Observations.`}
+                message={`Take ${observation.target_id} out of tonight's schedule? It goes back to Observations.`}
                 confirmLabel="Remove"
                 onConfirm={confirmRemove}
                 onCancel={() => setShowConfirm(false)}

@@ -1,7 +1,7 @@
 /**
  * @file test_observationSuggestions.test.tsx
  * @description Tests of the Observation Manager's suggestion handling with the backend mocked:
- * Dismiss with Undo, Plan Again, the Refresh suggestions button on the Observations tab, the "Suggestions updated" line after a
+ * Dismiss with Undo, Plan Again, the "Suggestions updated" line after a
  * refresh event, and the notice (with "Save as Observation") when the suggestion open in the
  * editor is removed by a refresh.
  */
@@ -26,6 +26,7 @@ vi.mock('../../common/context/AstrometricsContext', () => ({
     useAstrometrics: () => ({ activeJobs: [], processing: [], connected: true, hasSystemState: true }),
     useOptionalAstrometrics: () => undefined,
 }));
+vi.mock('../ImageQualityPanel', () => ({ ImageQualityPanel: () => null }));
 vi.mock('../LastImageViewer', () => ({ LastImageViewer: () => <div>Last Image stub</div> }));
 vi.mock('../../common/hooks/useTargetListLogic', () => ({
     useTargetListLogic: () => ({ items: [], filterText: '', setFilterText: vi.fn(), isLoading: false }),
@@ -55,7 +56,6 @@ function answerBackend(overrides: Record<string, (params: any) => unknown> = {})
         if (action === 'plan:edit_observation') return { ...suggestedOne, revision: 3 };
         if (action === 'plan:create_observation') return { id: 'n1', target_id: params.target, revision: 0, status: 'planned', plan: { exposures: params.exposures ?? [] } };
         if (action === 'plan:plan_again') return { id: 'n2', target_id: 'M 51', revision: 0, status: 'planned' };
-        if (action === 'plan:refresh_suggestions') return { started: true };
         return null;
     });
 }
@@ -93,27 +93,10 @@ describe('Observation Manager suggestions', () => {
         answerBackend();
         renderDisplay();
         await userEvent.click(await screen.findByRole('tab', { name: /Complete/ }));
-        await userEvent.click(await screen.findByRole('button', { name: 'Plan M 51 again' }));
+        await userEvent.click(await screen.findByRole('button', { name: 'Add Observation, M 51' }));
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
             'plan:plan_again', { observation_id: 'c1' }, expect.anything()
         ));
-    });
-
-    it('starts a refresh from the Observations tab and says it started', async () => {
-        answerBackend();
-        renderDisplay();
-        await userEvent.click(await screen.findByRole('tab', { name: /Observations/ }));
-        await userEvent.click(await screen.findByRole('button', { name: 'Refresh suggestions' }));
-        await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('plan:refresh_suggestions', {}, expect.anything()));
-        expect(await screen.findByText(/Refresh started/)).toBeInTheDocument();
-    });
-
-    it('shows a refused refresh as an alert', async () => {
-        answerBackend({ 'plan:refresh_suggestions': () => ({ started: false }) });
-        renderDisplay();
-        await userEvent.click(await screen.findByRole('tab', { name: /Observations/ }));
-        await userEvent.click(await screen.findByRole('button', { name: 'Refresh suggestions' }));
-        expect(await screen.findByRole('alert')).toHaveTextContent('Could not start a refresh');
     });
 
     it('shows "Suggestions updated" after a refresh event', async () => {

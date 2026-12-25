@@ -413,7 +413,9 @@ class Container:
         from backend.services.observatory.cloud_forecast import CloudForecastService
 
         self.cloud_forecast_service = CloudForecastService(
-            self.config_service, night_times=self.plan_service.night_times
+            self.config_service,
+            night_times=self.plan_service.night_times,
+            night_moon=self.plan_service.night_moon,
         )
 
         from backend.services.observatory.guiding_judgment import main_pixel_limit_arcsec

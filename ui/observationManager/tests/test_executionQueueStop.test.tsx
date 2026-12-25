@@ -2,7 +2,7 @@
  * @file test_executionQueueStop.test.tsx
  * @description Tests of the session buttons in the Execution Queue strip, for each state of the
  * session: which are on and what Start and Pause read, that Next target and Stop ask first, that Park
- * acts at once, and that a refusal shows as an alert.
+ * acts at once, and that a refusal goes to the notifications, and that no sentence stands above the cards.
  */
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +13,9 @@ import {
     beginImagingSession, pauseImagingSession, skipImagingTarget, stopImagingSession,
 } from '../../common/services/sequencerService';
 import type { ObservingSession, SessionPhase } from '../../common/hooks/useObservingSession';
+import { emitToast } from '../../common/utils/emitToast';
+
+vi.mock('../../common/utils/emitToast', () => ({ emitToast: vi.fn() }));
 
 vi.mock('../../common/services/sequencerService', () => ({
     beginImagingSession: vi.fn(),
@@ -121,26 +124,38 @@ describe('ExecutionQueue session buttons', () => {
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
-    it('shows a refused button as an alert, and the message of the session', async () => {
+    it.each(['Stopped by you.', 'Paused by you.', 'The night is finished.', 'Every observation is complete.'])(
+        'does not put into words what the user knows: %s', (message) => {
+            app.session = sessionIn('idle', { start: true }, { message });
+            renderStrip();
+            expect(screen.queryByText(message)).toBeNull();
+        });
+
+    it('tells a refused button in the notifications, not above the cards', async () => {
         app.session = sessionIn('running', { park: true }, { message: 'The session could not be ended.' });
         vi.mocked(stopImagingSession).mockRejectedValue(new Error('not safe'));
         renderStrip();
-        expect(screen.getByText(/could not be ended/)).toHaveTextContent('could not be ended');
         await userEvent.click(button('Park'));
-        expect(await screen.findByRole('alert')).toHaveTextContent('Could not park the telescope: not safe');
+        expect(emitToast).toHaveBeenCalledWith('Could not park the telescope: not safe', 'error', 'sequencer');
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.queryByText(/could not|Could not park/)).not.toBeInTheDocument();
     });
 
-    it('shows a session that failed as an alert, until the next start clears it', () => {
-        app.session = sessionIn('idle', { start: true }, { failed: true, message: 'The telescope did not take the plan.' });
+    it('puts no sentence above the cards for a failed session or a night it did not send', () => {
+        app.session = sessionIn('running', {}, {
+            failed: true, message: 'The telescope did not take the plan.', targetName: 'Comet', stepLabel: 'Aligning',
+        });
         renderStrip();
-        expect(screen.getByRole('alert')).toHaveTextContent('The session failed: The telescope did not take the plan.');
-        expect(screen.queryByText(/The telescope did not take the plan\.$/, { selector: '[role="status"]' })).not.toBeInTheDocument();
+        expect(screen.queryByText(/did not take the plan|Comet/)).not.toBeInTheDocument();
     });
 
-    it('names the target of a night that matches no card', () => {
-        app.session = sessionIn('running', {}, { targetId: null, targetName: 'Comet', step: 'aligning', stepLabel: 'Aligning' });
-        renderStrip();
-        expect(screen.getByText('Comet · Aligning')).toBeInTheDocument();
+    it('says on the darks card that they were not taken', () => {
+        app.session = sessionIn('idle', {}, { message: 'The darks were not taken.' });
+        const night_darks = [{ exposure_s: 300, count: 20, frames_taken: 0 }];
+        const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations: [], night_darks, checklist: [] };
+        render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
+        expect(screen.getByRole('group', { name: 'Darks' })).toHaveTextContent('Not taken');
+        expect(screen.queryByText(/The darks were not taken/)).not.toBeInTheDocument();
     });
 
     it('shows the step, the pictures and the time left on the running card', () => {
@@ -230,5 +245,17 @@ describe('ExecutionQueue with a target in it twice', () => {
         app.session = sessionIn('running', {}, { targetId: 'M 81', targetName: 'Darks', controlsLocked: true });
         draw([item('a', 'M 81', 'running', 0)]);
         expect(marks()).toEqual(['']);
+    });
+});
+
+describe('ExecutionQueue while it waits for the darks', () => {
+    it('asks for the cover once, on the darks card', () => {
+        const ask = 'Cover the telescope, then press Resume.';
+        app.session = sessionIn('paused', {}, { targetName: 'Darks', message: ask, controlsLocked: true });
+        const night_darks = [{ exposure_s: 300, count: 20, frames_taken: 0 }];
+        const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations: [], night_darks, checklist: [] };
+        render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
+        expect(screen.getAllByText(/Cover the telescope/)).toHaveLength(1);
+        expect(screen.getByRole('group', { name: 'Darks' })).toHaveTextContent('Cover the telescope, then press Resume');
     });
 });

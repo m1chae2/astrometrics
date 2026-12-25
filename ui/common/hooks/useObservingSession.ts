@@ -11,6 +11,7 @@
 import { useEffect, useState } from 'react';
 import { callBackend } from '../services/backendApi';
 import { socketClient } from '../utils/socketClient';
+import { forgetSessionFailure, tellSessionFailure } from '../utils/sessionFailures';
 import type { SessionActions, SessionExposure, SessionState } from '../types/backendTypes';
 
 /** Where the session stands. */
@@ -27,6 +28,9 @@ export interface ObservingSession extends SessionState {
     can: Required<SessionActions>;
     controlsLocked: boolean;
 }
+
+/** How long a failure waits before it is told. */
+const FAILURE_WAIT_MS = 500;
 
 /**
  * Follows the session and holds the computer awake while it runs.
@@ -68,6 +72,18 @@ export function useObservingSession(): ObservingSession | null {
             socketClient.off('connected', readOnce);
         };
     }, []);
+
+    // A session that failed goes to the app's notifications. A moment's wait lets the message of the
+    // button that was refused come first, so one failure is not told twice.
+    const failed = session?.failed;
+    const since = session?.since ?? '';
+    const message = session?.message ?? '';
+    useEffect(() => {
+        if (failed === false) forgetSessionFailure();
+        if (!failed) return undefined;
+        const timer = setTimeout(() => tellSessionFailure(since, message), FAILURE_WAIT_MS);
+        return () => clearTimeout(timer);
+    }, [failed, since, message]);
 
     const isRunning = !!session?.controlsLocked;
     useEffect(() => {

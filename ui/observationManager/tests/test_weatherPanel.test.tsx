@@ -87,7 +87,12 @@ describe('WeatherPanel', () => {
         expect(await screen.findByText('Moon 93%, 15° from NGC 2903')).toBeInTheDocument();
     });
 
-    it('shows no Moon line with no plan', async () => {
+    it('takes the Moon from the forecast with nothing planned', async () => {
+        show({ ...night(4, 16), moon: { illumination_percent: 40, up_at_sunset: true } });
+        expect(await screen.findByText('Moon 40%, up all night')).toBeInTheDocument();
+    });
+
+    it('shows no Moon line for a backend that sends none', async () => {
         show(night(4, 16));
         await screen.findByRole('list', { name: 'Cloud by hour' });
         expect(screen.queryByText(/Moon/)).not.toBeInTheDocument();

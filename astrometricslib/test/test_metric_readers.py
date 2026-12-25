@@ -66,6 +66,7 @@ READERS: dict[str, tuple[str, ...]] = {
     ),
     "astrometricslib/pipelines/stacking/frame_measurement_run.py": (
         "frame.background_level_adu",
+        "frame.saturated_star_fraction",
         "frame.sky_rate_e_per_s_per_px",
     ),
     "astrometricslib/pipelines/stacking/pre_processing/dark_current_tuning.py": (

@@ -13,7 +13,10 @@ import { DarksCard, ImagingCard } from '../ImagingCard';
 import { formatTotalTime } from '../ImagingCard';
 import { isPlanFixed } from '../observationModel';
 import { beginImagingSession } from '../../common/services/sequencerService';
+import { emitToast } from '../../common/utils/emitToast';
 import { FilterType, FrameType, Observation, ObservationPackage } from '../../common/types/backendTypes';
+
+vi.mock('../../common/utils/emitToast', () => ({ emitToast: vi.fn() }));
 
 vi.mock('../../common/services/sequencerService', () => ({ beginImagingSession: vi.fn() }));
 
@@ -161,11 +164,13 @@ describe('ExecutionQueue start and keyboard', () => {
         app.canStart = true;
     });
 
-    it('shows a refused start as visible alert text', async () => {
+    it('tells a refused start in the notifications', async () => {
         vi.mocked(beginImagingSession).mockRejectedValue(new Error('The telescope is busy'));
         renderQueue();
         await userEvent.click(screen.getByRole('button', { name: 'Start' }));
-        expect(await screen.findByRole('alert')).toHaveTextContent('Could not start: The telescope is busy');
+        await vi.waitFor(() => expect(emitToast).toHaveBeenCalledWith(
+            'Could not start: The telescope is busy', 'error', 'sequencer'
+        ));
     });
 
     /** The cards' names, in the order shown. */

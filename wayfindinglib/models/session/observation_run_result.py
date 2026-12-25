@@ -35,8 +35,7 @@ class ObservationRunResult(BaseModel):
     )
     reason: str = Field(
         default="",
-        description="Why it was skipped or stopped, or that the telescope runs the night by itself. "
-        "Empty when this app took every observation.",
+        description="Why it was skipped or stopped; empty otherwise.",
     )
     notes: list[str] = Field(
         default_factory=list, description="One sentence for each observation that is not complete."

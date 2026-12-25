@@ -942,3 +942,4 @@ wayfindinglib/tasks/control_tasks/night_darks.py,_CONNECTED,Numeric code of an E
 wayfindinglib/tasks/control_tasks/ekos_focus.py,_DITHER_PAUSE_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/tasks/execution_tasks/ekos_session.py,_DITHER_PAUSE_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/tasks/control_tasks/night_reading.py,CAPTURE_DITHERING,Numeric code of an Ekos D-Bus value
+wayfindinglib/drivers/phd2/phd2_events.py,FAILED_SETTLE_KEPT_SECONDS,"Time a status is still told after the guider stopped; affects only what is shown"

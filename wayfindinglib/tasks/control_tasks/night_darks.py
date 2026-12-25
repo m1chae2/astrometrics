@@ -36,7 +36,6 @@ __all__ = [
     "NOT_COVERED",
     "NOT_TAKEN",
     "SKIPPED_MARK",
-    "TAKEN",
     "TAKEN_MARK",
     "HeldDarks",
     "close_marker",
@@ -57,7 +56,6 @@ DARKS = "Darks"
 
 COVER = "Cover the telescope, then press Resume."
 NOT_COVERED = "The telescope is not covered. Cover it, then press Resume."
-TAKEN = "The darks are taken."
 NOT_TAKEN = "The darks were not taken."
 
 TAKEN_MARK = "taken"

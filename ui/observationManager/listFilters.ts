@@ -1,7 +1,7 @@
 /**
  * @file listFilters.ts
- * @description Narrows and orders the observation lists: by the words typed, by whether the target can be
- * observed tonight, by its kind and whether it is variable, and by the chosen order.
+ * @description Narrows and orders the observation lists: by the words typed, by the target's kind,
+ * by whether it has a variable or an emission star, and by the chosen order.
  */
 import type { ObservableFields } from '../common/utils/observableText';
 import type { ObjectVisibility, Observation } from '../common/types/backendTypes';
@@ -29,19 +29,18 @@ export const LIST_ORDERS: { id: ListOrder; label: string }[] = [
 /** What the user chose. */
 export interface ListFilters {
     search: string;
-    /** Only what can be observed tonight. */
-    isTonightOnly: boolean;
     kind: TargetKind | null;
     isVariableOnly: boolean;
+    isEmissionOnly: boolean;
     order: ListOrder;
 }
 
 export const NO_FILTERS: ListFilters = {
-    search: '', isTonightOnly: false, kind: null, isVariableOnly: false, order: 'suggested',
+    search: '', kind: null, isVariableOnly: false, isEmissionOnly: false, order: 'suggested',
 };
 
 /** An observation with what the backend says of its target; an older backend says neither. */
-export type ListedObservation = Observation & { target_kinds?: string[]; is_variable?: boolean };
+export type ListedObservation = Observation & { target_kinds?: string[]; is_variable?: boolean; has_emission_star?: boolean };
 
 /** Where a target is tonight, as the visibility read says. */
 export type TargetTimes = (ObjectVisibility & ObservableFields) | undefined;
@@ -71,12 +70,10 @@ export function filterList(
 ): ListedObservation[] {
     const words = targetKey(filters.search);
     const matching = items.filter((item) => {
-        const times = timesOf(item.target_id);
-        if (words && ![item.target_id, times?.name ?? ''].some((name) => targetKey(name).includes(words))) return false;
-        // A target with no times is not hidden: nothing says it cannot be observed.
-        if (filters.isTonightOnly && times?.observable_kind === 'not_tonight') return false;
+        if (words && ![item.target_id, timesOf(item.target_id)?.name ?? ''].some((name) => targetKey(name).includes(words))) return false;
         if (filters.kind && !item.target_kinds?.includes(filters.kind)) return false;
-        return !filters.isVariableOnly || !!item.is_variable;
+        if (filters.isVariableOnly && !item.is_variable) return false;
+        return !filters.isEmissionOnly || !!item.has_emission_star;
     });
     const compare: Record<ListOrder, (first: ListedObservation, second: ListedObservation) => number> = {
         suggested: (first, second) => Number(second.status === 'suggested') - Number(first.status === 'suggested'),

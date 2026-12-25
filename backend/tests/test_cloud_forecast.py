@@ -12,6 +12,7 @@ import pytest
 from astrometricslib.exceptions import ExternalServiceError
 from backend.services.observatory import cloud_forecast
 from backend.services.observatory.cloud_forecast import CloudForecastService
+from backend.services.observatory.plan_views import NightMoon
 
 SUNSET = datetime(2026, 1, 1, 23, 40, tzinfo=UTC)
 SUNRISE = datetime(2026, 1, 2, 14, 20, tzinfo=UTC)
@@ -129,3 +130,21 @@ def test_with_no_site_nothing_is_asked(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert world.service.get_clouds().hours == []
     assert world.asked == []
+
+
+@pytest.mark.parametrize("site", [{"latitude": "40.0", "longitude": "-105.0"}, {}])
+def test_the_moon_comes_with_or_without_a_forecast(
+    monkeypatch: pytest.MonkeyPatch, site: dict[str, str]
+) -> None:
+    """It needs a site, not the forecast's server."""
+    moon = NightMoon(illumination_percent=40.0, up_at_sunset=True)
+    night = {
+        "sunset_utc": datetime(2026, 12, 26, 0, tzinfo=UTC),
+        "sunrise_utc": datetime(2026, 12, 26, 14, tzinfo=UTC),
+    }
+    monkeypatch.setattr(cloud_forecast, "get_cloud_cover", lambda *a, **k: [])
+    service = CloudForecastService(
+        SimpleNamespace(app_config=Settings(site)), night_times=lambda: night, night_moon=lambda: moon
+    )
+
+    assert service.get_clouds().moon == (moon if site else None)

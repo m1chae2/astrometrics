@@ -7,26 +7,27 @@ Terms are defined in the [glossary](../../documentation/Glossary.md). This docum
 ## How it works
 
 1. **List observations.** The library suggests observations, and the user can create more. The Observations tab lists the plans, each with a label, and below them the suggestions, each with when its target is within the telescope's altitude limits. The Complete tab lists the past nights and how many frames each took. A suggestion opens to show its reason, and the most useful comes first.
-2. **Edit one observation.** The editor sets the exposures and the dither, a small shift of the pointing between frames. An observation that has pictures cannot change; Plan Again makes a new one. If another window changed it first, the library refuses the edit and the display shows why.
-3. **Build the night.** The Execution Queue holds tonight's package as a row of cards. Each card shows the time left. The card being imaged also lists what is left by filter and exposure time. A target can be in it twice, each time with its own frames. An observation can be added before it has exposures. A run passes over it until it has some.
+2. **Edit one observation.** The editor sets the exposures and the dither, a small shift of the pointing between frames. An observation that has pictures cannot change; Add Observation on the Complete tab makes a new one. If another window changed it first, the library refuses the edit and the display shows why.
+3. **Build the night.** The Observation Schedule holds tonight's package as a row of cards. Each card shows the time left. The card being imaged also lists what is left by filter and exposure time. A target can be in it twice, each time with its own frames. An observation can be added before it has exposures. A run passes over it until it has some.
 4. **Follow the progress.** The library counts the frames that have arrived, so the progress is right whichever program takes them. The display reads the count again regularly, because no message announces a new frame.
 
 The library decides which observations exist, which frames belong to each and how complete they are. The display does not rank or count anything itself.
 
-The queue's Start, Pause, Next target, Stop and Park buttons are turned on by the backend, so a phone shows the same ones. Next target and Stop ask first, and Park acts at once. Test Image is off while a session runs, and while another program controls the telescope.
+The schedule's Start, Pause, Next target, Stop and Park buttons are turned on by the backend, so a phone shows the same ones. Next target and Stop ask first, and Park acts at once. Test Image is off while a session runs, and while another program controls the telescope.
 
 ## Files
 
 | Path | What it holds |
 | --- | --- |
 | `ObservationManager.tsx` | The display and its one selected observation |
-| `ExecutionQueue.tsx`, `ImagingCard.tsx` | Tonight's queue and its cards |
+| `ExecutionQueue.tsx`, `ImagingCard.tsx` | Tonight's schedule and its cards |
 | `hooks/useTonightPackage.ts` | Reads tonight's package, often while a session runs |
 | `../common/hooks/useObservingSession.ts` | Reads the session and keeps the computer awake while it runs |
-| `ObservationLibraryPanel.tsx`, `NewObservationSearch.tsx` | The lists of observations, and the search that starts a new one |
+| `ObservationLibraryPanel.tsx`, `AddTargetBox.tsx` | The lists of observations, and the search that starts a new one |
 | `ObservationEditor.tsx`, `ImagePlanner.tsx`, `DitherSettings.tsx` | The editor for one observation |
 | `LastImageViewer.tsx` | The newest frame |
-| `ListFilterBar.tsx`, `listFilters.ts` | Search, "Tonight", kind chips and order of the observation lists |
+| `ListFilterBar.tsx`, `listFilters.ts` | Search, kind chips and order of the observation lists |
+| `ImageRow.tsx`, `ImageQualityPanel.tsx` | Image Quality beside Last Image |
 | `WeatherPanel.tsx`, `hourLabel.ts`, `MoonLine.tsx` | The cloud forecast of the night beside the Image Planner, as a strip, and the Moon |
 | `observationModel.ts` | Turns stored values into the words on screen |
 | `hooks/`, `context/` | Reading and saving the observations and tonight's package |

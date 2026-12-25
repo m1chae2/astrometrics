@@ -81,6 +81,8 @@ export const WeatherPanel: React.FC<Props> = ({ tonight, selectedId }) => {
     const close = picking?.moon_is_close && picking.moon_distance_deg !== null && picking.moon_distance_deg !== undefined
         ? { target: picking.target_id, degrees: picking.moon_distance_deg }
         : null;
+    // The plan's Moon, or with nothing planned the one that comes with the forecast.
+    const moon = tonight?.moon ?? data?.moon;
     /** A moment's place along the strip, in percent. */
     const place = (moment: number) => Math.min(100, Math.max(0, ((moment - axis!.start) / (axis!.end - axis!.start)) * 100));
     // One outline over all the time the picked target's pictures take.
@@ -139,7 +141,7 @@ export const WeatherPanel: React.FC<Props> = ({ tonight, selectedId }) => {
             </div>
             {/* The Moon's place is kept, so the panel is as high before its data arrives. */}
             <div className="weather-panel__moon">
-                {tonight?.moon && <MoonLine moon={tonight.moon} axis={night} close={close} />}
+                {moon && <MoonLine moon={moon} axis={night} close={close} />}
                 {!isPending && (
                     <span className="weather-panel__source">
                         {hours.length > 0

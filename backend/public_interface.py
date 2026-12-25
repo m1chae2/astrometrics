@@ -261,6 +261,7 @@ RPC_METHODS: tuple[str, ...] = (
     "target:list",
     "target:get",
     "target:create",
+    "target:lookup",
     "target:update",
     "target:delete",
     "target:add_data",
@@ -320,6 +321,7 @@ RPC_METHODS: tuple[str, ...] = (
     "images:measure_detections",
     "images:delete",
     "images:last",
+    "images:last_quality",
     # Calibration frames
     "calibration:measure_sensor_noise",
     # The panels of a mosaic
@@ -331,7 +333,6 @@ RPC_METHODS: tuple[str, ...] = (
     "plan:edit_package",
     "plan:add_to_tonight",
     "plan:schedule",
-    "plan:get_outlook",
     "plan:get_clouds",
     "plan:list_observations",
     "plan:create_observation",

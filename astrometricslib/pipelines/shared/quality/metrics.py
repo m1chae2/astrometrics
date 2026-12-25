@@ -36,6 +36,7 @@ FRAME_STAR_WIDTH_MOFFAT_PX = "frame.star_width_moffat_px"
 FRAME_STAR_WIDTH_MOFFAT_ARCSEC = "frame.star_width_moffat_arcsec"
 FRAME_STAR_ELONGATION = "frame.star_elongation"
 FRAME_SKY_RATE_E_PER_S_PER_PX = "frame.sky_rate_e_per_s_per_px"
+FRAME_SATURATED_STAR_FRACTION = "frame.saturated_star_fraction"
 # The metrics that only dark and bias frames get (`CALIBRATION_FRAME_METRICS`).
 FRAME_CLIPPED_MEAN_LEVEL = "frame.clipped_mean_level_adu"
 FRAME_ZERO_PIXEL_FRACTION = "frame.zero_pixel_fraction"
@@ -239,6 +240,31 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
         purpose_reason=(
             "The efficiency model's seeing factor and the focus and guiding advice compare star widths "
             "between frames and nights, which needs a unit that does not depend on the pixel scale."
+        ),
+    ),
+    MetricSpec(
+        name=FRAME_SATURATED_STAR_FRACTION,
+        definition_version=1,
+        unit="fraction",
+        checkpoint=Checkpoint.FRAME,
+        levels=_FRAME_ONLY,
+        better=Direction.LOWER,
+        meaning=(
+            "The share of the brightest stars with saturated pixels, whose brightness is lost. Siril lists "
+            "at most 1000 stars, so in a rich field the share is higher than that of all its stars."
+        ),
+        decisions=("exposure length",),
+        estimator="Stars of Siril's list that it marks as saturated, divided by the stars of the list.",
+        sample_definition="The stars Siril lists, at most 1000, brightest first.",
+        band=_WHOLE_FRAME_BAND,
+        computed_by="pipelines.shared.quality.star_shapes.summarize_star_list",
+        uncertainty_kind=UncertaintyKind.NONE,
+        uncertainty_method="No uncertainty is reported.",
+        register_entry="AST-17",
+        purpose=MetricPurpose.DECISION,
+        purpose_reason=(
+            "A star with saturated pixels has lost its brightness and its shape, so a high share calls for "
+            "a shorter exposure."
         ),
     ),
     MetricSpec(

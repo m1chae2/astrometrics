@@ -144,7 +144,7 @@ FOCUS_STEPS_PER_DEGC = TunedParameter(
     pending_conversion=True,
 )
 
-ACCEPTED = "The telescope has the plan and runs the night by itself."
+ACCEPTED = ""
 """The reason of a run result whose night was handed to the telescope."""
 
 _UNKNOWN = (
@@ -338,8 +338,11 @@ def _targets(
         for request in entry.exposure_requests:
             if request.frame_type != "DARK":
                 continue
-            # What is missing still lists every dark: the library counts them.
-            count = min(request.count, request.count - library.darks_taken(night, request))
+            record = records.get(entry.id)
+            count = request.count
+            # A plan of a night already has the library's darks taken off.
+            if record is None or record.night is None:
+                count = min(count, count - library.darks_taken(night, request))
             if count > 0:
                 row = dark_files.DarkRow(
                     request.exposure_s, count, request.gain, request.offset, request.binning or 1
@@ -353,11 +356,16 @@ def _targets(
         if not blocks or blocks[-1][0] != entry.target_id:
             blocks.append((entry.target_id, [], [], []))
         record = records.get(entry.id)
-        missing = sum(request.count for request in lights)
-        total = missing
-        if record is not None:
-            total = sum(row.count for row in record.plan.exposures if row.frame_type == "LIGHT")
-        blocks[-1][3].append((entry.id, total, missing))
+        asked = {
+            place: request.count
+            for place, request in zip(entry.plan_rows, entry.exposure_requests, strict=False)
+            if request.frame_type == "LIGHT"
+        }
+        every = enumerate(record.plan.exposures) if record is not None else []
+        rows_held = tuple(
+            (place, row.count, asked.get(place, 0)) for place, row in every if row.frame_type == "LIGHT"
+        )
+        blocks[-1][3].append((entry.id, rows_held))
         blocks[-1][2].append(start if start is not None and start > now else None)
         slots = {}
         dither = entry.dither_config
@@ -661,6 +669,7 @@ def start(
     transport.write_files(files)
     transport.write_files({f"{pictures}/{_PLANS_FOLDER}/{send_id}/{plan_files.SENT_NAME}": json.dumps(sent)})
     context.night_session.sent[send_id] = sent
+    _note_sent(context, send_id, [item[0] for holds in sent.values() for item in holds])
     context.night_session.dither_sending = True
     try:
         # One size serves the night: the largest that a target asks for.
@@ -676,6 +685,20 @@ def start(
         context.night_session.active = True
     finally:
         context.night_session.dither_sending = False
+
+
+def _note_sent(context: ControlContext, send_id: str, observation_ids: list[str]) -> None:
+    """Note with each observation the send that now holds it."""
+
+    def mark(records: PlanRecords) -> None:
+        """Write the send's id."""
+        for key in observation_ids:
+            item = records.observations.get(key)
+            if item is not None:
+                item.telescope_send, item.telescope_settled = send_id, False
+                item.revision += 1
+
+    context.butler.change_plan(mark)
 
 
 def _is_plan(night: NightReading, plan_id: str) -> bool:

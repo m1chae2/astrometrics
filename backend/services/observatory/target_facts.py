@@ -1,4 +1,4 @@
-"""Purpose: Say what kind of object a target is, and whether it is variable.
+"""Purpose: Say what kind of object a target is, and which finds it holds.
 
 Description: The search of the observations list filters by these. They come
 from the library's catalogs and measurements, not from the plan, so they are
@@ -73,11 +73,12 @@ class TargetFacts:
         """
         self._astrometrics = astrometrics
         self._version: tuple[int, int] | None = None
-        self._kept: dict[str, tuple[list[str], bool]] = {}
-        self._variable_fields: frozenset[str] | None = None
+        self._kept: dict[str, tuple[list[str], bool, bool]] = {}
+        # The targets with a variable star, and with an emission-line star.
+        self._fields: tuple[frozenset[str], frozenset[str]] | None = None
 
     def mark(self, observations: Iterable[Any]) -> None:
-        """Set `target_kinds` and `is_variable` of observations.
+        """Set `target_kinds`, `is_variable` and `has_emission_star`.
 
         Parameters
         ----------
@@ -95,7 +96,8 @@ class TargetFacts:
                     logger.debug("Could not describe %s: %s", item.target_id, error)
                     continue
                 self._kept[item.target_id] = facts
-            item.target_kinds, item.is_variable = list(facts[0]), facts[1]
+            item.target_kinds = list(facts[0])
+            item.is_variable, item.has_emission_star = facts[1], facts[2]
 
     def _forget_if_written(self) -> None:
         """Forget what is kept when the targets or the stars were written."""
@@ -105,9 +107,20 @@ class TargetFacts:
             versions = read_data_versions(str(Path(config.get_library_path()) / "astrometrics.db"))
         version = None if versions is None else (versions.get("targets", 0), versions.get("stars", 0))
         if version is None or version != self._version:
-            self._version, self._kept, self._variable_fields = version, {}, None
+            self._version, self._kept, self._fields = version, {}, None
 
-    def _work_out(self, target_id: str) -> tuple[list[str], bool]:
+    def _found_in(self, **finding: bool) -> frozenset[str]:
+        """List the targets whose field holds a star with a finding.
+
+        Returns
+        -------
+        target_ids : `frozenset` [`str`]
+            The targets.
+        """
+        found = self._astrometrics.stars.query(**finding)
+        return frozenset(name for star in found.items for name in star.target_ids)
+
+    def _work_out(self, target_id: str) -> tuple[list[str], bool, bool]:
         """Read one target's facts from the library.
 
         Returns
@@ -117,18 +130,54 @@ class TargetFacts:
         is_variable : `bool`
             Whether it is a known variable star, or a variable star was found
             in its field.
+        has_emission_star : `bool`
+            Whether your spectra found an emission-line star in its field, or
+            it is one.
         """
-        if self._variable_fields is None:
-            found = self._astrometrics.stars.query(variable=True)
-            self._variable_fields = frozenset(name for star in found.items for name in star.target_ids)
+        if self._fields is None:
+            self._fields = (self._found_in(variable=True), self._found_in(emission=True))
+        variable_fields, emission_fields = self._fields
+        is_variable, has_emission = target_id in variable_fields, target_id in emission_fields
         target = self._astrometrics.targets.get(target_id)
         if target is None:
-            return [], target_id in self._variable_fields
+            return [], is_variable, has_emission
         kinds = target_kinds(target)
-        return kinds, target_id in self._variable_fields or self._is_known_variable(target, kinds)
+        own = self._own_star(target, kinds)
+        return (
+            kinds,
+            is_variable or self._is_known_variable(target, kinds, own),
+            # Its spectrum may have been taken as part of another field.
+            has_emission or bool(own is not None and own.emission),
+        )
 
-    def _is_known_variable(self, target: Any, kinds: list[str]) -> bool:
+    def _own_star(self, target: Any, kinds: list[str]) -> Any:
+        """Find the stored star of a star target.
+
+        Returns
+        -------
+        star : `StarSummary` or `None`
+            `None` for a target that is not a star, or whose star is not
+            stored.
+        """
+        if ("star" not in kinds and target._category is not None) or target.sky is None:
+            return None
+        near = self._astrometrics.stars.query(near=target.sky, radius=OWN_STAR_RADIUS)
+        # By name: the target's star may not be stored, and a faint neighbor
+        # says nothing about it.
+        names = {target.id.casefold(), target.name.casefold()} - {""}
+        return next((star for star in near.items if str(star.name).casefold() in names), None)
+
+    def _is_known_variable(self, target: Any, kinds: list[str], listed: Any) -> bool:
         """Say whether a star target is a variable star the catalogs know.
+
+        Parameters
+        ----------
+        target : `Target`
+            The target.
+        kinds : `list` [`str`]
+            As `target_kinds`.
+        listed : `StarSummary` or `None`
+            The target's own stored star.
 
         Returns
         -------
@@ -137,20 +186,13 @@ class TargetFacts:
             own star, else whether SIMBAD's type is a variable one. `False`
             for a target that is not a star.
         """
-        category = target._category
-        if "star" not in kinds and category is not None:
+        if "star" not in kinds and target._category is not None:
             return False
-        if target.sky is not None:
-            near = self._astrometrics.stars.query(near=target.sky, radius=OWN_STAR_RADIUS)
-            # By name: the target's star may not be stored, and a faint
-            # neighbor says nothing about it.
-            names = {target.id.casefold(), target.name.casefold()} - {""}
-            listed = next((star for star in near.items if str(star.name).casefold() in names), None)
-            if listed is not None:
-                own = self._astrometrics.stars.get(listed.id)
-                known = own.catalog.variability if own is not None and own.catalog is not None else None
-                verdict = None if known is None else str(getattr(known.verdict, "value", known.verdict))
-                if verdict in ("known_variable", "not_listed_as_variable"):
-                    return verdict == "known_variable"
+        if listed is not None:
+            own = self._astrometrics.stars.get(listed.id)
+            known = own.catalog.variability if own is not None and own.catalog is not None else None
+            verdict = None if known is None else str(getattr(known.verdict, "value", known.verdict))
+            if verdict in ("known_variable", "not_listed_as_variable"):
+                return verdict == "known_variable"
         code = target.catalog.object_type if target.catalog is not None else None
         return code in VARIABLE_TYPE_CODES

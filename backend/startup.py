@@ -312,6 +312,8 @@ def warm_night_performance() -> None:
         except Exception:
             # Only the first plan read gets slower.
             logger.debug("The plan was not read at start-up", exc_info=True)
+        # Only now, so that the start is not slowed; then as each night begins.
+        container.suggestion_refresh_worker.watch_nights(container.target_imaging_executor.is_session_going)
 
 
 TARGET_WARMUP_COUNT = 3

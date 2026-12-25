@@ -19,7 +19,6 @@ import { useObservationDraft } from './hooks/useObservationDraft';
 import { refreshNoticeText, targetKey } from './observationModel';
 import { useOptionalAstrometrics } from '../common/context/AstrometricsContext';
 import { useTargetContext } from '../common/context/TargetContext';
-import { AddTargetModal } from '../common/components/AddTargetModal';
 import { createTarget } from '../common/services/targetService';
 import { GenericDisplayLayout } from '../common/components/GenericDisplayLayout';
 import { useReportModeReady } from '../common/utils/appBootReadiness';
@@ -55,10 +54,7 @@ export const ObservationManager: React.FC = () => {
     const [selectedId, setSelectedId] = React.useState<string | null>(null);
     /** The picked observation as last seen, used until a list or the queue contains it. */
     const [pickedSnapshot, setPickedSnapshot] = React.useState<Observation | null>(null);
-    const [isAddModalOpen, setIsAddModalOpen] = React.useState(false);
 
-    /** Text after Refresh suggestions started, shown until the result arrives or the next action. */
-    const [refreshStartedText, setRefreshStartedText] = React.useState<string | null>(null);
     /** The suggestion last dismissed, offered for Undo. */
     const [dismissed, setDismissed] = React.useState<Observation | null>(null);
     /** The last read copy of the shown observation, kept so the form survives its removal. */
@@ -103,12 +99,6 @@ export const ObservationManager: React.FC = () => {
             draft && item.id === draft.id ? { ...item, plan: draft.plan } : item
         )),
     }, [tonight.tonight, draft]);
-
-    /** Persists a newly created target and re-fetches the list. */
-    const handleAddTargetSubmit = async (name: string, ra: string, dec: string) => {
-        await createTarget(name, ra, dec);
-        forceReload();
-    };
 
     /** Shows an observation in the editor and makes its target the shared one. */
     const handleSelect = (observation: Observation) => {
@@ -161,6 +151,16 @@ export const ObservationManager: React.FC = () => {
         }
     };
 
+    /**
+     * Adds a new target, then plans it. A target that was added stays even when planning it fails; the
+     * panel then says so.
+     */
+    const handleAddTarget = async (name: string, ra?: string, dec?: string) => {
+        await createTarget(name, ra, dec);
+        forceReload();
+        await handleNewObservation(name);
+    };
+
     /** Plans the target of a past observation again and shows the new one. */
     const handlePlanAgain = async (observation: Observation) => {
         const again = await libraryActions.planAgain(observation);
@@ -195,17 +195,6 @@ export const ObservationManager: React.FC = () => {
     const handleUndoDismiss = async () => {
         if (dismissed && await libraryActions.setSuggestionStatus(dismissed, 'suggested')) setDismissed(null);
     };
-
-    /** Asks the library to refresh the suggestions and says it started. */
-    const handleRefreshSuggestions = async () => {
-        setRefreshStartedText(null);
-        if (await libraryActions.refreshSuggestions()) setRefreshStartedText('Refresh started. Changes will appear here.');
-    };
-
-    // The started text goes away when the result arrives.
-    React.useEffect(() => {
-        if (refreshResult) setRefreshStartedText(null);
-    }, [refreshResult]);
 
     /** The exposure row loaded into the Image Planner, of which observation. */
     const [editing, setEditing] = React.useState<{ id: string; index: number } | null>(null);
@@ -269,11 +258,6 @@ export const ObservationManager: React.FC = () => {
 
     return (
         <div className="observation-manager">
-            <AddTargetModal
-                isOpen={isAddModalOpen}
-                onClose={() => setIsAddModalOpen(false)}
-                onAdd={handleAddTargetSubmit}
-            />
             <div className="observation-manager__queue">
                 <ExecutionQueue
                     tonight={shownPackage}
@@ -312,7 +296,7 @@ export const ObservationManager: React.FC = () => {
                             selectedObservationId={selectedId}
                             onSelectObservation={handleSelect}
                             onNewObservation={handleNewObservation}
-                            onAddTarget={() => setIsAddModalOpen(true)}
+                            onAddTarget={handleAddTarget}
                             actionError={libraryActions.actionError}
                             onDismissActionError={libraryActions.dismissActionError}
                             onDismissSuggestion={handleDismiss}
@@ -325,8 +309,6 @@ export const ObservationManager: React.FC = () => {
                             isTonightLocked={isSessionOn}
                             addStates={tonight.addStates}
                             onAddToTonight={(observation) => { void handleAddToTonight(observation); }}
-                            onRefreshSuggestions={handleRefreshSuggestions}
-                            refreshStartedText={refreshStartedText}
                             refreshNotice={refreshNotice}
                             undoNotice={dismissed ? {
                                 text: `Dismissed the suggestion for ${dismissed.target_id}.`,
@@ -346,7 +328,6 @@ export const ObservationManager: React.FC = () => {
                             onChangeTiming={setTiming}
                             onSetExposures={setExposures}
                             isTonight={queued.some((item) => item.id === selectedId)}
-                            onPlanAgain={handlePlanAgain}
                             errorMessage={editorActions.actionError}
                             onDismissError={editorActions.dismissActionError}
                             editingIndex={editing && editing.id === selectedId ? editing.index : null}
@@ -354,7 +335,7 @@ export const ObservationManager: React.FC = () => {
                                 index === null || !selectedId ? null : { id: selectedId, index }
                             )}
                             removedNotice={isOpenSuggestionRemoved ? {
-                                text: 'The library removed this suggestion because it no longer asks for these frames. Your form is still open.',
+                                text: 'The library removed this suggestion because it no longer asks for these frames.',
                                 onSave: handleSaveRemoved,
                             } : null}
                         />

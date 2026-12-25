@@ -28,7 +28,7 @@ export const GapCard: React.FC<Props> = ({ seconds, startsAt, endsAt, isHidden =
     const length = formatTotalTime(seconds);
     const span = startsAt && endsAt ? timeRangeText(startsAt, endsAt) : null;
     return (
-        <div className={`queue-gap${isHidden ? ' queue-gap--hidden' : ''}`} role="group" aria-label={kind === 'gap' ? `Gap of ${length}` : `${length} of darkness left`}>
+        <div className={`queue-gap queue-gap--${kind}${isHidden ? ' queue-gap--hidden' : ''}`} role="group" aria-label={kind === 'gap' ? `Gap of ${length}` : `${length} of darkness left`}>
             <svg
                 width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"
                 fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"

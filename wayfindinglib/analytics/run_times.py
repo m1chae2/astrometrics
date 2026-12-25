@@ -182,7 +182,9 @@ def place(
         kind, at, other = "before_dark", dark_starts, None
     elif dark_ends is not None and end > dark_ends:
         kind, at, other = "after_dawn", dark_ends, None
-    since = cursor if not is_first or dark_starts is None else max(cursor, dark_starts - setup)
+    # A session that runs waits from now; before it, the night starts at dark.
+    at_dark = is_first and not is_running and dark_starts is not None
+    since = max(cursor, dark_starts - setup) if at_dark else cursor
     gap = start - since
     gap_min = round(gap.total_seconds() / 60.0) if gap >= WAIT_WORTH_SAYING else None
     wait_until = start if wait_kind else None

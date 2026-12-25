@@ -65,6 +65,13 @@ class Observation(LibraryObservation):
         default=False,
         description="The target is a known variable star, or a variable star was found in its field.",
     )
+    has_emission_star: bool = Field(
+        default=False,
+        description=(
+            "Your spectra found a star with emission lines in the target's field, or the target is such a "
+            "star. A possible line counts; a glowing nebula does not."
+        ),
+    )
     left_out_label: str | None = Field(
         default=None,
         description='Why the night left it behind, in a word or two, such as "Skipped". `None` otherwise.',

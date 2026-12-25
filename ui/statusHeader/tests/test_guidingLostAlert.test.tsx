@@ -57,7 +57,7 @@ describe('backend alerts', () => {
     renderHook(() => useStatusData());
     expect(emitToast.mock.calls).toEqual([
       ['Guiding lost. Check the guide star and the guider.', 'warning', 'guiding', { notify: true, tag: 'a' }],
-      ['The wrong filter is in place.', 'warning', 'filter', { notify: true, tag: 'f' }],
+      ['The wrong filter is in place.', 'warning', 'filter', { notify: true, tag: 'f', silent: true }],
     ]);
   });
 

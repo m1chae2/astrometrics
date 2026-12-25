@@ -32,7 +32,7 @@ from astrometricslib.exceptions import (
 from wayfindinglib import DitherConfig, ExposureRequest, Observation
 from wayfindinglib.analytics.observation_reading import current_night
 from wayfindinglib.analytics.remaining_time import TelescopeNight, with_telescope
-from wayfindinglib.analytics.test.frame_library_helpers import FakeLibrary
+from wayfindinglib.analytics.test.frame_library_helpers import FakeLibrary, make_frame
 from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.planner import Planner
 from wayfindinglib.drivers.butler import DiskButler
@@ -54,6 +54,7 @@ from wayfindinglib.tasks.control_tasks import (
     night_reading,
     observing_run,
     performance_records,
+    remote_sync,
     remote_transfer_tasks,
 )
 from wayfindinglib.tasks.execution_tasks import ekos_session, package_run
@@ -1479,7 +1480,7 @@ def test_darks_alone_park_and_wait_without_a_slew(rig: Rig, monkeypatch: pytest.
     assert rig.state().state == "running"
     rig.ekos.queue_status = "Complete"
 
-    assert (rig.state().state, rig.state().message) == ("done", "The darks are taken.")
+    assert (rig.state().state, rig.state().message) == ("done", None)
     assert "Ekos.stop" in rig.ekos.log
 
 
@@ -1725,7 +1726,7 @@ def test_darks_all_in_the_log_are_said_to_be_taken(rig: Rig) -> None:
 
     for _look in range(2):
         state = rig.state()
-        assert (state.state, state.message) == ("done", "The darks are taken.")
+        assert (state.state, state.message) == ("done", None)
 
 
 def test_darks_alone_are_named_darks_at_once_and_stop_is_honored(
@@ -2115,3 +2116,143 @@ def test_the_settle_time_keeps_a_longer_one_of_yours(rig: Rig, sizes: None) -> N
     assert rig.ekos.options["DitherSettle"] == 30
     rig.observatory.stop()
     assert rig.ekos.options["DitherSettle"] == 30
+
+
+def _sent_counts(rig: Rig) -> list[str]:
+    """Give the counts of every row that Ekos holds now, in job order.
+
+    Returns
+    -------
+    counts : `list` [`str`]
+        The text of each ``Count``.
+    """
+    return [
+        value
+        for job in rig.ekos.jobs
+        for value in re.findall(r"<Count>(\d+)<", rig.ekos.files[job["sequence"].removeprefix("file://")])
+    ]
+
+
+def _two_rows(rig: Rig) -> object:
+    """Plan six pictures through one filter and four through another.
+
+    Returns
+    -------
+    observation : `Observation`
+        The observation, in tonight's package.
+    """
+    rows = [
+        ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=20.0, count=6),
+        ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=30.0, count=4),
+    ]
+    return _observe(rig, rows)
+
+
+def _start(rig: Rig) -> None:
+    """Press Start on tonight's package."""
+    rig.observatory.run(rig.planner.packages.query(night=current_night(datetime.now(UTC)))[0])
+
+
+def _stop_after(rig: Rig, taken: int) -> None:
+    """Let the job take some pictures, then stop the night."""
+    rig.ekos.current, rig.ekos.stage, rig.ekos.completed = 0, 13, taken
+    rig.ekos.jobs[0]["completedCount"] = taken
+    rig.state()
+    rig.observatory.stop()
+    rig.state()
+
+
+def _missing_rows(rig: Rig, observation: object) -> list[int]:
+    """Give the frames the card says are missing, row by row.
+
+    Returns
+    -------
+    missing : `list` [`int`]
+        One number for each row.
+    """
+    shown = _shown_one(rig, observation)
+    return [row.frames_planned - row.frames_taken for row in shown.remaining.exposures]
+
+
+def test_a_second_start_sends_what_the_card_says_is_missing(rig: Rig) -> None:
+    """Also after a restart, and with nothing downloaded yet."""
+    observation = _two_rows(rig)
+    _start(rig)
+    _stop_after(rig, 7)
+    rig.observatory = rig.restart()
+
+    assert _missing_rows(rig, observation) == [0, 3]
+    _start(rig)
+
+    assert _sent_counts(rig) == ["3"]
+    _stop_after(rig, 2)
+    assert _missing_rows(rig, observation) == [0, 1]
+    _start(rig)
+    assert _sent_counts(rig) == ["1"]
+
+
+def test_a_bad_or_lost_frame_can_be_taken_again_after_the_download(rig: Rig) -> None:
+    """A set-aside frame at once; one that never came after the download."""
+    observation = _two_rows(rig)
+    _start(rig)
+    _stop_after(rig, 6)
+    now = datetime.now(UTC)
+    frames = [
+        make_frame(
+            index,
+            target_id="M 106",
+            exposure_s=20.0,
+            taken=now + timedelta(seconds=index),
+            excluded=index == 0,
+        )
+        for index in range(5)
+    ]
+    rig.library.frames_by_target["M 106"] = frames[:1]
+
+    assert _missing_rows(rig, observation) == [1, 4]
+    rig.library.frames_by_target["M 106"] = frames
+    assert _missing_rows(rig, observation) == [1, 4]
+
+    remote_sync._settle_counts(rig.observatory._context, ["M 106"])
+
+    assert _missing_rows(rig, observation) == [2, 4]
+    rig.state()
+    assert _missing_rows(rig, observation) == [2, 4]
+
+
+def test_a_download_during_the_night_drops_no_count(rig: Rig) -> None:
+    """Only a night known to have ended settles its counts."""
+    observation = _two_rows(rig)
+    _start(rig)
+    rig.ekos.current, rig.ekos.stage, rig.ekos.completed = 0, 13, 3
+    rig.ekos.jobs[0]["completedCount"] = 3
+    rig.state()
+
+    remote_sync._settle_counts(rig.observatory._context, ["M 106"])
+
+    assert _missing_rows(rig, observation) == [3, 4]
+
+
+def test_a_finished_observation_keeps_full_rows_without_a_live_reading(rig: Rig) -> None:
+    """While the next send goes out, its count must not fall."""
+    observation = _observe(rig, _lights(6))
+    _start(rig)
+    _finish(rig)
+    rig.state()
+    rig.observatory._context.night_session.reading = None
+
+    shown = _shown_one(rig, observation)
+
+    assert [(row.frames_taken, row.frames_planned) for row in shown.remaining.exposures] == [(6, 6)]
+
+
+def test_a_parked_telescopes_observation_is_not_running(rig: Rig) -> None:
+    """A recent picture says nothing of a night the app knows of."""
+    observation = _observe(rig, _lights(4))
+    _start(rig)
+    _stop_after(rig, 1)
+    rig.library.frames_by_target["M 106"] = [
+        make_frame(1, target_id="M 106", exposure_s=20.0, taken=datetime.now(UTC))
+    ]
+
+    assert _shown_status(rig, observation) != "running"

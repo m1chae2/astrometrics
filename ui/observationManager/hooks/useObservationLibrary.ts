@@ -66,7 +66,7 @@ export interface PlanFields {
 }
 
 /**
- * Creates, edits, deletes, dismisses and plans observations again, and starts a suggestion refresh. A
+ * Creates, edits, deletes, dismisses and plans observations again. A
  * refusal (unknown target, revision conflict) is kept as text in `actionError` until dismissed.
  * @return The actions and the refusal text.
  */
@@ -164,24 +164,8 @@ export const useObservationActions = () => {
             : `Could not undo the dismissal for ${observation.target_id}`
     ), [write]);
 
-    /** Asks the library to refresh the suggestions. Resolves to true when a refresh started. */
-    const refreshSuggestions = useCallback(async (): Promise<boolean> => {
-        setActionError(null);
-        try {
-            const reply = await callBackend('plan:refresh_suggestions', {}, { silent: true });
-            if (!reply?.started) {
-                setActionError('Could not start a refresh of the suggestions. Try again in a moment.');
-                return false;
-            }
-            return true;
-        } catch (error) {
-            setActionError(`Could not start a refresh of the suggestions: ${(error as Error).message}`);
-            return false;
-        }
-    }, []);
-
     return {
         createObservation, planAgain, editObservation, deleteObservation, setSuggestionStatus,
-        refreshSuggestions, actionError, dismissActionError: () => setActionError(null),
+        actionError, dismissActionError: () => setActionError(null),
     };
 };

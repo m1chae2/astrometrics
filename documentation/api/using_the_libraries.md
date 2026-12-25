@@ -291,6 +291,8 @@ In a frame, the headline is `star_width_px`:
 | `sky_glow` | The light the sky adds to each pixel, in electrons per second. A higher number is a brighter sky, for example near the Moon. The length of the exposure does not change it. |
 | `sensitivity_mag` | The magnitude of a star that gives one electron per second. A higher number means the frame catches fainter stars. Haze or cloud makes it drop. Photometry finds it. |
 | `saturated_fraction` | The share of the pixels that are too bright to measure, from 0 to 1. If it is high, use a shorter exposure. |
+| `saturated_star_fraction` | The share of the brightest stars that are too bright to measure, from 0 to 1. At most 1000 stars are counted. |
+| `drift_px` | How far the stars have moved since the first picture of the session, in pixels. It is not measured yet. |
 
 The app measures star width and roundness with Siril. A frame last measured by an older version of the app keeps its old values, which are smaller, until its target is stacked or its frames are measured again. Do not compare the two kinds.
 

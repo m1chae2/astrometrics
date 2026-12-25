@@ -125,3 +125,25 @@ def test_the_guider_state_follows_the_events(
     for name, at_s, *app_state in events:
         tracker.observe({"Event": name, "State": app_state[0] if app_state else None}, now=at_s)
     assert tracker.state(now=asked_at_s) == state
+
+
+def test_two_failed_settles_in_a_row_read_as_lost() -> None:
+    """One can be a gust; a success, or a new calibration, ends it."""
+    tracker = GuideStateTracker()
+    tracker.observe({"Event": "GuideStep"}, 0.0)
+    tracker.observe({"Event": "SettleDone", "Status": 1}, 1.0)
+    assert tracker.state(2.0) == "guiding"
+    tracker.observe({"Event": "SettleDone", "Status": 1}, 3.0)
+    assert tracker.state(4.0) == "lost"
+    tracker.observe({"Event": "SettleBegin"}, 5.0)
+    assert tracker.state(6.0) == "lost"
+    tracker.observe({"Event": "SettleDone", "Status": 0}, 7.0)
+    assert tracker.state(8.0) == "guiding"
+
+    for moment in (9.0, 10.0):
+        tracker.observe({"Event": "SettleDone", "Status": 1}, moment)
+    tracker.observe({"Event": "GuidingStopped"}, 11.0)
+    assert tracker.state(12.0) == "lost"
+    assert tracker.state(1000.0) is None
+    tracker.observe({"Event": "CalibrationComplete"}, 1001.0)
+    assert tracker.state(1002.0) != "lost"

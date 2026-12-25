@@ -11,6 +11,7 @@ import { ObservationEditor, ObservationEditorProps } from '../ObservationEditor'
 import { captureTestFrame } from '../../common/services/imaging/captureService';
 import { FilterType, FrameType, Observation } from '../../common/types/backendTypes';
 
+vi.mock('../ImageQualityPanel', () => ({ ImageQualityPanel: () => null }));
 vi.mock('../LastImageViewer', () => ({
     LastImageViewer: ({ actions }: { actions?: React.ReactNode }) => <div>Last Image stub{actions}</div>,
 }));
@@ -116,9 +117,9 @@ describe('ObservationEditor', () => {
         expect((screen.getAllByRole('spinbutton')[1] as HTMLInputElement).value).toBe('25');
     });
 
-    it('says why an observation was left out', () => {
+    it('does not put into words why an observation was left out', () => {
         renderEditor({ ...sample, status: 'incomplete', reason: 'Left out tonight: it was too low.' });
-        expect(screen.getByText('Left out tonight: it was too low.')).toBeInTheDocument();
+        expect(screen.queryByText('Left out tonight: it was too low.')).toBeNull();
     });
 
     it('adds the missing darks with a checkbox, and takes them out again', async () => {
@@ -148,14 +149,6 @@ describe('ObservationEditor', () => {
         expect(screen.queryByRole('button', { name: 'Add to Tonight' })).not.toBeInTheDocument();
     });
 
-    it('says how many frames a past observation has, and how many were set aside', () => {
-        const captured = {
-            frame_count: 121, frames_excluded: 1, exposure_s: 3600, planned_fraction: 1,
-            started_at: '2026-10-20T01:00:00Z', ended_at: '2026-10-20T02:00:00Z',
-        };
-        renderEditor({ ...sample, status: 'complete', captured });
-        expect(screen.getByText('121 frames, 1 set aside')).toBeInTheDocument();
-    });
 
     it('offers the configured filters by short name, SPEC included', async () => {
         const props = renderEditor(sample);
@@ -174,7 +167,7 @@ describe('ObservationEditor', () => {
         configuredFilters.list = ['Luminance', 'Star Analyzer 200'];
     });
 
-    it('offers Plan Again and no changes when the observation has pictures', async () => {
+    it('shows only the table when the observation has pictures', async () => {
         const taken: Observation = {
             ...sample,
             status: 'complete',
@@ -183,23 +176,27 @@ describe('ObservationEditor', () => {
                 started_at: '2026-10-25T21:00:00Z', ended_at: '2026-10-25T22:00:00Z',
             },
         };
-        const onPlanAgain = vi.fn();
-        renderEditor(taken, { onPlanAgain });
+        renderEditor(taken);
         expect(screen.queryByText(/cannot change/)).not.toBeInTheDocument();
         expect(screen.getByRole('table', { name: 'Exposures of M 81' })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /^(Edit|Remove) row/ })).not.toBeInTheDocument();
         for (const name of ['Add to List', 'Save']) {
             expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
         }
-        await userEvent.click(screen.getByRole('button', { name: 'Plan Again' }));
-        expect(onPlanAgain).toHaveBeenCalledWith(taken);
+        expect(screen.queryByRole('button', { name: /Plan/ })).not.toBeInTheDocument();
+        expect(screen.queryByText(/frames/)).not.toBeInTheDocument();
     });
 
     it('shows only the rows of the observation being taken', () => {
-        renderEditor({ ...sample, status: 'running' }, { isTonight: true, onPlanAgain: vi.fn() });
+        renderEditor({ ...sample, status: 'running' }, { isTonight: true });
         expect(screen.getByRole('table', { name: 'Exposures of M 81' })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Plan Again' })).not.toBeInTheDocument();
         expect(screen.queryByText(/cannot change/)).not.toBeInTheDocument();
+    });
+
+    it('says nothing on screen about the observation being taken or a locked plan', () => {
+        renderEditor({ ...sample, status: 'running', reason: 'The telescope is taking it now.' }, { isTonight: true });
+        expect(screen.queryByText('The telescope is taking it now.')).not.toBeInTheDocument();
     });
 
     it('shows a refused save as an alert', () => {

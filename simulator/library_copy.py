@@ -15,11 +15,15 @@ read and never written. This module makes the copy cheap and safe:
   overlay shows them: the real folders are the read-only lower layer, a
   folder inside the simulator's root is the upper layer that takes every
   write, and the mount point is the library's frames folder.
+- The offline catalog files the user downloaded (`OFFLINE_CATALOG_FOLDERS`)
+  are shown the same way, one overlay each, in the simulator's own cache
+  folder. The databases of cached online answers beside them are not shown:
+  the simulator keeps its own.
 - The settings are a copy of the real settings in which only the library
   paths and the telescope, guiding, remote-transfer and online-solver parts
   are replaced by the simulator's.
 
-`teardown` unmounts the overlay and deletes the upper layer and the database
+`teardown` unmounts the overlays and deletes the upper layer and the database
 copies, and only those, only inside the simulator root. The TPM harness's
 real-snapshot mode uses the same functions.
 
@@ -80,6 +84,10 @@ TELESCOPE_SECTIONS = (
 )
 #: Name of the report file in the simulator root.
 REPORT_FILE_NAME = "library_copy.json"
+#: The folders of downloaded catalog files, under ``astrometrics/catalogs``
+#: in the user's cache folder. Without them the app knows fewer object types,
+#: star names and variable stars.
+OFFLINE_CATALOG_FOLDERS = ("bsc", "hipparcos", "iau", "openngc", "skiff", "stellarium", "vsx")
 #: Do not copy more than this many bytes of databases.
 MAXIMUM_COPY_BYTES = 5 * 1024**3
 #: Seconds to wait for an unmount before it is made lazy.
@@ -111,6 +119,66 @@ def overlay_folders(root: Path) -> dict[str, Path]:
         "stacks_work": root / "overlay" / "stacks_work",
         "stacks_mountpoint": root / "library" / "stacks_view",
     }
+
+
+def catalog_overlays(cache_home: Path, root: Path) -> list[dict[str, Path]]:
+    """Name the overlays of the offline catalog folders.
+
+    Parameters
+    ----------
+    cache_home : `pathlib.Path`
+        The user's cache folder.
+    root : `pathlib.Path`
+        The simulator's root folder.
+
+    Returns
+    -------
+    overlays : `list` [`dict` [`str`, `pathlib.Path`]]
+        For each of `OFFLINE_CATALOG_FOLDERS`: the user's folder (``lower``),
+        ``upper`` and ``work`` under ``<root>/overlay``, and the
+        ``mountpoint`` where the simulated app looks for it, under its own
+        ``XDG_CACHE_HOME`` of ``<root>/xdg_cache``.
+    """
+    return [
+        {
+            "lower": cache_home / "astrometrics" / "catalogs" / name,
+            "upper": root / "overlay" / "catalogs" / name / "upper",
+            "work": root / "overlay" / "catalogs" / name / "work",
+            "mountpoint": root / "xdg_cache" / "astrometrics" / "catalogs" / name,
+        }
+        for name in OFFLINE_CATALOG_FOLDERS
+    ]
+
+
+def mount_catalogs(cache_home: Path, root: Path) -> list[str]:
+    """Show the user's offline catalog files to the simulated app.
+
+    A catalog the user does not have is left out, and one that cannot be shown
+    is only logged: the simulator runs without it.
+
+    Parameters
+    ----------
+    cache_home : `pathlib.Path`
+        The user's cache folder.
+    root : `pathlib.Path`
+        The simulator's root folder.
+
+    Returns
+    -------
+    shown : `list` [`str`]
+        The names of the catalogs shown.
+    """
+    shown = []
+    for overlay in catalog_overlays(cache_home, root):
+        if not overlay["lower"].is_dir():
+            continue
+        try:
+            mount_overlay([overlay["lower"]], overlay["upper"], overlay["work"], overlay["mountpoint"])
+        except (SimulationUnavailableError, OSError, subprocess.SubprocessError) as error:
+            logger.warning("The %s catalog is not in the simulator: %s", overlay["lower"].name, error)
+            continue
+        shown.append(overlay["lower"].name)
+    return shown
 
 
 def world_logs_folder(root: Path) -> Path:
@@ -604,7 +672,7 @@ def unmount_overlay(mountpoint: Path) -> bool:
 
 
 def teardown(root: Path) -> bool:
-    """End a library copy: unmount the overlay and delete the temporary files.
+    """End a library copy: unmount the overlays and delete the temporary files.
 
     Deletes only inside `root`: the overlay's upper and work folders, the
     whole ``library`` folder (database copies and every other file the world
@@ -628,6 +696,14 @@ def teardown(root: Path) -> bool:
         if not unmount_overlay(folders[name]):
             logger.error("The overlay at %s is still mounted; nothing was deleted.", folders[name])
             return False
+    # Only the mount points are used here, so the cache folder does not matter.
+    for overlay in catalog_overlays(root, root):
+        mountpoint = overlay["mountpoint"]
+        if not unmount_overlay(mountpoint):
+            logger.error("The overlay at %s is still mounted; nothing was deleted.", mountpoint)
+            return False
+        if mountpoint.is_dir() and not any(mountpoint.iterdir()):
+            mountpoint.rmdir()
     shutil.rmtree(folders["stacks_mountpoint"], ignore_errors=True)
     shutil.rmtree(root / "overlay", ignore_errors=True)
     # Both overlays are unmounted, so everything in the world's library
@@ -793,7 +869,8 @@ def prepare_library_copy(
         ``seconds`` (the whole copy), ``bytes``, ``paths_rewritten``,
         ``paths_mirrored`` (stale stored paths moved into the world),
         ``mounted`` (`True` if there was a real frames folder to overlay),
-        and the real folders used. Also written to
+        ``catalogs`` (the offline catalogs shown), and the real folders used.
+        Also written to
         ``<root>/library_copy.json``.
 
     Raises
@@ -843,6 +920,8 @@ def prepare_library_copy(
         teardown(root)
         raise
     report["mounted"] = bool(mounted)
+    cache_home = getattr(real, "cache_home", None)
+    report["catalogs"] = [] if cache_home is None else mount_catalogs(cache_home, root)
     report["seconds"] = round(time.monotonic() - started, 2)
     report["real_frames"] = str(real.frames)
     report["real_stacks"] = str(real.stacks)

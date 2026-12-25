@@ -16,8 +16,12 @@ worker keeps one set of targets that changed and one background thread:
   So at most one run is going and one is waiting, however many triggers come.
 * A request with no target names means "refresh everything". It wins over any
   named targets in the same batch.
-* A refresh that fails is logged and the worker goes on. A failure never
-  reaches the caller of `request`, so it cannot break an announcement.
+* A refresh that fails is logged, and its targets are tried again later: after
+  a minute, then twice as long each time, up to half an hour. A new request
+  tries at once. A failure never reaches the caller of `request`, so it cannot
+  break an announcement.
+* `watch_nights` asks for a refresh of everything when the program starts and
+  when a new observing night begins, after any session is over.
 
 The worker compares the suggestions before and after a run. When something
 changed, it sends ``observations:changed``
@@ -29,7 +33,7 @@ with the counts (kind ``refreshed``) and the ids of the removed suggestions
 import logging
 import threading
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from astrometricslib import Target
@@ -41,11 +45,22 @@ from backend.services.observatory.plan_service import PLANNED_STATUSES
 
 logger = logging.getLogger(__name__)
 
+RETRY_FIRST_SECONDS = 60.0
+"""How long after a failed refresh it is tried again."""
+
+RETRY_LONGEST_SECONDS = 1800.0
+"""The longest wait between tries of a refresh that keeps failing."""
+
+NIGHT_CHECK_SECONDS = 60.0
+"""How often the night is looked at."""
+
 
 class SuggestionRefreshWorker:
     """Run the suggestion refresh in the background, coalescing triggers."""
 
-    def __init__(self, wayfinder: Any, socket_manager: Any = None) -> None:
+    def __init__(
+        self, wayfinder: Any, socket_manager: Any = None, retry_first_s: float = RETRY_FIRST_SECONDS
+    ) -> None:
         """Keep the Wayfinder that does the work and the event sender.
 
         Parameters
@@ -54,7 +69,14 @@ class SuggestionRefreshWorker:
             The shared Wayfinder.
         socket_manager : `SocketManager`, optional
             Sends events to the app windows. With none, nothing is announced.
+        retry_first_s : `float`, optional
+            How long after a failed refresh it is tried again.
         """
+        self._retry_first_s = retry_first_s
+        # Set by a request, to end the wait before another try.
+        self._wake = threading.Event()
+        self._stop_watching = threading.Event()
+        self._is_session_going: Callable[[], bool] = lambda: False
         self._wayfinder = wayfinder
         self._socket_manager = socket_manager
         self._lock = threading.Lock()
@@ -80,12 +102,56 @@ class SuggestionRefreshWorker:
                 else:
                     self._refresh_everything = True
                 self._has_pending = True
+                self._wake.set()
                 if self._thread is not None and self._thread.is_alive():
                     return
                 self._thread = threading.Thread(target=self._run, name="suggestion-refresh", daemon=True)
                 self._thread.start()
         except Exception:  # a trigger must never fail the announcement that sent it
             logger.exception("Could not start the suggestion refresh")
+
+    def watch_nights(
+        self,
+        is_session_going: Callable[[], bool],
+        clock: Callable[[], float] = time.time,
+        check_s: float = NIGHT_CHECK_SECONDS,
+    ) -> None:
+        """Refresh everything now and as each new night begins.
+
+        It returns at once. While a session runs or is paused, the refresh
+        waits until it is over.
+
+        Parameters
+        ----------
+        is_session_going : callable
+            Says whether a session holds the telescope. It reads no device.
+        clock : callable, optional
+            Gives the present time, in seconds since 1970.
+        check_s : `float`, optional
+            How often the night is looked at.
+        """
+        self._is_session_going = is_session_going
+        self._stop_watching.clear()
+
+        def watch() -> None:
+            """Ask once for each night; the top of the thread."""
+            asked = None
+            while not self._stop_watching.is_set():
+                try:
+                    # The night of the package, which the suggestions are for.
+                    night = observing_night_id(clock())
+                    if night != asked and not is_session_going():
+                        self.request()
+                        asked = night
+                except Exception:  # the watch must outlive one bad look
+                    logger.exception("Could not check for a new night")
+                self._stop_watching.wait(check_s)
+
+        threading.Thread(target=watch, name="suggestion-nights", daemon=True).start()
+
+    def stop_watching(self) -> None:
+        """Stop looking for a new night (used by tests)."""
+        self._stop_watching.set()
 
     def wait_until_idle(self, timeout: float = 10.0) -> bool:
         """Wait for the running thread to finish (used by tests).
@@ -128,6 +194,7 @@ class SuggestionRefreshWorker:
 
     def _run(self) -> None:
         """Run batches until none is waiting; the top of the thread."""
+        delay_s = 0.0
         while True:
             found, target_ids = self._take_batch()
             if not found:
@@ -137,14 +204,49 @@ class SuggestionRefreshWorker:
                     counts, checklist_package = self._suggest(self._targets(target_ids))
             except AstrometricsError as error:
                 log_failure(logger, error, "The suggestion refresh failed")
+                delay_s = self._wait_to_try_again(target_ids, delay_s)
                 continue
             except Exception:  # the top of a background thread: log it, keep the worker alive
                 logger.exception("The suggestion refresh failed")
+                delay_s = self._wait_to_try_again(target_ids, delay_s)
                 continue
+            delay_s = 0.0
             try:
                 self._announce(counts, checklist_package)
             except Exception:  # an announcement must never stop the worker
                 logger.exception("Could not announce the suggestion refresh")
+
+    def _wait_to_try_again(self, target_ids: list[str] | None, last_delay_s: float) -> float:
+        """Keep a failed batch and wait before it is tried again.
+
+        Parameters
+        ----------
+        target_ids : `list` [`str`] or `None`
+            The targets of the run that failed, or `None` for everything.
+        last_delay_s : `float`
+            The wait before that run, or 0 for the first try.
+
+        Returns
+        -------
+        delay_s : `float`
+            The wait taken now.
+        """
+        delay_s = min(max(last_delay_s * 2, self._retry_first_s), RETRY_LONGEST_SECONDS)
+        with self._lock:
+            asked_meanwhile = self._has_pending
+            if target_ids is None:
+                self._refresh_everything = True
+            else:
+                self._pending_targets.update(target_ids)
+            self._has_pending = True
+            self._wake.clear()
+        if not asked_meanwhile:
+            self._wake.wait(delay_s)
+        # A session that began meanwhile is left alone until it is over.
+        while self._is_session_going():
+            self._wake.clear()
+            self._wake.wait(delay_s)
+        return delay_s
 
     def _targets(self, target_ids: list[str] | None) -> list[Target] | None:
         """Turn the target ids of a batch into the targets the library takes.

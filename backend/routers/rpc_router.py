@@ -188,6 +188,7 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "target:list": ("target_service", "get_all_targets_list"),
     "target:get": ("target_service", "send_targets"),
     "target:create": ("target_service", "send_new_target"),
+    "target:lookup": ("target_service", "lookup_target"),
     "target:update": ("target_service", "update_target"),
     "target:delete": ("target_service", "delete_target"),
     "target:add_data": ("target_service", "add_target_data"),
@@ -241,6 +242,7 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "images:measure_detections": ("image_service", "measure_detections"),
     "images:delete": ("image_service", "delete_images"),
     "images:last": ("image_service", "get_last_image"),
+    "images:last_quality": ("image_service", "get_last_image_quality"),
     # Calibration frames
     # Measures a camera setting's gain and read noise from the library's
     # flat and bias frames. With `save` true it writes the camera profile in
@@ -257,7 +259,6 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "plan:edit_package": ("plan_service", "edit_package"),
     "plan:add_to_tonight": ("plan_service", "add_to_tonight"),
     "plan:schedule": ("plan_service", "schedule"),
-    "plan:get_outlook": ("plan_service", "get_outlook"),
     "plan:get_clouds": ("cloud_forecast_service", "get_clouds"),
     "plan:list_observations": ("plan_service", "read_observations"),
     "plan:create_observation": ("plan_service", "create_observation"),

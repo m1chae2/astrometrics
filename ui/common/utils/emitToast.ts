@@ -30,6 +30,8 @@ export interface EmitToastOptions {
   notify?: boolean;
   /** Names the desktop notification. One with the same name replaces it; left out, the source names it. */
   tag?: string;
+  /** True for a desktop notification that must make no sound. */
+  silent?: boolean;
   /** A button on the toast, for a follow-up the user can take (for example "Open"). */
   action?: ToastAction;
 }
@@ -100,6 +102,7 @@ export function emitToast(
         window.astrometrics.app.showNotification(capitalizedSource, text, {
           urgency: isCritical ? 'critical' : 'normal',
           tag,
+          silent: options.silent === true,
           timeoutType: isCritical ? 'never' : 'default',
         });
       }

@@ -168,6 +168,7 @@ describe('Execution Queue time left', () => {
         renderQueue({ ...packageOf(), night_events });
         const card = screen.getByRole('group', { name: '7 h 45 min of darkness left' });
         expect(card).toHaveTextContent(/10:27.+6:15\sAM/);
+        expect(card).toHaveClass('queue-gap--dark');
         expect(screen.queryByText('Nothing planned for tonight')).not.toBeInTheDocument();
     });
 

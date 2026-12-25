@@ -3,7 +3,7 @@
  * @description Announces the alerts the backend raises, such as lost guiding. The backend decides when
  * there is one, and in what words, so the desktop app and the phone app agree; this hook only shows it, once per alert in a
  * window, also across a reconnect or a reload. The hook is always mounted, so the warning comes
- * whichever display is on screen.
+ * whichever display is on screen. Only lost guiding may make a sound.
  */
 import { useEffect } from 'react';
 import type { SystemAlert } from '../../common/types/backendTypes';
@@ -43,7 +43,9 @@ export function useBackendAlerts(alerts: SystemAlert[] | undefined): void {
         if (fresh.length === 0) return;
         for (const alert of fresh) {
             // Its own tag, so that two raised at once do not replace each other on the desktop.
-            emitToast(alert.message, 'warning', ALERT_SOURCES[alert.kind] ?? 'observatory', { notify: true, tag: alert.id });
+            emitToast(alert.message, 'warning', ALERT_SOURCES[alert.kind] ?? 'observatory', {
+                notify: true, tag: alert.id, ...(alert.kind !== 'guiding_lost' && { silent: true }),
+            });
         }
         try {
             const ids = [...announced, ...fresh.map((alert) => alert.id)].slice(-ANNOUNCED_LIMIT);

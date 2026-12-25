@@ -101,7 +101,6 @@ def test_the_methods_and_the_events_are_declared_and_served() -> None:
         "plan:edit_package",
         "plan:add_to_tonight",
         "plan:schedule",
-        "plan:get_outlook",
         "plan:get_clouds",
         "plan:list_observations",
         "plan:create_observation",
@@ -532,3 +531,43 @@ def test_a_moon_up_all_night_is_told_from_one_never_up(
         for value in (moon.rise_utc, moon.set_utc)
     ]
     assert (moon.up_at_sunset, *hours) == expected
+
+
+def test_the_moon_is_given_with_nothing_planned(service: PlanService) -> None:
+    """No package and no observation are needed, and it is worked out once."""
+    assert service.current_package() is None
+
+    moon = service.night_moon()
+
+    assert 0.0 <= moon.illumination_percent <= 100.0
+    times = service.night_times()
+    assert moon.rise_utc is None or times["sunset_utc"] < moon.rise_utc < times["sunrise_utc"]
+    assert service.night_moon() == moon
+
+
+@pytest.mark.parametrize(("ended_min", "started_min"), [(-60, -5), (-2, -2)])
+def test_a_target_sent_anew_keeps_its_new_start(
+    service: PlanService, ended_min: int, started_min: int
+) -> None:
+    """Pictures of an earlier send do not set when this one began."""
+    service.wayfinder.astrometrics.targets.get = lambda name: Target(
+        id=name, sky=SkyCoord(10.0, 80.0, unit="deg")
+    )
+    light = {"frameType": "LIGHT", "filter": "Luminance", "exposureS": 60, "count": 5}
+    for _ in range(2):
+        service.add_to_tonight(service.create_observation("M 81", exposures=[light]).id)
+    now = datetime.now(UTC)
+    began = now - timedelta(minutes=5)
+    service.run_progress = lambda: RunProgress(target_id="M 81", began=began, is_running=True)
+    package = service.current_package()
+    first, second = package.observations
+    first.status = "complete"
+    first.captured = SimpleNamespace(
+        started_at=now - timedelta(hours=2),
+        ended_at=now + timedelta(minutes=ended_min),
+        exposure_s=300.0,
+    )
+
+    service._add_run_times(package, service.night_times())
+
+    assert second.expected_start_utc == now + timedelta(minutes=started_min)

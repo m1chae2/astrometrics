@@ -1,0 +1,72 @@
+/*
+ * The Image Quality panel and its place beside Last Image. Only tokens from ui/common/styles/theme.css
+ * are used for colors and font sizes.
+ */
+
+/* Last Image and Image Quality share what is left of the column. */
+.image-row {
+    display: flex;
+    flex: 1 1 0;
+    min-height: 0;
+    gap: var(--space-2);
+}
+
+.image-row > .target-planner__last-image {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+/* As wide as the Weather panel above it. */
+.image-row > .image-quality {
+    flex: 0 0 340px;
+}
+
+/* Too narrow for both: Last Image keeps its size and the panel follows below it. */
+.image-row--stacked {
+    flex-direction: column;
+}
+
+/* Last Image keeps the height it would have alone, and never less than its head and footer. */
+.image-row--stacked > .target-planner__last-image {
+    flex: 0 0 100%;
+    min-height: min-content;
+}
+
+.image-row--stacked > .image-quality {
+    flex: 0 0 auto;
+}
+
+/* Kept as high with no word as with one. */
+.image-quality__verdict {
+    display: inline-flex;
+    min-height: 22px;
+    align-items: center;
+}
+
+/* The text size of the rows in the Observations list. */
+.image-quality__rows {
+    margin: 0;
+    font-size: var(--compact-font-size);
+}
+
+.image-quality__row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-3);
+    padding: var(--space-2) 0;
+}
+
+.image-quality__row dt {
+    color: var(--text-muted);
+}
+
+.image-quality__row dd {
+    margin: 0;
+    color: var(--white);
+    font-variant-numeric: tabular-nums;
+}
+
+.image-quality__row dd.image-quality__off {
+    color: var(--status-yellow);
+}

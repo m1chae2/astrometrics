@@ -360,7 +360,6 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "simulator/test/test_motion_gate_live.py" = ["print", "invalid-function-name", "suspicious-non-cryptographic-random-usage"] # with `-s` it reports the lowest altitude; PyIndi's own callback names; a seeded choice of commands
 "simulator/test/test_real_mount_live.py" = ["print", "suspicious-non-cryptographic-random-usage"] # with `-s` it reports the lowest altitude; a seeded choice of commands
 "simulator/test/test_real_mount_guiding_live.py" = ["print"] # with `-s` it reports the guiding outcome
-"simulator/test/test_observing_run_live.py" = ["invalid-function-name"] # PyIndi's own callback name
 "simulator/test/test_status_reads_live.py" = ["invalid-function-name"] # PyIndi's own callback name
 "simulator/test/indi_server_support.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # starts the real indiserver and calls indi_getprop in list form, on 127.0.0.1 only
 "simulator/test/test_world_setup.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # starts real indiserver processes and calls indi_setprop and indi_getprop in list form, on 127.0.0.1 only

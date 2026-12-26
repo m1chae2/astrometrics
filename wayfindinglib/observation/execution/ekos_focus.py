@@ -109,8 +109,6 @@ def refocus(context: ControlContext) -> None:
     """
     hardware_operations.require_authoritative(context, ObservatoryCapability.AUTOFOCUS)
     memory = context.night_session
-    if context.observing_run.is_going:
-        raise ConflictError("The app is taking pictures. Stop it first.")
     transport = transport_for(context)
     if transport is None:
         raise ExternalServiceError(_UNREACHABLE, report="status")

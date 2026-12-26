@@ -207,8 +207,6 @@ def _require_free(context: ControlContext, transport: DBusTransport) -> int:
     ConflictError
         With what to do first.
     """
-    if context.observing_run.is_going:
-        raise ConflictError("The app is taking pictures. Stop it first.")
     if context.capture_runs.is_running():
         raise ConflictError(_CAPTURING)
     if not is_open(transport):

@@ -43,7 +43,6 @@ def _context(client: Any, may_guide: bool = True) -> Any:
         What `stop_run` reads.
     """
     return SimpleNamespace(
-        observing_run=observing_run.ObservingRun(),
         delegation_policy=lambda: SimpleNamespace(is_authoritative=lambda capability: may_guide),
         has_guiding_driver=True,
         guiding_driver=Phd2GuidingDriver(PHD2GuidingService(client), fallback=MagicMock()),

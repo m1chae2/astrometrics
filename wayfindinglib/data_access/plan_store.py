@@ -1,31 +1,23 @@
 """The one doorway to the stored observations and schedules.
 
 Every write of the plan goes through here, each in one transaction. The writes
-that only follow what happened (a send, a run, a count, a skip) are spelled
-out here. A change whose rules belong to the planner is given as an edit of the
+that only follow what happened (a send, a count, a skip) are spelled out
+here. A change whose rules belong to the planner is given as an edit of the
 records to `change`.
 """
 
-import os
 from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
 from wayfindinglib.drivers.butler import DiskButler, PlanRecords
-from wayfindinglib.models.planning.observation import DitherConfig, ExposureRequest
-from wayfindinglib.models.planning.stored_plan import ObservationRun
 
 __all__ = [
     "change",
-    "end_run",
-    "finish_entries",
     "give_back_counts",
     "keep_counts",
-    "mark_capture_started",
-    "mark_run_started",
     "mark_sent",
     "mark_skipped",
-    "note_frame",
     "read",
 ]
 
@@ -198,166 +190,3 @@ def mark_skipped(butler: DiskButler, night: str, target_id: str, holds: set[str]
                 item.revision += 1
 
     butler.change_plan(mark)
-
-
-def mark_run_started(
-    butler: DiskButler, observation_id: str, schedule_id: str, night: str, job_id: str | None
-) -> None:
-    """Note that this program begins to take an observation.
-
-    Parameters
-    ----------
-    butler : `DiskButler`
-        The storage.
-    observation_id : `str`
-        The observation.
-    schedule_id : `str`
-        The schedule it is taken from; empty for one taken alone.
-    night : `str`
-        Tonight, given to one that has no night.
-    job_id : `str` or `None`
-        The job of the run.
-    """
-
-    def start(records: PlanRecords) -> None:
-        """Open a run."""
-        observation = records.observations.get(observation_id)
-        if observation is None:
-            return
-        for run in observation.runs:
-            run.is_open = False
-        now = datetime.now(UTC)
-        observation.runs.append(
-            ObservationRun(
-                started_at=now,
-                ended_at=now,
-                process_id=os.getpid(),
-                frames_taken=[0] * len(observation.plan.exposures),
-            )
-        )
-        observation.job_id = job_id
-        if observation.night is None:
-            observation.night = night
-        schedule = records.schedules.get(schedule_id)
-        if schedule is not None:
-            schedule.reason = ""
-            schedule.job_id = observation.job_id
-
-    butler.change_plan(start)
-
-
-def mark_capture_started(butler: DiskButler, observation_id: str) -> None:
-    """Note that the camera begins on the open run of an observation."""
-
-    def mark(records: PlanRecords) -> None:
-        """Set when the capture began."""
-        observation = records.observations.get(observation_id)
-        if observation is not None and observation.runs:
-            observation.runs[-1].capture_started_at = datetime.now(UTC)
-
-    butler.change_plan(mark)
-
-
-def note_frame(
-    butler: DiskButler,
-    observation_id: str,
-    row: int,
-    request: ExposureRequest,
-    dither: DitherConfig | None,
-) -> None:
-    """Count one picture taken, and the pause before it.
-
-    Parameters
-    ----------
-    butler : `DiskButler`
-        The storage.
-    observation_id : `str`
-        The observation.
-    row : `int`
-        The row's place in its plan.
-    request : `ExposureRequest`
-        What was asked of the camera.
-    dither : `DitherConfig` or `None`
-        How the run dithers.
-    """
-
-    def add(records: PlanRecords) -> None:
-        """Add the picture to the open run."""
-        observation = records.observations.get(observation_id)
-        if observation is None or not observation.runs:
-            return
-        run = observation.runs[-1]
-        now = datetime.now(UTC)
-        before = run.frames_taken[row]
-        # The first frame of a row follows the slew or a filter change, which
-        # are not pauses between frames.
-        if before:
-            pause = (now - run.ended_at).total_seconds() - request.exposure_s - request.delay_s
-            dithered = dither is not None and dither.enabled and before % dither.every_n_frames == 0
-            (run.dither_pauses_s if dithered else run.pauses_s).append(max(pause, 0.0))
-        run.frames_taken[row] = before + 1
-        run.ended_at = now
-
-    butler.change_plan(add)
-
-
-def finish_entries(
-    butler: DiskButler, ended: Iterable[tuple[str, datetime | None, bool, str]], was_stopped: bool
-) -> None:
-    """Close the open run of each observation that ended.
-
-    Parameters
-    ----------
-    butler : `DiskButler`
-        The storage.
-    ended : `~collections.abc.Iterable` [`tuple`]
-        For each: the observation id, when it ended, whether all was taken,
-        and else why not.
-    was_stopped : `bool`
-        Whether the run was stopped.
-    """
-
-    def store(records: PlanRecords) -> None:
-        """Close the runs."""
-        for observation_id, ended_at, is_whole, why in ended:
-            observation = records.observations.get(observation_id)
-            if observation is None or not observation.runs or not observation.runs[-1].is_open:
-                continue
-            run = observation.runs[-1]
-            run.is_open = False
-            run.ended_at = ended_at or datetime.now(UTC)
-            # One that was stopped before its first frame stays planned.
-            is_untouched = was_stopped and not any(any(item.frames_taken) for item in observation.runs)
-            run.stop_reason = "" if is_whole or is_untouched else why
-
-    butler.change_plan(store)
-
-
-def end_run(butler: DiskButler, started: Iterable[str], schedule_id: str, reason: str) -> None:
-    """Close what a run of this program left open, and say why it ended.
-
-    Parameters
-    ----------
-    butler : `DiskButler`
-        The storage.
-    started : `~collections.abc.Iterable` [`str`]
-        The observations the run began.
-    schedule_id : `str`
-        Its schedule; empty for one observation alone.
-    reason : `str`
-        Why it ended early. Empty when it did not.
-    """
-
-    def close_open(records: PlanRecords) -> None:
-        """Close the runs."""
-        for key in started:
-            observation = records.observations.get(key)
-            for run in observation.runs if observation is not None else []:
-                if run.is_open and run.process_id == os.getpid():
-                    run.is_open = False
-                    run.stop_reason = "The run broke off."
-        schedule = records.schedules.get(schedule_id)
-        if schedule is not None and reason:
-            schedule.reason = reason
-
-    butler.change_plan(close_open)

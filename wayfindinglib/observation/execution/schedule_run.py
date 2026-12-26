@@ -1,15 +1,10 @@
-"""Purpose: The work behind `observatory.start`: take a night's observations.
+"""Purpose: Work out what a start of a night has to take.
 
-Description: `ScheduleRun` connects what is stored to the step-by-step runner
-(`queue_step`). Before each step it reads the schedule again, so
-observations that were added or reordered meanwhile are seen, and lists the
-ones that still miss exposures. While the step goes on it stores, for each
-observation, when the app took it and how many frames the camera gave. The
-frames' own observation is worked out from those times on every read.
-
-`run_observations` checks that the run may start, does step after step as one
-job, and says what came of it. The pause and the stop are in
-`observatory.control.observing_run`.
+Description: `ScheduleRun` reads what is stored into a queue: the
+observations of the night that still miss exposures, with the rows that are
+missing and when each may start. It also answers what a start must be refused
+for, and builds the result of the call. `ekos_session` sends the queue to
+Ekos, which takes the night.
 """
 
 from __future__ import annotations
@@ -21,25 +16,16 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from astrometricslib import JobSummary
 from astrometricslib.exceptions import ConflictError, InvalidArgumentError, NotFoundError
-from astrometricslib.jobs import registered_job
-from wayfindinglib.data_access import plan_store
 from wayfindinglib.models.planning.observation import Observation, ObservationTiming
 from wayfindinglib.models.planning.stored_plan import StoredObservation
 from wayfindinglib.models.session.observation_run_result import ObservationRunResult
 from wayfindinglib.models.session.schedule_run_state import (
     QueuedObservation,
-    QueueEntryStatus,
-    RunStatus,
     ScheduleRunState,
 )
-from wayfindinglib.observation.execution.imaging_queue import imaging_dependencies
-from wayfindinglib.observation.execution.queue_runner import has_pending, run_queue
-from wayfindinglib.observation.execution.queue_step import advance_run
 from wayfindinglib.observation.planning.night_window import night_dark, sun_is_up
 from wayfindinglib.observation.planning.start_time import measured_setup_s, planned_start
 from wayfindinglib.observation.planning.target_rise import first_time_within, lowest_altitude_deg
-from wayfindinglib.observatory.control.hardware_operations import require_authoritative
-from wayfindinglib.observatory.control.observing_run import RUN_CAPABILITIES
 from wayfindinglib.shared.frame_sharing import TargetFrameReader
 from wayfindinglib.shared.observation_reading import ObservationReader, current_night
 from wayfindinglib.shared.remaining_time import OverheadLookup
@@ -49,18 +35,11 @@ if TYPE_CHECKING:
     from astrometricslib import Astrometrics
     from wayfindinglib.drivers.butler import DiskButler
     from wayfindinglib.models.planning.observation_schedule import ObservationSchedule
-    from wayfindinglib.observatory.control.context import ControlContext
 
-__all__ = ["JOB_TYPE", "ScheduleRun", "run_observations"]
-
-_ENDED = (QueueEntryStatus.COMPLETED, QueueEntryStatus.FAILED)
-"""The states of an entry that the run has finished with."""
-
-_ENDED_EARLY = (RunStatus.SUSPENDED, RunStatus.ABORTED)
-"""The states of a run that was held back or stopped."""
+__all__ = ["JOB_TYPE", "ScheduleRun"]
 
 JOB_TYPE = "observation_run"
-"""The type of the job that a run is recorded as."""
+"""The type of the job that a start is recorded as."""
 
 SKIPPED_ALL = "You skipped everything that was left, so there is nothing to take."
 """Why a run whose missing exposures were all skipped was not started."""
@@ -151,17 +130,16 @@ def _darkness(site: Mapping[str, float] | None, cards: Any) -> tuple[datetime | 
 
 
 class ScheduleRun:
-    """One run of a plan: what it has done, and what is left.
+    """One start of a plan: what is left to take.
 
     Parameters
     ----------
     butler : `DiskButler`
         The storage.
     astrometrics : `Astrometrics`
-        The science library handle. The frames are read once, at the start:
-        what the run itself takes is counted as it is taken.
+        The science library handle. The frames are read once, at the start.
     plan : `ObservationSchedule` or `Observation`
-        What to take. A single observation is taken alone, also when it is in
+        What to take. A single observation is read alone, also when it is in
         a schedule.
     site : `~collections.abc.Mapping`, optional
         ``latitude``, ``longitude`` and ``elevation``. Without it nothing
@@ -200,8 +178,6 @@ class ScheduleRun:
         if isinstance(plan, Observation):
             stored = butler.read_plan().observations.get(plan.id)
             self._schedule_id = (None if stored is None else stored.schedule_id) or ""
-        self._finished: dict[str, QueuedObservation] = {}
-        self.job: Any = None
         """The handle of the job that the run is recorded as."""
         self.started: list[str] = []
         """The observations the run worked on, by id, in order."""
@@ -391,7 +367,7 @@ class ScheduleRun:
         -------
         state : `ScheduleRunState`
             One waiting entry for each observation with exposures missing,
-            in the schedule's order, and the entries this run has finished.
+            in the schedule's order.
 
         Notes
         -----
@@ -401,9 +377,6 @@ class ScheduleRun:
         reader = self._reader()
         state = ScheduleRunState(id=self._schedule_id or self._observation_id or "")
         for observation in self._planned(reader):
-            if observation.id in self._finished:
-                state.queue.append(self._finished[observation.id])
-                continue
             missing = reader.missing(observation)
             if not missing or observation.skipped_at is not None:
                 continue
@@ -461,7 +434,7 @@ class ScheduleRun:
         logs = getattr(config, "get_logs_db_path", None)
         # The first one taken tonight also has the guider to calibrate. A new
         # run after a pause has finished nothing, so the night's pictures say.
-        is_first = not self._finished and not any(
+        is_first = not any(
             any(run.capture_started_at for run in other.runs) or reader.read(other).captured
             for other in list(reader.records.observations.values())
             if other.night == observation.night and other.id != observation.id
@@ -487,80 +460,6 @@ class ScheduleRun:
             float(target.sky.ra.deg), float(target.sky.dec.deg), self._site, floor, start
         )
         return start if risen is None else risen
-
-    def entry_started(self, entry: QueuedObservation) -> None:
-        """Store that the app begins to take an observation.
-
-        Parameters
-        ----------
-        entry : `QueuedObservation`
-            The entry.
-        """
-        self.started.append(entry.id)
-        job_id = self.job.job_id if self.job is not None else None
-        plan_store.mark_run_started(self._butler, entry.id, self._schedule_id, self._night, job_id)
-
-    def capture_started(self, entry: QueuedObservation) -> None:
-        """Store that the first exposure begins, now the slew is over.
-
-        Parameters
-        ----------
-        entry : `QueuedObservation`
-            The entry.
-        """
-        plan_store.mark_capture_started(self._butler, entry.id)
-
-    def frame_taken(self, entry: QueuedObservation, request_index: int) -> None:
-        """Store that the camera took one more frame.
-
-        Parameters
-        ----------
-        entry : `QueuedObservation`
-            The entry.
-        request_index : `int`
-            The place of the request in the entry.
-        """
-        row = entry.plan_rows[request_index]
-        request = entry.exposure_requests[request_index]
-        plan_store.note_frame(self._butler, entry.id, row, request, entry.dither_config)
-        entry.frames_captured += 1
-        if self.job is not None:
-            done, asked = entry.frames_captured, sum(request.count for request in entry.exposure_requests)
-            self.job.report_count(done, asked, f"{entry.target_id}: {done} of {asked} frames")
-
-    def checkpoint(self, state: ScheduleRunState) -> None:
-        """Store how each entry ended.
-
-        Parameters
-        ----------
-        state : `ScheduleRunState`
-            The run's state at the end of a step.
-        """
-        ended = [entry for entry in state.queue if entry.status in _ENDED and entry.id not in self._finished]
-        for entry in ended:
-            self._finished[entry.id] = entry
-        if not ended:
-            return
-        closed = [
-            (
-                entry.id,
-                entry.actual_end_time,
-                entry.status == QueueEntryStatus.COMPLETED,
-                entry.status_detail,
-            )
-            for entry in ended
-        ]
-        plan_store.finish_entries(self._butler, closed, state.status == RunStatus.ABORTED)
-
-    def end(self, reason: str) -> None:
-        """Close what an error left open, and keep why the run ended.
-
-        Parameters
-        ----------
-        reason : `str`
-            For the schedule, as a sentence. An empty text changes nothing.
-        """
-        plan_store.end_run(self._butler, self.started, self._schedule_id, reason)
 
     def nothing_reason(self) -> str:
         """Say why the plan holds nothing to take.
@@ -636,96 +535,3 @@ def _summary(astrometrics: Astrometrics, job_id: str | None, subject: str) -> Jo
     """
     found = astrometrics.jobs.get(job_id) if job_id else None
     return found or JobSummary(id=job_id or "", job_type=JOB_TYPE, target_id=subject, status="completed")
-
-
-def run_observations(
-    context: ControlContext,
-    plan: ObservationSchedule | Observation,
-    *,
-    in_daylight: bool = False,
-    solar_filter_attached: bool = False,
-) -> ObservationRunResult:
-    """Take what is missing of tonight's plan, one observation after another.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the storage, safety, the policy, the mount and the camera.
-    plan : `ObservationSchedule` or `Observation`
-        What to take.
-
-    Returns
-    -------
-    result : `ObservationRunResult`
-        What the run did.
-
-    Raises
-    ------
-    ConflictError
-        If nothing on the plan can be taken before the dark ends.
-
-    Notes
-    -----
-    This blocks until the run ends. Before anything is sent or recorded it
-    raises `PermissionDeniedError` unless the app may command the mount and
-    the camera, `ConflictError` if a run goes on or nothing can be taken
-    before the dark ends, `NotFoundError` if the plan is not stored and
-    `InvalidArgumentError` if it is not for tonight.
-    """
-    for capability in RUN_CAPABILITIES:
-        require_authoritative(context, capability)
-    observing = context.observing_run
-    with observing.going(context):
-        run = ScheduleRun(
-            context.butler,
-            context.astrometrics,
-            plan,
-            context.observer_location(),
-            context.active_telescope(),
-            context.planned_night,
-            in_daylight=in_daylight,
-        )
-        run.check()
-        refuse_unconfirmed(
-            context.observer_location(),
-            [] if solar_filter_attached else run.near_sun(),
-            in_daylight=in_daylight,
-            takes_light=run.takes_light(),
-        )
-        if not run.state().queue and run.too_late:
-            raise ConflictError(run.nothing_in_time())
-        dependencies = imaging_dependencies(context, run)
-
-        def step() -> ScheduleRunState:
-            """Take one observation, then list what is left.
-
-            The list is made again after the step, so what was taken meanwhile
-            is counted.
-
-            Returns
-            -------
-            state : `ScheduleRunState`
-                What is left, and whether the run was held back or stopped.
-            """
-            done = advance_run(run.state(), dependencies)
-            left = run.state()
-            left.status = done.status if done.status in _ENDED_EARLY else RunStatus.RUNNING
-            left.status_detail = done.status_detail
-            return left
-
-        subject = plan.target_id if isinstance(plan, Observation) else f"Night of {plan.night}"
-        with registered_job(job_type=JOB_TYPE, target_id=subject) as job:
-            run.job = job
-            reason = ""
-            try:
-                state = run_queue(step, lambda: observing.is_pausing, observing.wait)
-                if state is not None and state.status in _ENDED_EARLY:
-                    reason = state.status_detail
-                elif observing.is_pausing and has_pending(state):
-                    reason = "Paused by you."
-            finally:
-                run.end(reason)
-            job.mark(
-                "completed", 100, progress_total=100, message=reason or "Every observation had its turn."
-            )
-    return run.result(_summary(context.astrometrics, job.job_id, subject), reason)

@@ -34,7 +34,6 @@ from wayfindinglib.models.session.correction_config import CorrectionConfig
 from wayfindinglib.observatory.control.capture_runs import CaptureRuns
 from wayfindinglib.observatory.control.external_alignment import ExternalRecorder, store_external_records
 from wayfindinglib.observatory.control.live_guiding import LiveGuidingMonitor
-from wayfindinglib.observatory.control.observing_run import ObservingRun
 from wayfindinglib.observatory.control.park_watch import ParkWatch
 from wayfindinglib.observatory.control.safety_monitor import SafetyMonitor
 from wayfindinglib.shared.night_index import TargetFrameMemo
@@ -156,8 +155,6 @@ class ControlContext:
         self.safety_monitor = SafetyMonitor()
         self.live_guiding = LiveGuidingMonitor()
         self.capture_runs = CaptureRuns()
-        self.observing_run = ObservingRun()
-        """The run of the night's schedule, for its pause and its stop."""
         self.night_session = SessionMemory()
         """What was last seen of the night the telescope runs itself."""
         self.add_to_tonight: Callable[..., ObservationSchedule] | None = None

@@ -6,13 +6,12 @@ reads how it goes. Nothing about the night is kept here that Ekos does not
 also know, so a restart of the app loses nothing.
 
 `run_night`, `pause_night`, `stop_night` and `skip_target` are the work
-behind `observatory.start`, `pause`, `stop` and `skip`. One rule chooses the
-path, in `_reach`: when KStars is open on the telescope computer, the night
-belongs to Ekos; otherwise this app takes the pictures itself, as before.
-The built-in test telescope never uses Ekos.
+behind `observatory.start`, `pause`, `stop` and `skip`. A night runs only
+with KStars open on the telescope computer, which `_reach` finds out; without
+it a start is refused. The built-in test telescope has no Ekos.
 
-The rules are those of the app's own run: the app may send nothing in monitor
-mode, and a plan must be for tonight. Refusals are typed errors. Reading the
+The app may send nothing in monitor mode, and a plan must be for tonight.
+Refusals are typed errors. Reading the
 state never fails: a computer that cannot be reached is a state.
 """
 
@@ -58,7 +57,6 @@ from wayfindinglib.observation.execution import (
     night_darks,
     schedule_run,
 )
-from wayfindinglib.observation.execution.imaging_queue import filter_name
 from wayfindinglib.observation.execution.night_reading import (
     ALIGN,
     CAPTURE,
@@ -190,14 +188,14 @@ def _send(transport: DBusTransport, calls: Sequence[Call]) -> list[Reply]:
 
 
 def _reach(context: ControlContext) -> tuple[DBusTransport, NightReading] | None:
-    """Choose the path: the telescope's own night, or this app's run.
+    """Reach Ekos and read what it does.
 
     Returns
     -------
     reached : `tuple` or `None`
         The transport and the reading when KStars is open on the telescope
         computer. `None` when it is certainly closed, or there is no way to
-        reach it: this app then takes the pictures itself.
+        reach it.
 
     Raises
     ------
@@ -228,6 +226,17 @@ def _plan_key(plan_id: str) -> str:
         Ten hexadecimal digits.
     """
     return hashlib.sha256(plan_id.encode()).hexdigest()[:10]
+
+
+def _filter_name(filter_type: FilterType) -> str | None:
+    """Give the name to turn the filter wheel to, or `None` for no filter.
+
+    Returns
+    -------
+    name : `str` or `None`
+        The filter's name, which the wheel matches to a slot.
+    """
+    return None if filter_type.name == "NONE" else filter_type.value
 
 
 def _refocus_limits(context: ControlContext) -> dict[str, float]:
@@ -344,7 +353,7 @@ def _targets(
             sizes[entry.target_id] = max(dither.pixels, sizes.get(entry.target_id, 0.0))
         kinds.setdefault(entry.target_id, set()).update(request.filter for request in lights)
         for request in lights:
-            if filter_name(request.filter) is None:
+            if _filter_name(request.filter) is None:
                 slots[request.filter] = None
                 continue
             names = hardware_operations.read_filter_names(context) if wheel is None else wheel
@@ -1085,7 +1094,8 @@ def _put_on_tonight(
     Raises
     ------
     ConflictError
-        While the telescope focuses, or in weather that is not safe.
+        While the telescope focuses, in weather that is not safe, or with
+        KStars not open on the telescope computer.
     ConfigurationError
         With no site set.
     """
@@ -1093,10 +1103,11 @@ def _put_on_tonight(
         hardware_operations.require_authoritative(context, capability)
     if context.night_session.focus_lock.locked():
         raise ConflictError("The telescope is focusing. Press Start again once it has finished.")
-    reached = None if context.observing_run.is_going else _reach(context)
-    is_going = context.observing_run.is_going or (
-        reached is not None and (reached[1].is_active or darks_of(context, *reached) is not None)
-    )
+    # Refused before the observation is added, so that the schedule stays.
+    reached = _reach(context)
+    if reached is None:
+        raise ConflictError(_NOT_OPENED)
+    is_going = reached[1].is_active or darks_of(context, *reached) is not None
     if not is_going:
         if context.observer_location() is None:
             require_observer_location(context.config)
@@ -1130,7 +1141,7 @@ def run_night(
     in_daylight: bool = False,
     solar_filter_attached: bool = False,
 ) -> ObservationRunResult:
-    """Hand tonight's plan to the telescope, or take it with this app.
+    """Hand tonight's plan to the telescope.
 
     Parameters
     ----------
@@ -1142,31 +1153,27 @@ def run_night(
     Returns
     -------
     result : `ObservationRunResult`
-        For a night handed to the telescope, the call returns once it is
-        accepted: ``outcome`` is ``"ran"`` and ``reason`` is `ACCEPTED`.
+        The call returns once the telescope has accepted the night:
+        ``outcome`` is ``"ran"`` and ``reason`` is `ACCEPTED`.
 
     Raises
     ------
     ConflictError
-        If this app is already taking pictures, or the weather is not safe.
+        If this app is already taking pictures, the weather is not safe,
+        KStars is not open on the telescope computer, the Sun is up without
+        `in_daylight`, or a target is near it without `solar_filter_attached`.
     InvalidArgumentError
-        If no target of the plan can be taken.
-
-    Notes
-    -----
-    The refusals of `schedule_run.run_observations` apply.
+        If the plan is not tonight's, or no target of it can be taken.
     """
     for capability in observing_run.RUN_CAPABILITIES:
         hardware_operations.require_authoritative(context, capability)
     if context.night_session.focus_lock.locked():
         raise ConflictError("The telescope is focusing. Press Start again once it has finished.")
-    if context.capture_runs.is_running() and not context.observing_run.is_going:
+    if context.capture_runs.is_running():
         raise ConflictError("The telescope is taking pictures. Stop them, then press Start again.")
-    reached = None if context.observing_run.is_going else _reach(context)
+    reached = _reach(context)
     if reached is None:
-        return schedule_run.run_observations(
-            context, plan, in_daylight=in_daylight, solar_filter_attached=solar_filter_attached
-        )
+        raise ConflictError(_NOT_OPENED)
     transport, night = reached
     if night.is_active or darks_of(context, transport, night) is not None:
         memory = context.night_session
@@ -1224,7 +1231,6 @@ def run_night(
     _clear_last_night(context, transport, night)
     subject = getattr(plan, "target_id", None) or f"Night of {plan.night}"
     with registered_job(job_type=schedule_run.JOB_TYPE, target_id=subject) as job:
-        run.job = job
         reason, notes, outcome = ACCEPTED, [], "ran"
         state = run.state()
         lights = any(
@@ -1272,8 +1278,7 @@ def pause_night(context: ControlContext) -> None:
     Between two pictures it tries for about ten seconds. A stop or a skip
     that comes meanwhile ends the wait.
 
-    With this app's own run, end it after the observation being taken. With
-    no night going it does nothing.
+    With no night going it does nothing.
 
     Parameters
     ----------
@@ -1293,14 +1298,13 @@ def pause_night(context: ControlContext) -> None:
     context.night_session.pauses += 1
     context.night_session.focus_holds_pause = False
     ends = context.night_session.ends
-    reached = None if context.observing_run.is_going else _reach(context)
+    reached = _reach(context)
     if reached is not None and darks_of(context, *reached) is not None:
         # Darks that wait need no pause; those being taken pause as any other.
         if darks_are_running(reached[0]):
             _send(reached[0], [ask(CAPTURE, "pause")])
         return
     if reached is None or not reached[1].is_active:
-        observing_run.pause_run(context)
         return
     transport, night = reached
     paused = (CAPTURE_PAUSE_PLANNED, CAPTURE_PAUSED)

@@ -9,11 +9,11 @@ waits. While a session runs or is paused, the other commands of the telescope
 and the camera are refused (`refuse_if_locked`): going on after a pause does
 not align again, so a moved telescope would take pictures of the wrong place.
 
-The state is the library's report of the night on the telescope, or, while the
-app takes the pictures itself, what the run, tonight's schedule and the last
-polled telescope status show. Either way a restart of the backend reads it
-again. The rules are in `backend.services.observatory.session_rules`. The
-schedule itself is read and changed through the plan service.
+The state is the library's report of the night on the telescope. While a start
+is still under way, it is worked out from tonight's schedule and the last
+polled telescope status. A restart of the backend reads the night again. The
+rules are in `backend.services.observatory.session_rules`. The schedule itself
+is read and changed through the plan service.
 """
 
 import logging
@@ -348,12 +348,11 @@ _SESSION_PATHS = {"observatory.pause": "pause", "observatory.skip": "skip"}
 class _LibraryRun:
     """Every call to the library about the run, in one place.
 
-    A night that the telescope runs by itself is read from the ``session``
-    part of `Observatory.get_status`. When the app takes the pictures itself
-    (no program on the telescope computer to run the night), that report stays
-    idle, so the session is worked out from the run's thread, tonight's
-    schedule
-    and the telescope status (`_derive`).
+    The night, which the telescope runs by itself, is read from the
+    ``session`` part of `Observatory.get_status`. While a start is still under
+    way that report is of the night before, so the session is then worked out
+    from the start's thread, tonight's schedule and the telescope status
+    (`_derive`).
     """
 
     def __init__(self, wayfinder: Wayfinder, on_ended: Callable[[], None]) -> None:
@@ -376,8 +375,8 @@ class _LibraryRun:
         self.is_starting = False
         """Set from the press of Start until the run call is under way."""
         self.failed = False
-        """Whether the latest start was refused, or its run broke off."""
-        # Whether the latest start is, so far, a run of the app itself.
+        """Whether the latest start was refused, or broke off."""
+        # Whether the telescope has reported nothing of the latest start yet.
         self._is_own_run = False
         # Set from a start until the telescope has taken its first job. Until
         # then what it reports is partly left over from the night before.
@@ -419,8 +418,8 @@ class _LibraryRun:
     def is_taking(self) -> bool:
         """Say whether a start is still waiting for its first job.
 
-        A night the telescope does not report within `_START_SETTLE_S` is a
-        run of the app itself, which this does not hold back.
+        A night the telescope does not report within `_START_SETTLE_S` is no
+        longer waited for.
         """
         if not getattr(self, "_is_taking", False):
             return False
@@ -442,8 +441,7 @@ class _LibraryRun:
         Returns
         -------
         is_call_running : `bool`
-            `True` while this app takes the pictures itself, or while the
-            telescope has not accepted the plan yet.
+            `True` while the telescope has not accepted the plan yet.
         """
         return self.is_starting or (
             self._thread is not None and self._thread.is_alive() and not self._has_ended
@@ -569,7 +567,7 @@ class _LibraryRun:
         return state
 
     def _derive(self, observations: list[Any], telescope: dict[str, Any], is_offline: bool) -> SessionState:
-        """Work out the session of a run of the app itself.
+        """Work out the session while the telescope reports nothing of it.
 
         Parameters
         ----------
@@ -673,10 +671,6 @@ class _LibraryRun:
                 with report_started_jobs(lambda job: answered.set()):
                     result = self._wayfinder.observatory.start(schedule, **leaves)
                 logger.info("The run call ended: %s %s", result.outcome, result.reason)
-                # A pause or a stop you asked for needs no word.
-                if result.outcome == "stopped" and not (self.is_pausing or self.stop_requested):
-                    self.ended_reason = str(result.reason)
-                    self.failed = True
             except Exception as error:  # ruff: ignore[blind-except] the top of a thread: never lose it
                 if answered.is_set():
                     log_failure(logger, error, "The imaging run broke off")
@@ -726,7 +720,7 @@ class _LibraryRun:
         Raises
         ------
         ConflictError
-            During a run of the app itself, which cannot skip.
+            While the telescope runs no night that has a target to skip.
 
         Notes
         -----
@@ -812,8 +806,8 @@ class TargetImagingExecutor:
         Returns
         -------
         is_running : `bool`
-            `True` while the app takes the pictures itself or hands over the
-            plan. A night on the telescope goes on without the app.
+            `True` while the app hands over the plan. A night on the telescope
+            goes on without the app.
         """
         return self._library.is_call_running()
 
@@ -1331,7 +1325,7 @@ class TargetImagingExecutor:
             return
         if not self._library.is_going():
             raise ConflictError("No session is running.")
-        # With no night on the telescope, the app's own run takes the request.
+        # With no night reported yet, the library decides what it does.
         if self._library.is_night_reported:
             raise ConflictError(_NOT_OFFERED[command])
 

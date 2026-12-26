@@ -25,16 +25,19 @@ from astropy.io import fits
 from astrometricslib import AppConfiguration, FilterType
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import (
+    AstrometricsError,
+    ConfigurationError,
     ConflictError,
     ExternalServiceError,
     HardwareError,
     InvalidArgumentError,
+    NotFoundError,
     PermissionDeniedError,
 )
 from wayfindinglib import DitherConfig, ExposureRequest, Observation
 from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.planner import Planner
-from wayfindinglib.drivers.butler import DiskButler
+from wayfindinglib.drivers.butler import DiskButler, PlanRecords
 from wayfindinglib.drivers.ekos import dark_files
 from wayfindinglib.drivers.ekos.dbus_client import Call, Reply, SshTransport
 from wayfindinglib.drivers.stellarmate_interface import StellarMateInterface
@@ -1344,8 +1347,8 @@ def test_a_picture_in_the_wrong_filter_is_not_counted(
 
 
 @pytest.mark.parametrize("wheel", [SIMULATOR_WHEEL, REAL_WHEEL], ids=["simulator", "telescope"])
-def test_the_apps_own_run_matches_the_wheels_names_too(wheel: list[str]) -> None:
-    """Its filter change finds the slot, or refuses."""
+def test_a_filter_is_found_under_the_wheels_name(wheel: list[str]) -> None:
+    """By either of its names."""
     found = hardware_operations.equivalent_filter_name(FilterType.SPEC.value, wheel)
 
     assert found in ("SPEC", "Spectroscopy")
@@ -3060,3 +3063,156 @@ def test_a_cut_while_the_darks_wait_never_reads_as_parking(
 
     assert (during.state, during.step) == ("offline", None)
     assert (after.state, after.message) == (before.state, before.message)
+
+
+@pytest.mark.parametrize("capability", observing_run.RUN_CAPABILITIES)
+def test_a_start_needs_the_mount_and_the_camera(rig: Rig, capability: ObservatoryCapability) -> None:
+    """With only one of them, nothing is sent."""
+    schedule = rig.tonight()
+    rig.allow(capability)
+
+    with pytest.raises(PermissionDeniedError):
+        rig.observatory.start(schedule)
+
+    assert not [entry for entry in rig.ekos.log if entry.startswith("Scheduler.")]
+
+
+def test_a_schedule_of_another_night_is_refused(rig: Rig) -> None:
+    """The message names both nights."""
+    night = current_night(datetime.now(UTC) + timedelta(days=2))
+    observation = rig.planner.observations.create(
+        rig.library.targets.get("M 106"),
+        [ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=60.0, count=1)],
+    )
+    schedule = rig.planner.schedules.create(night, [observation])
+
+    with pytest.raises(InvalidArgumentError, match=night):
+        rig.observatory.start(schedule)
+
+    assert rig.ekos.files == {}
+
+
+def test_a_schedule_that_is_only_suggested_is_refused(rig: Rig) -> None:
+    """You make it your own first."""
+    schedule = rig.tonight()
+
+    def suggest(records: PlanRecords) -> None:
+        """Store the schedule as one the library suggested."""
+        records.schedules[schedule.id].state = "suggested"
+
+    rig.butler.change_plan(suggest)
+
+    with pytest.raises(InvalidArgumentError, match="only suggested"):
+        rig.observatory.start(schedule)
+
+    assert rig.ekos.files == {}
+
+
+def test_a_schedule_that_is_gone_is_refused(rig: Rig) -> None:
+    """The error comes before anything is sent."""
+    schedule = rig.tonight()
+    rig.planner.schedules.delete(schedule)
+
+    with pytest.raises(NotFoundError):
+        rig.observatory.start(schedule)
+
+    assert rig.ekos.files == {}
+
+
+def test_one_observation_goes_on_tonight_and_the_schedule_starts(rig: Rig) -> None:
+    """As Add and Start in the app: it is added after what is there."""
+    first = rig.tonight("M 106").observations[0]
+    loose = rig.planner.observations.create(
+        rig.library.targets.get("M 57"),
+        [ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=60.0, count=2)],
+    )
+
+    result = rig.observatory.start(loose)
+
+    assert [item.id for item in result.schedule.observations] == [first.id, loose.id]
+    assert "Scheduler.start" in rig.ekos.log
+    # A second start of it adds nothing.
+    rig.observatory.start(rig.planner.observations.get(loose.id))
+    assert len(rig.planner.schedules.get(current_night(datetime.now(UTC))).observations) == 2
+
+
+@pytest.mark.parametrize("refusal", ["weather", "monitor", "no site", "other night"])
+def test_a_refused_start_leaves_the_schedule_as_it_was(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, refusal: str
+) -> None:
+    """Every check comes before anything is stored or sent."""
+    observation = rig.planner.observations.create(
+        rig.library.targets.get("M 57"),
+        [ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=60.0, count=1)],
+    )
+    if refusal == "weather":
+        monkeypatch.setattr(
+            hardware_operations,
+            "refresh_safety_assessment",
+            lambda context: SafetyAssessment(verdict=SafetyVerdict.UNSAFE),
+        )
+    elif refusal == "monitor":
+        rig.allow()
+    elif refusal == "no site":
+        monkeypatch.setattr(type(rig.observatory._context), "observer_location", lambda self: None)
+        monkeypatch.setattr(ekos_session, "require_observer_location", _no_site)
+    else:
+        rig.planner.schedules.create("2030-01-01", [observation])
+
+    with pytest.raises(AstrometricsError):
+        rig.observatory.start(rig.planner.observations.get(observation.id))
+
+    assert rig.planner.schedules.get(current_night(datetime.now(UTC))).observations == []
+    assert rig.ekos.files == {}
+
+
+def _no_site(_config: object) -> None:
+    """Refuse for the lack of a site.
+
+    Raises
+    ------
+    ConfigurationError
+        Always.
+    """
+    raise ConfigurationError("The observatory's location is not set.")
+
+
+def test_tonights_plan_cannot_be_changed_while_the_telescope_takes_it(rig: Rig) -> None:
+    """The telescope was sent the order at the start."""
+    schedule = rig.tonight("M 106")
+    rig.observatory.start(schedule)
+    rig.planner._context.telescope_night = lambda: TelescopeNight(schedule.night, {}, "M 106")
+    stored = rig.planner.schedules.get(schedule.night)
+
+    with pytest.raises(ConflictError, match="cannot be changed now"):
+        rig.planner.schedules.update(stored, observations=[])
+
+
+@pytest.mark.parametrize("given", ["schedule", "observation"])
+def test_no_start_without_kstars_open(rig: Rig, given: str) -> None:
+    """Nothing is sent or stored; you are told what to open."""
+    observation = rig.planner.observations.create(
+        rig.library.targets.get("M 57"),
+        [ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=60.0, count=1)],
+    )
+    night = current_night(datetime.now(UTC))
+    plan: object = observation
+    if given == "schedule":
+        plan = rig.planner.schedules.create(night, [observation])
+    rig.ekos.open = False
+
+    with pytest.raises(ConflictError, match="Open the observing window"):
+        rig.observatory.start(plan)
+
+    assert rig.ekos.files == {}
+    assert rig.parks == []
+    if given == "observation":
+        schedule = rig.planner.schedules.get(night)
+        assert schedule is None or schedule.observations == []
+    assert rig.planner.observations.get(observation.id).status == "planned"
+
+
+def test_no_filter_leaves_the_wheel_alone() -> None:
+    """A request with no filter turns no wheel."""
+    assert ekos_session._filter_name(FilterType.NONE) is None
+    assert ekos_session._filter_name(FilterType.OIII) == "OIII"

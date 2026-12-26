@@ -2,10 +2,9 @@
 
 Description: Ekos, the app and the focus tools all use the camera, and INDI
 does not say which of them started an exposure. The app records a job for
-every run in which it takes pictures itself (``capture``, or
-``observation_run`` when it runs a night without Ekos), so an exposure is the
-app's when it began while such a job ran. When Ekos runs the night, the
-app's job ends once the plan is sent, and Ekos saves its own pictures. Its
+every run that it asks pictures for itself (``capture``), so an exposure is
+the app's when it began while such a job ran. The job ``observation_run`` only
+sends the plan of a night to Ekos, which then saves its own pictures. Its
 other exposures, such as those for alignment, belong to nobody's pictures, as
 on a real telescope.
 """

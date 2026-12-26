@@ -284,8 +284,8 @@ def test_skip_reaches_the_library_only_for_a_night_on_the_telescope() -> None:
         own.skip_target()
 
 
-def test_a_run_of_the_app_itself_is_worked_out_here() -> None:
-    """With no night on the telescope, the run and the schedule tell."""
+def test_a_start_under_way_is_worked_out_here() -> None:
+    """Before the telescope reports the night, the schedule tells."""
     observatory = _Observatory("idle")
     release = threading.Event()
     observatory.start = lambda schedule: release.wait(5) and SimpleNamespace(outcome="ran", reason="")
@@ -397,37 +397,6 @@ def test_a_session_that_is_not_running_freely_stays_locked(state: str) -> None:
     assert executor.get_status()["controlsLocked"]
     with pytest.raises(ConflictError, match="only Park and Stop"):
         executor.refuse_if_locked("telescope:slew_target", {})
-
-
-def test_a_paused_run_of_the_app_is_locked_at_once() -> None:
-    """The lock holds from the moment the run call returns, until Stop."""
-    observatory = _Observatory("idle")
-    release = threading.Event()
-
-    def run(schedule: Any) -> Any:
-        """Wait for the pause.
-
-        Returns
-        -------
-        result : `SimpleNamespace`
-            A paused run.
-        """
-        with registered_job(job_type="observation_run", target_id="tonight"):
-            release.wait(5)
-        return SimpleNamespace(outcome="stopped", reason="")
-
-    observatory.start = run
-    observatory.pause = release.set
-    executor = _executor(observatory)
-    executor.get_status()
-    executor.begin_imaging()
-    executor.pause_imaging()
-    executor._library._thread.join(timeout=5.0)
-    assert executor.get_status()["state"] == "paused"
-    with pytest.raises(ConflictError, match="paused"):
-        executor.refuse_if_locked("telescope:unpark", {})
-    executor.stop_imaging()
-    executor.refuse_if_locked("telescope:unpark", {})
 
 
 def _telescope(connection: str) -> Any:

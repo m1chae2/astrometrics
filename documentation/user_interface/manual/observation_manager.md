@@ -36,7 +36,7 @@ The Observation Schedule runs across the top. Below it, the Observations panel i
 | Sets at | A warning on a card whose target goes below its [lowest altitude](observatory_manager.md#telescope-controls) before its pictures are done, for example Sets at 9:20 PM |
 | Time in the title bar | While a session runs, about when it will be done, for example Done about 2:40 AM. Otherwise, how long tonight's plan is, for example 6 h 10 min planned. A paired phone shows the same numbers |
 | Start | Takes tonight's observations in order. Only the exposures that are missing are taken. After Pause it reads Resume. If a weather sensor reports a danger, no pictures are taken. Without a weather sensor the app does not know the weather, so watch the sky yourself |
-| Pause | Holds the session after the picture being taken, and reads Pausing after this picture until then. When the app takes the pictures itself, it holds after the current observation |
+| Pause | Holds the session after the picture being taken, and reads Pausing after this picture until then. |
 | Next target | Ends the current target for good and goes on with the next one, after you confirm. The picture being taken is cut, and Start does not take the target again tonight. After the last target the session ends and the telescope parks. It works only while the telescope runs the night by itself |
 | Stop | Ends the picture and the session at once, after you confirm. The telescope keeps following the sky. A move to the next target is stopped where it is. Pictures not yet taken stay planned |
 | Park | Ends the session, stops the guiding and parks the telescope at once, without asking. If the session cannot be ended, the telescope is still told to park, and the strip says so. If the app cannot tell that parking is safe, it stops the telescope where it is and says why |
@@ -45,7 +45,7 @@ The same buttons are grayed out here and on a paired phone. While a session runs
 
 ### The session
 
-A *session* is one run of tonight's schedule. A program on the telescope computer can run it by itself, so the night goes on if the connection drops. When no such program is open, the app takes the pictures itself. The chip on the card of the current target says what the telescope is doing, such as Slewing, Aligning, Calibrating, Starting guiding or Taking pictures, and the card lists with the pictures taken of those planned and the time left. This computer does not go to sleep while a session runs.
+A *session* is one run of tonight's schedule. A program on the telescope computer, KStars with its scheduler Ekos, runs it by itself, so the night goes on if the connection drops. It has to be open there. When it is not, Start does nothing and a notification asks you to open it. The chip on the card of the current target says what the telescope is doing, such as Slewing, Aligning, Calibrating, Starting guiding or Taking pictures, and the card lists with the pictures taken of those planned and the time left. This computer does not go to sleep while a session runs.
 
 The app sends each filter under the name the filter wheel gives it. A target whose filter the wheel does not have is not sent, and its card says so. If a picture comes back through another filter, the strip says so, and the picture does not count.
 

@@ -902,8 +902,6 @@ wayfindinglib/observation/execution/night_reading.py,_SCHEDULER_IDLE,Status numb
 wayfindinglib/observation/execution/night_reading.py,_SCHEDULER_SHUTDOWN,Status numbers of the telescope program (KStars)
 wayfindinglib/observation/execution/night_reading.py,_STAGE_FOCUSING,Status numbers of the telescope program (KStars)
 wayfindinglib/observatory/performance/nights/performance_records.py,query_performance.offset,Pagination start; 0 means from the first row
-wayfindinglib/observatory/control/observing_run.py,STOP_SETTLE_SECONDS,Wait timeout; plumbing
-wayfindinglib/observatory/control/observing_run.py,_POLL_SECONDS,Poll interval; plumbing
 wayfindinglib/observatory/control/external_alignment.py,GATHER_SECONDS,Wait that groups records into one write; plumbing
 wayfindinglib/observatory/performance/capture/frame_end_detection.py,COUNTDOWN_JUMP_SECONDS,Plumbing: detection of a clock jump
 wayfindinglib/observatory/performance/guiding/guide_exposure_ladder_tasks.py,FRAME_WAIT_MARGIN_SECONDS,Wait margin; plumbing
@@ -938,7 +936,6 @@ wayfindinglib/observation/execution/ekos_session.py,_PAUSE_RETRY_SECONDS,"Networ
 wayfindinglib/observation/execution/ekos_session.py,_WAIT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observation/execution/ekos_session.py,_WAIT_TRIES,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observation/execution/ekos_session.py,_OPEN_TRIES,how often the program on the telescope computer is asked whether it has opened; affects only failure handling
-wayfindinglib/observation/execution/queue_runner.py,POLL_SECONDS,Queue poll interval
 wayfindinglib/observation/planning/catalog_answers.py,query_catalogs.offset,Paging start that callers pass; 0 is the first match
 wayfindinglib/observation/planning/catalog_answers.py,query_sources.radius_deg,Search radius a caller passes; 1 degree is only a starting view
 wayfindinglib/observation/planning/mosaic_tasks.py,calculate_panels.rotation_deg,0 means no rotation; the caller passes the angle

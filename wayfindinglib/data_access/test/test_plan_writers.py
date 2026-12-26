@@ -16,8 +16,7 @@ from wayfindinglib.api.planner import Planner
 from wayfindinglib.drivers.butler import DiskButler, PlanRecords
 from wayfindinglib.models.planning.observation import ObservationPlan
 from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredSchedule
-from wayfindinglib.models.session.schedule_run_state import QueuedObservation, ScheduleRunState
-from wayfindinglib.observation.execution import ekos_session, night_reading, schedule_run
+from wayfindinglib.observation.execution import ekos_session, night_reading
 from wayfindinglib.observatory.control import remote_sync
 from wayfindinglib.shared import observation_reading
 from wayfindinglib.shared.remaining_time import TelescopeNight
@@ -95,33 +94,6 @@ def control(butler: DiskButler) -> SimpleNamespace:
     return SimpleNamespace(butler=butler, night_session=SessionMemory())
 
 
-def app_run(butler: DiskButler, job: object = None) -> schedule_run.ScheduleRun:
-    """Make the app's own run without its equipment.
-
-    Returns
-    -------
-    run : `ScheduleRun`
-        Over the stored schedule.
-    """
-    run = schedule_run.ScheduleRun.__new__(schedule_run.ScheduleRun)
-    run._butler, run._schedule_id, run._night = butler, "s", NIGHT
-    run.job, run.started, run._finished = job, [], {}
-    return run
-
-
-def entry(butler: DiskButler) -> QueuedObservation:
-    """Queue the first observation.
-
-    Returns
-    -------
-    entry : `QueuedObservation`
-        With its one row.
-    """
-    return QueuedObservation(
-        id="a", target_id="M 81", exposure_requests=[stored(butler).plan.exposures[0]], plan_rows=[0]
-    )
-
-
 def test_the_counts_the_telescope_reports_are_kept_and_grow_only(butler: DiskButler) -> None:
     """One write when there is news, none when there is not."""
     context = control(butler)
@@ -176,45 +148,6 @@ def test_counts_are_given_back_after_a_download_once_the_night_is_over(butler: D
 
     item = stored(butler)
     assert (item.telescope_rows, item.telescope_settled, item.revision) == (None, True, 2)
-    assert butler.writes == 2
-
-
-def test_the_apps_own_run_stores_what_it_takes(butler: DiskButler) -> None:
-    """Start, capture, each picture and the end of the run."""
-    run = app_run(butler, SimpleNamespace(job_id="job-1", report_count=lambda *_: None))
-    taking = entry(butler)
-
-    run.entry_started(taking)
-    run.capture_started(taking)
-    run.frame_taken(taking, 0)
-    run.frame_taken(taking, 0)
-
-    (taken,) = stored(butler).runs
-    assert (taken.frames_taken, taken.is_open, len(taken.pauses_s)) == ([2], True, 1)
-    assert taken.capture_started_at is not None
-    schedule = butler.read_plan().schedules["s"]
-    assert (schedule.reason, schedule.job_id, stored(butler).job_id) == ("", "job-1", "job-1")
-    assert butler.writes == 4
-
-    run.end("Paused by you.")
-
-    (taken,) = stored(butler).runs
-    assert (taken.is_open, taken.stop_reason) == (False, "The run broke off.")
-    assert butler.read_plan().schedules["s"].reason == "Paused by you."
-    assert butler.writes == 5
-
-
-def test_an_entry_that_ended_closes_its_run(butler: DiskButler) -> None:
-    """A whole one keeps no reason."""
-    run = app_run(butler)
-    taking = entry(butler)
-    run.entry_started(taking)
-    done = taking.model_copy(update={"status": "COMPLETED", "status_detail": "All taken."})
-
-    run.checkpoint(ScheduleRunState(id="s", queue=[done]))
-
-    (taken,) = stored(butler).runs
-    assert (taken.is_open, taken.stop_reason) == (False, "")
     assert butler.writes == 2
 
 

@@ -22,8 +22,7 @@ While the telescope takes a night by itself, its pictures are not in the
 library yet. `with_telescope` counts them, from the last `TelescopeNight` that
 was read, so that what is left is right during the night.
 
-No autofocus time is counted, because the app's run does not autofocus. Nor
-are the slews and alignment between targets.
+No autofocus time is counted. Nor are the slews and alignment between targets.
 """
 
 from __future__ import annotations

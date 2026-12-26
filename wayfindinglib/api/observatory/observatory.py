@@ -240,26 +240,20 @@ class Observatory:
         first (the schedule is made when there is none, and a suggestion is
         accepted), and then the schedule starts with whatever is on it.
 
-        When KStars is open on the telescope computer, the missing exposures
-        are sent to its scheduler, Ekos, which takes the night by itself: the
-        night goes on if the connection drops. The call returns once the
-        telescope has accepted the night, with ``outcome`` ``"ran"`` and a
-        ``reason`` that says so; follow it with
+        The missing exposures are sent to Ekos, the scheduler of KStars on
+        the telescope computer, which takes the night by itself: the night
+        goes on if the connection drops. KStars has to be open there. The
+        call returns once the telescope has accepted the night, with
+        ``outcome`` ``"ran"`` and a ``reason`` that says so; follow it with
         ``get_status(parts=["session"])``. Starting the same plan again does
         nothing while it runs, and resumes it when it is paused; that answer
         comes at once and holds no schedule. Targets outside the altitude
         limits for the next day, or with no position, are left out and named
         in ``notes``.
 
-        Otherwise this app takes the pictures itself. For each observation
-        with exposures missing: check that no weather sensor reports a
-        danger, slew to the target, take the missing exposures and save what
-        was taken. Without a weather sensor the run goes on, so watch the sky
-        yourself. An observation that cannot be taken, such as one below the
-        lowest altitude or one whose target has no position, is left
-        incomplete with the reason, and the next one starts. The call returns
-        when the run has ended. A park, a slew or a stop of the mount or the
-        camera by hand ends it too.
+        Weather sensors are checked before the night is sent, not between
+        its targets. Without a weather sensor the night starts, so watch the
+        sky yourself.
 
         The call is recorded as a job. What was not taken stays planned, so
         starting the same plan again takes only what is missing.
@@ -289,8 +283,9 @@ class Observatory:
         Notes
         -----
         Raises, before anything is sent, `PermissionDeniedError` in monitor
-        mode; `ConflictError` if a night or a run already goes on, the
-        weather is not safe, the Sun is up and `in_daylight` is not given
+        mode; `ConflictError` if KStars is not open on the telescope
+        computer, pictures are being taken, the weather is not safe, the Sun
+        is up and `in_daylight` is not given
         (its details then hold ``daylight``), or a target is near the Sun and
         `solar_filter_attached` is not given (``solarFilter``, ``nearSun``);
         `InvalidArgumentError` if the plan is for another night or holds
@@ -309,9 +304,8 @@ class Observatory:
     def pause(self) -> None:
         """Hold the night after what is being taken now.
 
-        A night on the telescope pauses after the picture being taken, which
-        is never cut; `start` with the same plan resumes it. This app's own run
-        ends after the observation being taken. The mount and the guider go
+        The night pauses after the picture being taken, which is never cut;
+        `start` with the same plan resumes it. The mount and the guider go
         on. With no night going it does nothing.
 
         Owner:

@@ -37,7 +37,7 @@ const NONE: Can = { start: false, pause: false, skip: false, stop: false, park: 
 const STATES: [SessionPhase, Partial<Can>, string, string][] = [
     ['idle', { start: true, park: true }, 'Start', 'Pause'],
     ['running', { pause: true, skip: true, stop: true, park: true }, 'Start', 'Pause'],
-    ['pausing', { skip: true, stop: true, park: true }, 'Start', 'Pausing after this picture'],
+    ['pausing', { start: true, skip: true, stop: true, park: true }, 'Resume', 'Pausing after this picture'],
     ['paused', { start: true, stop: true, park: true }, 'Resume', 'Pause'],
     ['stopping', { park: true }, 'Start', 'Pause'],
     ['done', { park: true }, 'Start', 'Pause'],

@@ -271,7 +271,7 @@ export const ExecutionQueue: React.FC<Props> = ({
     if (scheduleState === 'busy') scheduleLabel = hasTargets ? 'Sorting' : 'Scheduling';
     if (scheduleState === 'failed') scheduleLabel = 'Try again';
 
-    let startLabel = session?.state === 'paused' ? 'Resume' : 'Start';
+    let startLabel = session?.state === 'paused' || session?.state === 'pausing' ? 'Resume' : 'Start';
     if (isStarting) startLabel = 'Starting...';
 
     return (

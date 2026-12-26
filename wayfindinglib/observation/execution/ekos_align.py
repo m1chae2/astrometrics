@@ -422,7 +422,7 @@ def _ready(context: ControlContext) -> DBusTransport:
     night = look(transport)
     if night.is_active or darks_of(context, transport, night) is not None:
         raise ConflictError(_NIGHT)
-    ekos_session.open_and_connect(transport, night)
+    ekos_session.open_and_connect(context, transport, night)
     queue, aligning, reason = transport.run([
         ask(CAPTURE, "getSequenceQueueStatus"),
         read_property(ALIGN, "status"),

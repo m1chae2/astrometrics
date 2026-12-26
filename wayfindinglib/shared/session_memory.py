@@ -85,6 +85,9 @@ class SessionMemory:
     focus_retried: bool = False
     """Set once the focus tool has worked again after the sentence in
     `focus_message`."""
+    unknown_options: set[str] = field(default_factory=set)
+    """Options that the telescope's KStars does not have
+    (`observation.execution.standing_options`)."""
     shutter_checked: bool = False
     """Whether nothing is left to give back of the owner's list of cameras
     with a shutter (`observation.execution.ekos_shutter`)."""

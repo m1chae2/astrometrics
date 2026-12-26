@@ -126,6 +126,8 @@ class FakeEkos:
             "DitherSettle": 0,
             "RememberJobProgress": False,
         }
+        self.standing: dict[str, bool] = {"SaveFailedAlignImages": False}
+        """What the app turns on and leaves on."""
         self.shutter: dict[str, list[str]] = {"shutterfulCCDs": []}
         self.camera_name = "ZWO CCD ASI533MM Pro"
         self.flip: dict[str, object] = {"ExecuteMeridianFlip": True, "MeridianFlipOffsetDegrees": 1.0}
@@ -298,7 +300,7 @@ class FakeEkos:
             return Reply(ok=True, values=[{"type": "v", "data": value}])
         tool = call.path.rsplit("/", 1)[1]
         if tool == "KStars" and call.method == "getOption":
-            value = {**self.options, **self.flip, **self.shutter}[call.arguments[0]]
+            value = {**self.options, **self.flip, **self.shutter, **self.standing}[call.arguments[0]]
             return Reply(ok=True, values=[{"type": "v", "data": value}])
         if tool == "KStars" and call.method == "setOption":
             assert call.no_reply, "KStars sends no answer to a change"
@@ -310,7 +312,9 @@ class FakeEkos:
                 return Reply(ok=True)
             name, kind, text = call.arguments
             self.log.append(f"set {name}={text}")
-            if not self.refuses_options:
+            if name in self.standing:
+                self.standing[name] = text == "true"
+            elif not self.refuses_options:
                 self.options[name] = text == "true" if kind == "b" else (int if kind == "u" else float)(text)
             return Reply(ok=True)
         if tool == "Focus" and call.method == "status":

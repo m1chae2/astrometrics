@@ -56,6 +56,7 @@ from wayfindinglib.observation.execution import (
     night_closing,
     night_darks,
     schedule_run,
+    standing_options,
 )
 from wayfindinglib.observation.execution.night_counts import (
     forget_counts,
@@ -800,14 +801,15 @@ def _open_ekos(transport: DBusTransport, night: NightReading) -> NightReading:
     raise ConflictError(_NOT_OPENED)
 
 
-def _connect(transport: DBusTransport) -> None:
-    """Start Ekos and its devices, if they are not.
+def _connect(context: ControlContext, transport: DBusTransport) -> None:
+    """Start Ekos and its devices, if they are not, and set our options.
 
     Raises
     ------
     HardwareError
         If it does not connect.
     """
+    standing_options.turn_on(context, transport)
     status = read_property(EKOS, "indiStatus")
     if transport.run([status])[0].value == _CONNECTED:
         return
@@ -819,11 +821,13 @@ def _connect(transport: DBusTransport) -> None:
     raise HardwareError("The telescope's devices did not connect.")
 
 
-def open_and_connect(transport: DBusTransport, night: NightReading) -> None:
+def open_and_connect(context: ControlContext, transport: DBusTransport, night: NightReading) -> None:
     """Open Ekos and connect its devices, for work outside a night.
 
     Parameters
     ----------
+    context : `ControlContext`
+        Remembers what this KStars cannot do.
     transport : `DBusTransport`
         Reaches the telescope computer.
     night : `NightReading`
@@ -835,7 +839,7 @@ def open_and_connect(transport: DBusTransport, night: NightReading) -> None:
     devices do not connect.
     """
     _open_ekos(transport, night)
-    _connect(transport)
+    _connect(context, transport)
 
 
 def _connect_for_night(context: ControlContext, transport: DBusTransport, night: NightReading) -> bool:
@@ -856,13 +860,14 @@ def _connect_for_night(context: ControlContext, transport: DBusTransport, night:
     devices do not connect.
     """
     if night.ready and transport.run([read_property(EKOS, "indiStatus")])[0].value == _CONNECTED:
+        standing_options.turn_on(context, transport)
         return True
     memory = context.night_session
     ends = memory.ends
     memory.connecting = True
     try:
         _open_ekos(transport, night)
-        _connect(transport)
+        _connect(context, transport)
         if memory.ends != ends:
             _send(transport, [ask(EKOS, "stop")])
             return False
@@ -929,7 +934,7 @@ def _start_darks_only(
     context.night_session.darks_starting = True
     try:
         _open_ekos(transport, night)
-        _connect(transport)
+        _connect(context, transport)
         send_id = f"{datetime.now(UTC):%Y%m%dT%H%M%S}_{_plan_key(plan_id)}"
         files = dark_files.write_darks(
             darks,

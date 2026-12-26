@@ -17,7 +17,7 @@ REPOSITORY = Path(__file__).resolve().parents[3]
 #: The library whose files hold the calls to Ekos, tests left out.
 FOLDER = "wayfindinglib"
 #: The files that read options of KStars, and the constant that lists them.
-OPTION_LISTS = {"ekos_dither": "_TYPES", "ekos_flip": "_OPTIONS"}
+OPTION_LISTS = {"ekos_dither": "_TYPES", "ekos_flip": "_OPTIONS", "standing_options": "_STANDING"}
 PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties"
 
 

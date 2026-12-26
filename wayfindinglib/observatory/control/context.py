@@ -163,6 +163,9 @@ class ControlContext:
         self.add_to_tonight: Callable[..., ObservationSchedule] | None = None
         """Puts an observation on tonight's schedule; set by `Wayfinder`,
         which holds the planner."""
+        self.planned_night: Callable[[str], ObservationSchedule] | None = None
+        """Gives a night's schedule with its forecast, as the apps read it;
+        set by `Wayfinder`, which holds the planner."""
         self.read_session: Callable[[], Any] | None = None
         """Reads the night the telescope runs; set by `Observatory`."""
         self.temperature_change: Callable[[], float | None] | None = None

@@ -263,8 +263,10 @@ def night(simulators: Night, monkeypatch: pytest.MonkeyPatch) -> Iterator[Night]
     night : `Night`
         No exposure was noted yet.
     """
-    # These tests run at any time of day, so nothing waits for darkness.
-    monkeypatch.setattr(schedule_run, "_darkness", lambda _site: (None, ""))
+    # These tests run at any time of day, so nothing waits for darkness and
+    # nothing is too late for it.
+    monkeypatch.setattr(schedule_run, "_darkness", lambda _site, _night: (None, ""))
+    monkeypatch.setattr(simulators.wayfinder.observatory._context, "planned_night", None)
     simulators.wayfinder.observatory._context.butler.change_plan(
         lambda records: (records.observations.clear(), records.schedules.clear())
     )

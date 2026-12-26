@@ -110,6 +110,45 @@ def _is_left_out(observation: Any) -> bool:
     )
 
 
+def _has_work_in_time(observations: list[Any], schedule: Any) -> bool:
+    """Say whether a start would find something it can still take.
+
+    Parameters
+    ----------
+    observations : `list` [`Observation`]
+        Tonight's observations.
+    schedule : `ObservationSchedule` or `None`
+        Tonight's schedule, with the end of the dark and the darks left.
+
+    Returns
+    -------
+    has_work : `bool`
+        `True` with darks left, or with an observation that has frames left and
+        whose first picture is expected before the dark ends.
+    """
+    if any(row.count > row.frames_taken for row in getattr(schedule, "night_darks", None) or []):
+        return True
+    end = getattr(schedule, "dark_ends_utc", None)
+    is_past = end is not None and datetime.now(UTC) >= end
+
+    def is_in_time(item: Any) -> bool:
+        """Say whether one observation can start before the dark ends.
+
+        Returns
+        -------
+        is_in_time : `bool`
+            As above; `True` when the end of the dark is not known.
+        """
+        if end is None:
+            return True
+        start = getattr(item, "expected_start_utc", None)
+        if start is None and getattr(item, "problem_kind", None) == "after_dawn":
+            start = end
+        return not is_past and (start is None or start < end)
+
+    return any(_frames_left(item) and is_in_time(item) for item in observations)
+
+
 def _is_darks_only(observation: Any) -> bool:
     """Say whether only dark frames of an observation are still to be taken.
 
@@ -881,7 +920,7 @@ class TargetImagingExecutor:
                 "can": session_actions(
                     state.state,
                     is_going=is_going,
-                    has_work=any(_frames_left(item) for item in observations),
+                    has_work=_has_work_in_time(observations, self._schedule),
                     can_command=bool(self._can_command),
                     # While the telescope parks there is no target to leave.
                     can_skip=self._library.can_skip and not self._is_parking_at(state),

@@ -30,6 +30,39 @@ _KEPT_NIGHTS = 64
 """Night windows kept in memory."""
 
 
+def night_dark(
+    latitude_deg: float, longitude_deg: float, elevation_m: float, night: date
+) -> tuple[datetime, datetime, bool]:
+    """Give the dark span of one observing night.
+
+    Parameters
+    ----------
+    latitude_deg, longitude_deg, elevation_m : `float`
+        The site.
+    night : `datetime.date`
+        The date the night began.
+
+    Returns
+    -------
+    dusk, dawn : `datetime`
+        The span, in UTC with its zone.
+    is_fully_dark : `bool`
+        `False` where the Sun does not get fully dark that night.
+    """
+    site = SiteProfile(
+        id="here",
+        name="here",
+        latitude_deg=latitude_deg,
+        longitude_deg=longitude_deg,
+        elevation_m=elevation_m,
+    )
+    dusk, dawn = (end.replace(tzinfo=UTC) for end in resolve_night_window(site, night))
+    location = earth_location(latitude_deg, longitude_deg, elevation_m)
+    midpoint = Time((dusk + (dawn - dusk) / 2).replace(tzinfo=None))
+    is_fully_dark = solar_altitude_deg(location, midpoint) <= PlanningConfig().twilight_sun_altitude_deg
+    return dusk, dawn, is_fully_dark
+
+
 def coming_dark(
     latitude_deg: float, longitude_deg: float, elevation_m: float, moment: datetime
 ) -> tuple[datetime, datetime, bool]:
@@ -49,23 +82,13 @@ def coming_dark(
     is_fully_dark : `bool`
         `False` where the Sun does not get fully dark that night.
     """
-    site = SiteProfile(
-        id="here",
-        name="here",
-        latitude_deg=latitude_deg,
-        longitude_deg=longitude_deg,
-        elevation_m=elevation_m,
-    )
-    location = earth_location(latitude_deg, longitude_deg, elevation_m)
     day = moment.astimezone(UTC).date() - timedelta(days=1)
     for offset in range(3):
-        dusk, dawn = (
-            end.replace(tzinfo=UTC) for end in resolve_night_window(site, day + timedelta(days=offset))
+        dusk, dawn, is_fully_dark = night_dark(
+            latitude_deg, longitude_deg, elevation_m, day + timedelta(days=offset)
         )
         if dawn > moment:
             break
-    midpoint = Time((dusk + (dawn - dusk) / 2).replace(tzinfo=None))
-    is_fully_dark = solar_altitude_deg(location, midpoint) <= PlanningConfig().twilight_sun_altitude_deg
     return dusk, dawn, is_fully_dark
 
 

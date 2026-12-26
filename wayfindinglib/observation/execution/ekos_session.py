@@ -1098,8 +1098,17 @@ def run_night(context: ControlContext, plan: ObservationSchedule | Observation) 
         plan,
         context.observer_location(),
         context.active_telescope(),
+        context.planned_night,
     )
     run.check()
+    if run.too_late:
+        # Refused before anything is cleared, connected or opened.
+        state = run.state()
+        has_lights = any(
+            request.frame_type == "LIGHT" for entry in state.queue for request in entry.exposure_requests
+        )
+        if not has_lights and not _targets(context, state)[3]:
+            raise ConflictError(run.nothing_in_time())
     _clear_last_night(context, transport, night)
     subject = getattr(plan, "target_id", None) or f"Night of {plan.night}"
     with registered_job(job_type=schedule_run.JOB_TYPE, target_id=subject) as job:
@@ -1121,6 +1130,7 @@ def run_night(context: ControlContext, plan: ObservationSchedule | Observation) 
         if not safe:
             raise ConflictError("The weather is not safe for observing.")
         notes = [f"{key} was left out: it {why}." for key, why in left_out.items()]
+        notes += [f"{key} was not sent: it cannot be taken before dawn." for key in run.too_late.values()]
         if not state.queue:
             reason, outcome = run.nothing_reason(), "skipped"
         elif not targets and darks:

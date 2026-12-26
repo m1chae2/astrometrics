@@ -260,6 +260,22 @@ def test_each_reply_says_why_a_target_was_left(
     assert serialize_rpc_result(service.list_observations())[0]["left_out_label"] is None
 
 
+@pytest.fixture
+def before_dusk(monkeypatch: pytest.MonkeyPatch) -> datetime:
+    """Hold the clock at an afternoon; after dawn nothing can be planned.
+
+    Returns
+    -------
+    now : `datetime`
+        The time the planner reads.
+    """
+    now = datetime(2026, 12, 25, 22, 0, tzinfo=UTC)
+    monkeypatch.setattr(planning_context, "utc_now", lambda: now)
+    monkeypatch.setattr(time, "time", now.timestamp)
+    return now
+
+
+@pytest.mark.usefixtures("before_dusk")
 def test_tonight_waits_for_darkness(service: PlanService) -> None:
     """The expected start comes from the library's Sun and target altitudes."""
     service.wayfinder.astrometrics.targets.get = lambda name: Target(
@@ -335,6 +351,7 @@ def test_each_listed_time_says_how_it_lies_in_the_dark(service: PlanService) -> 
     assert [entry["observable_kind"] for entry in entries] == ["all_night", "not_tonight"]
 
 
+@pytest.mark.usefixtures("before_dusk")
 def test_a_target_twice_in_a_row_has_one_setup(service: PlanService) -> None:
     """The second card follows the first; a later visit is set up again."""
     service.wayfinder.astrometrics.targets.get = lambda name: Target(
@@ -351,10 +368,10 @@ def test_a_target_twice_in_a_row_has_one_setup(service: PlanService) -> None:
     assert [event.kind for event in schedule.night_events].count("setup") == 3
 
 
-def test_tonight_carries_the_moon_and_the_meridian_flip(service: PlanService) -> None:
+def test_tonight_carries_the_moon_and_the_meridian_flip(service: PlanService, before_dusk: datetime) -> None:
     """The night has its Moon, and a target crossing the meridian its flip."""
     night = service.night_times()
-    crossing = max(datetime.now(UTC), night["dark_starts_utc"]) + timedelta(minutes=90)
+    crossing = max(before_dusk, night["dark_starts_utc"]) + timedelta(minutes=90)
     location = service.wayfinder.planner.sky.get_visibility([]).site
     ra_deg = Time(crossing).sidereal_time("apparent", longitude=location.longitude_deg * u.deg).deg
     service.wayfinder.astrometrics.targets.get = lambda name: Target(

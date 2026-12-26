@@ -233,6 +233,14 @@ class Wayfinder:
 
         self.observatory._context.add_to_tonight = add_to_tonight
 
+        def planned_night(night: str) -> object:
+            from wayfindinglib.observation.planning.schedule_records import get_schedule
+
+            return get_schedule(planning, night)
+
+        # A start sends only what the forecast says fits before dawn.
+        self.observatory._context.planned_night = planned_night
+
     @functools.cached_property
     def _internal(self) -> InternalCalls:
         """The calls only the simulator uses, built when it first asks."""

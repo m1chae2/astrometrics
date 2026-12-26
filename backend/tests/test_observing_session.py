@@ -1108,3 +1108,23 @@ def test_a_moved_start_time_is_announced_once_a_minute_at_most(monkeypatch: pyte
     service.announce_moved_times(schedule(900, left_s=0.0))
 
     assert events == [("plan:changed", {"scheduleId": "s1", "revision": 3, "changed": ["times"]})] * 2
+
+
+@pytest.mark.parametrize(
+    ("ends_in_h", "starts_in_h", "darks_left", "offered"),
+    [(1, 0.5, 0, True), (1, 2.0, 0, False), (-1, -2.0, 0, False), (-1, -2.0, 3, True)],
+    ids=["in time", "too late", "past dawn", "darks left"],
+)
+def test_start_is_offered_only_while_something_can_be_taken(
+    ends_in_h: float, starts_in_h: float, darks_left: int, offered: bool
+) -> None:
+    """The button and the refusal of a start agree."""
+    now = datetime.now(UTC)
+    schedule = _schedule()
+    schedule.dark_ends_utc = now + timedelta(hours=ends_in_h)
+    schedule.observations[0].expected_start_utc = now + timedelta(hours=starts_in_h)
+    schedule.night_darks = [SimpleNamespace(count=darks_left, frames_taken=0, exposure_s=60.0)]
+    executor = _executor(_Observatory("idle"))
+    executor._plan_service = SimpleNamespace(current_schedule=lambda: schedule)
+
+    assert executor.get_status()["can"]["start"] is offered

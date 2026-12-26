@@ -68,6 +68,9 @@ from wayfindinglib.shared.observation_reading import current_night
 from wayfindinglib.shared.remaining_time import TelescopeNight, with_telescope
 from wayfindinglib.shared.test.frame_library_helpers import FakeLibrary, make_frame
 
+_REAL_DARKNESS = schedule_run._darkness
+"""The library's own, kept before a rig puts its own in place."""
+
 ODD = "NGC <1>/2 & 'ü'"
 
 SIMULATOR_WHEEL = ["L", "SPEC", "Blue", "H_Alpha", "SII", "OIII", "LPR", "Luminance"]
@@ -388,13 +391,15 @@ class Rig:
         self.observatory = self.restart()
         # As `Wayfinder` does: an observation is started through the schedule.
         self.observatory._context.add_to_tonight = partial(add_to_tonight, self.planner._context)
+        # The tests run at any hour, so no dawn is known unless one says so.
+        self.observatory._context.planned_night = None
         self.allow(*observing_run.RUN_CAPABILITIES)
         self.wheel: list[str] | None = list(SIMULATOR_WHEEL)
         monkeypatch.setattr(hardware_operations, "filter_names", self._names)
         self.parks: list[bool] = []
         self.low: set[str] = set()
         self.dusk: datetime | None = None
-        monkeypatch.setattr(schedule_run, "_darkness", lambda _site: (self.dusk, ""))
+        monkeypatch.setattr(schedule_run, "_darkness", lambda *_: (self.dusk, ""))
         monkeypatch.setattr(ekos_session, "_WAIT_SECONDS", 0.0)
         monkeypatch.setattr(ekos_session, "_PAUSE_RETRY_SECONDS", 0.2)
         for name in ("_POLL_SECONDS", "_PAUSE_REQUEST_SECONDS", "_FOCUS_START_SECONDS"):
@@ -2734,3 +2739,101 @@ def test_each_job_keeps_its_own_observations_beside_a_wait_script(
     sequences = sorted(path.rsplit("/", 1)[1] for path in rig.ekos.files if path.endswith(".esq"))
     assert sorted(sent) == sequences
     assert [sent[name][0][0] for name in sequences] == [item.id for item in tonight.observations]
+
+
+def _forecast(rig: Rig, dark_ends_in_h: float, starts_in_h: dict[str, float]) -> None:
+    """Give the start a forecast: when dark ends and when targets begin."""
+
+    def planned_night(night: str) -> SimpleNamespace:
+        """Make the night's schedule as the planner would give it.
+
+        Returns
+        -------
+        schedule : `SimpleNamespace`
+            The parts the start reads.
+        """
+        now = datetime.now(UTC)
+        items = [
+            SimpleNamespace(
+                id=item.id,
+                target_id=item.target_id,
+                expected=SimpleNamespace(
+                    start_at=now + timedelta(hours=starts_in_h.get(item.target_id, 0.0)), problem_kind=None
+                ),
+            )
+            for item in rig.planner.observations.query(night=night)
+        ]
+        return SimpleNamespace(dark_end_at=now + timedelta(hours=dark_ends_in_h), observations=items)
+
+    rig.observatory._context.planned_night = planned_night
+
+
+@pytest.mark.parametrize(
+    ("dark_ends_in_h", "starts_in_h", "sentence"),
+    [
+        (-0.1, {}, schedule_run.PAST_DAWN),
+        (1.0, {"M 106": 2.0, "M 57": 14.0}, schedule_run.NOTHING_BEFORE_DAWN),
+    ],
+    ids=["after dawn", "in the dark"],
+)
+def test_a_start_with_nothing_left_before_dawn_moves_nothing(
+    rig: Rig, dark_ends_in_h: float, starts_in_h: dict[str, float], sentence: str
+) -> None:
+    """Nothing is put on the coming evening, and nothing opens or slews."""
+    tonight = rig.tonight()
+    _forecast(rig, dark_ends_in_h, starts_in_h)
+    rig.ekos.log.clear()
+
+    with pytest.raises(ConflictError) as refusal:
+        rig.observatory.start(tonight)
+
+    assert str(refusal.value) == sentence
+    assert rig.ekos.files == {}
+    assert not [call for call in rig.ekos.log if call.startswith(("Scheduler.", "Ekos.", "INDI."))]
+
+
+def test_a_target_too_late_for_the_dark_is_not_sent(rig: Rig) -> None:
+    """It stays on the schedule as it was, and the start says so."""
+    tonight = rig.tonight()
+    _forecast(rig, 1.0, {"M 57": 2.0})
+
+    result = rig.observatory.start(tonight)
+
+    assert [job["name"] for job in rig.ekos.jobs] == ["M 106"]
+    assert "M 57 was not sent: it cannot be taken before dawn." in result.notes
+    kept = rig.planner.schedules.get(tonight.night).observations
+    assert [(item.target_id, item.status == "incomplete") for item in kept][1] == ("M 57", False)
+
+
+def test_darks_are_still_taken_when_no_picture_is_in_time(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Darks need no sky, so those of a target too late are taken too."""
+    started: list[list[dark_files.DarkRow]] = []
+    monkeypatch.setattr(ekos_session, "_start_darks_only", lambda *args: started.append(args[4]))
+    schedule = _with_darks(rig)
+    _forecast(rig, -0.1, {})
+
+    result = rig.observatory.start(schedule)
+
+    assert result.outcome == "ran"
+    assert [(row.exposure_s, row.count) for row in started[0]] == [(60.0, 20)]
+    assert rig.ekos.jobs == []
+
+
+def test_the_dark_of_a_start_is_that_of_the_plans_night() -> None:
+    """After dawn the night has not changed, so its dark has not either."""
+    site = {"latitude": 40.0, "longitude": -105.0, "elevation": 1600.0}
+
+    dusk, _note = _REAL_DARKNESS(site, "2026-12-25")
+
+    assert dusk is not None and dusk.date().isoformat() == "2026-12-26" and dusk.hour == 1
+
+
+def test_the_cards_and_a_start_have_the_same_dark_for_the_coming_evening(rig: Rig) -> None:
+    """From noon on both speak of the night that begins that evening."""
+    night = current_night(datetime(2026, 12, 26, 21, 0, tzinfo=UTC))
+    cards = rig.planner.schedules.get(night)
+
+    dusk, _note = _REAL_DARKNESS({"latitude": 39.7392, "longitude": -104.9903, "elevation": 1600.0}, night)
+
+    assert night == "2026-12-26"
+    assert abs((cards.dark_start_at - dusk).total_seconds()) < 600

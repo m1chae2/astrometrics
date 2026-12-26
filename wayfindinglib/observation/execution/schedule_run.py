@@ -14,13 +14,13 @@ job, and says what came of it. The pause and the stop are in
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from datetime import UTC, datetime
+from collections.abc import Callable, Mapping
+from datetime import UTC, date, datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
 from astrometricslib import JobSummary
-from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
+from astrometricslib.exceptions import ConflictError, InvalidArgumentError, NotFoundError
 from astrometricslib.jobs import registered_job
 from wayfindinglib.data_access import plan_store
 from wayfindinglib.models.planning.observation import Observation, ObservationTiming
@@ -35,7 +35,7 @@ from wayfindinglib.models.session.schedule_run_state import (
 from wayfindinglib.observation.execution.imaging_queue import imaging_dependencies
 from wayfindinglib.observation.execution.queue_runner import has_pending, run_queue
 from wayfindinglib.observation.execution.queue_step import advance_run
-from wayfindinglib.observation.planning.night_window import coming_dark
+from wayfindinglib.observation.planning.night_window import night_dark
 from wayfindinglib.observation.planning.start_time import measured_setup_s, planned_start
 from wayfindinglib.observation.planning.target_rise import first_time_within, lowest_altitude_deg
 from wayfindinglib.observatory.control.hardware_operations import require_authoritative
@@ -68,7 +68,12 @@ NOTHING_MISSING = "No exposure is missing."
 """Why a run with nothing to do was skipped."""
 
 
-def _darkness(site: Mapping[str, float] | None) -> tuple[datetime | None, str]:
+PAST_DAWN = "It is past dawn. Nothing can be taken tonight."
+NOTHING_BEFORE_DAWN = "Nothing on the schedule can be taken before dawn."
+"""Why a start is refused when the dark leaves no time."""
+
+
+def _darkness(site: Mapping[str, float] | None, night: str) -> tuple[datetime | None, str]:
     """Say when the sky is next dark enough to start.
 
     Returns
@@ -81,8 +86,8 @@ def _darkness(site: Mapping[str, float] | None) -> tuple[datetime | None, str]:
     """
     if site is None:
         return None, ""
-    dusk, _dawn, is_fully_dark = coming_dark(
-        site["latitude"], site["longitude"], site.get("elevation", 0.0), datetime.now(UTC)
+    dusk, _dawn, is_fully_dark = night_dark(
+        site["latitude"], site["longitude"], site.get("elevation", 0.0), date.fromisoformat(night)
     )
     note = "" if is_fully_dark else "It does not get fully dark tonight, so the darkest hours are used."
     return dusk, note
@@ -115,12 +120,18 @@ class ScheduleRun:
         plan: ObservationSchedule | Observation,
         site: Mapping[str, float] | None = None,
         telescope: Any = None,
+        planned_night: Callable[[str], Any] | None = None,
     ) -> None:
         self._butler = butler
         self._site = site
         self._telescope = telescope
         self._astrometrics = astrometrics
-        self._dusk, self.night_note = _darkness(site)
+        self._night = current_night(datetime.now(UTC))
+        # The night of the plan, not the coming one: after dawn they differ,
+        # and the cards speak of the plan's.
+        self._dusk, self.night_note = _darkness(site, self._night)
+        self._planned_night = planned_night
+        self._too_late: dict[str, str] | None = None
         self._frames = TargetFrameReader(astrometrics)
         self._overheads = OverheadLookup(partial(butler.get_all, "ekos_session_context"))
         self._observation_id = plan.id if isinstance(plan, Observation) else None
@@ -128,7 +139,6 @@ class ScheduleRun:
         if isinstance(plan, Observation):
             stored = butler.read_plan().observations.get(plan.id)
             self._schedule_id = (None if stored is None else stored.schedule_id) or ""
-        self._night = current_night(datetime.now(UTC))
         self._finished: dict[str, QueuedObservation] = {}
         self.job: Any = None
         """The handle of the job that the run is recorded as."""
@@ -217,6 +227,46 @@ class ScheduleRun:
                 details={"night": night, "tonight": self._night},
             )
 
+    @property
+    def too_late(self) -> dict[str, str]:
+        """The observations that cannot be taken before the dark ends.
+
+        Worked out once, when first asked, from the forecast the apps show: a
+        target whose first picture is expected at or after the end of the
+        dark, or any target once dawn has passed.
+
+        Returns
+        -------
+        too_late : `dict` [`str`, `str`]
+            Each such observation's target, by observation id.
+        """
+        if self._too_late is None:
+            self._too_late = {}
+            schedule = None if self._planned_night is None else self._planned_night(self._night)
+            end = None if schedule is None else schedule.dark_end_at
+            if end is not None:
+                is_past = datetime.now(UTC) >= end
+                for item in schedule.observations:
+                    expected = item.expected
+                    start = None if expected is None else expected.start_at
+                    if start is None and expected is not None and expected.problem_kind == "after_dawn":
+                        start = end
+                    if is_past or (start is not None and start >= end):
+                        self._too_late[item.id] = item.target_id
+        return self._too_late
+
+    def nothing_in_time(self) -> str:
+        """Say why nothing can be taken before the dark ends.
+
+        Returns
+        -------
+        reason : `str`
+            `PAST_DAWN` once dawn has passed, else `NOTHING_BEFORE_DAWN`.
+        """
+        schedule = None if self._planned_night is None else self._planned_night(self._night)
+        end = None if schedule is None else schedule.dark_end_at
+        return PAST_DAWN if end is not None and datetime.now(UTC) >= end else NOTHING_BEFORE_DAWN
+
     def state(self) -> ScheduleRunState:
         """List what is left to take, from the plan as stored now.
 
@@ -240,6 +290,12 @@ class ScheduleRun:
             missing = reader.missing(observation)
             if not missing or observation.skipped_at is not None:
                 continue
+            if observation.id in self.too_late:
+                # Its darks are still the night's to take.
+                rows = observation.plan.exposures
+                missing = {row: count for row, count in missing.items() if rows[row].frame_type != "LIGHT"}
+                if not missing:
+                    continue
             state.queue.append(
                 QueuedObservation(
                     id=observation.id,
@@ -476,12 +532,18 @@ def run_observations(
     result : `ObservationRunResult`
         What the run did.
 
+    Raises
+    ------
+    ConflictError
+        If nothing on the plan can be taken before the dark ends.
+
     Notes
     -----
     This blocks until the run ends. Before anything is sent or recorded it
     raises `PermissionDeniedError` unless the app may command the mount and
-    the camera, `ConflictError` if a run goes on, `NotFoundError` if the plan
-    is not stored and `InvalidArgumentError` if it is not for tonight.
+    the camera, `ConflictError` if a run goes on or nothing can be taken
+    before the dark ends, `NotFoundError` if the plan is not stored and
+    `InvalidArgumentError` if it is not for tonight.
     """
     for capability in RUN_CAPABILITIES:
         require_authoritative(context, capability)
@@ -493,8 +555,11 @@ def run_observations(
             plan,
             context.observer_location(),
             context.active_telescope(),
+            context.planned_night,
         )
         run.check()
+        if not run.state().queue and run.too_late:
+            raise ConflictError(run.nothing_in_time())
         dependencies = imaging_dependencies(context, run)
 
         def step() -> ScheduleRunState:

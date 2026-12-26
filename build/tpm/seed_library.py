@@ -159,18 +159,19 @@ def make_stackable_image(frame_index: int, star_count: int = 60) -> np.ndarray:
     return image.astype(np.float32)
 
 
-def write_fits(path: Path, image: np.ndarray, **header: object) -> None:
+def write_fits(path: Path | str, image: np.ndarray, **header: object) -> None:
     """Write one FITS file with the given header cards.
 
     Parameters
     ----------
-    path : `pathlib.Path`
+    path : `pathlib.Path` or `str`
         Where to write it. Parent folders are made.
     image : `numpy.ndarray`
         The pixels.
     **header : `object`
         Header card names and values.
     """
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     hdu = fits.PrimaryHDU(image)
     for key, value in header.items():
@@ -288,10 +289,15 @@ def seed(sandbox: Path) -> dict[str, int]:
             frames=records,
         )
         target.stacks = [Stack(configuration_id=CAMERA, stacked_image=str(stack_path))]
+        if target_id == "M 13":
+            # The two stars' spectra come from a stack taken with the grating.
+            grating_path = stack_dir / f"{target_id.replace(' ', '_')}_Spectrum_Stacked.fits"
+            write_fits(grating_path, make_image(rng, star_count=90, exposure_scale=3.0), OBJECT=target_id)
+            target.stacks.append(
+                Stack(configuration_id=CAMERA, filter="Star Analyzer 200", stacked_image=str(grating_path))
+            )
         add_target(astrometrics, target)
         frames_by_target[target_id] = records
-
-    first_target_records = next(iter(frames_by_target.values()))
 
     calibration_total = 0
     for kind, exposure in (("darks", 30.0), ("flats", 0.5), ("bias", 0.0)):
@@ -330,8 +336,9 @@ def seed(sandbox: Path) -> dict[str, int]:
             classification=SpectrumClassification(spectral_type=spectral_type, class_probability=0.9),
         )
 
-    # The light curve has one row for each light frame of the first target.
-    light_frame_paths = [frame.path for frame in first_target_records]
+    # The light curve has one row for each light frame of M 13, the target of
+    # the two stars.
+    light_frame_paths = [frame.path for frame in frames_by_target["M 13"]]
     point_count = len(light_frame_paths)
     flux = np.array([1.0e5 * (1 + 0.02 * np.sin(index / 6.0)) for index in range(point_count)])
     frame_columns = {

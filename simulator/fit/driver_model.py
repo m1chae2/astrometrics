@@ -51,6 +51,9 @@ __all__ = [
     "GUIDE_DEFAULT_GAIN",
     "GUIDE_GAIN_FACTOR_NOTE",
     "MAIN_GLOW_FACTOR",
+    "REFERENCE_APERTURE_MM",
+    "REFERENCE_GAIN_E_PER_ADU",
+    "REFERENCE_ZERO_POINT_MAG",
     "SIDEREAL_GUIDE_RATE_ARCSEC_PER_S",
     "ccd_flux",
     "exposure_gain_factor",
@@ -66,6 +69,14 @@ __all__ = [
     "vignetting_median",
 ]
 
+#: The magnitude (GSC) of a star that gives 1 ADU per second in a real L
+#: frame: the median of the zero points of six frames (19.43, 19.52, 19.58,
+#: 19.27, 19.13 and 19.46, measured 2026-12-24 by plate solving and matching
+#: GSC stars of magnitude 8 to 11.5, 6 pixel apertures), with the telescope
+#: and camera gain below.
+REFERENCE_ZERO_POINT_MAG = 19.45
+REFERENCE_APERTURE_MM = 75.0
+REFERENCE_GAIN_E_PER_ADU = 0.783
 #: The main camera simulator multiplies the sky glow by this before it uses
 #: it (``ccd_simulator.cpp:827``).
 MAIN_GLOW_FACTOR = 1.3

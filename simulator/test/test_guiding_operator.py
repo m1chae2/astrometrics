@@ -11,15 +11,19 @@ import logging
 import os
 import socketserver
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from simulator import guiding_operator
 from simulator.guiding_operator import FAILED, GUIDING, LEFT_ALONE, offline_identity, run_guiding_step
 from simulator.phd2_launch import Phd2Instance
 
 PROFILE = "Astrometrics simulator 2"
+#: Seconds between the calibration steps the fake sends.
+STEP_GAP_SECONDS = 0.2
 
 
 class FakePhd2:
@@ -39,6 +43,12 @@ class FakePhd2:
         Whether PHD2 restored a calibration.
     restored_works : `bool`, optional
         Whether guiding with the restored calibration settles.
+    calibration_steps : `int` or `None`, optional
+        `None` (default) settles at once. A number sends that many
+        calibration steps first, `STEP_GAP_SECONDS` apart, and then settles.
+    stalls : `bool`, optional
+        Whether the calibration stops after its steps and never settles, as
+        after another program cleared it.
 
     Attributes
     ----------
@@ -56,6 +66,8 @@ class FakePhd2:
         settle_status: int = 0,
         calibrated: bool = False,
         restored_works: bool = True,
+        calibration_steps: int | None = None,
+        stalls: bool = False,
     ) -> None:
         """Start the server on a free port."""
         self.state = state
@@ -64,6 +76,8 @@ class FakePhd2:
         self.settle_status = settle_status
         self.calibrated = calibrated
         self.restored_works = restored_works
+        self.calibration_steps = calibration_steps
+        self.stalls = stalls
         self.recalibrations: list[bool] = []
         self.connected = False
         self.exposure = 1000
@@ -81,6 +95,8 @@ class FakePhd2:
                     reply = {"jsonrpc": "2.0", "id": request["id"], **body}
                     self.wfile.write((json.dumps(reply) + "\r\n").encode())
                     for event in events:
+                        if outer.calibration_steps and event["Event"] in ("Calibrating", "SettleDone"):
+                            time.sleep(STEP_GAP_SECONDS)
                         self.wfile.write((json.dumps(event) + "\n").encode())
 
         self.server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
@@ -135,7 +151,10 @@ class FakePhd2:
             done: dict[str, Any] = {"Event": "SettleDone", "Status": status}
             if status:
                 done["Error"] = "timed-out"
-            return {"result": 0}, [{"Event": "StartCalibration", "Mount": "Mount"}, done]
+            count = self.calibration_steps or 0
+            steps = [{"Event": "Calibrating", "step": step} for step in range(count)]
+            end = [] if self.stalls else [done]
+            return {"result": 0}, [{"Event": "StartCalibration", "Mount": "Mount"}, *steps, *end]
         return {"result": 0}, []
 
     def close(self) -> None:
@@ -308,6 +327,28 @@ def test_a_settle_that_fails_is_a_failure_status(fake_phd2: Any) -> None:
     outcome = quick_step(server)
     assert outcome.status == FAILED
     assert "timed-out" in outcome.detail
+
+
+def test_a_calibration_that_sends_no_more_steps_is_given_up(
+    fake_phd2: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A calibration cleared by another program never ends; the step does."""
+    monkeypatch.setattr(guiding_operator, "STALL_SECONDS", 0.5)
+    server = fake_phd2(calibration_steps=2, stalls=True)
+    outcome = quick_step(server)
+    assert outcome.status == FAILED
+    assert outcome.detail == (
+        "PHD2 stopped sending calibration steps; another program may have cleared its calibration."
+    )
+
+
+def test_a_slow_calibration_that_keeps_stepping_is_waited_for(
+    fake_phd2: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The limit is on the time between steps, not on the whole calibration."""
+    monkeypatch.setattr(guiding_operator, "STALL_SECONDS", 0.5)
+    server = fake_phd2(calibration_steps=6)
+    assert quick_step(server).status == GUIDING
 
 
 def test_a_phd2_that_does_not_answer_is_a_failure_status() -> None:

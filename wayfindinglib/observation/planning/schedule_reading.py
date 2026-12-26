@@ -24,7 +24,7 @@ from wayfindinglib.data_access.site_profile_reader import (
     require_observer_location,
 )
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
-from wayfindinglib.models.planning.observation import ExpectedTimes, Observation
+from wayfindinglib.models.planning.observation import ExpectedTimes, Observation, ObservationTiming
 from wayfindinglib.models.planning.observation_schedule import (
     ObservationSchedule,
     ScheduleEvent,
@@ -408,6 +408,14 @@ def _times_of(
         # One that ended before this start was of an earlier send.
         if ended is not None and ended > began and all(item.id != earlier.id for item, _ in unfinished):
             began, done_s = ended, 0.0
+    # Ekos' start belongs to the first observation of its job. A start you set
+    # stands as set: Ekos counts it only when its time comes.
+    night = context.telescope_night() if progress.is_running else None
+    starts = {} if night is None else dict(night.job_starts)
+    told = [
+        None if item.plan.timing == ObservationTiming.START_AT else starts.pop(item.target_id, None)
+        for item, _left_s in unfinished
+    ]
     jobs = [
         Job(
             observation_id=item.id,
@@ -421,6 +429,7 @@ def _times_of(
             timing_at=item.plan.timing_at,
             setup_done_s=done_s,
             awaits_first=not item.light_frames_taken,
+            ekos_start=None if index == on and began is not None else told[index],
         )
         for index, (item, left_s) in enumerate(unfinished)
     ]

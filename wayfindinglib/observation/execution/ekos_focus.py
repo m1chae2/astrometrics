@@ -49,8 +49,10 @@ from wayfindinglib.observation.execution.night_reading import (
     focus_status_of,
     is_open,
     look,
-    mark_focus_pause,
     transport_for,
+)
+from wayfindinglib.observation.execution.night_state import (
+    mark_focus_pause,
 )
 from wayfindinglib.observatory.control import hardware_operations
 

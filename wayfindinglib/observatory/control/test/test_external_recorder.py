@@ -251,3 +251,19 @@ def test_the_store_leaves_an_unbuilt_guider_alone(wayfinder: Wayfinder) -> None:
     context = wayfinder.observatory._context
     external_alignment.store_external_records(context)
     assert not context.has_guiding_driver
+
+
+@pytest.mark.parametrize(("at", "is_stored"), [(90.0, True), (150.0, False), (215.0, False), (230.0, True)])
+def test_the_syncs_of_the_apps_own_centering_are_not_stored_again(at: float, is_stored: bool) -> None:
+    """It ran from 100 to 200, and stores its tries itself."""
+    stored: list[dict[str, Any]] = []
+    context = SimpleNamespace(
+        has_guiding_driver=False,
+        own_alignment=(100.0, 200.0),
+        driver=SimpleNamespace(drain_external_syncs=lambda: [{"time": at}], status={}),
+        records=SimpleNamespace(record_alignment_attempt=stored.append),
+    )
+
+    external_alignment.store_external_records(context)
+
+    assert len(stored) == is_stored

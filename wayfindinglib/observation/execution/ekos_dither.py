@@ -35,7 +35,13 @@ __all__ = ["apply", "guide_pixels", "restore_left", "settle_seconds"]
 logger = logging.getLogger(__name__)
 
 _KSTARS = ("org.kde.kstars", "/KStars", "org.kde.kstars")
-_TYPES = {"DitherEnabled": "b", "DitherFrames": "u", "DitherPixels": "d", "DitherSettle": "u"}
+_TYPES = {
+    "DitherEnabled": "b",
+    "DitherFrames": "u",
+    "DitherPixels": "d",
+    "DitherSettle": "u",
+    "RememberJobProgress": "b",
+}
 """The options, each with its D-Bus type."""
 
 _SETTLE_EXPOSURES = 3
@@ -194,6 +200,7 @@ def apply(
     settle_s: int | None = None,
     *,
     every_n_frames: int | None,
+    count_saved: bool = False,
 ) -> bool:
     """Set how Ekos dithers for a night, or switch dithering off.
 
@@ -210,6 +217,9 @@ def apply(
     every_n_frames : `int` or `None`
         Dither after this many pictures. `None` switches dithering off, and
         the size and settle time are then left alone.
+    count_saved : `bool`, optional
+        Whether a job is to count the pictures already saved ("Remember job
+        progress"), which a copy of a job needs.
 
     Returns
     -------
@@ -224,6 +234,8 @@ def apply(
         wanted["DitherFrames"] = every_n_frames
         if pixels is not None:
             wanted["DitherPixels"] = pixels
+    if count_saved:
+        wanted["RememberJobProgress"] = True
     context.night_session.dither_checked = False
     try:
         current = _get(transport, list(_TYPES))

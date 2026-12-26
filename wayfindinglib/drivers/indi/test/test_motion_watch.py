@@ -290,6 +290,18 @@ def test_a_slew_that_leaves_its_path_is_stopped_well_above_the_floor(rig: Rig) -
     assert rig.stopper.stops == []
 
 
+def test_a_slew_of_ekos_after_the_apps_own_is_watched_too(rig: Rig) -> None:
+    """The mount is followed while it tracks, whoever moves it next."""
+    rig.send(support.slew(-3.0, 40.0))
+    rig.settle()
+    rig.mount.point(-3.0, 40.0)
+    rig.watch.look()
+    assert rig.stopper.stops == []
+    rig.mount.point(-6.2, 0.0, slewing=True)
+    rig.watch.look()
+    assert rig.stopper.stops == ["all"]
+
+
 def test_a_slew_that_starts_below_the_floor_may_rise(rig: Rig) -> None:
     """From a level park the slew is let through until it is clear."""
     rig.mount.point(-6.0, 0.0)

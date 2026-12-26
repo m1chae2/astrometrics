@@ -17,21 +17,28 @@ home. Every process is stopped at the end. The test is skipped when PHD2, the
 INDI programs or a display are missing, and when ``ASTROMETRICS_FAST_TEST`` is
 ``1``.
 
-Run with ``.venv/bin/pytest simulator/test/test_phd2_live.py -q -s`` (about
-three minutes: PHD2 calibrates before it guides).
+Run with ``.venv/bin/pytest simulator/test/test_phd2_live.py -q -s``. PHD2
+calibrates before it guides, so each test that guides takes three to four
+minutes. Each test ends by itself after `TEST_LIMIT_SECONDS`, so its programs
+are stopped. An outer time limit must be longer than all the tests together,
+or it ends pytest before it can stop them.
 """
 
 import importlib.util
 import math
 import os
 import shutil
+import signal
 import subprocess
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from types import ModuleType
+from types import FrameType, ModuleType
 
 import pytest
+from astropy import units as u
+from astropy.time import Time
 
 from simulator import device_settings, observatory, phd2_launch
 from simulator.guiding_operator import GUIDING, mount_is_tracking, run_guiding_step
@@ -64,6 +71,15 @@ M13_RA_HOURS = 16.695
 M13_DEC_DEGREES = 36.46
 #: Seconds PHD2 guides before the test reads the steps.
 GUIDING_SECONDS = 20.0
+#: Seconds after `GUIDING_SECONDS` that the test still waits for enough steps.
+STEP_GRACE_SECONDS = 40.0
+#: Seconds one test may take before it gives up and stops its programs.
+TEST_LIMIT_SECONDS = 420
+#: The simulated site of the M 13 test: its latitude, and how far west of the
+#: meridian M 13 stands. The longitude follows from the time of the run, so M
+#: 13 is high up at any hour.
+SITE_LATITUDE_DEGREES = 45.0
+M13_HOUR_ANGLE_HOURS = 1.0
 #: Guide controller settings that differ from PHD2's defaults (aggressiveness
 #: 0.7, hysteresis 0.1), so the log header shows whether they took effect.
 CONTROLLER_SETTINGS = {
@@ -155,6 +171,76 @@ def _start_world(tmp_path: Path, real_catalog: bool) -> Iterator[dict]:
                 pass
 
 
+@pytest.fixture(autouse=True)
+def time_limit() -> Iterator[None]:
+    """Fail a test that takes too long, so its programs are still stopped.
+
+    Without it a PHD2 that never finishes holds the test until something ends
+    pytest, and then the INDI server and PHD2 stay running.
+
+    Yields
+    ------
+    `None`
+        While the test runs.
+    """
+
+    def give_up(number: int, frame: FrameType | None) -> None:
+        """Turn the alarm into a test failure."""
+        pytest.fail(f"The live test did not finish within {TEST_LIMIT_SECONDS} s.")
+
+    previous = signal.signal(signal.SIGALRM, give_up)
+    signal.alarm(TEST_LIMIT_SECONDS)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def _guide_steps(event_port: int) -> list:
+    """Read PHD2's guide steps for a while.
+
+    Parameters
+    ----------
+    event_port : `int`
+        PHD2's event port.
+
+    Returns
+    -------
+    steps : `list`
+        The steps of at least `GUIDING_SECONDS`, and at least five of them
+        unless PHD2 sent no more within `STEP_GRACE_SECONDS` after that.
+    """
+    stop = threading.Event()
+    hard_stop = threading.Timer(GUIDING_SECONDS + STEP_GRACE_SECONDS, stop.set)
+    hard_stop.start()
+    steps: list = []
+    end = time.time() + GUIDING_SECONDS
+    try:
+        for event in PHD2Client(host="127.0.0.1", port=event_port).events(stop):
+            sample = parse_guide_step_event(event, 1.0)
+            if sample is not None:
+                steps.append(sample)
+            if time.time() > end and len(steps) >= 5:
+                break
+    finally:
+        hard_stop.cancel()
+    return steps
+
+
+def _m13_site_longitude() -> float:
+    """Give the longitude at which M 13 stands high now.
+
+    Returns
+    -------
+    longitude : `float`
+        Degrees east, from 0 to 360, where the local sidereal time is M 13's
+        right ascension plus `M13_HOUR_ANGLE_HOURS`.
+    """
+    greenwich = Time.now().sidereal_time("mean", longitude=0.0 * u.deg).hour
+    return ((M13_RA_HOURS + M13_HOUR_ANGLE_HOURS - greenwich) * 15.0) % 360.0
+
+
 def _set_property(indi_port: int, *specifications: str) -> None:
     """Set INDI properties with ``indi_setprop``, one call each.
 
@@ -193,6 +279,12 @@ def _prepare_real_sky(indi_port: int) -> None:
     seeing = device_settings.guide_star_seeing_floor(scale)
     _set_property(indi_port, f"{MOUNT}.CONNECTION.CONNECT=On", f"{GUIDE}.CONNECTION.CONNECT=On")
     time.sleep(3)
+    longitude = _m13_site_longitude()
+    _set_property(
+        indi_port,
+        f"{MOUNT}.TIME_UTC.UTC;OFFSET={time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime())};0",
+        f"{MOUNT}.GEOGRAPHIC_COORD.LAT;LONG;ELEV={SITE_LATITUDE_DEGREES};{longitude:.4f};0",
+    )
     _set_property(
         indi_port,
         f"{GUIDE}.SCOPE_INFO.FOCAL_LENGTH;APERTURE=121.05;32",
@@ -296,16 +388,8 @@ def test_real_phd2_guides_and_writes_a_genuine_guide_log(world: dict) -> None:
     assert outcome.status == GUIDING, outcome.detail
 
     # The app's way of reading PHD2: the public client's event stream.
-    steps = []
-    stream = PHD2Client(host="127.0.0.1", port=record.event_port).events()
-    end = time.time() + GUIDING_SECONDS
-    for event in stream:
-        sample = parse_guide_step_event(event, 1.0)
-        if sample is not None:
-            steps.append(sample)
-        if time.time() > end and len(steps) >= 5:
-            break
-    assert len(steps) >= 5
+    steps = _guide_steps(record.event_port)
+    assert len(steps) >= 5, f"PHD2 sent only {len(steps)} guide steps"
 
     # Stop PHD2 politely, so it closes its guide log.
     with PHD2Client(host="127.0.0.1", port=record.event_port).open_session() as session:
@@ -342,15 +426,8 @@ def test_real_phd2_finds_a_real_gsc_star_and_guides(real_catalog_world: dict) ->
     outcome = run_guiding_step(record, is_tracking=mount_is_tracking)
     print(f"guiding step with real GSC stars: {outcome}")
     assert outcome.status == GUIDING, outcome.detail
-    steps = []
-    end = time.time() + GUIDING_SECONDS
-    for event in PHD2Client(host="127.0.0.1", port=record.event_port).events():
-        sample = parse_guide_step_event(event, 1.0)
-        if sample is not None:
-            steps.append(sample)
-        if time.time() > end and len(steps) >= 5:
-            break
-    assert len(steps) >= 5
+    steps = _guide_steps(record.event_port)
+    assert len(steps) >= 5, f"PHD2 sent only {len(steps)} guide steps"
     # The star is a bright one: a real night guides on a signal-to-noise
     # ratio of 20 or more.
     assert all(step.snr is not None and step.snr > 20 for step in steps), [step.snr for step in steps]

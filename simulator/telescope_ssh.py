@@ -320,11 +320,11 @@ def write_client(root: Path, port: int, link: Path) -> Path:
 def link_ekos_folders(home: Path, user_home: Path | None = None) -> None:
     """Show this computer's KStars logs and settings in the stand-in home.
 
-    The KStars used for development runs as the user and keeps its files in
-    the user's home folder. The app looks for them in the home folder of the
-    telescope computer. Links bring the two together. The Flatpak KStars is
-    preferred over an installed one. A link stays when its folder does not
-    exist yet, because KStars makes it later.
+    KStars runs as the user and keeps its files in the user's home folder. The
+    app looks for them in the home folder of the telescope computer. Links
+    bring the two together. The Flatpak KStars is preferred over an installed
+    one. A link stays when its folder does not exist yet, because KStars makes
+    it later.
 
     Parameters
     ----------

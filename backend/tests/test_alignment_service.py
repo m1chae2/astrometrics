@@ -2,13 +2,14 @@
 
 Description: The centering loop itself is `observatory.mount.slew(center=True)`
 in the wayfinding library, tested in
-`wayfindinglib/observatory/control/test/test_centering.py`. Here the
+`wayfindinglib/observation/execution/test/test_ekos_align.py`. Here the
 backend only starts and stops that call on a thread, lists the recorded
 attempts in their camelCase form, and parses the coordinate
 strings of the ``telescope:alignment_start`` call.
 """
 
 import threading
+import time
 from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import MagicMock, create_autospec
@@ -16,7 +17,8 @@ from unittest.mock import MagicMock, create_autospec
 import pytest
 
 from astrometricslib.arguments import Page
-from astrometricslib.exceptions import InvalidArgumentError, PermissionDeniedError
+from astrometricslib.exceptions import ConflictError, InvalidArgumentError, PermissionDeniedError
+from backend.services.observatory import alignment_service
 from backend.services.observatory.alignment_service import CENTERING_MAX_ITERATIONS, AlignmentService
 from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.observatory.mount import MountControl
@@ -24,6 +26,12 @@ from wayfindinglib.api.observatory.performance import EquipmentPerformance
 from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError
 from wayfindinglib.models.session.equipment_performance import NightPerformance
 from wayfindinglib.models.session.telemetry import Alignment, AlignmentAttempt
+
+
+@pytest.fixture(autouse=True)
+def _short_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Do not wait for a mount that never moves."""
+    monkeypatch.setattr(alignment_service, "START_WAIT_SECONDS", 0.3)
 
 
 def _night(*attempts: AlignmentAttempt) -> NightPerformance:
@@ -140,33 +148,41 @@ def test_start_then_cancel_alignment_runs_and_stops_the_centering() -> None:
     assert options == {"center": True, "max_iterations": CENTERING_MAX_ITERATIONS}
 
 
-def test_a_refused_first_slew_reaches_the_user_and_starts_nothing() -> None:
-    """The refusal is raised to the caller, not only logged on the thread."""
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        UnsafeMotionError("The target is too low.", details={"reason": "below_altitude_limit"}),
+        ConflictError("The telescope is running a night."),
+    ],
+)
+def test_a_refusal_reaches_the_user(refusal: Exception) -> None:
+    """It is raised to the caller, not only logged on the thread."""
     observatory = _autospec_control()
-    observatory.mount.slew.side_effect = UnsafeMotionError(
-        "The target is 5.0 degrees below the horizon now.", details={"reason": "below_altitude_limit"}
-    )
+    observatory.mount.slew.side_effect = refusal
     service = AlignmentService(observatory_api=observatory)
 
-    with pytest.raises(UnsafeMotionError, match="below the horizon"):
+    with pytest.raises(type(refusal), match=str(refusal)):
         service.start_alignment(target_ra="0h 40m 00s", target_dec="-80d 00m 00s")
 
     assert service.is_active() is False
     observatory.mount.slew.assert_called_once()
 
 
-def test_a_cancel_during_the_first_slew_prevents_the_centering() -> None:
-    """The run has no thread yet, but it is already active."""
+def test_a_start_returns_when_the_mount_moves(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The button does not wait for the centering."""
+    monkeypatch.setattr(alignment_service, "START_WAIT_SECONDS", 60.0)
     observatory = _autospec_control()
+    observatory.get_status.return_value.mount.tracking_status = "Slewing"
+    released = threading.Event()
+    observatory.mount.slew.side_effect = lambda *args, **kwargs: released.wait(timeout=30.0)
     service = AlignmentService(observatory_api=observatory)
-    observatory.mount.slew.side_effect = lambda *args, **kwargs: service.cancel_alignment()
+    began_at = time.monotonic()
 
-    service.start_alignment("12h 00m 00s", "+45d 00m 00s")
-    service._alignment_thread.join(timeout=5.0)
+    assert service.start_alignment("12h 00m 00s", "+45d 00m 00s") is True
 
-    observatory.mount.slew.assert_called_once()
-    observatory.mount.stop.assert_called()
-    assert not service.is_active()
+    assert time.monotonic() - began_at < 5.0
+    assert service.is_active() is True
+    released.set()
 
 
 def test_a_cancel_during_a_plate_solve_sends_one_stop() -> None:

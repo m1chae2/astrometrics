@@ -14,10 +14,8 @@ from datetime import datetime
 from typing import Literal
 
 from wayfindinglib.models.policy.safety import SafetyAssessment, SafetyRuleSet, SensorReadings
-from wayfindinglib.models.session.safe_state import SafeStateOutcome
 from wayfindinglib.observatory.control.capability_promotion import SafetyModeResult
 from wayfindinglib.observatory.control.context import ControlChild
-from wayfindinglib.observatory.control.safe_state import SafeStateSteps
 
 __all__ = ["SafetyControl"]
 
@@ -106,46 +104,3 @@ class SafetyControl(ControlChild):
         from wayfindinglib.data_access.safety_policy_reader import save_safety_rule_set
 
         save_safety_rule_set(self._context.butler, rule_set)
-
-    def _execute_safe_state(self, trigger: str, steps: SafeStateSteps) -> SafeStateOutcome:
-        """Run the ordered safe-state sequence and record it.
-
-        Parameters
-        ----------
-        trigger : `str`
-            Why the sequence was started.
-        steps : `SafeStateSteps`
-            The device operations the sequence calls.
-
-        Returns
-        -------
-        outcome : `SafeStateOutcome`
-            What each step did.
-        """
-        from wayfindinglib.observatory.control.safe_state import execute
-
-        return execute(trigger, steps)
-
-    def _open_enclosure(self) -> bool:
-        """Open the enclosure.
-
-        Returns
-        -------
-        success : `bool`
-            Whether the open command was issued and confirmed.
-        """
-        from wayfindinglib.observatory.control import hardware_operations
-
-        return hardware_operations.open_enclosure(self._context)
-
-    def _close_enclosure(self) -> bool:
-        """Close the enclosure, refusing if the mount is not clear of it.
-
-        Returns
-        -------
-        success : `bool`
-            Whether the close command was issued and confirmed.
-        """
-        from wayfindinglib.observatory.control import hardware_operations
-
-        return hardware_operations.close_enclosure(self._context)

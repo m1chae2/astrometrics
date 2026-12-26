@@ -10,7 +10,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from astrometricslib.exceptions import ConflictError, HardwareError, PermissionDeniedError
+from astrometricslib.exceptions import (
+    ConflictError,
+    ExternalServiceError,
+    HardwareError,
+    PermissionDeniedError,
+)
 from wayfindinglib.drivers.ekos.dbus_client import Call, Reply
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
 from wayfindinglib.observation.execution import ekos_guide
@@ -226,5 +231,18 @@ def test_stop_is_refused_during_a_night(tool: _GuideTool) -> None:
 
     with pytest.raises(ConflictError, match="Use Stop to end the night"):
         tool.rig.observatory.guiding.stop()
+
+    assert tool.asked == []
+
+
+def test_without_ekos_a_start_is_refused_and_a_stop_does_nothing(
+    tool: _GuideTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The built-in test telescope has no guider of its own."""
+    monkeypatch.setattr(ekos_guide, "transport_for", lambda _context: None)
+
+    with pytest.raises(ExternalServiceError, match="cannot be reached"):
+        tool.rig.observatory.guiding.start()
+    tool.rig.observatory.guiding.stop()
 
     assert tool.asked == []

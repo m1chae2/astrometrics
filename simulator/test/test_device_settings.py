@@ -8,6 +8,7 @@ resolution change undid it, and neither waits for a property the installed
 INDI does not have nor misses one that was renamed.
 """
 
+import math
 import subprocess
 from pathlib import Path
 
@@ -26,6 +27,7 @@ from simulator.device_settings import (
     wheel_names,
 )
 from simulator.exposure_driver import ExposureDriver
+from simulator.fit import driver_model
 
 WORLD = {
     "Observatory.Telescope": {"focal_length_mm": "405", "focal_ratio": "5.4"},
@@ -82,10 +84,22 @@ def test_the_cameras_optics_and_capture_setting_come_from_the_real_settings() ->
         "Focuser Simulator.FOCUS_BACKLASH_STEPS.FOCUS_BACKLASH_VALUE=244",
         "Guide Simulator.SCOPE_INFO.FOCAL_LENGTH;APERTURE=121.05;32",
         "Guide Simulator.SIMULATOR_SETTINGS.SIM_SEEING=15.89210227",
+        "CCD Simulator.SIMULATOR_SETTINGS.SIM_LIMITINGMAG;SIM_SATURATION=19.43279118;7.400507786",
         "CCD Simulator.CCD_GAIN.GAIN=0",
         "CCD Simulator.CCD_OFFSET.OFFSET=394.85",
         "CCD Simulator.FITS_HEADER.KEYWORD_NAME;KEYWORD_VALUE;KEYWORD_COMMENT=OFFSET;10;Camera offset",
     ]
+
+
+def test_a_star_is_as_bright_as_the_real_telescope_shows_it() -> None:
+    """Magnitude 19.45 gives 1 ADU per second, and 12.5 gives 603."""
+    [stars] = [s for s in device_settings_from_world(WORLD) if s.elements[0][0] == "SIM_LIMITINGMAG"]
+    (_, limiting), (_, saturation) = stars.elements
+    flux = driver_model.ccd_flux(12.5, 65000.0, limiting, saturation)
+    scale = 206.265 * 3.76 / 405.0
+    sigma = 3.5 / 2.3548
+
+    assert flux * math.sqrt(2.0 * math.pi) * sigma / scale**2 == pytest.approx(603.0, rel=0.01)
 
 
 def test_the_simulator_pedestal_is_the_real_bias_level_and_the_header_keeps_the_offset() -> None:

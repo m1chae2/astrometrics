@@ -1,152 +1,181 @@
-"""Purpose: Test writing the recorded options into a made-up KStars folder."""
+"""Purpose: Test the settings written for the simulator's KStars."""
 
+import configparser
 import json
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from simulator import ekos_options
+from simulator.ekos_options import PROFILE_NAME, EkosSetup
 from simulator.recorded_telescope import EKOS_OPTIONS
+
+SETUP = EkosSetup(
+    indi_port=5001,
+    phd2_port=5002,
+    mount="Telescope Simulator",
+    latitude=48.0,
+    longitude=11.0,
+    elevation=500.0,
+    focal_length_mm=405.0,
+    aperture_mm=75.0,
+    guide_focal_length_mm=121.05,
+    guide_aperture_mm=32.0,
+)
+
+#: The tables as KStars 3.8.6 makes them, without the columns not used here.
+TABLES = """
+CREATE TABLE profile (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, host TEXT, port INTEGER,
+  indiwebmanagerport INTEGER, autoconnect INTEGER DEFAULT 1, guidertype INTEGER DEFAULT 0, guiderhost TEXT,
+  guiderport INTEGER, indihub INTEGER DEFAULT 0, portselector INTEGER DEFAULT 1, remotedrivers TEXT,
+  scripts TEXT, driversource TEXT DEFAULT 'system');
+CREATE TABLE driver (id INTEGER PRIMARY KEY AUTOINCREMENT, label TEXT NOT NULL, role TEXT NOT NULL,
+  profile INTEGER NOT NULL);
+CREATE TABLE opticaltrains (id INTEGER PRIMARY KEY AUTOINCREMENT, profile INTEGER, name TEXT, mount TEXT,
+  dustcap TEXT, lightbox TEXT, scope TEXT, reducer REAL, rotator TEXT, focuser TEXT, filterwheel TEXT,
+  camera TEXT, guider TEXT);
+CREATE TABLE opticaltrainsettings (id INTEGER PRIMARY KEY AUTOINCREMENT, opticaltrain INTEGER, settings TEXT);
+CREATE TABLE profilesettings (id INTEGER PRIMARY KEY AUTOINCREMENT, profile INTEGER, settings TEXT);
+CREATE TABLE telescope (id INTEGER PRIMARY KEY AUTOINCREMENT, Vendor TEXT, Aperture REAL, Model TEXT,
+  Type TEXT, FocalLength REAL);
+CREATE TABLE filter (id INTEGER PRIMARY KEY AUTOINCREMENT, Vendor TEXT, Model TEXT, Type TEXT, Color TEXT,
+  LockedFilter TEXT DEFAULT '--');
+INSERT INTO profile (name, host, port) VALUES ('Mine', 'localhost', 7624);
+INSERT INTO driver (label, role, profile) VALUES ('My Mount', 'Telescopes', 1);
+INSERT INTO filter (Vendor, Color) VALUES ('Filter Simulator', 'Red'), ('My Wheel', 'Blue');
+"""
 
 
 @pytest.fixture
-def kstars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Make the two files of a KStars with a simulated and another camera.
+def kstars(tmp_path: Path) -> Path:
+    """Make the files of a KStars that also has other equipment.
 
     Returns
     -------
     folder : `pathlib.Path`
         Its folder.
     """
-    monkeypatch.setattr(ekos_options, "kstars_is_open", lambda: False)
-    folder = tmp_path / "kstars"
     for name in (ekos_options.SETTINGS_FILE, ekos_options.DATABASE_FILE):
-        (folder / name).parent.mkdir(parents=True)
-    (folder / ekos_options.SETTINGS_FILE).write_text(
-        "[Guide]\nPHD2Port=4401\nDitherPixels=3\n\n[Location]\nCityName=Test Town\n", encoding="utf-8"
+        (tmp_path / name).parent.mkdir(parents=True)
+    (tmp_path / ekos_options.SETTINGS_FILE).write_text(
+        "[Guide]\nPHD2Port=4401\n\n[Colors]\nSkyColor=#000000\n", encoding="utf-8"
     )
-    database = sqlite3.connect(folder / ekos_options.DATABASE_FILE)
-    database.execute(
-        "CREATE TABLE opticaltrains "
-        "(id INTEGER, profile INTEGER, name TEXT, camera TEXT, mount TEXT, guider TEXT)"
-    )
-    database.execute("CREATE TABLE opticaltrainsettings (id INTEGER, opticaltrain INTEGER, settings TEXT)")
-    kept = json.dumps({"0": {"guideDeviation": 2, "other": 7}})
-    database.executemany(
-        "INSERT INTO opticaltrains VALUES (?, ?, ?, ?, ?, ?)",
-        [
-            (1, 3, "Primary", "CCD Simulator", "Telescope Simulator", "Guide Simulator"),
-            (2, 1, "Mine", "ZWO", "Telescope Simulator", "Telescope Simulator"),
-        ],
-    )
-    database.execute("CREATE TABLE driver (label TEXT, profile INTEGER)")
-    database.executemany(
-        "INSERT INTO driver VALUES (?, ?)", [("Telescope Simulator", 3), ("Telescope Simulator", 1)]
-    )
-    database.execute(
-        "CREATE TABLE filter (id INTEGER PRIMARY KEY, Vendor TEXT, Model TEXT, Type TEXT, Color TEXT, "
-        "LockedFilter TEXT DEFAULT '--')"
-    )
-    database.executemany("INSERT INTO opticaltrainsettings VALUES (?, ?, ?)", [(1, 1, kept), (2, 2, kept)])
-    database.commit()
+    database = sqlite3.connect(tmp_path / ekos_options.DATABASE_FILE)
+    database.executescript(TABLES)
     database.close()
-    return folder
+    return tmp_path
 
 
-def _train_settings(folder: Path) -> list[dict]:
-    """Read the settings of both trains.
+def read(folder: Path, query: str) -> list[tuple]:
+    """Read rows of the database.
 
     Returns
     -------
-    settings : `list` [`dict`]
-        In the order of the trains.
+    rows : `list` [`tuple`]
+        The rows.
     """
     database = sqlite3.connect(folder / ekos_options.DATABASE_FILE)
-    rows = database.execute("SELECT settings FROM opticaltrainsettings ORDER BY id").fetchall()
+    rows = database.execute(query).fetchall()
     database.close()
-    return [json.loads(text) for (text,) in rows]
+    return rows
 
 
-def test_only_the_simulators_equipment_gets_the_options(kstars: Path, tmp_path: Path) -> None:
-    """Other equipment and other options stay, and a second run adds none."""
-    arguments = ["--kstars", str(kstars), "--backups", str(tmp_path / "saved")]
+def settings_of(folder: Path) -> configparser.RawConfigParser:
+    """Read the settings file.
 
-    assert ekos_options.main(arguments) == 0
-
-    simulated, other = _train_settings(kstars)
-    assert simulated["0"] == {"other": 7, **EKOS_OPTIONS["Capture"]}
-    tools = ("Focus", "Mount", "Align")
-    assert [simulated[number] for number in "123"] == [EKOS_OPTIONS[tool] for tool in tools]
-    assert other == {"0": {"guideDeviation": 2, "other": 7}}
-    text = (kstars / ekos_options.SETTINGS_FILE).read_text(encoding="utf-8")
-    assert "DitherPixels=1.5" in text
-    assert "PHD2Port=4401" in text
-    assert "CityName=Test Town" in text
-    assert ekos_options.apply_options(kstars, EKOS_OPTIONS) == []
+    Returns
+    -------
+    settings : `configparser.RawConfigParser`
+        Its groups.
+    """
+    settings = configparser.RawConfigParser(delimiters=("=",))
+    settings.optionxform = str
+    settings.read(folder / ekos_options.SETTINGS_FILE, encoding="utf-8")
+    return settings
 
 
-def test_only_the_simulators_mount_gets_another_name(kstars: Path) -> None:
-    """The name can go back, and Spectroscopy focuses in Luminance."""
-    for mount in ("Star Adventurer GTi", "Telescope Simulator"):
-        assert len(ekos_options.name_devices(kstars, mount)) >= 1
-        assert ekos_options.name_devices(kstars, mount) == []
-        database = sqlite3.connect(kstars / ekos_options.DATABASE_FILE)
-        rows = [
-            database.execute(f"SELECT {columns} ORDER BY 1").fetchall()
-            for columns in ("id, mount FROM opticaltrains", "profile, label FROM driver")
-        ]
-        locks = database.execute("SELECT Color, LockedFilter FROM filter").fetchall()
-        database.close()
-        assert rows == [[(1, mount), (2, "Telescope Simulator")], [(1, "Telescope Simulator"), (3, mount)]]
-        assert locks == [("Spectroscopy", "Luminance"), ("Luminance", "--"), *[("None", "--")] * 6]
+def test_the_profile_names_the_devices_and_ports_of_this_start(kstars: Path) -> None:
+    """Other equipment stays, and the next start changes the same rows."""
+    ekos_options.write_setup(kstars, SETUP)
+    ekos_options.write_setup(kstars, replace(SETUP, indi_port=6001, mount="Star Adventurer GTi"))
+
+    assert read(kstars, "SELECT name, port, guidertype, guiderport FROM profile") == [
+        ("Mine", 7624, 0, None),
+        (PROFILE_NAME, 6001, 1, 5002),
+    ]
+    assert read(kstars, "SELECT label FROM driver WHERE profile = 1") == [("My Mount",)]
+    assert len(read(kstars, "SELECT * FROM driver WHERE profile = 2")) == 5
+    trains = read(kstars, "SELECT name, mount, scope, camera, guider FROM opticaltrains")
+    assert trains == [
+        ("Primary", "Star Adventurer GTi", "Simulated Main 405@F/5.4", "CCD Simulator", "Guide Simulator"),
+        (
+            "Secondary",
+            "Star Adventurer GTi",
+            "Simulated Guide 121@F/3.8",
+            "Guide Simulator",
+            "Guide Simulator",
+        ),
+    ]
+    ((tools,),) = read(kstars, "SELECT settings FROM profilesettings")
+    assert json.loads(tools) == {"0": 1, "1": 1, "2": 1, "3": 1, "4": 2, "5": 1, "6": 1}
 
 
-def test_old_filter_rows_are_renamed_and_one_too_many_is_not_kept(kstars: Path) -> None:
+def test_ekos_gets_the_real_telescopes_options(kstars: Path) -> None:
+    """In the train, where Ekos looks first, and in the settings file."""
+    ekos_options.write_setup(kstars, SETUP)
+
+    ((main,), (guide,)) = read(kstars, "SELECT settings FROM opticaltrainsettings ORDER BY opticaltrain")
+    assert json.loads(main)["1"] == EKOS_OPTIONS["Focus"]
+    assert json.loads(guide) == {"4": {"guideSubframe": True}}
+    settings = settings_of(kstars)
+    assert settings.get("Guide", "DitherPixels") == "1.5"
+    assert settings.get("Guide", "PHD2Port") == "5002"
+    assert settings.get("Colors", "SkyColor") == "#000000"
+    assert settings.get("Location", "Latitude") == "48.0"
+    assert settings.get("Location", "TimeZone") == "1"
+    assert settings.get("GUI", "RunStartupWizard") == "false"
+
+
+def test_the_wheel_has_a_row_for_each_slot(kstars: Path) -> None:
     """KStars drops every lock when the rows do not match the slots."""
-    path = kstars / ekos_options.DATABASE_FILE
-    for count in (8, 9):
-        database = sqlite3.connect(path)
-        database.execute("DELETE FROM filter")
-        database.executemany(
-            "INSERT INTO filter (Vendor, Color) VALUES (?, ?)",
-            [("Filter Simulator", f"old {number}") for number in range(count)] + [("ZWO EFW", "Mine")],
-        )
-        database.commit()
-        database.close()
-
-        ekos_options.name_devices(kstars, "Telescope Simulator")
-
-        database = sqlite3.connect(path)
-        rows = database.execute(
-            "SELECT Color, LockedFilter FROM filter WHERE Vendor LIKE 'Filter%'"
-        ).fetchall()
-        others = database.execute("SELECT Color FROM filter WHERE Vendor = 'ZWO EFW'").fetchall()
-        database.close()
-        assert (len(rows), rows[0], others) == (8, ("Spectroscopy", "Luminance"), [("Mine",)])
+    for _ in range(2):
+        ekos_options.write_setup(kstars, SETUP)
+        rows = read(kstars, "SELECT Color, LockedFilter FROM filter WHERE Vendor = 'Filter Simulator'")
+        assert rows == [("Spectroscopy", "Luminance"), ("Luminance", "--"), *[("None", "--")] * 6]
+    assert read(kstars, "SELECT Color FROM filter WHERE Vendor = 'My Wheel'") == [("Blue",)]
 
 
-def test_the_old_options_can_be_put_back(kstars: Path, tmp_path: Path) -> None:
-    """The first run saves both files, and ``--restore`` brings them back."""
-    before = [
-        (kstars / name).read_bytes() for name in (ekos_options.SETTINGS_FILE, ekos_options.DATABASE_FILE)
-    ]
-    arguments = ["--kstars", str(kstars), "--backups"]
-    ekos_options.main([*arguments, str(tmp_path / "first")])
-    (saved,) = (tmp_path / "first").iterdir()
+def test_ports_of_another_telescope_are_found(kstars: Path) -> None:
+    """KStars must never command a telescope that this start did not open."""
+    ekos_options.write_setup(kstars, SETUP)
+    assert ekos_options.wrong_ports(kstars, {5001, 5002}) == []
+    assert len(ekos_options.wrong_ports(kstars, {5002})) == 1
+    assert len(ekos_options.wrong_ports(kstars, {5001})) == 2
 
-    assert ekos_options.main([*arguments, str(tmp_path / "second"), "--restore", str(saved)]) == 0
-
-    after = [
-        (kstars / name).read_bytes() for name in (ekos_options.SETTINGS_FILE, ekos_options.DATABASE_FILE)
-    ]
-    assert after == before
+    database = sqlite3.connect(kstars / ekos_options.DATABASE_FILE)
+    with database:
+        database.execute("UPDATE profile SET host = '192.168.1.5' WHERE name = ?", (PROFILE_NAME,))
+    database.close()
+    assert ekos_options.wrong_ports(kstars, {5001, 5002}) == ["INDI: 192.168.1.5:5001"]
 
 
-def test_an_open_kstars_is_left_alone(kstars: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """KStars would write its own options over these when it closes."""
-    monkeypatch.setattr(ekos_options, "kstars_is_open", lambda: True)
+def test_another_chosen_profile_is_found(kstars: Path) -> None:
+    """Ekos opens the profile that the settings file names."""
+    ekos_options.write_setup(kstars, SETUP)
+    path = kstars / ekos_options.SETTINGS_FILE
+    path.write_text(path.read_text(encoding="utf-8").replace(f"profile={PROFILE_NAME}", "profile=Mine"))
 
-    assert ekos_options.main(["--kstars", str(kstars), "--backups", str(tmp_path / "saved")]) == 1
+    assert ekos_options.wrong_ports(kstars, {5001, 5002}) == ["another profile is chosen"]
 
-    assert not (tmp_path / "saved").exists()
+
+def test_every_notification_is_silenced(kstars: Path, tmp_path: Path) -> None:
+    """KStars would show them on the user's desktop."""
+    events = tmp_path / "events"
+    events.write_text("[Global]\nName=KStars\n[Event/One]\nAction=Popup\n[Event/Two]\nSound=a.ogg\n")
+
+    ekos_options.write_setup(kstars, SETUP, events)
+
+    written = (kstars / ekos_options.NOTIFICATIONS_FILE).read_text(encoding="utf-8")
+    assert written == "[Event/One]\nAction=\nSound=\n\n[Event/Two]\nAction=\nSound=\n\n"

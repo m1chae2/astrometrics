@@ -28,6 +28,12 @@ logger = logging.getLogger(__name__)
 CENTERING_MAX_ITERATIONS = 10
 """Most plate-solve rounds one centering run makes."""
 
+START_WAIT_SECONDS = 6.0
+"""Longest wait for the mount to move, or for a refusal, after a start."""
+
+_LOOK_SECONDS = 0.2
+"""Time between two looks at the mount during that wait."""
+
 SOLVING_ATTEMPT = {
     "status": "solving",
     "deltaRaArcsec": None,
@@ -100,7 +106,6 @@ class AlignmentService:
         self._alignment_thread: threading.Thread | None = None
         # Set by a cancel, so a run that is only just starting does not begin.
         self._cancel_requested = threading.Event()
-        self._is_starting = False
         self._run_started_at: float | None = None
         # The last read of the recorded attempts, and the time of the newest
         # alignment the mount reported. `_change_count` goes up whenever
@@ -252,9 +257,10 @@ class AlignmentService:
 
         Notes
         -----
-        The first slew is made before the thread starts, so a slew the
-        library refuses (a target below the horizon, or monitor mode) raises
-        here and the user sees why. Centering then goes on from this slew.
+        It returns when the mount moves. A run that ends before that raises
+        its error here, so the user sees why: the target is below the
+        horizon, a night runs, KStars is closed, or the app is in monitor
+        mode. Nothing has moved then.
         """
         ra_deg = parse_coordinate_text(target_ra, is_right_ascension=True)
         dec_deg = parse_coordinate_text(target_dec, is_right_ascension=False)
@@ -263,13 +269,10 @@ class AlignmentService:
             return False
         position = SkyCoord(ra_deg * u.deg, dec_deg * u.deg)
         self._cancel_requested.clear()
-        self._is_starting = True
-        try:
-            self._observatory.mount.slew(position)
-        except BaseException:
-            self._is_starting = False
-            raise
         self._run_started_at = time.time()
+        refusals: list[Exception] = []
+        is_waiting = threading.Event()
+        is_waiting.set()
         self._change_count += 1
 
         def run() -> None:
@@ -281,15 +284,37 @@ class AlignmentService:
                 self._observatory.mount.slew(position, center=True, max_iterations=CENTERING_MAX_ITERATIONS)
                 logger.info("Centering on RA=%s, DEC=%s finished", target_ra, target_dec)
             except AstrometricsError as error:
+                if is_waiting.is_set():
+                    refusals.append(error)
+                    return
                 log_failure(logger, error, "Centering on RA=%s, DEC=%s failed", target_ra, target_dec)
             except Exception:  # the top of a background thread: log it, never lose it
                 logger.exception("Centering on RA=%s, DEC=%s failed", target_ra, target_dec)
 
-        self._alignment_thread = threading.Thread(target=run, name="centering", daemon=True)
-        self._alignment_thread.start()
-        self._is_starting = False
+        thread = threading.Thread(target=run, name="centering", daemon=True)
+        self._alignment_thread = thread
+        thread.start()
+        deadline = time.monotonic() + START_WAIT_SECONDS
+        while thread.is_alive() and time.monotonic() < deadline and not self._mount_moves():
+            thread.join(timeout=_LOOK_SECONDS)
+        is_waiting.clear()
+        if refusals:
+            raise refusals[0]
         logger.info("Started alignment for RA=%s, DEC=%s", target_ra, target_dec)
         return True
+
+    def _mount_moves(self) -> bool:
+        """Say whether the mount is on its way.
+
+        Returns
+        -------
+        moves : `bool`
+            `False` as well when the mount does not answer.
+        """
+        try:
+            return self._observatory.get_status(parts=["mount"]).mount.tracking_status == "Slewing"
+        except AstrometricsError:
+            return False
 
     def cancel_alignment(self) -> bool:
         """Stop the current centering run.
@@ -330,4 +355,4 @@ class AlignmentService:
         active : `bool`
             `True` if a centering thread is running.
         """
-        return self._is_starting or (self._alignment_thread is not None and self._alignment_thread.is_alive())
+        return self._alignment_thread is not None and self._alignment_thread.is_alive()

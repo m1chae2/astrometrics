@@ -12,80 +12,21 @@ counted back over what is still to do: the pictures with their
 downloads and dithers, and the move, alignment and calibration. It is worked
 out each time, so it follows a change of the exposures.
 
-The time of a move, alignment and calibration is what the backend measured
-while sessions ran and keeps beside the logs. Before anything was measured,
-the usual times of the practice nights count.
+The time of a move, alignment and calibration is what was measured while
+nights ran (`shared.run_progress`). Before anything was measured, the usual
+times of the practice nights count.
 """
 
-import json
 from datetime import datetime, timedelta
-from pathlib import Path
-from statistics import median
 
-from astrometricslib.parameters import HardcodedKind, ParameterRole, ParameterSource, TunedParameter
 from wayfindinglib.models.planning.observation import (
     ObservationPlan,
     ObservationTiming,
     RemainingTime,
 )
+from wayfindinglib.shared.run_progress import measured_setup_s
 
 __all__ = ["measured_setup_s", "planned_start"]
-
-_SETUP_FILE = "session_setup_times.json"
-"""The file of measured setup times, in the folder of the logs database."""
-
-FIRST_SETUP_S = TunedParameter(
-    name="wayfinding.first_target_setup_time",
-    default=540.0,
-    unit="s",
-    description="Time to slew, align, calibrate and guide on the night's first target before one was timed.",
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
-)
-"""About 9 minutes in the simulated practice nights of December 2026. The
-first measured session replaces it."""
-
-LATER_SETUP_S = TunedParameter(
-    name="wayfinding.later_target_setup_time",
-    default=300.0,
-    unit="s",
-    description="Time to slew, align and guide on a later target before one was timed.",
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
-)
-"""It took 3 to 5 minutes in the simulated practice nights of December 2026.
-The longest is used, so that a plan leaves room. The first measured session
-replaces it."""
-
-
-def measured_setup_s(logs_db_path: str, *, is_first: bool) -> float:
-    """Give the usual time from a target's first move to its first picture.
-
-    Parameters
-    ----------
-    logs_db_path : `str`
-        The logs database, whose folder holds the measurements.
-    is_first : `bool`
-        Whether it is the night's first target, which also calibrates the
-        guider.
-
-    Returns
-    -------
-    setup_s : `float`
-        The median of the measurements, in seconds, or the usual time without
-        any.
-    """
-    usual_s = float((FIRST_SETUP_S if is_first else LATER_SETUP_S).default)
-    try:
-        stored = json.loads((Path(logs_db_path).parent / _SETUP_FILE).read_text(encoding="utf-8"))
-        first = [float(value) for value in stored["first"]]
-        later = [float(value) for value in stored["later"]]
-    except OSError, ValueError, KeyError, TypeError:
-        return usual_s
-    samples = (first or later) if is_first else (later or first)
-    return float(median(samples)) if samples else usual_s
 
 
 def planned_start(

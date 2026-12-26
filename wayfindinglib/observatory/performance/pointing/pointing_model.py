@@ -231,9 +231,8 @@ def predict_pointing_error(
     Evaluates the same RA/Dec projection equations `fit_pointing_model`
     solves, using `model`'s already-fit IH/ID/ME/MA/CH/TF coefficients
     instead of solving for them -- the forward direction of the same
-    geometric model, used by `pointing_correction.py`'s feedforward to
-    tell a genuinely new pointing failure apart from one the model
-    already explains.
+    geometric model. It tells a genuinely new pointing failure apart from
+    one the model already explains.
 
     Parameters
     ----------

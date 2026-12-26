@@ -9,7 +9,7 @@ Terms are defined in the [glossary](../documentation/Glossary.md).
 1. **Read the choice.** A launcher starts first and reads which observatory was chosen. For the real telescope it starts the app's backend and does nothing more.
 2. **Build a world.** A *world* is one temporary folder for the session. It holds copies of the databases and shows the real frames read only. The finished copies are kept for the next start, which uses them again while the real databases are unchanged. They take as much disk space as the databases.
 3. **Fit the simulators.** The recorded nights show how the real telescope behaves. The simulated cameras and the pointing errors are set to match. The guide speed is the middle value over all nights with a good calibration. A repeating error is simulated only when the runs agree on one. The result is kept and used again. When the recorded data or the code changed, the session starts with the last result and fits again in the background, for the next start. A start waits for the fit only when there is no result yet or the equipment changed.
-4. **Start the stand-ins.** The mount points at a library target that is up. A *stand-in* takes the place of a real device or computer. The INDI simulators play the devices. A folder plays the telescope computer, and the app reaches it over SSH, as it reaches the real one. The real guiding program PHD2 runs on a hidden screen; if it cannot start, a stand-in plays a recorded guide log.
+4. **Start the stand-ins.** The mount points at a library target that is up. A *stand-in* takes the place of a real device or computer. The INDI simulators play the devices. A folder plays the telescope computer, and the app reaches it over SSH, as it reaches the real one. The real guiding program PHD2 runs on a hidden screen; if it cannot start, a stand-in plays a recorded guide log. KStars runs hidden too.
 5. **Run the app.** The backend runs as it would at a real telescope. For a target with real frames, the camera can deliver those instead of drawn ones.
 6. **Clean up.** When the backend ends, the launcher stops the stand-ins and deletes the world's library.
 
@@ -17,7 +17,7 @@ Terms are defined in the [glossary](../documentation/Glossary.md).
 
 - **The real library is never written.** A session is refused if its settings name a real folder.
 - **Downloaded catalog files are shown read-only.** The app in the simulator reads the same offline catalogs as the real app, and keeps its own cached online answers.
-- **Nothing leaves this computer, except for the cloud forecast.** The session ends if the app's backend has a connection to another computer. A phone that connects to the app is let through. When the app itself starts the simulator, it also asks Open-Meteo how cloudy the night will be. This sends the observatory's latitude and longitude, rounded to about 1 km. Tests and a failed simulator send nothing.
+- **Nothing leaves this computer, except for the cloud forecast.** KStars is started with no way to the internet. The session ends if the app's backend has a connection to another computer. A phone that connects to the app is let through. When the app itself starts the simulator, it also asks Open-Meteo how cloudy the night will be. This sends the observatory's latitude and longitude, rounded to about 1 km. Tests and a failed simulator send nothing.
 - **A failed simulator never falls back to the real telescope.** The app then runs with no telescope and shows SIMULATOR FAILED.
 - **Drawn frames are marked.** Their noise and depth do not describe a real sky, so their quality measurements carry a warning.
 - **The app does not depend on this folder.** A change to the app must also help a real observatory.
@@ -27,9 +27,20 @@ Terms are defined in the [glossary](../documentation/Glossary.md).
 The app has one way to reach a telescope, and no code of its own for the simulator. SSH is the program that runs commands on another computer. The simulator starts an SSH server on this computer, under the name `telescope.localhost`. The plan of a night, the state of Ekos, the pictures, the logs and the connection to PHD2 all go through it.
 
 - The server listens on this computer only. It makes new keys at every start, and only the app's key opens it. It ends with the simulator. Your own `~/.ssh` is not used.
-- The app finds the logs and settings of the KStars on this computer at the places where the real telescope computer has them.
+- The app finds the logs and settings of KStars at the places where the real telescope computer has them.
 - Commands share one connection, so that a reading of the night needs no new login.
-- A night and Start Capture need the KStars on this computer to be open, as at the telescope.
+
+## KStars
+
+Ekos, the part of KStars that runs a night, is always open on the real telescope computer. So the simulator opens KStars too, and closes it at its end. Its window is on a hidden screen.
+
+- **It uses the KStars installed on this computer** (the Flatpak), with its normal settings. The simulator writes the profile "Astrometrics Simulator" at every start, with the simulated devices, the site and the options of the real telescope. Other profiles stay.
+- **It reaches this simulator only.** The ports in its profile are read back and compared before it starts. With another telescope's port it does not start.
+- **Its scripts stay in its sandbox.** At the end of a night KStars runs a small script that waits for the dark frames. A Flatpak would run it outside, which needs a special right. The simulator starts KStars so that it runs scripts beside itself, as at the telescope.
+- **An open KStars is left alone.** The simulator then starts none.
+- **Without KStars** the simulator works, but a night, Start Capture and Start Alignment do not. The log says why. Set `ASTROMETRICS_SIMULATOR_KSTARS=off` before the start to keep it closed.
+
+Ekos needs star index files to center a target. Copy them to `~/.var/app/org.kde.kstars/data/kstars/astrometry`.
 
 ## The mount
 
@@ -54,17 +65,11 @@ The first two need the real mount's driver.
 
 Some settings of the real telescope are not in the app's records: the names of the filter wheel's slots, the focuser's backlash, the guide camera's exposure, and the options of Ekos. They were read from the telescope computer, and `recorded_telescope.py` holds them. The simulated devices take the first three at every start.
 
-The options of Ekos and the name of the mount go into the KStars used for development. Close it, then run:
-
-```bash
-.venv/bin/python -m simulator.ekos_options
-```
-
-It saves the old options first and prints where. `--restore <folder>` puts them back. With the real mount's driver, add `--mount real`.
+The options of Ekos go into KStars at every start.
 
 ## Star brightness
 
-The fit sets the main camera so that a star is as bright as in the real frames. A short frame then shows about as many stars as a real one. The guide camera keeps its own values, because guiding works with them. The simulators draw no photon noise, so the noise of a 3 second sky is added to the read noise; longer frames are cleaner than real ones.
+The main camera draws a star as bright as in the real frames; without a fit it uses the measured brightness of the 75 mm telescope. A short frame then shows about as many stars as a real one. The guide camera keeps its own values, because guiding works with them. The simulators draw no photon noise, so the noise of a 3 second sky is added to the read noise; longer frames are cleaner than real ones.
 
 ## Focus drift
 
@@ -88,7 +93,7 @@ build/linux/run_backend.sh start   # the launcher, with the saved choice
 .venv/bin/python -m simulator.observatory stop --root <folder>
 ```
 
-The INDI programs, `rsync` and an SSH server (`sudo apt install openssh-server`) are required. The Flatpak KStars, PHD2, `xvfb-run` and the `gsc` star catalog are optional.
+The INDI programs, `rsync` and an SSH server (`sudo apt install openssh-server`) are required. The Flatpak KStars, PHD2, `xvfb-run` and the `gsc` star catalog are optional. KStars needs `xvfb-run`.
 
 ## Files
 
@@ -100,7 +105,8 @@ The INDI programs, `rsync` and an SSH server (`sudo apt install openssh-server`)
 | `observatory.py`, `supervisor.py` | Start and stop the stand-ins, so that none keeps running |
 | `steps.py` | Runs the fit so that a stop always ends it, and clears what an earlier session left running |
 | `settings.py`, `device_settings.py` | The settings of the world and of the simulated devices |
-| `recorded_telescope.py`, `ekos_options.py` | Values from the real telescope, and the program that gives them to the KStars used for development |
+| `recorded_telescope.py` | Values from the real telescope |
+| `kstars_launch.py`, `ekos_options.py` | Start KStars with the simulator, and write its profile and options |
 | `library_copy.py`, `path_guard.py`, `kept_copy.py` | The temporary library, the check that its paths stay inside it, and the copy kept for the next start |
 | `fit/` | Turns recorded nights into simulator settings, and keeps the result for later starts |
 | `standin_gsc.sh` | Stands in front of the star catalog, so that the main camera draws faint stars |

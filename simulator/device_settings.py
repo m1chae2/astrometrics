@@ -87,6 +87,9 @@ FALLBACK_FOCAL_RATIO = 5.4
 #: a signal-to-noise ratio of 62, and PHD2 calibrated and guided. Design
 #: estimate, tried on the running INDI simulators.
 GUIDE_MINIMUM_STAR_FWHM_PIXELS = 3.5
+#: The main camera simulator's own star width and largest pixel value.
+MAIN_DEFAULT_SEEING_ARCSEC = 3.5
+MAIN_DEFAULT_MAXIMUM_ADU = 65000.0
 #: How close a read-back value must be to the value that was set, relative.
 READ_BACK_TOLERANCE = 1e-3
 #: What an older INDI calls a property, by the device and the current name.
@@ -523,6 +526,46 @@ def camera_setpoint(profile: Mapping[str, Any]) -> float | None:
     return None
 
 
+def _star_brightness(
+    profile: Mapping[str, Any], focal_length_mm: float, focal_ratio: float, gain: float
+) -> DeviceSetting | None:
+    """Make the main camera draw stars as bright as the real telescope does.
+
+    With the simulator's own values a faint star gives almost no light, so a
+    picture of 1 s shows a tenth of the real number of stars, too few for
+    Ekos to solve. The fit replaces these values with its own.
+
+    Parameters
+    ----------
+    profile : `~collections.abc.Mapping`
+        The main camera's profile section.
+    focal_length_mm, focal_ratio : `float`
+        The telescope.
+    gain : `float`
+        The ``CCD_GAIN`` value the simulator runs at.
+
+    Returns
+    -------
+    setting : `DeviceSetting` or `None`
+        `None` when the profile has no pixel size.
+    """
+    pixel_um = _number(profile.get("pixel_size_μm"))
+    if pixel_um is None:
+        return None
+    aperture = focal_length_mm / focal_ratio
+    limiting, saturation = driver_model.magnitudes_for_zero_point(
+        driver_model.REFERENCE_ZERO_POINT_MAG
+        + 5.0 * math.log10(aperture / driver_model.REFERENCE_APERTURE_MM),
+        gain,
+        MAIN_DEFAULT_SEEING_ARCSEC,
+        PIXEL_SCALE_CONSTANT * pixel_um / focal_length_mm,
+        MAIN_DEFAULT_MAXIMUM_ADU,
+    )
+    return DeviceSetting(
+        MAIN_CAMERA, "SIMULATOR_SETTINGS", (("SIM_LIMITINGMAG", limiting), ("SIM_SATURATION", saturation))
+    )
+
+
 def device_settings_from_world(settings: Mapping[str, Any]) -> list[DeviceSetting]:
     """List the INDI properties that make the simulators match the settings.
 
@@ -576,6 +619,10 @@ def device_settings_from_world(settings: Mapping[str, Any]) -> list[DeviceSettin
         # which is under two pixels wide here; the fit replaces this value.
         result.append(DeviceSetting(GUIDE_CAMERA, "SIMULATOR_SETTINGS", (("SIM_SEEING", seeing_floor),)))
     capture = _capture_setting(primary)
+    # Ekos takes its pictures at gain 0, as the real telescope does.
+    stars = _star_brightness(primary, focal_length, focal_ratio, capture[0] if capture else 0.0)
+    if stars is not None:
+        result.append(stars)
     if capture is not None:
         result.append(DeviceSetting(MAIN_CAMERA, "CCD_GAIN", (("GAIN", capture[0]),)))
         # INDI uses CCD_OFFSET as the empty-frame pixel value, so send the

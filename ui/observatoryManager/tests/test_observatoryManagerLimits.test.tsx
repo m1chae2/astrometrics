@@ -354,11 +354,11 @@ describe('Telescope Control panel tabs', () => {
         expect(screen.getByRole('button', { name: 'Park' })).toBeTruthy();
     });
 
-    /** The Limits tab shows all four sections, the telescope and one Apply button. */
-    it('shows alignment, guiding, altitude and hour angle on the Limits tab', async () => {
+    /** The Limits tab shows all three sections, the telescope and one Apply button. */
+    it('shows guiding, altitude and hour angle on the Limits tab', async () => {
         renderMergedPanel();
         fireEvent.click(screen.getByRole('tab', { name: 'Limits' }));
-        expect(screen.getByLabelText('Alignment Accuracy')).toBeTruthy();
+        expect(screen.getByLabelText('Guiding Gain')).toBeTruthy();
         expect(await screen.findByLabelText('Minimum altitude')).toBeTruthy();
         expect(screen.getByLabelText('Maximum hour angle')).toBeTruthy();
         expect(screen.getByText('Telescope: Refractor')).toBeTruthy();
@@ -394,7 +394,7 @@ describe('Telescope Control panel tabs', () => {
         expect(screen.getAllByRole('button', { name: 'Why unavailable?' })).toHaveLength(1);
         expect((screen.getByRole('button', { name: 'Park' }) as HTMLButtonElement).disabled).toBe(true);
         fireEvent.click(screen.getByRole('tab', { name: 'Limits' }));
-        expect((screen.getByLabelText('Alignment Accuracy') as HTMLInputElement).disabled).toBe(true);
+        expect((screen.getByLabelText('Guiding Gain') as HTMLInputElement).disabled).toBe(true);
         expect(((await screen.findByRole('button', { name: 'Apply safety limits' })) as HTMLButtonElement).disabled).toBe(true);
         expect((screen.getByLabelText('Minimum altitude') as HTMLInputElement).disabled).toBe(true);
         expect((screen.getByLabelText('Maximum hour angle') as HTMLInputElement).disabled).toBe(true);
@@ -448,7 +448,6 @@ describe('Telescope Control panel per-capability gates', () => {
         expect(screen.queryByTestId('command-gate')).toBeNull();
         fireEvent.click(screen.getByRole('tab', { name: 'Limits' }));
         expect((await screen.findByLabelText('Guiding Gain') as HTMLInputElement).disabled).toBe(true);
-        expect((screen.getByLabelText('Alignment Accuracy') as HTMLInputElement).disabled).toBe(false);
         expect(screen.getAllByTestId('command-gate')).toHaveLength(1);
         // The header button still explains why something is greyed.
         expect(screen.getByRole('button', { name: 'Why unavailable?' })).toBeTruthy();

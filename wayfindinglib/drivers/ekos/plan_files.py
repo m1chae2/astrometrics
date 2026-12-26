@@ -37,10 +37,12 @@ __all__ = [
     "PlanExposure",
     "PlanTarget",
     "camera_settings",
+    "job_count",
     "keep_jobs",
     "read_sequence",
     "send_of",
     "target_id_of",
+    "without_copies",
     "write_capture",
     "write_plan",
     "write_shutdown",
@@ -390,6 +392,89 @@ def _first_to_run(starts: Sequence[datetime | None], now: datetime) -> int:
     return min(range(len(starts)), key=order, default=0)
 
 
+def _with_copies(jobs: Sequence[str], targets: Sequence[PlanTarget]) -> list[str]:
+    """Add the copies of the jobs that a job with a set start can interrupt.
+
+    A copy keeps the ordinary start. One with a set start of its own would
+    itself break off the job it is to wait for. It comes after both the job it
+    copies, so that it cannot run while that one can, and the job with the set
+    start, so that Ekos takes it up next.
+
+    Parameters
+    ----------
+    jobs : `~collections.abc.Sequence` [`str`]
+        The jobs, one for each target, in order.
+    targets : `~collections.abc.Sequence` [`PlanTarget`]
+        Their targets.
+
+    Returns
+    -------
+    jobs : `list` [`str`]
+        The jobs with the copies among them.
+    """
+    after: dict[int, list[str]] = {}
+    for timed, fixed in enumerate(targets):
+        if fixed.start_at is None:
+            continue
+        for place, target in enumerate(targets):
+            if target.start_at is None:
+                copy = jobs[place].replace(_FOCUS_STEPS, _STEPS)
+                after.setdefault(max(timed, place), []).append(copy)
+    return [item for place, job in enumerate(jobs) for item in (job, *after.get(place, []))]
+
+
+def job_count(schedule: str) -> int:
+    """Count the jobs of a schedule, copies included.
+
+    Parameters
+    ----------
+    schedule : `str`
+        A schedule that `write_plan` made.
+
+    Returns
+    -------
+    count : `int`
+        The jobs Ekos is to list.
+    """
+    return len(_JOB_PATTERN.findall(schedule))
+
+
+def without_copies(schedule: str) -> str:
+    """Take the copies out of a schedule.
+
+    Without "Remember job progress" a copy would take its target's pictures
+    all over again.
+
+    Parameters
+    ----------
+    schedule : `str`
+        A schedule that `write_plan` made.
+
+    Returns
+    -------
+    schedule : `str`
+        The schedule with one job for each sequence.
+    """
+    seen: set[str] = set()
+
+    def first(match: re.Match[str]) -> str:
+        """Keep a job when its sequence has not come yet.
+
+        Returns
+        -------
+        job : `str`
+            The job, or nothing.
+        """
+        sequence = re.search(r"<Sequence>.*?</Sequence>", match[0])
+        key = match[0] if sequence is None else sequence[0]
+        if key in seen:
+            return ""
+        seen.add(key)
+        return match[0]
+
+    return _JOB_PATTERN.sub(first, schedule)
+
+
 def write_plan(
     targets: Sequence[PlanTarget],
     *,
@@ -408,6 +493,12 @@ def write_plan(
     that fails is given up after Ekos's own five tries and is not started
     again (error handling strategy 0), so the night goes on with the next.
     The job that Ekos runs first also focuses.
+
+    A job with a set start takes the telescope from one that is running, and
+    Ekos does not go back to that one. So each job that may be running then
+    also has a copy, listed after the job with the set start: the same
+    sequence, so that with Ekos's "Remember job progress" it takes only the
+    pictures still missing, and is passed over when none are.
 
     Parameters
     ----------
@@ -470,7 +561,7 @@ def write_plan(
         )
     files[str(folder / SCHEDULE_NAME)] = (
         "<?xml version='1.0' encoding='UTF-8'?>\n<SchedulerList version='1.6'>\n"
-        f"<Profile>{_text(profile)}</Profile>\n{''.join(jobs)}"
+        f"<Profile>{_text(profile)}</Profile>\n{''.join(_with_copies(jobs, targets))}"
         "<ErrorHandlingStrategy value='0'><delay>0</delay></ErrorHandlingStrategy>\n"
         f"<StartupProcedure></StartupProcedure>\n{_shutdown(after_night, shutdown_enabled)}\n"
         "</SchedulerList>\n"

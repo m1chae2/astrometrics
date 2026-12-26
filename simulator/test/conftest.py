@@ -13,6 +13,7 @@ It also offers the fixtures of `telescope_support`, the simulated telescope
 computer.
 """
 
+import os
 import sys
 from collections.abc import Iterator
 from unittest.mock import MagicMock
@@ -23,12 +24,37 @@ from simulator.test.telescope_support import bus, telescope
 
 __all__ = ["bus", "telescope"]
 
+# No test opens the KStars of this computer, also not from a program it runs.
+# The test of KStars itself allows it, for a home folder of its own.
+os.environ["ASTROMETRICS_SIMULATOR_KSTARS"] = "off"
+
 if isinstance(sys.modules.get("astroquery"), MagicMock):
     stand_in = sys.modules["astroquery"]
     # Code catches astroquery's own TimeoutError, so the stand-in must be a
     # real exception class rather than a mock attribute.
     stand_in.exceptions.TimeoutError = type("TimeoutError", (Exception,), {})
     sys.modules.setdefault("astroquery.exceptions", stand_in.exceptions)
+
+
+# A process that has used the telescope keeps it until it exits, so that no
+# other program commands it meanwhile. One test file connects in this process
+# and another in the INDI worker, which would be refused.
+@pytest.fixture(scope="module", autouse=True)
+def the_telescope_is_given_back() -> Iterator[None]:
+    """Release the device locks this process took in a test file.
+
+    Yields
+    ------
+    nothing : `None`
+        While the file's tests run.
+    """
+    from wayfindinglib.drivers.indi import hardware_lock
+
+    held = set(hardware_lock._held_devices)
+    yield
+    with hardware_lock._held_devices_guard:
+        for path in set(hardware_lock._held_devices) - held:
+            hardware_lock._held_devices.pop(path).__exit__(None, None, None)
 
 
 # Not for the whole session: a run with other folders goes on to their tests.

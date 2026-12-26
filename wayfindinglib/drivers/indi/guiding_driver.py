@@ -12,18 +12,14 @@ These samples are estimates, not measurements of the star: they say
 how far the guider moved the mount, which is close to the error it saw.
 They are labelled `INDI_PULSE_ESTIMATE`, and nothing is added to them.
 
-This app's own guiding loop (`run_cycle`) needs to measure the guide
-star on the guide camera, which the library cannot do yet, so this
-driver refuses it.
 """
 
 import asyncio
 import time
 from typing import Any
 
-from astrometricslib.exceptions import ConfigurationError
 from wayfindinglib.drivers.guide_pulses import merge_close_pulses, pulse_ms_to_arcsec, signed_pulses_ms
-from wayfindinglib.drivers.interfaces.guiding_driver import GuideCommands, GuidingDriver, GuidingReading
+from wayfindinglib.drivers.interfaces.guiding_driver import GuidingDriver, GuidingReading
 from wayfindinglib.models.session.telemetry import GuidingSample, GuidingSampleSource
 
 __all__ = ["IndiGuidingDriver", "samples_from_pulses"]
@@ -132,19 +128,4 @@ class IndiGuidingDriver(GuidingDriver):
         samples = samples_from_pulses(pulses or [])
         return GuidingReading(
             samples=samples, source=GuidingSampleSource.INDI_PULSE_ESTIMATE if samples else None
-        )
-
-    async def run_cycle(
-        self, exposure_s: float, gain: float | None, commands: GuideCommands
-    ) -> GuidingSample | None:
-        """Refuse: the library cannot measure the guide star yet.
-
-        Raises
-        ------
-        ConfigurationError
-            Always.
-        """
-        raise ConfigurationError(
-            "The internal guider cannot measure the guide star yet. Guide with PHD2 or KStars/Ekos, "
-            "or set the telescope's guiding_protocol to 'simulator' to try the guiding loop."
         )

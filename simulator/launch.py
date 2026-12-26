@@ -595,6 +595,7 @@ def build_world(
             backend_port=backend_port,
             fitted_settings_path=results_path if fitted else None,
             capture_by_app=True,
+            kstars=True,
         )
         runner.start()
         runner.wait_ready(should_stop=should_stop)

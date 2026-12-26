@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from astrometricslib.exceptions import AstrometricsError
 from wayfindinglib.drivers.phd2.guiding_driver import Phd2GuidingDriver
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
-from wayfindinglib.observatory.control import hardware_operations, live_guiding
+from wayfindinglib.observatory.control import hardware_operations
 
 if TYPE_CHECKING:
     from wayfindinglib.observatory.control.context import ControlContext
@@ -52,7 +52,6 @@ def stop_run(context: ControlContext, park: bool = False) -> None:
         return
     # When another program guides, its guide loop is not the app's to stop.
     if context.delegation_policy().is_authoritative(ObservatoryCapability.AUTOGUIDING):
-        live_guiding.stop_loop(context)
         guiding_driver = context.guiding_driver if context.has_guiding_driver else None
         try:
             if isinstance(guiding_driver, Phd2GuidingDriver):

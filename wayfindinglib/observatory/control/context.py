@@ -40,7 +40,7 @@ from wayfindinglib.shared.night_index import TargetFrameMemo
 from wayfindinglib.shared.session_memory import SessionMemory
 
 if TYPE_CHECKING:
-    from astrometricslib import AppConfiguration, Astrometrics, Camera, GuideScope, SkyPosition, Telescope
+    from astrometricslib import AppConfiguration, Astrometrics, Camera, GuideScope, Telescope
     from wayfindinglib.drivers.control_record_store import ControlRecordStore
     from wayfindinglib.drivers.indi.diagnostics import IndiDiagnostics
     from wayfindinglib.drivers.indi_worker import IndiWorkerClient
@@ -86,9 +86,18 @@ class MotionStop:
     def __init__(self) -> None:
         """Start with no stop."""
         self.count = 0
+        self.by_park = False
+        """Whether the last one was a park, which goes on moving the mount."""
 
-    def set(self) -> None:
-        """Count one stop."""
+    def set(self, *, by_park: bool = False) -> None:
+        """Count one stop, or a park, which ends a centering as well.
+
+        Parameters
+        ----------
+        by_park : `bool`, optional
+            Whether it is a park.
+        """
+        self.by_park = by_park
         self.count += 1
 
     def is_set(self, since: int) -> bool:
@@ -156,6 +165,9 @@ class ControlContext:
         self.live_guiding = LiveGuidingMonitor()
         self.capture_runs = CaptureRuns()
         self.night_session = SessionMemory()
+        logs = getattr(config, "get_logs_db_path", None)
+        if logs is not None:
+            self.night_session.progress.keep_setup_times(logs())
         """What was last seen of the night the telescope runs itself."""
         self.add_to_tonight: Callable[..., ObservationSchedule] | None = None
         """Puts an observation on tonight's schedule; set by `Wayfinder`,
@@ -219,19 +231,11 @@ class ControlContext:
         loop that began before them."""
         self.mount_commands = 0
         """How many commands this app gave the mount."""
+        self.own_alignment: tuple[float, float] | None = None
+        """When the last centering that this app asked Ekos for began and
+        ended, in seconds since 1970. Its end is infinite while it runs."""
         self.park_watch = ParkWatch()
         """Follows the last park until the mount stands at its position."""
-        self.last_plain_slew: tuple[SkyPosition, int, float, int] | None = None
-        """The last slew that was not part of a centering loop: where to, the
-        count of commands with it, when it was accepted, on the clock that
-        only counts forward, and the count of stops before it. A centering
-        loop for the same place goes on from it."""
-        self.guide_loop_lock = threading.Lock()
-        """Lets one caller at a time start or stop this app's guide loop."""
-        self.guide_loop_thread: threading.Thread | None = None
-        """The thread of this app's guide loop, while one runs."""
-        self.guide_loop_stop: threading.Event | None = None
-        """Set to end the guide loop that `guide_loop_thread` runs."""
         self.external_recorder = ExternalRecorder(lambda: store_external_records(self))
         """Stores, on its own thread, what other programs did to the mount."""
 
@@ -657,7 +661,7 @@ class ControlContext:
 
         ``"phd2"`` reads PHD2's guide steps (and the mount's pulses when
         PHD2 is quiet), ``"internal"`` reads the pulses KStars/Ekos sends
-        the mount, and ``"simulator"`` runs a stand-in guide loop.
+        the mount, and ``"simulator"`` reads a simulated mount's.
         ``"phd2"`` when no telescope is active. Built on first use, once,
         by `_build_guiding_driver`, which raises `ConfigurationError` for a
         protocol with no guiding driver.
@@ -779,11 +783,9 @@ class ControlContext:
 
         Builds nothing: a driver that was never asked for has nothing
         running. This includes the INDI worker process or the connection
-        this process holds itself, this app's guide loop, and a capture or a
+        this process holds itself, and a capture or a
         run of a schedule. Safe to call more than once.
         """
-        if self.guide_loop_stop is not None:
-            self.guide_loop_stop.set()
         self.capture_runs.request_stop()
         self.external_recorder.close()
         with self._guiding_driver_lock:

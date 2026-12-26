@@ -1,4 +1,4 @@
-"""Purpose: Follow the guiding going on now, and run this app's guide loop.
+"""Purpose: Follow the guiding going on now.
 
 Description: `LiveGuidingMonitor` keeps the newest guide samples and the
 running guiding error. Each new sample's root-mean-square (RMS) error
@@ -6,23 +6,14 @@ over the kept samples is the usual measure of guiding accuracy, in
 arcseconds. When a guider reports its own RMS (PHD2 does), that value
 is kept.
 
-Two tasks feed the monitor, both through the active guiding driver
-(`ControlContext.guiding_driver`):
-
-- `poll` reads what another guider (PHD2, or KStars/Ekos through the
-  mount's pulses) measured since the last call and adds it to the monitor.
-  It writes nothing to the database, so a status read may call it:
-  `observatory.get_status(parts=["guiding"]).guiding` does.
-  `record_new_samples` stores the samples, labelled with where they came
-  from. The recorder that hears of new samples calls it
-  (`external_alignment.ExternalRecorder`).
-- `run_loop` runs this app's own guide loop until asked to stop or until
-  the mount stops tracking: one `run_cycle` of the driver after another.
-  Every pulse goes through `hardware_operations.pulse`, so it needs
-  `AUTOGUIDING` to be `AUTHORITATIVE`. `start_loop` and `stop_loop`, the
-  work behind `observatory.guiding.start` and `stop`, run it on a thread the
-  context keeps. The loop's samples are shown but
-  not recorded, because only the simulator can run it today.
+The monitor is fed through the active guiding driver
+(`ControlContext.guiding_driver`): `poll` reads what the guider (PHD2, or
+KStars/Ekos through the mount's pulses) measured since the last call. It
+writes nothing to the database, so a status read may call it, as
+`observatory.get_status(parts=["guiding"]).guiding` does.
+`record_new_samples` stores the samples, labelled with where they came
+from. The recorder that hears of new samples calls it
+(`external_alignment.ExternalRecorder`).
 """
 
 from __future__ import annotations
@@ -34,13 +25,10 @@ import statistics
 import threading
 import time
 from collections import deque
-from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from astrometricslib.exceptions import AstrometricsError, ConflictError, ExternalServiceError, HardwareError
 from astrometricslib.parameters import (
     EquipmentKind,
-    HardcodedKind,
     ParameterRole,
     ParameterSource,
     RunBasis,
@@ -50,16 +38,18 @@ from astrometricslib.parameters import (
     resolve_parameter,
 )
 from wayfindinglib.drivers.guide_pulses import rms_arcsec
-from wayfindinglib.drivers.interfaces.guiding_driver import GuideCommands
 from wayfindinglib.drivers.phd2.phd2_events import SettlingSample
-from wayfindinglib.models.policy.delegation import ObservatoryCapability
 from wayfindinglib.models.session.telemetry import GuidingSample, GuidingStats, LiveGuidingStatus
 from wayfindinglib.observatory.control import hardware_operations
 
 if TYPE_CHECKING:
     from wayfindinglib.observatory.control.context import ControlContext
 
-__all__ = ["LiveGuidingMonitor", "poll", "record_new_samples", "run_loop", "start_loop", "stop_loop"]
+__all__ = [
+    "LiveGuidingMonitor",
+    "poll",
+    "record_new_samples",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -95,48 +85,6 @@ ACTIVE_WINDOW_SECONDS = TunedParameter(
 )
 """A sample newer than this means another guider is guiding now."""
 
-TRACKING_CHECKS = TunedParameter(
-    name="wayfinding.tracking_checks",
-    default=5,
-    unit="checks",
-    description="How many times the loop checks that the mount tracks before it starts.",
-    role=ParameterRole.HARDWARE_LIMIT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.METHOD_CHOICE,
-    register_entry="WAY-D140",
-    when_missing=WhenMissing.REFUSE,
-)
-"""How many times the loop checks that the mount tracks before it starts."""
-
-TRACKING_RETRY_SECONDS = TunedParameter(
-    name="wayfinding.tracking_retry_seconds",
-    default=0.5,
-    unit="seconds",
-    description="Wait between the tracking checks.",
-    role=ParameterRole.HARDWARE_LIMIT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.METHOD_CHOICE,
-    register_entry="WAY-D140",
-    when_missing=WhenMissing.REFUSE,
-)
-"""Wait between those checks."""
-
-LOST_TRACKING_LIMIT = TunedParameter(
-    name="wayfinding.lost_tracking_limit",
-    default=3,
-    unit="cycles",
-    description="Cycles in a row without tracking after which the guide loop stops.",
-    role=ParameterRole.HARDWARE_LIMIT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.METHOD_CHOICE,
-    register_entry="WAY-D140",
-    when_missing=WhenMissing.REFUSE,
-)
-"""Cycles in a row without tracking after which the loop stops."""
-
-RETRY_SECONDS = 1.0
-"""Wait after a cycle that could not run, before the next try."""
-
 
 class _LiveStatus(LiveGuidingStatus):
     """The live status with what the guider is doing."""
@@ -147,18 +95,16 @@ class _LiveStatus(LiveGuidingStatus):
 
 
 class LiveGuidingMonitor:
-    """The newest guide samples, the running RMS and the loop's settings."""
+    """The newest guide samples and the running RMS."""
 
     def __init__(self) -> None:
-        """Start with no samples, no loop, a 1 second exposure and gain 0."""
+        """Start with no samples."""
         self._lock = threading.Lock()
         self._history: deque[GuidingSample] = deque(maxlen=HISTORY_LIMIT)
         self._unrecorded: deque[tuple[GuidingSample, str | None]] = deque(maxlen=UNRECORDED_LIMIT)
         self._stats = GuidingStats()
         self._run_start = -math.inf
-        self.running = False
         self.exposure_s = 1.0
-        self.gain = 0.0
         # What the guider says it does: "" for not guiding, `None` when it
         # says nothing.
         self.guider_state: str | None = None
@@ -252,29 +198,6 @@ class LiveGuidingMonitor:
             self._unrecorded.clear()
         return samples
 
-    def start(self, exposure_s: float | None, gain: float | None) -> None:
-        """Mark the loop as running, keep its settings and clear the samples.
-
-        Parameters
-        ----------
-        exposure_s : `float` or `None`
-            Guide exposure length. `None` keeps the last one.
-        gain : `float` or `None`
-            Guide camera gain. `None` keeps the last one.
-        """
-        with self._lock:
-            if exposure_s is not None:
-                self.exposure_s = exposure_s
-            if gain is not None:
-                self.gain = gain
-            self._history.clear()
-            self._stats = GuidingStats()
-            self.running = True
-
-    def stop(self) -> None:
-        """Mark the loop as stopped."""
-        self.running = False
-
     def status(self, now: float | None = None, camera_gain: float | None = None) -> LiveGuidingStatus:
         """Report the guiding going on now.
 
@@ -289,32 +212,31 @@ class LiveGuidingMonitor:
         Returns
         -------
         status : `LiveGuidingStatus`
-            Guiding counts as active while the loop runs or while another
-            guider's newest sample is under `ACTIVE_WINDOW_SECONDS` old.
+            Guiding counts as active while the guider's newest sample is
+            under `ACTIVE_WINDOW_SECONDS` old.
         """
         now = time.time() if now is None else now
         with self._lock:
             history = list(self._history)
             stats = self._stats.model_copy()
         recent = bool(history) and now - history[-1].time < resolve_parameter(ACTIVE_WINDOW_SECONDS).value
-        state = "guiding" if self.running else self.guider_state
+        state = self.guider_state
         if state is None and recent:
             state = "guiding"
         return _LiveStatus(
             state=state or None,
-            is_guiding=self.running or recent,
+            is_guiding=recent,
             stats=stats,
             history=history,
             exposure_s=self.exposure_s,
-            gain=self.gain if self.running else camera_gain,
+            gain=camera_gain,
         )
 
 
 def poll(context: ControlContext) -> None:
     """Read another guider's new samples into the monitor. A read.
 
-    Nothing is stored; see `record_new_samples`. Does nothing while this
-    app's own loop runs: its samples would mix with the loop's.
+    Nothing is stored; see `record_new_samples`.
 
     Parameters
     ----------
@@ -322,8 +244,6 @@ def poll(context: ControlContext) -> None:
         Supplies the guiding driver and the monitor.
     """
     monitor = context.live_guiding
-    if monitor.running:
-        return
     driver = context.guiding_driver
     reading = hardware_operations._run_sync(driver.read_samples())
     ask_state = getattr(driver, "guiding_state", None)
@@ -351,206 +271,3 @@ def record_new_samples(context: ControlContext) -> None:
     context.records.record_guiding_samples([
         {**sample.model_dump(), "target_name": target_name, "source": source} for sample, source in samples
     ])
-
-
-def _tracking_status(context: ControlContext) -> str:
-    """Read the mount's tracking state.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the mount driver.
-
-    Returns
-    -------
-    status : `str`
-        Such as ``"Tracking"``, ``"Idle"`` or ``"Parked"``.
-    """
-    return hardware_operations.mount_status(context).tracking_status
-
-
-def _wait_for_tracking(context: ControlContext, sleep: Callable[[float], None]) -> None:
-    """Wait briefly for the mount to report that it tracks.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the mount driver.
-    sleep : `Callable` [[`float`], `None`]
-        Waits between checks.
-
-    Raises
-    ------
-    ConflictError
-        If the mount does not track after `TRACKING_CHECKS` checks.
-    """
-    tracking_retry_seconds = resolve_parameter(TRACKING_RETRY_SECONDS).value
-    status = "Unknown"
-    for _ in range(resolve_parameter(TRACKING_CHECKS).value):
-        status = _tracking_status(context)
-        if status == "Tracking":
-            return
-        hardware_operations.connect(context)
-        sleep(tracking_retry_seconds)
-    raise ConflictError(
-        f"Cannot start guiding: the mount is not tracking (status: {status}).", details={"status": status}
-    )
-
-
-def run_loop(
-    context: ControlContext,
-    stop: threading.Event,
-    exposure_s: float | None = None,
-    gain: float | None = None,
-    sleep: Callable[[float], None] = time.sleep,
-    check_tracking: bool = True,
-) -> None:
-    """Run this app's guide loop until `stop` is set or tracking is lost.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the drivers, the policy and the monitor.
-    stop : `threading.Event`
-        Set it to end the loop after the current cycle.
-    exposure_s : `float`, optional
-        Guide exposure length. The last one used when omitted.
-    gain : `float`, optional
-        Guide camera gain. The last one used when omitted.
-    sleep : `Callable` [[`float`], `None`], optional
-        Waits; tests pass one that returns at once.
-    check_tracking : `bool`, optional
-        Wait for the mount to track first. `start_loop` has already done
-        so and passes `False`.
-
-    Notes
-    -----
-    Raises `ConflictError` if the mount does not track when the loop
-    starts or the guiding driver runs its own loop (PHD2), and
-    `ConfigurationError` if the guiding driver cannot run this loop.
-    """
-    if check_tracking:
-        _wait_for_tracking(context, sleep)
-    monitor = context.live_guiding
-    monitor.start(exposure_s, gain)
-    commands = GuideCommands(
-        expose=lambda seconds, camera_gain: hardware_operations.guide_expose(context, seconds, camera_gain),
-        pulse=lambda direction, duration_ms: hardware_operations.pulse(context, direction, duration_ms),
-        sleep=sleep,
-    )
-    lost_tracking = 0
-    lost_tracking_limit = resolve_parameter(LOST_TRACKING_LIMIT).value
-    logger.info("Guide loop started: %s s exposures, gain %s", monitor.exposure_s, monitor.gain)
-    try:
-        while not stop.is_set():
-            status = _tracking_status(context)
-            if status != "Tracking":
-                lost_tracking += 1
-                if lost_tracking >= lost_tracking_limit:
-                    logger.warning("Guide loop stopped: the mount stopped tracking (%s).", status)
-                    return
-                sleep(RETRY_SECONDS)
-                continue
-            lost_tracking = 0
-            try:
-                sample = hardware_operations._run_sync(
-                    context.guiding_driver.run_cycle(monitor.exposure_s, monitor.gain, commands)
-                )
-            except (HardwareError, ExternalServiceError) as error:
-                logger.warning("Guide cycle failed, retrying: %s", error)
-                sleep(RETRY_SECONDS)
-                continue
-            if sample is None:
-                logger.warning("The guide camera did not start an exposure; retrying.")
-                sleep(RETRY_SECONDS)
-                continue
-            monitor.add([sample])
-    finally:
-        monitor.stop()
-        logger.info("Guide loop finished")
-
-
-def start_loop(
-    context: ControlContext,
-    exposure_s: float | None = None,
-    gain: float | None = None,
-    sleep: Callable[[float], None] = time.sleep,
-) -> None:
-    """Start this app's guide loop on a thread of its own.
-
-    The checks run here, before the thread starts, so a refusal reaches
-    the caller: monitor mode, a loop that already runs, and a mount that
-    does not track. A failure later in the loop is logged by the thread.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the drivers, the policy, the monitor and the loop's thread.
-    exposure_s : `float`, optional
-        Guide exposure length in seconds. The last one used when omitted.
-    gain : `float`, optional
-        Guide camera gain. The last one used when omitted.
-    sleep : `Callable` [[`float`], `None`], optional
-        Waits; tests pass one that returns at once.
-
-    Raises
-    ------
-    ConflictError
-        If this app's guide loop already runs.
-
-    Notes
-    -----
-    Raises `PermissionDeniedError` unless `AUTOGUIDING` is
-    `AUTHORITATIVE`, and `ConflictError` if the mount does not track.
-    """
-    hardware_operations.require_authoritative(context, ObservatoryCapability.AUTOGUIDING)
-    with context.guide_loop_lock:
-        thread = context.guide_loop_thread
-        if thread is not None and thread.is_alive():
-            raise ConflictError("This app's guide loop is already running.")
-        _wait_for_tracking(context, sleep)
-        stop = threading.Event()
-        context.live_guiding.start(exposure_s, gain)
-
-        def guide() -> None:
-            """Run the loop; the top of a background thread."""
-            try:
-                run_loop(context, stop, exposure_s, gain, sleep, check_tracking=False)
-            except AstrometricsError as error:
-                logger.log(logging.getLevelName(error.log_level), "Guiding stopped: %s", error)
-            except Exception:  # the top of a background thread: log it, never lose it
-                logger.exception("Guide loop failed")
-            finally:
-                context.live_guiding.stop()
-
-        context.guide_loop_stop = stop
-        context.guide_loop_thread = threading.Thread(target=guide, name="guiding", daemon=True)
-        context.guide_loop_thread.start()
-
-
-def stop_loop(context: ControlContext, timeout_s: float = 5.0) -> None:
-    """Stop this app's guide loop and wait for its thread to end.
-
-    Monitor mode refuses a stop too (user decision of 2026-10-24, issue
-    #95, decision U4), so the loop is left alone unless the capability is
-    `AUTHORITATIVE`. Stopping when no loop runs does nothing.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the policy and the loop's thread.
-    timeout_s : `float`, optional
-        Longest wait for the thread to end, in seconds.
-
-    Notes
-    -----
-    Raises `PermissionDeniedError` unless `AUTOGUIDING` is
-    `AUTHORITATIVE`.
-    """
-    hardware_operations.require_authoritative(context, ObservatoryCapability.AUTOGUIDING)
-    with context.guide_loop_lock:
-        stop, thread = context.guide_loop_stop, context.guide_loop_thread
-    if stop is not None:
-        stop.set()
-    if thread is not None and thread.is_alive():
-        thread.join(timeout=timeout_s)

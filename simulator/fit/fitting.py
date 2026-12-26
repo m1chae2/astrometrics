@@ -82,6 +82,11 @@ from typing import Any
 
 from simulator import device_settings
 from simulator.fit import driver_model
+from simulator.fit.driver_model import (
+    REFERENCE_APERTURE_MM,
+    REFERENCE_GAIN_E_PER_ADU,
+    REFERENCE_ZERO_POINT_MAG,
+)
 from simulator.fit.measurements import SOURCE_ORDER, Candidate, Measurements, SourceKind
 from simulator.fit.ranges import GUIDE_CAMERA, MAIN_CAMERA, MOUNT, clamp_to_range, range_of
 from simulator.fit.world_setup import (
@@ -100,14 +105,6 @@ __all__ = [
 #: The smallest controller settings PHD2 profile ranges; copied from
 #: `simulator.phd2_launch` at fit time so the two never disagree.
 DEFAULT_SOURCE: SourceKind = "simulator default"
-#: The magnitude (GSC) of a star that gives 1 ADU per second in a real L
-#: frame: the median of the zero points of six frames (19.43, 19.52, 19.58,
-#: 19.27, 19.13 and 19.46, measured 2026-12-24 by plate solving and matching
-#: GSC stars of magnitude 8 to 11.5, 6 pixel apertures), with the telescope
-#: and camera gain below.
-REFERENCE_ZERO_POINT_MAG = 19.45
-REFERENCE_APERTURE_MM = 75.0
-REFERENCE_GAIN_E_PER_ADU = 0.783
 #: The exposure whose sky noise is added to the read noise: a short frame,
 #: like the ones used to focus and to plate solve.
 NOISE_EXPOSURE_S = 3.0

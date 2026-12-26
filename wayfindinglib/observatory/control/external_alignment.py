@@ -30,6 +30,10 @@ __all__ = ["ExternalRecorder", "read_polar_alignment", "store_external_records"]
 
 logger = logging.getLogger(__name__)
 
+LATE_SYNC_SECONDS = 20.0
+"""How long after a centering a sync still counts as its own. The INDI session
+gives a sync up as not measured after 15 s, and records it then."""
+
 GATHER_SECONDS = 1.0
 """How long the recorder waits after a note, so records that arrive together
 are stored together. A guider sends about one sample a second."""
@@ -95,6 +99,23 @@ class ExternalRecorder:
             thread.join(timeout=timeout_seconds)
 
 
+def _is_own(context: ControlContext, at: float | None) -> bool:
+    """Say whether a sync belongs to a centering that this app asked for.
+
+    Ekos makes those syncs too, but the centering stores its tries itself,
+    with their measured errors.
+
+    Returns
+    -------
+    is_own : `bool`
+        `False` without a time.
+    """
+    if context.own_alignment is None or at is None:
+        return False
+    began_at, ended_at = context.own_alignment
+    return began_at <= at <= ended_at + LATE_SYNC_SECONDS
+
+
 def store_external_records(context: ControlContext) -> None:
     """Store the plate-solve syncs and polar alignment runs queued by INDI.
 
@@ -128,6 +149,8 @@ def store_external_records(context: ControlContext) -> None:
             if not isinstance(target_name, str):
                 target_name = None
             for record in sync_records:
+                if _is_own(context, record.get("time")):
+                    continue
                 context.records.record_alignment_attempt({
                     "status": record.get("status", "aligned"),
                     "delta_ra_arcsec": record.get("delta_ra_arcsec"),

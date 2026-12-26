@@ -7,7 +7,7 @@ do the rest, each on one topic:
 
 - `mount`: pointing and tracking;
 - `imaging`: the main camera, filter wheel and focuser;
-- `guiding`: the guide camera and the guide loop;
+- `guiding`: the guide camera and guiding;
 - `safety`: who is allowed to command;
 - `equipment`: the device connections and the equipment's settings;
 - `remote`: the observatory computer's files and logs;
@@ -146,12 +146,16 @@ class Observatory:
         context = self._context
 
         def read_session() -> Any:
-            from wayfindinglib.observation.execution.night_reading import read_state
+            from wayfindinglib.observation.execution.night_state import (
+                read_state,
+            )
 
             return read_state(context)
 
         def temperature_change() -> float | None:
-            from wayfindinglib.observation.execution.night_reading import temperature_change_since_focus
+            from wayfindinglib.observation.execution.night_reading import (
+                temperature_change_since_focus,
+            )
 
             return temperature_change_since_focus(context)
 

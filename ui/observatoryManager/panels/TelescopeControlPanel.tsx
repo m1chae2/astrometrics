@@ -3,8 +3,8 @@
  * @description The Telescope Control panel. It holds everything that starts
  * alignment, tracking, guiding or parking, together with the limits that can
  * stop them, on three tabs: "Mount" (the target picker with Slew to Target, then the alignment, tracking, guiding
- * and capture buttons), "Manual" (the direction pad, slew speed and a slew to coordinates) and "Limits" (four
- * short sections: Alignment and Guiding settings, then the Altitude and Hour
+ * and capture buttons), "Manual" (the direction pad, slew speed and a slew to coordinates) and "Limits" (three
+ * short sections: Guiding settings, then the Altitude and Hour
  * angle limits with one shared form and Apply button). One "Why unavailable?"
  * button in the header explains why the controls are greyed, and every tab
  * greys its live controls the same way. The tabs follow the WAI-ARIA tab
@@ -52,7 +52,7 @@ export interface CapabilityGate {
 export interface TelescopeCapabilityGates {
     /** Mount: tracking, park, direction pad and the limits. */
     mount?: CapabilityGate;
-    /** Alignment: the start and stop buttons and the alignment settings. */
+    /** Alignment: the start and stop buttons. */
     alignment?: CapabilityGate;
     /** Guiding: the guiding settings. */
     guiding?: CapabilityGate;
@@ -99,12 +99,6 @@ export interface TelescopeControlPanelProps {
     /** Slews to a place on the sky, in hours and degrees. */
     onSlewToCoordinates?: (raHours: number, decDeg: number) => Promise<unknown> | void;
 
-    // Alignment settings
-    accuracy?: number;
-    settleTime?: number;
-    onAccuracyChange?: (value: number) => void;
-    onSettleTimeChange?: (value: number) => void;
-
     // Guiding settings
     guidingExposure?: number;
     guidingGain?: number;
@@ -149,10 +143,6 @@ export const TelescopeControlPanel: React.FC<TelescopeControlPanelProps> = ({
     onSetSlewRate,
     onStop,
     onSlewToCoordinates,
-    accuracy,
-    settleTime,
-    onAccuracyChange,
-    onSettleTimeChange,
     guidingExposure,
     guidingGain,
     onGuidingExposureChange,
@@ -187,26 +177,15 @@ export const TelescopeControlPanel: React.FC<TelescopeControlPanelProps> = ({
     const isOldBackend = refusal === undefined;
     const lacksGuider = isOldBackend && limitsForm.telescope?.guiding_protocol !== APP_GUIDER;
 
-    /**
-     * Draws the settings of one group inside a command gate.
-     * @param section Which settings to show.
-     * @return The gated settings.
-     */
-    const renderSettings = (section: 'alignment' | 'guiding') => {
-        const gate = section === 'alignment' ? alignmentGate : guidingGate;
-        return (
+    /** The guide camera's settings inside their command gate. */
+    const guidingSettings = (
         <CommandGate
-            disabled={gate.disabled}
-            reason={gate.reason}
+            disabled={guidingGate.disabled}
+            reason={guidingGate.reason}
             renderChildren={(reasonId) => (
                 <TrackingSettings
-                    section={section}
-                    disabled={gate.disabled}
+                    disabled={guidingGate.disabled}
                     disabledReasonId={reasonId}
-                    accuracy={accuracy}
-                    settleTime={settleTime}
-                    onAccuracyChange={onAccuracyChange}
-                    onSettleTimeChange={onSettleTimeChange}
                     guidingExposure={guidingExposure}
                     guidingGain={guidingGain}
                     onGuidingExposureChange={onGuidingExposureChange}
@@ -214,8 +193,7 @@ export const TelescopeControlPanel: React.FC<TelescopeControlPanelProps> = ({
                 />
             )}
         />
-        );
-    };
+    );
 
     return (
         <SectionPanel
@@ -285,13 +263,9 @@ export const TelescopeControlPanel: React.FC<TelescopeControlPanelProps> = ({
             </TabPanel>
             <TabPanel idPrefix={TELESCOPE_CONTROL_TABS_ID_PREFIX} tabId="limits" selected={selectedTab === 'limits'}>
                 <div className="limits-tab">
-                    <section className="limits-tab__section" aria-labelledby="limits-alignment-heading">
-                        <h4 id="limits-alignment-heading" className="limits-tab__heading">Alignment</h4>
-                        {renderSettings('alignment')}
-                    </section>
                     <section className="limits-tab__section" aria-labelledby="limits-guiding-heading">
                         <h4 id="limits-guiding-heading" className="limits-tab__heading">Guiding</h4>
-                        {renderSettings('guiding')}
+                        {guidingSettings}
                     </section>
                     <section className="limits-tab__section limits-tab__section--wide">
                         <LimitSettings form={limitsForm} group="all" disabled={mountGate.disabled} reason={mountGate.reason} />

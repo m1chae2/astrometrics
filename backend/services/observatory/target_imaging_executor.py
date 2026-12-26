@@ -21,7 +21,6 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 from astrometricslib.arguments import observing_night_id
@@ -44,7 +43,6 @@ from backend.services.observatory.session_rules import (
     step_label,
     wait_label,
 )
-from backend.services.observatory.setup_clock import SETUP_STEPS, SetupClock
 from wayfindinglib import Wayfinder
 
 logger = logging.getLogger(__name__)
@@ -332,6 +330,9 @@ def _step_of(status: dict[str, Any]) -> SessionStep:
     return "waiting"
 
 
+# The steps of a session that come before a target's pictures.
+_SETUP_STEPS = frozenset({"moving", "aligning", "focusing", "guiding"})
+
 _START_SETTLE_S = 120.0
 """How long after a start the telescope may take to report its night."""
 
@@ -519,7 +520,7 @@ class _LibraryRun:
             the start is over, also when it waits on a target, has a picture,
             or runs no more.
         """
-        if state == "paused" or (state in GOING_PHASES and step in SETUP_STEPS):
+        if state == "paused" or (state in GOING_PHASES and step in _SETUP_STEPS):
             return True
         if self.is_call_running():
             return False
@@ -779,13 +780,7 @@ class TargetImagingExecutor:
         self._schedule: Any = None
         # When the schedule was last read: monotonic clock and time of day.
         self._schedule_read: tuple[float, datetime] = (0.0, datetime.now(UTC))
-        # Kept beside the library, so the first night after a start has them.
-        logs = getattr(getattr(wayfinder, "config", None), "get_logs_db_path", lambda: None)()
         self._is_parking = False
-        # The target the run is on, and when it was first seen on it.
-        self._setup_clock = SetupClock(
-            Path(logs).parent / "session_setup_times.json" if isinstance(logs, str) else None
-        )
         self._plan_service.step_label = lambda: self._step_label
         # The darks seen taken, by exposure, and the night they are of.
         self._darks_seen: tuple[str, dict[float, int]] = ("", {})
@@ -1026,25 +1021,28 @@ class TargetImagingExecutor:
             The ``night_*`` fields of `SessionState`.
         """
         is_going = state.state in GOING_PHASES
-        # A pause breaks a setup off: its time until then is no measurement.
-        target_id = state.target_id if is_going else None
-        self._setup_clock.observe(target_id, _picture_step(state.step), time.monotonic())
         if not observations:
             return {}
-        read_s, read_at = self._schedule_read
+        _read_s, read_at = self._schedule_read
         unfinished = [item for item in observations if _frames_left(item) and not _is_left_out(item)]
         # While the mount parks nothing more is taken, so no time is left.
         if state.step == "parking":
             unfinished = []
         # Darks need no setup, and are merged over the night's observations.
         lights = [item for item in unfinished if getattr(item, "light_left_s", 0.0) > 0]
-        setup_s = self._setup_clock.time_left_s([item.target_id for item in lights], read_s)
+        # The setups still to come are those the night's layout holds.
+        setup_s = sum(
+            (
+                event.duration_s or 0.0
+                for event in getattr(getattr(self, "_schedule", None), "night_events", None) or []
+                if lights and event.kind == "setup" and event.state != "done"
+            ),
+            0.0,
+        )
         darks = getattr(getattr(self, "_schedule", None), "night_darks", None) or []
-        left_s = sum(item.light_left_s for item in lights)
-        left_s += sum(row.exposure_s * max(row.count - row.frames_taken, 0) for row in darks)
-        left_s += setup_s or 0.0
-        # With the night laid out, its end is the one the cards show, so that
-        # setups and waits count. The spare darkness after it is no work.
+        # The library lays the night out; its end is the one the cards show,
+        # so that setups and waits count. The spare darkness after it is no
+        # work. Where nothing is laid out, the exposures left are all there is.
         ends = [
             event.end_utc
             for event in getattr(getattr(self, "_schedule", None), "night_events", None) or []
@@ -1052,6 +1050,9 @@ class TargetImagingExecutor:
         ]
         if ends and (lights or darks) and state.step != "parking":
             left_s = max((max(ends) - read_at).total_seconds(), 0.0)
+        else:
+            left_s = sum(item.light_left_s for item in lights)
+            left_s += sum(row.exposure_s * max(row.count - row.frames_taken, 0) for row in darks)
         ends_at = None
         if is_going and left_s > 0:
             ends_at = (read_at + timedelta(seconds=left_s)).isoformat(timespec="seconds")
@@ -1223,9 +1224,6 @@ class TargetImagingExecutor:
         self._message = ""
         # A start while a pause is still planned takes it back.
         is_resume = self._is_paused or self._library.is_pause_planned
-        if not is_resume:
-            # A new send: the target is timed from this Start.
-            self._setup_clock.observe(None, None, time.monotonic())
         if not self._library.is_going():
             self._library.ended_reason = ""
             self._library.failed = False

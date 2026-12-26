@@ -251,7 +251,7 @@ class Wayfinder:
     def close(self) -> None:
         """Stop the background work this object started, for good.
 
-        Call it once when the program ends. It stops the guide loop, a run of
+        Call it once when the program ends. It stops a run of
         a package, the reader of the guiding program and the process that
         talks to the devices, if they run. It starts nothing, sends no
         command to the mount, and is safe to call more than once.

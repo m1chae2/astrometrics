@@ -1,6 +1,6 @@
 # Scripts
 
-This folder holds scripts that a person runs by hand. Some prepare data for the app, and some check the library against real frames. The library never uses them.
+This folder holds scripts that a person runs by hand. They prepare data for the app. The library never uses them.
 
 Terms are defined in the [glossary](../../documentation/Glossary.md).
 
@@ -16,18 +16,6 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 .venv/bin/python -m wayfindinglib.scripts.build_deep_star_catalog
 .venv/bin/python -m wayfindinglib.scripts.download_all_target_frames
 .venv/bin/python -m wayfindinglib.scripts.generate_projection_reference
-```
-
-## Checking the library
-
-| Script | What it checks |
-| --- | --- |
-| `check_centering_exposure.py` | Whether the exposure chosen for centering shows as many stars as predicted |
-
-It only reads data. Run it on a copy of the library, never on the real one. Copy the script into the scratch folder and start it with the agent tools, which explain the [setup of the copy](../../build/agent_tools/README.md):
-
-```bash
-build/agent_tools/realrun.sh astrometrics "$ASTROMETRICS_SCRATCH/check_centering_exposure.py" "M 13"
 ```
 
 ## Related pages

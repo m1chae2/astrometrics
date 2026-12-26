@@ -33,11 +33,6 @@ export interface ControlPanelProps {
     guidingHistory: GuidingSample[];
     alignmentAttempts?: AlignmentAttempt[];
 
-    // Alignment settings
-    accuracy?: number;
-    settleTime?: number;
-    onAccuracyChange?: (value: number) => void;
-    onSettleTimeChange?: (value: number) => void;
 
     /** The target picker and Slew to Target of the Telescope Control panel. */
     targetSlew?: Omit<TargetSlewRowProps, 'disabled' | 'disabledReason'>;
@@ -116,10 +111,6 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
     captureTargetName,
     guidingHistory,
     alignmentAttempts = [],
-    accuracy,
-    settleTime,
-    onAccuracyChange,
-    onSettleTimeChange,
     guidingExposure,
     guidingGain,
     onGuidingExposureChange,
@@ -167,10 +158,6 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                     onStopMove={onStopMove}
                     onSetSlewRate={onSetSlewRate}
                     onStop={onStop}
-                    accuracy={accuracy}
-                    settleTime={settleTime}
-                    onAccuracyChange={onAccuracyChange}
-                    onSettleTimeChange={onSettleTimeChange}
                     guidingExposure={guidingExposure}
                     guidingGain={guidingGain}
                     onGuidingExposureChange={onGuidingExposureChange}

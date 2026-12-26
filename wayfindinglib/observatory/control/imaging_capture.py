@@ -1,37 +1,24 @@
-"""Purpose: Run a capture with the main camera: filter, exposures, dithering.
+"""Purpose: Check the arguments of a capture run, and its dithering.
 
-Description: `capture_frames` is the work behind
-`observatory.imaging.capture`. Its check, `check_capture`, runs before any
-device is touched and before the job is recorded, so a refused capture (a
-bad argument, or monitor mode) fails at once. It turns the filter wheel once (a
-run uses one filter), then takes the exposures one after another. It waits
-for each exposure plus a short readout time, because the camera driver
-only starts an exposure and does not say when it ends.
+Description: `check_capture` is what `observatory.imaging.capture` checks
+before any device is touched and before the job is recorded, so a refused
+capture (a bad argument, or monitor mode) fails at once. Ekos takes the
+pictures (`observation.execution.ekos_capture`).
 
 Dithering means shifting the pointing slightly between exposures, so a
 fixed defect of the sensor lands on a different part of the sky in each
-frame and stacking removes it. A dither here is one guide pulse on each
-axis, in a pattern that walks around the starting point. The pulse
-length comes from the dither size in main-camera pixels, the main
-camera's plate scale, and the guide rate.
-
-When the call runs as a background job, each frame moves the job's
-progress bar.
-
-A run can be stopped from another thread (`observatory.imaging.stop`,
-or a slew or park). The run checks its stop flag before each frame and
-during the wait for each exposure. It then ends cleanly with the frames
-it has, and the exposure in progress is aborted and not counted.
+frame and stacking removes it. `dither_pulses_ms` gives the move from the
+dither size in main-camera pixels, the main camera's plate scale and the
+guide rate.
 """
 
 from __future__ import annotations
 
 import logging
-import threading
 from typing import TYPE_CHECKING
 
-from astrometricslib.exceptions import ConfigurationError, HardwareError, InvalidArgumentError
-from astrometricslib.jobs import get_current_job, registered_job
+from astrometricslib.exceptions import ConfigurationError, InvalidArgumentError
+from astrometricslib.jobs import get_current_job
 from wayfindinglib.drivers.guide_pulses import arcsec_to_pulse_ms
 from wayfindinglib.models.planning.observation import DitherConfig
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
@@ -39,13 +26,9 @@ from wayfindinglib.models.session.capture_result import CaptureResult
 from wayfindinglib.observatory.control import hardware_operations
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from wayfindinglib.observatory.control.context import ControlContext
 
 __all__ = [
-    "READOUT_SECONDS",
-    "capture_frames",
     "check_capture",
     "dither_pulses_ms",
     "finish_stopped",
@@ -53,14 +36,6 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
-
-READOUT_SECONDS = 0.5
-"""Time allowed after each exposure for the camera to read the sensor out."""
-
-DITHER_PATTERN = (("north", "west"), ("south", "east"), ("south", "west"), ("north", "east"))
-"""The declination and right ascension directions of successive dithers.
-The pattern returns to the start after four dithers, so the pointing
-never wanders far."""
 
 
 def resolve_dither(dither: bool | DitherConfig | dict) -> DitherConfig:
@@ -175,170 +150,6 @@ def check_capture(
         return 0.0
     hardware_operations.require_authoritative(context, ObservatoryCapability.AUTOGUIDING)
     return dither_pulses_ms(context, dither_config)
-
-
-def capture_frames(
-    context: ControlContext,
-    exposure_s: float,
-    count: int = 1,
-    filter_name: str | None = None,
-    dither: bool | DitherConfig = False,
-    delay_s: float = 0.0,
-    on_frame: Callable[[], None] | None = None,
-) -> CaptureResult:
-    """Take `count` exposures with the main camera, as a ``capture`` job.
-
-    Runs `check_capture` first, so nothing reaches a device when the run
-    is refused.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the drivers and the delegation policy.
-    exposure_s : `float`
-        Length of each exposure, in seconds.
-    count : `int`, optional
-        Number of exposures.
-    filter_name : `str`, optional
-        Filter to turn to before the first exposure. `None` leaves the
-        wheel where it is.
-    dither : `bool` or `DitherConfig`, optional
-        Dithering between exposures (see `resolve_dither`).
-    delay_s : `float`, optional
-        Pause between exposures, for example to let the mount settle
-        after a dither. Not applied after the last exposure.
-    on_frame : `~collections.abc.Callable`, optional
-        Called after each frame. The caller then reports the progress of the
-        job itself.
-
-    Returns
-    -------
-    result : `CaptureResult`
-        How many frames were taken, with which filter, and how many
-        dithers.
-
-    Notes
-    -----
-    Raises what `check_capture` raises, and `HardwareError` if the camera
-    does not start an exposure or the filter wheel does not turn.
-    """
-    pulse_ms = check_capture(context, exposure_s, count, filter_name, dither, delay_s)
-    dither_config = resolve_dither(dither)
-    with registered_job(job_type="capture", target_id=filter_name or "capture"):
-        stop_flag = context.capture_runs.begin()
-        try:
-            return _take_frames(
-                context, exposure_s, count, filter_name, dither_config, pulse_ms, delay_s, stop_flag, on_frame
-            )
-        finally:
-            context.capture_runs.end(stop_flag)
-
-
-def _take_frames(
-    context: ControlContext,
-    exposure_s: float,
-    count: int,
-    filter_name: str | None,
-    dither_config: DitherConfig,
-    pulse_ms: float,
-    delay_seconds: float,
-    stop_flag: threading.Event,
-    on_frame: Callable[[], None] | None = None,
-) -> CaptureResult:
-    """Run the filter change and the exposures of one registered run.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the drivers.
-    exposure_s : `float`
-        Length of each exposure, in seconds.
-    count : `int`
-        Number of exposures.
-    filter_name : `str` or `None`
-        Filter to turn to first, or `None` to leave the wheel.
-    dither_config : `DitherConfig`
-        The dithering to apply.
-    pulse_ms : `float`
-        The dither pulse length, in milliseconds (0 for none).
-    delay_seconds : `float`
-        Pause between exposures.
-    stop_flag : `threading.Event`
-        Set from another thread to ask the run to stop.
-    on_frame : `~collections.abc.Callable`, optional
-        Called after each frame.
-
-    Returns
-    -------
-    result : `CaptureResult`
-        What was taken. ``stopped`` is `True` if the flag ended the run.
-
-    Raises
-    ------
-    HardwareError
-        If the camera does not start an exposure, or the filter wheel
-        does not turn.
-    """
-    job = get_current_job() if on_frame is None else None
-
-    # One filter for the whole run: a run is defined as one filter, and
-    # turning the wheel between frames only adds settling time.
-    if filter_name:
-        if job is not None:
-            job.stage(0, f"Selecting filter {filter_name}")
-        hardware_operations.set_filter(context, filter_name)
-
-    result = CaptureResult(exposure_s=exposure_s, filter_name=filter_name or None)
-    for index in range(count):
-        if stop_flag.is_set():
-            return finish_stopped(result)
-        if job is not None:
-            job.stage(int(index / count * 100), f"Capturing frame {index + 1}/{count}")
-        logger.info("Capturing frame %s/%s (%s s)", index + 1, count, exposure_s)
-        if not hardware_operations.capture_image(context, exposure_s):
-            raise HardwareError(f"The camera did not start frame {index + 1} of {count}.")
-        if _wait_or_stop(stop_flag, exposure_s + READOUT_SECONDS):
-            # Stopped during the exposure. Abort it here too, in case the
-            # stop arrived just as the exposure started.
-            try:
-                hardware_operations.abort_exposure(context)
-            except Exception:  # the run is ending anyway; the abort is a courtesy
-                logger.warning("The camera did not accept the abort for the stopped run.", exc_info=True)
-            return finish_stopped(result)
-        result.frames_captured += 1
-        if on_frame is not None:
-            on_frame()
-        if index == count - 1:
-            break
-        if pulse_ms > 0 and (index + 1) % dither_config.every_n_frames == 0:
-            directions = DITHER_PATTERN[result.dithers % len(DITHER_PATTERN)]
-            logger.info("Dithering %s by %.0f ms", " and ".join(directions), pulse_ms)
-            for direction in directions:
-                if stop_flag.is_set():
-                    return finish_stopped(result)
-                hardware_operations.pulse(context, direction, pulse_ms)
-            result.dithers += 1
-        if delay_seconds and _wait_or_stop(stop_flag, delay_seconds):
-            return finish_stopped(result)
-    return result
-
-
-def _wait_or_stop(stop_flag: threading.Event, seconds: float) -> bool:
-    """Wait for a time, ending early if a stop is requested.
-
-    Parameters
-    ----------
-    stop_flag : `threading.Event`
-        The run's stop flag.
-    seconds : `float`
-        How long to wait.
-
-    Returns
-    -------
-    stopped : `bool`
-        `True` if the stop flag was set before the time passed.
-    """
-    return stop_flag.wait(seconds)
 
 
 def finish_stopped(result: CaptureResult) -> CaptureResult:

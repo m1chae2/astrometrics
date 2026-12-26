@@ -77,8 +77,6 @@ PRIVATE_REFUSED_COMMANDS = (
     "observatory_guiding_pulse",
     "observatory_guiding_run_exposure_test",
     "observatory_mount_sync",
-    "observatory_safety_close_enclosure",
-    "observatory_safety_open_enclosure",
 )
 """Commands that are private methods now (issue #134), so no tool offers
 them, but that must still be refused in monitor mode. The name is the
@@ -131,8 +129,6 @@ SAMPLE_ARGUMENTS: dict[str, dict[str, Any]] = {
     "observatory_mount_slew": {"destination": SkyPosition(ra_deg=10.0, dec_deg=20.0)},
     "observatory_mount_sync": {"position": {"ra_deg": 10.0, "dec_deg": 20.0}},
     "observatory_mount_unpark": {},
-    "observatory_safety_close_enclosure": {},
-    "observatory_safety_open_enclosure": {},
     "observatory_pause": {},
     "observatory_skip": {},
     "observatory_start": {
@@ -361,20 +357,6 @@ class RecordingDrivers:
                 ra="0h 0m 0s", dec="0", altitude="45", azimuth="180", tracking_status="Tracking"
             )
         )
-
-        def run_cycle(exposure_s: float, gain: float | None, commands: Any) -> None:
-            """Behave like a real guiding driver: use the cycle's commands.
-
-            Real drivers expose and pulse only through `commands`, which
-            call the guarded `hardware_operations` functions. A refusal
-            therefore stops this cycle the same way it stops a real one.
-            `AsyncMock` awaits the result of a plain function used as its
-            side effect, so the mock still behaves as an async method.
-            """
-            commands.expose(exposure_s, gain)
-            commands.pulse("north", 100.0)
-
-        self.drivers["guiding"].run_cycle = AsyncMock(side_effect=run_cycle)
 
     def restore(self) -> None:
         """Put the real drivers back on a context other tests share."""

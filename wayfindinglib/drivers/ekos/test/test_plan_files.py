@@ -5,6 +5,7 @@ with the files under ``golden/``. Their layout follows the plans that KStars
 3.8.6 ran on the simulator.
 """
 
+import re
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- the script is run for real
 import sys
@@ -20,9 +21,11 @@ from wayfindinglib.drivers.ekos.plan_files import (
     RELEASE_NAME,
     PlanExposure,
     PlanTarget,
+    job_count,
     keep_jobs,
     send_of,
     target_id_of,
+    without_copies,
     write_plan,
 )
 
@@ -192,8 +195,50 @@ def test_the_job_ekos_runs_first_focuses(minutes: tuple[int | None, int | None],
     schedule = list(files.values())[-1]
     sequences = {PurePosixPath(path).name for path in list(files)[:-1]}
     for text in (schedule, keep_jobs(keep_jobs(schedule, sequences), sequences, focus=True, now=now)):
+        # A job that a set start can break off has a copy, which never focuses.
         jobs = text.split("<Job>")[1:]
-        assert ["Focus</Step>" in job for job in jobs] == [place == focused for place in range(2)]
+        assert len(jobs) == 2 + (minutes.count(None) == 1)
+        assert ["Focus</Step>" in job for job in jobs] == [place == focused for place in range(len(jobs))]
+
+
+def test_a_copy_lets_the_job_it_copies_and_the_set_start_go_first() -> None:
+    """One after each pair, with the ordinary start; they can all come out."""
+    later = datetime(2026, 12, 25, 3, 0, tzinfo=UTC)
+    targets = [
+        PlanTarget(
+            target_id=name,
+            name=name,
+            ra_hours=1.0,
+            dec_deg=10.0,
+            exposures=[PlanExposure("L", 5.0, 2)],
+            start_at=later if name == "Fixed" else None,
+        )
+        for name in ("Before", "Fixed", "After")
+    ]
+    schedule = list(
+        write_plan(
+            targets,
+            plans_path="/plans",
+            send_id="s",
+            profile="p",
+            pictures_path="/pictures",
+            frame_size_px=(100, 100),
+        ).values()
+    )[-1]
+
+    def names(text: str) -> list[str]:
+        """Give the jobs' names in order.
+
+        Returns
+        -------
+        names : `list` [`str`]
+            The names.
+        """
+        return re.findall(r"<Name>(.*?)</Name>", text)
+
+    assert names(schedule) == ["Before", "Fixed", "Before", "After", "After"]
+    assert job_count(schedule) == 5
+    assert names(without_copies(schedule)) == ["Before", "Fixed", "After"]
 
 
 def _held_plan(folder: Path, not_before: datetime) -> dict[str, str]:

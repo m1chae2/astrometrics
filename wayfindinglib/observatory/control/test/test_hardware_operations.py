@@ -18,8 +18,6 @@ from pytest_mock import MockerFixture
 
 from astrometricslib import AppConfiguration, SkyPosition, Target
 from astrometricslib.exceptions import (
-    ConfigurationError,
-    ConflictError,
     HardwareError,
     InvalidArgumentError,
     NotFoundError,
@@ -403,7 +401,7 @@ def test_park_and_unpark_delegate_to_mount_driver(mocker: MockerFixture) -> None
 
 
 def test_slew_and_park_stop_the_apps_own_capture_run_first(mocker: MockerFixture) -> None:
-    """A slew or park flags the run, aborts its exposure, then moves."""
+    """A slew or park flags the run, then moves; Ekos stops its own camera."""
     order: list[str] = []
     mount_driver = mocker.Mock()
     mount_driver.slew = mocker.AsyncMock(side_effect=lambda *_, **_options: order.append("slew") or True)
@@ -417,7 +415,7 @@ def test_slew_and_park_stop_the_apps_own_capture_run_first(mocker: MockerFixture
     assert stop_flag.is_set()
     assert ops.park(manager) is None
 
-    assert order == ["abort", "slew", "abort", "park"]
+    assert order == ["slew", "park"]
 
 
 def test_slew_and_park_send_no_camera_command_when_the_app_has_no_run(mocker: MockerFixture) -> None:
@@ -452,20 +450,8 @@ def test_a_refused_slew_leaves_the_capture_run_alone(mocker: MockerFixture) -> N
     camera_driver.abort_exposure.assert_not_called()
 
 
-def test_a_failed_abort_does_not_block_the_slew(mocker: MockerFixture) -> None:
-    """A camera that cannot abort is only logged; the slew goes on."""
-    mount_driver = mocker.Mock()
-    mount_driver.slew = mocker.AsyncMock(return_value=True)
-    camera_driver = mocker.Mock()
-    camera_driver.abort_exposure = mocker.AsyncMock(side_effect=HardwareError("no abort"))
-    manager = _FakeManager(mount_driver=mount_driver, camera_driver=camera_driver)
-    manager.capture_runs.begin()
-
-    assert ops.slew(manager, SkyPosition(ra_deg=150.0, dec_deg=20.0)) is None
-
-
 def test_stop_capture_stops_the_run_and_is_a_no_op_when_idle(mocker: MockerFixture) -> None:
-    """`stop_capture` aborts only while a run is going."""
+    """`stop_capture` flags the run and sends the camera nothing."""
     camera_driver = mocker.Mock()
     camera_driver.abort_exposure = mocker.AsyncMock(return_value=True)
     manager = _FakeManager(camera_driver=camera_driver)
@@ -476,7 +462,7 @@ def test_stop_capture_stops_the_run_and_is_a_no_op_when_idle(mocker: MockerFixtu
     stop_flag = manager.capture_runs.begin()
     assert ops.stop_capture(manager) is None
     assert stop_flag.is_set()
-    camera_driver.abort_exposure.assert_called_once_with()
+    camera_driver.abort_exposure.assert_not_called()
 
 
 def test_stop_capture_is_refused_without_capture_authority(mocker: MockerFixture) -> None:
@@ -849,99 +835,6 @@ def test_enclosure_state_is_a_read_with_no_authority_check(mocker: MockerFixture
     manager = _FakeManager(enclosure_driver=enclosure_driver, policy=_authoritative_policy())
 
     assert ops.enclosure_state(manager) == EnclosureState.OPEN
-
-
-def test_open_enclosure_delegates_to_enclosure_driver(mocker: MockerFixture) -> None:
-    """Verify open_enclosure delegates once OBSERVATORY_SAFETY is granted."""
-    enclosure_driver = mocker.Mock()
-    enclosure_driver.open = mocker.AsyncMock(return_value=True)
-    manager = _FakeManager(
-        enclosure_driver=enclosure_driver,
-        policy=_authoritative_policy(ObservatoryCapability.OBSERVATORY_SAFETY),
-    )
-
-    assert ops.open_enclosure(manager) is True
-    enclosure_driver.open.assert_called_once()
-
-
-def test_open_enclosure_raises_when_observatory_safety_not_authoritative(mocker: MockerFixture) -> None:
-    """Verify open_enclosure refuses without OBSERVATORY_SAFETY authority."""
-    enclosure_driver = mocker.Mock()
-    manager = _FakeManager(enclosure_driver=enclosure_driver, policy=_authoritative_policy())
-
-    with pytest.raises(PermissionDeniedError, match="OBSERVATORY_SAFETY"):
-        ops.open_enclosure(manager)
-    enclosure_driver.open.assert_not_called()
-
-
-def test_close_enclosure_delegates_when_mount_is_within_clearance(mocker: MockerFixture) -> None:
-    """Verify close_enclosure dispatches when the mount is parked clear."""
-    enclosure_driver = mocker.Mock()
-    enclosure_driver.close = mocker.AsyncMock(return_value=True)
-    mount_driver = mocker.Mock()
-    mount_driver.get_status = mocker.AsyncMock(
-        return_value=_FakeMountStatus(altitude="45:00:00", azimuth="180:00:00")
-    )
-    manager = _FakeManager(
-        enclosure_driver=enclosure_driver,
-        mount_driver=mount_driver,
-        enclosure=_test_enclosure(),
-        policy=_authoritative_policy(ObservatoryCapability.OBSERVATORY_SAFETY),
-    )
-
-    assert ops.close_enclosure(manager) is True
-    enclosure_driver.close.assert_called_once()
-
-
-def test_close_enclosure_refuses_when_mount_is_outside_clearance(mocker: MockerFixture) -> None:
-    """Verify close_enclosure refuses rather than closing on the mount.
-
-    This is the damage case `enclosure_control.can_close_enclosure`
-    exists to prevent -- the mount is far from its configured park
-    position, so closing the roof/dome now would strike it.
-    """
-    enclosure_driver = mocker.Mock()
-    enclosure_driver.close = mocker.AsyncMock(return_value=True)
-    mount_driver = mocker.Mock()
-    mount_driver.get_status = mocker.AsyncMock(
-        return_value=_FakeMountStatus(altitude="10:00:00", azimuth="0:00:00")
-    )
-    manager = _FakeManager(
-        enclosure_driver=enclosure_driver,
-        mount_driver=mount_driver,
-        enclosure=_test_enclosure(),
-        policy=_authoritative_policy(ObservatoryCapability.OBSERVATORY_SAFETY),
-    )
-
-    with pytest.raises(ConflictError, match="clearance"):
-        ops.close_enclosure(manager)
-    enclosure_driver.close.assert_not_called()
-
-
-def test_close_enclosure_raises_when_observatory_safety_not_authoritative(mocker: MockerFixture) -> None:
-    """Verify close_enclosure refuses without OBSERVATORY_SAFETY authority."""
-    enclosure_driver = mocker.Mock()
-    manager = _FakeManager(
-        enclosure_driver=enclosure_driver, enclosure=_test_enclosure(), policy=_authoritative_policy()
-    )
-
-    with pytest.raises(PermissionDeniedError, match="OBSERVATORY_SAFETY"):
-        ops.close_enclosure(manager)
-    enclosure_driver.close.assert_not_called()
-
-
-def test_close_enclosure_raises_when_no_enclosure_configured(mocker: MockerFixture) -> None:
-    """Verify close_enclosure raises a clear error with no `Enclosure`."""
-    enclosure_driver = mocker.Mock()
-    manager = _FakeManager(
-        enclosure_driver=enclosure_driver,
-        enclosure=None,
-        policy=_authoritative_policy(ObservatoryCapability.OBSERVATORY_SAFETY),
-    )
-
-    with pytest.raises(ConfigurationError, match="no Enclosure is configured"):
-        ops.close_enclosure(manager)
-    enclosure_driver.close.assert_not_called()
 
 
 class _FakeAppConfig:

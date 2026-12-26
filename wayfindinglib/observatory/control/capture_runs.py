@@ -27,12 +27,9 @@ class _ListedRun:
     ----------
     stop_flag : `threading.Event`
         Set to ask it to stop.
-    by_ekos : `bool`
-        Whether Ekos takes its pictures, so the run ends them itself.
     """
 
     stop_flag: threading.Event
-    by_ekos: bool = False
 
 
 class CaptureRuns:
@@ -43,20 +40,15 @@ class CaptureRuns:
         self._lock = threading.Lock()
         self._runs: list[_ListedRun] = []
 
-    def begin(self, *, by_ekos: bool = False) -> threading.Event:
+    def begin(self) -> threading.Event:
         """List a new run.
-
-        Parameters
-        ----------
-        by_ekos : `bool`, optional
-            Whether Ekos takes its pictures.
 
         Returns
         -------
         stop_flag : `threading.Event`
             The run's flag. It is set when a stop is requested.
         """
-        run = _ListedRun(threading.Event(), by_ekos=by_ekos)
+        run = _ListedRun(threading.Event())
         with self._lock:
             self._runs.append(run)
         return run.stop_flag
@@ -82,17 +74,6 @@ class CaptureRuns:
         """
         with self._lock:
             return bool(self._runs)
-
-    def exposes_itself(self) -> bool:
-        """Say whether a run is going whose exposures this app starts.
-
-        Returns
-        -------
-        exposes_itself : `bool`
-            `False` when Ekos takes the pictures of every run.
-        """
-        with self._lock:
-            return any(not run.by_ekos for run in self._runs)
 
     def request_stop(self) -> bool:
         """Ask every listed run to stop.

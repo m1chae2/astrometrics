@@ -184,9 +184,9 @@ describe('ObservatoryManager layout', () => {
         expect(screen.getAllByTestId('command-gate')).toHaveLength(4);
 
         await userEvent.click(within(screen.getByRole('tablist', { name: 'Telescope control groups' })).getByRole('tab', { name: 'Limits' }));
-        const accuracy = screen.getByLabelText('Alignment Accuracy') as HTMLInputElement;
-        expect(accuracy.disabled).toBe(true);
-        expect(document.getElementById(accuracy.getAttribute('aria-describedby') as string)?.textContent).toBeTruthy();
+        const gain = screen.getByLabelText('Guiding Gain') as HTMLInputElement;
+        expect(gain.disabled).toBe(true);
+        expect(document.getElementById(gain.getAttribute('aria-describedby') as string)?.textContent).toBeTruthy();
         await screen.findByLabelText('Minimum altitude');
         const minimumAltitude = document.getElementById('input-limit-min-alt') as HTMLInputElement;
         expect(minimumAltitude.disabled).toBe(true);
@@ -206,14 +206,14 @@ describe('ObservatoryManager layout', () => {
         const user = userEvent.setup();
         const trackingTabs = within(screen.getByRole('tablist', { name: 'Telescope control groups' }));
         const controlsTab = trackingTabs.getByRole('tab', { name: 'Mount', selected: true });
-        expect(screen.queryByLabelText('Alignment Accuracy')).toBeNull();
+        expect(screen.queryByLabelText('Guiding Gain')).toBeNull();
         controlsTab.focus();
         await user.keyboard('{ArrowRight}');
         trackingTabs.getByRole('tab', { name: 'Manual', selected: true });
         await user.keyboard('{ArrowRight}');
         const limitsTab = trackingTabs.getByRole('tab', { name: 'Limits', selected: true });
         expect(document.activeElement).toBe(limitsTab);
-        expect(screen.getByLabelText('Alignment Accuracy')).toBeTruthy();
+        expect(screen.getByLabelText('Guiding Gain')).toBeTruthy();
         expect(screen.getByLabelText('Guiding Gain')).toBeTruthy();
 
         // The shared alignment panel: Alignment table first, Guiding target on the second tab.

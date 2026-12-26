@@ -669,6 +669,7 @@ wayfindinglib/shared/capture_overheads.py,wall_clock_estimate.autofocus_runs,Cou
 wayfindinglib/observatory/performance/focus/focus_drift.py,BOOTSTRAP_SEED,software plumbing
 wayfindinglib/observatory/performance/focus/focus_drift.py,_insufficient.dropped,Count of dropped items; 0 means none
 wayfindinglib/shared/library_inputs.py,SKY_MODEL_CACHE_MAXIMUM_ENTRIES,Plumbing: cache size
+wayfindinglib/shared/run_progress.py,KEPT_SAMPLES,Count of newest setup measurements kept
 wayfindinglib/shared/sky_geometry.py,KASTEN_YOUNG_OFFSET_DEG,Literature airmass constant
 wayfindinglib/shared/sky_geometry.py,KASTEN_YOUNG_POWER,Literature airmass constant
 wayfindinglib/shared/sky_geometry.py,KASTEN_YOUNG_SCALE,Literature airmass constant
@@ -745,8 +746,6 @@ wayfindinglib/drivers/ekos/dbus_client.py,_PIECE_CHARACTERS,size of one piece of
 wayfindinglib/drivers/host_resolver.py,KnownHostAddress.fallback_address.timeout,Timeout or wait; affects only failure handling
 wayfindinglib/drivers/host_resolver.py,KnownHostAddress.resolve.timeout,Timeout or wait; affects only failure handling
 wayfindinglib/drivers/host_resolver.py,_MAX_PENDING_LOOKUPS,Thread concurrency cap
-wayfindinglib/drivers/indi/camera_controller.py,_IMAGE_POLL_SECONDS,Poll interval for image arrival
-wayfindinglib/drivers/indi/camera_driver.py,_IMAGE_WAIT_SLICE_SECONDS,Turn taking between calls to the device session
 wayfindinglib/drivers/indi/clock_state.py,_BAD_ANSWER_SECONDS,Cache lifetime
 wayfindinglib/drivers/indi/clock_state.py,_GOOD_ANSWER_SECONDS,Cache lifetime
 wayfindinglib/drivers/indi/connection_manager.py,ConnectionManager.__init__.port,INDI protocol port
@@ -830,13 +829,6 @@ wayfindinglib/drivers/phd2/phd2_guiding_service.py,PHD2GuidingService.__init__.h
 wayfindinglib/drivers/phd2/phd2_guiding_service.py,PHD2GuidingService.close.timeout_seconds,Timeout or wait; affects only failure handling
 wayfindinglib/drivers/phd2/phd2_guiding_service.py,PHD2GuidingService.stop.timeout_seconds,Timeout or wait; affects only failure handling
 wayfindinglib/drivers/phd2/phd2_guiding_service.py,PHD2GuidingService.stop_guiding.timeout_seconds,Timeout or wait; affects only failure handling
-wayfindinglib/drivers/simulators/guiding_simulator.py,AGGRESSION,simulator stand-in
-wayfindinglib/drivers/simulators/guiding_simulator.py,DRIFT_STEP_ARCSEC,simulator stand-in
-wayfindinglib/drivers/simulators/guiding_simulator.py,MAXIMUM_PULSE_MS,simulator stand-in
-wayfindinglib/drivers/simulators/guiding_simulator.py,MINIMUM_PULSE_MS,simulator stand-in
-wayfindinglib/drivers/simulators/guiding_simulator.py,MOUNT_RESPONSE,simulator stand-in
-wayfindinglib/drivers/simulators/guiding_simulator.py,PULSE_MS_PER_ARCSEC,simulator stand-in
-wayfindinglib/drivers/simulators/guiding_simulator.py,READOUT_SECONDS,simulator stand-in
 wayfindinglib/drivers/simulators/indi_simulator.py,SimulatorIndiInterface.connect.port,INDI protocol port
 wayfindinglib/drivers/simulators/indi_simulator.py,_SimulatedConnectionManager.is_host_resolvable.timeout,Timeout or wait; affects only failure handling
 wayfindinglib/drivers/ssh_port_forward.py,_POLL_SECONDS,Supervisor poll
@@ -863,14 +855,6 @@ wayfindinglib/models/session/equipment_performance.py,_LABEL_WIDTH,Column width 
 wayfindinglib/models/session/guiding_run.py,GUIDING_RUN_SCHEMA_VERSION,software plumbing
 wayfindinglib/observatory/performance/nights/live_status.py,RECENT_EXPOSURE_COUNT,List size for display
 wayfindinglib/observatory/performance/nights/rule_support.py,_SEVERITY_ORDER,Severity ordering
-wayfindinglib/observatory/control/centering.py,CONTINUE_SECONDS,How long a slew just sent is not sent again
-wayfindinglib/observatory/control/centering.py,HAND_OVER_SECONDS,Recognizes two calls that belong together
-wayfindinglib/observatory/control/centering.py,IMAGE_WAIT_SECONDS,Wait timeout; plumbing
-wayfindinglib/observatory/control/centering.py,SETTLE_SECONDS,Decided not tuning in the #175 review (WAY-D139): operational wait after a slew
-wayfindinglib/observatory/control/centering_exposure.py,ARCSEC_PER_RADIAN,unit or physical constant
-wayfindinglib/observatory/control/centering_exposure.py,GAIA_COLLECTING_AREA_M2,Published constant: the light-collecting area of Gaia's telescope (WAY-77)
-wayfindinglib/observatory/control/centering_exposure.py,GAIA_G_ZERO_POINT_ELECTRONS_MAG,Published constant: Gaia's own G zero point (Riello et al. 2021; WAY-77)
-wayfindinglib/observatory/control/centering_exposure.py,ZERO_POINT_CEILING_MARGIN_MAG,Plausibility margin of a physical upper limit; a check on a stored value and not a tuned measurement (WAY-77)
 wayfindinglib/observatory/control/control_records.py,MAXIMUM_BACKLASH_STEPS,Input sanity limit
 wayfindinglib/observatory/control/control_records.py,MAXIMUM_GUIDE_RATE_ARCSEC_PER_SEC,Input sanity limit
 wayfindinglib/observatory/control/control_records.py,MAXIMUM_PLATE_SCALE_ARCSEC_PER_PIXEL,Input sanity limit
@@ -897,10 +881,10 @@ wayfindinglib/observation/execution/night_reading.py,SCHEDULER_PAUSED,Status num
 wayfindinglib/observation/execution/night_reading.py,STAGE_CAPTURING,Status numbers of the telescope program (KStars)
 wayfindinglib/observation/execution/night_reading.py,_FOCUS_LOG_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observation/execution/night_reading.py,_GUIDER_PATIENCE_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
-wayfindinglib/observation/execution/night_reading.py,_JOB_FAILED,Status numbers of the telescope program (KStars)
+wayfindinglib/observation/execution/night_reading.py,JOB_FAILED,Status numbers of the telescope program (KStars)
 wayfindinglib/observation/execution/night_reading.py,_SCHEDULER_IDLE,Status numbers of the telescope program (KStars)
-wayfindinglib/observation/execution/night_reading.py,_SCHEDULER_SHUTDOWN,Status numbers of the telescope program (KStars)
-wayfindinglib/observation/execution/night_reading.py,_STAGE_FOCUSING,Status numbers of the telescope program (KStars)
+wayfindinglib/observation/execution/night_reading.py,SCHEDULER_SHUTDOWN,Status numbers of the telescope program (KStars)
+wayfindinglib/observation/execution/night_reading.py,STAGE_FOCUSING,Status numbers of the telescope program (KStars)
 wayfindinglib/observatory/performance/nights/performance_records.py,query_performance.offset,Pagination start; 0 means from the first row
 wayfindinglib/observatory/control/external_alignment.py,GATHER_SECONDS,Wait that groups records into one write; plumbing
 wayfindinglib/observatory/performance/capture/frame_end_detection.py,COUNTDOWN_JUMP_SECONDS,Plumbing: detection of a clock jump
@@ -911,15 +895,10 @@ wayfindinglib/observatory/performance/guiding/guiding_log_ingestion.py,refit_and
 wayfindinglib/observatory/control/hardware_operations.py,SLEW_DONE_LOOKS,Looks in a row that end a wait; plumbing
 wayfindinglib/observatory/control/hardware_operations.py,SLEW_POLL_SECONDS,Polling interval of a wait; plumbing
 wayfindinglib/observatory/control/hardware_operations.py,SLEW_WAIT_TIMEOUT_SECONDS,Timeout of a wait for the mount; the wait ends with a status
-wayfindinglib/observatory/control/imaging_capture.py,READOUT_SECONDS,Decided not tuning in the #175 review (WAY-D139): operational wait for the readout
-wayfindinglib/observatory/control/imaging_capture.py,capture_frames.count,Frame count; 1 means one frame
-wayfindinglib/observatory/control/imaging_capture.py,capture_frames.delay_s,Delay between frames; 0 means none
 wayfindinglib/observatory/control/imaging_capture.py,check_capture.count,Frame count; 1 means one frame
 wayfindinglib/observatory/control/imaging_capture.py,check_capture.delay_s,Delay between frames; 0 means none
 wayfindinglib/observatory/control/live_guiding.py,HISTORY_LIMIT,History buffer size
-wayfindinglib/observatory/control/live_guiding.py,RETRY_SECONDS,Retry pause between cycles
 wayfindinglib/observatory/control/live_guiding.py,UNRECORDED_LIMIT,Memory limit for guide samples that wait to be stored
-wayfindinglib/observatory/control/live_guiding.py,stop_loop.timeout_s,Wait for a thread to end; plumbing
 wayfindinglib/observatory/performance/nights/live_session_status_task.py,LIVE_SECTION_ITEMS,Reply count cap per section; size only
 wayfindinglib/observatory/performance/nights/live_session_status_task.py,MAXIMUM_STATUS_CHARACTERS,Reply size cap; plumbing
 wayfindinglib/observatory/performance/nights/live_session_status_task.py,get_live_session_status.limit,Row or item cap that callers pass; plumbing
@@ -971,8 +950,8 @@ wayfindinglib/observation/execution/night_darks.py,_CLOSING_SECONDS,"Network ret
 wayfindinglib/observation/execution/ekos_focus.py,_DITHER_PAUSE_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observation/execution/ekos_session.py,_DITHER_PAUSE_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observation/execution/night_reading.py,CAPTURE_DITHERING,Numeric code of an Ekos D-Bus value
-wayfindinglib/observation/execution/night_reading.py,_CONNECTED,Numeric code of an Ekos D-Bus value
-wayfindinglib/observation/execution/night_reading.py,_DARK_PATIENCE_SECONDS,Time until the person is told that no dark comes; stops nothing
+wayfindinglib/observation/execution/night_reading.py,CONNECTED,Numeric code of an Ekos D-Bus value
+wayfindinglib/observation/execution/night_darks.py,_DARK_PATIENCE_SECONDS,Time until the person is told that no dark comes; stops nothing
 wayfindinglib/drivers/phd2/phd2_events.py,FAILED_SETTLE_KEPT_SECONDS,"Time a status is still told after the guider stopped; affects only what is shown"
 wayfindinglib/observation/planning/target_rise.py,first_time_within.ceiling_deg,"Straight up: no upper limit unless the telescope sets one"
 wayfindinglib/models/session/night_session.py,EKOS_TIMED_FIRST_S,"A limit inside Ekos (MIN_RUN_SECS of its scheduler), not ours to tune"
@@ -985,6 +964,16 @@ wayfindinglib/observation/execution/ekos_capture.py,_LINK_SECONDS,"Network retry
 wayfindinglib/observation/execution/ekos_capture.py,_SAVE_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observation/execution/ekos_capture.py,_STALL_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observation/execution/night_closing.py,_TRY_AGAIN_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/observation/execution/ekos_align.py,_LINK_SECONDS,Wait timeout; plumbing
+wayfindinglib/observation/execution/ekos_align.py,_POLL_SECONDS,Poll interval; plumbing
+wayfindinglib/observation/execution/ekos_align.py,_STOP_POLL_SECONDS,Poll interval; plumbing
+wayfindinglib/observation/execution/ekos_align.py,_TRY_SECONDS,Wait timeout; plumbing
+wayfindinglib/observation/execution/ekos_align.py,_SETTLE_SECONDS,Operational wait after a slew
+wayfindinglib/observation/execution/ekos_align.py,_COMPLETE,Number of a state in KStars
+wayfindinglib/observation/execution/ekos_align.py,_ABORTED,Number of a state in KStars
+wayfindinglib/observation/execution/ekos_align.py,_SLEW_TO_TARGET,Number of an action in KStars
+wayfindinglib/observation/execution/ekos_align.py,_USUAL_ACCURACY_ARCSEC,KStars's own default; only used when its setting cannot be read
 wayfindinglib/observatory/control/park_watch.py,_POLL_SECONDS,Time between two looks
 wayfindinglib/observatory/control/park_watch.py,_LONGEST_PARK_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observatory/control/park_watch.py,_TRIES,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/observatory/control/external_alignment.py,LATE_SYNC_SECONDS,Recognizes a sync that the INDI session records late

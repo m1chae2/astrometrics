@@ -27,8 +27,24 @@ from astropy.io import fits
 
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import AstrometricsError, ExternalServiceError, HardwareError
-from wayfindinglib.drivers.ekos import dark_files
+from wayfindinglib.drivers.ekos import dark_files, plan_files
 from wayfindinglib.drivers.ekos.dbus_client import USUAL_CLOSING, Call, DBusTransport
+from wayfindinglib.models.policy.delegation import ObservatoryCapability
+from wayfindinglib.models.session.night_session import NightSessionState
+from wayfindinglib.observation.execution.night_reading import (
+    CAPTURE,
+    CAPTURE_PAUSE_PLANNED,
+    CAPTURE_PAUSED,
+    CONNECTED,
+    EKOS,
+    JOB_ENDED,
+    NightReading,
+    ask,
+    exposure_of,
+    read_property,
+    sequence_of,
+    state_of,
+)
 
 if TYPE_CHECKING:
     from wayfindinglib.observatory.control.context import ControlContext
@@ -43,8 +59,13 @@ __all__ = [
     "HeldDarks",
     "are_saved",
     "close_marker",
+    "darks_are_running",
     "darks_folder",
+    "darks_of",
+    "describe_darks",
+    "end_unattended",
     "expected_level",
+    "finish_darks_here",
     "held_darks",
     "is_waiting",
     "newest_dark",
@@ -472,3 +493,177 @@ def _tasks_of(text: str) -> list[dict]:
         return [task for task in json.loads(text)["tasks"] if isinstance(task, dict)]
     except ValueError, KeyError, TypeError:
         return []
+
+
+_DARK_PATIENCE_SECONDS = 90.0
+"""Time for the first dark on top of its exposure: to cool, and to save."""
+
+
+def darks_of(context: ControlContext, transport: DBusTransport, night: NightReading) -> HeldDarks | None:
+    """Say whether the darks of this night wait to be taken, or are taken.
+
+    A closing that is not the night's end, such as Ekos waiting hours for a
+    later target, is let go on.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the pictures folder.
+    transport : `DBusTransport`
+        Reaches the telescope computer.
+    night : `NightReading`
+        What Ekos says.
+
+    Returns
+    -------
+    held : `HeldDarks` or `None`
+        The darks, when the closing tasks wait for them.
+    """
+    ended = bool(night.jobs) and all(job.get("state") in JOB_ENDED for job in night.jobs)
+    if not (ended or night.current is None):
+        return None
+    held = held_darks(context, transport)
+    if held is None:
+        return None
+    if held.here:
+        status = transport.run([read_property(EKOS, "indiStatus")])[0]
+        is_attended = not status.ok or status.value == CONNECTED
+    else:
+        # The script's mark is left over when KStars was closed during it.
+        is_attended = night.is_active
+    if not is_attended:
+        return None
+    jobs_send = plan_files.send_of(sequence_of(night.jobs[0])) if night.jobs else ""
+    if jobs_send == held.send_id and not ended:
+        folder = PurePosixPath(darks_folder(context))
+        transport.write_files({str(folder / dark_files.GO_ON_NAME): held.send_id})
+        return None
+    context.night_session.darks_send = held.send_id
+    context.night_session.active = True
+    return held
+
+
+def finish_darks_here(context: ControlContext, transport: DBusTransport, mark: str = TAKEN_MARK) -> None:
+    """End a night that the app held for darks itself: disconnect the devices.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the folder of the dark files.
+    transport : `DBusTransport`
+        Reaches the telescope computer.
+    mark : `str`, optional
+        How the wait ended: taken, or given up.
+    """
+    close_marker(transport, darks_folder(context), mark)
+    transport.run([ask(EKOS, "stop")])
+    context.night_session.active = False
+
+
+def end_unattended(context: ControlContext, transport: DBusTransport, *, ekos_is_gone: bool = False) -> bool:
+    """End the wait for darks that nobody waits for any more.
+
+    The script that waits can fail, and Ekos or KStars can close during it.
+    The mark on the telescope computer then tells this and every later app.
+
+    Returns
+    -------
+    is_missed : `bool`
+        Whether darks of this night were not taken.
+    """
+    if outcome(context, transport, ekos_is_gone=ekos_is_gone) != "missed":
+        return False
+    folder = darks_folder(context)
+    may_write = context.delegation_policy().is_authoritative(ObservatoryCapability.CAPTURE_ORCHESTRATION)
+    if may_write and is_waiting(transport, folder):
+        logger.info("Nobody waits for the darks any more, so they count as not taken.")
+        close_marker(transport, folder, SKIPPED_MARK)
+    return True
+
+
+def darks_are_running(transport: DBusTransport) -> bool:
+    """Say whether the capture tool is working through its queue.
+
+    Returns
+    -------
+    is_running : `bool`
+        Whether it says ``Running``.
+    """
+    return transport.run([ask(CAPTURE, "getSequenceQueueStatus")])[0].value == "Running"
+
+
+def describe_darks(
+    context: ControlContext, transport: DBusTransport, night: NightReading, held: HeldDarks
+) -> NightSessionState:
+    """Say how the darks stand, and stop them if the telescope is open.
+
+    Returns
+    -------
+    state : `NightSessionState`
+        ``paused`` while they wait for you, else ``running``.
+    """
+    memory = context.night_session
+    status = transport.run([ask(CAPTURE, "getSequenceQueueStatus")])[0].value
+    if held.here and status == "Complete":
+        finish_darks_here(context, transport)
+        return state_of(context, "done")
+    if status == "Complete" and are_saved(transport, held):
+        # The script ends by itself, and the other closing tasks follow.
+        return state_of(context, "stopping", step="parking")
+    running = night.capture_status != CAPTURE_PAUSED and status == "Running"
+    if running and not memory.darks_judged and not _set_aside_bright_dark(context, transport, held):
+        running = False
+    if not running:
+        message = memory.darks_message or COVER
+        return state_of(context, "paused", step="waiting", target_name=DARKS, message=message)
+    exposure, remaining = exposure_of(transport)
+    message = None
+    if exposure is not None:
+        exposure = exposure.model_copy(update={"filter": "Dark"})
+        if exposure.frames_taken == 0 and memory.darks_started_at is not None:
+            waited = time.monotonic() - memory.darks_started_at
+            if waited > (exposure.exposure_s or 0.0) + _DARK_PATIENCE_SECONDS:
+                message = STUCK
+    return state_of(
+        context,
+        "pausing" if night.capture_status == CAPTURE_PAUSE_PLANNED else "running",
+        step="imaging",
+        target_name=DARKS,
+        exposure=exposure,
+        remaining_s=remaining,
+        message=message,
+    )
+
+
+def _set_aside_bright_dark(context: ControlContext, transport: DBusTransport, held: HeldDarks) -> bool:
+    """Judge the first dark of a start. A bright one stops the darks.
+
+    The bright picture is moved out of the ``Dark`` folder, so that no
+    download files it as a dark. Nothing is deleted.
+
+    Returns
+    -------
+    may_go_on : `bool`
+        `False` when the darks were stopped.
+    """
+    dark = newest_dark(context, transport, held.send_id)
+    if dark is None:
+        return True
+    path, exposure_s, level = dark
+    memory = context.night_session
+    row = next((item for item in held.rows if abs(item.exposure_s - exposure_s) < 0.5), None)
+    expected = None if row is None else expected_level(context, row)
+    memory.darks_judged = True
+    if not is_too_bright(level, expected):
+        return True
+    if not context.delegation_policy().is_authoritative(ObservatoryCapability.CAPTURE_ORCHESTRATION):
+        return True
+    logger.warning(
+        "The dark %s has a level of %.0f ADU; a dark has at most %.0f.", path, level, sum(expected or ())
+    )
+    transport.run([ask(CAPTURE, "abort", "s", "")])
+    memory.darks_rejected.add(path)
+    memory.darks_message = NOT_COVERED
+    rejected = PurePosixPath(darks_folder(context)) / "not-dark" / PurePosixPath(path).name
+    transport.move_file(path, str(rejected))
+    return False

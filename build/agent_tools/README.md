@@ -70,7 +70,6 @@ The top of the output says whether PHD2 is installed, set up and chosen in Ekos,
 | `validate_plate_solution_check.py` | Checks on real frames that a wrong plate solution is found |
 | `telescope_capture/` | `capture.py` runs `on_telescope.py` on the telescope computer; `expected_calls.py` lists what the app asks of KStars |
 | [`plate_solver_study/`](plate_solver_study/README.md) | Compares two plate solvers |
-| [`centering_exposure_study/`](centering_exposure_study/README.md) | Measures how few stars a plate solution needs |
 
 ## Related pages
 

@@ -1,6 +1,6 @@
 """Purpose: `observatory.guiding`, the guide camera, pulses and guider models.
 
-Description: Starts and stops this app's own guide loop, takes guide
+Description: Starts and stops guiding, takes guide
 exposures, computes the pulse that corrects a measured drift and follows
 the guiding going on now (its root-mean-square (RMS) error, through the
 guiding driver the ``guiding_protocol`` setting picks). It runs the
@@ -15,14 +15,9 @@ from typing import Any
 from astrometricslib.exceptions import ConfigurationError, ExternalServiceError
 from astrometricslib.parameters import resolve_parameter
 from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCalibration
-from wayfindinglib.models.session.correction_result import GuidingCorrection
 from wayfindinglib.models.session.guide_exposure_ladder import GuideExposureLadder
 from wayfindinglib.models.session.guiding_run import GuidingRunSummary
 from wayfindinglib.models.session.telemetry import GuidingSpectrumAnalysis
-from wayfindinglib.observatory.control.calibration_routines import (
-    BacklashCalibrationSteps,
-    GuiderCalibrationSteps,
-)
 from wayfindinglib.observatory.control.context import ControlChild
 
 __all__ = ["GuidingControl"]
@@ -34,12 +29,9 @@ class GuidingControl(ControlChild):
     def start(self, *, exposure_s: float | None = None, gain: float | None = None) -> None:
         """Start guiding.
 
-        A telescope with Ekos guides through Ekos: it picks a star, calibrates
-        when it must, and the call returns once the guider guides. The
-        ``simulator`` guiding driver and the built-in test telescope run the
-        app's own loop on a thread instead, which ends by itself if the mount
-        stops tracking. ``observatory.get_status(parts=["guiding"])`` shows
-        the progress.
+        Ekos guides: it picks a star, calibrates when it must, and the call
+        returns once the guider guides.
+        ``observatory.get_status(parts=["guiding"])`` shows the progress.
 
         Owner:
             wayfindinglib.observation.execution.ekos_guide.start
@@ -50,15 +42,16 @@ class GuidingControl(ControlChild):
             Guide exposure length in seconds. The guider's last one when
             omitted.
         gain : `float`, optional
-            Guide camera gain, for the app's own loop only.
+            Not used: Ekos and PHD2 keep their own gain.
 
         Notes
         -----
         Raises `PermissionDeniedError` unless `AUTOGUIDING` is
         `AUTHORITATIVE`; `ConflictError` if a night or a capture owns the
         telescope, the mount is parked, moving or not tracking, an alignment
-        runs, the software on the telescope is closed, or the app's loop runs
-        already; and `HardwareError` if the guider does not come to guide.
+        runs, or the software on the telescope is closed; `HardwareError` if
+        the guider does not come to guide; and `ExternalServiceError` if there
+        is no Ekos to reach.
         """
         from wayfindinglib.observation.execution import ekos_guide
 
@@ -150,155 +143,6 @@ class GuidingControl(ControlChild):
         from wayfindinglib.observatory.control import hardware_operations
 
         return hardware_operations.drain_external_pulses(self._context)
-
-    def _compute_correction(
-        self,
-        comparison_input_id: str,
-        drift_x_px: float,
-        drift_y_px: float,
-        elapsed_guiding_seconds: float | None = None,
-        dec_direction_reversal: bool = False,
-    ) -> GuidingCorrection:
-        """Compute the guide pulse on each axis that corrects a measured drift.
-
-        Computes only; nothing is sent to the mount. The saved periodic
-        error model of the active mount is fed forward automatically.
-
-        Parameters
-        ----------
-        comparison_input_id : `str`
-            Id of the guide frame this correction is for.
-        drift_x_px, drift_y_px : `float`
-            The guide star's measured drift in pixels.
-        elapsed_guiding_seconds : `float`, optional
-            Seconds since this guiding run began, for the periodic error
-            feed-forward.
-        dec_direction_reversal : `bool`, optional
-            Whether this declination pulse reverses the previous one, for
-            the backlash feed-forward.
-
-        Returns
-        -------
-        correction : `GuidingCorrection`
-            The signed pulse on each axis.
-
-        Raises
-        ------
-        ConfigurationError
-            If no guider calibration is saved for the active telescope and
-            camera. Guiding never assumes a default calibration.
-        """
-        from wayfindinglib.observatory.control.guiding_correction import compute_guiding_correction
-
-        calibration = self._context.active_guider_calibration()
-        if calibration is None:
-            raise ConfigurationError("No GuiderCalibration exists for the active telescope/camera pairing")
-        return compute_guiding_correction(
-            comparison_input_id,
-            drift_x_px,
-            drift_y_px,
-            calibration,
-            self._context.correction_config,
-            mount_model=self._context.active_guiding_spectrum_analysis(),
-            elapsed_guiding_seconds=elapsed_guiding_seconds,
-            dec_direction_reversal=dec_direction_reversal,
-        )
-
-    def _run_calibration(
-        self,
-        steps: GuiderCalibrationSteps,
-        calibration_id: str,
-        camera_id: str,
-        telescope_id: str,
-        arcsec_per_pixel: float,
-        ra_pulse_duration_sec: float | None = None,
-        dec_pulse_duration_sec: float | None = None,
-    ) -> GuiderCalibration:
-        """Send a known pulse on each axis, measure the move, and save it.
-
-        Parameters
-        ----------
-        steps : `GuiderCalibrationSteps`
-            The pulse and star-measurement operations to use.
-        calibration_id : `str`
-            Id for the new calibration.
-        camera_id, telescope_id : `str`
-            The equipment pairing the calibration belongs to.
-        arcsec_per_pixel : `float`
-            Guide camera plate scale (``plate_scale_arcsec_per_px`` of the
-            guiding status).
-        ra_pulse_duration_sec, dec_pulse_duration_sec : `float`, optional
-            Length of the test pulse on each axis. `None` works it out from
-            the plate scale and the mount's guide rate.
-
-        Returns
-        -------
-        calibration : `GuiderCalibration`
-            The measured and saved calibration.
-        """
-        from wayfindinglib.observatory.control.calibration_routines import run_guider_calibration
-
-        calibration = run_guider_calibration(
-            steps,
-            calibration_id,
-            camera_id,
-            telescope_id,
-            arcsec_per_pixel,
-            ra_pulse_duration_sec,
-            dec_pulse_duration_sec,
-        )
-        self._save_calibration(calibration)
-        return calibration
-
-    def _run_backlash_calibration(
-        self,
-        steps: BacklashCalibrationSteps,
-        settle_direction: str = "north",
-        reversed_direction: str = "south",
-        settle_pulse_sec: float | None = None,
-        reversal_test_pulse_sec: float | None = None,
-        max_test_pulses: int | None = None,
-        motion_detection_threshold_px: float | None = None,
-    ) -> float:
-        """Measure declination backlash by reversing direction gently.
-
-        Not saved here: fold the result into the mount's periodic error
-        model with `_save_spectrum_analysis`.
-
-        Parameters
-        ----------
-        steps : `BacklashCalibrationSteps`
-            The pulse and star-measurement operations to use.
-        settle_direction, reversed_direction : `str`, optional
-            The direction to settle in, then the opposite direction.
-        settle_pulse_sec : `float`, optional
-            Length of the settling pulse. `None` uses the declared value.
-        reversal_test_pulse_sec : `float`, optional
-            Length of each small probing pulse. `None` uses the declared
-            value.
-        max_test_pulses : `int`, optional
-            Most probing pulses before giving up. `None` uses the declared
-            value.
-        motion_detection_threshold_px : `float`, optional
-            Star movement that counts as the mount responding. `None` uses
-            the declared value.
-
-        Returns
-        -------
-        backlash_estimate_ms : `float`
-            The measured reversal delay in milliseconds.
-        """
-        from wayfindinglib.observatory.control.calibration_routines import run_backlash_calibration
-
-        return run_backlash_calibration(
-            steps,
-            settle_direction,
-            reversed_direction,
-            settle_pulse_sec,
-            reversal_test_pulse_sec,
-            max_test_pulses,
-            motion_detection_threshold_px,
-        )
 
     def _run_exposure_test(
         self,

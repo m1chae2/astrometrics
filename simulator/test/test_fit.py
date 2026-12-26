@@ -29,7 +29,6 @@ from simulator.fit.fitting import (
     GO_TO_SCATTER_SEED,
     MOUNT_MODEL_SIGNS,
     MOUNT_MODEL_ZERO_TERMS,
-    REFERENCE_ZERO_POINT_MAG,
     FitResult,
     fit_values,
 )
@@ -107,7 +106,7 @@ def test_a_star_is_as_bright_as_in_a_real_frame() -> None:
     saturation = _written(result, MAIN_CAMERA, SETTINGS, "SIM_SATURATION")
     assert limiting - saturation == pytest.approx(2.5 * math.log10(65000))
     gain_e_per_adu = setup.main.gain_e_per_adu
-    zero_point = REFERENCE_ZERO_POINT_MAG - 2.5 * math.log10(gain_e_per_adu / 0.783)
+    zero_point = driver_model.REFERENCE_ZERO_POINT_MAG - 2.5 * math.log10(gain_e_per_adu / 0.783)
     sigma = 3.5 / 2.3548
     offsets = np.arange(-12, 13) * 1.915
     profile = np.exp(-(offsets[:, None] ** 2 + offsets[None, :] ** 2) / (2 * sigma**2))

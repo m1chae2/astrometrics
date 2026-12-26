@@ -10,16 +10,13 @@ GuideStep then), and those are not guiding. Only when PHD2 cannot be reached
 (it is not running, or KStars/Ekos guides with its own guider) does the
 driver read the mount's guide pulses instead, through the ``internal``
 driver.
-
-PHD2 runs its own guiding loop, so this driver refuses `run_cycle`.
 """
 
 import logging
 
-from astrometricslib.exceptions import ConflictError
-from wayfindinglib.drivers.interfaces.guiding_driver import GuideCommands, GuidingDriver, GuidingReading
+from wayfindinglib.drivers.interfaces.guiding_driver import GuidingDriver, GuidingReading
 from wayfindinglib.drivers.phd2.phd2_guiding_service import PHD2GuidingService
-from wayfindinglib.models.session.telemetry import GuidingSample, GuidingSampleSource
+from wayfindinglib.models.session.telemetry import GuidingSampleSource
 
 __all__ = ["Phd2GuidingDriver"]
 
@@ -144,15 +141,3 @@ class Phd2GuidingDriver(GuidingDriver):
         if self._phd2.is_reachable():
             return GuidingReading(samples=[], source=None)
         return fallback_reading
-
-    async def run_cycle(
-        self, exposure_s: float, gain: float | None, commands: GuideCommands
-    ) -> GuidingSample | None:
-        """Refuse: PHD2 runs its own guiding loop.
-
-        Raises
-        ------
-        ConflictError
-            Always.
-        """
-        raise ConflictError("PHD2 runs its own guiding loop. Start guiding in PHD2.")

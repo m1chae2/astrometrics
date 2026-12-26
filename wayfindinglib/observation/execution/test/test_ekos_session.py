@@ -56,6 +56,7 @@ from wayfindinglib.observation.execution import (
     night_closing,
     night_darks,
     night_reading,
+    night_state,
     schedule_run,
 )
 from wayfindinglib.observation.planning import observation_records, planning_context
@@ -123,6 +124,7 @@ class FakeEkos:
             "DitherFrames": 5,
             "DitherPixels": 2.0,
             "DitherSettle": 0,
+            "RememberJobProgress": False,
         }
         self.shutter: dict[str, list[str]] = {"shutterfulCCDs": []}
         self.camera_name = "ZWO CCD ASI533MM Pro"
@@ -249,7 +251,10 @@ class FakeEkos:
         """
         name = re.search(r"<Name>(.*?)</Name>", block).group(1)
         sequence = re.search(r"<Sequence>(.*?)</Sequence>", block).group(1)
-        return {"name": name, "sequence": f"file://{sequence}", "state": 0, "stage": 0}
+        # As the real Ekos, which gives "--" for what it does not know and
+        # never a completion time for a plan like ours.
+        times = {"startupTime": "--", "stopTime": "--", "completionTime": "--"}
+        return {"name": name, "sequence": f"file://{sequence}", "state": 0, "stage": 0, **times}
 
     def _answer(self, call: Call) -> Reply:
         """Answer one call.
@@ -1736,7 +1741,8 @@ def test_the_wait_goes_on_into_the_next_day(rig: Rig, monkeypatch: pytest.Monkey
     """The afternoon after, it is the same session and Resume still works."""
     _hold(rig)
     tomorrow = observing_night_id(time.time() + 86400.0)
-    monkeypatch.setattr(night_reading, "_tonight", lambda: tomorrow)
+    monkeypatch.setattr(night_reading, "tonight_id", lambda: tomorrow)
+    monkeypatch.setattr(night_state, "tonight_id", lambda: tomorrow)
     monkeypatch.setattr(schedule_run, "current_night", lambda now: tomorrow)
     rig.observatory = rig.restart()
 
@@ -2068,7 +2074,7 @@ def test_darks_that_do_not_begin_are_told(rig: Rig, monkeypatch: pytest.MonkeyPa
     _hold(rig)
     rig.observatory.start(rig.package)
     none_yet = NightSessionExposure(filter="L", exposure_s=60.0, frames_taken=0, frames_planned=20)
-    monkeypatch.setattr(night_reading, "_exposure", lambda _transport: (none_yet, 9.0))
+    monkeypatch.setattr(night_darks, "exposure_of", lambda _transport: (none_yet, 9.0))
     assert rig.state().message is None
 
     rig.observatory._context.night_session.darks_started_at -= 151.0
@@ -2272,7 +2278,13 @@ def sizes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ekos_dither, "guide_pixels", lambda context, pixels: round(pixels * 0.3, 2))
 
 
-_YOURS = {"DitherEnabled": False, "DitherFrames": 5, "DitherPixels": 2.0, "DitherSettle": 0}
+_YOURS = {
+    "DitherEnabled": False,
+    "DitherFrames": 5,
+    "DitherPixels": 2.0,
+    "DitherSettle": 0,
+    "RememberJobProgress": False,
+}
 """The fake's options before a night."""
 
 
@@ -2307,6 +2319,7 @@ def test_the_largest_size_serves_the_night_and_stop_gives_yours_back(rig: Rig, s
         "DitherFrames": 2,
         "DitherPixels": 1.5,
         "DitherSettle": 6,
+        "RememberJobProgress": False,
     }
     rig.observatory.stop()
     assert rig.ekos.options == _YOURS
@@ -3216,3 +3229,81 @@ def test_no_filter_leaves_the_wheel_alone() -> None:
     """A request with no filter turns no wheel."""
     assert ekos_session._filter_name(FilterType.NONE) is None
     assert ekos_session._filter_name(FilterType.OIII) == "OIII"
+
+
+def _set_start(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> object:
+    """Send tonight with the second target at a set start.
+
+    Returns
+    -------
+    schedule : `ObservationSchedule`
+        The schedule sent.
+    """
+    # The night's hours are not what is tested, and a test runs at any time.
+    monkeypatch.setattr(observation_records, "_refuse_time_outside_the_night", lambda *_: None)
+    schedule = rig.tonight()
+    rig.planner.observations.update(
+        schedule.observations[1], timing="START_AT", timing_at=datetime.now(UTC) + timedelta(seconds=30)
+    )
+    rig.observatory.start(schedule)
+    return schedule
+
+
+def _sequences(rig: Rig) -> list[str]:
+    """Give the sequence of each job that Ekos holds.
+
+    Returns
+    -------
+    names : `list` [`str`]
+        The file names, in order.
+    """
+    return [job["sequence"].rsplit("/", 1)[1] for job in rig.ekos.jobs]
+
+
+def test_a_job_that_a_set_start_can_break_off_has_a_copy_after_it(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With its count of saved pictures, and the ordinary start."""
+    _set_start(rig, monkeypatch)
+
+    first, fixed, copy = _sequences(rig)
+    assert first == copy != fixed
+    schedule = next(text for path, text in rig.ekos.files.items() if path.endswith(".esl"))
+    jobs = schedule.split("<Job>")[1:]
+    assert "<Condition>ASAP</Condition>" in jobs[2] and "Focus</Step>" not in jobs[2]
+    assert rig.ekos.options["RememberJobProgress"] is True
+
+
+def test_no_set_start_no_copy(rig: Rig) -> None:
+    """The schedule and your option stay as they were."""
+    rig.observatory.start(rig.tonight())
+
+    assert len(set(_sequences(rig))) == len(rig.ekos.jobs) == 2
+    assert rig.ekos.options["RememberJobProgress"] is False
+
+
+@pytest.mark.parametrize("copy_fails", [False, True])
+def test_a_broken_off_target_fails_only_when_its_copy_does_too(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, copy_fails: bool
+) -> None:
+    """One card, and no word while the copy has still to run."""
+    schedule = _set_start(rig, monkeypatch)
+    rig.ekos.jobs[0]["state"], rig.ekos.current = 5, 1
+    if copy_fails:
+        rig.ekos.jobs[2]["state"] = 5
+
+    rig.state()
+
+    shown = _shown(rig, schedule)
+    assert len(shown) == 2
+    assert (shown[0].status == "incomplete") == copy_fails
+
+
+def test_skip_takes_a_target_and_its_copy_out(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only the target with the set start is sent again."""
+    _set_start(rig, monkeypatch)
+    rig.ekos.current = 0
+
+    rig.observatory.skip()
+
+    assert len(rig.ekos.jobs) == 1

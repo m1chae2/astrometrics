@@ -16,7 +16,7 @@ from wayfindinglib.api.planner import Planner
 from wayfindinglib.drivers.butler import DiskButler, PlanRecords
 from wayfindinglib.models.planning.observation import ObservationPlan
 from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredSchedule
-from wayfindinglib.observation.execution import ekos_session, night_reading
+from wayfindinglib.observation.execution import ekos_session, night_counts
 from wayfindinglib.observatory.control import remote_sync
 from wayfindinglib.shared import observation_reading
 from wayfindinglib.shared.remaining_time import TelescopeNight
@@ -97,7 +97,7 @@ def control(butler: DiskButler) -> SimpleNamespace:
 def test_the_counts_the_telescope_reports_are_kept_and_grow_only(butler: DiskButler) -> None:
     """One write when there is news, none when there is not."""
     context = control(butler)
-    night_reading._store_counts(context, NIGHT, "send-1", {"a": {0: (3, 2)}, "b": {0: (9, 9)}})
+    night_counts._store_counts(context, NIGHT, "send-1", {"a": {0: (3, 2)}, "b": {0: (9, 9)}})
 
     item = stored(butler)
     assert (item.telescope_rows, item.telescope_send, item.telescope_settled, item.revision) == (
@@ -110,7 +110,7 @@ def test_the_counts_the_telescope_reports_are_kept_and_grow_only(butler: DiskBut
     assert stored(butler, "b").telescope_rows == {}
     assert butler.writes == 1
 
-    night_reading._store_counts(context, NIGHT, "send-1", {"a": {0: (3, 1)}})
+    night_counts._store_counts(context, NIGHT, "send-1", {"a": {0: (3, 1)}})
     assert stored(butler).telescope_rows == {0: 2}
     assert butler.writes == 1
 
@@ -138,7 +138,7 @@ def test_a_skip_is_stored_with_tonights_observations_of_the_target(butler: DiskB
 def test_counts_are_given_back_after_a_download_once_the_night_is_over(butler: DiskButler) -> None:
     """Not while the telescope still has the night."""
     context = control(butler)
-    night_reading._store_counts(context, NIGHT, "send-1", {"a": {0: (3, 3)}})
+    night_counts._store_counts(context, NIGHT, "send-1", {"a": {0: (3, 3)}})
     context.night_session.reading = TelescopeNight(NIGHT, {"M 81": (3, 3)}, "M 81")
     remote_sync._settle_counts(context, ["M 81"])
     assert stored(butler).telescope_rows == {0: 3}

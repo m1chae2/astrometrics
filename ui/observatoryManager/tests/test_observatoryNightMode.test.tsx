@@ -190,7 +190,7 @@ describe('Observatory Manager night mode', () => {
         // The other Telescope Control tabs are greyed with the same reason.
         const telescopeTabs = within(screen.getByRole('tablist', { name: 'Telescope control groups' }));
         await user.click(telescopeTabs.getByRole('tab', { name: 'Limits' }));
-        expect((screen.getByLabelText('Alignment Accuracy') as HTMLInputElement).disabled).toBe(true);
+        expect((screen.getByLabelText('Guiding Gain') as HTMLInputElement).disabled).toBe(true);
         expect(((await screen.findByRole('button', { name: 'Apply safety limits' })) as HTMLButtonElement).disabled).toBe(true);
         await user.click(telescopeTabs.getByRole('tab', { name: 'Mount' }));
         // Slew to Target is off, and a target can still be picked for later.

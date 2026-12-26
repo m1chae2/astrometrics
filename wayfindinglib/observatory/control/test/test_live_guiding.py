@@ -1,4 +1,4 @@
-"""Purpose: Tests for live guiding: the drivers, the RMS, and the guide loop.
+"""Purpose: Tests for live guiding: the drivers and the RMS.
 
 Description: Covers the pieces that replaced the backend's guiding
 service:
@@ -11,29 +11,20 @@ service:
 - `poll` adds the samples to the monitor, computes the RMS error and stores
   nothing; `record_new_samples` stores them labelled with their source
   (pulse estimates are never stored as measurements);
-- `run_loop` with the ``simulator`` driver sends its pulses through the
-  delegation-checked pulse command, stops when asked or when tracking is
-  lost, and does not start when the mount does not track;
 - the driver registry offers the three protocols.
 """
 
-import asyncio
-import threading
-import time
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
-import numpy as np
 import pytest
 
-from astrometricslib.exceptions import ConfigurationError, ConflictError
 from wayfindinglib.drivers.indi.guiding_driver import IndiGuidingDriver, samples_from_pulses
-from wayfindinglib.drivers.interfaces.guiding_driver import GuideCommands, GuidingReading
+from wayfindinglib.drivers.interfaces.guiding_driver import GuidingReading
 from wayfindinglib.drivers.interfaces.registry import build_guiding_driver_registry
 from wayfindinglib.drivers.phd2.guiding_driver import Phd2GuidingDriver
 from wayfindinglib.drivers.phd2.phd2_events import SettlingSample
-from wayfindinglib.drivers.simulators.guiding_simulator import SimulatedGuidingDriver
 from wayfindinglib.models.session.telemetry import GuidingSample
 from wayfindinglib.observatory.control import hardware_operations, live_guiding
 
@@ -190,132 +181,9 @@ def test_an_idle_guider_adds_nothing(mount: dict) -> None:
     context.records.record_guiding_samples.assert_not_called()
 
 
-def test_the_simulator_loop_guides_until_stopped(mount: dict) -> None:
-    """The simulated loop exposes, sends gated pulses, and is not recorded."""
-    driver = SimulatedGuidingDriver(IndiGuidingDriver(_session([])), random_source=np.random.default_rng(4))
-    context = _context(driver)
-    stop = threading.Event()
-    cycles = {"count": 0}
-
-    def sleep(seconds: float) -> None:
-        """Count exposures; stop after five.
-
-        Parameters
-        ----------
-        seconds : `float`
-            Ignored.
-        """
-        cycles["count"] += 1
-        if cycles["count"] >= 5:
-            stop.set()
-
-    live_guiding.run_loop(context, stop, exposure_s=2.0, gain=10.0, sleep=sleep)
-
-    status = context.live_guiding.status()
-    assert len(status.history) == 5
-    assert mount["exposures"] == [(2.0, 10.0)] * 5
-    assert all(direction in ("north", "south", "east", "west") for direction, _ in mount["pulses"])
-    assert status.exposure_s == pytest.approx(2.0)
-    assert status.stats.rms_total > 0
-    context.records.record_guiding_samples.assert_not_called()
-
-
-def test_the_loop_does_not_start_without_tracking(mount: dict) -> None:
-    """A mount that never tracks refuses the loop with `ConflictError`."""
-    mount["tracking"] = ["Idle"]
-    context = _context(SimulatedGuidingDriver(IndiGuidingDriver(_session([]))))
-
-    with pytest.raises(ConflictError, match="not tracking"):
-        live_guiding.run_loop(context, threading.Event(), sleep=lambda seconds: None)
-    assert context.live_guiding.running is False
-
-
-def test_the_loop_stops_when_tracking_is_lost(mount: dict) -> None:
-    """Three cycles in a row without tracking end the loop."""
-    mount["tracking"] = ["Tracking", "Idle", "Idle", "Idle"]
-    context = _context(SimulatedGuidingDriver(IndiGuidingDriver(_session([]))))
-
-    live_guiding.run_loop(context, threading.Event(), sleep=lambda seconds: None)
-
-    assert context.live_guiding.running is False
-    assert mount["exposures"] == []
-
-
-def test_phd2_and_internal_refuse_to_run_the_loop() -> None:
-    """PHD2 runs its own loop; the internal guider cannot measure the star."""
-    commands = GuideCommands(expose=lambda s, g: True, pulse=lambda d, ms: True, sleep=lambda s: None)
-    with pytest.raises(ConflictError):
-        asyncio.run(
-            Phd2GuidingDriver(MagicMock(), IndiGuidingDriver(MagicMock())).run_cycle(1.0, None, commands)
-        )
-    with pytest.raises(ConfigurationError):
-        asyncio.run(IndiGuidingDriver(MagicMock()).run_cycle(1.0, None, commands))
-
-
 def test_the_registry_offers_the_three_protocols() -> None:
     """The guiding protocol setting can name phd2, internal or simulator."""
     assert set(build_guiding_driver_registry()) == {"phd2", "internal", "simulator"}
-
-
-def _loop_context(driver: Any, authoritative: bool = True) -> SimpleNamespace:
-    """Build a context that can start and stop this app's guide loop.
-
-    Parameters
-    ----------
-    driver : `GuidingDriver`
-        The guiding driver.
-    authoritative : `bool`, optional
-        Whether the policy lets `AUTOGUIDING` act.
-
-    Returns
-    -------
-    context : `types.SimpleNamespace`
-        The parts of a `ControlContext` `start_loop` and `stop_loop` use.
-    """
-    context = _context(driver)
-    context.delegation_policy = lambda: SimpleNamespace(is_authoritative=lambda capability: authoritative)
-    context.guide_loop_lock = threading.Lock()
-    context.guide_loop_thread = None
-    context.guide_loop_stop = None
-    return context
-
-
-def test_start_loop_runs_on_a_thread_until_stop_loop(mount: dict) -> None:
-    """The loop starts at once, refuses a second start; stop ends it."""
-    context = _loop_context(SimulatedGuidingDriver(IndiGuidingDriver(_session([]))))
-
-    live_guiding.start_loop(context, exposure_s=0.01, sleep=lambda seconds: time.sleep(0.01))
-    assert context.live_guiding.running is True
-    with pytest.raises(ConflictError, match="already running"):
-        live_guiding.start_loop(context, sleep=lambda seconds: None)
-
-    live_guiding.stop_loop(context)
-    assert not context.guide_loop_thread.is_alive()
-    assert context.live_guiding.running is False
-
-
-def test_start_loop_refuses_at_once_without_tracking(mount: dict) -> None:
-    """A mount that does not track refuses before any thread starts."""
-    mount["tracking"] = ["Idle"]
-    context = _loop_context(SimulatedGuidingDriver(IndiGuidingDriver(_session([]))))
-
-    with pytest.raises(ConflictError, match="not tracking"):
-        live_guiding.start_loop(context, sleep=lambda seconds: None)
-    assert context.guide_loop_thread is None
-
-
-def test_monitor_mode_refuses_start_and_stop(mount: dict) -> None:
-    """Without `AUTOGUIDING` authority neither call does anything."""
-    from astrometricslib.exceptions import PermissionDeniedError
-
-    context = _loop_context(SimulatedGuidingDriver(IndiGuidingDriver(_session([]))), authoritative=False)
-
-    with pytest.raises(PermissionDeniedError):
-        live_guiding.start_loop(context, sleep=lambda seconds: None)
-    with pytest.raises(PermissionDeniedError):
-        live_guiding.stop_loop(context)
-    assert context.guide_loop_thread is None
-    assert mount["exposures"] == []
 
 
 def _reading(time: float, dra: float, ddec: float) -> GuidingSample:
@@ -354,13 +222,11 @@ def test_long_guide_exposures_are_one_run(mount: dict) -> None:
 
 
 def test_the_gain_is_the_cameras_while_another_program_guides(mount: dict) -> None:
-    """Unknown stays unknown; the app's own loop reports the gain it uses."""
+    """Unknown stays unknown."""
     monitor = live_guiding.LiveGuidingMonitor()
 
     assert monitor.status().gain is None
     assert monitor.status(camera_gain=50.0).gain == pytest.approx(50.0)
-    monitor.start(1.0, 20.0)
-    assert monitor.status(camera_gain=50.0).gain == pytest.approx(20.0)
 
 
 def test_settling_samples_do_not_count_in_the_guiding_error() -> None:

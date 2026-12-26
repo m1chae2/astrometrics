@@ -13,7 +13,10 @@ from astrometricslib.exceptions import ExternalServiceError, HardwareError
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
 from wayfindinglib.observation.execution import ekos_focus
 from wayfindinglib.observation.execution.ekos_focus import refocus
-from wayfindinglib.observation.execution.night_reading import last_focus, temperature_change_since_focus
+from wayfindinglib.observation.execution.night_reading import (
+    last_focus,
+    temperature_change_since_focus,
+)
 from wayfindinglib.observation.execution.test.test_ekos_session import Rig, rig
 from wayfindinglib.observatory.performance.nights import performance_records
 

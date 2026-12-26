@@ -15,7 +15,6 @@ from astrometricslib.parameters import (
     TunedParameter,
     resolve_parameter,
 )
-from wayfindinglib.observatory.control import live_guiding
 from wayfindinglib.observatory.performance.focus import focus_drift, focus_model_tasks
 from wayfindinglib.observatory.performance.guiding.processing import (
     measure_exposure_feasibility,
@@ -34,9 +33,6 @@ CONVERTED: list[tuple[TunedParameter, float | int]] = [
     (measure_exposure_feasibility._MINIMUM_WINDOWS, 10),
     (measure_guiding_performance.MINIMUM_SAMPLES_PER_RUN, 20),
     (focus_model_tasks.MINIMUM_TEMPERATURE_SPAN_C, 3.0),
-    (live_guiding.TRACKING_CHECKS, 5),
-    (live_guiding.TRACKING_RETRY_SECONDS, 0.5),
-    (live_guiding.LOST_TRACKING_LIMIT, 3),
 ]
 
 

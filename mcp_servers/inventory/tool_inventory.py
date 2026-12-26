@@ -161,7 +161,7 @@ def _rule(pattern: str, tool_class: str, confidence: str, reason: str) -> Classi
 CLASSIFICATION_RULES = (
     # Exact names first: these tools are known cases.
     _rule(
-        r"^observatory_(mount_stop|safety_execute_safe_state)$",
+        r"^observatory_mount_stop$",
         "safe-stop",
         "high",
         "Stops motion or secures the equipment.",

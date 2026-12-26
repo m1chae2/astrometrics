@@ -14,7 +14,7 @@ import pytest
 from astrometricslib.exceptions import ExternalServiceError
 from wayfindinglib.drivers.phd2.guiding_driver import Phd2GuidingDriver
 from wayfindinglib.drivers.phd2.phd2_guiding_service import PHD2GuidingService
-from wayfindinglib.observatory.control import hardware_operations, live_guiding, observing_run
+from wayfindinglib.observatory.control import hardware_operations, observing_run
 
 
 @pytest.fixture
@@ -29,7 +29,6 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     commands: list[str] = []
     monkeypatch.setattr(hardware_operations, "require_authoritative", lambda context, capability: None)
     monkeypatch.setattr(hardware_operations, "stop_own_capture", lambda context: commands.append("camera"))
-    monkeypatch.setattr(live_guiding, "stop_loop", lambda context: commands.append("guide loop"))
     monkeypatch.setattr(hardware_operations, "park", lambda context: commands.append("park"))
     return commands
 
@@ -55,7 +54,7 @@ def test_a_park_stops_phd2_first(sent: list[str]) -> None:
     session = client.open_session.return_value.__enter__.return_value
     session.stop_capture.side_effect = lambda timeout: sent.append("PHD2")
     observing_run.stop_run(_context(client), park=True)
-    assert sent == ["camera", "guide loop", "PHD2", "park"]
+    assert sent == ["camera", "PHD2", "park"]
 
 
 def test_a_silent_phd2_does_not_prevent_the_park(sent: list[str]) -> None:

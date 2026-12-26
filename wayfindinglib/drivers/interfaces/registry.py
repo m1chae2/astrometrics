@@ -134,7 +134,7 @@ def build_guiding_driver_registry() -> dict[str, type[GuidingDriver]]:
 
     Keyed by the active telescope's ``guiding_protocol``: ``"phd2"``
     (PHD2 guides), ``"internal"`` (KStars/Ekos guides the mount itself)
-    or ``"simulator"`` (a stand-in guide loop).
+    or ``"simulator"`` (the pulses a simulated mount received).
 
     Returns
     -------

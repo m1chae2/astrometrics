@@ -9,7 +9,6 @@ library's place.
 import contextlib
 import threading
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -18,7 +17,7 @@ import pytest
 from astrometricslib import AppConfiguration, FilterType
 from astrometricslib.exceptions import ConflictError, HardwareError, PermissionDeniedError
 from astrometricslib.jobs import registered_job
-from backend.services.observatory import plan_service, session_rules, setup_clock, target_imaging_executor
+from backend.services.observatory import plan_service, session_rules, target_imaging_executor
 from backend.services.observatory.session_rules import (
     SessionState,
     is_locked_command,
@@ -26,7 +25,6 @@ from backend.services.observatory.session_rules import (
     session_phase,
     step_label,
 )
-from backend.services.observatory.setup_clock import SetupClock
 from backend.services.observatory.target_imaging_executor import (
     TargetImagingExecutor,
     _frames_left,
@@ -522,19 +520,6 @@ def test_a_session_refuses_changes_of_tonight(method: str, params: dict[str, Any
         executor.refuse_if_locked(method, params)
 
 
-def test_the_night_totals_count_the_measured_setup() -> None:
-    """Once a target's setup was timed, the targets to come include it."""
-    clock = SetupClock()
-    assert clock.time_left_s(["M 81", "M 13"], 0.0) == pytest.approx(840.0)
-    clock.observe("M 81", "moving", 0.0)
-    clock.observe("M 81", "guiding", 60.0)
-    clock.observe("M 81", "imaging", 100.0)
-    clock.observe("M 81", "guiding", 130.0)
-    assert clock.time_left_s(["M 81", "M 13"], 200.0) == pytest.approx(100.0)
-    clock.observe("M 13", "moving", 200.0)
-    assert clock.time_left_s(["M 13"], 230.0) == pytest.approx(70.0)
-
-
 def test_the_session_adds_up_tonight() -> None:
     """Both apps read the same totals from the session."""
     schedule = _schedule()
@@ -571,7 +556,6 @@ def test_the_night_totals_leave_out_what_the_night_left_behind() -> None:
         )
 
     executor = SimpleNamespace(
-        _setup_clock=SimpleNamespace(observe=lambda *a: None, time_left_s=lambda *a: None),
         _schedule_read=(0.0, datetime.now(UTC)),
     )
     observations = [
@@ -584,22 +568,6 @@ def test_the_night_totals_leave_out_what_the_night_left_behind() -> None:
     totals = TargetImagingExecutor._night_totals(executor, SessionState(state="running"), observations)
 
     assert totals["night_left_s"] == pytest.approx(60.0)
-
-
-def test_the_setup_times_are_kept_for_the_next_night(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The first target's longer time, with calibration, is known at once."""
-    path = tmp_path / "setup.json"
-    clock = SetupClock(path)
-    clock.observe("M 27", "moving", 0.0)
-    clock.observe("M 27", "imaging", 600.0)
-    clock.observe("M 57", "moving", 1000.0)
-    clock.observe("M 57", "imaging", 1100.0)
-
-    monkeypatch.setattr(setup_clock, "observing_night_id", lambda _now: "2999-01-01")
-    later = SetupClock(path)
-    later.observe(None, None, 0.0)
-
-    assert later.time_left_s(["M 1", "M 2"], 0.0) == pytest.approx(700.0)
 
 
 @pytest.mark.parametrize(
@@ -631,7 +599,9 @@ def test_no_time_is_left_while_the_mount_parks() -> None:
         remaining=SimpleNamespace(time_s=30.0),
     )
     executor = SimpleNamespace(
-        _setup_clock=SimpleNamespace(observe=lambda *a: None, time_left_s=lambda ids, now: 240.0 * len(ids)),
+        _schedule=SimpleNamespace(
+            night_events=[SimpleNamespace(kind="setup", state="next", duration_s=240.0, end_utc=None)]
+        ),
         _schedule_read=(0.0, datetime.now(UTC)),
     )
     state = SessionState(state="running", step="parking")
@@ -702,13 +672,6 @@ def test_a_telescope_another_program_runs_is_no_message() -> None:
     assert executor.get_status()["message"] is None
 
 
-def test_observations_of_one_target_in_a_row_are_set_up_once() -> None:
-    """They are one job; the same target later in the night has its own."""
-    ids = ["M 57", "M 57", "M 57", "M 81", "M 57"]
-
-    assert SetupClock().times_s(ids, 0.0) == [540.0, 0.0, 0.0, 300.0, 300.0]
-
-
 def test_only_darks_left_take_only_their_time() -> None:
     """A finished target adds nothing, and darks need no move."""
     row = SimpleNamespace(frames_taken=5, frames_planned=5)
@@ -727,7 +690,6 @@ def test_only_darks_left_take_only_their_time() -> None:
         remaining=SimpleNamespace(time_s=30.0, exposures=[SimpleNamespace(frames_taken=0, frames_planned=1)]),
     )
     executor = SimpleNamespace(
-        _setup_clock=SetupClock(),
         _schedule=SimpleNamespace(night_darks=[SimpleNamespace(exposure_s=30.0, count=1, frames_taken=0)]),
         _schedule_read=(0.0, datetime.now(UTC)),
     )
@@ -940,7 +902,9 @@ def test_the_time_left_ends_where_the_last_event_of_the_schedule_ends() -> None:
         event : `SimpleNamespace`
             The parts that the totals read.
         """
-        return SimpleNamespace(kind=kind, end_utc=now + timedelta(minutes=minutes))
+        return SimpleNamespace(
+            kind=kind, state="next", duration_s=None, end_utc=now + timedelta(minutes=minutes)
+        )
 
     schedule = _schedule()
     schedule.observations[0].plan = SimpleNamespace(exposures=[object()], exposure_s=600.0)

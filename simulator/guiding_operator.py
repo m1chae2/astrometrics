@@ -75,6 +75,20 @@ FIND_STAR_ATTEMPTS = 3
 FIND_STAR_RETRY_SECONDS = 5.0
 #: Seconds the calibration and the first settle may take together.
 GUIDE_WAIT_SECONDS = 900.0
+#: Seconds PHD2 may go without a calibration or guide step before the operator
+#: gives up. A calibration step takes a few seconds. A calibration cleared by
+#: another program while it runs sends no more steps and never ends.
+STALL_SECONDS = 60.0
+#: The events that show PHD2 is getting on with calibrating or guiding.
+PROGRESS_EVENTS = frozenset({
+    "StartCalibration",
+    "Calibrating",
+    "CalibrationComplete",
+    "StartGuiding",
+    "Settling",
+    "GuideStep",
+})
+STALLED_DETAIL = "PHD2 stopped sending calibration steps; another program may have cleared its calibration."
 #: The settle limits handed to PHD2: stay within this many pixels for this
 #: many seconds, and give up after the timeout.
 SETTLE_PIXELS = 1.5
@@ -332,13 +346,29 @@ def _guide_and_settle(
     Returns
     -------
     outcome : `GuidingOutcome`
-        ``guiding`` when PHD2 settled, else ``failed`` with the reason.
+        ``guiding`` when PHD2 settled, else ``failed`` with the reason. It
+        fails early when PHD2 sends no step for `STALL_SECONDS`.
     """
     mark = session.event_count
     session.guide(SETTLE_PIXELS, SETTLE_SECONDS, settle_timeout_seconds, recalibrate=recalibrate)
-    settled = session.wait_for_event("SettleDone", mark, wait_seconds)
-    if settled is None:
-        return GuidingOutcome(FAILED, "PHD2 did not finish calibrating and settling in time.")
+    seen = mark
+    now = time.monotonic()
+    deadline, last_step = now + wait_seconds, now
+    while True:
+        settled = session.wait_for_event("SettleDone", mark, min(POLL_SECONDS, STALL_SECONDS))
+        if settled is not None:
+            break
+        arrived = session.events_since(seen)
+        seen += len(arrived)
+        now = time.monotonic()
+        if any(event.get("Event") in PROGRESS_EVENTS for event in arrived):
+            last_step = now
+        elif now - last_step >= STALL_SECONDS:
+            return GuidingOutcome(FAILED, STALLED_DETAIL)
+        if now >= deadline:
+            return GuidingOutcome(FAILED, "PHD2 did not finish calibrating and settling in time.")
+        # A closed connection answers at once, so do not spin on it.
+        time.sleep(min(0.05, STALL_SECONDS))
     if settled.get("Status", 0) != 0:
         return GuidingOutcome(FAILED, f"PHD2 could not settle: {settled.get('Error', 'no reason given')}.")
     return GuidingOutcome(GUIDING, "PHD2 calibrated and settled; it guides.")

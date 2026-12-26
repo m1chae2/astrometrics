@@ -251,3 +251,11 @@ def test_a_dither_needs_the_guider(
     rig.state()
     assert rig.ekos.options["DitherEnabled"] is False
     assert rig.ekos.options["DitherFrames"] == 5
+
+
+def test_without_ekos_a_picture_is_refused(rig: Rig, camera: Camera, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The built-in test telescope takes no pictures of its own."""
+    monkeypatch.setattr(ekos_capture, "transport_for", lambda _context: None)
+
+    with pytest.raises(ExternalServiceError, match="cannot be reached"):
+        _capture(rig, 1.0)

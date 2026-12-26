@@ -24,7 +24,7 @@ INTERNAL_GUIDING_PROTOCOL = "internal"
 """Guiding run by KStars/Ekos, which pulses the mount itself over INDI."""
 
 SIMULATOR_GUIDING_PROTOCOL = "simulator"
-"""A simulated guide loop, for testing without hardware."""
+"""A simulated mount's pulses, for testing without hardware."""
 
 STELLARMATE_TRANSFER_DRIVER = "stellarmate"
 """File transfer from a StellarMate telescope computer."""

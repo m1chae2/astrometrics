@@ -37,7 +37,6 @@ from astrometricslib import FilterType, SkyPosition
 from astrometricslib.exceptions import (
     AstrometricsError,
     ConfigurationError,
-    ConflictError,
     HardwareError,
     InvalidArgumentError,
     NotFoundError,
@@ -485,6 +484,34 @@ def slew(
     )
 
 
+TRACK_MODES = {"sun": "SOLAR", "moon": "LUNAR"}
+"""The bodies that mounts have a speed of their own for."""
+
+
+@keeps_request_time
+def slew_to(
+    context: ControlContext,
+    destination: Target | StellarObject | SkyCoord,
+    *,
+    solar_filter: bool = False,
+) -> None:
+    """Slew the mount to a destination, without centering it.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the mount driver, the policy and the target catalog.
+    destination : `Target`, `StellarObject` or `SkyCoord`
+        Where to point. A target named after the Sun, the Moon or a planet
+        means its position now.
+    solar_filter : `bool`, optional
+        Whether the person confirmed that a solar filter is attached.
+    """
+    body = (solar_system_body(destination) or "").strip().lower()
+    position = resolve_destination(context, destination)
+    slew(context, position, solar_filter=solar_filter, track_mode=TRACK_MODES.get(body, "SIDEREAL"))
+
+
 SLEW_WAIT_TIMEOUT_SECONDS = 300.0
 """The longest `wait_for_slew_end` waits for a slew to end, in seconds."""
 
@@ -590,6 +617,7 @@ def park(context: ControlContext) -> None:
     """
     require_authoritative(context, ObservatoryCapability.MOUNT_CONTROL)
     stop_own_capture(context)
+    context.motion_stop.set(by_park=True)
     context.mount_commands += 1
     _require_accepted(_run_sync(context.mount_driver.park()), "park")
     context.park_watch.begin(context)
@@ -971,19 +999,15 @@ def abort_exposure(context: ControlContext) -> bool:
 
 
 def stop_own_capture(context: ControlContext) -> bool:
-    """Stop the capture run this app started, and abort its exposure.
+    """Stop the capture run this app started.
 
-    The run is asked to stop first, then the camera is told to abort. If
-    this app has no run going, nothing is sent to the camera: a run started
-    by another program (Ekos, for example) is never touched. A camera that
-    cannot abort is logged, not raised, so a slew or park that called this
-    still goes ahead; the run has already been told to stop and takes no
-    more frames.
+    The run tells Ekos, which takes the pictures. A run started by another
+    program (Ekos, for example) is never touched.
 
     Parameters
     ----------
     context : `ControlContext`
-        Supplies the list of runs and the camera driver.
+        Supplies the list of runs.
 
     Returns
     -------
@@ -991,18 +1015,9 @@ def stop_own_capture(context: ControlContext) -> bool:
         `True` if a run was going and was asked to stop, `False` if none
         was going.
     """
-    exposes_itself = context.capture_runs.exposes_itself()
-    if not context.capture_runs.request_stop():
-        return False
-    if not exposes_itself:
-        # The run tells Ekos, which would take an abort of the camera from
-        # elsewhere for a fault.
-        return True
-    try:
-        abort_exposure(context)
-    except Exception:  # a failed abort must not block the move that called this
-        logger.warning("The camera did not accept the abort for the stopped capture run.", exc_info=True)
-    return True
+    # The run tells Ekos, which would take an abort of the camera from
+    # elsewhere for a fault.
+    return context.capture_runs.request_stop()
 
 
 def stop_capture(context: ControlContext) -> None:
@@ -1155,73 +1170,6 @@ def enclosure_state(context: ControlContext) -> EnclosureState:
         The current state (`UNKNOWN` if the driver cannot tell).
     """
     return _run_sync(context.enclosure_driver.get_state())
-
-
-def open_enclosure(context: ControlContext) -> bool:
-    """Open the enclosure. Requires `OBSERVATORY_SAFETY`.
-
-    Opening implies no mount motion, so there is no position check. The
-    matching rule (the mount may leave park only when the enclosure is
-    open) is checked when the mount is commanded.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the enclosure driver and the policy.
-
-    Returns
-    -------
-    success : `bool`
-        Whether the open command was issued and confirmed.
-    """
-    require_authoritative(context, ObservatoryCapability.OBSERVATORY_SAFETY)
-    return _run_sync(context.enclosure_driver.open())
-
-
-def close_enclosure(context: ControlContext) -> bool:
-    """Close the enclosure, refusing if the mount is not clear of it.
-
-    Requires `OBSERVATORY_SAFETY`, then checks that the mount is parked
-    within the enclosure's clearance tolerance. Closing on a mount outside
-    that envelope is the damage this check prevents.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the drivers, the enclosure record and the policy.
-
-    Returns
-    -------
-    success : `bool`
-        Whether the close command was issued and confirmed.
-
-    Raises
-    ------
-    ConfigurationError
-        If no `Enclosure` is configured.
-    HardwareError
-        If the mount position is not known.
-    ConflictError
-        If the mount is outside the clearance envelope of the park position.
-    """
-    from wayfindinglib.observatory.control.enclosure_control import can_close_enclosure
-
-    require_authoritative(context, ObservatoryCapability.OBSERVATORY_SAFETY)
-
-    enclosure = context.active_enclosure()
-    if enclosure is None:
-        raise ConfigurationError("Cannot close enclosure: no Enclosure is configured")
-
-    mount = _run_sync(context.mount_driver.get_status())
-    mount_altitude_deg = _parse_dms_degrees(mount.altitude)
-    mount_azimuth_deg = _parse_dms_degrees(mount.azimuth)
-    if mount_altitude_deg is None or mount_azimuth_deg is None:
-        raise HardwareError("Close refused: mount position is not currently known")
-    if not can_close_enclosure(enclosure, mount_altitude_deg, mount_azimuth_deg):
-        raise ConflictError(
-            "Close refused: mount is not within the configured clearance envelope of the park position"
-        )
-    return _run_sync(context.enclosure_driver.close())
 
 
 def _parse_dms_degrees(dms_string: str) -> float | None:

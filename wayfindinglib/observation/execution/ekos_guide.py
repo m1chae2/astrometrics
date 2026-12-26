@@ -6,9 +6,6 @@ guider when it must, and guides. The call returns once the guider guides, or
 fails and says why. `stop` aborts it. During a night Ekos guides by itself,
 so a start is refused then.
 
-The app's own guide loop (`observatory.control.live_guiding`) serves the
-built-in test telescope and the ``simulator`` guiding driver, which have no
-Ekos.
 """
 
 from __future__ import annotations
@@ -19,19 +16,22 @@ from typing import TYPE_CHECKING
 
 from astrometricslib.exceptions import AstrometricsError, ConflictError, ExternalServiceError, HardwareError
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
+from wayfindinglib.observation.execution.night_darks import (
+    darks_of,
+)
 from wayfindinglib.observation.execution.night_reading import (
     ALIGN,
     CAPTURE,
     EKOS,
     GUIDE,
+    UNREACHABLE,
     ask,
-    darks_of,
     is_open,
     look,
     read_property,
     transport_for,
 )
-from wayfindinglib.observatory.control import hardware_operations, live_guiding
+from wayfindinglib.observatory.control import hardware_operations
 
 if TYPE_CHECKING:
     from wayfindinglib.drivers.ekos.dbus_client import DBusTransport
@@ -40,9 +40,6 @@ if TYPE_CHECKING:
 __all__ = ["start", "stop"]
 
 logger = logging.getLogger(__name__)
-
-_APP_GUIDER = "simulator"
-"""The ``guiding_protocol`` of the app's own guide loop."""
 
 _CONNECTED = 2
 """Ekos's number for devices that are connected."""
@@ -93,8 +90,7 @@ def start(context: ControlContext, exposure_s: float | None = None, gain: float 
     exposure_s : `float`, optional
         Guide exposure length in seconds. The guider's own when omitted.
     gain : `float`, optional
-        Guide camera gain, for the app's own loop only: Ekos and PHD2 keep
-        their own.
+        Not used: Ekos and PHD2 keep their own gain.
 
     Raises
     ------
@@ -102,17 +98,17 @@ def start(context: ControlContext, exposure_s: float | None = None, gain: float 
         With what to do first, or if the guiding was stopped meanwhile.
     HardwareError
         If the guider did not come to guide.
+    ExternalServiceError
+        If there is no Ekos to reach.
 
     Notes
     -----
-    Raises `PermissionDeniedError` in monitor mode and `ExternalServiceError`
-    when the telescope computer does not answer.
+    Raises `PermissionDeniedError` in monitor mode.
     """
-    transport = _ekos(context)
-    if transport is None:
-        live_guiding.start_loop(context, exposure_s, gain)
-        return
     hardware_operations.require_authoritative(context, ObservatoryCapability.AUTOGUIDING)
+    transport = transport_for(context)
+    if transport is None:
+        raise ExternalServiceError(UNREACHABLE, report="status")
     status = _require_free(context, transport)
     if status in _GUIDES:
         return
@@ -163,11 +159,10 @@ def stop(context: ControlContext) -> None:
     Raises `PermissionDeniedError` in monitor mode, in which the app sends
     nothing.
     """
-    transport = _ekos(context)
-    if transport is None:
-        live_guiding.stop_loop(context)
-        return
     hardware_operations.require_authoritative(context, ObservatoryCapability.AUTOGUIDING)
+    transport = transport_for(context)
+    if transport is None:
+        return
     if not is_open(transport):
         context.night_session.guide_stops += 1
         return
@@ -178,20 +173,6 @@ def stop(context: ControlContext) -> None:
     # Ekos has no guide tool before it first starts: nothing guides then.
     if not reply.ok and transport.run([read_property(GUIDE, "status")])[0].ok:
         raise HardwareError("The guider did not stop. Stop it in the telescope's software.")
-
-
-def _ekos(context: ControlContext) -> DBusTransport | None:
-    """Give the way to Ekos, when Ekos is what guides here.
-
-    Returns
-    -------
-    transport : `DBusTransport` or `None`
-        `None` for the app's own guide loop.
-    """
-    telescope = context.active_telescope()
-    if telescope is not None and getattr(telescope, "guiding_protocol", None) == _APP_GUIDER:
-        return None
-    return transport_for(context)
 
 
 def _require_free(context: ControlContext, transport: DBusTransport) -> int:

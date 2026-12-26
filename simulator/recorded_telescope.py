@@ -6,9 +6,8 @@ were read from the real telescope computer (KStars 3.8.3) on 25 December 2026
 with ``build/agent_tools/telescope_capture``, except where a line names
 another source. Change a value only from a newer record.
 
-`EKOS_OPTIONS` holds the options of Ekos that change how a night goes. They
-are not used at a start: ``python -m simulator.ekos_options`` puts them into
-the KStars used for development.
+`EKOS_OPTIONS` holds the options of Ekos that change how a night goes. Each
+start writes them into its KStars (`simulator.ekos_options`).
 """
 
 __all__ = [

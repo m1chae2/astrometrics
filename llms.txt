@@ -72,7 +72,7 @@ Paths are relative to the repository root. The documentation site has seven grou
 - [Wayfinding models](wayfindinglib/models/README.md): observations, packages, framing and camera noise.
 - Observation planning. Code: wayfindinglib/api/planner/, wayfindinglib/observation/planning/.
 - Observation execution. Code: wayfindinglib/observation/execution/.
-- Observatory control, safety and the safe state. Code: wayfindinglib/observatory/control/, wayfindinglib/drivers/.
+- Observatory control and safety. Code: wayfindinglib/observatory/control/, wayfindinglib/drivers/.
 - [Session analysis](wayfindinglib/observatory/performance/README.md): guiding and image-quality analysis of past nights.
 - [Result quality](wayfindinglib/observatory/performance/RESULT_QUALITY.md): the sky model, the forecast behind the suggestions, the time between exposures and the findings of a night.
 - [Quality models](wayfindinglib/models/quality/README.md): the shapes of a statement and a rule.

@@ -149,7 +149,6 @@ class _FakeClient:
     """A fake INDI client that records BLOB modes and counts images."""
 
     def __init__(self) -> None:
-        self.image_arrivals = 0
         self.modes: list[tuple[int, str, str]] = []
 
     def setBLOBMode(self, mode: int, device_name: str, property_name: str) -> None:  # ruff: ignore[invalid-function-name]
@@ -169,47 +168,6 @@ class _NamedDevice(_FakeDevice):
             The fake camera's name.
         """
         return "CCD Simulator"
-
-
-def test_image_reception_sets_the_blob_mode_for_ccd1() -> None:
-    """Turning reception on asks for BLOBs; off sets them to never."""
-    from wayfindinglib.drivers.indi.pyindi_compatibility import PyIndi
-
-    client = _FakeClient()
-    controller = CameraController(client=client)
-    device = _NamedDevice({})
-
-    assert controller.set_image_reception(device, True) is True
-    assert controller.set_image_reception(device, False) is True
-    assert controller.set_image_reception(None, True) is False
-    assert client.modes == [
-        (PyIndi.B_ALSO, "CCD Simulator", "CCD1"),
-        (PyIndi.B_NEVER, "CCD Simulator", "CCD1"),
-    ]
-
-
-def test_wait_for_new_image_ignores_a_frame_from_before_reception() -> None:
-    """A frame held in CCD1 from before reception is not returned."""
-    client = _FakeClient()
-    client.image_arrivals = 3
-    controller = CameraController(client=client)
-    device = _NamedDevice({"CCD1": _FakeBlobVector([_FakeBlobElement(b"old")])})
-    controller.set_image_reception(device, True)
-
-    assert controller.wait_for_new_image(device, 0.2) is None
-
-
-def test_wait_for_new_image_returns_the_frame_that_arrives() -> None:
-    """A frame that arrives after reception was enabled is returned."""
-    import threading
-
-    client = _FakeClient()
-    controller = CameraController(client=client)
-    device = _NamedDevice({"CCD1": _FakeBlobVector([_FakeBlobElement(b"new")])})
-    controller.set_image_reception(device, True)
-    threading.Timer(0.15, lambda: setattr(client, "image_arrivals", 1)).start()
-
-    assert controller.wait_for_new_image(device, 3.0) == b"new"
 
 
 class _FakeNumber:

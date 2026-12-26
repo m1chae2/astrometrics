@@ -356,14 +356,17 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "simulator/test/test_steps.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # starts small sleeping Python programs in list form
 "simulator/test/test_device_settings.py" = ["suspicious-subprocess-import"] # builds the finished-process objects of a fake INDI tool; starts nothing
 "simulator/test/test_fit_live.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path", "print"] # reads INDI properties with indi_getprop in list form (127.0.0.1 only) from a temporary world; with `-s` it reports the closure numbers
-"simulator/test/test_alignment_live.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path", "print"] # starts the real indiserver in list form and asks flatpak whether Siril is installed, in a temporary world on 127.0.0.1; with `-s` it reports the alignment outcome
 "simulator/test/test_motion_gate_live.py" = ["print", "invalid-function-name", "suspicious-non-cryptographic-random-usage"] # with `-s` it reports the lowest altitude; PyIndi's own callback names; a seeded choice of commands
 "simulator/test/test_real_mount_live.py" = ["print", "suspicious-non-cryptographic-random-usage"] # with `-s` it reports the lowest altitude; a seeded choice of commands
 "simulator/test/test_real_mount_guiding_live.py" = ["print"] # with `-s` it reports the guiding outcome
 "simulator/test/test_status_reads_live.py" = ["invalid-function-name"] # PyIndi's own callback name
 "simulator/test/indi_server_support.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # starts the real indiserver and calls indi_getprop in list form, on 127.0.0.1 only
+"simulator/test/test_ekos_align_live.py" = ["print"] # with `-s` it reports the offsets and the seconds
+"simulator/test/test_kstars_live.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # logs in to the simulated telescope computer with its own ssh, in list form
 "simulator/test/test_world_setup.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # starts real indiserver processes and calls indi_setprop and indi_getprop in list form, on 127.0.0.1 only
 "simulator/test/test_observatory.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # runs the supervisor, `sleep` and `pgrep` in list form
+"simulator/ekos_options.py" = ["hardcoded-sql-expression"] # table and column names are constants of this file
+"simulator/kstars_launch.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # asks the desktop bus with busctl in list form
 "simulator/library_copy.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path", "print", "hardcoded-sql-expression"] # table names come from the copy itself; list-form fuse-overlayfs and fusermount3; also a command-line program
 "simulator/connection_guard.py" = ["suspicious-subprocess-import", "start-process-with-partial-path"] # list-form call of `ss`, read only
 "backend/app_client.py" = ["suspicious-url-open-usage"] # the address is the local backend's, from its own settings
@@ -439,8 +442,6 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "build/agent_tools/plate_solver_study/judge.py" = ["banned-api"] # measures saved plate solutions with the private detector, refit and Gaia cache reader, as the study records; no public call takes an outside solution
 "build/agent_tools/plate_solver_study/corner_check.py" = ["banned-api"] # reads the private Gaia cache copy, as judge.py does
 "build/agent_tools/plate_solver_study/run_solvers.py" = ["banned-api", "subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # list-form solve-field and flatpak calls; reads the private solve-field fit statistics
-"build/agent_tools/centering_exposure_study/solver_needs.py" = ["banned-api"] # calls the app's private Siril solve and reads the camera profile, as the study records; no public call solves a weakened copy
-"build/agent_tools/centering_exposure_study/validate_calculator.py" = ["banned-api"] # reads the private Gaia tile cache and the calculator's own functions, as the study records
 "build/linux/siril_gpu/siril_gpu_setup.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # list-form flatpak, pip and nvidia-smi calls only, no shell
 "astrometricslib/conftest.py" = ["module-import-not-at-top-of-file"] # sys.modules mocking/config patching must precede import
 "backend/tests/conftest.py" = ["module-import-not-at-top-of-file"] # sys.modules mocking/config patching must precede import
@@ -886,6 +887,7 @@ protected_modules = [
 allowed_importers = [
     "wayfindinglib.api.observatory.guiding",
     "wayfindinglib.api.observatory.imaging",
+    "wayfindinglib.api.observatory.mount",
     "wayfindinglib.api.observatory.observatory",
     "wayfindinglib.observation.execution",
     "wayfindinglib.observation.execution.**",

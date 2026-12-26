@@ -57,6 +57,16 @@ from wayfindinglib.observation.execution import (
     night_darks,
     schedule_run,
 )
+from wayfindinglib.observation.execution.night_counts import (
+    forget_counts,
+    keep_counts,
+    mark_left_out,
+)
+from wayfindinglib.observation.execution.night_darks import (
+    darks_are_running,
+    darks_of,
+    finish_darks_here,
+)
 from wayfindinglib.observation.execution.night_reading import (
     ALIGN,
     CAPTURE,
@@ -78,21 +88,17 @@ from wayfindinglib.observation.execution.night_reading import (
     ask,
     close_watch,
     current_index,
-    darks_are_running,
-    darks_of,
-    finish_darks_here,
     focused_tonight,
-    forget_counts,
     is_open,
-    keep_counts,
     look,
-    mark_focus_pause,
-    mark_left_out,
     open_guider,
     read_property,
-    read_state,
     sequence_of,
     transport_for,
+)
+from wayfindinglib.observation.execution.night_state import (
+    mark_focus_pause,
+    read_state,
 )
 from wayfindinglib.observation.planning.target_rise import first_time_within, lowest_altitude_deg
 from wayfindinglib.observatory.control import hardware_operations, observing_run
@@ -676,19 +682,26 @@ def start(
             (row.dither_every for target in targets for row in target.exposures if row.dither_every > 0),
             default=None,
         )
-        ekos_dither.apply(
+        schedule = list(files)[-1]
+        has_copies = plan_files.job_count(files[schedule]) > len(targets)
+        applied = ekos_dither.apply(
             context,
             transport,
             ekos_dither.guide_pixels(context, size) if size else None,
             ekos_dither.settle_seconds(context, transport, size) if size else None,
             every_n_frames=every,
+            count_saved=has_copies,
         )
+        if has_copies and not applied:
+            # A copy would then take its target's pictures all over again.
+            files[schedule] = plan_files.without_copies(files[schedule])
+            transport.write_files({schedule: files[schedule]})
         if darks:
             ekos_shutter.say_covered(context, transport)
         # A night of the Sun or the Moon alone keeps their pace.
         if any(target.target_id.casefold() not in ("sun", "moon") for target in targets):
             hardware_operations.follow_the_stars(context)
-        _load_and_start(transport, list(files)[-1], len(targets))
+        _load_and_start(transport, schedule, plan_files.job_count(files[schedule]))
         context.night_session.active = True
         if enabled is not None:
             # Only now is your own setting in Ekos again.
@@ -804,6 +817,25 @@ def _connect(transport: DBusTransport) -> None:
             return
         time.sleep(_WAIT_SECONDS)
     raise HardwareError("The telescope's devices did not connect.")
+
+
+def open_and_connect(transport: DBusTransport, night: NightReading) -> None:
+    """Open Ekos and connect its devices, for work outside a night.
+
+    Parameters
+    ----------
+    transport : `DBusTransport`
+        Reaches the telescope computer.
+    night : `NightReading`
+        What Ekos says now.
+
+    Notes
+    -----
+    Raises `ConflictError` if Ekos does not open, and `HardwareError` if the
+    devices do not connect.
+    """
+    _open_ekos(transport, night)
+    _connect(transport)
 
 
 def _connect_for_night(context: ControlContext, transport: DBusTransport, night: NightReading) -> bool:
@@ -1434,7 +1466,7 @@ def stop_night(context: ControlContext, park: bool = False) -> None:
 def _store_skip(context: ControlContext, target_id: str, job: dict[str, Any]) -> None:
     """Keep with the observations of a job that you skipped its target.
 
-    Their counts are kept already (`night_reading.keep_counts`).
+    Their counts are kept already (`night_counts.keep_counts`).
 
     Parameters
     ----------
@@ -1514,10 +1546,11 @@ def skip_target(context: ControlContext) -> None:
     sequence = sequence_of(night.current or {})
     if plan_files.target_id_of(sequence) is None:
         raise ConflictError("This night was not started from this app, so no target can be skipped.")
+    # A target and its copy share a sequence, so both go.
     keep = {
         PurePosixPath(sequence_of(job)).name
-        for place, job in enumerate(night.jobs)
-        if place != index and job.get("state") not in JOB_ENDED
+        for job in night.jobs
+        if sequence_of(job) != sequence and job.get("state") not in JOB_ENDED
     }
     skipped = str(plan_files.target_id_of(sequence))
     if not context.night_session.solar_confirmed:
@@ -1546,9 +1579,8 @@ def skip_target(context: ControlContext) -> None:
         # The new send uses the same folder.
         mark_focus_pause(transport, night, paused=False)
     needs_focus = not focused_tonight(context, transport)
-    transport.write_files({
-        schedule: plan_files.keep_jobs(transport.read_file(schedule), keep, focus=needs_focus)
-    })
+    kept = plan_files.keep_jobs(transport.read_file(schedule), keep, focus=needs_focus)
+    transport.write_files({schedule: kept})
     _store_skip(context, skipped, night.current or {})
     mark_left_out(context, skipped, "was skipped")
     if context.night_session.focus_lock.locked() or night.focus_status in FOCUS_BUSY:
@@ -1557,7 +1589,7 @@ def skip_target(context: ControlContext) -> None:
         context.night_session.ending = True
         try:
             _end(transport)
-            _load_and_start(transport, schedule, len(keep))
+            _load_and_start(transport, schedule, plan_files.job_count(kept))
         finally:
             context.night_session.ending = False
     except (AstrometricsError, OSError, ValueError) as error:

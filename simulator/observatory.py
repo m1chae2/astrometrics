@@ -59,6 +59,8 @@ from pathlib import Path
 from typing import Any
 
 from simulator import (
+    ekos_options,
+    kstars_launch,
     library_copy,
     mount_driver,
     observatory_guard,
@@ -85,6 +87,8 @@ from simulator.settings import (
 
 logger = logging.getLogger(__name__)
 
+#: The guide telescope's aperture when the settings do not name one.
+DEFAULT_GUIDE_APERTURE_MM = 32.0
 #: The programs the INDI side needs.
 REQUIRED_PROGRAMS = (
     "indiserver",
@@ -660,6 +664,10 @@ class SimulatedObservatory:
         (``--capture app``), and `start` empties the stand-in picture and
         staging folders first, so the session starts like a new night.
         `False` (default, the TPM harness) keeps the driver's own loop.
+    kstars : `bool`, optional
+        `True` starts KStars too, as it is open at the telescope
+        (`simulator.kstars_launch`). When it cannot run, only the log says so.
+        Default `False`.
     """
 
     def __init__(
@@ -682,10 +690,14 @@ class SimulatedObservatory:
         backend_port: int | None = None,
         fitted_settings_path: Path | None = None,
         capture_by_app: bool = False,
+        kstars: bool = False,
     ) -> None:
         """Keep the settings; nothing runs yet."""
         self.root = root
         self.capture_by_app = capture_by_app
+        self.kstars = kstars
+        #: The home folder whose KStars is used. A test gives another one.
+        self.kstars_home = Path.home()
         self.kind = kind
         self.indi_port = indi_port
         self.phd2_port = phd2_port
@@ -904,7 +916,12 @@ class SimulatedObservatory:
             if self.is_ready():
                 return
             with self._lock:
-                dead = [name for name, process in self._processes.items() if process.poll() is not None]
+                # Without KStars the telescope still works; no night can start.
+                dead = [
+                    name
+                    for name, process in self._processes.items()
+                    if name != "kstars" and process.poll() is not None
+                ]
             if dead:
                 raise SimulationUnavailableError(f"The simulator process {', '.join(dead)} ended early.")
             time.sleep(0.1)
@@ -917,6 +934,7 @@ class SimulatedObservatory:
         log_name: str | None = None,
         extra_environment: Mapping[str, str] | None = None,
         unset_environment: Iterable[str] = (),
+        folder: Path | None = None,
     ) -> None:
         """Start one stand-in under the supervisor.
 
@@ -932,6 +950,8 @@ class SimulatedObservatory:
             Variables for this process only (the INDI server's own ``HOME``).
         unset_environment : `~collections.abc.Iterable` [`str`], optional
             Variables this process must not inherit.
+        folder : `pathlib.Path`, optional
+            The folder it runs in. Default: the repository.
         """
         logs = self.root / "logs"
         logs.mkdir(parents=True, exist_ok=True)
@@ -950,7 +970,7 @@ class SimulatedObservatory:
             stdout=log_file,
             stderr=subprocess.STDOUT,
             env=environment,
-            cwd=repository,
+            cwd=folder or repository,
         )
         log_file.close()
         self._processes[name] = process
@@ -1038,6 +1058,10 @@ class SimulatedObservatory:
                 phd2_command += ["--log", str(GUIDE_LOG_FIXTURE), "--stats", str(stats / "phd2_stats.json")]
             self._launch("phd2", phd2_command, "mock_phd2.log")
         self._wait_listening((self.indi_port, self.phd2_port))
+        if self.kstars:
+            reason = self._start_kstars()
+            if reason is not None:
+                logger.warning("KStars was not started: %s. A night cannot start.", reason)
         if self.kind is SimulationKind.REPLAY:
             self._launch(
                 "driver",
@@ -1117,7 +1141,7 @@ class SimulatedObservatory:
         port = choose_free_port()
         bus_address = os.environ.get("DBUS_SESSION_BUS_ADDRESS") or f"unix:path=/run/user/{os.getuid()}/bus"
         telescope_ssh.write_server(self.root, self.standin_home, port, self.phd2_port, bus_address)
-        telescope_ssh.link_ekos_folders(self.standin_home)
+        telescope_ssh.link_ekos_folders(self.standin_home, self.kstars_home)
         self._launch("ssh", telescope_ssh.server_command(self.root), "telescope_ssh.log")
         self._wait_listening((port,))
         telescope_ssh.write_client(self.root, port, self.bin_directory / "ssh")
@@ -1346,6 +1370,102 @@ class SimulatedObservatory:
             except subprocess.TimeoutExpired:
                 process.kill()
         return "PHD2 did not open its port (see logs/phd2.log)"
+
+    def _launch_kstars(self) -> subprocess.Popen:
+        """Start KStars with the settings as they are.
+
+        Returns
+        -------
+        process : `subprocess.Popen`
+            Its supervisor.
+        """
+        self._launch(
+            "kstars",
+            kstars_launch.kstars_command(self.root),
+            "kstars.log",
+            kstars_launch.kstars_environment(self.kstars_home),
+            kstars_launch.UNSET_VARIABLES,
+            # Its crash reporter writes where it is started.
+            self.root,
+        )
+        return self._processes["kstars"]
+
+    def _end_kstars(self) -> None:
+        """End KStars, and what it left, before the simulator ends."""
+        process = self._processes.pop("kstars", None)
+        if process is None:
+            return
+        process.terminate()
+        try:
+            process.wait(timeout=10.0)
+        except subprocess.TimeoutExpired:
+            process.kill()
+
+    def _start_kstars(self) -> str | None:
+        """Write KStars's settings and start it for this telescope.
+
+        Returns
+        -------
+        reason : `str` or `None`
+            `None` when it answers on the desktop bus. Otherwise why it does
+            not run, in a few words.
+        """
+        reason = kstars_launch.why_not()
+        if reason is not None:
+            return reason
+        folder = self.kstars_home / telescope_ssh.FLATPAK_FOLDER
+        ekos_options.write_first_settings(folder)
+        if not kstars_launch.make_first_files(
+            self._launch_kstars, self._end_kstars, folder / ekos_options.DATABASE_FILE
+        ):
+            return "it did not make its database (see logs/kstars.log)"
+        ekos_options.write_setup(folder, self._ekos_setup(), kstars_launch.notification_list())
+        # These ports decide which telescope KStars commands.
+        listening = {port for port in (self.indi_port, self.phd2_port) if is_listening(port)}
+        wrong = ekos_options.wrong_ports(folder, listening)
+        if wrong:
+            return f"its profile names another telescope ({'; '.join(wrong)})"
+        process = self._launch_kstars()
+        environment = kstars_launch.kstars_environment(self.kstars_home)
+        if kstars_launch.wait_until(
+            lambda: kstars_launch.is_on_bus(environment),
+            lambda: process.poll() is None,
+            kstars_launch.START_WAIT_SECONDS,
+        ):
+            return None
+        self._end_kstars()
+        return "it did not answer on the desktop bus (see logs/kstars.log)"
+
+    def _ekos_setup(self) -> ekos_options.EkosSetup:
+        """Describe this telescope for KStars, from the world's settings.
+
+        Returns
+        -------
+        setup : `~simulator.ekos_options.EkosSetup`
+            The ports, the mount, the site and the optics.
+        """
+        settings = load_world_settings(self.config_path)
+        latitude, longitude, elevation = site_from_world(settings)
+        name = settings.get("Observatory.Telescope", {}).get("active_telescope", "")
+        telescope = {
+            **dict(FALLBACK_TELESCOPE_KEYS),
+            **settings.get(f"Observatory.Telescope.{name}", {}),
+        }
+        focal_length = float(telescope["focal_length_mm"])
+        scope = settings.get("Observatory.GuideScope", {}).get("active_guide_scope", "")
+        guide_scope = settings.get(f"Observatory.GuideScope.{scope}", {})
+        return ekos_options.EkosSetup(
+            indi_port=self.indi_port,
+            phd2_port=self.phd2_port,
+            mount=self.mount_device,
+            latitude=latitude,
+            longitude=longitude,
+            elevation=elevation,
+            focal_length_mm=focal_length,
+            aperture_mm=focal_length / float(telescope["focal_ratio"]),
+            guide_focal_length_mm=self._guide_optics()[0],
+            guide_aperture_mm=float(guide_scope.get("aperture_mm") or DEFAULT_GUIDE_APERTURE_MM),
+        )
 
     def _stage_replay(self) -> None:
         """Copy the chosen night's files into the simulator root.

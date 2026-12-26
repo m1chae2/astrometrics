@@ -28,7 +28,7 @@ Local times are changed to universal time. A damaged line is skipped, and the re
 
 | File | Purpose |
 | --- | --- |
-| `plan_files.py` | Writes the schedule and exposure files of a night |
+| `plan_files.py` | Writes the schedule and exposure files of a night; a job that a set start can break off gets a copy that finishes it |
 | `dark_files.py` | Writes the files that hold a night open for its dark frames |
 | `dbus_client.py` | Calls Ekos on this computer, or on the telescope computer over SSH |
 | `analyze_log_parser.py` | Reads the analyze log of a session |

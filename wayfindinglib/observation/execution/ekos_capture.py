@@ -38,11 +38,14 @@ from astrometricslib.jobs import get_current_job, registered_job
 from wayfindinglib.drivers.ekos import plan_files
 from wayfindinglib.models.session.capture_result import CaptureResult
 from wayfindinglib.observation.execution import ekos_dither
+from wayfindinglib.observation.execution.night_darks import (
+    darks_of,
+)
 from wayfindinglib.observation.execution.night_reading import (
     CAPTURE,
     EKOS,
+    UNREACHABLE,
     ask,
-    darks_of,
     is_open,
     look,
     open_guider,
@@ -213,6 +216,8 @@ def capture(
     ConflictError
         If Ekos is closed, not connected or busy, no library target is in
         view, or a dither is asked for without guiding.
+    ExternalServiceError
+        If there is no Ekos to reach.
 
     Notes
     -----
@@ -220,12 +225,10 @@ def capture(
     without such a filter; and `HardwareError` if Ekos gives up, or fewer
     pictures are found than were asked for.
     """
+    imaging_capture.check_capture(context, exposure_s, count, None, dither or False, delay_s)
     transport = transport_for(context)
     if transport is None:
-        return imaging_capture.capture_frames(
-            context, exposure_s, count=count, filter_name=filter_name, dither=dither or False, delay_s=delay_s
-        )
-    imaging_capture.check_capture(context, exposure_s, count, None, dither or False, delay_s)
+        raise ExternalServiceError(UNREACHABLE, report="status")
     _require_free(context, transport)
     target_id = _target_in_view(context)
     slot = _wheel_name(context, filter_name)
@@ -253,7 +256,7 @@ def capture(
     path = str(PurePosixPath(pictures) / ".astrometrics-plans" / "capture.esq")
     memory = context.night_session
     with registered_job(job_type="capture", target_id=target_id):
-        stop_flag = context.capture_runs.begin(by_ekos=True)
+        stop_flag = context.capture_runs.begin()
         # It also keeps the night's readers from giving the settings back.
         memory.dither_sending = True
         try:

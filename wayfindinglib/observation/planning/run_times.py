@@ -73,6 +73,9 @@ class Job:
     """What the move and calibration of the one being taken took, once done."""
     awaits_first: bool = False
     """Whether the one being taken has no picture yet."""
+    ekos_start: datetime | None = None
+    """When Ekos says its move is to begin, for one that waits. It takes the
+    place of the start worked out here, and orders the jobs Ekos names."""
 
 
 @dataclass(frozen=True)
@@ -203,6 +206,12 @@ def place(
     if due:
         earliest = cursor
     start = _ready(job, earliest, is_running=is_running or job.timing == "START_AT", is_dark=is_dark_then)
+    # Ekos knows when it will begin, though never before what is under way is
+    # done. Why it waits is then only said where the wait worked out here
+    # explains it.
+    told = None if job.ekos_start is None else max(cursor, job.ekos_start)
+    explained = told is None or (start is not None and start >= told - WAIT_WORTH_SAYING)
+    start = start if told is None else told
     if start is None:
         return None, cursor
     pictures_from = start + setup
@@ -211,7 +220,7 @@ def place(
         pictures_from = max(pictures_from, job.timing_at)
     end = pictures_from + timedelta(seconds=job.exposures_s)
     wait_kind = None
-    if start - cursor >= WAIT_WORTH_SAYING:
+    if explained and start - cursor >= WAIT_WORTH_SAYING:
         if fixed is not None and start == fixed:
             wait_kind = "start_time"
         else:
@@ -294,7 +303,7 @@ def run_times(
             dark_starts=dark_starts,
             dark_ends=dark_ends,
         )
-        index = _next(waiting, previous, when, partial(is_due, free_at=cursor))
+        index = _next(waiting, previous, when, partial(is_due, free_at=cursor), is_first=is_first)
         if index is None:
             break
         job = waiting[index]
@@ -308,7 +317,12 @@ def run_times(
         time, after = when(job)
         # What may break it off: one earlier in the plan, and one with a set
         # time wherever it stands.
-        others = [*waiting[:index], *(item for item in waiting[index + 1 :] if item.timing == "START_AT")]
+        # Ekos' start of another job was worked out from its own idea of how
+        # long this one takes, so it breaks nothing off.
+        others = [
+            replace(item, ekos_start=None)
+            for item in (*waiting[:index], *(x for x in waiting[index + 1 :] if x.timing == "START_AT"))
+        ]
         higher = [(other, found) for other in others if (found := when(other)[0]) is not None]
         breaks_at = partial(_breaks_at, free_at=cursor)
         ready = min(higher, key=lambda pair: breaks_at(*pair), default=None)
@@ -333,6 +347,7 @@ def run_times(
                 exposures_s=max(job.exposures_s - taken_s, 0.0),
                 setup_s=job.setup_s if job.began is None and job.setup_s else ready[0].setup_s,
                 began=None,
+                ekos_start=None,
                 timing="SOONEST" if job.timing == "START_AT" else job.timing,
             )
             after = at
@@ -379,6 +394,8 @@ def _next(
     previous: str,
     when: Callable[[Job], tuple[RunTime | None, datetime]],
     due: Callable[[Job], bool],
+    *,
+    is_first: bool,
 ) -> int | None:
     """Say which job the telescope takes next.
 
@@ -392,13 +409,17 @@ def _next(
         Gives when a job would run if it were next.
     due : callable
         Says whether a job's set time is near enough to go first (`is_due`).
+    is_first : `bool`
+        Whether nothing comes before it.
 
     Returns
     -------
     index : `int` or `None`
         The one under way; else the next observation of the job just taken;
-        else the one with the earliest set time that is due; else the first in
-        the plan's order, unless a later one can start `EARLIER_BY` sooner.
+        else the one with the earliest set time that is due, unless it would be
+        first and Ekos starts another before its move; else the first in
+        the plan's order, unless a later one can start `EARLIER_BY` sooner,
+        or Ekos gives both a start and the later one's is sooner.
         `None` when none can start.
     """
     for index, job in enumerate(waiting):
@@ -409,11 +430,27 @@ def _next(
             return index
     timed = [(job.timing_at, index) for index, job in enumerate(waiting) if due(job) and when(job)[0]]
     if timed:
-        return min(timed)[1]
+        set_at, index = min(timed)
+        # Ekos may begin another one before the move to the set one is due.
+        move_at = set_at - timedelta(seconds=waiting[index].setup_s)
+        sooner = [(job.ekos_start, place) for place, job in enumerate(waiting) if job.ekos_start]
+        # Only for the first job: after it, Ekos' starts rest on its own idea
+        # of how long the ones before take.
+        sooner = [
+            (at, place) for at, place in sooner if is_first and at < move_at and when(waiting[place])[0]
+        ]
+        return min(sooner)[1] if sooner else index
     best: tuple[int, datetime] | None = None
     for index, job in enumerate(waiting):
         time = when(job)[0]
-        if time is not None and (best is None or time.start < best[1] - EARLIER_BY):
+        if time is None:
+            continue
+        if best is not None and job.ekos_start and waiting[best[0]].ekos_start:
+            # Between two that Ekos gives a start for, its order stands.
+            is_sooner = job.ekos_start < waiting[best[0]].ekos_start
+        else:
+            is_sooner = best is None or time.start < best[1] - EARLIER_BY
+        if is_sooner:
             best = (index, time.start)
     return None if best is None else best[0]
 

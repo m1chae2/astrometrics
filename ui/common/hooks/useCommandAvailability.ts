@@ -55,6 +55,11 @@ const CAPABILITY_NAMES: Record<ObservatoryCapability, string> = {
     [ObservatoryCapability.OBSERVATORY_SAFETY]: 'the safety checks',
 };
 
+/** How often the policy is asked while the simulator has not given the app all its commands, in milliseconds. */
+const SIMULATOR_COMMAND_POLL_MS = 2000;
+/** How often at most: a capability that stays off, or monitor mode, must not be asked for all day. */
+const SIMULATOR_COMMAND_POLLS = 30;
+
 /**
  * Reads the delegation policy and gives the fail-safe command answer.
  * @return The availability.
@@ -62,19 +67,24 @@ const CAPABILITY_NAMES: Record<ObservatoryCapability, string> = {
 export function useCommandAvailability(): CommandAvailability {
     const source = useObservatorySourceQuery();
     const sourceSettled = isObservatorySourceSettled(source);
-    // The policy is asked once more when the source settles, because the simulator takes control while it starts.
+    const simulatorUp = isNotLiveLaunch(source) && sourceSettled && !source?.failed;
+    // The simulator gives the app its command some seconds after the window opened, so the policy is asked
+    // again until it is there. With a real telescope it is asked when the source settles.
     const query = useQuery({
         queryKey: ['observatory', 'safetyStatus', 'delegationPolicy', sourceSettled],
         queryFn: () => callBackend('observatory:safety_status', {}),
         retry: false,
+        refetchInterval: ({ state }) => {
+            const given = state.data?.delegation_policy?.capability_delegations ?? [];
+            const isComplete = given.length > 0 && given.every((entry) => entry.state === DelegationState.AUTHORITATIVE);
+            return simulatorUp && !isComplete && state.dataUpdateCount < SIMULATOR_COMMAND_POLLS ? SIMULATOR_COMMAND_POLL_MS : false;
+        },
     });
     const delegations = query.data?.delegation_policy?.capability_delegations ?? [];
     const canCommandCapability = (capability: ObservatoryCapability): boolean => delegations.some(
         (entry) => entry.capability === capability && entry.state === DelegationState.AUTHORITATIVE,
     ) && sourceSettled && !source?.failed;
     const canCommand = canCommandCapability(ObservatoryCapability.MOUNT_CONTROL);
-    // A world that is not on live hardware is up, but the app may not have command of it yet.
-    const simulatorUp = isNotLiveLaunch(source) && sourceSettled && !source?.failed;
     const isChecking = query.isPending || query.isError;
     const reasonForCapability = (capability: ObservatoryCapability): string => {
         if (canCommandCapability(capability)) return '';

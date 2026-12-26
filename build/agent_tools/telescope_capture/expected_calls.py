@@ -141,7 +141,10 @@ def expected_calls(repository: Path = REPOSITORY) -> dict[str, list]:
             _destination, place, interface, method, *rest = values
             if interface == "org.freedesktop.DBus":
                 continue  # the bus itself
-            if interface == PROPERTIES_INTERFACE:
+            if interface == PROPERTIES_INTERFACE and method == "Set":
+                # The interface and the name, then the value with its type.
+                properties.add((place, *(_value(argument, names) for argument in call.args[-4:-2])))
+            elif interface == PROPERTIES_INTERFACE:
                 properties.add((place, *rest[1]))
             else:
                 methods.add((place, interface, method, rest[0] if rest else ""))

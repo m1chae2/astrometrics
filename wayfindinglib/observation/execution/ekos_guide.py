@@ -122,13 +122,12 @@ def start(context: ControlContext, exposure_s: float | None = None, gain: float 
     if status == _DISCONNECTED:
         _connect(transport)
     if exposure_s is not None:
-        path, interface = GUIDE
         transport.run([
             ask(
-                (path, "org.freedesktop.DBus.Properties"),
+                (GUIDE[0], "org.freedesktop.DBus.Properties"),
                 "Set",
                 "ssv",
-                interface,
+                GUIDE[1],
                 "exposure",
                 "d",
                 str(float(exposure_s)),

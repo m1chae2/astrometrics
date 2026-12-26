@@ -132,6 +132,49 @@ def _parse_autofocus_run(fields: list[str], timestamp: float, succeeded: bool) -
     )
 
 
+def read_focus_lines(text: str) -> tuple[EkosAutofocusRun | None, int | None, float | None]:
+    """Read the last good autofocus and the temperature now from a log.
+
+    Parameters
+    ----------
+    text : `str`
+        The ``AnalyzeStartTime``, ``AutofocusComplete`` and ``Temperature``
+        lines of one analyze log, in any order.
+
+    Returns
+    -------
+    run : `EkosAutofocusRun` or `None`
+        The last autofocus that worked.
+    reason_code : `int` or `None`
+        Why Ekos ran it: 1 by hand, 4 temperature, 9 scheduler.
+    temperature_c : `float` or `None`
+        The last focuser temperature that the log holds.
+    """
+    records = [[field.strip() for field in line.split(",")] for line in text.split("\n")]
+    started_at = None
+    run, reason_code, temperature_c = None, None, None
+    for fields in records:
+        try:
+            if fields[0] == "AnalyzeStartTime":
+                started_at = _start_time_to_epoch(fields[1], fields[2])
+        except ValueError, IndexError:
+            logger.debug("Unreadable AnalyzeStartTime line")
+    if started_at is None:
+        return None, None, None
+    for fields in records:
+        try:
+            if fields[0] == "Temperature":
+                value = float(fields[2])
+                # A focuser with no sensor reports a value far below zero.
+                temperature_c = value if value > -200.0 else None
+            elif fields[0] == "AutofocusComplete":
+                run = _parse_autofocus_run(fields, started_at + float(fields[1]), True)
+                reason_code = int(fields[3]) if fields[3].isdigit() else None
+        except ValueError, IndexError:
+            logger.debug("Skipping an unreadable %s line", fields[0])
+    return run, reason_code, temperature_c
+
+
 def parse_ekos_analyze_log(file_path: str) -> tuple[EkosSessionContext, list[EkosGuideStat]] | None:
     """Read one Ekos analyze log.
 

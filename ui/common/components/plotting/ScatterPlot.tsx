@@ -10,20 +10,29 @@ interface PointData {
     color?: string;
 }
 
+/** A circle about the origin. */
+export interface PlotRing {
+    /** The radius, in the units of the axes. */
+    radius: number;
+    /** A CSS color. */
+    color: string;
+}
+
 interface Props {
     data: PointData[];
     xLabel?: string;
     yLabel?: string;
     xRange?: [number, number];
     yRange?: [number, number];
-    showCircles?: boolean; // For bullseye target
+    /** Circles about the origin, such as the rings of a target. */
+    rings?: PlotRing[];
 }
 
 /**
  * ScatterPlot component.
  *
  * A reusable wrapper around Plotly for rendering 2D scatter plots (XY data).
- * Supports optional "bullseye" background circles for target visualization.
+ * Supports optional rings about the origin for target visualization.
  * The plot fills its container and redraws when the container changes size.
  */
 export const ScatterPlot: React.FC<Props> = ({
@@ -32,7 +41,7 @@ export const ScatterPlot: React.FC<Props> = ({
     yLabel = 'Y',
     xRange,
     yRange,
-    showCircles = false
+    rings
 }) => {
     const plotRef = useRef<HTMLDivElement>(null);
     const plotlyRef = useRef<PlotlyStatic | null>(null);
@@ -86,12 +95,10 @@ export const ScatterPlot: React.FC<Props> = ({
             if (xRange) layout.xaxis.range = xRange;
             if (yRange) layout.yaxis.range = yRange;
 
-            if (showCircles) {
-                layout.shapes = [
-                    { type: 'circle', x0: -1, y0: -1, x1: 1, y1: 1, line: { color: 'rgba(0,255,0,0.6)', width: 1 } },
-                    { type: 'circle', x0: -2, y0: -2, x1: 2, y1: 2, line: { color: 'rgba(255,255,0,0.6)', width: 1 } },
-                    { type: 'circle', x0: -3, y0: -3, x1: 3, y1: 3, line: { color: 'rgba(255,0,0,0.6)', width: 1 } }
-                ];
+            if (rings) {
+                layout.shapes = rings.map(({ radius, color }) => ({
+                    type: 'circle', x0: -radius, y0: -radius, x1: radius, y1: radius, line: { color, width: 1 }
+                }));
             }
 
             P.newPlot(plotRef.current, traces, layout, { displayModeBar: false });
@@ -102,7 +109,7 @@ export const ScatterPlot: React.FC<Props> = ({
         } else {
             render();
         }
-    }, [data, xRange, yRange, showCircles, xLabel, yLabel]);
+    }, [data, xRange, yRange, rings, xLabel, yLabel]);
 
     // Redraw to the container's size whenever it changes, including when a hidden tab
     // holding the plot is first shown (Plotly falls back to 450px when drawn hidden).

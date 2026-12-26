@@ -37,10 +37,7 @@ const renderControl = (props: Partial<React.ComponentProps<typeof TelescopeContr
   render(
     <TelescopeControl
       isTracking
-      isParked={false}
       onSetTracking={vi.fn()}
-      onPark={vi.fn()}
-      onUnpark={vi.fn()}
       {...props}
     />,
   );
@@ -87,7 +84,7 @@ describe('Start Capture and Stop Capture buttons', () => {
 
     rerender(
       <TelescopeControl
-        isTracking isParked={false} onSetTracking={vi.fn()} onPark={vi.fn()} onUnpark={vi.fn()}
+        isTracking onSetTracking={vi.fn()}
         isCapturing onStartCapture={onStartCapture} onStopCapture={onStopCapture}
       />,
     );
@@ -107,7 +104,7 @@ describe('useObservatoryControl capture handlers', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('starts the capture on the target the telescope points at', async () => {
-    const { result } = renderHook(() => useObservatoryControl(vi.fn()));
+    const { result } = renderHook(() => useObservatoryControl());
     let started = false;
     await act(async () => { started = await result.current.handlers.onStartCapture('M 81'); });
     expect(capture.startOpenEndedCapture).toHaveBeenCalledWith('M 81');
@@ -115,7 +112,7 @@ describe('useObservatoryControl capture handlers', () => {
   });
 
   it('shows an error and starts nothing when the telescope points at no target', async () => {
-    const { result } = renderHook(() => useObservatoryControl(vi.fn()));
+    const { result } = renderHook(() => useObservatoryControl());
     let started = true;
     await act(async () => { started = await result.current.handlers.onStartCapture(undefined); });
     expect(started).toBe(false);
@@ -125,14 +122,14 @@ describe('useObservatoryControl capture handlers', () => {
 
   it('reports a capture that did not start as not started', async () => {
     capture.startOpenEndedCapture.mockResolvedValueOnce(null);
-    const { result } = renderHook(() => useObservatoryControl(vi.fn()));
+    const { result } = renderHook(() => useObservatoryControl());
     let started = true;
     await act(async () => { started = await result.current.handlers.onStartCapture('M 81'); });
     expect(started).toBe(false);
   });
 
   it('stops the capture through the capture service', async () => {
-    const { result } = renderHook(() => useObservatoryControl(vi.fn()));
+    const { result } = renderHook(() => useObservatoryControl());
     await act(async () => { await result.current.handlers.onStopCapture(); });
     expect(capture.stopCapture).toHaveBeenCalledTimes(1);
   });

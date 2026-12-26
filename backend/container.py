@@ -23,6 +23,7 @@ from backend.services.infrastructure.notification_service import NotificationSer
 from backend.services.infrastructure.sync_service import SyncService
 from backend.services.observatory.target_imaging_executor import TargetImagingExecutor
 from backend.services.observatory.telescope_service import TelescopeService
+from backend.services.observatory.wrong_filter_watch import WrongFilterWatch
 from backend.services.processing.image_processing_service import ImageProcessingService
 from backend.services.processing.job_service import JobService
 
@@ -36,10 +37,18 @@ class Container:
     dependencies are properly wired and shared across the application.
     """
 
+    def _plan_written_by_a_script(self) -> None:
+        """Have the session and every app read the plan again."""
+        if self.target_imaging_executor is not None:
+            self.target_imaging_executor.note_plan_changed()
+        if self.plan_service is not None:
+            self.plan_service.announce_read_again()
+
     def __init__(self) -> None:
         """Start with every service unset; `init_resources` builds them."""
         # Core Infrastructure
         self.config_service = None
+        self.filter_service = None
         self.library_claim = None
         self.calibration = None
         self.calibration_service = None
@@ -64,6 +73,7 @@ class Container:
         self.phone_access_service = None
         self.app_selection_service = None
         self.settings_service = None
+        self.location_service = None
         self.observatory_source_service = None
         self.equipment_service = None
         self.documentation_service = None
@@ -73,6 +83,7 @@ class Container:
         self.alignment_service = None
         self.mosaic_service = None
         self.plan_service = None
+        self.cloud_forecast_service = None
         self.performance_service = None
         self.analysis_orchestrator = None
         self.job_repository = None
@@ -84,6 +95,15 @@ class Container:
         self.stellar_service = None
 
         self.initialized = False
+
+    def _forget_site_answers(self) -> None:
+        """Drop what was worked out for the old observatory site."""
+        if self.plan_service:
+            self.plan_service.forget_kept_reads()
+        if self.stellar_service:
+            self.stellar_service.forget_site_answers()
+        if self.suggestion_refresh_worker:
+            self.suggestion_refresh_worker.request(None)
 
     def init_resources(self) -> None:
         """Initialize all resources.
@@ -257,7 +277,15 @@ class Container:
         self.settings_service = SettingsService(
             self.config_service,
             configurations=self.astrometrics.equipment,
+            is_session_locked=lambda: bool(
+                self.target_imaging_executor and self.target_imaging_executor.is_locked()
+            ),
+            on_site_changed=self._forget_site_answers,
         )
+
+        from backend.services.infrastructure.location_service import LocationService
+
+        self.location_service = LocationService()
 
         # 4. Initialize Infrastructure Services
         from backend.services.infrastructure.socket_manager import SocketManager
@@ -285,7 +313,10 @@ class Container:
 
         from backend.services.observatory.guiding_service import GuidingService
 
-        self.guiding_service = GuidingService(observatory_api=self.wayfinder.observatory)
+        self.guiding_service = GuidingService(
+            observatory_api=self.wayfinder.observatory,
+            is_aligning=lambda: self.alignment_service is not None and self.alignment_service.is_active(),
+        )
 
         # 5. Initialize Domain Services with proper DI
         from backend.services.observatory.alignment_service import AlignmentService
@@ -346,6 +377,7 @@ class Container:
             self.astrometrics,
             self.wayfinder,
             announce=self.astrometrics_service.broadcast_library_changed,
+            on_plan_write=self._plan_written_by_a_script,
         )
         self.quality_measurement_service = QualityMeasurementService(
             astrometrics=self.astrometrics,
@@ -399,19 +431,46 @@ class Container:
 
         self.mosaic_service = MosaicService(wayfinder=self.wayfinder)
 
+        from backend.services.observatory.filter_service import FilterService
         from backend.services.observatory.plan_service import PlanService
 
+        self.filter_service = FilterService(self.wayfinder.observatory, self.config_service)
         self.plan_service = PlanService(
             wayfinder=self.wayfinder,
             socket_manager=self.socket_manager,
             refresh_worker=self.suggestion_refresh_worker,
+            available_filters=self.filter_service.get_available_filters,
         )
 
+        from backend.services.observatory.cloud_forecast import CloudForecastService
+
+        self.cloud_forecast_service = CloudForecastService(
+            self.config_service,
+            night_times=self.plan_service.night_times,
+            night_moon=self.plan_service.night_moon,
+        )
+
+        from backend.services.observatory.guiding_judgment import main_pixel_limit_arcsec
         from backend.services.observatory.performance_service import PerformanceService
 
-        self.performance_service = PerformanceService(observatory_api=self.wayfinder.observatory)
+        self.performance_service = PerformanceService(
+            observatory_api=self.wayfinder.observatory,
+            guiding_limit=lambda: main_pixel_limit_arcsec(self.wayfinder.astrometrics),
+            observations=lambda night: list(self.wayfinder.planner.observations.query(night=night)),
+        )
         self.target_imaging_executor = TargetImagingExecutor(
-            wayfinder=self.wayfinder, plan_service=self.plan_service
+            wayfinder=self.wayfinder,
+            plan_service=self.plan_service,
+            telescope_service=self.telescope_service,
+            astrometrics_service=self.astrometrics_service,
+        )
+        self.telescope_service.set_session_step(self.target_imaging_executor.current_step)
+        self.telescope_service.set_download_folder(self.target_imaging_executor.dark_folder)
+        filter_watch = WrongFilterWatch(
+            lambda target: getattr(self.wayfinder.astrometrics.targets.get(target), "frames", [])
+        )
+        self.telescope_service.set_filter_alerts(
+            lambda: filter_watch.alerts(self.target_imaging_executor.taking())
         )
 
         from backend.services.processing.ingestion_service import IngestionService

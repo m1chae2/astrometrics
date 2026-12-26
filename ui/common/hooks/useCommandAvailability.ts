@@ -17,11 +17,11 @@ import { isObservatorySourceSettled, useObservatorySourceQuery } from '../querie
 import { DelegationState, ObservatoryCapability, type CapabilityDelegation } from '../types/backendTypes';
 
 /** The text shown while the policy is loading or failed to load. */
-export const CHECKING_CONTROL_TEXT = 'Checking whether Ekos is in control…';
+export const CHECKING_CONTROL_TEXT = 'Checking who is running the telescope…';
 
 /** The text shown once the policy is known. Commands stay off until the library answers per capability. */
 export const COMMANDS_OFF_TEXT =
-    'Equipment commands are off. Ekos controls the equipment; this app only watches. Commands return when the library reports which capabilities this app may command.';
+    'Equipment commands are off. Another program is running the telescope; this app only watches. Commands return when this app may command the telescope.';
 
 /** The text shown, when commands are on, to say where they go. */
 export const SIMULATOR_COMMANDS_TEXT = 'Simulator: commands go to the simulated devices on this computer.';
@@ -55,6 +55,11 @@ const CAPABILITY_NAMES: Record<ObservatoryCapability, string> = {
     [ObservatoryCapability.OBSERVATORY_SAFETY]: 'the safety checks',
 };
 
+/** How often the policy is asked while the simulator has not given the app all its commands, in milliseconds. */
+const SIMULATOR_COMMAND_POLL_MS = 2000;
+/** How often at most: a capability that stays off, or monitor mode, must not be asked for all day. */
+const SIMULATOR_COMMAND_POLLS = 30;
+
 /**
  * Reads the delegation policy and gives the fail-safe command answer.
  * @return The availability.
@@ -62,19 +67,24 @@ const CAPABILITY_NAMES: Record<ObservatoryCapability, string> = {
 export function useCommandAvailability(): CommandAvailability {
     const source = useObservatorySourceQuery();
     const sourceSettled = isObservatorySourceSettled(source);
-    // The policy is asked once more when the source settles, because the simulator takes control while it starts.
+    const simulatorUp = isNotLiveLaunch(source) && sourceSettled && !source?.failed;
+    // The simulator gives the app its command some seconds after the window opened, so the policy is asked
+    // again until it is there. With a real telescope it is asked when the source settles.
     const query = useQuery({
         queryKey: ['observatory', 'safetyStatus', 'delegationPolicy', sourceSettled],
         queryFn: () => callBackend('observatory:safety_status', {}),
         retry: false,
+        refetchInterval: ({ state }) => {
+            const given = state.data?.delegation_policy?.capability_delegations ?? [];
+            const isComplete = given.length > 0 && given.every((entry) => entry.state === DelegationState.AUTHORITATIVE);
+            return simulatorUp && !isComplete && state.dataUpdateCount < SIMULATOR_COMMAND_POLLS ? SIMULATOR_COMMAND_POLL_MS : false;
+        },
     });
     const delegations = query.data?.delegation_policy?.capability_delegations ?? [];
     const canCommandCapability = (capability: ObservatoryCapability): boolean => delegations.some(
         (entry) => entry.capability === capability && entry.state === DelegationState.AUTHORITATIVE,
     ) && sourceSettled && !source?.failed;
     const canCommand = canCommandCapability(ObservatoryCapability.MOUNT_CONTROL);
-    // A world that is not on live hardware is up, but the app may not have command of it yet.
-    const simulatorUp = isNotLiveLaunch(source) && sourceSettled && !source?.failed;
     const isChecking = query.isPending || query.isError;
     const reasonForCapability = (capability: ObservatoryCapability): string => {
         if (canCommandCapability(capability)) return '';
@@ -82,7 +92,7 @@ export function useCommandAvailability(): CommandAvailability {
             return `The simulator is up, but the app has no command of ${CAPABILITY_NAMES[capability]} yet. ${source?.commands?.error ?? describeCommandsStillOff(source)}`.trim();
         }
         if (isChecking) return CHECKING_CONTROL_TEXT;
-        return `Equipment commands are off for ${CAPABILITY_NAMES[capability]}. Ekos controls it; this app only watches.`;
+        return `Equipment commands are off for ${CAPABILITY_NAMES[capability]}. Another program controls it; this app only watches.`;
     };
     return {
         canCommandCapability,

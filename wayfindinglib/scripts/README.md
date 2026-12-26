@@ -33,4 +33,4 @@ build/agent_tools/realrun.sh astrometrics "$ASTROMETRICS_SCRATCH/check_centering
 ## Related pages
 
 - [Planetarium](../../documentation/user_interface/manual/planetarium.md)
-- [Analytics](../analytics/README.md)
+- [Analytics](../shared/README.md)

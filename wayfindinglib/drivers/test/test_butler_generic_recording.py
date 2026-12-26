@@ -5,7 +5,7 @@ recording (not mocked) for the dataset types introduced by the
 three-function redesign, that a genuinely unrecognized type still raises, that
 a model with `datetime` and StrEnum fields survives a round trip through
 model_dump(mode="json"), and that `change_plan` stores a change to the
-observations and packages as one step.
+observations and schedules as one step.
 """
 
 import threading
@@ -18,8 +18,7 @@ from astrometricslib.exceptions import InvalidArgumentError
 from wayfindinglib.drivers.butler import DiskButler, PlanRecords
 from wayfindinglib.models.equipment_and_site.enclosure import Enclosure, EnclosureType
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
-from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredPackage
-from wayfindinglib.models.session.guide_star_loss import GuideStarLossEvent
+from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredSchedule
 
 
 @pytest.fixture
@@ -82,17 +81,6 @@ def test_enclosure_round_trips_enum_fields(isolated_butler: DiskButler) -> None:
     isolated_butler.put(enclosure, "enclosure", {"id": "roof1"})
     loaded = isolated_butler.get("enclosure", {"id": "roof1"})
     assert loaded.enclosure_type == EnclosureType.ROLL_OFF_ROOF
-
-
-def test_guide_star_loss_event_round_trips(isolated_butler: DiskButler) -> None:
-    """Verify a GuideStarLossEvent round-trips with identical fields."""
-    event = GuideStarLossEvent(id="loss1", run_id="run1", comparison_input_id="frame1", reacquire_attempts=2)
-    isolated_butler.put(event, "guide_star_loss_event", {"id": "loss1"})
-
-    loaded = isolated_butler.get("guide_star_loss_event", {"id": "loss1"})
-    assert loaded is not None
-    assert loaded.reacquire_attempts == 2
-    assert loaded.recovered is False
 
 
 def test_disk_butler_implements_the_shared_abstract_butler(isolated_butler: DiskButler) -> None:
@@ -173,9 +161,9 @@ def test_a_plan_change_adds_edits_and_removes_in_one_step(isolated_butler: DiskB
     """What the change does to the records is what is stored."""
 
     def first(records: PlanRecords) -> None:
-        """Add two observations and a package."""
+        """Add two observations and a schedule."""
         records.observations.update({name: _observation(name) for name in ("one", "two")})
-        records.packages["p"] = StoredPackage(id="p", night="2026-10-24", configuration_id="c")
+        records.schedules["p"] = StoredSchedule(id="p", night="2026-10-24", configuration_id="c")
 
     def second(records: PlanRecords) -> int:
         """Edit one observation and take the other out.
@@ -193,8 +181,8 @@ def test_a_plan_change_adds_edits_and_removes_in_one_step(isolated_butler: DiskB
     assert isolated_butler.change_plan(second) == 1
     records = isolated_butler.read_plan()
     assert [(item.id, item.notes) for item in records.observations.values()] == [("one", "Windy.")]
-    assert records.package_for_night("2026-10-24").id == "p"
-    assert records.package_for_night("2026-10-25") is None
+    assert records.schedule_for_night("2026-10-24").id == "p"
+    assert records.schedule_for_night("2026-10-25") is None
 
 
 def test_a_plan_change_that_fails_stores_nothing(isolated_butler: DiskButler) -> None:

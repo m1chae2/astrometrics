@@ -137,7 +137,7 @@ def run_analysis() -> None:
     camera = "ZWO ASI 533MM Pro"
     date_suffix = f" on {args.date}" if args.date else ""
     print(f"Filtering frames by camera '{camera}' and filter 'L'{date_suffix}...")
-    target_frames = resolve_target_frames(target, camera, ("L", "NONE"), date_prefix=args.date)
+    target_frames = resolve_target_frames(target, camera, ("L",), date_prefix=args.date)
 
     if not target_frames:
         print("Error: No frames available to stack matching the criteria.")

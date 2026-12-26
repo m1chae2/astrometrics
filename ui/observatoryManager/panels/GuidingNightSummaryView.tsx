@@ -1,14 +1,14 @@
 /**
- * Description: Summary of one past night of guiding.
- * Reads how the equipment did that night (`performance:get`) and shows the guiding part of it: the
- * error per axis, lost frames, excursions, the night's notes, and a table of its guiding runs. It
- * shows the numbers the backend returns and adds no limits of its own.
+ * Description: One past night of guiding as a chart. Each guiding run is a bar from its start to its end,
+ * as tall as its total error on both axes, under a dashed line at the limit. A bar is a button: it fills
+ * the line under the chart. The colors follow the backend's judgment; this file compares nothing itself.
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { qualityQueryKeys } from '../../common/queries/qualityQueryKeys';
 import { useGuidingUpdatedRefresh } from './useGuidingUpdatedRefresh';
+import { Button } from '../../common/components/Button';
 import { EmptyState } from '../../common/components/EmptyState';
 import type { GuidingRun } from '../../common/types/backendTypes';
 import { nightPerformanceQuery } from '../hooks/nightPerformanceQuery';
@@ -19,48 +19,133 @@ export interface GuidingNightSummaryViewProps {
     nightId: string;
 }
 
-/**
- * Formats a number with a fixed count of decimals, or a dash when there is none.
- *
- * @param value The number, or null or undefined when unknown.
- * @param decimals How many decimals to show.
- * @returns The text.
- */
-const formatNumber = (value: number | null | undefined, decimals: number): string =>
-    value == null ? '-' : value.toFixed(decimals);
+/** A run with what the newer backend adds to it. Until it restarts these are missing. */
+type ChartRun = GuidingRun & {
+    /** Typical error of both axes together, in arcseconds. */
+    guidingRmsTotal?: number | null;
+    /** "good" or "high", as the backend judges it. */
+    guidingLevel?: string | null;
+    target_id?: string | null;
+};
+
+/** Shown for a value that is not known. */
+const UNKNOWN = '—';
+
+/** Room kept above the tallest bar or the limit, as a share of it. */
+const HEADROOM = 1.2;
 
 /**
- * Formats a fraction (0.05) as a percent ("5.0%"), or a dash when unknown.
- *
- * @param fraction The fraction, or null or undefined when unknown.
- * @returns The text.
+ * Writes an error in arcseconds.
+ * @param value The value.
+ * @return Such as `1.77″`, or a dash.
  */
-const formatPercent = (fraction: number | null | undefined): string =>
-    fraction == null ? '-' : `${(fraction * 100).toFixed(1)}%`;
+const arcsec = (value: number | null | undefined): string => (value == null ? UNKNOWN : `${value.toFixed(2)}″`);
 
 /**
- * Formats the length of a run as minutes.
- *
- * @param run The guiding run.
- * @returns The text, such as "42 min", or a dash when the log does not say when the run ended.
+ * Writes a time of day as the rest of the app does.
+ * @param at Milliseconds since 1970.
+ * @return Such as `10:07 PM`.
  */
-const formatLength = (run: GuidingRun): string =>
-    run.ended_at == null ? '-' : `${Math.round((Date.parse(run.ended_at) - Date.parse(run.started_at)) / 60000)} min`;
+const clock = (at: number): string => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
 /**
- * Formats the start of a run as local clock time.
- *
- * @param startedAt The start time (ISO 8601 text).
- * @returns The local time, such as "21:05".
+ * Names a night.
+ * @param nightId The night, such as "2026-12-25".
+ * @return The panel's title, such as "Guiding, night of Dec 25".
  */
-const formatStartTime = (startedAt: string): string =>
-    new Date(startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+export function nightTitle(nightId: string): string {
+    const [year, month, day] = nightId.split('-').map(Number);
+    if (!year || !month || !day) return `Guiding, night of ${nightId}`;
+    const date = new Date(year, month - 1, day).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    return `Guiding, night of ${date}`;
+}
 
 /**
- * Shows the guiding summary of one past night, or why it cannot.
+ * The night's own numbers, for the panel's title bar: its total error of the limit, and the frames lost.
+ * @param props The night.
+ * @return The numbers, or nothing while none is known.
+ */
+export const GuidingNightFigures: React.FC<GuidingNightSummaryViewProps> = ({ nightId }) => {
+    const { data: night } = useQuery(nightPerformanceQuery(nightId));
+    const parts: string[] = [];
+    if (night?.guidingRmsTotal != null) {
+        const limit = night.guidingLimitArcsec != null ? ` of ${arcsec(night.guidingLimitArcsec)}` : '';
+        parts.push(`${arcsec(night.guidingRmsTotal)}${limit}`);
+    }
+    if (night?.guiding_lost_fraction != null) parts.push(`${Math.round(night.guiding_lost_fraction * 100)}% lost`);
+    return parts.length === 0 ? null : <span className="guiding-night__figures">{parts.join(', ')}</span>;
+};
+
+/**
+ * The chart and the line about the picked run.
+ * @param props The night's runs, oldest first or not, and its limit.
+ * @return The chart.
+ */
+const NightChart: React.FC<{ runs: ChartRun[]; limit: number | null }> = ({ runs, limit }) => {
+    // The worst run is picked until the user picks another.
+    const [picked, setPicked] = useState<string | null>(null);
+    const worst = runs.reduce((a, b) => ((b.guidingRmsTotal ?? -1) > (a.guidingRmsTotal ?? -1) ? b : a));
+    const chosen = runs.find((run) => run.id === picked) ?? worst;
+
+    const startOf = (run: ChartRun) => Date.parse(run.started_at);
+    const endOf = (run: ChartRun) => (run.ended_at == null ? startOf(run) : Date.parse(run.ended_at));
+    const first = Math.min(...runs.map(startOf));
+    const last = Math.max(...runs.map(endOf));
+    const span = Math.max(last - first, 1);
+    // The limit is only drawn beside totals of both axes, which are what it is a limit for.
+    const hasTotals = runs.some((run) => run.guidingRmsTotal != null);
+    const line = hasTotals ? limit : null;
+    const top = HEADROOM * Math.max(line ?? 0, ...runs.map((run) => run.guidingRmsTotal ?? 0)) || 1;
+
+    return (
+        <>
+            <div className="guiding-night__chart">
+                {line != null && (
+                    <div className="guiding-night__limit" style={{ bottom: `${(line / top) * 100}%` }}>
+                        <span>{arcsec(line)}</span>
+                    </div>
+                )}
+                {runs.map((run) => (
+                    <Button
+                        key={run.id}
+                        variant="ghost"
+                        className="guiding-night__run"
+                        aria-label={`${clock(startOf(run))}, ${arcsec(run.guidingRmsTotal)}`}
+                        pressed={run.id === chosen.id}
+                        onClick={() => setPicked(run.id)}
+                        style={{
+                            // A run at the very end still has its whole bar inside the chart.
+                            left: `min(${((startOf(run) - first) / span) * 100}%, 100% - var(--guiding-run-min-width))`,
+                            width: `${((endOf(run) - startOf(run)) / span) * 100}%`,
+                        }}
+                    >
+                        <span
+                            className={`guiding-night__bar${run.guidingLevel === 'high' ? ' guiding-night__bar--high' : ''}`}
+                            style={{ height: `${((run.guidingRmsTotal ?? 0) / top) * 100}%` }}
+                        />
+                    </Button>
+                ))}
+            </div>
+            <div className="guiding-night__times" aria-hidden="true">
+                <span>{clock(first)}</span>
+                <span>{clock(last)}</span>
+            </div>
+            <dl className="guiding-night__picked" aria-live="polite">
+                <div><dt>Time</dt><dd>{clock(startOf(chosen))}</dd></div>
+                <div><dt>Target</dt><dd>{chosen.target_id?.replace(/_/g, ' ') ?? UNKNOWN}</dd></div>
+                <div><dt>Error</dt><dd>{arcsec(chosen.guidingRmsTotal)}</dd></div>
+                <div><dt>Altitude</dt><dd>{chosen.altitude_deg == null ? UNKNOWN : `${chosen.altitude_deg.toFixed(0)}°`}</dd></div>
+                <div><dt>Pier side</dt><dd>{chosen.pier_side ?? UNKNOWN}</dd></div>
+            </dl>
+        </>
+    );
+};
+
+/**
+ * Shows the guiding of one past night, or why it cannot.
  *
  * @param props The night to show.
- * @returns The summary, or a loading, error or "not available" message.
+ * @returns The chart, or a loading, error or "not available" message.
  */
 export const GuidingNightSummaryView: React.FC<GuidingNightSummaryViewProps> = ({ nightId }) => {
     const nightQuery = useQuery(nightPerformanceQuery(nightId));
@@ -74,49 +159,14 @@ export const GuidingNightSummaryView: React.FC<GuidingNightSummaryViewProps> = (
         return <EmptyState variant="error" message="Could not load the guiding for this night." />;
     }
     const night = nightQuery.data;
-    const runs = night?.guiding_runs ?? [];
-    if (!night || (runs.length === 0 && night.guiding_rms_arcsec == null)) {
+    const runs: ChartRun[] = night?.guiding_runs ?? [];
+    if (!night || runs.length === 0) {
         return <EmptyState message="No guiding is recorded for this night." />;
     }
-    const notes = night.notes ?? [];
 
     return (
         <div className="guiding-night">
-            <dl className="guiding-night__numbers">
-                <div><dt>RMS error per axis</dt><dd>{formatNumber(night.guiding_rms_arcsec, 2)} arcsec</dd></div>
-                <div><dt>Lost guide frames</dt><dd>{formatPercent(night.guiding_lost_fraction)}</dd></div>
-                <div><dt>Large excursions</dt><dd>{night.guiding_excursions ?? '-'}</dd></div>
-            </dl>
-            {notes.length > 0 && (
-                <ul className="guiding-night__statements" aria-label="Notes about this night">
-                    {notes.map((note) => <li key={note}>{note}</li>)}
-                </ul>
-            )}
-            {runs.length > 0 && (
-                <table className="guiding-night__runs">
-                    <caption className="guiding-night__caption">Guiding runs</caption>
-                    <thead>
-                        <tr>
-                            <th scope="col">Start</th>
-                            <th scope="col">Length</th>
-                            <th scope="col">RMS (arcsec)</th>
-                            <th scope="col">Altitude</th>
-                            <th scope="col">Pier side</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {runs.map((run) => (
-                            <tr key={run.id}>
-                                <td>{formatStartTime(run.started_at)}</td>
-                                <td>{formatLength(run)}</td>
-                                <td>{formatNumber(run.guiding_rms_arcsec, 2)}</td>
-                                <td>{run.altitude_deg == null ? '-' : `${run.altitude_deg.toFixed(0)}°`}</td>
-                                <td>{run.pier_side ?? '-'}</td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            )}
+            <NightChart key={nightId} runs={runs} limit={night.guidingLimitArcsec ?? null} />
         </div>
     );
 };

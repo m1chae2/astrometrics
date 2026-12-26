@@ -104,16 +104,18 @@ entry_module.run_server = serve
 entry_module.main()
 print("claims after reading", len(process_locks._library_claims))
 Astrometrics(get_configuration()).targets.create("Claim test {package}")
-print("claims after writing", len(process_locks._library_claims))
+print("claims after a write in a job", len(process_locks._library_claims))
+process_locks.claim_library()
+print("claims after claiming", len(process_locks._library_claims))
 """
-"""Starts one server, runs read tools on it, then writes. Counts the claims."""
+"""Starts a server, runs read tools, writes, then claims. Counts the claims."""
 
 
 @pytest.mark.parametrize(
     ("package", "read_tools"),
     [
         ("astrometrics_core", ["target_query", "star_query", "jobs_query"]),
-        ("wayfinding_core", ["planner_observations_query", "planner_packages_query"]),
+        ("wayfinding_core", ["planner_observations_query", "planner_schedules_query"]),
     ],
 )
 def test_starting_a_server_and_reading_takes_no_library_claim(
@@ -121,8 +123,9 @@ def test_starting_a_server_and_reading_takes_no_library_claim(
 ) -> None:
     """The app can still claim the library while a server is open.
 
-    A claim lasts until the process ends, so each server runs in a process
-    of its own. The write at the end shows that the count would see a claim.
+    A claim outside a job lasts until the process ends, so each server runs
+    in a process of its own. The claim at the end shows that the count would
+    see one.
     """
     environment = os.environ.copy()
     environment["XDG_CACHE_HOME"] = str(tmp_path / "cache")
@@ -136,4 +139,5 @@ def test_starting_a_server_and_reading_takes_no_library_claim(
         check=False,
     )
     assert "claims after reading 0" in result.stdout, result.stdout + result.stderr
-    assert "claims after writing 1" in result.stdout, result.stdout + result.stderr
+    assert "claims after a write in a job 0" in result.stdout, result.stdout + result.stderr
+    assert "claims after claiming 1" in result.stdout, result.stdout + result.stderr

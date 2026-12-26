@@ -6,7 +6,7 @@ specification is (`Wayfinding_Library_Architecture.md` Section 3.2): it
 describes a measured, slowly changing physical relationship, not a
 per-night observation. It is the precondition for autoguiding to enter
 the shadowed delegation state -- without it there is no mapping from
-measured drift to a comparable pulse.
+measured drift to a guide pulse.
 """
 
 from datetime import UTC, datetime

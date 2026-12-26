@@ -100,7 +100,7 @@ describe('StatusHeader component', () => {
     render(<StatusHeader />);
 
     expect(screen.getByText('Image Viewer')).toBeTruthy();
-    expect(screen.getByText('Not Tracking')).toBeTruthy();
+    expect(screen.getByText('Not connected')).toBeTruthy();
     const dashes = screen.getAllByText('-');
     expect(dashes.length).toBeGreaterThanOrEqual(4);
   });

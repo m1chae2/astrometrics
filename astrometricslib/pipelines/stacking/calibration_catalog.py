@@ -17,13 +17,15 @@ quick. The calls that change the library are in that module too.
 
 import logging
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from datetime import UTC, datetime
 from typing import Any
 
 from astrometricslib._internal.drivers.calibration_library import (
     CalibrationLibrary,
     DarkOrBiasGroup,
     FlatGroup,
+    format_binning,
 )
 from astrometricslib._internal.drivers.camera_profile_store import camera_identity, resolve_camera_profile
 from astrometricslib.foundation.arguments import check_choice, check_limit
@@ -38,6 +40,7 @@ from astrometricslib.models.calibration_inventory import (
 )
 from astrometricslib.models.observatory_configuration import ObservatoryConfiguration
 from astrometricslib.models.page import Page
+from astrometricslib.models.quality.capture_setting import CaptureSetting
 from astrometricslib.models.quality.measurement import SubjectLevel
 from astrometricslib.models.stellar_source import CalibrationGroupMatch
 from astrometricslib.models.target import FrameCapture, FrameExclusion, FrameRecord
@@ -519,8 +522,16 @@ def calibration_frames(
                 exclusion = FrameExclusion(
                     kind="defect", reason=verdict.get("reason", ""), original_path=path
                 )
+            taken = library.frame_time(path)
+            started_at = None if taken is None else datetime.fromtimestamp(taken, UTC)
             frames.setdefault(
-                path, CalibrationFrame(path=path, kind=label, capture=capture, exclusion=exclusion)
+                path,
+                CalibrationFrame(
+                    path=path,
+                    kind=label,
+                    capture=capture.model_copy(update={"started_at": started_at}),
+                    exclusion=exclusion,
+                ),
             )
     return list(frames.values())
 
@@ -611,7 +622,70 @@ def _selection_to_match(selection: Any, kind: str, setting_text: str) -> Calibra
     )
 
 
-def match_calibration(library: CalibrationLibrary, frames: FrameChoice) -> list[CalibrationMatch]:
+def _match_settings(
+    library: CalibrationLibrary, settings: Sequence[CaptureSetting]
+) -> list[CalibrationMatch]:
+    """Say which calibration the stacker would use for pictures not yet taken.
+
+    Returns
+    -------
+    matches : `list` [`CalibrationMatch`]
+        One entry for each setting, in the order given, with no frames. A mark
+        on a single dark is not a fallback here: it says nothing about whether
+        the library covers the setting.
+    """
+    from astrometricslib._internal.drivers.batch_calibration import (
+        UNKNOWN_GAIN,
+        UNKNOWN_NAME,
+        choose_for_settings,
+    )
+
+    answers: dict[CaptureSetting, CalibrationMatch] = {}
+    for setting in settings:
+        if setting in answers:
+            continue
+        filter_type = FrameRecord.model_validate({
+            "path": "",
+            "capture": {"filter": setting.filter_name or "NONE"},
+        }).capture.filter
+        binning = format_binning(setting.binning) if setting.binning else format_binning()
+        exposure_s = setting.exposure_s or 0.0
+        chosen = choose_for_settings(
+            library,
+            camera=setting.camera,
+            telescope=setting.telescope,
+            filter_type=filter_type,
+            gain=setting.gain,
+            offset=setting.offset,
+            exposure_s=exposure_s,
+            temperature_c=setting.temperature_c,
+            binning=binning,
+            light_label="the planned pictures",
+            flag_log_level=logging.DEBUG,
+            note_dark_marks=False,
+        )
+        setting_text = f"gain {chosen.gain}, offset {chosen.offset}, binning {chosen.binning}"
+        answers[setting] = CalibrationMatch(
+            camera=setting.camera or UNKNOWN_NAME,
+            focal_length_mm=None if setting.focal_length_mm is None else round(setting.focal_length_mm),
+            filter_name="None"
+            if filter_type is FilterType.NONE
+            else getattr(filter_type, "name", filter_type),
+            gain=UNKNOWN_GAIN if setting.gain is None else str(setting.gain),
+            offset=str(setting.offset or 0),
+            binning=chosen.binning,
+            exposure_s=exposure_s,
+            frame_count=0,
+            dark=_selection_to_match(chosen.dark, "dark", f"{exposure_s:g} s, {setting_text}"),
+            bias=_selection_to_match(chosen.bias, "bias", setting_text),
+            flat=_selection_to_match(chosen.flat, "flat", f"filter {chosen.filter_name}, {setting_text}"),
+        )
+    return [answers[setting] for setting in settings]
+
+
+def match_calibration(
+    library: CalibrationLibrary, frames: FrameChoice | Sequence[CaptureSetting]
+) -> list[CalibrationMatch]:
     """Group light frames and say which calibration the stacker would use.
 
     The light frames are grouped by camera, optic, filter, gain, offset and
@@ -625,9 +699,11 @@ def match_calibration(library: CalibrationLibrary, frames: FrameChoice) -> list[
     ----------
     library : `CalibrationLibrary`
         The library of calibration frames.
-    frames : `FrameChoice`
+    frames : `FrameChoice` or `~collections.abc.Sequence` [`CaptureSetting`]
         The frames: the page `targets.frames.query` returns or a list of
-        frame records.
+        frame records. A list of capture settings asks about pictures not yet
+        taken; the answer then has one group for each, in the order given,
+        with a ``frame_count`` of 0.
 
     Returns
     -------
@@ -647,6 +723,8 @@ def match_calibration(library: CalibrationLibrary, frames: FrameChoice) -> list[
         choose_batch_calibration,
     )
 
+    if isinstance(frames, Sequence) and frames and all(isinstance(item, CaptureSetting) for item in frames):
+        return _match_settings(library, frames)
     records = frames_from_choice(frames)
     groups: dict[tuple[str, str, str, str, float, int | None], list[FrameRecord]] = {}
     for frame in records:

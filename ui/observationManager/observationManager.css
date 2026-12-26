@@ -7,74 +7,71 @@
     flex-direction: column;
     gap: 8px;
     height: 100%;
-    overflow: hidden;
+    /* In a low, narrow window the column scrolls, so the Weather panel is never cut off. */
+    overflow: hidden auto;
     padding-right: 0;
 }
 
-.target-planner__top-row {
-    display: flex;
-    gap: 8px;
-    flex: 1;
-    min-height: 0;
-}
-
-.target-planner__row {
-    display: flex;
-    gap: 8px;
-    width: 100%;
-    flex-shrink: 0;
-}
-
-.target-planner__row .panel {
-    --parameter-label-width: 50px;
-}
-
-.target-planner__row .target-details__grid {
-    grid-template-columns: 1fr;
-}
-
-.target-planner__left-column {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    flex: 1;
-    min-height: 0;
-}
-
-.target-planner__right-column {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-height: 0;
-}
-
-/* Left column of the editor: the Image Planner (Exposures and Dither tabs) is as tall as its
-   content, and the Image List under it takes the rest and scrolls inside itself. Last Image fills
-   the right column. */
-.target-planner__left-column > .target-planner__planner {
+/* One column: the Image Planner is as tall as its content, and Last Image takes the rest. */
+.target-planner > .target-planner__planner {
     flex: 0 0 auto;
+}
+
+/* One height in every state, so what stands under it keeps its place and size. A plan with many rows
+   scrolls inside. */
+.weather-row {
+    container: planner-row / inline-size;
+}
+
+.weather-row > .target-planner__planner {
+    display: flex;
+    flex-direction: column;
+    height: var(--image-planner-height);
+    box-sizing: border-box;
 }
 
 .target-planner__planner .panel__content {
     display: flex;
+    flex: 1 1 0;
     flex-direction: column;
     gap: var(--space-2);
-    overflow: visible;
+    min-height: 0;
+    overflow: hidden auto;
 }
 
-.target-planner__left-column > .target-planner__image-list {
-    flex: 1 1 0;
-    min-height: 120px;
+/* The planner is narrower than 640 px where the row is under that, or barely holds the Weather panel
+   (340 px and the gap) beside it: there the buttons of an edited row take a line of their own. */
+@container planner-row (max-width: 639px) {
+    .weather-row > .target-planner__planner {
+        height: var(--image-planner-height-wrapped);
+    }
 }
 
-/* The words shown in the planner when the observation has pictures. */
-.target-planner__fixed {
+@container planner-row (min-width: 948px) and (max-width: 987px) {
+    .weather-row > .target-planner__planner {
+        height: var(--image-planner-height-wrapped);
+    }
+}
+
+.target-planner__last-image {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--spacing-sm);
-    padding: var(--spacing-sm);
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.start-line .parameter {
+    width: auto;
+}
+
+/* The picture's box gives way, so the line under it is always inside the panel. */
+.target-planner__last-image .last-image-viewer__container {
+    min-height: 0;
+    flex: 1 1 0;
+}
+
+.target-planner__last-image .last-image-viewer__footer {
+    flex-shrink: 0;
 }
 
 .target-planner__header-actions {
@@ -83,31 +80,12 @@
     align-items: center;
 }
 
-.image-planner__action-fill {
-    flex: 1;
-}
-
 /* Target List Panel */
 .target-list-panel {
     display: flex;
     flex-direction: column;
     height: 100%;
 }
-
-/* Target Status (Visible Targets) */
-.target-status {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-}
-
-.target-status__scroll {
-    flex: 1;
-    overflow-y: auto;
-    min-height: 0;
-}
-
-
 
 /* Target Details Placeholders */
 .target-details__placeholder,
@@ -204,17 +182,71 @@
     font-size: var(--small-font-size);
 }
 
-.image-planner__grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    --parameter-label-width: 70px;
+/* A compact group of fields from the left, each with its label above, as wide as its content. It
+   wraps once in a narrow window. */
+.image-planner__fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-2);
 }
 
-.image-planner__actions {
+.image-planner__fields .image-planner__select {
+    width: 82px;
+}
+
+/* The first line, for the whole target, with a thin line under it. The labels are before their fields. */
+.image-planner__target {
     display: flex;
-    gap: 8px;
-    margin-top: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    margin-bottom: var(--space-2);
+    padding-bottom: var(--space-2);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.dither-line,
+.image-planner__buttons {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.image-planner__buttons {
+    gap: var(--space-1);
+}
+
+.dither-line {
+    --parameter-label-width: auto;
+}
+
+.dither-line .parameter {
+    width: auto;
+}
+
+.last-image-viewer__head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+/* The Start line: its label as wide as its word, and a time field wide enough for "12:00 PM". */
+.start-line {
+    --parameter-label-width: auto;
+}
+
+.start-line .parameter {
+    width: auto;
+}
+
+.start-line .start-line__time {
+    width: 120px;
+}
+
+.start-line__refusal {
+    color: var(--danger-red);
+    font-size: var(--small-font-size);
 }
 
 /* Mosaic Planner Sidebar Section */
@@ -240,174 +272,6 @@
     margin-top: 8px;
 }
 
-/* Target List Status */
-.visible-targets-panel {
-    height: 100%;
-}
-
-.visible-targets-content {
-    overflow-y: auto;
-    flex: 1;
-    height: 100%;
-}
-
-/* Image List: headers in sentence case as on the Observatory Manager, numbers on the right with
-   equal-width digits, and the edit and remove buttons at the end of each row. */
-.image-list-wrapper {
-    padding: 0;
-}
-
-.observation-manager .data-table th {
-    text-transform: none;
-    letter-spacing: normal;
-    font-size: var(--section-label-size);
-}
-
-.image-list__table td,
-.image-list__table th {
-    white-space: nowrap;
-}
-
-.image-list__number {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-}
-
-.image-list__table th.image-list__number {
-    text-align: right;
-}
-
-.image-list__actions {
-    width: 1%;
-    text-align: right;
-}
-
-.image-list__empty {
-    color: var(--text-muted);
-    text-align: center;
-    padding: var(--space-3);
-    cursor: default;
-}
-
-.image-list-info {
-    display: flex;
-    flex-direction: column;
-}
-
-/* The row buttons are shared ghost icon buttons; this rule only keeps them small. */
-.image-list__edit-btn,
-.image-list__remove-btn {
-    width: 24px;
-    height: 24px;
-    min-width: 24px;
-    padding: 0;
-}
-
-/* Calibration Panel */
-.calibration-controls {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 8px;
-    gap: 8px;
-}
-
-.calibration-camera-select {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex: 1;
-}
-
-.calibration-camera-select select {
-    flex: 1;
-    height: 32px;
-    font-size: var(--compact-font-size);
-}
-
-.calibration-camera-select label {
-    font-size: var(--compact-font-size);
-    color: var(--text-muted);
-}
-
-.calibration-camera-select select {
-    flex: 1;
-    /* max-width removed to allow filling space */
-}
-
-.calibration-section {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
-.calibration-header {
-    font-weight: 600;
-    color: var(--text-bright);
-    font-size: var(--compact-font-size);
-    border-bottom: 1px solid var(--border-color);
-    padding-bottom: 4px;
-    margin-bottom: 4px;
-}
-
-.calibration-table-container {
-    max-height: 120px;
-    overflow-y: auto;
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius-sm);
-    background: color-mix(in srgb, var(--black) 10%, transparent);
-}
-
-.calibration-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: var(--section-label-size);
-}
-
-.calibration-table th {
-    text-align: left;
-    color: var(--text-muted);
-    border-bottom: 1px solid var(--border-color);
-    padding: 4px 8px;
-    font-weight: 500;
-}
-
-.calibration-table td {
-    padding: 2px 4px;
-    border-bottom: 1px solid color-mix(in srgb, var(--white) 5%, transparent);
-    color: var(--text-bright);
-}
-
-.calibration-table tr:last-child td {
-    border-bottom: none;
-}
-
-.calibration-summary {
-    margin-top: 8px;
-    display: flex;
-    justify-content: space-between;
-    padding: 4px 8px;
-    background: color-mix(in srgb, var(--black) 20%, transparent);
-    border-radius: var(--radius-sm);
-}
-
-.calibration-summary-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.calibration-label {
-    color: var(--text-muted);
-    font-size: var(--compact-font-size);
-}
-
-.calibration-value {
-    color: var(--text-bright);
-    font-weight: 600;
-    font-size: var(--compact-font-size);
-}
-
 .no-data {
     color: var(--text-muted);
     font-style: italic;
@@ -429,8 +293,12 @@
     gap: 4px;
 }
 
+/* The box is square, like the camera's picture, and sits at the top of the panel with the file name
+   right under it. In a short panel it gets lower and the picture is centered. */
 .last-image-viewer__container {
+    box-sizing: border-box;
     width: 100%;
+    aspect-ratio: 1;
     background: color-mix(in srgb, var(--black) 40%, transparent);
     border: 1px solid var(--border-color);
     border-radius: var(--radius-sm);
@@ -442,7 +310,7 @@
     max-height: 100%;
     min-height: 250px;
     margin: 0 auto;
-    flex: 1;
+    flex: 0 1 auto;
 }
 
 .last-image-viewer__frame {
@@ -458,6 +326,10 @@
 .last-image-viewer__frame .fits-renderer {
     flex: 1;
     min-width: 0;
+    /* The box above is the frame already: no second margin, fill or rounding inside it. */
+    padding: 0;
+    background: transparent;
+    border-radius: 0;
 }
 
 .last-image-viewer__status {
@@ -474,4 +346,23 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+/* A group for turning all the planner's fields off at once; it draws nothing itself. */
+.image-planner__form {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+/* Read out by a screen reader and not shown: what the screen says already in another way. */
+.screen-reader-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }

@@ -4,11 +4,15 @@
  * table) and "Guiding target" (the bullseye plot of guiding errors). The two
  * used to be separate panels; sharing one panel frees a slot in the middle
  * row. The tabs follow the WAI-ARIA tab pattern.
+ * The panel opens on Guiding target while the telescope guides and on Alignment otherwise, until the user picks
+ * a tab. A short pause in guiding, such as a dither or a restart, does not change the tab.
  * While the view shows a past night, the Alignment tab lists only that night's attempts
  * (or says there were none), and the Guiding target tab explains that it plots live guiding.
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useAstrometrics } from '../../common/context/AstrometricsContext';
+import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import { SectionPanel } from '../../common/components/SectionPanel';
 import { TabPanel, Tabs, type TabDefinition } from '../../common/components/Tabs';
 import type { AlignmentAttempt, GuidingSample } from '../../common/types/backendTypes';
@@ -19,11 +23,33 @@ import { useObservatoryNight } from '../ObservatoryNightContext';
 import { useNightAlignmentAttempts } from '../hooks/useNightAlignmentAttempts';
 
 import { Skeleton } from '../../common/components/Skeleton';
+import { isGuidingState } from '../../common/utils/guidingState';
 /** The two tabs of the panel. */
 const TABS: TabDefinition[] = [
     { id: 'alignment', label: 'Alignment' },
     { id: 'guiding-target', label: 'Guiding target' },
 ];
+
+/** How long guiding must have stopped before the panel goes back to Alignment, in milliseconds. */
+export const GUIDING_PAUSE_HOLD_MS = 180_000;
+
+/**
+ * Says whether the telescope guides, staying true through short pauses.
+ * @param guidingNow True while the backend reports a guiding error.
+ * @return True while guiding, and for a while after it stops.
+ */
+function useSteadyGuiding(guidingNow: boolean): boolean {
+    const [steady, setSteady] = useState(guidingNow);
+    useEffect(() => {
+        if (guidingNow) {
+            setSteady(true);
+            return undefined;
+        }
+        const timer = window.setTimeout(() => setSteady(false), GUIDING_PAUSE_HOLD_MS);
+        return () => window.clearTimeout(timer);
+    }, [guidingNow]);
+    return guidingNow || steady;
+}
 
 /** Prefix that keeps the tab element ids unique on the page. */
 const ID_PREFIX = 'alignment-guiding';
@@ -41,12 +67,20 @@ export interface AlignmentGuidingTabsProps {
  * @return The tabbed panel.
  */
 export const AlignmentGuidingTabs: React.FC<AlignmentGuidingTabsProps> = ({ alignmentAttempts, guidingHistory }) => {
-    const [selectedTab, setSelectedTab] = useState('alignment');
+    const [pickedTab, setPickedTab] = useState<string | null>(null);
     const { isLive, nightId, nightDate } = useObservatoryNight();
+    const { telescope, session } = useAstrometrics();
+    const isDisplayActive = useIsDisplayActive();
+    const isGuiding = useSteadyGuiding(isGuidingState(telescope?.guidingState));
+    // Opening the panel again forgets the pick.
+    useEffect(() => {
+        if (!isDisplayActive) setPickedTab(null);
+    }, [isDisplayActive]);
+    const selectedTab = pickedTab ?? (isLive && isGuiding ? 'guiding-target' : 'alignment');
     const nightAlignment = useNightAlignmentAttempts(nightId);
     let alignmentTab: React.ReactNode;
     if (isLive) {
-        alignmentTab = <AlignmentStatus alignmentAttempts={alignmentAttempts} />;
+        alignmentTab = <AlignmentStatus alignmentAttempts={alignmentAttempts} alignedTargets={session?.alignedTargets} />;
     } else if (nightAlignment.isLoading) {
         alignmentTab = <Skeleton variant="rows" columns={4} count={4} label="Loading alignment for this night" />;
     } else if (nightAlignment.isError) {
@@ -61,14 +95,14 @@ export const AlignmentGuidingTabs: React.FC<AlignmentGuidingTabsProps> = ({ alig
     }
     return (
         <SectionPanel title="Alignment and Guiding" className="observatory-guiding-tabbed">
-            <Tabs tabs={TABS} selectedId={selectedTab} onChange={setSelectedTab} ariaLabel="Alignment and guiding views" idPrefix={ID_PREFIX} />
+            <Tabs tabs={TABS} selectedId={selectedTab} onChange={setPickedTab} ariaLabel="Alignment and guiding views" idPrefix={ID_PREFIX} />
             <div className="observatory-guiding-tabbed__body">
                 <TabPanel idPrefix={ID_PREFIX} tabId="alignment" selected={selectedTab === 'alignment'}>
                     {alignmentTab}
                 </TabPanel>
                 <TabPanel idPrefix={ID_PREFIX} tabId="guiding-target" selected={selectedTab === 'guiding-target'}>
                     {isLive
-                        ? <GuidingTargetPlot history={guidingHistory} />
+                        ? <GuidingTargetPlot history={guidingHistory} limitArcsec={telescope?.guidingLimitArcsec} />
                         : <EmptyState message="This plot shows live guiding only. The Guiding Trends panel summarizes this night's guiding." />}
                 </TabPanel>
             </div>

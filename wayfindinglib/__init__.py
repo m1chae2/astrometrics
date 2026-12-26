@@ -20,7 +20,7 @@ settings by itself::
   night, and seven groups named by topic do the rest: `mount`,
   `imaging`, `guiding`, `safety`, `equipment`, `remote` and `performance` (how
   the equipment did on each night, and what it normally manages).
-- `planner`: decide what to observe, through four groups: `packages` (the
+- `planner`: decide what to observe, through four groups: `schedules` (the
   observations of each night), `observations` (one target, planned and
   captured), `sky` (visibility, mosaic panels) and `catalogs`. `suggest`
   writes what the library suggests to observe.
@@ -28,10 +28,11 @@ settings by itself::
 What to import from where
 -------------------------
 The package root holds `Wayfinder`, the two records a script reads most
-(`Observation` and `ObservationPackage`), and the models the public methods
+(`Observation` and `ObservationSchedule`), and the models the public methods
 take as input:
 `ExposureRequest`, `DitherConfig`, `Framing`, `ChecklistItem`,
-`MosaicPanel` and `HorizonZone`. Three public modules hold the
+`MosaicPanel`, `HorizonZone` and `ObservationTiming`. Three public modules
+hold the
 rest:
 
 - `wayfindinglib.exceptions`: the errors that belong to this library. The
@@ -78,8 +79,13 @@ if TYPE_CHECKING:
     from wayfindinglib.api.observatory.internal_calls import InternalCalls
     from wayfindinglib.api.planner import Planner
     from wayfindinglib.models.planning.framing import Framing, MosaicPanel
-    from wayfindinglib.models.planning.observation import DitherConfig, ExposureRequest, Observation
-    from wayfindinglib.models.planning.observation_package import ChecklistItem, ObservationPackage
+    from wayfindinglib.models.planning.observation import (
+        DitherConfig,
+        ExposureRequest,
+        Observation,
+        ObservationTiming,
+    )
+    from wayfindinglib.models.planning.observation_schedule import ChecklistItem, ObservationSchedule
     from wayfindinglib.models.planning.visibility import HorizonZone
 
 try:
@@ -91,9 +97,10 @@ except PackageNotFoundError:  # running from a source tree without an install
 
 _LAZY_EXPORTS = {
     "Observation": "wayfindinglib.models.planning.observation",
-    "ObservationPackage": "wayfindinglib.models.planning.observation_package",
+    "ObservationSchedule": "wayfindinglib.models.planning.observation_schedule",
+    "ObservationTiming": "wayfindinglib.models.planning.observation",
     # The input models of the planner's methods.
-    "ChecklistItem": "wayfindinglib.models.planning.observation_package",
+    "ChecklistItem": "wayfindinglib.models.planning.observation_schedule",
     "DitherConfig": "wayfindinglib.models.planning.observation",
     "ExposureRequest": "wayfindinglib.models.planning.observation",
     "Framing": "wayfindinglib.models.planning.framing",
@@ -134,9 +141,6 @@ class Wayfinder:
     Builds and holds the two sub-APIs, `observatory` and `planner`, over one
     configuration, one `DiskButler` and one `Astrometrics` handle, so both see
     the same records. `close` stops the background work they started.
-
-    The watchdog (`wayfindinglib/watchdog/`) is not built here on
-    purpose: it must not be importable by the code it watches.
     """
 
     def __init__(
@@ -213,6 +217,29 @@ class Wayfinder:
             astrometrics=self.astrometrics,
             measure_performance=self.observatory._measure_observation,
         )
+        self.planner._context.performance_version = self.observatory._performance_version
+        # The plan counts the pictures the telescope last reported.
+        session = self.observatory._context.night_session
+        self.planner._context.telescope_night = lambda: session.reading
+        # And it times the targets by what the telescope was last seen to do.
+        self.planner._context.run_progress = lambda: session.progress
+        # Starting an observation puts it on tonight's schedule first.
+        planning = self.planner._context
+
+        def add_to_tonight(observation: object, *, is_going: bool) -> object:
+            from wayfindinglib.observation.planning.schedule_records import add_to_tonight as add
+
+            return add(planning, observation, is_going=is_going)
+
+        self.observatory._context.add_to_tonight = add_to_tonight
+
+        def planned_night(night: str) -> object:
+            from wayfindinglib.observation.planning.schedule_records import get_schedule
+
+            return get_schedule(planning, night)
+
+        # A start sends only what the forecast says fits before dawn.
+        self.observatory._context.planned_night = planned_night
 
     @functools.cached_property
     def _internal(self) -> InternalCalls:
@@ -230,6 +257,6 @@ class Wayfinder:
         command to the mount, and is safe to call more than once.
 
         Owner:
-            wayfindinglib.api.observatory.context.ControlContext.close
+            wayfindinglib.observatory.control.context.ControlContext.close
         """
         self.observatory._context.close()

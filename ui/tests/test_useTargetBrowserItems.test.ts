@@ -6,7 +6,7 @@
 
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
-import { useTargetBrowserItems } from '../astronomyManager/hooks/useTargetBrowserItems';
+import { useTargetBrowserItems } from '../common/starBrowser/useTargetBrowserItems';
 
 vi.mock('../common/queries/useTargetListQuery', () => ({
     useTargetListQuery: vi.fn(),

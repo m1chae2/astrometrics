@@ -6,14 +6,14 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from '@testing-library/react';
-import { PlanetariumBrowserColumn } from '../components/PlanetariumBrowserColumn';
+import { StarBrowserColumn } from '../../common/starBrowser/StarBrowserColumn';
 
 const noop = (): void => undefined;
 const list = (items: Array<{ id: string; value: string; label: string }>) => ({
   items, filterText: '', setFilterText: vi.fn(), isLoading: false, isError: false, retry: vi.fn(),
 });
 
-describe('PlanetariumBrowserColumn selection', () => {
+describe('StarBrowserColumn selection', () => {
   /** Mirach is the target's own star; BD+34 181 is the picked star. Only the picked row is checked. */
   it('marks one star row as selected', () => {
     const stars = list([
@@ -22,7 +22,7 @@ describe('PlanetariumBrowserColumn selection', () => {
     ]);
     const ref = { current: null };
     const { container } = render(
-      <PlanetariumBrowserColumn
+      <StarBrowserColumn
         drill={{
           isDrilledIn: true, levelOnePaneRef: ref, levelTwoPaneRef: ref, backButtonRef: ref,
           setModeDrilledIn: noop, openLevelTwo: noop, isArrowKeyPick: () => false, runAfterSlide: noop,
@@ -34,6 +34,7 @@ describe('PlanetariumBrowserColumn selection', () => {
         targetEmptyMessage=""
         filterPanel={undefined}
         canFilterByHorizon={false}
+        collapsedStorageKey="test"
         highlightedIds={undefined}
         scopedTarget="Mirach"
         onSelectTarget={noop}
@@ -45,7 +46,7 @@ describe('PlanetariumBrowserColumn selection', () => {
         onSelectStar={noop}
       />,
     );
-    const levelTwo = container.querySelector('.planetarium-display__drill-pane--level-two') as HTMLElement;
+    const levelTwo = container.querySelector('.star-browser__drill-pane--level-two') as HTMLElement;
     const checked = Array.from(levelTwo.querySelectorAll<HTMLInputElement>('input[type="radio"]'))
       .filter((input) => input.checked).map((input) => input.value);
     expect(checked).toEqual(['BD+34 181']);

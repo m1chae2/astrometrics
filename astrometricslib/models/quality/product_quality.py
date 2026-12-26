@@ -105,6 +105,8 @@ class ProductQuality(BaseModel):
         value = getattr(self, line.field)
         if value is None:
             return _NOT_MEASURED
+        if isinstance(value, str):
+            return value
         if line.unit == "s":
             return _duration_text(value)
         text = f"{value * line.scale:.{line.digits}f}"

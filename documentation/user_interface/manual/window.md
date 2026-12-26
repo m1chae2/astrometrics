@@ -16,7 +16,7 @@ The app has six views. The mode button in the status header switches between the
 | [Image Processing](image_processing.md) | Checks frames, stacks them and runs star analysis |
 | [Astronomy Manager](astronomy_manager.md) | Shows the light curve and spectrum of each star |
 | [Planetarium](planetarium.md) | Shows the sky, finds objects and slews the telescope to them |
-| [Observatory Manager](observatory_manager.md) | Configures the mount, camera profiles, safety limits and calibration library; shows guiding |
+| [Observatory Manager](observatory_manager.md) | Configures the mount, safety limits and calibration library; shows guiding |
 | [Observation Manager](observation_manager.md) | Lists the observations; plans the night and shows its progress |
 
 ## Title bar
@@ -32,13 +32,23 @@ The status header is visible in every view. It switches views and shows the moun
 | Open settings button (three lines, left side) | Opens the [Settings dialog](settings.md) |
 | Mode button | Shows the name of the current view. Click it to open a menu of the enabled views |
 | Open in new window button next to each view in the menu | Opens that view in a new window |
-| Status dot and status text | The dot, at the left end of the right half, shows the mount connection. Green means connected and red means not connected. The text reads, for example, Tracking, Not Tracking or Parked |
-| TARGET | Name of the target the mount points at, when the mount reports one. In the Observatory Manager, a click opens the target in Image Processing |
+| Status dot and status text | The dot, at the left end of the right half, shows the mount connection. Green means connected and red means not connected. The text reads, for example, Tracking, Not Tracking or Parked, and Not connected while the mount is not connected. After a night that ended well it reads Finished, with a gray dot |
+| TARGET | Name of the target the mount points at, when one is known. It comes from the program taking the pictures or from where the mount points, and is left out otherwise. In the Observatory Manager, a click opens the target in Image Processing |
 | CAM | Camera state, such as Idle or an exposure countdown, and the camera temperature |
-| GUIDE | The guiding error, as the root mean square (typical size) in arcseconds. It reads — when the mount is not guiding |
+| GUIDE | The guiding error, as the root mean square (typical size) in arcseconds. It covers the recent readings of the present guiding run. It turns yellow above one pixel of the main camera on the sky. It reads Calibrating, Settling (after guiding starts or a dither) or Lost in place of the number, and — when the mount is not guiding. Readings taken while settling do not count in the error |
 | RA and DEC | Right ascension and declination, the sky's longitude and latitude: where the mount points on the sky |
 | ALT and AZ | Altitude and azimuth: the same point as height above the horizon and compass direction |
 | Thermometer and drop readouts | Outside temperature and relative humidity |
+
+## Guiding alert
+
+The app warns when pictures are being taken but the guiding that ran before has stopped. This happens when the guide star is lost during a picture, when guiding does not come back after the telescope moves to another target, or when the guide star fails to settle twice in a row. The warning reads "Guiding lost. Check the guide star and the guider." It comes after about a minute of pictures without guiding, in every view. When you are away from the app, a desktop notification is also sent.
+
+Guiding can also run and still spoil the pictures, for example with a calibration made on the other side of the mount. When the guiding error stays far above what your equipment can take for about a minute, the warning reads "Guiding is far off, and the pictures are trailing. Calibrate the guider again."
+
+Each loss is told once. The alert ends when guiding runs again, when the mount parks, or after 10 minutes with no picture. Pictures taken with the mount parked, such as dark frames, raise no warning. The backend, the program behind the desktop app, watches for this, so it sends the same alert to a paired phone.
+
+Right after the backend starts, it cannot tell whether there is an alert until it has read the telescope. Until then the desktop app and the phone change nothing. A restart of the backend ends a raised warning, and guiding must be seen running again before a new loss is told.
 
 ## Tray menu
 
@@ -46,7 +56,7 @@ The Astrometrics icon in the system tray opens a menu with the mount status and 
 
 ## Target list
 
-The Image Viewer, Image Processing and Observatory Manager each have a target list on the left. The three views share one selected target, and the selection is restored at the next start.
+The Image Viewer and Image Processing each have a target list on the left. The [Observatory Manager](observatory_manager.md) picks a target from a menu on its Mount tab. The three views share one selected target, and the selection is restored at the next start.
 
 | Control | Action |
 | --- | --- |
@@ -56,11 +66,9 @@ The Image Viewer, Image Processing and Observatory Manager each have a target li
 | A to Z and Newest | Sorts the list by name or by the most recently imaged |
 | List rows | Click a row to select the target |
 
-In the Observatory Manager, the list and the filters are tabs of one Targets panel.
-
 ## Add New Target dialog
 
-The Observatory Manager and the Observation Manager open this dialog from their Add Target buttons.
+The Observation Manager opens this dialog from its Add Target button.
 
 | Control | Action |
 | --- | --- |
@@ -76,11 +84,11 @@ The Header Info buttons in Image Processing open this dialog. It lists the heade
 
 ## Download Frames dialog
 
-The [Observatory Manager](observatory_manager.md) has two Download Frames buttons that open this dialog: one in the Controls panel and one in the Calibration Library. It copies frames from the telescope's storage to the image library.
+The Download Frames button in the Calibration Library of the [Observatory Manager](observatory_manager.md) opens this dialog. It copies frames from the telescope's storage to the image library.
 
 | Item | Function |
 | --- | --- |
-| Target Name | The target the frames belong to. The name Calibration is for dark, bias and flat frames |
+| Target Name | The target the frames belong to. The dialog opens on the name Calibration, which is for dark, bias and flat frames |
 | File Selection | One check box per file. Select All and Deselect All change every box. Refresh reads the file list again |
 | Start Download | Starts the copy |
 
@@ -88,7 +96,7 @@ The [Observatory Manager](observatory_manager.md) has two Download Frames button
 
 - The window has an optional title bar, the status header and the active view.
 - The mode button in the status header switches between the six views.
-- The Image Viewer, Image Processing and Observatory Manager share one target list and one selected target.
+- The Image Viewer, Image Processing and Observatory Manager share one selected target.
 - Three dialogs add a target, show a FITS header and copy frames from the telescope.
 
 ## Sections

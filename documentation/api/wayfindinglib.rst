@@ -59,7 +59,7 @@ Observation planning API
 .. automodapi:: wayfindinglib.api.planner
    :no-inheritance-diagram:
 
-.. automodapi:: wayfindinglib.api.planner.packages
+.. automodapi:: wayfindinglib.api.planner.schedules
    :no-inheritance-diagram:
 
 .. automodapi:: wayfindinglib.api.planner.observations

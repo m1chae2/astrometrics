@@ -17,8 +17,9 @@ __all__ = ["EquipmentSettings"]
 class EquipmentSettings(BaseModel):
     """How one set of equipment is operated.
 
-    ``flip_hour_angle_deg`` is the one meridian-flip setting: night planning
-    works out its flip times from it as well.
+    ``flip_hour_angle_deg`` is the value in force: the one set in Ekos, as it
+    was last read, or the stored one until Ekos was read once. It can only be
+    changed in Ekos.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -32,7 +33,8 @@ class EquipmentSettings(BaseModel):
     hour_angle_limits_enabled: bool = Field(description="Whether the hour angle limit applies.")
     max_hour_angle_hours: float = Field(gt=0.0, le=12.0, description="Largest hour angle to point at.")
     flip_hour_angle_deg: float = Field(
-        gt=0.0, description="Hour angle past the meridian at which the mount flips."
+        ge=0.0,
+        description="Hour angle past the meridian at which the mount flips. It is set in Ekos.",
     )
     min_cooling_temperature_c: float = Field(description="Coldest temperature the camera may be set to.")
     max_cooling_rate_c_per_min: float = Field(gt=0.0, description="Fastest safe cooling or warming.")

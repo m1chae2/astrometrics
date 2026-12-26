@@ -19,9 +19,10 @@ export const FILTERED_STARS_PER_PAGE = 100;
  *
  * @param {StarFilters} filters The chips.
  * @param {string | undefined} targetId The target to look inside, or undefined for the whole library.
+ * @param {string[] | undefined} targetIds The targets the target list shows, or undefined when nothing filters it.
  * @returns The rows, the search text and its setter, the paging and the loading state.
  */
-export const useFilteredStarList = (filters: StarFilters, targetId: string | undefined) => {
+export const useFilteredStarList = (filters: StarFilters, targetId: string | undefined, targetIds?: string[]) => {
     const isActive = isStarFilterOn(filters);
     const [filterText, setFilterText] = useState<string>('');
     const [debouncedFilterText, setDebouncedFilterText] = useState<string>('');
@@ -36,11 +37,11 @@ export const useFilteredStarList = (filters: StarFilters, targetId: string | und
     // A new search, scope or chip starts again at the first page.
     useEffect(() => {
         setPage(1);
-    }, [debouncedFilterText, targetId, filters.measured, filters.variable, filters.emission, filters.spectralClass, filters.line]);
+    }, [debouncedFilterText, targetId, filters.measured, filters.variable, filters.emission, filters.spectralClass, filters.line, targetIds]);
 
     const query = useFilteredStarsQuery(
         filters,
-        { target: targetId, text: debouncedFilterText, limit: FILTERED_STARS_PER_PAGE, offset: (page - 1) * FILTERED_STARS_PER_PAGE },
+        { target: targetId, targetIds, text: debouncedFilterText, limit: FILTERED_STARS_PER_PAGE, offset: (page - 1) * FILTERED_STARS_PER_PAGE },
         isActive,
     );
     const stars = useMemo(() => query.data?.stars ?? [], [query.data]);

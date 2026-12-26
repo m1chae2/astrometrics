@@ -364,7 +364,7 @@ def test_the_photometry_stage_solves_nothing_and_asks_no_online_catalog(
 
 
 def test_plate_solve_on_the_star_catalog_uses_the_injected_solver(field_image: str) -> None:
-    """`processing.astrometry.solve` uses the fake solver and SIMBAD."""
+    """`processing.astrometry.solve` uses the fake solver and names no star."""
     solver, simbad = FakePlateSolver(), field_simbad()
     astrometrics = astrometrics_with_drivers(
         AppConfiguration(), MagicMock(), plate_solve_driver=solver, simbad_driver=simbad
@@ -373,7 +373,8 @@ def test_plate_solve_on_the_star_catalog_uses_the_injected_solver(field_image: s
     solution = astrometrics.processing.astrometry.solve(field_image)
 
     assert len(solver.calls) == 1
-    assert simbad.region_calls
+    # Only the position is asked for.
+    assert not simbad.region_calls
     assert solution.dec_deg == pytest.approx(FIELD_DEC_DEG, abs=0.5)
     assert solution.width > 0 and solution.pixel_scale_arcsec > 0
 

@@ -58,7 +58,7 @@ def test_a_new_window_still_gets_the_full_state() -> None:
     state = service.get_state()
 
     assert state["telescope"]["ra"] == "03 00 00"
-    assert set(state) == {"telescope", "processing", "health", "library"}
+    assert set(state) == {"telescope", "processing", "health", "library", "alerts", "session"}
 
 
 def test_an_unchanged_library_status_is_not_sent() -> None:
@@ -83,3 +83,10 @@ def test_a_library_change_sends_the_library_changed_event() -> None:
     service.broadcast_library_changed("targets", "target:update")
 
     broadcast.assert_called_once_with("library:changed", {"domain": "targets", "reason": "target:update"})
+
+
+def test_the_filter_starts_out_unknown() -> None:
+    """Before the telescope answers, no filter is named."""
+    service, _ = _service()
+
+    assert service.get_state()["telescope"]["filter"] is None

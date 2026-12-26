@@ -1,7 +1,7 @@
 """Purpose: Unit tests for the backend's thin GuidingService.
 
 Description: The guiding itself is in the wayfinding library (see
-`wayfindinglib/tasks/control_tasks/test/test_live_guiding.py`). The
+`wayfindinglib/observatory/control/test/test_live_guiding.py`). The
 backend only starts and stops the library's loop (`observatory.guiding.start`
 and `stop`) and hands on the live status. The tests use a stand-in
 `observatory.guiding`.
@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from astrometricslib.exceptions import ConflictError, PermissionDeniedError
-from backend.services.observatory.guiding_service import GuidingService
+from backend.services.observatory.guiding_service import GuidingService, guiding_start_refusal
 from wayfindinglib._internal.observatory import LiveGuidingStatus
 
 
@@ -87,7 +87,8 @@ def test_start_runs_the_library_loop_and_stop_ends_it() -> None:
 
     assert service.start_guiding(exposure=2.0, gain=5) is True
     assert guiding.arguments == {"exposure_s": 2.0, "gain": 5}
-    assert service.start_guiding() is False
+    with pytest.raises(ConflictError):
+        service.start_guiding()
     assert service.get_status()["is_guiding"] is True
 
     assert service.stop_guiding() is True
@@ -95,8 +96,33 @@ def test_start_runs_the_library_loop_and_stop_ends_it() -> None:
     assert service.get_status()["is_guiding"] is False
 
 
-def test_start_reports_false_when_the_loop_refuses() -> None:
-    """A loop that cannot start (mount not tracking) gives `False`."""
+def test_a_refusal_reaches_the_caller_with_its_words() -> None:
+    """The library says why; an alignment stops the start before it."""
     service = GuidingService(observatory_api=_observatory(_Guiding(refuse=True)))
+    with pytest.raises(ConflictError):
+        service.start_guiding()
 
-    assert service.start_guiding() is False
+    guiding = _Guiding()
+    service = GuidingService(observatory_api=_observatory(guiding), is_aligning=lambda: True)
+    with pytest.raises(ConflictError, match="aligning"):
+        service.start_guiding()
+    assert not guiding.running
+
+
+@pytest.mark.parametrize(
+    ("status", "is_capturing", "words"),
+    [
+        ({"trackingStatus": "Tracking", "connectionStatus": "Connected"}, False, None),
+        ({"connectionStatus": "Disconnected"}, False, "not connected"),
+        ({"trackingStatus": "Parked"}, False, "parked"),
+        ({"trackingStatus": "Slewing"}, False, "moving"),
+        ({"trackingStatus": "Idle"}, False, "not tracking"),
+        ({"trackingStatus": "Tracking", "alignmentActive": True}, False, "aligning"),
+        ({"trackingStatus": "Tracking"}, True, "taking pictures"),
+    ],
+)
+def test_the_button_is_off_only_for_a_reason(status: dict, is_capturing: bool, words: str | None) -> None:
+    """One value says why guiding cannot be started."""
+    refusal = guiding_start_refusal(status, is_capturing)
+
+    assert refusal is None if words is None else words in refusal

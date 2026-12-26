@@ -238,7 +238,7 @@ def test_names_are_folder_safe() -> None:
     assert upload_prefix("RA 16h41m Dec +36d28m") == "RA_16h41m_Dec_36d28m_Light_XXX"
 
 
-def test_the_site_comes_from_the_worlds_settings_with_the_true_site_as_default() -> None:
+def test_the_site_comes_from_the_worlds_settings_with_an_example_site_as_default() -> None:
     """The mount simulator's site is the world's location, not a fixed one."""
     from simulator.exposure_driver import DEFAULT_SITE, site_from_world
 

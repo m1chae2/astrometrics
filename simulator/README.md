@@ -8,22 +8,75 @@ Terms are defined in the [glossary](../documentation/Glossary.md).
 
 1. **Read the choice.** A launcher starts first and reads which observatory was chosen. For the real telescope it starts the app's backend and does nothing more.
 2. **Build a world.** A *world* is one temporary folder for the session. It holds copies of the databases and shows the real frames read only. The finished copies are kept for the next start, which uses them again while the real databases are unchanged. They take as much disk space as the databases.
-3. **Fit the simulators.** The recorded nights show how the real telescope behaves. The simulated mount and cameras are set to match. The measurements are kept, and read again only when the recorded data, the settings or the code change. So the first start after new data takes longer.
-4. **Start the stand-ins.** A *stand-in* takes the place of a real device or computer. The INDI simulators play the devices, and a folder plays the telescope computer. The real guiding program PHD2 runs on a hidden screen; if it cannot start, a stand-in plays a recorded guide log.
+3. **Fit the simulators.** The recorded nights show how the real telescope behaves. The simulated cameras and the pointing errors are set to match. The guide speed is the middle value over all nights with a good calibration. A repeating error is simulated only when the runs agree on one. The result is kept and used again. When the recorded data or the code changed, the session starts with the last result and fits again in the background, for the next start. A start waits for the fit only when there is no result yet or the equipment changed.
+4. **Start the stand-ins.** The mount points at a library target that is up. A *stand-in* takes the place of a real device or computer. The INDI simulators play the devices. A folder plays the telescope computer, and the app reaches it over SSH, as it reaches the real one. The real guiding program PHD2 runs on a hidden screen; if it cannot start, a stand-in plays a recorded guide log.
 5. **Run the app.** The backend runs as it would at a real telescope. For a target with real frames, the camera can deliver those instead of drawn ones.
 6. **Clean up.** When the backend ends, the launcher stops the stand-ins and deletes the world's library.
 
 ## Design rules
 
 - **The real library is never written.** A session is refused if its settings name a real folder.
-- **Nothing leaves this computer.** The session ends if the app's backend has a connection to another computer. A phone that connects to the app is let through.
+- **Downloaded catalog files are shown read-only.** The app in the simulator reads the same offline catalogs as the real app, and keeps its own cached online answers.
+- **Nothing leaves this computer, except for the cloud forecast.** The session ends if the app's backend has a connection to another computer. A phone that connects to the app is let through. When the app itself starts the simulator, it also asks Open-Meteo how cloudy the night will be. This sends the observatory's latitude and longitude, rounded to about 1 km. Tests and a failed simulator send nothing.
 - **A failed simulator never falls back to the real telescope.** The app then runs with no telescope and shows SIMULATOR FAILED.
 - **Drawn frames are marked.** Their noise and depth do not describe a real sky, so their quality measurements carry a warning.
 - **The app does not depend on this folder.** A change to the app must also help a real observatory.
 
+## The same road as the real telescope
+
+The app has one way to reach a telescope, and no code of its own for the simulator. SSH is the program that runs commands on another computer. The simulator starts an SSH server on this computer, under the name `telescope.localhost`. The plan of a night, the state of Ekos, the pictures, the logs and the connection to PHD2 all go through it.
+
+- The server listens on this computer only. It makes new keys at every start, and only the app's key opens it. It ends with the simulator. Your own `~/.ssh` is not used.
+- The app finds the logs and settings of the KStars on this computer at the places where the real telescope computer has them.
+- Commands share one connection, so that a reading of the night needs no new login.
+- A night and Start Capture need the KStars on this computer to be open, as at the telescope.
+
+## The mount
+
+INDI's telescope simulator plays the mount. Set `ASTROMETRICS_SIMULATOR_MOUNT=real` before the start to use the real mount's driver (Star Adventurer GTi) instead, which comes with the Flatpak KStars. A small program plays the mount's two motors on a serial port that exists only in software. The driver cannot tell the difference. So parking, the side of the pier, the slew times and the limits behave as at the telescope.
+
+- **Pointing errors.** The motors turn perfectly, so the picture of the main camera is shifted instead. Each new target gets a new error, as large as in the recorded nights.
+- **Without the driver.** If it cannot run, INDI's telescope simulator plays the mount, and the settings page says so.
+
+## Faults of the real telescope
+
+A test can turn on a fault that the real nights had. Set `ASTROMETRICS_SIMULATOR_TROUBLE` before the start, for example to `dec-home=5.3,filter-focus=53`.
+
+| Name | Fault |
+| --- | --- |
+| `dec-home` | The telescope was turned this many degrees from its home mark when the mount was switched on. The error changes its direction with the side of the pier. |
+| `ra-play` | The mount's right ascension axis has this much play, in arcminutes. Tracking closes it. |
+| `filter-focus` | Spectroscopy focuses this many steps higher than the other filters. |
+
+The first two need the real mount's driver.
+
+## Values from the telescope
+
+Some settings of the real telescope are not in the app's records: the names of the filter wheel's slots, the focuser's backlash, the guide camera's exposure, and the options of Ekos. They were read from the telescope computer, and `recorded_telescope.py` holds them. The simulated devices take the first three at every start.
+
+The options of Ekos and the name of the mount go into the KStars used for development. Close it, then run:
+
+```bash
+.venv/bin/python -m simulator.ekos_options
+```
+
+It saves the old options first and prints where. `--restore <folder>` puts them back. With the real mount's driver, add `--mount real`.
+
+## Star brightness
+
+The fit sets the main camera so that a star is as bright as in the real frames. A short frame then shows about as many stars as a real one. The guide camera keeps its own values, because guiding works with them. The simulators draw no photon noise, so the noise of a 3 second sky is added to the read noise; longer frames are cleaner than real ones.
+
+## Focus drift
+
+The focuser temperature starts at 15 °C and falls by 1.5 °C each hour, as on the recorded nights. The best focus moves with it, by the amount the recorded nights give (7.2 focuser steps per °C without them). Stars widen away from best focus, so Ekos can run a real autofocus. For a short test, set `ASTROMETRICS_SIMULATOR_FOCUS_SPEED_UP` before the backend starts: 20 makes the temperature fall 20 times as fast.
+
+A defocused star stays a round blur, grows too fast far from focus, and every filter has the same best focus unless you turn on the fault `filter-focus`.
+
 ## The operator step
 
 At a real telescope, a person calibrates the guider, measures the focus and gives the app command of the devices. The launcher does this instead. It saves made-up calibrations before the INDI simulators start, gives the app command once the backend answers, and then starts guiding.
+
+PHD2 measures how the mount moves (its *calibration*) before the first guiding. The launcher keeps one for each side of the pier (the side of the mount the telescope is on). The next start uses the one for its side again, while the guide optics, the guide speed and the devices are the same. PHD2 then guides at once. If it cannot settle, it calibrates anew.
 
 ## Running it
 
@@ -35,24 +88,32 @@ build/linux/run_backend.sh start   # the launcher, with the saved choice
 .venv/bin/python -m simulator.observatory stop --root <folder>
 ```
 
-The INDI programs are required. PHD2, `xvfb-run` and the `gsc` star catalog are optional.
+The INDI programs, `rsync` and an SSH server (`sudo apt install openssh-server`) are required. The Flatpak KStars, PHD2, `xvfb-run` and the `gsc` star catalog are optional.
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
+| `mount_driver.py`, `motor_controller.py` | Run the real mount's driver, and play the motors it turns |
+| `mount_pointing.py`, `trouble.py` | Shift the picture by the pointing error, and the faults a test can turn on |
 | `launch.py`, `source_choice.py` | The launcher, and the saved choice of observatory |
 | `observatory.py`, `supervisor.py` | Start and stop the stand-ins, so that none keeps running |
 | `steps.py` | Runs the fit so that a stop always ends it, and clears what an earlier session left running |
 | `settings.py`, `device_settings.py` | The settings of the world and of the simulated devices |
+| `recorded_telescope.py`, `ekos_options.py` | Values from the real telescope, and the program that gives them to the KStars used for development |
 | `library_copy.py`, `path_guard.py`, `kept_copy.py` | The temporary library, the check that its paths stay inside it, and the copy kept for the next start |
-| `fit/` | Turns recorded nights into simulator settings |
+| `fit/` | Turns recorded nights into simulator settings, and keeps the result for later starts |
+| `standin_gsc.sh` | Stands in front of the star catalog, so that the main camera draws faint stars |
+| `app_exposures.py` | Tells the app's own exposures from those of Ekos, which are not filed |
+| `focus_drift.py` | Cools the focuser and moves the best focus, so that stars widen until the next autofocus |
 | `exposure_driver.py`, `goto_scatter.py`, `frame_source.py` | Take exposures, vary the pointing error, and deliver real frames |
 | `phd2_launch.py`, `guiding_operator.py`, `simulated_calibration.py` | Start PHD2, bring it to guiding, and record the calibrations |
+| `phd2_calibration.py` | Keeps PHD2's calibration for the next start |
 | `mock_phd2.py`, `guide_log_replay.py`, `guide_log_sample.txt` | The stand-in for PHD2 and the guide log it plays |
 | `night_replay.py`, `replay_driver.py` | Play back part of a real night, for the performance measurements |
 | `observatory_guard.py`, `connection_guard.py`, `real_folders.py` | The safety checks |
-| `standin_ssh.sh`, `errors.py` | The stand-in for `ssh`, and the errors |
+| `telescope_ssh.py`, `telescope_login.sh` | The SSH server of the simulated telescope computer, and the program that runs its commands |
+| `refusing_ssh.sh`, `errors.py` | The `ssh` of a failed simulator, which reaches nothing, and the errors |
 
 ## Related pages
 

@@ -59,3 +59,8 @@
   padding: 0 var(--space-2);
   font-size: var(--button-font-size-small);
 }
+
+/* In a field with its label above (a column), the short field's 80px is its width, not its height. */
+.parameter--stacked > .entry--short {
+  flex: 0 0 auto;
+}

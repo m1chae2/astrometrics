@@ -7,6 +7,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useState, type RefObject } from 'react';
+import { useDismissOnOutsidePress } from '../hooks/useDismissOnOutsidePress';
 
 /** The gap in pixels between the control and the menu. */
 const MENU_GAP_PX = 8;
@@ -65,22 +66,18 @@ export function useAnchoredMenu(
         else setPosition(null);
     }, [isOpen, updatePosition]);
 
-    // While open: follow the control on scroll or resize, and dismiss on a press outside the control and menu.
+    useDismissOnOutsidePress(isOpen, [anchorRef, menuRef], onDismiss);
+
+    // While open: follow the control on scroll or resize.
     useEffect(() => {
         if (!isOpen) return;
-        const handlePress = (event: MouseEvent) => {
-            const target = event.target as Node;
-            if (!anchorRef.current?.contains(target) && !menuRef.current?.contains(target)) onDismiss();
-        };
-        document.addEventListener('mousedown', handlePress);
         window.addEventListener('resize', updatePosition);
         window.addEventListener('scroll', updatePosition, true);
         return () => {
-            document.removeEventListener('mousedown', handlePress);
             window.removeEventListener('resize', updatePosition);
             window.removeEventListener('scroll', updatePosition, true);
         };
-    }, [isOpen, anchorRef, menuRef, onDismiss, updatePosition]);
+    }, [isOpen, updatePosition]);
 
     return position;
 }

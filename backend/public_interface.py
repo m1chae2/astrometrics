@@ -112,10 +112,11 @@ RPC_METHODS: tuple[str, ...] = (
     "system:static_mounts",
     "system:frontend_log",
     "system:get_config",
+    "system:can_locate",
+    "system:locate",
     "system:save_config",
     "system:cameras",
     "system:filters",
-    "system:pulse",
     "system:notifications",
     "system:save",
     # A script's call of a public library method, run on the backend's own
@@ -124,8 +125,6 @@ RPC_METHODS: tuple[str, ...] = (
     # `app.wayfinder`
     "library:call",
     # Documentation topics
-    "docs:list_topics",
-    "docs:search_topics",
     "docs:get_topic",
     # Remote control of the desktop app's screens
     # Opens a screen and selects a target or star (ui:show); reads the
@@ -140,14 +139,10 @@ RPC_METHODS: tuple[str, ...] = (
     # Hand-off of the workspace to a paired phone
     "handoff:get_state",
     "handoff:update_state",
-    "handoff:beam",
-    "handoff:list_devices",
-    "handoff:send_alert",
-    "handoff:share_file",
     # A phone's access (the key shown in Settings). `get_access`
     # reads; `create_key` makes or replaces the key; `remove_key` deletes it.
     # All answer {key, hostName, address, port}. A phone uses `/ws/events` and
-    # `/ws/rpc` with that key (see `PHONE_RPC_METHODS`).
+    # `/ws/rpc` with that key (see `PHONE_CLOSED_METHODS`).
     "phone:get_access",
     "phone:create_key",
     "phone:remove_key",
@@ -157,12 +152,12 @@ RPC_METHODS: tuple[str, ...] = (
     "guiding:stop",
     "guiding:capture_frame",
     # Telescope mount, focuser, filter wheel and raw INDI properties
-    "telescope:connect",
     "telescope:abort_motion",
     "telescope:focus_move",
     "telescope:get_focuser_position",
     "telescope:manual_move",
     "telescope:park",
+    "telescope:refocus",
     "telescope:set_filter",
     "telescope:set_slew_rate",
     "telescope:set_tracking",
@@ -203,7 +198,6 @@ RPC_METHODS: tuple[str, ...] = (
     "processing:siril_open",
     "processing:cancel",
     "processing:status",
-    "processing:delete_job",
     # A target's current stack in one short answer (a read).
     "processing:stack_summary",
     # Makes a stack's preview picture again without restacking (a background
@@ -260,6 +254,7 @@ RPC_METHODS: tuple[str, ...] = (
     "target:list",
     "target:get",
     "target:create",
+    "target:lookup",
     "target:update",
     "target:delete",
     "target:add_data",
@@ -273,20 +268,16 @@ RPC_METHODS: tuple[str, ...] = (
     "target:get_frame_statuses",
     "target:put_back_frames",
     "target:get_camera_index",
-    "target:get_frames",
     "target:get_frames_grouped",
     "target:get_frame_header",
     # Star library
     "astronomy:list",
     "astronomy:count",
     "astronomy:target_data_availability",
-    "astronomy:spectral_class_summary",
     "astronomy:get",
-    "astronomy:save",
     "astronomy:delete",
     "astronomy:analyze_periodicity",
     "astronomy:get_overlay_stars",
-    "astronomy:get_status",
     "astronomy:visible",
     # Planetarium
     "planetarium:get_sources",
@@ -294,7 +285,6 @@ RPC_METHODS: tuple[str, ...] = (
     "planetarium:get_visibility",
     "planetarium:get_observer_location",
     "planetarium:get_catalog_sources",
-    "planetarium:list_catalog_drivers",
     "planetarium:get_deep_catalog_status",
     "planetarium:get_constellation_lines",
     "planetarium:get_counts",
@@ -319,22 +309,23 @@ RPC_METHODS: tuple[str, ...] = (
     "images:measure_detections",
     "images:delete",
     "images:last",
+    "images:last_quality",
     # Calibration frames
     "calibration:measure_sensor_noise",
     # The panels of a mosaic
     "mosaic:preview",
-    # The plan of a night: tonight's package and the observations. A write to
-    # the package sends the `plan:changed` event, a write to an observation
+    # The plan of a night: tonight's schedule and the observations. A write to
+    # the schedule sends the `plan:changed` event, a write to an observation
     # `observations:changed`.
-    "plan:current_package",
-    "plan:edit_package",
+    "plan:current_schedule",
+    "plan:edit_schedule",
     "plan:add_to_tonight",
+    "plan:arrange_schedule",
+    "plan:get_clouds",
     "plan:list_observations",
     "plan:create_observation",
     "plan:plan_again",
     "plan:edit_observation",
-    "plan:refresh_suggestions",
-    "plan:tick_checklist_item",
     # How the equipment did on past nights, and what it normally manages (all
     # reads)
     "performance:query",
@@ -344,10 +335,16 @@ RPC_METHODS: tuple[str, ...] = (
     # Quality advice (reads)
     "observatory:safety_status",
     "calibration:query",
-    # Running tonight's package
+    # The observing session, the run of tonight's schedule. `begin` also goes
+    # on
+    # after a pause, and `status` reads the state that the
+    # `system_state_update` event carries as `session`. While a session runs,
+    # every other telescope and camera command is refused.
     "sequencer:begin",
     "sequencer:pause",
+    "sequencer:skip",
     "sequencer:stop",
+    "sequencer:status",
 )
 
 
@@ -394,7 +391,7 @@ UI_EVENTS: tuple[UiEvent, ...] = (
     ),
     UiEvent(
         "plan:changed",
-        "A write changed a night's package. The payload is {packageId, revision, changed}, where "
+        "A write changed a night's schedule. The payload is {scheduleId, revision, changed}, where "
         "revision is the revision now stored and changed lists the kind of each change.",
     ),
     UiEvent(
@@ -414,8 +411,11 @@ UI_EVENTS: tuple[UiEvent, ...] = (
     ),
     UiEvent(
         "system_state_update",
-        "The mount, processing jobs, health status or library claim changed. The library part says "
-        "whether another program holds the library (the backend can then only read) and who.",
+        "The mount, processing jobs, health status, library claim, alerts or observing session changed. "
+        "The session part is what sequencer:status answers. The library part "
+        "says whether another program holds the library (the backend can then only read) and who. "
+        "The alerts part lists {id, kind, message, since} for what the user must act on now. It is null "
+        "until the telescope was read once after a start of the backend; the apps then change nothing.",
     ),
     UiEvent("log", "A backend log line, for the app's log panel."),
     UiEvent("handoff", "The shared workspace state changed, such as the selected target."),
@@ -425,7 +425,6 @@ UI_EVENTS: tuple[UiEvent, ...] = (
         "Another client asked the desktop app to save a picture of its main window. The payload is "
         "{path}, the PNG file to write; Electron checks it before saving.",
     ),
-    UiEvent("device_alert", "A device needs attention; shown on a paired phone."),
 )
 
 #: The kinds of route: a plain HTTP route, a WebSocket, or a folder of files.
@@ -483,24 +482,16 @@ ROUTES: tuple[Route, ...] = (
 )
 
 
-#: The RPC methods a phone may call. Every other method is refused. The list
-#: grows as the phone app grows.
-PHONE_RPC_METHODS: tuple[str, ...] = (
-    "handoff:get_state",
-    "jobs:query",
-    "observatory:get_source",
-    "observatory:safety_status",
-    "target:get",
-    "telescope:abort_motion",
-    "telescope:alignment_start",
-    "telescope:alignment_stop",
-    "telescope:manual_move",
-    "telescope:park",
-    "telescope:set_slew_rate",
-    "telescope:set_tracking",
-    "telescope:status",
-    "telescope:unpark",
-)
+#: The RPC methods a phone may not call. It may call every other one. A script
+#: call (``library:call``) runs almost any library function. The phone key
+#: calls are closed so that someone who copied the key cannot replace it and
+#: lock the owner's phone out.
+PHONE_CLOSED_METHODS: frozenset[str] = frozenset({
+    "library:call",
+    "phone:get_access",
+    "phone:create_key",
+    "phone:remove_key",
+})
 
 
 def route_path(name: str) -> str:

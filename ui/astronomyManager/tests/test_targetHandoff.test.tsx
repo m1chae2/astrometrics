@@ -18,7 +18,9 @@ vi.mock('../../common/queries/usePlanetariumCountsQuery', () => ({
 vi.mock('../../common/queries/useFilteredStarsQuery', () => ({
   useFilteredStarsQuery: () => ({ data: undefined, isLoading: false, isError: false, refetch: vi.fn() }),
 }));
-vi.mock('../hooks/useTargetBrowserItems', () => ({
+const noTargetFilter = { items: [], targets: [], filterPanel: undefined, cameraIndex: undefined };
+vi.mock('../../common/hooks/useTargetListLogic', () => ({ useTargetListLogic: () => noTargetFilter }));
+vi.mock('../../common/starBrowser/useTargetBrowserItems', () => ({
     useTargetBrowserItems: () => ({
         items: [
             { id: 'Albireo', value: 'Albireo', label: 'Albireo' },

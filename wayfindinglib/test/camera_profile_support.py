@@ -1,7 +1,7 @@
 """Purpose: Stand-ins for the science library's cameras and their profiles.
 
 Description: Code in this library finds a camera's profile from a camera
-name (`wayfindinglib.analytics.camera_profiles.profile_for_name`), which
+name (`wayfindinglib.shared.camera_profiles.profile_for_name`), which
 reads the cameras the settings list (``astrometrics.config.get_cameras()``)
 and then ``camera.profile``. A camera reads its profile from the settings of
 the process, which a test chooses with `use_settings`. `use_camera_profile`

@@ -17,14 +17,17 @@ its own value.
 Fitted settings (row: INDI property; public call; conversion; without data):
 
 * ``guide_rate``: mount ``GUIDE_RATE_WE``, ``GUIDE_RATE_NS`` (0 to 1);
-  ``_internal.query_guider_calibrations``, else the newest run of
-  ``observatory.performance.query``; Dec speed in arcsec/s divided by 15,
-  used on both axes (a log's right ascension speed includes cos(dec)); default.
+  ``observatory.performance.query``, only the runs
+  ``_internal.measure_unguided_error`` accepts; for each axis the median over
+  nights of each night's median speed in arcsec/s, divided by 15 (a log's
+  right ascension speed includes cos(dec), which is divided out); with fewer
+  than three nights ``_internal.query_guider_calibrations``, else the newest
+  run's Dec speed on both axes; default.
 * ``periodic_error``: main ``SIM_PEPERIOD``, ``SIM_PEMAX``; guide
   ``SIM_PE_PERIOD``, ``SIM_PE_MAX``; ``_internal.measure_unguided_error``
   (medians over the runs); zero-to-peak amplitude divided by cos(dec), a period
   above the main simulator's 60 s clamped with the amplitude scaled to keep the
-  peak speed; zero.
+  peak speed; zero, also when the runs' periods do not agree.
 * ``guiding_disturbance``: guide ``SIM_RA_RAND``, ``SIM_DEC_RAND``,
   ``SIM_RA_DRIFT``, ``SIM_DEC_DRIFT``; the same measurement; drift is the
   median signed drift per minute divided by 60, random is the median
@@ -55,8 +58,13 @@ Fitted settings (row: INDI property; public call; conversion; without data):
 * ``noise`` (noise, bias, maximum): main ``SIM_NOISE``, ``SIM_MAXVAL``,
   ``CCD_OFFSET``; guide ``SIM_NOISE``, ``SIM_MAXVAL``, ``SIM_BIAS``; the camera
   profile in the settings; solved by `simulator.fit.driver_model`; default.
-* ``focus_drift`` (``_internal.measure_focus_temperature``) and
-  ``download_time``: recorded only, not applied.
+* ``star_brightness``: main ``SIM_LIMITINGMAG``, ``SIM_SATURATION``; no
+  library call; the measured zero point of six real frames
+  (`REFERENCE_ZERO_POINT_MAG`), moved to the profile's gain and the
+  telescope's aperture; the simulator's defaults without either.
+* ``focus_drift`` (``_internal.measure_focus_temperature``): focuser steps per
+  degree C, applied over time by `simulator.focus_drift`; default.
+* ``download_time``: recorded only, not applied.
 
 Each value is clamped to its property's range (`simulator.fit.ranges`), and
 the clamp is recorded. Conversions use the drivers' own formulas, inverted
@@ -81,6 +89,7 @@ from simulator.fit.world_setup import (
     DEFAULT_SATURATION_MAGNITUDE,
     WorldSetup,
 )
+from simulator.focus_drift import FALLBACK_STEPS_PER_C
 
 __all__ = [
     "FitResult",
@@ -91,6 +100,19 @@ __all__ = [
 #: The smallest controller settings PHD2 profile ranges; copied from
 #: `simulator.phd2_launch` at fit time so the two never disagree.
 DEFAULT_SOURCE: SourceKind = "simulator default"
+#: The magnitude (GSC) of a star that gives 1 ADU per second in a real L
+#: frame: the median of the zero points of six frames (19.43, 19.52, 19.58,
+#: 19.27, 19.13 and 19.46, measured 2026-12-24 by plate solving and matching
+#: GSC stars of magnitude 8 to 11.5, 6 pixel apertures), with the telescope
+#: and camera gain below.
+REFERENCE_ZERO_POINT_MAG = 19.45
+REFERENCE_APERTURE_MM = 75.0
+REFERENCE_GAIN_E_PER_ADU = 0.783
+#: The exposure whose sky noise is added to the read noise: a short frame,
+#: like the ones used to focus and to plate solve.
+NOISE_EXPOSURE_S = 3.0
+#: ``SIM_SEEING`` when no star width is measured: INDI's default.
+DEFAULT_SEEING_ARCSEC = 3.5
 #: The polar error's "minutes of drift" element. Both drivers add a constant
 #: offset ``drift_minutes * error_arcmin * cos(dec) / 3.81`` arcseconds in
 #: declination (``ccd_simulator.cpp:692``): there is no time in the formula, so
@@ -386,17 +408,23 @@ def _guide_rate(measurements: Measurements, result: FitResult) -> None:
                 )
             )
         return
-    fraction = candidate.values["dec_rate_arcsec_per_s"] / GUIDE_RATE_UNIT_ARCSEC_PER_S
-    conversion = (
-        f"{candidate.values['dec_rate_arcsec_per_s']:.4g} arcsec/s divided by "
-        f"{GUIDE_RATE_UNIT_ARCSEC_PER_S:g} arcsec/s, the speed of one unit of GUIDE_RATE "
-        "(scopesim_helper.cpp:127); the Dec speed is used on both "
-        "axes because the right ascension speed in a log includes cos(dec)"
-    )
+    dec_rate = candidate.values["dec_rate_arcsec_per_s"]
+    rates = {
+        "GUIDE_RATE_WE": candidate.values.get("ra_rate_arcsec_per_s", dec_rate),
+        "GUIDE_RATE_NS": dec_rate,
+    }
     written: dict[str, float] = {}
-    for element in ("GUIDE_RATE_WE", "GUIDE_RATE_NS"):
+    for element, rate in rates.items():
         entry = _make(
-            "guide_rate", "Guide rate", MOUNT, "GUIDE_RATE", element, fraction, candidate, conversion
+            "guide_rate",
+            "Guide rate",
+            MOUNT,
+            "GUIDE_RATE",
+            element,
+            rate / GUIDE_RATE_UNIT_ARCSEC_PER_S,
+            candidate,
+            f"{rate:.4g} arcsec/s divided by {GUIDE_RATE_UNIT_ARCSEC_PER_S:g} arcsec/s, the speed of one "
+            "unit of GUIDE_RATE (scopesim_helper.cpp:127)",
         )
         result.values.append(entry)
         written[element] = float(entry.value)
@@ -845,8 +873,84 @@ def _seeing(measurements: Measurements, setup: WorldSetup, result: FitResult) ->
     )
 
 
+def _star_brightness(setup: WorldSetup, result: FitResult) -> tuple[float, float]:
+    """Fit how bright the main camera simulator draws a star.
+
+    Parameters
+    ----------
+    setup : `WorldSetup`
+        Supplies the gain, the pixel scale and the aperture.
+    result : `FitResult`
+        Receives the values. Its seeing and maximum value are used.
+
+    Returns
+    -------
+    limiting, saturation : `float`
+        The two magnitudes the simulator will have, which the sky glow needs.
+    """
+    camera = setup.main
+    scale, aperture = setup.main_pixel_scale_arcsec, setup.main_aperture_mm
+    if not camera.gain_e_per_adu or not scale or not aperture:
+        for element in ("SIM_LIMITINGMAG", "SIM_SATURATION"):
+            result.values.append(
+                _not_applied(
+                    "star_brightness",
+                    "Star brightness",
+                    MAIN_CAMERA,
+                    "SIMULATOR_SETTINGS",
+                    element,
+                    "No conversion gain, pixel size or aperture; the simulator keeps its default.",
+                )
+            )
+        return DEFAULT_LIMITING_MAGNITUDE, DEFAULT_SATURATION_MAGNITUDE
+    zero_point = (
+        REFERENCE_ZERO_POINT_MAG
+        - 2.5 * math.log10(camera.gain_e_per_adu / REFERENCE_GAIN_E_PER_ADU)
+        + 5.0 * math.log10(aperture / REFERENCE_APERTURE_MM)
+    )
+    seeing = result.value_of(MAIN_CAMERA, "SIM_FOCUSING", "SIM_SEEING") or DEFAULT_SEEING_ARCSEC
+    maximum = result.value_of(MAIN_CAMERA, "SIMULATOR_SETTINGS", "SIM_MAXVAL")
+    maximum = maximum or range_of(MAIN_CAMERA, "SIMULATOR_SETTINGS", "SIM_MAXVAL").maximum
+    limiting, saturation = driver_model.magnitudes_for_zero_point(
+        zero_point, camera.gain, seeing, scale, maximum
+    )
+    profile = Candidate(
+        "newest real record",
+        {},
+        "camera profile in the settings file",
+        {},
+        [],
+        "Zero point of six real L frames (19.13 to 19.58 magnitudes), for this gain and aperture.",
+        None,
+    )
+    conversion = (
+        f"a magnitude {zero_point:.2f} star gives 1 ADU/s in total; "
+        "limiting minus saturation magnitude is 2.5 log10(SIM_MAXVAL)"
+    )
+    for element, value in (("SIM_LIMITINGMAG", limiting), ("SIM_SATURATION", saturation)):
+        result.values.append(
+            _make(
+                "star_brightness",
+                "Star brightness",
+                MAIN_CAMERA,
+                "SIMULATOR_SETTINGS",
+                element,
+                value,
+                profile,
+                conversion,
+            )
+        )
+    return limiting, saturation
+
+
 def _camera_noise(
-    label: str, device: str, camera: Any, maximum_element: str, result: FitResult, bias_element: str | None
+    label: str,
+    device: str,
+    camera: Any,
+    maximum_element: str,
+    result: FitResult,
+    bias_element: str | None,
+    sky_rate_adu_per_s: float = 0.0,
 ) -> int | None:
     """Fit the noise, bias and maximum value of one camera's simulator.
 
@@ -865,6 +969,9 @@ def _camera_noise(
     bias_element : `str` or `None`
         ``SIM_BIAS`` for the guide camera, `None` for the main camera (whose
         pedestal is ``CCD_OFFSET``).
+    sky_rate_adu_per_s : `float`, optional
+        The sky's rate. The simulators draw no photon noise, so the sky's
+        noise over `NOISE_EXPOSURE_S` is added to the read noise.
 
     Returns
     -------
@@ -878,7 +985,11 @@ def _camera_noise(
     )
     noise_limit = None
     if camera.read_noise_adu:
-        noise_limit = driver_model.noise_limit_for_rms(camera.read_noise_adu)
+        rms = camera.read_noise_adu
+        if camera.gain_e_per_adu and sky_rate_adu_per_s > 0:
+            sky_variance = sky_rate_adu_per_s * NOISE_EXPOSURE_S / camera.gain_e_per_adu
+            rms = math.hypot(rms, math.sqrt(sky_variance))
+        noise_limit = driver_model.noise_limit_for_rms(rms)
         result.values.append(
             _make(
                 "noise",
@@ -889,7 +1000,7 @@ def _camera_noise(
                 noise_limit,
                 profile_candidate,
                 "the driver adds a whole number from 0 to N-1; "
-                f"N = round(sqrt(12 * {camera.read_noise_adu:.3g}^2 + 1)) "
+                f"N = round(sqrt(12 * {rms:.3g}^2 + 1)) "
                 f"gives an RMS of {driver_model.noise_rms(noise_limit):.3g} ADU",
             )
         )
@@ -926,7 +1037,11 @@ def _camera_noise(
 
 
 def _sky_glow(
-    measurements: Measurements, setup: WorldSetup, maximum_adu: float | None, result: FitResult
+    measurements: Measurements,
+    setup: WorldSetup,
+    maximum_adu: float | None,
+    result: FitResult,
+    magnitudes: tuple[float, float],
 ) -> None:
     """Fit the main camera's sky glow to the predicted sky rate.
 
@@ -940,8 +1055,11 @@ def _sky_glow(
         The ``SIM_MAXVAL`` the simulator will have.
     result : `FitResult`
         Receives the values.
+    magnitudes : `tuple` [`float`, `float`]
+        The limiting and saturation magnitudes the simulator will have.
     """
     candidate = _best(measurements, "sky_glow")
+    limiting, saturation = magnitudes
     camera = setup.main
     if candidate is None or camera.width_px is None or camera.height_px is None:
         result.values.append(
@@ -963,8 +1081,8 @@ def _sky_glow(
             camera.width_px,
             camera.height_px,
             maximum,
-            DEFAULT_LIMITING_MAGNITUDE,
-            DEFAULT_SATURATION_MAGNITUDE,
+            limiting,
+            saturation,
         )
         result.values.append(
             _make(
@@ -977,8 +1095,8 @@ def _sky_glow(
                 candidate,
                 f"solved from flux(1.3 * glow) * (1 + sqrt({camera.gain:g})) * median vignetting "
                 f"= {rate:.4g} ADU/s/px "
-                f"with SIM_MAXVAL {maximum:g}, limiting magnitude {DEFAULT_LIMITING_MAGNITUDE:g}, "
-                f"saturation magnitude {DEFAULT_SATURATION_MAGNITUDE:g}",
+                f"with SIM_MAXVAL {maximum:g}, limiting magnitude {limiting:.4g}, "
+                f"saturation magnitude {saturation:.4g}",
             )
         )
     result.values.append(
@@ -1019,10 +1137,13 @@ def fit_values(measurements: Measurements, setup: WorldSetup) -> FitResult:
     _backlash(measurements, result)
     _controller(measurements, result)
     _seeing(measurements, setup, result)
-    _camera_noise("Main camera", MAIN_CAMERA, setup.main, "SIM_MAXVAL", result, None)
+    sky = _best(measurements, "sky_glow")
+    sky_rate = sky.values["sky_rate_adu_per_s_per_px"] if sky else 0.0
+    _camera_noise("Main camera", MAIN_CAMERA, setup.main, "SIM_MAXVAL", result, None, sky_rate)
     _camera_noise("Guide camera", GUIDE_CAMERA, setup.guide, "SIM_MAXVAL", result, "SIM_BIAS")
     maximum = result.value_of(MAIN_CAMERA, "SIMULATOR_SETTINGS", "SIM_MAXVAL")
-    _sky_glow(measurements, setup, maximum, result)
+    magnitudes = _star_brightness(setup, result)
+    _sky_glow(measurements, setup, maximum, result, magnitudes)
     focus = _best(measurements, "focus_drift")
     result.values.append(
         FittedValue(
@@ -1031,16 +1152,17 @@ def fit_values(measurements: Measurements, setup: WorldSetup) -> FitResult:
             device=MAIN_CAMERA,
             property_name="SIM_FOCUSING",
             element="SIM_FOCUS_POSITION",
-            unit="steps",
-            value=None,
+            unit="steps per degree C",
+            value=focus.values["steps_per_c"] if focus else None,
+            # Not one INDI value: the exposure driver moves the best focus by
+            # it as the temperature falls (`simulator.focus_drift`).
             applied=False,
             source_kind=focus.kind if focus else DEFAULT_SOURCE,
             call=focus.call if focus else "",
             nights=list(focus.nights) if focus else [],
-            note=(focus.note + " " if focus else "")
-            + "Not settable: the camera simulator's best focus (SIM_FOCUS_POSITION) is a fixed number "
-            "(ccd_simulator.cpp:1330) and the focuser simulator's FOCUS_TEMPERATURE is only a reading "
-            "(focus_simulator.cpp:90-91, 208-213); nothing couples focus to temperature.",
+            note=(focus.note + " " if focus else f"No value: {FALLBACK_STEPS_PER_C} is used. ")
+            + "The exposure driver moves the camera simulator's best focus by this as it lowers the "
+            "temperature.",
             date=focus.date if focus else None,
         )
     )
@@ -1055,7 +1177,7 @@ def fit_values(measurements: Measurements, setup: WorldSetup) -> FitResult:
             value=None,
             applied=False,
             source_kind=DEFAULT_SOURCE,
-            note="Not applied: the stand-in ssh (simulator/standin_ssh.sh) has no delay option.",
+            note="Not applied: the ssh server of the simulated telescope has no delay option.",
         )
     )
     return result

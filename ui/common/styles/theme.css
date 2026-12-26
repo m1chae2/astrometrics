@@ -144,9 +144,9 @@
   --framing-label: rgba(234, 234, 234, 0.95);
   --framing-label-font: 12px sans-serif;
   /* Interactive Button Colors (Pending vs Active) - Red & Green kept purposeful */
-  --btn-blue-pending: #3584e4;
+  --btn-pending-bg: var(--white); /* a button whose command is under way */
+  --btn-pending-text: var(--black);
   --btn-blue-active: #244a70;
-  --btn-green-pending: #4ade80;
   --btn-green-active: #1b5e20;
   --btn-red-pending: #ff5252;
   --btn-red-active: #b71c1c;
@@ -156,6 +156,11 @@
   --slate-blue-light: #4b8ec8;    /* primary button edge */
   --slate-blue-hover: #295d86;    /* primary button on hover */
   --icon-font-size: 18px;         /* the glyph in a square icon button */
+  --queue-card-width: 260px;      /* one card of the Execution Queue */
+  --queue-scrollbar-height: 10px; /* kept free under the queue's cards, with or without a scroll bar */
+  --image-planner-height: 178px;  /* the same in every state, so the picture under it never moves */
+  --image-planner-height-wrapped: 222px; /* where the planner is too narrow to keep its buttons beside the fields */
+  --queue-card-height: 140px;     /* the same in every state, so the queue never changes height */
   --success-green: #26a269;
   --warning-amber: #f6d32d;
   --warning-orange: #ff9800;      /* caution, one step worse than amber */
@@ -186,6 +191,17 @@
   --star-color-c: #e8392f;       /* C: carbon stars, deep red */
   --star-color-w: #b07cff;       /* W: Wolf-Rayet stars, violet */
   --star-color-none: #9a9a9a;    /* no type known: neutral gray */
+
+  /* Weather panel: cloud over one hour, in five steps from a clear sky (dark blue) to an
+     overcast one (dull grey), the Moon's bar, and the outline of the time a target's pictures cover. */
+  --cloud-1: #1e4a9a;
+  --cloud-2: #33589a;
+  --cloud-3: #486290;
+  --cloud-4: #5c6c88;
+  --cloud-5: #707680;
+  --moon-up: var(--white);
+  --moon-track: #3a3b3f;
+  --cloud-outline: var(--accent-sky);
 
   /* A child section joined under a floating card, one step lighter than the card
      (the Planetarium's framing section under the selected object's card). */
@@ -250,7 +266,7 @@
   --surface-overlay: rgba(0, 0, 0, 0.4);          /* image area, dimming layer */
   --shadow-card: 0 4px 6px rgba(0, 0, 0, 0.3);    /* panel and card shadow */
   --shadow-card-lifted: 0 8px 16px rgba(0, 0, 0, 0.5); /* a card being dragged */
-  --z-popover: 3000; /* menus drawn in a portal on document.body: above every panel and dialog */
+  --z-popover: 10001; /* menus drawn in a portal on document.body: above every panel and dialog, and Settings is at 9999 */
   --surface-floating: rgba(10, 14, 22, 0.95);     /* panel floating over the sky map (not for menus) */
   --surface-menu: var(--grey-medium);             /* dropdown, popover and context menu: neutral grey, a step above the panels */
   --surface-control: rgba(255, 255, 255, 0.08);   /* button on a floating panel */

@@ -1,0 +1,497 @@
+"""Purpose: Analyse recorded observing nights.
+
+Description: The capture and guiding analyses, and the performance envelope
+they are judged against. Each function reads the recorded data through the
+shared `ControlContext` (the Ekos session records and guiding runs in the
+`DiskButler`, the guiding samples in the log database, and the light
+frames in the science library). Nothing here writes.
+
+Each night is judged against limits built only from the equipment's
+earlier nights. A history that held the night itself, or later nights, would
+let a bad night raise the limit it is compared with. When many
+nights are analysed in one call, the science library's frame records are read
+once and shared through a `library_cache` dictionary.
+
+Three slow reads are kept in the context's `review_cache` between calls,
+each until its own data change, and each answer equals a fresh read:
+
+* the star width of every frame, until a target of the library changes;
+* the Ekos session records and guiding runs (`recorded_sessions`), until a
+  write to either table;
+* each night's guiding baseline (`_night_baseline_provider`), which reads
+  only wayfinding records. A new live sample works out again only the nights
+  its samples belong to (tonight), and a changed session record or guiding
+  run only the nights whose windows or runs changed. A guide log sync or a
+  change of configuration works out every night again.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import TYPE_CHECKING, Any
+
+from astrometricslib.parameters import DEFAULT_DARK_TEMPERATURE_TOLERANCE_C, resolve_parameter
+from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
+from wayfindinglib.drivers.control_record_store import BULK_GUIDING_SAMPLES_KIND
+from wayfindinglib.observatory.performance.nights.envelope_assembly import (
+    NightBaselineTable,
+    NightGuidingBaseline,
+    assemble_performance_envelope,
+    read_capture_frames,
+    read_night_baseline_table,
+    update_night_baseline_table,
+)
+from wayfindinglib.shared import capture_history
+from wayfindinglib.shared.data_versions import (
+    guiding_baseline_data_version,
+    library_counter,
+    recorded_sessions_data_version,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Collection, Sequence
+
+    from astrometricslib import Target
+    from wayfindinglib.models.equipment_and_site.performance_envelope import PerformanceEnvelope
+    from wayfindinglib.models.session.capture_frame import CaptureFrame
+    from wayfindinglib.models.session.capture_quality import CaptureSessionAnalysis
+    from wayfindinglib.models.session.ekos_session import EkosSessionContext
+    from wayfindinglib.models.session.guiding_run import GuidingRunSummary
+    from wayfindinglib.models.session.session_quality import GuidingSessionAnalysis
+    from wayfindinglib.observatory.control.context import ControlContext
+
+logger = logging.getLogger(__name__)
+
+LibraryCache = dict[tuple[str, str, str], Any]
+"""Frame records and limits, worked out once and shared by one call."""
+
+
+def capture_library(
+    context: ControlContext,
+    telescope_name: str,
+    camera_name: str,
+    library_cache: LibraryCache,
+    targets: Sequence[Target] | None = None,
+) -> list[CaptureFrame]:
+    """Read the equipment's light frames once.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the science library and the configuration.
+    telescope_name : `str`
+        Name of the imaging telescope.
+    camera_name : `str`
+        Name of the imaging camera.
+    library_cache : `dict`
+        Holds earlier reads, so many nights share one read.
+    targets : `Sequence` [`Target`], optional
+        The library's targets, when the caller has just listed them, so the
+        library is not asked again.
+
+    Returns
+    -------
+    frames : `list` [`CaptureFrame`]
+        The equipment's light frames, oldest first, with their star widths.
+        Empty if the frame library could not be read.
+    """
+    key = ("library", telescope_name, camera_name)
+    if key not in library_cache:
+        library_cache[key] = read_capture_frames(
+            context.astrometrics,
+            telescope_name,
+            camera_name,
+            targets,
+            read_widths=lambda: context.review_cache.get_or_build(
+                ("star_widths",),
+                lambda: library_counter(context.astrometrics, "targets"),
+                lambda: capture_history.read_star_widths(context.astrometrics),
+                copy_result=False,
+            ),
+        )
+    return library_cache[key]
+
+
+def recorded_sessions(context: ControlContext) -> tuple[list[EkosSessionContext], list[GuidingRunSummary]]:
+    """Read every recorded Ekos session and guiding run, kept until changed.
+
+    Decoding every record takes about a fifth of a second, and they change
+    rarely (an Ekos log sync, a saved guiding run). So they are kept in the
+    context's review cache until the counter of either table changes
+    (`recorded_sessions_data_version`).
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the butler, the record store and the cache.
+
+    Returns
+    -------
+    contexts : `list` [`EkosSessionContext`]
+        Every Ekos session record.
+    runs : `list` [`GuidingRunSummary`]
+        Every guiding run.
+
+    Notes
+    -----
+    Each call gets its own lists, but the records in them are shared by
+    every caller: treat them as read-only.
+    """
+    contexts, runs = context.review_cache.get_or_build(
+        ("recorded_sessions",),
+        lambda: recorded_sessions_data_version(context),
+        lambda: (
+            tuple(context.butler.get_all("ekos_session_context")),
+            tuple(context.butler.get_all("guiding_run")),
+        ),
+        copy_result=False,
+    )
+    return list(contexts), list(runs)
+
+
+def performance_envelope(
+    context: ControlContext,
+    blur_tolerance_fraction: float | None,
+    before_night: str | None,
+    contexts: list[EkosSessionContext],
+    runs: list[GuidingRunSummary],
+    library_cache: LibraryCache,
+    targets: Sequence[Target] | None = None,
+    exclude_nights: Collection[str] | None = None,
+) -> PerformanceEnvelope | None:
+    """Work out the performance limits of the active equipment.
+
+    The work is done in Foundation by `assemble_performance_envelope`, so
+    Planning reads the same limits. This function only supplies what the
+    Control context holds: the configuration, the butler, the record store
+    and the frame read shared between nights.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the active equipment and the recorded data.
+    blur_tolerance_fraction : `float` or `None`
+        The most guiding error may widen a star, as a fraction of its
+        width. 0.10 when `None`.
+    before_night : `str` or `None`
+        Use only the nights before this one for the baseline limits.
+    contexts : `list` [`EkosSessionContext`]
+        Every Ekos session record.
+    runs : `list` [`GuidingRunSummary`]
+        Every guiding run.
+    library_cache : `dict`
+        Shares frame reads and finished limits between calls.
+    targets : `Sequence` [`Target`], optional
+        The library's targets, when the caller has just listed them.
+    exclude_nights : `Collection` [`str`], optional
+        Nights to leave out of every source of the limits.
+
+    Returns
+    -------
+    envelope : `PerformanceEnvelope` or `None`
+        The limits, or `None` if no telescope and camera are active.
+
+    Notes
+    -----
+    Each earlier night's guiding is reduced to a few numbers once and kept in
+    the context's review cache until the records change, so judging a night
+    does not read every earlier night's samples again.
+    """
+    catalog = get_equipment_catalog(context.config)
+    telescope, camera = catalog.active_telescope(), catalog.active_camera()
+    if telescope is None or camera is None:
+        return None
+    # The guiding and the capture analysis of a night share one envelope.
+    key = ("envelope", before_night or "", str(blur_tolerance_fraction))
+    if exclude_nights is None and key in library_cache:
+        return library_cache[key]
+    envelope = assemble_performance_envelope(
+        config=context.config,
+        butler=context.butler,
+        astrometrics=context.astrometrics,
+        blur_tolerance_fraction=blur_tolerance_fraction,
+        before_night=before_night,
+        contexts=contexts,
+        runs=runs,
+        capture_frames=capture_library(context, telescope.name, camera.name, library_cache, targets),
+        records=context.records,
+        baseline_provider=_night_baseline_provider(context, contexts, runs),
+        exclude_nights=exclude_nights,
+    )
+    if exclude_nights is None:
+        library_cache[key] = envelope
+    return envelope
+
+
+def _night_baseline_provider(
+    context: ControlContext, contexts: list[EkosSessionContext], runs: list[GuidingRunSummary]
+) -> Callable[[str], Sequence[NightGuidingBaseline]]:
+    """Make the function that gives the guiding baselines, kept in the cache.
+
+    The baselines read only wayfinding records, so they are kept with
+    `guiding_baseline_data_version`, which a new frame does not change. When
+    the version changed, only the nights whose inputs changed are worked out
+    again (`update_night_baseline_table`): the nights of the guide samples
+    added since (`ControlRecordStore.guiding_sample_nights_after`), and the
+    nights whose session windows or guiding runs differ. A guide log sync
+    (which replaces samples) or a change of configuration works out every
+    night again. The answer equals a full `collect_night_baselines`, so the
+    median guide cadence over all nights is the same too.
+
+    Returns
+    -------
+    provide : `Callable`
+        Takes the equipment fingerprint and gives one `NightGuidingBaseline`
+        for each earlier night that used the equipment. The baselines are
+        read-only; the cache hands every caller the same list.
+    """
+
+    def provide(fingerprint: str) -> Sequence[NightGuidingBaseline]:
+        """Give the baselines for one equipment fingerprint.
+
+        Returns
+        -------
+        baselines : `Sequence` [`NightGuidingBaseline`]
+            The kept baselines, or new ones when the records changed.
+        """
+
+        def update(kept_version: Any, kept: NightBaselineTable, version: Any) -> NightBaselineTable | None:
+            """Work out again only the nights whose inputs changed.
+
+            Returns
+            -------
+            table : `NightBaselineTable` or `None`
+                The table for `version`, or `None` to work out every night.
+            """
+            kept_bulk = dict(kept_version.records).get(BULK_GUIDING_SAMPLES_KIND)
+            if (
+                kept_version.configuration != version.configuration
+                or dict(version.records).get(BULK_GUIDING_SAMPLES_KIND) != kept_bulk
+                or version.newest_sample_id < kept_version.newest_sample_id
+            ):
+                return None
+            sample_nights = context.records.guiding_sample_nights_after(kept_version.newest_sample_id)
+            if sample_nights is None:
+                return None
+            return update_night_baseline_table(
+                context.records, contexts, fingerprint, runs, kept, sample_nights
+            )
+
+        table = context.review_cache.get_or_build(
+            ("night_baselines", fingerprint),
+            lambda: guiding_baseline_data_version(context),
+            lambda: read_night_baseline_table(context.records, contexts, fingerprint, runs),
+            copy_result=False,
+            update=update,
+        )
+        return table.nights
+
+    return provide
+
+
+def _exposure_lengths_in_use(
+    context: ControlContext, envelope: PerformanceEnvelope | None, library_cache: LibraryCache
+) -> list[float]:
+    """List the exposure lengths the active equipment is used with.
+
+    Returns
+    -------
+    lengths : `list` [`float`]
+        The lengths, shortest first. Empty if no equipment is active, the
+        equipment has not guided yet, or no length has enough frames.
+    """
+    minimum = envelope.value("minimum_star_measurement_exposure") if envelope else None
+    catalog = get_equipment_catalog(context.config)
+    telescope, camera = catalog.active_telescope(), catalog.active_camera()
+    if minimum is None or telescope is None or camera is None:
+        return []
+    frames = capture_library(context, telescope.name, camera.name, library_cache)
+    return capture_history.exposure_lengths_in_use(frames, minimum)
+
+
+def night_guide_samples(
+    context: ControlContext,
+    session_id: str,
+    contexts: list[EkosSessionContext],
+    runs: list[GuidingRunSummary],
+    library_cache: LibraryCache,
+    targets: Sequence[Target] | None = None,
+) -> tuple[list[dict[str, Any]], PerformanceEnvelope | None]:
+    """Read one night's measured guide samples and the limits that apply.
+
+    It gives the samples and limits that `guiding_night_analysis` measures the
+    guiding error with, without the rest of that analysis.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the recorded data.
+    session_id : `str`
+        The observing night, such as ``"2026-09-24"``.
+    contexts, runs : `list`
+        Every recorded Ekos session and guiding run.
+    library_cache : `dict`
+        Shares frame reads between nights.
+    targets : `Sequence` [`Target`], optional
+        The library's targets, when the caller has just listed them.
+
+    Returns
+    -------
+    samples : `list` [`dict`]
+        The samples, oldest first.
+    envelope : `PerformanceEnvelope` or `None`
+        The limits, or `None` when the night has no samples or was guided
+        with other equipment, so that no limit applies.
+    """
+    from wayfindinglib.observatory.performance.nights import session_analysis_tasks as tasks
+
+    samples = tasks.measured_night_samples(context.records, session_id)
+    if not samples:
+        return [], None
+    envelope = performance_envelope(context, None, session_id, contexts, runs, library_cache, targets)
+    fingerprints = [
+        record.equipment.equipment_fingerprint
+        for record in contexts
+        if record.session_id == session_id and record.equipment is not None
+    ]
+    match = tasks.equipment_match_level(
+        envelope.equipment_fingerprint if envelope else None,
+        fingerprints,
+        [run for run in runs if run.session_id == session_id],
+    )
+    return samples, None if match == "none" else envelope
+
+
+def guiding_night_analysis(
+    context: ControlContext,
+    session_id: str,
+    contexts: list[EkosSessionContext] | None = None,
+    runs: list[GuidingRunSummary] | None = None,
+    library_cache: LibraryCache | None = None,
+    targets: Sequence[Target] | None = None,
+) -> GuidingSessionAnalysis | None:
+    """Analyse one night's guiding in three stages.
+
+    Pre-processing asks whether the guiding data is good: lost frames, a
+    weak guide star, jumps to the wrong star, wrong calibrations.
+    Processing measures the guiding error, what it does to star width, and
+    the declination drift. Post-processing turns those into
+    recommendations, each with the evidence and limit behind it.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the recorded data.
+    session_id : `str`
+        The observing night, such as ``"2026-09-24"``.
+    contexts, runs : `list`, optional
+        Already-read records. Read here when omitted.
+    library_cache : `dict`, optional
+        Shares frame reads between nights.
+    targets : `Sequence` [`Target`], optional
+        The library's targets, when the caller has just listed them.
+
+    Returns
+    -------
+    analysis : `GuidingSessionAnalysis` or `None`
+        The analysis, or `None` if the night has no runs, samples or
+        session records at all.
+    """
+    from wayfindinglib.observatory.performance.guiding.pipeline import (
+        GuidingAnalysisRequest,
+        analyze_guiding_session_request,
+    )
+    from wayfindinglib.observatory.performance.nights import session_analysis_tasks as tasks
+
+    if contexts is None or runs is None:
+        contexts, runs = recorded_sessions(context)
+    library_cache = {} if library_cache is None else library_cache
+    night_contexts = [record for record in contexts if record.session_id == session_id]
+    night_runs = [run for run in runs if run.session_id == session_id]
+    samples = tasks.measured_night_samples(context.records, session_id)
+    if not (night_contexts or night_runs or samples):
+        return None
+    envelope = performance_envelope(context, None, session_id, contexts, runs, library_cache, targets)
+    exposure_lengths = _exposure_lengths_in_use(context, envelope, library_cache)
+    fingerprints = [c.equipment.equipment_fingerprint for c in night_contexts if c.equipment is not None]
+    match = tasks.equipment_match_level(
+        envelope.equipment_fingerprint if envelope else None, fingerprints, night_runs
+    )
+    request = GuidingAnalysisRequest(
+        session_id=session_id,
+        equipment_fingerprint=envelope.equipment_fingerprint if envelope else "unknown",
+        envelope=envelope,
+        limits_equipment_match=match,
+        samples=samples,
+        runs=night_runs,
+        recorded_runs=runs,
+        guide_scale_matches_configuration=tasks.guide_scale_agreement(night_contexts),
+        logged_guide_scale=tasks.logged_guide_scale(night_runs),
+        configured_guide_scale=context.guider_plate_scale_arcsec_per_px(),
+        exposure_lengths_seconds=exposure_lengths,
+    )
+    return analyze_guiding_session_request(request)
+
+
+def capture_night_analysis(
+    context: ControlContext,
+    session_id: str,
+    contexts: list[EkosSessionContext] | None = None,
+    runs: list[GuidingRunSummary] | None = None,
+    library_cache: LibraryCache | None = None,
+) -> CaptureSessionAnalysis | None:
+    """Analyse one night's captured frames in three stages.
+
+    Pre-processing asks whether the capture data is good: whether every
+    exposure Ekos finished reached the frame library, whether exposures were
+    cancelled often, and whether the sensor kept its temperature. Processing
+    measures how much of the night was spent exposing. Post-processing turns
+    those into recommendations.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the recorded data.
+    session_id : `str`
+        The observing night, such as ``"2026-09-24"``.
+    contexts, runs : `list`, optional
+        Already-read records. Read here when omitted.
+    library_cache : `dict`, optional
+        Shares frame reads between nights.
+
+    Returns
+    -------
+    analysis : `CaptureSessionAnalysis` or `None`
+        The analysis, or `None` if no equipment is active, or the night has
+        neither frames from this equipment nor an Ekos record.
+    """
+    from wayfindinglib.observatory.performance.capture.pipeline import (
+        CaptureAnalysisRequest,
+        analyze_capture_session_request,
+    )
+
+    if contexts is None or runs is None:
+        contexts, runs = recorded_sessions(context)
+    library_cache = {} if library_cache is None else library_cache
+    catalog = get_equipment_catalog(context.config)
+    telescope, camera = catalog.active_telescope(), catalog.active_camera()
+    if telescope is None or camera is None:
+        return None
+    frames = capture_library(context, telescope.name, camera.name, library_cache)
+    night_frames = capture_history.frames_by_night(frames).get(session_id, [])
+    captures, aborted, has_record = capture_history.night_captures(contexts, session_id)
+    if not (night_frames or has_record):
+        return None
+    envelope = performance_envelope(context, None, session_id, contexts, runs, library_cache)
+    request = CaptureAnalysisRequest(
+        session_id=session_id,
+        equipment_fingerprint=envelope.equipment_fingerprint if envelope else "unknown",
+        envelope=envelope,
+        limits_equipment_match="exact" if night_frames and envelope else "none",
+        frames=night_frames,
+        captures=captures,
+        aborted_captures=aborted,
+        has_ekos_record=has_record,
+        dark_temperature_tolerance_c=resolve_parameter(DEFAULT_DARK_TEMPERATURE_TOLERANCE_C).value,
+    )
+    return analyze_capture_session_request(request)

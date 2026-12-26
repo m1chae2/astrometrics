@@ -5,6 +5,7 @@
  * rolling RMS, and pulse corrections. The Guiding Trends panel keeps its trace
  * checkboxes and its History slider in the panel header, so the plot gets the whole body.
  * With no samples yet it shows a short message instead of an empty plot.
+ * While the guider calibrates, settles or has lost its star, the panel says so.
  * While the view shows a past night (chosen at the top of the Observatory Manager), the
  * panel shows that night's guiding summary in place of the live plot and its controls.
  * When Live has no samples (the mount is not guiding), the panel shows the summary of the
@@ -18,17 +19,75 @@ import { Slider } from '../../common/components/Slider';
 import { useQuery } from '@tanstack/react-query';
 import { callBackend } from '../../common/services/backendApi';
 import { qualityQueryKeys } from '../../common/queries/qualityQueryKeys';
+import { StatusChip } from '../../common/components/StatusChip';
+import { guidingStateWord } from '../../common/utils/guidingState';
 import { SectionPanel } from '../../common/components/SectionPanel';
 import { GuidingSample } from '../../common/types/backendTypes';
 import { TimeSeriesPlot } from '../../common/components/plotting/TimeSeriesPlot';
+import { readThemeToken } from '../../common/utils/themeToken';
 import { ScatterPlot } from '../../common/components/plotting/ScatterPlot';
-import { GuidingNightSummaryView } from './GuidingNightSummaryView';
+import { GuidingNightFigures, GuidingNightSummaryView, nightTitle } from './GuidingNightSummaryView';
 import { useObservatoryNight } from '../ObservatoryNightContext';
+import { useOptionalAstrometrics } from '../../common/context/AstrometricsContext';
 // Styles handled by panels.css
 
 export interface GuidingStatusProps {
     history: GuidingSample[];
 }
+
+/** A pause at least this long, and several times the usual spacing, is drawn as a gap. */
+const GAP_MINIMUM_SECONDS = 20;
+/** How many usual sample spacings a pause must last to be drawn as a gap. */
+const GAP_SPACINGS = 5;
+
+/**
+ * Turns a stored right ascension value into the one the trend plot draws. The stored sign is the
+ * guider's (PHD2). Ekos draws it the other way up, with west at the top, and this follows Ekos.
+ * @param value The stored value.
+ * @return The value to draw.
+ */
+const shownRa = (value: number): number => (value === 0 ? 0 : -value);
+
+/**
+ * Puts an empty sample into each pause, so no line is drawn across the time the guider was not running.
+ * @param samples Guiding samples, oldest first.
+ * @return The samples, with null where a pause is.
+ */
+function withGaps(samples: GuidingSample[]): (GuidingSample | null)[] {
+    const spacings = samples.slice(1).map((sample, index) => sample.time - samples[index].time).sort((a, b) => a - b);
+    const usual = spacings[Math.floor(spacings.length / 2)] ?? 0;
+    const limit = Math.max(GAP_MINIMUM_SECONDS, GAP_SPACINGS * usual);
+    return samples.flatMap((sample, index) => (
+        index > 0 && sample.time - samples[index - 1].time > limit ? [null, sample] : [sample]
+    ));
+}
+
+/**
+ * Picks the top of the SNR axis: the next round number above the largest value, so that a change of a
+ * tenth stays a small wiggle.
+ * @param samples Guiding samples.
+ * @return The range from 0, or undefined with no SNR.
+ */
+function snrRange(samples: GuidingSample[]): [number, number] | undefined {
+    const largest = Math.max(0, ...samples.map((sample) => sample.snr ?? 0));
+    if (largest <= 0) return undefined;
+    const step = 10 ** Math.floor(Math.log10(largest));
+    return [0, (Math.floor(largest / step) + 1) * step];
+}
+
+/**
+ * The letters at the ends of a guiding plot's axes, as Ekos writes them.
+ * @param props The letter for each corner that has one.
+ * @return The letters, drawn over the plot.
+ */
+const AxisMarks: React.FC<{ topLeft: string; bottomLeft: string; topRight?: string; bottomRight: string }> = (marks) => (
+    <div className="guiding-marks" aria-hidden="true">
+        <span className="guiding-marks__mark guiding-marks__mark--top-left">{marks.topLeft}</span>
+        <span className="guiding-marks__mark guiding-marks__mark--top-right">{marks.topRight}</span>
+        <span className="guiding-marks__mark guiding-marks__mark--bottom-left">{marks.bottomLeft}</span>
+        <span className="guiding-marks__mark guiding-marks__mark--bottom-right">{marks.bottomRight}</span>
+    </div>
+);
 
 /**
  * GuidingTrendsPlot Component
@@ -46,6 +105,8 @@ export const GuidingTrendsPlot: React.FC<GuidingStatusProps> = ({ history }) => 
     const [showCorr, setShowCorr] = useState<boolean>(true);
     const [maxSamples, setMaxSamples] = useState<number>(50);
     const { isLive, nightId } = useObservatoryNight();
+    // Calibrating, Settling or Lost, else null.
+    const stateWord = guidingStateWord(useOptionalAstrometrics()?.telescope?.guidingState);
 
     // With no live samples, fall back to the newest night that has guiding data.
     const noLiveSamples = history.length === 0;
@@ -59,7 +120,7 @@ export const GuidingTrendsPlot: React.FC<GuidingStatusProps> = ({ history }) => 
         // The backend lists the nights newest first.
         return (nightsQuery.data ?? []).find((night) => (night.guiding_runs ?? []).length > 0) ?? null;
     }, [nightsQuery.data]);
-    const showLastNight = isLive && noLiveSamples && lastGuidedNight !== null;
+    const showLastNight = isLive && noLiveSamples && stateWord === null && lastGuidedNight !== null;
 
     // Limit guiding history to the user-selected window size
     const slicedHistory = useMemo(() => {
@@ -69,13 +130,18 @@ export const GuidingTrendsPlot: React.FC<GuidingStatusProps> = ({ history }) => 
     // Build the dynamic datasets based on active checkbox filters
     const data = useMemo(() => {
         const datasets: any[] = [];
-        const timestamps = slicedHistory.map(s => s.time);
+        const drawn = withGaps(slicedHistory);
+        // The empty sample of a gap takes the time of the sample after it.
+        const timestamps = drawn.map((s, i) => (s ?? drawn[i + 1])!.time);
+        /** Reads one value from each sample, keeping the gaps empty. */
+        const line = (read: (s: GuidingSample) => number | null): number[] =>
+            drawn.map((s) => (s === null ? null : read(s))) as number[];
 
         if (showRA) {
             datasets.push({
                 name: 'dRA',
                 color: '#00ffff',
-                values: slicedHistory.map(s => s.dra),
+                values: line(s => shownRa(s.dra)),
                 timestamps
             });
         }
@@ -84,7 +150,7 @@ export const GuidingTrendsPlot: React.FC<GuidingStatusProps> = ({ history }) => 
             datasets.push({
                 name: 'dDEC',
                 color: '#ff3b30',
-                values: slicedHistory.map(s => s.ddec),
+                values: line(s => s.ddec),
                 timestamps
             });
         }
@@ -94,7 +160,7 @@ export const GuidingTrendsPlot: React.FC<GuidingStatusProps> = ({ history }) => 
             datasets.push({
                 name: 'SNR',
                 color: '#34c759',
-                values: slicedHistory.map(s => (s.snr != null && Math.abs(s.snr - 22.0) > 1e-3 ? s.snr : null)),
+                values: line(s => (s.snr != null && Math.abs(s.snr - 22.0) > 1e-3 ? s.snr : null)),
                 timestamps,
                 yaxis: 'y2'
             });
@@ -104,13 +170,13 @@ export const GuidingTrendsPlot: React.FC<GuidingStatusProps> = ({ history }) => 
             datasets.push({
                 name: 'RMS RA',
                 color: '#ff9500',
-                values: slicedHistory.map(s => s.rmsRa ?? (s as any).rms_ra ?? 0),
+                values: line(s => s.rmsRa ?? (s as any).rms_ra ?? null),
                 timestamps
             });
             datasets.push({
                 name: 'RMS DEC',
                 color: '#af52de',
-                values: slicedHistory.map(s => s.rmsDec ?? (s as any).rms_dec ?? 0),
+                values: line(s => s.rmsDec ?? (s as any).rms_dec ?? null),
                 timestamps
             });
         }
@@ -119,13 +185,13 @@ export const GuidingTrendsPlot: React.FC<GuidingStatusProps> = ({ history }) => 
             datasets.push({
                 name: 'Corr RA (s)',
                 color: '#007aff',
-                values: slicedHistory.map(s => (s.pulseRa ?? (s as any).pulse_ra ?? 0) / 1000),
+                values: line(s => shownRa(s.pulseRa ?? (s as any).pulse_ra ?? 0) / 1000),
                 timestamps
             });
             datasets.push({
                 name: 'Corr DEC (s)',
                 color: '#5856d6',
-                values: slicedHistory.map(s => (s.pulseDec ?? (s as any).pulse_dec ?? 0) / 1000),
+                values: line(s => (s.pulseDec ?? (s as any).pulse_dec ?? 0) / 1000),
                 timestamps
             });
         }
@@ -150,8 +216,14 @@ export const GuidingTrendsPlot: React.FC<GuidingStatusProps> = ({ history }) => 
         return [-padded, padded];
     }, [slicedHistory]);
 
+    // The night drawn as a chart in place of the live plot, if any.
+    const shownNight = !isLive ? nightId : showLastNight ? lastGuidedNight.night : null;
+
     const headerControls = (
         <span className="guiding-trends__controls">
+            {isLive && stateWord !== null && (
+                <StatusChip status={stateWord === 'Lost' ? 'warning' : 'info'} label={stateWord} />
+            )}
             {isLive && !showLastNight && (<>
             <Checkbox
                 className="guiding-controls__label guiding-controls__label--ra"
@@ -201,24 +273,35 @@ export const GuidingTrendsPlot: React.FC<GuidingStatusProps> = ({ history }) => 
 
     return (
         <SectionPanel
-            title={showLastNight ? `Last night with guiding: ${lastGuidedNight.night}` : 'Guiding Trends'}
+            title={shownNight === null ? 'Guiding Trends' : nightTitle(shownNight)}
             className="observatory-guiding-trends"
-            loading={isLive && noLiveSamples && nightsQuery.isLoading}
-            skeleton={{ variant: 'chart', label: 'Loading guiding trends' }}
-            headerContent={headerControls}
+            headerContent={shownNight === null ? headerControls : (
+                <>
+                    {headerControls}
+                    <GuidingNightFigures nightId={shownNight} />
+                </>
+            )}
         >
-            {!isLive && nightId !== null ? (
-                <GuidingNightSummaryView nightId={nightId} />
-            ) : showLastNight ? (
-                <GuidingNightSummaryView nightId={lastGuidedNight.night} />
+            {shownNight !== null ? (
+                <GuidingNightSummaryView nightId={shownNight} />
             ) : (
             <div id="guiding-trends-plot" className="guiding-status__plot guiding-status__plot--trends">
                 {slicedHistory.length === 0 ? (
                     // With no samples the time axis would only read 00:00:00, so say so in words instead.
-                    <div className="guiding-trends__empty">No guiding data yet. The trends appear once guiding starts.</div>
+                    <div className="guiding-trends__empty">
+                        {stateWord ?? 'No guiding data yet. The trends appear once guiding starts.'}
+                    </div>
                 ) : (
                     <div className="guiding-trends__plot-fill">
-                        <TimeSeriesPlot data={data} yLabel="arcsec / seconds" yRange={yRange} />
+                        <TimeSeriesPlot
+                            data={data}
+                            yLabel="arcsec / seconds"
+                            yRange={yRange}
+                            y2Range={snrRange(slicedHistory)}
+                            localTime
+                            showSeconds
+                        />
+                        <AxisMarks topLeft="N" bottomLeft="S" topRight="W" bottomRight="E" />
                     </div>
                 )}
             </div>
@@ -227,12 +310,23 @@ export const GuidingTrendsPlot: React.FC<GuidingStatusProps> = ({ history }) => 
     );
 };
 
+/** The least the target's axes reach, in arcseconds. */
+const TARGET_HALF_WIDTH_ARCSEC = 5;
+/** Each ring as a share of the limit, with the theme color it takes. */
+const LIMIT_RINGS = [
+    { factor: 1, token: '--plot-green' },
+    { factor: 1.5, token: '--status-yellow' },
+    { factor: 2, token: '--plot-red' },
+] as const;
+
 /**
  * GuidingTargetPlot Component
  *
- * Visualizes the scatter of guiding corrections as a 2D bullseye plot.
+ * Visualizes the scatter of guiding corrections as a 2D bullseye plot. The rings are the backend's guiding
+ * limit (green), 1.5 times it (yellow) and twice it (red), and plain when no limit is known. The axes reach
+ * at least 5 arcseconds, and further when the outer ring or a reading needs it.
  */
-export const GuidingTargetPlot: React.FC<GuidingStatusProps> = ({ history }) => {
+export const GuidingTargetPlot: React.FC<GuidingStatusProps & { limitArcsec?: number | null }> = ({ history, limitArcsec }) => {
     // Map history to ScatterPlot data format
     const data = [{
         x: history.map(s => s.dra),
@@ -240,6 +334,14 @@ export const GuidingTargetPlot: React.FC<GuidingStatusProps> = ({ history }) => 
         name: 'Guide Error',
         color: '#ffffff'
     }];
+    const rings = limitArcsec
+        ? LIMIT_RINGS.map(({ factor, token }) => ({ radius: factor * limitArcsec, color: readThemeToken(token, 'currentColor') }))
+        : [1, 2, 3].map((radius) => ({ radius, color: readThemeToken('--plot-grid', 'currentColor') }));
+    const reach = Math.ceil(Math.max(
+        TARGET_HALF_WIDTH_ARCSEC,
+        limitArcsec ? 2 * limitArcsec : 0,
+        ...history.flatMap(s => [Math.abs(s.dra), Math.abs(s.ddec)])
+    ));
 
     return (
         <div id="guiding-target-plot" className="guiding-status__plot">
@@ -247,10 +349,11 @@ export const GuidingTargetPlot: React.FC<GuidingStatusProps> = ({ history }) => 
                 data={data}
                 xLabel="dRA"
                 yLabel="dDEC"
-                xRange={[5, -5]}
-                yRange={[-5, 5]}
-                showCircles={true}
+                xRange={[reach, -reach]}
+                yRange={[-reach, reach]}
+                rings={rings}
             />
+            <AxisMarks topLeft="N" bottomLeft="S E" bottomRight="W" />
         </div>
     );
 };

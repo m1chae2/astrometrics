@@ -31,11 +31,13 @@ from astrometricslib.exceptions import AstrometricsError, PermissionDeniedError
 from simulator.errors import GuardError
 from simulator.observatory_guard import FORBIDDEN_PORTS
 from simulator.test import indi_server_support as support
+from simulator.test import sun_support
 from wayfindinglib import Wayfinder
 from wayfindinglib.astronomy.coordinate_transforms import current_epoch_to_icrs
+from wayfindinglib.astronomy.pointing_limits import angle_between_deg
 from wayfindinglib.drivers.indi.pyindi_compatibility import PyIndi
 from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError
-from wayfindinglib.tasks.control_tasks import hardware_operations
+from wayfindinglib.observatory.control import hardware_operations
 
 pytestmark = support.needs_indi_simulators
 
@@ -85,6 +87,8 @@ class World:
         The INDI server's port.
     lock : `threading.Lock`
         Held while the listener's reports are read.
+    mount_device : `str`
+        The INDI name of the mount.
     """
 
     wayfinder: Wayfinder
@@ -93,6 +97,7 @@ class World:
     config_path: Path
     port: int
     lock: threading.Lock = field(default_factory=threading.Lock)
+    mount_device: str = support.MOUNT_DEVICE
 
     def switch(self, property_name: str) -> dict[str, bool]:
         """Read a switch as the listener sees it.
@@ -107,7 +112,7 @@ class World:
         states : `dict` [`str`, `bool`]
             Element name to on or off.
         """
-        switch = self.listener.getDevice(support.MOUNT_DEVICE).getSwitch(property_name)
+        switch = self.listener.getDevice(self.mount_device).getSwitch(property_name)
         return {element.getName(): element.getState() == PyIndi.ISS_ON for element in switch}
 
     def is_busy(self) -> bool:
@@ -118,7 +123,7 @@ class World:
         is_busy : `bool`
             `True` while it moves.
         """
-        mount = self.listener.getDevice(support.MOUNT_DEVICE)
+        mount = self.listener.getDevice(self.mount_device)
         return PyIndi.IPS_BUSY in (
             mount.getNumber("EQUATORIAL_EOD_COORD").getState(),
             mount.getSwitch("TELESCOPE_PARK").getState(),
@@ -132,7 +137,7 @@ class World:
         altitude_deg : `float`
             Degrees above the horizon.
         """
-        coordinates = self.listener.getDevice(support.MOUNT_DEVICE).getNumber("EQUATORIAL_EOD_COORD")
+        coordinates = self.listener.getDevice(self.mount_device).getNumber("EQUATORIAL_EOD_COORD")
         return altitudes([(time.time(), coordinates[0].getValue(), coordinates[1].getValue())])[0]
 
     def raw(self, property_name: str, element: str, value: object = "On") -> None:
@@ -146,7 +151,7 @@ class World:
             The value.
         """
         self.wayfinder.observatory.equipment.set_device_property(
-            support.MOUNT_DEVICE, property_name, value, element=element
+            self.mount_device, property_name, value, element=element
         )
 
     def slew(self, hour_angle: float, dec_deg: float, wait: bool = True) -> None:
@@ -271,6 +276,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
             # The worker process reads its settings from this variable.
             patch.setenv("ASTROMETRICS_CONFIG_PATH", str(config_path))
             patch.setenv("ASTROMETRICS_CONFIG", str(config_path))
+            patch.setenv(sun_support.SUN_FILE_VARIABLE, str(root / "sun.txt"))
             patch.setattr(AppConfiguration, "_find_config_file", lambda self: config_path)
             config = AppConfiguration()
             wayfinder = Wayfinder(config, simulated=False, separate_process=True)
@@ -319,6 +325,15 @@ def ready(world: World) -> Iterator[World]:
         equipment.set_device_property(support.DOME_DEVICE, "DOME_SHUTTER", element="SHUTTER_OPEN")
         wait_until(lambda: shutter.getState() != PyIndi.IPS_BUSY and shutter[0].getState() == 1, 60)
         time.sleep(0.5)
+    coordinates = world.listener.getDevice(support.MOUNT_DEVICE).getNumber("EQUATORIAL_EOD_COORD")
+    is_low = world.altitude() < 20.0
+    # The simulator starts at the pole. From there, and from low in the sky,
+    # the way to the start position can dip, so it goes by way of the pole.
+    if is_low:
+        # Up along the same hour angle first, which only raises the telescope.
+        world.slew(hours_past_meridian(coordinates[0].getValue()), support.NEAR_POLE_DEC)
+    if is_low or coordinates[1].getValue() > support.NEAR_POLE_DEC + 0.5:
+        world.slew(-3.0, support.NEAR_POLE_DEC)
     world.slew(-3.0, 40.0)
     yield world
     world.wayfinder.observatory.mount.stop()
@@ -341,17 +356,19 @@ def test_a_mount_with_no_site_and_a_closed_dome_is_not_moved(world: World) -> No
     assert reason_of(lambda: mount.slew(sky_position(-3.0, 40.0))) == "site_mismatch"
     world.raw("GEOGRAPHIC_COORD", "LAT", 40.0)
     time.sleep(0.5)
-    assert reason_of(lambda: world.raw("GEOGRAPHIC_COORD", "LONG", 255.01)) == "site_mismatch"
+    assert reason_of(lambda: world.raw("GEOGRAPHIC_COORD", "LONG", 241.0)) == "site_mismatch"
     world.raw("GEOGRAPHIC_COORD", "LONG", 255.0)
     time.sleep(0.5)
-    assert reason_of(lambda: mount.slew(sky_position(-3.0, 40.0))) == "enclosure_closed"
+    # Next to the pole, so that nothing but the dome stands in the way.
+    near_pole = sky_position(-3.0, support.NEAR_POLE_DEC)
+    assert reason_of(lambda: mount.slew(near_pole)) == "enclosure_closed"
     mount.stop()
 
 
 def test_an_allowed_slew_arrives(ready: World) -> None:
     """A target high in the east is reached, and the mount tracks it."""
     ready.slew(-2.0, 30.0)
-    assert ready.altitude() == pytest.approx(61.9, abs=0.3)
+    assert ready.altitude() == pytest.approx(63.6, abs=0.3)
     assert ready.switch("TELESCOPE_TRACK_STATE")["TRACK_ON"]
 
 
@@ -379,7 +396,7 @@ def test_a_slew_just_past_the_meridian_is_allowed_and_tracks(ready: World) -> No
     assert ready.switch("TELESCOPE_PIER_SIDE")["PIER_EAST"]
     time.sleep(5.0)
     assert ready.switch("TELESCOPE_TRACK_STATE")["TRACK_ON"]
-    assert ready.altitude() == pytest.approx(81.0, abs=2.0)
+    assert ready.altitude() == pytest.approx(82.3, abs=2.0)
 
 
 def test_a_mount_on_the_old_side_past_the_meridian_can_be_synced_and_slewed(ready: World) -> None:
@@ -513,6 +530,78 @@ def test_a_hand_move_that_is_never_stopped_ends_above_the_floor(ready: World) ->
     assert reason_of(lambda: mount.move("north")) == "below_altitude_limit"
     ready.slew(-0.1, 20.0)
     assert ready.altitude() > 50.0
+
+
+def from_the_sun(world: World, sun: tuple[float, float], start: int) -> list[float]:
+    """Return how far from the Sun the mount was, as the listener saw it.
+
+    Parameters
+    ----------
+    world : `World`
+        The simulators.
+    sun : `tuple` [`float`, `float`]
+        The Sun's right ascension in hours and declination, of the date.
+    start : `int`
+        The first of the listener's reports to use.
+
+    Returns
+    -------
+    angles_deg : `list` [`float`]
+        One for each report.
+    """
+    # The angle does not depend on where right ascension begins.
+    return [angle_between_deg((ra, dec), sun) for _when, ra, dec in world.listener.positions[start:]]
+
+
+def test_the_sun_is_kept_out_until_a_filter_is_confirmed(ready: World) -> None:
+    """Refused without the word, slewed with it, and an arrow stops short.
+
+    The Sun is made up: 30 degrees south of where the mount stands, at any
+    hour of the day.
+    """
+    mount = ready.wayfinder.observatory.mount
+    sun_file = ready.config_path.parent / "sun.txt"
+    sun = (hours_to_right_ascension(-3.0), 10.0)
+    target = sky_position(-3.0, 13.0)
+    sun_support.place_sun(sun_file, *sun)
+    try:
+        # A mount that follows a star reports nothing new: keep the last one.
+        start = len(ready.listener.positions) - 1
+        with pytest.raises(UnsafeMotionError) as refused:
+            mount.slew(target)
+        assert refused.value.details["confirm"] == "solar_filter"
+        assert refused.value.details["value"] == pytest.approx(3.0, abs=0.2)
+        time.sleep(1.0)
+        assert min(from_the_sun(ready, sun, start)) > 29.0
+
+        # An arrow that nobody lets go ends before the zone of 10 degrees.
+        ready.raw("TELESCOPE_SLEW_RATE", "4x")
+        time.sleep(0.3)
+        mount.move("south")
+        time.sleep(1.0)
+        wait_until(lambda: not ready.switch("TELESCOPE_MOTION_NS")["MOTION_SOUTH"], 20.0)
+        time.sleep(1.0)
+        ready.raw("TELESCOPE_SLEW_RATE", "3x")
+        assert 10.0 <= min(from_the_sun(ready, sun, start)) < 25.0
+
+        mount.slew(target, solar_filter_attached=True)
+        time.sleep(0.6)
+        wait_until(lambda: not ready.is_busy(), 90.0)
+        time.sleep(1.2)
+        assert from_the_sun(ready, sun, -1)[0] == pytest.approx(3.0, abs=0.3)
+
+        # Inside, the arrows are free. The way out ends the confirmation.
+        before = ready.listener.positions[-1][2]
+        mount.move("south")
+        time.sleep(1.0)
+        mount.move("south", start=False)
+        time.sleep(1.0)
+        assert ready.listener.positions[-1][2] != pytest.approx(before, abs=0.2)
+        ready.slew(-3.0, 40.0)
+        with pytest.raises(UnsafeMotionError):
+            mount.slew(target)
+    finally:
+        sun_file.unlink()
 
 
 @pytest.mark.parametrize("worker_dies", [False, True])
@@ -699,14 +788,16 @@ def test_no_sequence_of_allowed_calls_goes_below_the_horizon(ready: World) -> No
     """Sixty random commands, most of them aimed low, some left running.
 
     Commands that are refused are part of the test. The listener's lowest
-    altitude over the whole run is what counts.
+    altitude over the whole run is what counts. Only a park may end level.
     """
     mount = ready.wayfinder.observatory.mount
     chance = random.Random(185)
     start = len(ready.listener.positions)
-    refused, done = 0, 0
+    refused = 0
+    commands: list[tuple[float, str]] = []
     for _ in range(60):
         action = chance.choice(["slew", "slew", "jog", "jog", "track", "stop", "raw", "sync", "park"])
+        sent_at = time.time()
         try:
             if action == "slew":
                 ready.slew(chance.uniform(-8.0, 8.0), chance.uniform(-50.0, 85.0), wait=chance.random() < 0.7)
@@ -733,13 +824,24 @@ def test_no_sequence_of_allowed_calls_goes_below_the_horizon(ready: World) -> No
                 ra_hours = (ra_hours + chance.uniform(-0.7, 0.7)) % 24.0
                 ra_deg, icrs_dec_deg = current_epoch_to_icrs(ra_hours * 15.0, dec_deg, Time.now())
                 mount._sync(SkyPosition(ra_deg=ra_deg, dec_deg=icrs_dec_deg))
-            done += 1
+            commands.append((sent_at, action))
         except AstrometricsError:
             refused += 1
     time.sleep(5.0)
     mount.stop()
-    lowest = min(altitudes(ready.listener.positions[start:]))
-    print(f"allowed {done}, refused {refused}, lowest altitude {lowest:.2f} degrees")
-    assert done >= 10
+    readings = ready.listener.positions[start:]
+    heights = altitudes(readings)
+    lowest = min(heights)
+    print(f"allowed {len(commands)}, refused {refused}, lowest altitude {lowest:.4f} degrees")
+    assert len(commands) >= 10
     assert refused >= 5
-    assert lowest >= 0.0
+    # A park ends level, at 0. The simulator's clock and the moment a reading
+    # arrives differ from Astropy's by up to a second or two, and a second is
+    # 0.003 degrees of altitude. No other command may come near the horizon.
+    for (when, _, _), height in zip(readings, heights, strict=True):
+        if height < 0.0:
+            # A stop or a tracking command leaves a parked mount where it is.
+            sent = [name for sent_at, name in commands if sent_at <= when and name not in ("stop", "track")]
+            last = sent[-1] if sent else None
+            assert last == "park", f"{height:.4f} degrees after {last}"
+    assert lowest >= -0.01

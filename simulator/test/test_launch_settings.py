@@ -34,7 +34,6 @@ def test_the_simulator_world_carries_its_launch_identity(tmp_path: Path) -> None
         "Observatory.Telescope.hostname",
         "Observatory.Telescope.indi_port",
         "Observatory.Telescope.remote_pictures_path",
-        "Observatory.Telescope.allow_commands",
         "Observatory.Guiding.phd2_port",
         "Observatory.Guiding.phd2_location",
         "Image Library.path",

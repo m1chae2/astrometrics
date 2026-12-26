@@ -1,63 +1,100 @@
 """Purpose: Start and stop the guide loop, and serve the guiding status.
 
-Description: Guiding lives in the wayfinding library. The guiding driver
-the active telescope's ``guiding_protocol`` names (PHD2, the pulses
-KStars/Ekos sends the mount, or a simulator) reads the guide samples;
-`observatory.get_status(parts=["guiding"])` reports them with the
-root-mean-square (RMS) error; and `observatory.guiding.start` and `stop` run
-this app's own guide loop on a thread the library keeps. This service
-passes the RPC calls on and keeps their replies.
+Description: Guiding lives in the wayfinding library. A telescope with Ekos
+guides through Ekos; the test telescope runs the app's own loop.
+`observatory.guiding.start` and `stop` do both, and
+`observatory.get_status(parts=["guiding"])` reports the samples and their
+root-mean-square (RMS) error. This service passes the RPC calls on, and says
+why guiding cannot be started when it cannot.
 """
 
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from astrometricslib.exceptions import ConflictError
-from backend.services.error_logging import log_failure
 
 logger = logging.getLogger(__name__)
+
+ALIGNING = "The telescope is aligning. Wait until it ends."
+
+
+def guiding_start_refusal(telescope: dict[str, Any], is_capturing: bool) -> str | None:
+    """Say why guiding cannot be started now, from the telescope's status.
+
+    Parameters
+    ----------
+    telescope : `dict`
+        The fields of ``telescope:status``.
+    is_capturing : `bool`
+        Whether pictures are being taken by hand.
+
+    Returns
+    -------
+    refusal : `str` or `None`
+        Why not, or `None` when it can be started.
+    """
+    tracking = telescope.get("trackingStatus")
+    if telescope.get("connectionStatus") == "Disconnected":
+        return "The telescope is not connected."
+    if telescope.get("parked") or tracking == "Parked":
+        return "The mount is parked. Unpark it first."
+    if tracking == "Slewing":
+        return "The mount is moving. Wait until it stops."
+    if telescope.get("alignmentActive"):
+        return ALIGNING
+    if is_capturing:
+        return "The telescope is taking pictures. Stop them first."
+    if tracking != "Tracking":
+        return "The mount is not tracking. Turn tracking on first."
+    return None
 
 
 class GuidingService:
     """Start and stop the library's guide loop and report guiding."""
 
-    def __init__(self, observatory_api: Any) -> None:
+    def __init__(self, observatory_api: Any, is_aligning: Callable[[], bool] = lambda: False) -> None:
         """Keep the observatory.
 
         Parameters
         ----------
         observatory_api : `Any`
             The Wayfinder's `observatory`, which guides.
+        is_aligning : `~collections.abc.Callable`, optional
+            Says whether the app is aligning now.
         """
         self._observatory = observatory_api
+        self._is_aligning = is_aligning
 
     def start_guiding(self, exposure: float | None = None, gain: float | None = None) -> bool:
-        """Start the guide loop.
+        """Start guiding, and return when the guider guides.
 
         Parameters
         ----------
         exposure : `float`, optional
             Guide exposure length in seconds. The last one when omitted.
         gain : `float`, optional
-            Guide camera gain. The last one when omitted.
+            Guide camera gain, for the test telescope only.
 
         Returns
         -------
         started : `bool`
-            `True` once the loop runs; `False` if it was already running
-            or could not start (for example, the mount is not tracking).
+            `True`. A start that cannot be done raises, with why.
+
+        Raises
+        ------
+        ConflictError
+            While the app aligns.
 
         Notes
         -----
-        In monitor mode the library raises `PermissionDeniedError`; this
-        service lets the error through.
+        The library's refusals are passed on as they are, such as
+        `PermissionDeniedError` in monitor mode.
         """
-        try:
-            self._observatory.guiding.start(exposure_s=exposure, gain=gain)
-        except ConflictError as error:
-            log_failure(logger, error, "Guiding did not start")
-            return False
-        logger.info("Started guiding loop: Exp=%ss, Gain=%s", exposure, gain)
+        if self._is_aligning():
+            raise ConflictError(ALIGNING)
+        self._observatory.guiding.start(exposure_s=exposure, gain=gain)
+        logger.info("Started guiding: Exp=%ss, Gain=%s", exposure, gain)
         return True
 
     def stop_guiding(self) -> bool:

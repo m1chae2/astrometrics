@@ -23,6 +23,8 @@ from wayfindinglib.data_access.equipment_catalog_reader import (
     list_cameras,
     list_telescopes,
 )
+from wayfindinglib.data_access.telescope_options import read_flip_option
+from wayfindinglib.drivers.butler import wayfinding_library_path
 from wayfindinglib.models.equipment_and_site.equipment_settings import EquipmentSettings
 from wayfindinglib.models.planning.visibility import HorizonZone
 
@@ -157,9 +159,13 @@ def read_equipment_settings(
         saved = config.get_value(section, CAMERA_KEYS[field]) if section is not None else None
         return default if saved in (None, "") else float(saved)
 
+    ekos = read_flip_option(wayfinding_library_path(config))
+    values = {name: getattr(telescope, name) for name in (*LIMIT_FIELDS, *PROTOCOL_FIELDS)}
+    if ekos is not None:
+        values["flip_hour_angle_deg"] = ekos.offset_deg
     return EquipmentSettings(
         configuration_id=configuration_id,
-        **{name: getattr(telescope, name) for name in (*LIMIT_FIELDS, *PROTOCOL_FIELDS)},
+        **values,
         min_cooling_temperature_c=cooling("min_cooling_temperature_c", camera.min_cooling_temp_c),
         max_cooling_rate_c_per_min=cooling("max_cooling_rate_c_per_min", camera.max_cooling_ramp_c_per_min),
         camera_protocol=camera.protocol,
@@ -190,14 +196,17 @@ def write_equipment_settings(
     Raises
     ------
     InvalidArgumentError
-        If a name is not a setting, a value is not valid, or the settings
-        file has no section for the equipment. Nothing is saved then.
+        If a name is not a setting, a value is not valid, the meridian flip
+        would change, or the settings file has no section for the equipment.
+        Nothing is saved then.
     """
     unknown = sorted(set(changes) - (set(EquipmentSettings.model_fields) - {"configuration_id"}))
     if unknown:
         raise InvalidArgumentError(f"Not equipment settings: {', '.join(unknown)}")
     try:
         merged = EquipmentSettings.model_validate({**settings.model_dump(), **changes})
+        if abs(merged.flip_hour_angle_deg - settings.flip_hour_angle_deg) > 1e-6:
+            raise InvalidArgumentError("The meridian flip is set in Ekos. Change it there.")
         for name in changes:
             if name in PROTOCOL_FIELDS:
                 check_protocol("Telescope", telescope.name, name, getattr(merged, name))
@@ -209,6 +218,9 @@ def write_equipment_settings(
     telescope_values: dict[str, str] = {}
     if set(changes) & set(LIMIT_FIELDS):
         telescope_values |= {name: str(getattr(merged, name)) for name in LIMIT_FIELDS}
+        # Ekos's value is only shown; the stored one stays as it is.
+        stored = next((known for known in list_telescopes(config) if known.id == telescope.id), telescope)
+        telescope_values["flip_hour_angle_deg"] = str(stored.flip_hour_angle_deg)
     telescope_values |= {name: getattr(merged, name) for name in changes if name in PROTOCOL_FIELDS}
     if "horizon_zones" in changes:
         telescope_values[HORIZON_KEY] = json.dumps([zone.model_dump() for zone in merged.horizon_zones])

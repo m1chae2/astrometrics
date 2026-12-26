@@ -38,7 +38,7 @@ from typing import Any
 from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.jobs.models import ProcessingJob
 from astrometricslib.foundation.jobs.process_identity import current_process_identity, process_is_alive
-from astrometricslib.foundation.jobs.store import DbLogHandler, JobStore, recording_child_of
+from astrometricslib.foundation.jobs.store import DbLogHandler, JobRecordStore, JobStore, recording_child_of
 from astrometricslib.foundation.logging import (
     active_job_ids,
     get_job_log_router,
@@ -46,7 +46,7 @@ from astrometricslib.foundation.logging import (
     log_context,
 )
 from astrometricslib.foundation.parameter_context import collect_default_notices
-from astrometricslib.foundation.storage.process_locks import claim_library
+from astrometricslib.foundation.storage.process_locks import claim_library, claim_scope, library_holder
 
 logger = logging.getLogger(__name__)
 
@@ -612,8 +612,11 @@ def _create_job_row(
     from astrometricslib.foundation.config import get_configuration
 
     configuration = get_configuration()
-    job_store = JobStore(str(configuration.get_logs_db_path()))
-    close_interrupted_jobs(configuration)
+    job_store = JobRecordStore(str(configuration.get_logs_db_path()))
+    # Closing them may remove files of the library, so it is left to a program
+    # that may write it.
+    if library_holder() is None:
+        close_interrupted_jobs(configuration)
     owner_pid, owner_started_at = current_process_identity()
     job_id = str(uuid.uuid4())
 
@@ -732,7 +735,7 @@ def close_interrupted_jobs(configuration: Any | None = None) -> list[ProcessingJ
             from astrometricslib.foundation.config import get_configuration
 
             configuration = get_configuration()
-        return recover_interrupted_jobs(JobStore(str(configuration.get_logs_db_path())), configuration)
+        return recover_interrupted_jobs(JobRecordStore(str(configuration.get_logs_db_path())), configuration)
     except (AstrometricsError, sqlite3.Error, OSError) as recovery_error:
         logger.warning("Could not close interrupted jobs: %s", recovery_error)
         return []
@@ -870,8 +873,62 @@ def registered_child_job(
         yield handle
 
 
+_LOOKUP_JOB_TYPES = frozenset({"diagnostics", "planning"})
+"""Jobs that mostly only read. They claim the library only if they write."""
+
+
+@contextmanager
+def _claimed(job_type: str) -> Generator[None]:
+    """Hold what a job of one type needs of the library while it runs.
+
+    A job that writes claims the library before it touches anything, so a
+    refused job writes no file and does no work. A lookup claims nothing
+    until it writes. Either gives the claim back with the last job.
+
+    Yields
+    ------
+    nothing : `None`
+        While the job runs.
+    """
+    with claim_scope():
+        if job_type not in _LOOKUP_JOB_TYPES:
+            claim_library()
+        yield
+
+
 @contextmanager
 def _new_job(
+    *,
+    job_type: str,
+    target_id: str,
+    log_file: str | None,
+    completed_message: str | None,
+    failed_message: str | None,
+    parent: JobHandle | None = None,
+) -> Generator[JobHandle]:
+    """Run a new job with what it needs of the library (`_claimed`).
+
+    Yields
+    ------
+    handle : `JobHandle`
+        The new job's handle, as `_recorded_job` gives it.
+    """
+    with (
+        _claimed(job_type),
+        _recorded_job(
+            job_type=job_type,
+            target_id=target_id,
+            log_file=log_file,
+            completed_message=completed_message,
+            failed_message=failed_message,
+            parent=parent,
+        ) as handle,
+    ):
+        yield handle
+
+
+@contextmanager
+def _recorded_job(
     *,
     job_type: str,
     target_id: str,
@@ -894,10 +951,6 @@ def _new_job(
     handle : `JobHandle`
         The new job's handle.
     """
-    # A job writes the library (its row, its log), so it needs the claim before
-    # it touches anything. A refused job writes no file and does no work.
-    claim_library()
-
     handle = JobHandle()
 
     with ExitStack() as log_capture:

@@ -23,7 +23,7 @@ from simulator.test import indi_server_support as support
 from wayfindinglib import Wayfinder
 from wayfindinglib.astronomy.coordinate_transforms import icrs_to_current_epoch
 from wayfindinglib.drivers.indi.motion_gate import MotionGate
-from wayfindinglib.tasks.control_tasks import centering
+from wayfindinglib.observatory.control import centering
 
 pytestmark = support.needs_indi_simulators
 
@@ -71,12 +71,14 @@ def test_centering_syncs_the_mount_with_the_correct_units(
             )
             time.sleep(1.0)
             session = observatory._context.driver
-            if keeps_side:
-                # From its start on the horizon the way there could dip.
-                observatory.mount.slew(SkyPosition(ra_deg=(sidereal_deg + 45.0) % 360.0, dec_deg=40.0))
+            # From where the simulator starts the way down could dip.
+            declinations = (support.NEAR_POLE_DEC, 40.0) if keeps_side else (support.NEAR_POLE_DEC,)
+            for declination in declinations:
+                observatory.mount.slew(SkyPosition(ra_deg=(sidereal_deg + 45.0) % 360.0, dec_deg=declination))
                 time.sleep(1.0)
                 while session.is_mount_slewing():
                     time.sleep(0.5)
+            if keeps_side:
                 monkeypatch.setattr(MotionGate, "_pier_side", lambda self, device_name: "WEST")
             with (
                 patch.object(session, "sync_coordinates", wraps=session.sync_coordinates) as sync,
@@ -93,7 +95,10 @@ def test_centering_syncs_the_mount_with_the_correct_units(
             )
             assert slew.call_count == 2
             slew.assert_called_with(
-                pytest.approx(target_ra_deg / 15.0, abs=1e-4), pytest.approx(target_dec_deg, abs=1e-3)
+                pytest.approx(target_ra_deg / 15.0, abs=1e-4),
+                pytest.approx(target_dec_deg, abs=1e-3),
+                solar_filter=False,
+                track_mode="SIDEREAL",
             )
             time.sleep(1.0)
             while session.is_mount_slewing():

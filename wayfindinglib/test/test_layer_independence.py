@@ -5,9 +5,8 @@ Description: Two of the library-wide structural checks:
 - **Execution is optional.** Importing and using the Control and
   Planning sub-APIs loads no Execution module.
 - **Safety runs without Execution.** The safety monitor, the safe-state
-  sequence, the enclosure interlock and the out-of-process watchdog load
-  no Execution module, so the observatory can protect itself when no
-  session is running.
+  sequence and the enclosure interlock load no Execution module, so the
+  observatory can protect itself when no session is running.
 
 Each test runs its code in a fresh Python process
 (`wayfindinglib/test/import_probe.py`) and then inspects that process's
@@ -29,7 +28,7 @@ def test_control_and_planning_work_without_loading_execution() -> None:
     """Using `observatory` and `planning` loads no Execution module.
 
     The child builds both sub-APIs over one storage, asks Control for a
-    safety assessment and has Planning build an empty package for the
+    safety assessment and has Planning build an empty schedule for the
     active rig.
     """
     loaded = wayfindinglib_modules_loaded_by(
@@ -46,8 +45,8 @@ def test_control_and_planning_work_without_loading_execution() -> None:
         assert assessment.verdict == "UNKNOWN"
 
         planning = Planner(config, butler)
-        package = planning.packages.create("2026-08-10")
-        assert package.observations == []
+        schedule = planning.schedules.create("2026-08-10")
+        assert schedule.observations == []
         """
     )
 
@@ -59,14 +58,12 @@ def test_safety_runs_without_loading_execution() -> None:
     """The safety path loads no Execution module.
 
     The child evaluates an empty set of readings (which must read as not
-    safe), checks the enclosure interlock, and lets the watchdog find a
-    missing heartbeat and run the whole safe-state sequence with stand-in
-    hardware steps.
+    safe), checks the enclosure interlock, and runs the whole safe-state
+    sequence with stand-in hardware steps.
     """
     loaded = wayfindinglib_modules_loaded_by(
         """
         from datetime import UTC, datetime
-        from pathlib import Path
 
         from wayfindinglib.models.equipment_and_site.enclosure import (
             Enclosure,
@@ -74,8 +71,7 @@ def test_safety_runs_without_loading_execution() -> None:
             EnclosureType,
         )
         from wayfindinglib.models.policy.safety import SafetyVerdict
-        from wayfindinglib.tasks.control_tasks import enclosure_control, safe_state, safety_monitor
-        from wayfindinglib.watchdog import heartbeat, watchdog_process
+        from wayfindinglib.observatory.control import enclosure_control, safe_state, safety_monitor
 
         assessment = safety_monitor.SafetyMonitor().evaluate(None, {}, datetime.now(UTC))
         assert assessment.verdict == SafetyVerdict.UNKNOWN
@@ -98,14 +94,10 @@ def test_safety_runs_without_loading_execution() -> None:
             close_session=lambda: True,
             enclosure=enclosure,
         )
-        missing = Path(config.get_value("Wayfinding Library", "path")) / "no_heartbeat"
-        assert heartbeat.read_heartbeat(missing) is None
-        outcome = watchdog_process.check_and_escalate(missing, 30, 1000.0, steps)
-        assert outcome is not None and outcome.trigger == "watchdog"
+        outcome = safe_state.execute("unsafe_verdict", steps)
         assert outcome.failed_step is None
         """
     )
 
-    assert "wayfindinglib.tasks.control_tasks.safe_state" in loaded
-    assert "wayfindinglib.watchdog.watchdog_process" in loaded
+    assert "wayfindinglib.observatory.control.safe_state" in loaded
     assert modules_within(loaded, EXECUTION_PACKAGES) == []

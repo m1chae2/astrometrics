@@ -725,9 +725,13 @@ export interface TelescopePulse {
   connectionStatus?: string;
   temperature?: string;
   humidity?: string;
-  filter?: string;
+  filter?: string | null;
   focuserPosition?: number;
   guidingHistory?: Record<string, any>[];
+  guidingRmsTotal?: number | null;
+  guidingLimitArcsec?: number | null;
+  guidingLevel?: string | null;
+  guidingState?: string | null;
   alignmentAttempts?: any[];
   alignmentActive?: boolean;
   polarAlignment?: Record<string, any> | null;
@@ -735,6 +739,15 @@ export interface TelescopePulse {
   cameraStatus?: string | null;
   targetName?: string | null;
   frameCopy?: FrameCopyPulse | null;
+}
+
+/**
+ * The total guiding error, its limit and the judgment.
+ */
+export interface GuidingVerdict {
+  guidingRmsTotal?: number | null;
+  guidingLimitArcsec?: number | null;
+  guidingLevel?: string | null;
 }
 
 /**
@@ -747,11 +760,64 @@ export interface ProcessingJobPulse {
 }
 
 /**
- * Aggregated lightweight system status for frequent polling.
+ * Something the user must act on, decided by the backend.
+ *
+ * The system state lists the alerts that are raised now, so the desktop app
+ * and a phone show the same ones.
  */
-export interface SystemPulse {
-  telescope: TelescopePulse;
-  processing?: ProcessingJobPulse[];
+export interface SystemAlert {
+  id: string;
+  kind: string;
+  message: string;
+  since: string;
+}
+
+/**
+ * The row of the plan being taken.
+ */
+export interface SessionExposure {
+  filter: string;
+  exposureS: number;
+  framesTaken: number;
+  framesPlanned: number;
+}
+
+/**
+ * Which buttons the apps offer.
+ */
+export interface SessionActions {
+  start?: boolean;
+  pause?: boolean;
+  skip?: boolean;
+  stop?: boolean;
+  park?: boolean;
+}
+
+/**
+ * The session as every app shows it.
+ */
+export interface SessionState {
+  state?: any;
+  targetId?: string | null;
+  targetName?: string | null;
+  step?: any | null;
+  exposure?: SessionExposure | null;
+  remainingS?: number | null;
+  nextTargetName?: string | null;
+  message?: string | null;
+  failed?: boolean;
+  stepLabel?: string | null;
+  since?: string;
+  can?: SessionActions;
+  startNeedsDaylight?: boolean;
+  startNeedsSolarFilter?: boolean;
+  startNearSun?: string[];
+  controlsLocked?: boolean;
+  nightExposureS?: number | null;
+  nightLeftS?: number | null;
+  nightSetupS?: number | null;
+  nightEndsAt?: string | null;
+  alignedTargets?: string[];
 }
 
 /**
@@ -876,7 +942,7 @@ export interface PointingModel {
  * mount, so it holds all night. Scores combine a geometric prior (west of
  * the meridian, near the pole, low altitude) with the tracking jitter
  * measured on earlier targets near each point (see
- * `wayfindinglib.analytics.tracking_risk`).
+ * `wayfindinglib.observatory.performance.pointing.tracking_risk`).
  *
  * Attributes
  * ----------
@@ -921,7 +987,7 @@ export interface TrackingRiskMap {
  * What the default equipment normally manages.
  */
 export interface EquipmentLimits {
-  /** The guiding error for each axis from which stars look wider than they should. */
+  /** The largest good guiding error for each axis: together the two axes make one pixel of the main camera. */
   guiding_rms_arcsec?: number | null;
   /** How far a star may move during one exposure before it looks wider than it should. */
   trailing_arcsec?: number | null;
@@ -929,8 +995,8 @@ export interface EquipmentLimits {
   guide_excursion_arcsec?: number | null;
   /** Losing a larger share of the guide frames than this is unusual. */
   guiding_lost_fraction?: number | null;
-  /** Focus again after the focuser temperature changed this much. */
-  refocus_interval_c?: number | null;
+  /** By filter name: focus again after the focuser temperature changed this many degrees C. Empty when nothing can be worked out. */
+  refocus_interval_c?: Record<string, number>;
   /** How risky each part of the sky is for tracking. */
   tracking_risk?: TrackingRiskMap | null;
   /** What each limit rests on. */
@@ -1169,7 +1235,7 @@ export interface LiveGuidingStatus {
   stats?: GuidingStats;
   history?: GuidingSample[];
   exposure_s?: number;
-  gain?: number;
+  gain?: number | null;
 }
 
 /**
@@ -1417,6 +1483,10 @@ export interface ObjectVisibility {
   set_utc: string;
   /** UTC time of day it crosses the meridian. */
   transit_utc: string;
+  /** When it can first be observed in the dark of this night, or by day of the coming one: within the telescope's altitude limits, in UTC with its time zone. The start of the dark, or the start moment in the dark, when it can be observed from then. None when not at all. */
+  observable_from?: string | null;
+  /** When that time ends, in UTC with its time zone; the end of the dark when it lasts so long. Of two such times in one night, the longer one is given. None when it cannot be observed. */
+  observable_until?: string | null;
   /** Hour angle and flip status. Filled with include=["meridian"]. */
   meridian?: MeridianStatus | null;
   /** Movement over the span. Filled when an end time is given. */
@@ -2394,9 +2464,9 @@ export interface StarProfileMeasurement {
 }
 
 /**
- * A night's observations, in the order they are to be taken.
+ * A night's schedule as the apps read it.
  */
-export interface ObservationPackage {
+export interface ObservationSchedule {
   id: string;
   /** The observing night, ``YYYY-MM-DD``: the local date it begins. */
   night: string;
@@ -2415,23 +2485,80 @@ export interface ObservationPackage {
   created_at?: string;
   /** Counts the changes. A change made from an older copy is refused. */
   revision?: number;
+  /** The Moon this night. `None` when the site is not known. */
+  moon?: NightMoon | null;
+  /** Pictures of the sky planned tonight. */
+  light_frames?: number;
+  /** Those taken. */
+  light_frames_taken?: number;
+  /** Time the ones still to take need, in seconds. */
+  light_left_s?: number;
+  /** When the Sun sets before this night. */
+  sunset_utc?: string | null;
+  /** When it is fully dark (Sun 18 degrees down). `None` if it never is. */
+  dark_starts_utc?: string | null;
+  /** When full darkness ends. */
+  dark_ends_utc?: string | null;
+  /** When the Sun rises after this night. */
+  sunrise_utc?: string | null;
+  /** The dark frames of all observations, equal rows merged. */
+  night_darks?: DarkRow[];
+  /** The night in running order: before each target its gap and setup, the darks last. */
+  night_events?: NightEvent[];
 }
 
 /**
- * One target, planned and captured.
- *
- * `target_id` and `configuration_id` name records of the science library.
- * ``frames`` holds the observation's share of the target's frames that
- * night. It is left out when the record is turned into plain data, because
- * the target already lists every frame.
+ * The cloud of the planned night, hour by hour.
+ */
+export interface CloudForecast {
+  /** From sunset to sunrise, in order. */
+  hours?: CloudHour[];
+  /** When the forecast was had. `None` with no hours. */
+  fetched_at_utc?: string | null;
+  /** The Moon that night. `None` when the site is not known. */
+  moon?: NightMoon | null;
+}
+
+/**
+ * The newest picture's quality, each value with whether it is off.
+ */
+export interface ImageQuality {
+  /** The picture's file, as Last Image reads it. */
+  path: string;
+  /** The width of the stars. */
+  star_width_arcsec?: number | null;
+  star_width_is_off?: boolean;
+  /** How far the stars moved since the session's first picture. */
+  drift_px?: number | null;
+  drift_is_off?: boolean;
+  /** The share of the brightest stars listed that have saturated pixels. */
+  saturated_stars_percent?: number | null;
+  saturated_stars_is_off?: boolean;
+  /** How much the camera's read noise adds to the noise. `None` when that noise was not measured at the frame's setting. */
+  camera_noise_percent?: number | null;
+  camera_noise_is_off?: boolean;
+  /** "good", "clouded", "trailed", "out_of_focus" or "drifting". `None` when the picture was not judged. */
+  verdict?: string | null;
+}
+
+/**
+ * What a typed name means, before a target is made of it.
+ */
+export interface TargetLookup {
+  /** The library target the name means. `None` when there is none. */
+  target_id?: string | null;
+  /** Whether a target can be made from the name alone: its position is known or it moves. */
+  found?: boolean;
+}
+
+/**
+ * An observation as the apps read it.
  */
 export interface Observation {
   id: string;
   target_id: string;
   /** The equipment it is planned for. */
   configuration_id?: string | null;
-  /** The package it is in, or `None`. */
-  package_id?: string | null;
   /** The observing night, ``YYYY-MM-DD``. `None` until it has one. */
   night?: string | null;
   /** ``suggested``, ``dismissed``, ``planned``, ``running``, ``complete`` or ``incomplete``. */
@@ -2441,6 +2568,10 @@ export interface Observation {
   plan?: ObservationPlan;
   /** What was taken. `None` with no frames. */
   captured?: CapturedFrames | null;
+  /** What is left to take and how long it takes. `None` when nothing is left, or the plan has no exposures. */
+  remaining?: RemainingTime | null;
+  /** The dark and flat rows that the library does not hold for the light rows and the plan does not ask for, ready to be added to the plan. Empty when nothing is missing, or when it cannot be told. */
+  missing_calibration?: ExposureRequest[];
   /** How the equipment did. `None` until frames were taken, and while they are taken. */
   performance?: ObservationPerformance | null;
   /** Why the library suggested it. Kept after you accept it. */
@@ -2452,6 +2583,44 @@ export interface Observation {
   created_at?: string;
   /** Counts the changes. A change made from an older copy is refused. */
   revision?: number;
+  /** Pictures of the sky planned. */
+  light_frames?: number;
+  /** Those taken. */
+  light_frames_taken?: number;
+  /** Time the ones left take, in seconds. */
+  light_left_s?: number;
+  /** "galaxy", "nebula", "cluster" or "star". Two for a cluster with a nebula. */
+  target_kinds?: string[];
+  /** The target is a known variable star, or a variable star was found in its field. */
+  is_variable?: boolean;
+  /** Your spectra found a star with emission lines in the target's field, or the target is such a star. A possible line counts; a glowing nebula does not. */
+  has_emission_star?: boolean;
+  /** Of the observation being taken: how many of its pictures got each word of the live check, such as {"good": 12, "clouded": 3}. Empty for the others. */
+  frame_verdicts?: Record<string, number>;
+  /** Why the night left it behind, in a word or two, such as "Skipped". `None` otherwise. */
+  left_out_label?: string | null;
+  /** When it is expected to start. `None` outside tonight's schedule and when done. */
+  expected_start_utc?: string | null;
+  /** When it is expected to end. */
+  expected_end_utc?: string | null;
+  /** ``"before_dark"``, ``"after_dawn"``, ``"overlaps"``, ``"not_up"``, ``"sets"`` or ``"late"`` when the plan cannot be kept, else `None`. */
+  problem_kind?: string | null;
+  /** When that happens. */
+  problem_at_utc?: string | null;
+  /** The target not done at a fixed start, for ``"overlaps"``. */
+  problem_target?: string | null;
+  /** ``"start_time"``, ``"altitude"`` or ``"darkness"`` when the telescope waits for it. */
+  wait_kind?: string | null;
+  /** When that wait ends. */
+  wait_until_utc?: string | null;
+  /** Minutes the telescope stands still before it, after the observation before it, or after full darkness for the first one. `None` when under five. */
+  gap_before_min?: number | null;
+  /** Which calibration frames are missing, such as "No 600 s darks". `None` when none are. */
+  calibration_label?: string | null;
+  /** Degrees between the Moon and the target in the middle of its expected time or, without one, of the time it is high enough in full darkness. `None` outside tonight's schedule. */
+  moon_distance_deg?: number | null;
+  /** Whether moonlight is likely to spoil it: the Moon within 30 degrees, more than half lit and up during its expected pictures or, without them, while it is high enough in full darkness. */
+  moon_is_close?: boolean;
 }
 
 /**
@@ -3266,7 +3435,7 @@ export interface FrameTransfer {
 }
 
 /**
- * One fix the user means to try, kept with the night's package.
+ * One fix the user means to try, kept with the night's schedule.
  *
  * The rule name and capture setting say what the fix is about. Ticking
  * the item records when the user did it.
@@ -3308,6 +3477,63 @@ export interface Fault {
 }
 
 /**
+ * The Moon during the night that the plan shows.
+ */
+export interface NightMoon {
+  /** The lit part of the Moon, from 0 to 100. */
+  illumination_percent: number;
+  /** Whether it is up at sunset. With no rise or set, it says if it is up all night. */
+  up_at_sunset?: boolean;
+  /** When it rises between sunset and sunrise. `None` if it does not. */
+  rise_utc?: string | null;
+  /** When it sets between sunset and sunrise. `None` if it does not. */
+  set_utc?: string | null;
+}
+
+/**
+ * Dark frames the session takes after all the targets.
+ */
+export interface DarkRow {
+  /** The exposure of one frame, in seconds. */
+  exposure_s: number;
+  gain?: number | null;
+  offset?: number | null;
+  binning?: number | null;
+  /** Frames asked for: the largest count of any observation. */
+  count: number;
+  /** Frames taken tonight. */
+  frames_taken: number;
+}
+
+/**
+ * One thing the night holds, in running order.
+ */
+export interface NightEvent {
+  kind: any;
+  state: any;
+  start_utc?: string | null;
+  end_utc?: string | null;
+  /** How long it takes, in seconds. */
+  duration_s?: number;
+  /** Of a setup or a target. */
+  observation_id?: string | null;
+  /** What a setup under way does, in words. */
+  step?: string | null;
+  /** Of a target: when the mount changes sides while its pictures are taken. `None` when it does not. The times do not allow for how long that takes. */
+  meridian_flip_utc?: string | null;
+}
+
+/**
+ * The cloud of one hour of the night.
+ */
+export interface CloudHour {
+  /** When the hour starts. */
+  start_utc: string;
+  /** How much of the sky is under cloud, 0 to 100. `None` when not forecast. */
+  cloud_percent?: number | null;
+}
+
+/**
  * What an observation asks for.
  */
 export interface ObservationPlan {
@@ -3317,8 +3543,10 @@ export interface ObservationPlan {
   dither?: DitherConfig | null;
   /** The lowest altitude to photograph the target at. */
   minimum_altitude_deg?: number | null;
-  /** A fixed start, or `None` for as soon as possible. */
-  start_at?: string | null;
+  /** When it is to run. */
+  timing?: ObservationTiming;
+  /** The time `timing` is about. `None` with ``SOONEST``. */
+  timing_at?: string | null;
   /** Where the camera points, with any mosaic panels. */
   framing?: Framing | null;
   /** The total planned exposure, in seconds. */
@@ -3341,6 +3569,20 @@ export interface CapturedFrames {
   started_at: string;
   /** When the last frame ended. */
   ended_at: string;
+}
+
+/**
+ * What is left of an observation, and how long it takes by the clock.
+ *
+ * The times hold the exposures, the waits between them, the downloads and
+ * the dithers. They do not hold autofocus, or the slews and alignment
+ * between targets.
+ */
+export interface RemainingTime {
+  /** The time still needed, in seconds: the sum of the rows. It leaves out autofocus, and the moves and alignment between targets. */
+  time_s: number;
+  /** One entry for each row of the plan, in plan order, finished rows included. */
+  exposures: RemainingExposure[];
 }
 
 /**
@@ -3765,6 +4007,15 @@ export interface DitherConfig {
 }
 
 /**
+ * When an observation is to run.
+ */
+export enum ObservationTiming {
+  SOONEST = "SOONEST",
+  START_AT = "START_AT",
+  FINISH_BY = "FINISH_BY"
+}
+
+/**
  * Where the camera points and how it is turned, with any mosaic panels.
  *
  * The rotation is in degrees east of north, the way Ekos and KStars give
@@ -3775,6 +4026,22 @@ export interface Framing {
   centerDecDeg: number;
   rotationDeg?: number;
   panels?: MosaicPanel[];
+}
+
+/**
+ * What is left of one row of a plan.
+ */
+export interface RemainingExposure {
+  /** The row's filter. */
+  filter: FilterType;
+  /** The exposure of one frame, in seconds. */
+  exposure_s: number;
+  /** Frames taken and not set aside, whether or not they are in the library yet. */
+  frames_taken: number;
+  /** Frames the row asks for. */
+  frames_planned: number;
+  /** The time the row still needs by the clock, in seconds. 0 when done. */
+  time_s: number;
 }
 
 /**
@@ -3888,15 +4155,14 @@ export const RPC_METHODS = [
   "system:static_mounts",
   "system:frontend_log",
   "system:get_config",
+  "system:can_locate",
+  "system:locate",
   "system:save_config",
   "system:cameras",
   "system:filters",
-  "system:pulse",
   "system:notifications",
   "system:save",
   "library:call",
-  "docs:list_topics",
-  "docs:search_topics",
   "docs:get_topic",
   "ui:show",
   "ui:get_displays",
@@ -3906,10 +4172,6 @@ export const RPC_METHODS = [
   "ui:capture_window",
   "handoff:get_state",
   "handoff:update_state",
-  "handoff:beam",
-  "handoff:list_devices",
-  "handoff:send_alert",
-  "handoff:share_file",
   "phone:get_access",
   "phone:create_key",
   "phone:remove_key",
@@ -3917,12 +4179,12 @@ export const RPC_METHODS = [
   "guiding:start",
   "guiding:stop",
   "guiding:capture_frame",
-  "telescope:connect",
   "telescope:abort_motion",
   "telescope:focus_move",
   "telescope:get_focuser_position",
   "telescope:manual_move",
   "telescope:park",
+  "telescope:refocus",
   "telescope:set_filter",
   "telescope:set_slew_rate",
   "telescope:set_tracking",
@@ -3959,7 +4221,6 @@ export const RPC_METHODS = [
   "processing:siril_open",
   "processing:cancel",
   "processing:status",
-  "processing:delete_job",
   "processing:stack_summary",
   "processing:remake_preview",
   "processing:check_stack",
@@ -3976,6 +4237,7 @@ export const RPC_METHODS = [
   "target:list",
   "target:get",
   "target:create",
+  "target:lookup",
   "target:update",
   "target:delete",
   "target:add_data",
@@ -3985,26 +4247,21 @@ export const RPC_METHODS = [
   "target:get_frame_statuses",
   "target:put_back_frames",
   "target:get_camera_index",
-  "target:get_frames",
   "target:get_frames_grouped",
   "target:get_frame_header",
   "astronomy:list",
   "astronomy:count",
   "astronomy:target_data_availability",
-  "astronomy:spectral_class_summary",
   "astronomy:get",
-  "astronomy:save",
   "astronomy:delete",
   "astronomy:analyze_periodicity",
   "astronomy:get_overlay_stars",
-  "astronomy:get_status",
   "astronomy:visible",
   "planetarium:get_sources",
   "planetarium:get_targets",
   "planetarium:get_visibility",
   "planetarium:get_observer_location",
   "planetarium:get_catalog_sources",
-  "planetarium:list_catalog_drivers",
   "planetarium:get_deep_catalog_status",
   "planetarium:get_constellation_lines",
   "planetarium:get_counts",
@@ -4023,17 +4280,18 @@ export const RPC_METHODS = [
   "images:measure_detections",
   "images:delete",
   "images:last",
+  "images:last_quality",
   "calibration:measure_sensor_noise",
   "mosaic:preview",
-  "plan:current_package",
-  "plan:edit_package",
+  "plan:current_schedule",
+  "plan:edit_schedule",
   "plan:add_to_tonight",
+  "plan:arrange_schedule",
+  "plan:get_clouds",
   "plan:list_observations",
   "plan:create_observation",
   "plan:plan_again",
   "plan:edit_observation",
-  "plan:refresh_suggestions",
-  "plan:tick_checklist_item",
   "performance:query",
   "performance:get",
   "performance:query_newest_alignments",
@@ -4042,7 +4300,9 @@ export const RPC_METHODS = [
   "calibration:query",
   "sequencer:begin",
   "sequencer:pause",
+  "sequencer:skip",
   "sequencer:stop",
+  "sequencer:status",
 ] as const;
 
 /** The name of one RPC method the backend serves. */
@@ -4061,13 +4321,13 @@ export const UI_EVENTS = {
   "library:frames_updated": "library:frames_updated",
   /** A guide log sync (the sync button or the automatic download) stored guiding samples. The payload is {nightIds, samplesStored}, where nightIds lists the observing nights the samples belong to. Past-night guiding views read again. */
   "library:guiding_updated": "library:guiding_updated",
-  /** A write changed a night's package. The payload is {packageId, revision, changed}, where revision is the revision now stored and changed lists the kind of each change. */
+  /** A write changed a night's schedule. The payload is {scheduleId, revision, changed}, where revision is the revision now stored and changed lists the kind of each change. */
   "plan:changed": "plan:changed",
   /** A write created, edited, deleted, dismissed, brought back or planned an observation, or a suggestion refresh ran. The payload is {observationId, targetId, kind, revision}; kind says which. After a refresh, kind is "refreshed", observationId and targetId are null, and the payload adds the counts added, updated, deleted, recorded and checklistItemsAdded, and deletedObservationIds (the suggestions removed). */
   "observations:changed": "observations:changed",
   /** Library data changed: a write through the backend (a target, star or setting edit), or a job ended. The payload is {domain, reason}. The domain is targets, stars, settings or jobs (a job ended, so any data may be new); the reason is the RPC method or job:ended. The views showing that data read it again. */
   "library:changed": "library:changed",
-  /** The mount, processing jobs, health status or library claim changed. The library part says whether another program holds the library (the backend can then only read) and who. */
+  /** The mount, processing jobs, health status, library claim, alerts or observing session changed. The session part is what sequencer:status answers. The library part says whether another program holds the library (the backend can then only read) and who. The alerts part lists {id, kind, message, since} for what the user must act on now. It is null until the telescope was read once after a start of the backend; the apps then change nothing. */
   "system_state_update": "system_state_update",
   /** A backend log line, for the app's log panel. */
   "log": "log",
@@ -4077,8 +4337,6 @@ export const UI_EVENTS = {
   "navigate-mode": "navigate-mode",
   /** Another client asked the desktop app to save a picture of its main window. The payload is {path}, the PNG file to write; Electron checks it before saving. */
   "capture-window": "capture-window",
-  /** A device needs attention; shown on a paired phone. */
-  "device_alert": "device_alert",
 } as const;
 
 /** The name of one event the backend pushes to the app. */

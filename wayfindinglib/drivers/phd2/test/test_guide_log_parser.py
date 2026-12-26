@@ -150,8 +150,8 @@ def test_section_context_records_the_equipment_and_sky_position(tmp_path: Path) 
     assert section.focal_length_mm == pytest.approx(121.05)
     assert section.binning == 1
     assert section.pier_side == "West"
-    assert section.altitude_deg == pytest.approx(32.6)
-    assert section.azimuth_deg == pytest.approx(20.5)
+    assert section.altitude_deg == pytest.approx(28.9)
+    assert section.azimuth_deg == pytest.approx(20.9)
     assert section.declination_deg == pytest.approx(69.5)
     assert section.hour_angle_hours is None  # the log says N/A
 
@@ -374,7 +374,7 @@ def test_a_log_without_controller_lines_leaves_the_settings_empty(tmp_path: Path
 
 def test_the_run_summary_carries_the_controller_settings(tmp_path: Path) -> None:
     """Ingestion copies the settings into the guiding run record."""
-    from wayfindinglib.tasks.control_tasks.ekos_log_ingestion import _summarize_run
+    from wayfindinglib.observatory.performance.nights.ekos_log_ingestion import _summarize_run
 
     section = parse_guide_log_file(_write(tmp_path, "phd2.txt", _PHD2_HEADER_LOG)).sections[0]
     run = _summarize_run(section, 1, "phd2.txt", False)

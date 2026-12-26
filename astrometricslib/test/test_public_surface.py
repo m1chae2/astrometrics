@@ -216,6 +216,7 @@ EXPECTED_MODULE_NAMES = {
         "connect_db",
         "existing_stack_path",
         "file_lock",
+        "get_cloud_cover",
         "get_gaia_archive",
         "get_simbad_driver",
         "get_stacking_driver",
@@ -430,6 +431,9 @@ FRAME_FIELDS = {
         "sky_glow",
         "sensitivity_mag",
         "saturated_fraction",
+        "saturated_star_fraction",
+        "drift_px",
+        "verdict",
     },
 }
 """The public fields of `FrameRecord`, and of each of its groups (#214)."""

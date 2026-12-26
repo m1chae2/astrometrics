@@ -32,6 +32,7 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 | `calibration_library.py`, `batch_calibration.py` | Keep the calibration frames and choose them for a stack |
 | `camera_profile_store.py`, `observatory_configuration_store.py`, `default_configuration.py` | Keep the properties of cameras and sets of equipment |
 | `image.py`, `fits_access.py`, `filter_detection.py` | Read FITS files and tell what kind of frame each one is |
+| `frame_check_store.py` | Keeps what was measured from each raw frame |
 | `file_staging.py`, `frame_prefetch.py` | Prepare frames for a run without changing the originals |
 | `gpu.py` | Says whether a graphics card can be used |
 | `program_setup.py` | Installs Siril and GraXpert on Windows |

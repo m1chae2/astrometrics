@@ -200,6 +200,26 @@ export function selectLightCurveSeries(photometry: StarPhotometryTransfer | null
     return usableSeries ?? { values: [], axisTitle: 'Flux (ADU)', isMagnitude: false };
 }
 
+/**
+ * Gives the light curve both brightness plots draw: the series of `selectLightCurveSeries`, without the
+ * saturated points and those with no value.
+ *
+ * @param photometry The star's photometry, if any.
+ * @returns The series, with the timestamp of each value.
+ */
+export function plottedLightCurve(
+    photometry: StarPhotometryTransfer | null | undefined
+): LightCurveSeries & { timestamps: string[] } {
+    const series = selectLightCurveSeries(photometry);
+    const saturated = photometry?.isSaturated ?? [];
+    const kept = (photometry?.timestamps ?? []).map((_, index) => index)
+        .filter((index) => !saturated[index] && Number.isFinite(series.values[index]));
+    return {
+        ...series,
+        timestamps: kept.map((index) => (photometry?.timestamps as string[])[index]),
+        values: kept.map((index) => series.values[index]),
+    };
+}
 
 /** How a spectrum's measured type should be shown. */
 export interface ClassificationDescription {
@@ -374,6 +394,21 @@ export function describeStarTypeBadges(
         });
     }
     return badges;
+}
+
+/**
+ * Builds the chip for a star a catalog lists as variable: the AAVSO variable star index (VSX) gives it a
+ * kind of variability, or Gaia flags it.
+ *
+ * @param star The star record.
+ * @returns One chip, or none.
+ */
+export function describeVariableBadges(star: {
+    vsxVariabilityType?: string | null;
+    gaiaVariableFlag?: string | null;
+}): StarBadge[] {
+    if (!star.vsxVariabilityType?.trim() && star.gaiaVariableFlag !== 'VARIABLE') return [];
+    return [{ text: 'Variable', title: 'A catalog lists this star as variable.', tone: 'pattern' }];
 }
 
 /**

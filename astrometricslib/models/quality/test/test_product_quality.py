@@ -24,7 +24,16 @@ _MADE = datetime(2026, 12, 1, 22, tzinfo=UTC)
 APPROVED_FIELDS = {
     FrameQuality: (
         "star_width_px",
-        {"star_roundness", "sky_level_adu", "sky_glow", "sensitivity_mag", "saturated_fraction"},
+        {
+            "star_roundness",
+            "sky_level_adu",
+            "sky_glow",
+            "sensitivity_mag",
+            "saturated_fraction",
+            "saturated_star_fraction",
+            "drift_px",
+            "verdict",
+        },
     ),
     StackQuality: (
         "limiting_magnitude",

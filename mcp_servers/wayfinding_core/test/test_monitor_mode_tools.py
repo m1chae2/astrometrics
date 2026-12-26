@@ -45,7 +45,7 @@ CALLER_SUPPLIED_STEP_TOOLS: frozenset[str] = frozenset()
 now (issue #134), so no tool is left in this list. A JSON call could not
 carry the steps, and they touch no driver themselves."""
 
-JSON_CANNOT_CARRY_THE_ARGUMENT = frozenset({"observatory_run"})
+JSON_CANNOT_CARRY_THE_ARGUMENT = frozenset({"observatory_start"})
 """Tools whose sample argument names nothing in the empty test library. They
 must fail without sending a command, though not with `permission_denied`. The
 library's own test runs them with a real argument."""
@@ -62,6 +62,7 @@ SAMPLE_ARGUMENTS = {
     "observatory_guiding_stop": {},
     "observatory_imaging_capture": {"exposure_s": 1.0},
     "observatory_imaging_move_focuser": {"steps": 10},
+    "observatory_imaging_refocus": {},
     "observatory_imaging_set_filter": {"filter": "L"},
     "observatory_imaging_stop": {},
     "observatory_mount_stop": {},
@@ -72,7 +73,8 @@ SAMPLE_ARGUMENTS = {
     "observatory_mount_slew": {"destination": "M 13"},
     "observatory_mount_unpark": {},
     "observatory_pause": {},
-    "observatory_run": {"plan": "no-such-package"},
+    "observatory_skip": {},
+    "observatory_start": {"plan": "no-such-package"},
     "observatory_stop": {},
 }
 """Sample arguments in the form the tool schemas accept. A command with no
@@ -203,11 +205,11 @@ def server(monkeypatch: pytest.MonkeyPatch) -> tuple[ToolRegistry, Wayfinder, Re
     wayfinder.observatory.safety.set_mode("monitor", reason="test of monitor mode")
     # Module paths are given as text: MCP may import only the public API.
     monkeypatch.setattr(
-        "wayfindinglib.tasks.control_tasks.hardware_operations.resolve_destination",
+        "wayfindinglib.observatory.control.hardware_operations.resolve_destination",
         lambda context, destination: SkyPosition(ra_deg=10.0, dec_deg=20.0),
     )
     monkeypatch.setattr(
-        "wayfindinglib.tasks.control_tasks.remote_transfer_tasks.check_remote_connection",
+        "wayfindinglib.observatory.control.remote_transfer_tasks.check_remote_connection",
         lambda context: True,
     )
     context = wayfinder.observatory._context

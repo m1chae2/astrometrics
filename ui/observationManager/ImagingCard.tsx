@@ -1,9 +1,12 @@
 /**
  * @file ImagingCard.tsx
- * @description One observation in the Execution Queue, kept minimal: target name, total exposure,
- * status, picture progress, and the Move earlier, Move later, Edit and Remove buttons. One that has
- * pictures has no Edit and no Remove, because its plan is fixed. The exposure rows are not repeated
- * here; the editor shows them. Dragging also reorders, from the Execution Queue.
+ * @description The cards of the Execution Queue, all of one size. The top bar holds the name, one chip
+ * when there is something to say, and the Edit and Remove buttons. The chip is, most important first:
+ * why the night left the target behind, what the telescope does or Paused, in red a run outside full
+ * darkness, a problem ("No exposures", "Sets at 9:20 PM"), missing calibration frames, or Done. Below are when the target is expected to run, up to two lines of light exposure
+ * rows and the pictures taken of those planned. An observation that has pictures has no Edit and no
+ * Remove, because its plan is fixed. A card is dragged by its top bar; Alt + Left and Right arrow
+ * move it too. `DarksCard` is the same card for the dark frames taken after the targets.
  */
 import React, { useState } from 'react';
 import { Button } from '../common/components/Button';
@@ -11,20 +14,58 @@ import { ConfirmDialog } from '../common/components/ConfirmDialog';
 import { ProgressBar } from '../common/components/ProgressBar';
 import { StatusChip } from '../common/components/StatusChip';
 import { Observation } from '../common/types/backendTypes';
-import { isPlanFixed, pictureCounts, statusDisplay } from './observationModel';
+import type { ObservingSession } from '../common/hooks/useObservingSession';
+import {
+    exposureLines, hasExposures, isPlanFixed, lightSeconds, pictureCounts, problemStatus, problemText, statusDisplay,
+    timeRangeText, clockTime, shownRows, MOST_ROWS,
+} from './observationModel';
+import { ExposureRows, exposureRowsClass } from './ExposureRows';
 import './queueProgress.css';
 
 interface Props extends React.HTMLAttributes<HTMLDivElement> {
     observation: Observation;
     /** True when this card is the one shown in the editor (the display's single selection). */
     isSelected?: boolean;
+    /** True while a session runs or is paused: the card cannot be moved, edited or removed. */
+    isLocked?: boolean;
+    /** True after its removal was refused. */
+    hasFailedRemoval?: boolean;
+    /** True while its add has not been answered for a while. */
+    isAdding?: boolean;
+    /** How the session stands on this card, or null when it is not the event under way. */
+    mark?: EventMark;
+    /** When the mount changes sides during its pictures, or null. */
+    flipAt?: string | null;
     onRemove: (id: string) => void;
     /** Shows the observation in the editor. */
     onEdit: () => void;
-    /** Moves the card one place earlier in the queue. Omit for the first card. */
-    onMoveEarlier?: () => void;
-    /** Moves the card one place later in the queue. Omit for the last card. */
-    onMoveLater?: () => void;
+    /** Moves the card one place (Alt + Left or Right arrow). Omit while the order is locked. */
+    onMove?: (step: -1 | 1) => void;
+    /** Loads an exposure row into the Image Planner. */
+    onEditRow?: (index: number) => void;
+    /** The exposure row loaded into the Image Planner, or null. */
+    editingIndex?: number | null;
+    /** The session, on the card of the target it is on, else null. */
+    live?: ObservingSession | null;
+    /**
+     * Whether this is the card being taken. A target can be in the queue twice, and both may be marked
+     * running; left out, the observation's own status says.
+     */
+    isCurrent?: boolean;
+}
+
+/**
+ * Writes what the session does now: the step, the pictures taken of those planned and the time left.
+ * The queue writes it for a night whose target has no card.
+ * @param session The session.
+ * @return The line, or an empty string when the session says nothing.
+ */
+export function liveText(session: ObservingSession): string {
+    const { stepLabel, exposure, remainingS } = session;
+    const parts = stepLabel ? [stepLabel] : [];
+    if (exposure) parts.push(`${exposure.framesTaken} of ${exposure.framesPlanned} pictures`);
+    if (typeof remainingS === 'number') parts.push(`${formatTimeLeft(remainingS)} left`);
+    return parts.join(' · ');
 }
 
 /**
@@ -41,14 +82,216 @@ export function formatTotalTime(seconds: number): string {
 }
 
 /**
+ * Writes a time that is left or missing: "under 1 min" below one minute, else as {@link formatTotalTime}.
+ * @param seconds The time in seconds.
+ * @return The short phrase.
+ */
+export function formatTimeLeft(seconds: number): string {
+    return seconds < 60 ? 'under 1 min' : formatTotalTime(seconds);
+}
+
+/** The event under way: being done, or standing still. */
+export type EventMark = 'running' | 'paused' | null;
+
+/** The one chip of a card. */
+interface CardChip {
+    status: React.ComponentProps<typeof StatusChip>['status'];
+    word: string;
+}
+
+interface FrameProps extends React.HTMLAttributes<HTMLDivElement> {
+    name: string;
+    chip?: CardChip | null;
+    /** The line under the top bar. */
+    timeText: string;
+    /** A short mark after the time, left out when the line is too narrow for it. */
+    timeMark?: string | null;
+    /** The exposure lines. */
+    rows: React.ReactNode;
+    /** The count of pictures with a problem, such as "3 clouded", above the progress line. */
+    problemCount?: string | null;
+    /** The progress bar and its count, under the exposure lines. */
+    progress?: React.ReactNode;
+    /** The buttons, at the right of the top bar. */
+    controls: React.ReactNode;
+    mark?: EventMark;
+    /** True when all its pictures are taken: dimmed, with a check mark before the name. */
+    isDone?: boolean;
+    /** True when the night left it behind: dimmed, its chip as ever. */
+    isPast?: boolean;
+}
+
+/** The words the card writes for each verdict of the live check that is a problem. */
+const VERDICT_WORDS: Record<string, string> = {
+    clouded: 'clouded', trailed: 'trailed', out_of_focus: 'out of focus', drifting: 'drifting',
+};
+
+/**
+ * Writes how many of the running observation's pictures have a problem. One kind is named, such as
+ * "3 clouded"; several are counted together, as "5 with problems".
+ * @param verdicts Each word of the live check and how many pictures got it.
+ * @return The text, or null when no picture has a problem.
+ */
+function problemCountText(verdicts: Record<string, number> = {}): string | null {
+    const found = Object.entries(verdicts).filter(([word, count]) => word in VERDICT_WORDS && count > 0);
+    if (found.length === 0) return null;
+    const total = found.reduce((sum, [, count]) => sum + count, 0);
+    return `${total} ${found.length === 1 ? VERDICT_WORDS[found[0][0]] : 'with problems'}`;
+}
+
+/**
+ * The parts every card of the queue has, in the same places.
+ * @param props See {@link FrameProps}.
+ * @return The card element.
+ */
+const QueueCard: React.FC<FrameProps> = ({
+    name, chip = null, timeText, rows, timeMark = null, progress = null, problemCount = null, controls, children,
+    mark = null, isDone = false, isPast = false, className = '',
+    onPointerDown, onDragStart, ...divProps
+}) => {
+    /** Whether the pointer went down on the bar itself: only there does a drag take the card. */
+    const onBar = React.useRef(false);
+    return (
+        <div
+            {...divProps}
+            className={[
+                className,
+                mark && `queue-event queue-event--${mark}`,
+                (isDone || isPast) && 'queue-card--past',
+            ].filter(Boolean).join(' ')}
+            role="group"
+            tabIndex={0}
+            aria-label={name}
+            onPointerDown={(event) => {
+                const pressed = event.target as Element;
+                onBar.current = !!pressed.closest('.queue-card__bar') && !pressed.closest('button, .status-chip');
+                onPointerDown?.(event);
+            }}
+            onDragStart={(event) => {
+                if (onBar.current) onDragStart?.(event);
+                else event.preventDefault();
+            }}
+        >
+            <div className="queue-card__bar">
+                <span className="queue-card__name">
+                    {isDone && <span className="queue-card__check" aria-hidden="true">✓ </span>}
+                    {name}
+                </span>
+                {chip && <StatusChip
+                    status={chip.status}
+                    label={chip.word}
+                    // On the cyan bar of the event under way, a blue chip is hard to read.
+                    plain={mark === 'running' && chip.status === 'info'}
+                />}
+                <div className="queue-card__controls">{controls}</div>
+            </div>
+            <span className="queue-card__time">
+                <span>{timeText}</span>
+                {timeMark && <span className="queue-card__mark">{timeMark}</span>}
+            </span>
+            <div className="queue-card__plan">
+                <div className="queue-card__rows">{rows}</div>
+            </div>
+            {problemCount && <span className="queue-card__problems">{problemCount}</span>}
+            <div className="queue-card__progress">{progress}</div>
+            {children}
+        </div>
+    );
+};
+
+interface DarksProps {
+    /** The dark frames to take, such as "20 × 300 s". */
+    lines: string[];
+    /** Frames taken tonight and asked for, over all rows. */
+    taken: number;
+    asked: number;
+    /** What the session does with them now, or null before and after. */
+    state?: 'waiting' | 'taking' | null;
+    /** True when the session ended without taking them. */
+    isNotTaken?: boolean;
+    /** Takes the dark rows out of every observation. */
+    onRemove: () => void;
+    /** True while a session runs or is paused. */
+    isLocked?: boolean;
+}
+
+/**
+ * The dark frames taken after the targets, as the last card of the queue. It cannot be moved or edited.
+ * @param props See {@link DarksProps}.
+ * @return The card element.
+ */
+export const DarksCard: React.FC<DarksProps> = ({
+    lines, taken, asked, state = null, isNotTaken = false, onRemove, isLocked = false,
+}) => {
+    const [showConfirm, setShowConfirm] = useState(false);
+    let chip: CardChip | null = null;
+    if (state === 'waiting') chip = { status: 'warning', word: 'Paused' };
+    if (state === 'taking') chip = { status: 'info', word: 'Taking pictures' };
+    if (state === null && isNotTaken) chip = { status: 'warning', word: 'Not taken' };
+    return (
+        <QueueCard
+            name="Darks"
+            mark={state === 'taking' ? 'running' : state === 'waiting' ? 'paused' : null}
+            isDone={asked > 0 && taken >= asked}
+            chip={chip}
+            timeText={state === 'waiting' ? 'Cover the telescope, then press Resume' : 'After the targets'}
+            rows={(
+                <div className={exposureRowsClass(lines.length)}>
+                    {lines.map((line, index) => <span key={index} className="exposure-rows__row">{line}</span>)}
+                </div>
+            )}
+            className="imaging-card"
+            progress={<ProgressBar value={taken} max={asked} unit="" label="Dark frames taken" />}
+            controls={(
+                <Button
+                    variant="ghost"
+                    size="square"
+                    className="card-remove-btn"
+                    disabled={isLocked}
+                    onClick={() => setShowConfirm(true)}
+                    aria-label="Remove Darks"
+                >
+                    <span aria-hidden="true">✕</span>
+                </Button>
+            )}
+        >
+            <ConfirmDialog
+                open={showConfirm}
+                title="Remove Darks"
+                message="Take the dark frames out of every observation of tonight?"
+                confirmLabel="Remove"
+                onConfirm={() => { setShowConfirm(false); onRemove(); }}
+                onCancel={() => setShowConfirm(false)}
+            />
+        </QueueCard>
+    );
+};
+
+/**
  * Shows one observation of tonight as a card.
  * @param props See {@link Props}.
  * @return The card element.
  */
-export const ImagingCard: React.FC<Props> = ({ observation, isSelected = false, onRemove, onEdit, onMoveEarlier, onMoveLater, ...divProps }) => {
+export const ImagingCard: React.FC<Props> = ({
+    observation, isSelected = false, isLocked = false, hasFailedRemoval = false, isAdding = false, mark = null, flipAt = null, onRemove, onEdit, onMove, onEditRow, editingIndex = null,
+    live = null, isCurrent, ...divProps
+}) => {
     const [showConfirm, setShowConfirm] = useState(false);
 
-    const totalTimeText = formatTotalTime(observation.plan?.exposure_s ?? 0);
+    const isEmpty = !hasExposures(observation);
+    const { remaining, expected_start_utc: startsAt, expected_end_utc: endsAt } = observation;
+    const isImagingNow = observation.status === 'running' && (isCurrent ?? true);
+    // The time line: when it runs, else how long it takes or has left.
+    // Darks are taken after all targets, so they count for none.
+    let timeText = formatTotalTime(lightSeconds(observation.plan?.exposures));
+    const leftSeconds = observation.light_left_s ?? 0;
+    const hasTimeLeft = leftSeconds > 0 && observation.status !== 'complete';
+    if (hasTimeLeft) timeText = `${formatTimeLeft(leftSeconds)} left`;
+    if (startsAt && endsAt) {
+        const range = timeRangeText(startsAt, endsAt);
+        timeText = isImagingNow && hasTimeLeft ? `${range} · ${timeText}` : range;
+    }
+    if (isEmpty) timeText = '';
 
     const handleRemoveClick = (e: React.MouseEvent) => {
         e.stopPropagation();
@@ -65,91 +308,114 @@ export const ImagingCard: React.FC<Props> = ({ observation, isSelected = false, 
         if (!showConfirm) onEdit();
     };
 
-    const shownStatus = statusDisplay(observation);
-    const isImagingNow = observation.status === 'running';
     const isFixed = isPlanFixed(observation);
-    // The chip says enough for one that is complete or being taken.
-    const showsReason = observation.status === 'incomplete' || observation.status === 'planned';
     const { captured, requested } = pictureCounts(observation);
+    // One chip, the most important first: why it was left behind, what happens now, a warning, done.
+    const shownStatus = statusDisplay(observation);
+    const step = live?.controlsLocked ? live.stepLabel : null;
+    const problem = observation.problem_kind === 'overlaps' ? 'Overlaps' : problemText(observation);
+    let chip: CardChip | null = null;
+    if (isAdding) chip = { status: 'neutral', word: 'Adding' };
+    else if (observation.left_out_label || observation.status === 'incomplete') chip = shownStatus;
+    else if (mark === 'paused' || (live?.controlsLocked && live.state === 'paused')) {
+        chip = { status: 'warning', word: 'Paused' };
+    }
+    else if (step) chip = { status: 'info', word: step };
+    else if (isImagingNow) chip = shownStatus;
+    else if (problem && problemStatus(observation) === 'error') chip = { status: 'error', word: problem };
+    else if (isEmpty) chip = { status: 'warning', word: 'No exposures' };
+    else if (problem) chip = { status: 'warning', word: problem };
+    // Shorter than the row's words, so a name keeps its place beside it.
+    else if (observation.calibration_label) {
+        chip = { status: 'warning', word: observation.calibration_label.replace('darks or flats', 'darks/flats') };
+    }
+    else if (observation.status === 'complete') chip = { status: 'ok', word: 'Done' };
+    // Such as "Waiting for download"; a planned one needs no chip.
+    else if (shownStatus.word !== 'Planned' && observation.status !== 'running') {
+        chip = { ...shownStatus, word: shownStatus.word.replace('Waiting for download', 'Not downloaded') };
+    }
+
+    /** Enter or Space on the card itself shows it in the editor, as a click does. */
+    const handleKeyDown = (event: React.KeyboardEvent) => {
+        if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+            event.preventDefault();
+            onMove?.(event.key === 'ArrowLeft' ? -1 : 1);
+            return;
+        }
+        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+        event.preventDefault();
+        handleCardClick();
+    };
+
+    const lines = exposureLines(observation, true);
+    const canChangeRows = !isFixed && !isLocked;
 
     return (
-        <div
+        <QueueCard
             {...divProps}
-            aria-current={isImagingNow ? 'step' : undefined}
+            mark={mark}
+            isDone={observation.status === 'complete'}
+            isPast={!!observation.left_out_label || observation.status === 'incomplete'}
+            name={observation.target_id}
+            chip={chip}
+            timeText={timeText}
+            timeMark={flipAt && observation.status !== 'complete' ? `Flip ${clockTime(flipAt)}` : null}
+            rows={(
+                <ExposureRows
+                    lines={shownRows(lines)}
+                    target={observation.target_id}
+                    onPick={canChangeRows ? onEditRow : undefined}
+                    pickedIndex={editingIndex}
+                    more={lines.length > MOST_ROWS && (
+                        // Its click reaches the card, which picks it: the planner lists every row.
+                        <Button variant="ghost" size="small" className="exposure-rows__more">
+                            +{lines.length - shownRows(lines).length} more
+                        </Button>
+                    )}
+                />
+            )}
+            problemCount={problemCountText(observation.frame_verdicts)}
+            aria-current={isImagingNow || mark ? 'step' : undefined}
             className={`imaging-card ${isSelected ? 'imaging-card--selected' : ''} ${divProps.className || ''}`}
             data-selected={isSelected ? 'true' : undefined}
             onClick={handleCardClick}
-        >
-            <div className="card-header">
-                <span className="card-title">{observation.target_id}</span>
-                <div className="card-meta">
-                    <span className="card-duration">{totalTimeText}</span>
-                    {onMoveEarlier && (
-                        <Button
-                            variant="ghost"
-                            size="square"
-                            className="card-edit-btn"
-                            onClick={(e) => { e.stopPropagation(); onMoveEarlier(); }}
-                            aria-label={`Move ${observation.target_id} earlier`}
-                        >
-                            <span aria-hidden="true">←</span>
-                        </Button>
-                    )}
-                    {onMoveLater && (
-                        <Button
-                            variant="ghost"
-                            size="square"
-                            className="card-edit-btn"
-                            onClick={(e) => { e.stopPropagation(); onMoveLater(); }}
-                            aria-label={`Move ${observation.target_id} later`}
-                        >
-                            <span aria-hidden="true">→</span>
-                        </Button>
-                    )}
+            onKeyDown={handleKeyDown}
+            progress={requested > 0 && (
+                <ProgressBar
+                    value={captured}
+                    max={requested}
+                    unit=""
+                    label={`Frames captured for ${observation.target_id}`}
+                />
+            )}
+            controls={(
+                <>
                     {!isFixed && (
                         <>
                             <Button
                                 variant="ghost"
-                                size="square"
-                                className="card-edit-btn"
-                                onClick={(e) => { e.stopPropagation(); onEdit(); }}
-                                aria-label={`Edit ${observation.target_id}`}
-                            >
-                                <span aria-hidden="true">✎</span>
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="square"
+                                size={hasFailedRemoval ? 'small' : 'square'}
+                                fit
                                 className="card-remove-btn"
+                                disabled={isLocked}
                                 onClick={handleRemoveClick}
                                 aria-label={`Remove ${observation.target_id}`}
                             >
-                                <span aria-hidden="true">✕</span>
+                                {hasFailedRemoval ? 'Try again' : <span aria-hidden="true">✕</span>}
                             </Button>
                         </>
                     )}
-                </div>
-            </div>
-            <div className="card-progress">
-                <StatusChip status={shownStatus.status} label={shownStatus.word} />
-                {requested > 0 && (
-                    <ProgressBar
-                        value={captured}
-                        max={requested}
-                        unit="frames"
-                        label={`Frames captured for ${observation.target_id}`}
-                    />
-                )}
-                {showsReason && observation.reason && <span className="card-progress__note">{observation.reason}</span>}
-            </div>
+                </>
+            )}
+        >
             <ConfirmDialog
                 open={showConfirm}
                 title="Remove from Tonight"
-                message={`Take ${observation.target_id} out of tonight's package? It stays in the list as Planned.`}
+                message={`Take ${observation.target_id} out of tonight's schedule? It goes back to Observations.`}
                 confirmLabel="Remove"
                 onConfirm={confirmRemove}
                 onCancel={() => setShowConfirm(false)}
             />
-        </div>
+        </QueueCard>
     );
 };

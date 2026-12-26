@@ -230,10 +230,10 @@ CLASSIFICATION_RULES = (
     ),
     _rule(r"^processing_acquire_.+_slot$", "change-data", "low", "Takes a work slot (a lock). Check."),
     _rule(
-        r"^planner_(packages|observations)_(create|update|delete)$",
+        r"^planner_(schedules|observations)_(create|update|delete|arrange)$",
         "change-data",
         "high",
-        "Changes the saved observations, packages or checklist.",
+        "Changes the saved observations, schedules or checklist.",
     ),
     _rule(
         r"^planner_suggest$",
@@ -262,7 +262,7 @@ CLASSIFICATION_RULES = (
     # Hardware.
     _rule(
         r"^observatory_(mount_(slew|sync|park|unpark|set_tracking|move|set_slew_rate|run_.+)"
-        r"|imaging_(capture|stop|set_filter|move_focuser)|guiding_(pulse|capture|start|stop|run_.+)"
+        r"|imaging_(capture|stop|set_filter|move_focuser|refocus)|guiding_(pulse|capture|start|stop|run_.+)"
         r"|safety_(open|close)_enclosure|equipment_(connect|set_device_property))$",
         "actuate",
         "high",
@@ -275,10 +275,10 @@ CLASSIFICATION_RULES = (
         "Switches who controls the hardware. Check.",
     ),
     _rule(
-        r"^observatory_(run|pause|stop)$",
+        r"^observatory_(start|pause|stop)$",
         "actuate",
         "high",
-        "Runs the package of a night, or ends the run.",
+        "Runs the schedule of a night, or ends the run.",
     ),
     # Reads.
     _rule(
@@ -339,7 +339,7 @@ CLASSIFICATION_RULES = (
     _rule(r"^star_query$", "observe", "high", "Reads library stars. Row counts are capped."),
     _rule(
         r"^(target_query|target_measure_field_centers|planner_catalogs_query(_sources)?"
-        r"|planner_observations_(get|query)|planner_packages_(get|query)"
+        r"|planner_observations_(get|query)|planner_schedules_(get|query)"
         r"|planner_sky_get_panels)$",
         "observe",
         "high",

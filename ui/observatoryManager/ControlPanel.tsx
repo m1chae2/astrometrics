@@ -1,10 +1,11 @@
 import React from 'react';
-import { TelescopeControlPanel, type TelescopeCapabilityGates } from './panels/TelescopeControlPanel';
+import { TelescopeControlPanel, type CapabilityGate, type TelescopeCapabilityGates } from './panels/TelescopeControlPanel';
+import { CameraPanel } from './panels/CameraPanel';
 import { GuidingTrendsPlot } from './panels/GuidingStatusPanel';
 import { AlignmentGuidingTabs } from './panels/AlignmentGuidingTabs';
 import { GuidingSample, AlignmentAttempt } from '../common/types/backendTypes';
 import { CalibrationLibraryPanel } from './calibration/CalibrationLibraryPanel';
-import { CameraProfilesPanel } from './equipment/CameraProfilesPanel';
+import type { TargetSlewRowProps } from './panels/TargetSlewRow';
 import type { CameraProfile } from '../common/hooks/useEquipmentConfiguration';
 import '../common/styles/scrollbars.css';
 import '../common/styles/panels.css';
@@ -17,7 +18,7 @@ export interface ControlPanelProps {
     onStartMove: (direction: string) => void;
     onStopMove: (direction: string) => void;
     onSetSlewRate: (rate: number) => void;
-    onStop: () => void;
+    onStop: () => unknown;
     onSetTracking: (enabled: boolean) => Promise<unknown> | void;
     onPark: () => Promise<unknown> | void;
     onUnpark: () => Promise<unknown> | void;
@@ -38,6 +39,17 @@ export interface ControlPanelProps {
     onAccuracyChange?: (value: number) => void;
     onSettleTimeChange?: (value: number) => void;
 
+    /** The target picker and Slew to Target of the Telescope Control panel. */
+    targetSlew?: Omit<TargetSlewRowProps, 'disabled' | 'disabledReason'>;
+
+    // Guiding and slewing
+    onStartGuiding?: () => Promise<unknown> | void;
+    onStopGuiding?: () => Promise<unknown> | void;
+    /** True while the guider guides. */
+    isGuiding?: boolean;
+    /** Slews to a place on the sky, in hours and degrees. */
+    onSlewToCoordinates?: (raHours: number, decDeg: number) => Promise<unknown> | void;
+
     // Guide settings
     guidingExposure?: number;
     guidingGain?: number;
@@ -55,10 +67,18 @@ export interface ControlPanelProps {
     commandsDisabled?: boolean;
     /** Why commands are off; shown when the user hovers a greyed control. */
     commandsDisabledReason?: string;
+    /** Whether Park and Stop are off. They follow the mount's gate when left out. */
+    safetyDisabled?: boolean;
     /** Per-capability gates for the Telescope Control panel. */
     capabilityGates?: TelescopeCapabilityGates;
+    /** Whether the focuser may be moved. */
+    focuserGate: CapabilityGate;
+    /** Whether Refocus may be pressed. A running session does not turn it off. */
+    refocusGate?: CapabilityGate;
+    /** Whether the camera's cooler may be set. */
+    coolingGate: CapabilityGate;
 
-    /** The camera profiles shown in the Camera Profiles panel. */
+    /** The camera profiles, whose noise the Calibration Library shows. */
     cameras: CameraProfile[];
     /** Whether the camera profiles are still loading. */
     camerasLoading: boolean;
@@ -87,6 +107,11 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
     onUnpark,
     onStartCapture,
     onStopCapture,
+    onStartGuiding,
+    onStopGuiding,
+    onSlewToCoordinates,
+    targetSlew,
+    isGuiding = false,
     isCapturing = false,
     captureTargetName,
     guidingHistory,
@@ -105,16 +130,19 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
     isAligningActive = false,
     commandsDisabled = false,
     commandsDisabledReason = '',
+    safetyDisabled,
     capabilityGates,
+    focuserGate,
+    refocusGate,
+    coolingGate,
     cameras,
     camerasLoading,
     camerasError,
     onRetryCameras,
 }) => {
     return (
-        <div className="panel-group">
-            {/* Top block, a grid: Telescope Control (with the manual-slew pad on its Manual tab) over Camera
-                Profiles, with the Calibration Library on the right spanning both rows. */}
+        <div className="panel-group observatory-center">
+            {/* Three rows, from what is controlled to what is looked up: Telescope Control and Camera; the guiding panels; the Calibration Library. */}
             <div className="observatory-top-block">
                 <TelescopeControlPanel
                     isTracking={isTracking}
@@ -128,6 +156,11 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                     isAligningActive={isAligningActive}
                     onStartCapture={onStartCapture}
                     onStopCapture={onStopCapture}
+                    onStartGuiding={onStartGuiding}
+                    onStopGuiding={onStopGuiding}
+                    onSlewToCoordinates={onSlewToCoordinates}
+                    targetSlew={targetSlew}
+                    isGuiding={isGuiding}
                     isCapturing={isCapturing}
                     captureTargetName={captureTargetName}
                     onStartMove={onStartMove}
@@ -144,21 +177,11 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                     onGuidingGainChange={onGuidingGainChange}
                     commandsDisabled={commandsDisabled}
                     commandsDisabledReason={commandsDisabledReason}
+                    safetyDisabled={safetyDisabled}
                     capabilityGates={capabilityGates}
                 />
 
-                {/* Camera Profiles sits under Telescope Control. It scrolls inside itself. */}
-                <div className="observatory-camera-profiles">
-                    <CameraProfilesPanel
-                        cameras={cameras}
-                        loading={camerasLoading}
-                        error={camerasError}
-                        onRetry={onRetryCameras}
-                    />
-                </div>
-
-                {/* Calibration Library is tall: it spans both rows. Its table scrolls inside it. */}
-                <CalibrationLibraryPanel />
+                <CameraPanel cooling={coolingGate} focuser={focuserGate} refocus={refocusGate} filter={capabilityGates?.capture ?? { disabled: commandsDisabled, reason: commandsDisabledReason }} />
             </div>
 
             {/* Guiding Row: Trends | Alignment and Guiding (two tabs) */}
@@ -166,6 +189,14 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                 <GuidingTrendsPlot history={guidingHistory} />
                 <AlignmentGuidingTabs alignmentAttempts={alignmentAttempts} guidingHistory={guidingHistory} />
             </div>
+
+            {/* The library's table scrolls inside it. */}
+            <CalibrationLibraryPanel
+                cameras={cameras}
+                camerasLoading={camerasLoading}
+                camerasError={camerasError}
+                onReloadCameras={onRetryCameras}
+            />
         </div>
     );
 };

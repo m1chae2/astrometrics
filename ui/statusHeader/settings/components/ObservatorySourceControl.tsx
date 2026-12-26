@@ -8,8 +8,9 @@ import { Button } from '../../../common/components/Button';
 import { ConfirmDialog } from '../../../common/components/ConfirmDialog';
 import { useAstrometrics } from '../../../common/context/AstrometricsContext';
 import { isTrackingStatus } from '../../../common/utils/isTrackingStatus';
-import { useGuidingRms } from '../../hooks/useGuidingRms';
 import { useObservatorySource } from '../../hooks/useObservatorySource';
+import { SettingsRow } from './SettingsRow';
+import { isGuidingState } from '../../../common/utils/guidingState';
 
 /** The two sources the user can pick, with the word shown in the question. */
 const SOURCE_WORDS = { real: 'Real', simulated: 'Simulated' } as const;
@@ -30,7 +31,6 @@ export interface ObservatorySourceControlProps {
 export const ObservatorySourceControl: React.FC<ObservatorySourceControlProps> = ({ hasUnsavedChanges = false }) => {
     const { state, switching, error, switchSource } = useObservatorySource();
     const { telescope } = useAstrometrics();
-    const guidingRms = useGuidingRms(telescope?.guidingHistory);
     const [asking, setAsking] = useState<PickableSource | null>(null);
 
     // A saved replay (from an older setting) counts as simulated.
@@ -40,12 +40,12 @@ export const ObservatorySourceControl: React.FC<ObservatorySourceControlProps> =
     // Work that a restart would cut short: tracking, guiding or an exposure (a sequence) under way.
     const running: string[] = [];
     if (isTrackingStatus(telescope?.trackingStatus)) running.push('tracking');
-    if (guidingRms !== null) running.push('guiding');
+    if (isGuidingState(telescope?.guidingState)) running.push('guiding');
     if (/expos/i.test(telescope?.cameraStatus ?? '')) running.push('a sequence');
     const confirmLines: string[] = [];
     if (running.length > 0) confirmLines.push(`The telescope is ${running.join(', ')} now. Restarting stops it.`);
     if (asking === 'simulated' && state?.failed) confirmLines.push(`The simulator failed to start last time: ${state.reason || 'no reason given'}.`);
-    confirmLines.push('The backend restarts and the page reloads when it is back.');
+    confirmLines.push('Astrometrics will restart.');
 
     /**
      * Why a button cannot be pressed, or undefined when it can.
@@ -71,7 +71,11 @@ export const ObservatorySourceControl: React.FC<ObservatorySourceControlProps> =
                 pressed={isActive}
                 pending={switching && !isActive}
                 disabled={switching || reason !== undefined}
-                onClick={() => { if (!isActive) setAsking(source); }}
+                // This only asks; nothing is under way until the question is answered, which `pending` shows.
+                onClick={() => {
+                    if (!isActive) setAsking(source);
+                    return false;
+                }}
             >
                 {source === 'real' ? 'REAL' : 'SIMULATED'}
             </Button>
@@ -79,12 +83,13 @@ export const ObservatorySourceControl: React.FC<ObservatorySourceControlProps> =
     };
 
     return (
-        <div className="settings__divider">
-            <h4>Observatory source</h4>
-            <div className="settings__field settings__field--row" role="group" aria-label="Observatory source">
-                {sourceButton('real')}
-                {sourceButton('simulated')}
-            </div>
+        <>
+            <SettingsRow label="Observatory source">
+                <div className="settings__row-buttons" role="group" aria-label="Observatory source">
+                    {sourceButton('real')}
+                    {sourceButton('simulated')}
+                </div>
+            </SettingsRow>
             {error && <div className="settings__help" role="alert">{error}</div>}
             {active === 'simulated' && (state?.notes ?? []).map((note) => (
                 <div key={note} className="settings__help">{note}</div>
@@ -101,6 +106,6 @@ export const ObservatorySourceControl: React.FC<ObservatorySourceControlProps> =
                     if (target) void switchSource(target);
                 }}
             />
-        </div>
+        </>
     );
 };

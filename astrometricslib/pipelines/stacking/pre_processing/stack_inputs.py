@@ -126,6 +126,8 @@ SETTINGS_THAT_CHANGE_A_STACK = (
 # - The picture settings. They shape the preview picture and its stretched
 #   FITS, made by a separate step after the stack, and never the stack itself.
 SETTINGS_THAT_DO_NOT_CHANGE_A_STACK = (
+    # The check of new pictures reads the cameras for a pixel scale.
+    "get_cameras",
     "get_library_file_path",
     "get_stacks_path",
     "get_frames_path",

@@ -594,6 +594,54 @@ def _read_header_or_none(file_path: str) -> Any:
         return None
 
 
+# How far a header's focal length may be from a telescope's and still be that
+# telescope: focusing and rounding move it by a few percent at most.
+_SAME_FOCAL_LENGTH_FRACTION = 0.05
+
+
+def _telescope_folder(header: Any, telescope_name: str, config: AppConfiguration) -> str:
+    """Name the telescope folder a frame is filed under.
+
+    Parameters
+    ----------
+    header : `~typing.Any`
+        The frame's FITS header.
+    telescope_name : `str`
+        The telescope the caller files under.
+    config : `AppConfiguration`
+        The settings, for the telescopes.
+
+    Returns
+    -------
+    name : `str`
+        `telescope_name`, unless the header names another focal length. Then
+        the configured telescope that has that focal length, or a folder
+        named after the focal length.
+    """
+    try:
+        focal_length = float(header.get("FOCALLEN") or 0.0)
+    except TypeError, ValueError:
+        return telescope_name
+    if focal_length <= 0:
+        return telescope_name
+
+    def matches(telescope: Any) -> bool:
+        """Say whether a telescope has the frame's focal length.
+
+        Returns
+        -------
+        matches : `bool`
+            Whether it does.
+        """
+        return abs(telescope.focal_length_mm - focal_length) <= _SAME_FOCAL_LENGTH_FRACTION * focal_length
+
+    telescopes = list(config.get_telescopes())
+    named = next((item for item in telescopes if item.name == telescope_name), None)
+    if named is None or matches(named):
+        return telescope_name
+    return next((item.name for item in telescopes if matches(item)), f"{focal_length:.0f} mm")
+
+
 def classify_and_sort_fits_files(
     scan_list: list[str],
     target_id: str,
@@ -670,7 +718,8 @@ def classify_and_sort_fits_files(
                 dest_path = os.path.join(frames_path, "others")
             elif "light" in frame_type:
                 if target_id:
-                    dest_path = os.path.join(frames_path, "lights", target_id, telescope_name, camera)
+                    telescope = _telescope_folder(header, telescope_name, config)
+                    dest_path = os.path.join(frames_path, "lights", target_id, telescope, camera)
                 else:
                     continue
             elif "dark" in frame_type:
@@ -684,7 +733,8 @@ def classify_and_sort_fits_files(
                 filter_enum = get_filter_type(header)
                 filter_name = filter_enum.name if hasattr(filter_enum, "name") else str(filter_enum)
                 gain = read_iso_or_gain(header, camera, config) or PLACEHOLDER_FOLDER_ISO
-                dest_path = os.path.join(frames_path, "flats", telescope_name, camera, filter_name, str(gain))
+                telescope = _telescope_folder(header, telescope_name, config)
+                dest_path = os.path.join(frames_path, "flats", telescope, camera, filter_name, str(gain))
             else:
                 dest_path = os.path.join(frames_path, "others")
 
@@ -692,11 +742,7 @@ def classify_and_sort_fits_files(
                 library_files.make_folder(dest_path, exist_ok=True)
                 destination_file = os.path.join(dest_path, file)
                 is_new_file = not os.path.exists(destination_file)
-                if (
-                    not is_new_file
-                    and any(kind in frame_type for kind in ("dark", "bias", "flat"))
-                    and not filecmp.cmp(file_path, destination_file, shallow=False)
-                ):
+                if not is_new_file and not filecmp.cmp(file_path, destination_file, shallow=False):
                     logger.warning(
                         "%s was not moved: the library already holds another frame at %s.",
                         file_path,

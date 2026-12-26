@@ -2,7 +2,7 @@
 
 Description: Another computer on the local network gets only
 ``/ws/events`` and ``/ws/rpc``, and only with the phone key. A phone gets the
-desktop's messages, but only some events and methods. Its motion calls keep
+desktop's messages and methods, except a few of each. Its motion calls keep
 their order, a stop never waits, and an arrow it no longer holds is stopped
 for it.
 """
@@ -24,7 +24,9 @@ from astrometricslib.exceptions import PermissionDeniedError
 from backend import main_backend
 from backend.container import Container
 from backend.launch_contract import REAL_CONFIG_HOME_VARIABLE
+from backend.public_interface import PHONE_CLOSED_METHODS, RPC_METHODS
 from backend.routers import phone_socket
+from backend.routers.rpc_router import RpcOutcome
 from backend.services.infrastructure import phone_access, phone_motion, session_auth
 from backend.services.infrastructure.socket_manager import SocketManager
 
@@ -238,13 +240,13 @@ def test_the_desktop_is_unchanged_and_lan_mode_stays_open(monkeypatch: pytest.Mo
         assert "error" not in _ask(connection, 1, "handoff:get_state")
 
 
-@pytest.mark.parametrize("path", ["/ws/events", "/ws/rpc"])
-def test_a_long_message_closes_the_socket(path: str, key: str) -> None:
-    """A phone may send 4096 bytes at most."""
+@pytest.mark.parametrize(("path", "limit"), [("/ws/events", 4096), ("/ws/rpc", 65536)])
+def test_a_long_message_closes_the_socket(path: str, limit: int, key: str) -> None:
+    """A phone may send a longer request than a ping."""
     with _client() as client, client.websocket_connect(path, headers=_bearer(key)) as connection:
         if path == "/ws/events":
             connection.receive_text()
-        connection.send_text("x" * 4097)
+        connection.send_text("x" * (limit + 1))
         with pytest.raises(WebSocketDisconnect) as closed:
             connection.receive_text()
     assert closed.value.code == 1009
@@ -274,10 +276,10 @@ def test_a_removed_or_replaced_key_closes_the_socket(path: str, change: object, 
 def test_a_phone_on_this_computer_gets_the_phone_limits(key: str) -> None:
     """The key, not the address, makes a caller a phone."""
     with _client("127.0.0.1") as client, client.websocket_connect("/ws/rpc", headers=_bearer(key)) as socket:
-        assert _ask(socket, 1, "system:get_config")["error"]["code"] == "permission_denied"
+        assert _ask(socket, 1, "library:call")["error"]["code"] == "permission_denied"
 
 
-def test_a_phone_gets_some_events_only(desktop: SimpleNamespace, key: str) -> None:
+def test_a_phone_gets_all_events_but_the_desktops(desktop: SimpleNamespace, key: str) -> None:
     """The state comes first; log lines and window requests never come."""
     with _client() as client, client.websocket_connect("/ws/events", headers=_bearer(key)) as connection:
         first = json.loads(connection.receive_text())
@@ -287,8 +289,9 @@ def test_a_phone_gets_some_events_only(desktop: SimpleNamespace, key: str) -> No
         for action in ("log", "capture-window", "navigate-mode", "library:changed"):
             client.portal.call(desktop.socket_manager.dispatch_ui_event, action, {"domain": "jobs"})
         assert json.loads(connection.receive_text())["action"] == "library:changed"
-        client.portal.call(desktop.socket_manager.dispatch_ui_event, "handoff", {})
-        assert json.loads(connection.receive_text())["action"] == "handoff"
+        for action in ("handoff", "plan:changed"):
+            client.portal.call(desktop.socket_manager.dispatch_ui_event, action, {})
+            assert json.loads(connection.receive_text())["action"] == action
 
 
 def test_a_stalled_phone_does_not_hold_up_the_app(desktop: SimpleNamespace) -> None:
@@ -305,18 +308,84 @@ def test_a_stalled_phone_does_not_hold_up_the_app(desktop: SimpleNamespace) -> N
     assert [json.loads(text)["payload"] for text in outbox.pending.values()] == [{"number": 99}]
 
 
-def test_listed_methods_answer_as_the_desktop_does(rpc: object) -> None:
+def test_events_about_different_things_are_all_kept(desktop: SimpleNamespace) -> None:
+    """Only a state, or news of one library domain, replaces an older one."""
+    outbox = phone_socket._Outbox()
+    desktop.socket_manager.add_listener(outbox.offer)
+
+    async def send() -> None:
+        """Send events that nobody takes."""
+        for action, payload in (
+            ("quality:measured", {"targetId": "M 27"}),
+            ("quality:measured", {"targetId": "M 57"}),
+            ("handoff", {"number": 1}),
+            ("handoff", {"number": 2}),
+            ("library:changed", {"domain": "stars", "reason": "a"}),
+            ("library:changed", {"domain": "targets", "reason": "b"}),
+            ("library:changed", {"domain": "stars", "reason": "c"}),
+        ):
+            await desktop.socket_manager.dispatch_ui_event(action, payload)
+
+    asyncio.run(send())
+    assert [json.loads(text)["payload"] for text in outbox.pending.values()] == [
+        {"targetId": "M 27"},
+        {"targetId": "M 57"},
+        {"number": 2},
+        {"domain": "stars", "reason": "c"},
+        {"domain": "targets", "reason": "b"},
+    ]
+
+
+def test_a_method_answers_as_the_desktop_does(rpc: object) -> None:
     """The reply has the desktop socket's shape; ``ping`` is ignored."""
     rpc.send_text("ping")
     reply = _ask(rpc, 1, "telescope:status")
     assert reply["result"] == {"trackingStatus": "Tracking", "unaskedStop": None}
 
 
-@pytest.mark.parametrize("method", ["system:get_config", "library:call", "phone:create_key", "no:such"])
-def test_a_method_outside_the_list_is_refused(desktop: SimpleNamespace, rpc: object, method: str) -> None:
+@pytest.mark.parametrize("method", sorted(PHONE_CLOSED_METHODS))
+def test_a_closed_method_is_refused(desktop: SimpleNamespace, rpc: object, method: str) -> None:
     """It gets a normal error and does nothing."""
     error = _ask(rpc, 1, method)["error"]
     assert (error["code"], error["message"]) == ("permission_denied", "This is not available on a phone.")
+
+
+def test_an_ordinary_read_is_answered(rpc: object) -> None:
+    """A phone can read what the desktop reads, such as the settings."""
+    assert "result" in _ask(rpc, 1, "system:get_config")
+
+
+def test_an_unknown_method_answers_as_the_desktop_does(rpc: object) -> None:
+    """It is not found, rather than refused."""
+    assert _ask(rpc, 1, "no:such")["error"]["code"] == "not_found"
+
+
+def test_every_other_method_reaches_dispatch(key: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only the closed methods are stopped before they run."""
+    reached: set[str] = set()
+
+    async def dispatch(method: str, params: dict, encode: Callable | None = None) -> RpcOutcome:
+        """Note the method and run nothing.
+
+        Returns
+        -------
+        outcome : `RpcOutcome`
+            A plain success.
+        """
+        await asyncio.sleep(0)
+        reached.add(method)
+        return RpcOutcome(result=True)
+
+    monkeypatch.setattr(phone_socket, "dispatch_rpc", dispatch)
+
+    async def call_all() -> None:
+        """Ask for every method the desktop has."""
+        run = phone_socket._phone_dispatch(key, phone_motion.PhoneMotion(dispatch))
+        for method in RPC_METHODS:
+            await run(method, {})
+
+    asyncio.run(call_all())
+    assert reached == set(RPC_METHODS) - PHONE_CLOSED_METHODS
 
 
 def test_a_move_and_its_release(desktop: SimpleNamespace, rpc: object) -> None:
@@ -468,3 +537,139 @@ def test_a_press_after_an_abort_keeps_its_lease(
     release.set()
     rpc.receive_text()
     _wait_for(lambda: _moves(desktop) == [True, "abort", False])
+
+
+def _slow_call(desktop: SimpleNamespace, method: str, name: str) -> threading.Event:
+    """Make a telescope call wait until the test releases it.
+
+    Returns
+    -------
+    release : `threading.Event`
+        Set it to let the call finish.
+    """
+    release = threading.Event()
+    record = desktop.record(name)
+
+    def call(*args: object, **kwargs: object) -> bool:
+        """Wait, then note the call.
+
+        Returns
+        -------
+        accepted : `bool`
+            Always `True`.
+        """
+        release.wait(5)
+        return record()
+
+    getattr(desktop.telescope, method).side_effect = call
+    return release
+
+
+def _night(desktop: SimpleNamespace, initialized: Container, monkeypatch: pytest.MonkeyPatch) -> tuple:
+    """Put a stand-in behind the run of the night, with a slow start.
+
+    Returns
+    -------
+    release, begun : `tuple` [`threading.Event`, `threading.Event`]
+        Set ``release`` to let the start finish; ``begun`` is set once it runs.
+    """
+    release = threading.Event()
+    begun = threading.Event()
+    executor = MagicMock()
+
+    def begin() -> None:
+        """Wait, then note the start."""
+        begun.set()
+        release.wait(5)
+        desktop.calls.append(("begin", {}))
+
+    executor.begin_imaging.side_effect = begin
+    executor.pause_imaging.side_effect = lambda: desktop.calls.append(("pause", {}))
+    executor.stop_imaging.side_effect = lambda park=False: desktop.calls.append(("stop", {"park": park}))
+    monkeypatch.setattr(initialized, "target_imaging_executor", executor)
+    return release, begun
+
+
+def _replies(connection: object, count: int) -> dict:
+    """Read some replies.
+
+    Returns
+    -------
+    replies : `dict`
+        The replies by their id.
+    """
+    return {reply["id"]: reply for reply in (json.loads(connection.receive_text()) for _ in range(count))}
+
+
+def test_a_slew_aborted_while_running_is_aborted_again(desktop: SimpleNamespace, rpc: object) -> None:
+    """A slew that lands after the abort does not win."""
+    release = _slow_call(desktop, "slew_target", "slew")
+    _send(rpc, 1, "telescope:slew_target", {"target_name": "M 27"})
+    _wait_for(lambda: desktop.telescope.slew_target.called)
+    assert _ask(rpc, 2, "telescope:abort_motion")["result"] is True
+    release.set()
+    rpc.receive_text()
+    assert [name for name, _ in desktop.calls] == ["abort", "slew", "abort"]
+
+
+@pytest.mark.parametrize("stop", ["telescope:abort_motion", "sequencer:stop"])
+def test_a_waiting_slew_is_dropped_by_a_stop(
+    desktop: SimpleNamespace,
+    rpc: object,
+    initialized_container: Container,
+    monkeypatch: pytest.MonkeyPatch,
+    stop: str,
+) -> None:
+    """An abort and a stop of the night both drop what waits."""
+    _night(desktop, initialized_container, monkeypatch)
+    release = _slow_move(desktop)
+    _send(rpc, 1, "telescope:manual_move", LEFT)
+    _send(rpc, 2, "telescope:slew_target", {"target_name": "M 27"})
+    assert "error" not in _ask(rpc, 3, stop)
+    release.set()
+    assert _replies(rpc, 2)[2]["error"]["details"] == {"superseded": True}
+    desktop.telescope.slew_target.assert_not_called()
+    # A stop of the night lets the arrow that is held go on.
+    moves = _moves(desktop)
+    assert moves == (["abort", True, "abort"] if stop == "telescope:abort_motion" else [True])
+
+
+@pytest.mark.parametrize("abort", [False, True])
+def test_a_night_stopped_while_starting_is_stopped_again(
+    desktop: SimpleNamespace,
+    rpc: object,
+    initialized_container: Container,
+    monkeypatch: pytest.MonkeyPatch,
+    abort: bool,
+) -> None:
+    """The same stop is sent again, after the abort if there was one."""
+    release, begun = _night(desktop, initialized_container, monkeypatch)
+    _send(rpc, 1, "sequencer:begin")
+    assert begun.wait(3)
+    assert "error" not in _ask(rpc, 2, "sequencer:stop", {"park": True})
+    if abort:
+        _ask(rpc, 3, "telescope:abort_motion")
+    release.set()
+    rpc.receive_text()
+    parked = ("stop", {"park": True})
+    aborted = ("abort", {})
+    before = [parked, aborted] if abort else [parked]
+    after = [aborted, parked] if abort else [parked]
+    assert desktop.calls == [*before, ("begin", {}), *after]
+
+
+def test_a_pause_waits_for_the_start(
+    desktop: SimpleNamespace,
+    rpc: object,
+    initialized_container: Container,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A pause sent right after a start is not lost."""
+    release, begun = _night(desktop, initialized_container, monkeypatch)
+    _send(rpc, 1, "sequencer:begin")
+    _send(rpc, 2, "sequencer:pause")
+    assert begun.wait(3)
+    assert desktop.calls == []
+    release.set()
+    _replies(rpc, 2)
+    assert [name for name, _ in desktop.calls] == ["begin", "pause"]

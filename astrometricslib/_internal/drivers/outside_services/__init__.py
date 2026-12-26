@@ -1,8 +1,9 @@
 """Purpose: The gateway to every outside service the libraries ask.
 
 Description: SIMBAD, VizieR, the ESA Gaia archive, SkyBoT,
-Astrometry.net, file downloads and the server Siril asks for Gaia stars are
-asked only through this package. It applies one rate limit per host across
+Astrometry.net, file downloads, the Open-Meteo forecast and the server Siril
+asks for Gaia stars are asked only through this package. It applies one rate
+limit per host across
 processes, backs a host off after 429, 503, a timeout or repeated
 refusals, picks and falls back between a service's servers, and counts what
 happened for the run. A run may also give a service a total time budget. The
@@ -18,6 +19,7 @@ from astrometricslib._internal.drivers.outside_services.clients import (
     GaiaArchive,
     check_siril_gaia_catalog_server,
     gaia_archive_query,
+    get_cloud_cover,
     get_gaia_archive,
     open_download,
     simbad_query_object,
@@ -51,6 +53,7 @@ from astrometricslib._internal.drivers.outside_services.services import (
     ASTROMETRY_NET,
     DOWNLOADS,
     ESA_GAIA,
+    OPEN_METEO,
     SERVICES,
     SIMBAD,
     SIRIL_GAIA_CATALOG,
@@ -65,6 +68,7 @@ __all__ = [
     "DROPPED_CONNECTION_ERRORS",
     "ESA_GAIA",
     "HTTP_PROTOCOL_ERRORS",
+    "OPEN_METEO",
     "SERVICES",
     "SIMBAD",
     "SIRIL_GAIA_CATALOG",
@@ -84,6 +88,7 @@ __all__ = [
     "check_siril_gaia_catalog_server",
     "classify_failure",
     "gaia_archive_query",
+    "get_cloud_cover",
     "get_gaia_archive",
     "hosts_in_order",
     "merge_identical_requests",

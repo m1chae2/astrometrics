@@ -4,9 +4,14 @@ Description: A phone is on a wireless network, so its calls can be late, and
 it can vanish while an arrow is held. `PhoneMotion`, one per connection,
 makes three rules hold:
 
-* Calls that move the mount run one at a time, in the order received.
+* Calls that move the mount or the focuser, or run the night's plan, go one
+  at a time, in the order received.
 * A stop or an abort never waits for them. An older call that has not started
-  is dropped. One that is running is followed by another stop.
+  is dropped. A call that is running when the stop arrives, and could move the
+  mount afterwards, is followed by another stop.
+* Stopping the night (``sequencer:stop``) drops every call that waits, but
+  does not let go of held arrows. If a start of the night was running, the
+  same stop is sent again once the start returns.
 * A held arrow is a lease that each repeat renews. When it runs out, or the
   connection ends, the stop is sent from here, and an abort if that fails.
 
@@ -35,14 +40,30 @@ _MOVE = "telescope:manual_move"
 _ABORT = "telescope:abort_motion"
 _ALIGN_START = "telescope:alignment_start"
 _ALIGN_STOP = "telescope:alignment_stop"
+_BEGIN = "sequencer:begin"
+_NIGHT_STOP = "sequencer:stop"
+
+#: The calls that can still move the mount after an abort that arrived while
+#: they ran, so the abort is sent again when they return.
+_ABORT_AGAIN = frozenset({
+    _MOVE,
+    _ALIGN_START,
+    _BEGIN,
+    "telescope:park",
+    # A raw device property can move the mount.
+    "telescope:set_indi_property",
+    "telescope:slew_coordinates",
+    "telescope:slew_target",
+})
 
 #: The calls whose order matters for the mount.
-MOTION_METHODS = frozenset({
-    _MOVE,
+MOTION_METHODS = _ABORT_AGAIN | frozenset({
     _ABORT,
-    _ALIGN_START,
     _ALIGN_STOP,
-    "telescope:park",
+    _NIGHT_STOP,
+    "sequencer:pause",
+    "sequencer:skip",
+    "telescope:focus_move",
     "telescope:set_slew_rate",
     "telescope:set_tracking",
     "telescope:unpark",
@@ -97,9 +118,11 @@ class PhoneMotion:
         self._order = asyncio.Lock()
         self._aborts = 0
         self._stops: dict[str, int] = {}
+        # The parameters of each stop of the night, oldest first.
+        self._night_stops: list[dict[str, Any]] = []
         self._leases: dict[str, asyncio.TimerHandle] = {}
         # The arrows whose start waits or runs, with the stop count then.
-        self._starting: dict[str, tuple[int, int]] = {}
+        self._starting: dict[str, tuple[int, int, int]] = {}
         self._closed = False
 
     async def call(
@@ -132,6 +155,9 @@ class PhoneMotion:
         if method == _ALIGN_STOP:
             self._stops["align"] = self._stops.get("align", 0) + 1
             return await asyncio.shield(_spawn(self._dispatch(method, params, encode)))
+        if method == _NIGHT_STOP:
+            self._night_stops.append(params)
+            return await asyncio.shield(_spawn(self._dispatch(method, params, encode)))
         if method != _MOVE:
             subject = "align" if method == _ALIGN_START else ""
             return await asyncio.shield(
@@ -159,15 +185,15 @@ class PhoneMotion:
         for direction in list(self._leases):
             self._expire(direction)
 
-    def _mark(self, subject: str) -> tuple[int, int]:
+    def _mark(self, subject: str) -> tuple[int, int, int]:
         """Count the stops that apply to a subject so far.
 
         Returns
         -------
-        mark : `tuple` [`int`, `int`]
-            The aborts and the subject's own stops.
+        mark : `tuple` [`int`, `int`, `int`]
+            The aborts, the subject's own stops, and the stops of the night.
         """
-        return self._aborts, self._stops.get(subject, 0)
+        return self._aborts, self._stops.get(subject, 0), len(self._night_stops)
 
     async def _in_order(
         self,
@@ -175,7 +201,7 @@ class PhoneMotion:
         params: dict[str, Any],
         encode: Callable[[Any], Any] | None,
         subject: str,
-        mark: tuple[int, int],
+        mark: tuple[int, int, int],
     ) -> Any:
         """Run a call after the ones before it, unless a stop arrived.
 
@@ -191,13 +217,19 @@ class PhoneMotion:
                 outcome = await self._dispatch(method, params, encode)
                 # A stop that arrived meanwhile may have been carried out
                 # first, so it is sent again.
-                aborts, stops = self._mark(subject)
-                if aborts != mark[0] and method in (_MOVE, _ALIGN_START, "telescope:park"):
+                aborts, stops, night_stops = self._mark(subject)
+                if aborts != mark[0] and method in _ABORT_AGAIN:
                     await self._dispatch(_ABORT, {}, None)
                 elif stops != mark[1] and method == _MOVE:
                     await self._release(subject)
                 elif stops != mark[1] and method == _ALIGN_START:
                     await self._dispatch(_ALIGN_STOP, {}, None)
+                # After any abort, so that a park that was asked for still
+                # happens. If one of the stops asked to park, send that one.
+                if night_stops != mark[2] and method == _BEGIN:
+                    since = self._night_stops[mark[2] :]
+                    again = next((asked for asked in since if asked.get("park")), since[-1])
+                    await self._dispatch(_NIGHT_STOP, again, None)
                 return outcome
         finally:
             if method == _MOVE and self._starting.get(subject) == mark:

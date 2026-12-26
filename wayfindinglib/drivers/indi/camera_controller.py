@@ -3,6 +3,7 @@
 import time
 from typing import TYPE_CHECKING, Any
 
+from astrometricslib.exceptions import HardwareError
 from wayfindinglib.drivers.indi.pyindi_compatibility import PyIndi
 
 if TYPE_CHECKING:
@@ -76,21 +77,23 @@ class CameraController:
         exposure_s
             Exposure duration in seconds.
         gain
-            Optional gain value to set on CCD_GAIN before exposing.
+            Optional gain value to set before exposing (`set_gain`).
 
         Returns
         -------
         bool
             True if the exposure command was sent, False otherwise.
+
+        Notes
+        -----
+        Raises `HardwareError`, and exposes nothing, when a gain was asked
+        for and the camera takes none.
         """
         if not camera_device:
             return False
 
         if gain is not None:
-            gain_property = camera_device.getNumber("CCD_GAIN")
-            if gain_property:
-                gain_property[0].value = gain
-                self.client.sendNewNumber(gain_property)
+            self.set_gain(camera_device, gain)
 
         ccd_exposure = camera_device.getNumber("CCD_EXPOSURE")
         if ccd_exposure:
@@ -98,6 +101,33 @@ class CameraController:
             self.client.sendNewNumber(ccd_exposure)
             return True
         return False
+
+    def set_gain(self, camera_device: PyIndi.BaseDevice, gain: float) -> None:
+        """Set the camera's gain.
+
+        Parameters
+        ----------
+        camera_device
+            INDI device handle for the camera.
+        gain
+            The gain, in the camera's own numbers.
+
+        Raises
+        ------
+        HardwareError
+            If the camera offers no gain, so that a picture is never taken
+            with another gain than the one asked for.
+        """
+        # The simulator and some cameras have a property for the gain alone.
+        # ZWO cameras have it among their other controls.
+        for property_name in ("CCD_GAIN", "CCD_CONTROLS"):
+            values = camera_device.getNumber(property_name)
+            for index in range(len(values)) if values else ():
+                if values[index].getName().upper() == "GAIN":
+                    values[index].value = gain
+                    self.client.sendNewNumber(values)
+                    return
+        raise HardwareError("The camera has no gain setting. Leave the gain empty to use the camera's own.")
 
     def abort(self, camera_device: PyIndi.BaseDevice) -> bool:
         """Cancel the exposure a camera is taking, if any.

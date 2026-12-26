@@ -164,7 +164,7 @@ def test_the_deep_catalog_download_refuses_the_gaia_archive() -> None:
 
 def test_simbad_lookups_by_name_and_region_are_refused_or_empty(caplog: pytest.LogCaptureFixture) -> None:
     """A name lookup is a service error, a region search is empty and quiet."""
-    from wayfindinglib.tasks.planning_tasks import catalog_operations, resolution_operations
+    from wayfindinglib.observation.planning import catalog_operations, resolution_operations
 
     sky = SimpleNamespace(
         _astrometrics=SimpleNamespace(

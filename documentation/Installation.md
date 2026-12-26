@@ -32,6 +32,7 @@ The system packages need `sudo` rights and an internet connection. Processing fr
 | Node.js 26 and npm | Runs the app window |
 | Siril | Stacks frames. Stacking combines many frames into one image |
 | INDI and build tools | Control the telescope hardware |
+| python3-gi and geoclue-2.0 (optional) | Let Settings fill in the location of this computer |
 
 The setup script installs uv and Python 3.15 for the current user, without `sudo`. Node.js is installed separately. On Ubuntu under WSL (Windows Subsystem for Linux), `sudo ./build/linux/setup_wsl.sh` installs it.
 

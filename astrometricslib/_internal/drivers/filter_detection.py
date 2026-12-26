@@ -4,6 +4,8 @@ This file only contains the logic for reading the header data.
 The actual file reading happens elsewhere.
 """
 
+import re
+
 from astrometricslib.foundation.enums import FilterType
 
 
@@ -43,10 +45,27 @@ def get_filter_type(header: dict) -> FilterType:
         "NONE": FilterType.NONE,
     }
 
+    # The whole name first, so that "H_Alpha" is not taken for "L". A color has
+    # two spellings in `FilterType`; the short one wins, as on a frame record.
+    exact = {member.value.upper(): member for member in FilterType}
+    exact.update(mapping)
+    exact.update({
+        "H_ALPHA": FilterType.Ha,
+        "HALPHA": FilterType.Ha,
+        "LUM": FilterType.L,
+        # Clear glass or an empty slot is no filter. Luminance is a filter of
+        # its own, which blocks infrared and ultraviolet light.
+        "CLEAR": FilterType.NONE,
+    })
+    if filter_str.strip() in exact:
+        return exact[filter_str.strip()]
+
     # Sort by length descending to match most specific terms first
     sorted_keys = sorted(mapping.keys(), key=len, reverse=True)
     for key in sorted_keys:
-        if key in filter_str:
+        # A one-letter name counts only as a word of its own: "LPR" is no "L".
+        found = re.search(rf"(?<![A-Z]){key}(?![A-Z])", filter_str) if len(key) == 1 else key in filter_str
+        if found:
             return mapping[key]
 
     return FilterType.NONE

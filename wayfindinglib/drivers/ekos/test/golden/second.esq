@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<SequenceQueue version='2.6'>
+<HFRCheck enabled='false'></HFRCheck>
+<RefocusOnTemperatureDelta enabled='false'>1</RefocusOnTemperatureDelta>
+<RefocusEveryN enabled='false'>60</RefocusEveryN>
+<RefocusOnMeridianFlip enabled='false'/>
+<Job><Exposure>5</Exposure><Encoding>FITS</Encoding><Binning><X>1</X><Y>1</Y></Binning>
+<Frame><X>0</X><Y>0</Y><W>3008</W><H>3008</H></Frame><Type>Light</Type><Count>2</Count><Delay>0</Delay>
+<GuideDitherPerJob>-1</GuideDitherPerJob>
+<PlaceholderFormat>/%t/%T/%F/20261224T230000_abc/%t_%T_%F_%e_%D</PlaceholderFormat><PlaceholderSuffix>3</PlaceholderSuffix>
+<FITSDirectory>/home/stellarmate/Pictures</FITSDirectory><UploadMode>0</UploadMode></Job>
+</SequenceQueue>

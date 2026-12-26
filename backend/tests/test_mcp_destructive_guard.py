@@ -18,7 +18,7 @@ def test_delete_style_rpc_methods_are_refused(method: str) -> None:
     assert destructive_rpc_reason(method) is not None
 
 
-@pytest.mark.parametrize("method", ["target:list", "images:last", "target:get", "astronomy:save"])
+@pytest.mark.parametrize("method", ["target:list", "images:last", "target:get", "target:update"])
 def test_ordinary_rpc_methods_are_allowed(method: str) -> None:
     """Reads and saves pass."""
     assert destructive_rpc_reason(method) is None

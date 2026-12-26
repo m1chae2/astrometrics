@@ -59,10 +59,6 @@
       "name": "Observatory Manager",
       "actions": [
         {
-          "action": "select_target",
-          "pool": "imaging"
-        },
-        {
           "action": "open_night"
         },
         {

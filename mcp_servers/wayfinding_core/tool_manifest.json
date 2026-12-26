@@ -65,6 +65,13 @@
       "interim_block": "",
       "note": "Commanding a device (mount, cameras, focuser, filter wheel, enclosure) is out of scope."
     },
+    "observatory_imaging_refocus": {
+      "tool_class": "actuate",
+      "category": "observatory-control",
+      "disposition": "drop",
+      "interim_block": "",
+      "note": "Commanding a device (mount, cameras, focuser, filter wheel, enclosure) is out of scope."
+    },
     "observatory_imaging_set_filter": {
       "tool_class": "actuate",
       "category": "observatory-control",
@@ -170,19 +177,26 @@
       "interim_block": "",
       "note": ""
     },
-    "observatory_run": {
-      "tool_class": "actuate",
-      "category": "observatory-control",
-      "disposition": "drop",
-      "interim_block": "",
-      "note": "Commands the telescope and the camera. The AI is read-only."
-    },
     "observatory_safety_set_mode": {
       "tool_class": "change-data",
       "category": "observatory-config",
       "disposition": "withhold",
       "interim_block": "",
       "note": "Writes the Safe Mode toggle to the database, and an AI may not change configuration."
+    },
+    "observatory_skip": {
+      "tool_class": "actuate",
+      "category": "observatory-control",
+      "disposition": "drop",
+      "interim_block": "",
+      "note": "Commands the telescope and the camera. The AI is read-only."
+    },
+    "observatory_start": {
+      "tool_class": "actuate",
+      "category": "observatory-control",
+      "disposition": "drop",
+      "interim_block": "",
+      "note": "Commands the telescope and the camera. The AI is read-only."
     },
     "observatory_stop": {
       "tool_class": "actuate",
@@ -247,28 +261,35 @@
       "interim_block": "",
       "note": "The AI is read-only, so a tool that writes is not offered."
     },
-    "planner_packages_create": {
+    "planner_schedules_arrange": {
       "tool_class": "change-data",
       "category": "planner",
       "disposition": "withhold",
       "interim_block": "",
       "note": "The AI is read-only, so a tool that writes is not offered."
     },
-    "planner_packages_get": {
+    "planner_schedules_create": {
+      "tool_class": "change-data",
+      "category": "planner",
+      "disposition": "withhold",
+      "interim_block": "",
+      "note": "The AI is read-only, so a tool that writes is not offered."
+    },
+    "planner_schedules_get": {
       "tool_class": "observe",
       "category": "planner",
       "disposition": "keep",
       "interim_block": "",
       "note": ""
     },
-    "planner_packages_query": {
+    "planner_schedules_query": {
       "tool_class": "observe",
       "category": "planner",
       "disposition": "keep",
       "interim_block": "",
       "note": ""
     },
-    "planner_packages_update": {
+    "planner_schedules_update": {
       "tool_class": "change-data",
       "category": "planner",
       "disposition": "withhold",

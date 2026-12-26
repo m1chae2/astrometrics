@@ -35,6 +35,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
+from simulator.recorded_telescope import POLAR_ERROR_ARCSEC, POLAR_ERROR_DATE
+
 if TYPE_CHECKING:
     from wayfindinglib import Wayfinder
 
@@ -73,6 +75,16 @@ GOTO_SESSION_GAP_SECONDS = 7200.0
 GOTO_SYSTEMATIC_FRACTION = 0.5
 #: The one step that depends on the time (see `simulator.fit.saved`).
 SKY_RATE_STEP = "sky rate"
+#: The fewest nights a median guide speed is taken from. With three, one odd
+#: night cannot move the median (the library's rule for a usual speed).
+MINIMUM_NIGHTS = 3
+#: Declination from which a calibration's right ascension speed is not used:
+#: dividing by its cosine makes the noise too large (the library's limit).
+MAXIMUM_RA_RATE_DECLINATION_DEG = 60.0
+#: A repeating error belongs to a gear, so its period must agree between runs.
+#: Above this spread of the period (as a share of the period) the runs show no
+#: consistent one, and none is simulated. A design estimate.
+MAXIMUM_PERIOD_SCATTER_SHARE = 0.15
 #: Calibrations whose note starts with this were made for a simulator, not
 #: measured on the real mount.
 SIMULATOR_NOTE_PREFIX = "Simulator"
@@ -192,20 +204,109 @@ def _guard(measurements: Measurements, label: str, work: Callable[[], None]) -> 
     return True
 
 
+def _usual_guide_rate(runs: list[tuple[Any, str]]) -> Candidate | None:
+    """Build the guide speed candidate from every accepted calibration.
+
+    Only runs guided with the newest run's guide optics count. A log states
+    the right ascension speed for where the telescope pointed, so it is
+    divided by cos(declination) to give the mount's own speed. Each night
+    gives one median per axis, so a night with many runs counts once, and the
+    value is the median of the nights.
+
+    Parameters
+    ----------
+    runs : `list` [`tuple` [`GuidingRun`, `str`]]
+        The runs with an accepted calibration, with their nights, newest
+        first.
+
+    Returns
+    -------
+    candidate : `Candidate` or `None`
+        The two speeds, or `None` when either rests on fewer than
+        `MINIMUM_NIGHTS` nights.
+    """
+    if not runs:
+        return None
+    optics = (runs[0][0].focal_length_mm, runs[0][0].pixel_scale_arcsec_per_px)
+    ra: dict[str, list[float]] = {}
+    dec: dict[str, list[float]] = {}
+    for run, night in runs:
+        if (run.focal_length_mm, run.pixel_scale_arcsec_per_px) != optics:
+            continue
+        if run.dec_rate_arcsec_per_s:
+            dec.setdefault(night, []).append(run.dec_rate_arcsec_per_s)
+        declination = run.declination_deg
+        if (
+            run.ra_rate_arcsec_per_s
+            and declination is not None
+            and abs(declination) < MAXIMUM_RA_RATE_DECLINATION_DEG
+        ):
+            speed = run.ra_rate_arcsec_per_s / math.cos(math.radians(declination))
+            ra.setdefault(night, []).append(speed)
+    if min(len(ra), len(dec)) < MINIMUM_NIGHTS:
+        return None
+
+    def over_nights(values: dict[str, list[float]]) -> float:
+        """Take the median of each night's median.
+
+        Returns
+        -------
+        speed : `float`
+            In arcseconds per second.
+        """
+        return statistics.median(statistics.median(speeds) for speeds in values.values())
+
+    nights = sorted(set(ra) | set(dec))
+    return Candidate(
+        "history fit",
+        {"ra_rate_arcsec_per_s": over_nights(ra), "dec_rate_arcsec_per_s": over_nights(dec)},
+        "wayfinder.observatory.performance.query",
+        {},
+        nights,
+        f"Median over nights of the accepted calibrations: right ascension ({len(ra)} nights, divided by "
+        f"cos(dec)) and declination ({len(dec)} nights). Calibrations the library refuses are left out.",
+        nights[-1],
+    )
+
+
 def _guide_rate(
-    wayfinder: Wayfinder, measurements: Measurements, read_nights: Callable[[], list[Any]]
+    wayfinder: Wayfinder,
+    measurements: Measurements,
+    read_nights: Callable[[], list[Any]],
+    read_mount_error: Callable[[], Any],
 ) -> None:
-    """Collect the guide rate: the newest real calibration, then a run header.
+    """Collect the guide rate: the usual calibrated speed of every night.
+
+    With too few nights it falls back to a saved calibration, then to the
+    newest run's declination speed.
 
     Parameters
     ----------
     wayfinder : `Wayfinder`
         The entry point.
-    read_nights : `~collections.abc.Callable`
-        Gives every recorded night, newest first.
     measurements : `Measurements`
         Receives the candidates.
+    read_nights : `~collections.abc.Callable`
+        Gives every recorded night, newest first.
+    read_mount_error : `~collections.abc.Callable`
+        Gives the unguided mount error. The library leaves the runs of an
+        impossible or unusual calibration out of it, so its runs are the
+        accepted ones.
     """
+    runs = sorted(
+        ((run, night.night) for night in read_nights() for run in night.guiding_runs),
+        key=lambda item: item[0].started_at,
+        reverse=True,
+    )
+    accepted_ids = {run.run_id for run in read_mount_error().runs}
+    accepted = [(run, night) for run, night in runs if run.id in accepted_ids]
+    controller = _controller_candidate(runs)
+    if controller is not None:
+        measurements.add("guide_controller", controller)
+    usual = _usual_guide_rate(accepted)
+    if usual is not None:
+        measurements.add("guide_rate", usual)
+        return
     records = [
         record
         for record in wayfinder._internal.query_guider_calibrations()
@@ -225,12 +326,7 @@ def _guide_rate(
                 _date(newest.calibrated_at.timestamp()),
             ),
         )
-    runs = sorted(
-        ((run, night.night) for night in read_nights() for run in night.guiding_runs),
-        key=lambda item: item[0].started_at,
-        reverse=True,
-    )
-    for run, night in runs:
+    for run, night in accepted or runs:
         if run.dec_rate_arcsec_per_s:
             measurements.add(
                 "guide_rate",
@@ -240,14 +336,12 @@ def _guide_rate(
                     "wayfinder.observatory.performance.query",
                     {},
                     [night],
-                    "The Dec guide speed in the newest guiding run's log header.",
+                    "The Dec guide speed in the newest guiding run's log header (one night; too few "
+                    "nights for a median).",
                     _date(run.started_at.timestamp()),
                 ),
             )
             break
-    controller = _controller_candidate(runs)
-    if controller is not None:
-        measurements.add("guide_controller", controller)
 
 
 def _controller_candidate(runs: list[tuple[Any, str]]) -> Candidate | None:
@@ -287,23 +381,32 @@ def _controller_candidate(runs: list[tuple[Any, str]]) -> Candidate | None:
     return None
 
 
-def _mount_error(wayfinder: Wayfinder, measurements: Measurements) -> None:
+def _mount_error(measurements: Measurements, read_mount_error: Callable[[], Any]) -> None:
     """Collect the periodic error and the slow and random disturbance.
 
     Parameters
     ----------
-    wayfinder : `Wayfinder`
-        The entry point.
     measurements : `Measurements`
         Receives the candidates.
+    read_mount_error : `~collections.abc.Callable`
+        Gives the unguided mount error.
     """
-    result = wayfinder._internal.measure_unguided_error()
+    result = read_mount_error()
     summary = result.summary
     nights = list(summary.nights_used)
     date = nights[-1] if nights else None
     call = "wayfinder._internal.measure_unguided_error"
     periodic = summary.periodic_error
-    if periodic is not None:
+    scatter = None if periodic is None else periodic.period_scatter_s
+    if periodic is not None and (
+        scatter is None or scatter > MAXIMUM_PERIOD_SCATTER_SHARE * periodic.period_s
+    ):
+        spread = "one run only" if scatter is None else f"their periods spread by {scatter:.0f} s"
+        measurements.notes.append(
+            f"Periodic error: the runs show no consistent one ({periodic.runs_used} runs fit about "
+            f"{periodic.period_s:.0f} s, {spread}); none is simulated."
+        )
+    elif periodic is not None:
         measurements.add(
             "periodic_error",
             Candidate(
@@ -370,31 +473,27 @@ def _backlash(wayfinder: Wayfinder, measurements: Measurements) -> None:
     )
 
 
-def _polar(wayfinder: Wayfinder, measurements: Measurements) -> None:
-    """Collect the newest polar alignment record, as one measurement.
+def _polar(measurements: Measurements) -> None:
+    """Collect the newest polar alignment on record, as one measurement.
+
+    The library has no stored one. Asking it for the mount's state would also
+    connect to the telescope, which a fit behind a running session may not.
 
     Parameters
     ----------
-    wayfinder : `Wayfinder`
-        The entry point.
     measurements : `Measurements`
         Receives the candidate.
     """
-    mount = wayfinder.observatory.get_status(parts=["mount"]).mount
-    status = None if mount is None else mount.polar_alignment
-    if status is None or status.total_error_arcsec is None:
-        measurements.notes.append("Polar alignment: no stored run.")
-        return
     measurements.add(
         "polar_error",
         Candidate(
             "newest real record",
-            {"total_error_arcsec": status.total_error_arcsec},
-            "wayfinder.observatory.get_status",
-            {"parts": ["mount"]},
-            [],
-            "A single polar alignment measurement, not a trend.",
-            _date(status.timestamp),
+            {"total_error_arcsec": POLAR_ERROR_ARCSEC},
+            "simulator.recorded_telescope",
+            {},
+            [POLAR_ERROR_DATE],
+            "A single polar alignment measurement, not a trend: what was left after the adjustment.",
+            POLAR_ERROR_DATE,
         ),
     )
 
@@ -497,7 +596,10 @@ def _mount_model(measurements: Measurements, read_nights: Callable[[], list[Any]
     )
     if systematic < GOTO_SYSTEMATIC_FRACTION * typical:
         note += " The systematic part is small next to the typical error: the errors scatter in direction."
-    nights = sorted({str(item.session_id) for item in first if item.session_id})
+    # From the time, because older records name no night.
+    from astrometricslib.arguments import observing_night_id
+
+    nights = sorted({observing_night_id(item.timestamp) for item in first})
     measurements.add(
         "mount_model",
         Candidate(
@@ -630,7 +732,7 @@ def _sky(
 
 
 def _focus(wayfinder: Wayfinder, measurements: Measurements) -> None:
-    """Collect the focus temperature slope (recorded only: it cannot be set).
+    """Collect the focus temperature slope, with how good the fit is.
 
     Parameters
     ----------
@@ -651,7 +753,7 @@ def _focus(wayfinder: Wayfinder, measurements: Measurements) -> None:
             "wayfinder._internal.measure_focus_temperature",
             {},
             list(fit.nights_used),
-            f"Best focus moves {fit.coefficient_steps_per_c:.2f} focuser steps per degree C.",
+            fit.message,
             fit.nights_used[-1] if fit.nights_used else None,
         ),
     )
@@ -693,6 +795,17 @@ def collect_measurements(
     known = {} if saved is None else saved
 
     @functools.cache
+    def read_mount_error() -> Any:
+        """Measure the unguided mount error once, for the steps that need it.
+
+        Returns
+        -------
+        result : `UnguidedMountError`
+            The library's answer.
+        """
+        return wayfinder._internal.measure_unguided_error()
+
+    @functools.cache
     def read_nights() -> list[Any]:
         """Read every recorded night once, for the steps that need them.
 
@@ -704,10 +817,13 @@ def collect_measurements(
         return list(wayfinder.observatory.performance.query())
 
     steps: list[tuple[str, Callable[[Measurements], None]]] = [
-        ("guide rate and controller", lambda found: _guide_rate(wayfinder, found, read_nights)),
-        ("unguided mount error", lambda found: _mount_error(wayfinder, found)),
+        (
+            "guide rate and controller",
+            lambda found: _guide_rate(wayfinder, found, read_nights, read_mount_error),
+        ),
+        ("unguided mount error", lambda found: _mount_error(found, read_mount_error)),
         ("Dec backlash", lambda found: _backlash(wayfinder, found)),
-        ("polar alignment", lambda found: _polar(wayfinder, found)),
+        ("polar alignment", _polar),
         ("mount pointing model", lambda found: _mount_model(found, read_nights)),
         ("equipment limits", lambda found: _limits(wayfinder, found)),
         (SKY_RATE_STEP, lambda found: _sky(wayfinder, found, moment, ra_deg, dec_deg, longitude_deg)),

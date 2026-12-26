@@ -406,7 +406,7 @@ def test_app_parser_accepts_every_guide_step(
         steps = [event for event in source if event["Event"] == "GuideStep"]
         assert steps, label
         for event in steps:
-            sample = parse_guide_step_event(event)
+            sample = parse_guide_step_event(event, 1.0)
             assert sample is not None, f"{label}: {event}"
             for value in (sample.time, sample.dra, sample.ddec, sample.pulse_ra, sample.pulse_dec):
                 assert math.isfinite(value), f"{label}: {event}"

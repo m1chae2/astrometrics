@@ -1,9 +1,11 @@
 /**
  * @module TelescopeOverlay
- * @fileoverview Renders the current pointing position of the telescope on the Planetarium canvas viewport.
+ * @fileoverview Marks where the telescope points on the Planetarium canvas: a reticle of fixed
+ * screen size when zoomed out, and the camera's field outline once that is the larger of the two.
  */
 
 import { PlanetariumOverlay, ProjectionContext } from './overlayTypes';
+import { pixelsPerDegree } from '../utils/projectionMath';
 
 /** Inner circle radius for the telescope pointing crosshair, in pixels. */
 const TELESCOPE_INNER_RADIUS_PX = 8;
@@ -13,6 +15,9 @@ const TELESCOPE_OUTER_RADIUS_PX = 18;
 
 /** Half-length of each crosshair arm extending beyond the outer circle, in pixels. */
 const TELESCOPE_CROSSHAIR_ARM_PX = 30;
+
+/** Color of the marker, bright enough to stand out from the grid and the stars. */
+const TELESCOPE_COLOR = 'rgba(255, 82, 82, 0.95)';
 
 /**
  * TelescopeOverlay Class
@@ -24,55 +29,81 @@ export class TelescopeOverlay implements PlanetariumOverlay {
   name = 'Telescope Pointer';
 
   /**
-   * Draws a red crosshair target centered at the telescope RA/Dec coordinates.
+   * Draws the marker at the telescope's RA and Dec.
    *
    * @param {CanvasRenderingContext2D} context - The 2D rendering context.
    * @param {ProjectionContext} projectionContext - Projection context.
    * @returns {void}
    */
   draw(context: CanvasRenderingContext2D, projectionContext: ProjectionContext): void {
-    const hasTelescopeCoordinates =
-      projectionContext.telescopeRa !== null && projectionContext.telescopeRa !== undefined
-      && projectionContext.telescopeDec !== null && projectionContext.telescopeDec !== undefined;
-    if (!projectionContext.showTelescope || !projectionContext.telescopeConnected || !hasTelescopeCoordinates) {
+    const { telescopeRa: ra, telescopeDec: dec } = projectionContext;
+    if (!projectionContext.showTelescope || !projectionContext.telescopeConnected || ra == null || dec == null) {
       return;
     }
 
-    const point = projectionContext.projectCoords(
-      projectionContext.telescopeRa as number,
-      projectionContext.telescopeDec as number
-    );
+    const point = projectionContext.projectCoords(ra, dec);
     if (!point.visible) return;
 
     context.save();
-    context.strokeStyle = 'rgba(180, 0, 0, 0.8)';
-    context.lineWidth = 1.5;
+    context.strokeStyle = TELESCOPE_COLOR;
+    context.lineWidth = 2;
 
-    // Draw inner circle
-    context.beginPath();
-    context.arc(point.x, point.y, TELESCOPE_INNER_RADIUS_PX, 0, 2 * Math.PI);
-    context.stroke();
-
-    // Draw outer circle
-    context.beginPath();
-    context.arc(point.x, point.y, TELESCOPE_OUTER_RADIUS_PX, 0, 2 * Math.PI);
-    context.stroke();
-
-    // Draw crosshair lines, with a gap inside the inner circle
-    context.beginPath();
-    // Left arm
-    context.moveTo(point.x - TELESCOPE_CROSSHAIR_ARM_PX, point.y);
-    context.lineTo(point.x - TELESCOPE_INNER_RADIUS_PX, point.y);
-    // Right arm
-    context.moveTo(point.x + TELESCOPE_INNER_RADIUS_PX, point.y);
-    context.lineTo(point.x + TELESCOPE_CROSSHAIR_ARM_PX, point.y);
-    // Top arm
-    context.moveTo(point.x, point.y - TELESCOPE_CROSSHAIR_ARM_PX);
-    context.lineTo(point.x, point.y - TELESCOPE_INNER_RADIUS_PX);
-    // Bottom arm
-    context.moveTo(point.x, point.y + TELESCOPE_INNER_RADIUS_PX);
-    context.lineTo(point.x, point.y + TELESCOPE_CROSSHAIR_ARM_PX);
-    context.stroke();
+    const { sensorFovWidthDeg: widthDeg, sensorFovHeightDeg: heightDeg } = projectionContext;
+    const scale = pixelsPerDegree(projectionContext.width, projectionContext.height, projectionContext.fov);
+    if (widthDeg && heightDeg && Math.min(widthDeg, heightDeg) * scale > 2 * TELESCOPE_OUTER_RADIUS_PX) {
+      this.drawCameraField(context, projectionContext, { ra, dec }, widthDeg, heightDeg);
+    } else {
+      this.drawReticle(context, point);
+    }
     context.restore();
+  }
+
+  /**
+   * Outlines the camera's field around the pointing position, with north up.
+   *
+   * @param {CanvasRenderingContext2D} context - The 2D rendering context.
+   * @param {ProjectionContext} projectionContext - Projection context.
+   * @param {{ra: number, dec: number}} center - The pointing position in degrees.
+   * @param {number} widthDeg - Field width in degrees.
+   * @param {number} heightDeg - Field height in degrees.
+   * @returns {void}
+   */
+  private drawCameraField(
+    context: CanvasRenderingContext2D, projectionContext: ProjectionContext,
+    center: { ra: number; dec: number }, widthDeg: number, heightDeg: number,
+  ): void {
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => {
+      const dec = center.dec + (y * heightDeg) / 2;
+      const stretch = Math.max(0.05, Math.cos((dec * Math.PI) / 180));
+      return projectionContext.projectCoords(center.ra + (x * widthDeg) / 2 / stretch, dec);
+    });
+    context.beginPath();
+    corners.forEach((corner, index) => {
+      if (index === 0) context.moveTo(corner.x, corner.y);
+      else context.lineTo(corner.x, corner.y);
+    });
+    context.closePath();
+    context.stroke();
+  }
+
+  /**
+   * Draws two circles with cross arms, the same size at every zoom.
+   *
+   * @param {CanvasRenderingContext2D} context - The 2D rendering context.
+   * @param {{x: number, y: number}} point - The pointing position on screen.
+   * @returns {void}
+   */
+  private drawReticle(context: CanvasRenderingContext2D, point: { x: number; y: number }): void {
+    for (const radius of [TELESCOPE_INNER_RADIUS_PX, TELESCOPE_OUTER_RADIUS_PX]) {
+      context.beginPath();
+      context.arc(point.x, point.y, radius, 0, 2 * Math.PI);
+      context.stroke();
+    }
+    context.beginPath();
+    for (const [x, y] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      context.moveTo(point.x + x * TELESCOPE_INNER_RADIUS_PX, point.y + y * TELESCOPE_INNER_RADIUS_PX);
+      context.lineTo(point.x + x * TELESCOPE_CROSSHAIR_ARM_PX, point.y + y * TELESCOPE_CROSSHAIR_ARM_PX);
+    }
+    context.stroke();
   }
 }

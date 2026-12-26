@@ -15,12 +15,22 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md). This do
 
 ESLint and Stylelint, the tools that check the code, enforce most of these rules.
 
+## A button that waits
+
+A button that was clicked turns white until what it asked for is done. `Button` does this itself, so a screen keeps no busy flag of its own.
+
+- **Give the command back.** `onClick` returns the command's promise, and the button is white until it ends. A result of `false`, or a failure, ends it at once; whoever made the call reports the failure.
+- **On and off.** A button with `pressed` stays white until `pressed` turns true, for at most 15 seconds. The button that is on now stays blue until then. A click that starts nothing returns `false`.
+- **One click.** A white button takes no second click, except a stop button (`repeatable`).
+- **No flash.** Work shorter than a tenth of a second shows nothing.
+- **`pending`** draws the same look for what a click does not explain, such as a form sent with the Enter key.
+
 ## Controls
 
 | Need | Component |
 | --- | --- |
 | An action | `Button`, or `SplitButton` when related actions sit behind an arrow |
-| One choice from a list | `PopoverSelect`, or `SessionPicker` for a past night or the live view |
+| One choice from a list | `PopoverSelect` (with `searchable` for a long list), or `SessionPicker` for a past night or the live view |
 | Text or a number | `TextInput`, `NumberInput` |
 | Yes or no | `Checkbox` |
 | A value in a range | `Slider` |

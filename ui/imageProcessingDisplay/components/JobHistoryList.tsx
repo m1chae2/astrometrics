@@ -182,7 +182,7 @@ export const JobHistoryList: React.FC<JobHistoryListProps> = ({
                             variant="ghost"
                             className="job-history-list__more"
                             disabled={loadingEarlier}
-                            onClick={() => { void loadEarlier(); }}
+                            onClick={loadEarlier}
                         >
                             {loadingEarlier
                                 ? 'Loading earlier nights'

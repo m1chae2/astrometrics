@@ -8,11 +8,12 @@ wheels, and weather/environmental telemetry.
 # https://github.com/indilib/pyindi-client/tree/master
 #   sudo apt-add-repository ppa:mutlaqja/ppa
 #   sudo apt-get -y install python3-indi-client
+import contextlib
 import logging
 import math
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
 from datetime import datetime
 from typing import Any
 
@@ -63,6 +64,13 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
+OWN_SYNC_SECONDS = 5.0
+"""A sync switch seen this soon after this app sent a sync is its own."""
+
+TARGET_LEFT_BEHIND_DEG = 2.0
+"""A target name is dropped once the mount is this far from where it was
+given. Wider than a camera's field, so dithering and re-centering keep it."""
+
 _DEVICE_ANNOUNCEMENT_SECONDS = 3.0
 """How long after a new connection `connect_to_telescope` waits for devices.
 Design estimate: a server announces what it has within a second or so."""
@@ -104,7 +112,7 @@ class TelescopeStatus(BaseModel):
     tracking_status: str = Field(..., alias="trackingStatus")
     connection_status: str = Field("Disconnected", alias="connectionStatus")
     focuser_position: int = Field(0, alias="focuserPosition")
-    filter: str = Field("L", alias="filter")
+    filter: str = Field("Unknown", alias="filter")
     guiding_history: list = Field([], alias="guidingHistory")
     camera_temperature: str = Field("-", alias="cameraTemperature")
     camera_status: str = Field("Idle", alias="cameraStatus")
@@ -586,6 +594,7 @@ class IndiClient(PyIndi.BaseClient):
             readings.record(property)
             if self.motion_watch is not None and property.getName() == "EQUATORIAL_EOD_COORD":
                 self.motion_watch.notice_position(property.getDeviceName())
+                self.motion_gate.notice_position(property.getDeviceName())
         property_type = property.getType()
         if property_type == getattr(PyIndi, "INDI_BLOB", None):
             self._count_image_arrival()
@@ -668,8 +677,15 @@ class IndiInterface(IndiClient):
         self._sync_mode_start_time: float | None = None
         self._pre_sync_ra: float | None = None
         self._pre_sync_dec: float | None = None
+        # True while the armed sync is this app's own, recorded elsewhere.
+        self._sync_is_own = False
+        self._own_sync_at = float("-inf")
         self._last_mount_ra: float | None = None
         self._last_mount_dec: float | None = None
+        # The target name another program gave last, and where the mount was
+        # once at rest after that.
+        self._given_target_name: str | None = None
+        self._target_position: tuple[float, float] | None = None
         # Polar alignment tracking state
         self._polar_alignment_lock = threading.Lock()
         self._polar_alignment_status: dict[str, Any] = {
@@ -1253,7 +1269,9 @@ class IndiInterface(IndiClient):
     def _read_tracking_status(device_telescope: Any) -> str:
         """Decide whether the mount is parked, tracking or idle.
 
-        The order of trust is: the park switch, then the track-state
+        The order of trust is: the park switch, then the state of the
+        coordinates, which is "busy" while the mount is on its way to a
+        target (a mount turns tracking off meanwhile), then the track-state
         switch, then (only when the mount has no track-state switch) the
         SkyWatcher ``RASTATUS`` lights.
 
@@ -1265,7 +1283,7 @@ class IndiInterface(IndiClient):
         Returns
         -------
         tracking_status : `str`
-            ``"Parked"``, ``"Tracking"`` or ``"Idle"``.
+            ``"Parked"``, ``"Slewing"``, ``"Tracking"`` or ``"Idle"``.
         """
 
         def element_is_on(switch: Any, element_name: str) -> bool:
@@ -1281,8 +1299,13 @@ class IndiInterface(IndiClient):
                 for element in switch or []
             )
 
-        if element_is_on(device_telescope.getSwitch("TELESCOPE_PARK"), "PARK"):
-            return "Parked"
+        park = device_telescope.getSwitch("TELESCOPE_PARK")
+        if element_is_on(park, "PARK"):
+            return "Slewing" if park.getState() == PyIndi.IPS_BUSY else "Parked"
+
+        coordinates = device_telescope.getNumber("EQUATORIAL_EOD_COORD")
+        if coordinates and coordinates.getState() == PyIndi.IPS_BUSY:
+            return "Slewing"
 
         track_state = device_telescope.getSwitch("TELESCOPE_TRACK_STATE")
         if track_state:
@@ -1332,6 +1355,9 @@ class IndiInterface(IndiClient):
 
         pier = switched_on("TELESCOPE_PIER_SIDE")
         park = switched_on("TELESCOPE_PARK")
+        if park and device_telescope.getSwitch("TELESCOPE_PARK").getState() == PyIndi.IPS_BUSY:
+            # On its way there: the switch already stands on "park".
+            park = []
         mode = switched_on("TELESCOPE_TRACK_MODE")
         return {
             "PIER_SIDE": pier[0].removeprefix("PIER_") if pier else None,
@@ -1564,13 +1590,11 @@ class IndiInterface(IndiClient):
         if self.status.get("CONNECTION_STATUS") != "Connected":
             return
 
+        # A wheel that is gone or does not answer leaves the filter unknown:
+        # the last name it gave may no longer be the one in the beam.
         device = self._find_filterwheel_device()
-        if not device:
-            return
-
-        current = self.filter_wheel_controller.get_current_filter(device)
-        if current is not None:
-            self.status["FILTER"] = current
+        current = self.filter_wheel_controller.get_current_filter(device) if device else None
+        self.status["FILTER"] = current if current is not None else "Unknown"
 
     def _refresh_camera_status(self) -> None:
         """Poll the main camera for temperature, exposure, and target."""
@@ -1710,6 +1734,48 @@ class IndiInterface(IndiClient):
             else:
                 self.status["CAMERA_STATUS"] = "Downloading"
 
+    def _give_target_name(self, name: str | None, fresh: bool) -> None:
+        """Take a target name another program gave, or clear it.
+
+        Parameters
+        ----------
+        name : `str` or `None`
+            The name; `None`, empty or "unknown" clears it.
+        fresh : `bool`
+            `True` when the program has just sent it. A header read again by
+            a poll is not fresh, so it cannot bring back a name that was
+            dropped when the mount moved away.
+        """
+        name = (name or "").strip("'\" \t\r\n")
+        if name.upper() in ("", "UNKNOWN", "-", "NONE"):
+            name = None
+        if not fresh and name == self._given_target_name:
+            return
+        self._given_target_name = name
+        self._target_position = None
+        self.status["TARGET_NAME"] = name
+
+    def _drop_target_left_behind(self, ra_hours: float, dec: float) -> None:
+        """Drop the target name once the mount has moved well away from it.
+
+        The position is noted on the first reading after the name was given
+        with the mount at rest.
+
+        Parameters
+        ----------
+        ra_hours, dec : `float`
+            Where the mount points now: hours and degrees.
+        """
+        if not self.status.get("TARGET_NAME"):
+            return
+        if self._target_position is None:
+            self._target_position = (ra_hours, dec)
+            return
+        given_ra, given_dec = self._target_position
+        east_west = ((ra_hours - given_ra + 12.0) % 24.0 - 12.0) * 15.0 * math.cos(math.radians(dec))
+        if math.hypot(east_west, dec - given_dec) > TARGET_LEFT_BEHIND_DEG:
+            self.status["TARGET_NAME"] = None
+
     def _extract_target_from_camera(self, camera: Any) -> None:
         """Check camera device properties for celestial target metadata.
 
@@ -1721,43 +1787,50 @@ class IndiInterface(IndiClient):
         try:
             fits_header = camera.getText("FITS_HEADER")
             if fits_header:
-                self._extract_target_from_text_property(fits_header)
+                self._extract_target_from_text_property(fits_header, fresh=False)
         except INDI_ERRORS as header_error:
             logger.debug("Failed to read camera FITS_HEADER: %s", header_error)
 
-    def _extract_target_from_text_property(self, text_vector: Any) -> None:
+    def _extract_target_from_text_property(self, text_vector: Any, fresh: bool = True) -> None:
         """Extract celestial target name from FITS_HEADER or target text.
+
+        Current INDI cameras send one header keyword at a time, as the
+        elements ``KEYWORD_NAME``, ``KEYWORD_VALUE`` and ``KEYWORD_COMMENT``.
+        Older ones have an ``OBJECT`` element or a whole header card.
 
         Parameters
         ----------
         text_vector : `Any`
             INDI text property containing target keywords or headers.
+        fresh : `bool`, optional
+            See `_give_target_name`.
         """
         try:
             import re
 
+            texts = {}
             for i in range(len(text_vector)):
                 elem = text_vector[i]
                 name = elem.getName() if hasattr(elem, "getName") else getattr(elem, "name", "")
                 raw_text = elem.getText() if hasattr(elem, "getText") else getattr(elem, "text", "") or ""
-                text = raw_text.strip()
+                texts[name.upper()] = raw_text.strip()
+
+            if "KEYWORD_NAME" in texts:
+                if texts["KEYWORD_NAME"].upper() == "OBJECT":
+                    self._give_target_name(texts.get("KEYWORD_VALUE"), fresh)
+                return
+
+            for name, text in texts.items():
                 if not text:
                     continue
-
-                # Direct OBJECT element match
-                if name.upper() in ("OBJECT", "FITS_OBJECT", "TARGET", "TARGET_NAME", "OBJECT_NAME"):
-                    clean_name = text.strip("'\" \t\r\n")
-                    if clean_name and clean_name.upper() not in ("UNKNOWN", "-", "NONE"):
-                        self.status["TARGET_NAME"] = clean_name
-                        return
-
+                if name in ("OBJECT", "FITS_OBJECT", "TARGET", "TARGET_NAME", "OBJECT_NAME"):
+                    self._give_target_name(text, fresh)
+                    return
                 # FITS header card text match: OBJECT  = 'M31' / Target name
                 card_match = re.search(r"OBJECT\s*=\s*['\"]?([^'\"/]+)", text, re.IGNORECASE)
                 if card_match:
-                    clean_name = card_match.group(1).strip()
-                    if clean_name and clean_name.upper() not in ("UNKNOWN", "-", "NONE"):
-                        self.status["TARGET_NAME"] = clean_name
-                        return
+                    self._give_target_name(card_match.group(1), fresh)
+                    return
         except INDI_ERRORS as extract_error:
             logger.debug("Failed to extract target from text property: %s", extract_error)
 
@@ -1790,6 +1863,10 @@ class IndiInterface(IndiClient):
             horizontal_coordinates = telescope.getNumber("HORIZONTAL_COORD")
 
             if telescope_coordinates:
+                if telescope_coordinates.getState() != PyIndi.IPS_BUSY:
+                    self._drop_target_left_behind(
+                        telescope_coordinates[0].value, telescope_coordinates[1].value
+                    )
                 self.status["RA"] = self.coordinate_decimal_to_dms(telescope_coordinates[0].value)
                 self.status["DEC"] = self.coordinate_decimal_to_dms(telescope_coordinates[1].value)
 
@@ -1867,7 +1944,8 @@ class IndiInterface(IndiClient):
         -------
         Optional[Tuple[float, float, float]]
             (latitude, longitude, elevation) if connected and
-            available, else None.
+            available, else None. INDI counts longitude from 0 to 360 east;
+            it is given here from -180 to 180.
         """
         telescope = self._find_telescope_device()
         if not telescope or self.status.get("CONNECTION_STATUS") != "Connected":
@@ -1878,7 +1956,7 @@ class IndiInterface(IndiClient):
             return None
 
         latitude = geographic_coordinates[0].value
-        longitude = geographic_coordinates[1].value
+        longitude = (geographic_coordinates[1].value + 180.0) % 360.0 - 180.0
         elevation = geographic_coordinates[2].value if len(geographic_coordinates) > 2 else 0.0
         return latitude, longitude, elevation
 
@@ -1914,7 +1992,7 @@ class IndiInterface(IndiClient):
             connection_status=self.status.get("CONNECTION_STATUS", "Disconnected"),
             tracking_status=self.status.get("TRACKING_STATUS", "Unknown"),
             focuser_position=self.get_focuser_position(),
-            filter=self.status.get("FILTER", "L"),
+            filter=self.status.get("FILTER", "Unknown"),
             guiding_history=[],  # observatory.guiding.status(include=["live"]) reports guiding
             camera_temperature=self.status.get("CAMERA_TEMPERATURE", "-"),
             camera_status=self.status.get("CAMERA_STATUS", "Idle"),
@@ -1943,8 +2021,60 @@ class IndiInterface(IndiClient):
             self.status["FILTER"] = filter_name
         return success
 
-    def slew(self, ra: float, dec: float, asked: int | None = None) -> bool:
+    @contextlib.contextmanager
+    def _solar_filter(self, telescope: PyIndi.BaseDevice | None, is_attached: bool) -> Generator[None]:
+        """Let one command go near the Sun, when the person said so.
+
+        A confirmation holds after the command only when the command was
+        taken, so a refused one never lets a later one through.
+
+        Parameters
+        ----------
+        telescope : `PyIndi.BaseDevice` or `None`
+            The mount.
+        is_attached : `bool`
+            Whether the person confirmed a solar filter with this command.
+
+        Yields
+        ------
+        nothing : `None`
+            While the command is sent.
+        """
+        if not is_attached or telescope is None:
+            yield
+            return
+        name = telescope.getDeviceName()
+        was_confirmed = self.motion_gate.solar_filter_is_confirmed(name)
+        self.motion_gate.confirm_solar_filter(name)
+        try:
+            yield
+        except Exception:
+            if not was_confirmed:
+                self.motion_gate.withdraw_solar_filter(name)
+            raise
+
+    def slew(
+        self,
+        ra: float,
+        dec: float,
+        asked: int | None = None,
+        *,
+        solar_filter: bool = False,
+        track_mode: str = "SIDEREAL",
+    ) -> bool:
         """Slew the telescope to the given RA/Dec coordinates.
+
+        Parameters
+        ----------
+        ra, dec : `float`
+            Right ascension in hours and declination in degrees, of the date.
+        asked : `int`, optional
+            When it was asked for. Now when omitted.
+        solar_filter : `bool`, optional
+            Whether the person confirmed, for this slew, that a solar filter
+            is attached (`MotionGate.confirm_solar_filter`).
+        track_mode : `str`, optional
+            As for `MountDriver.slew`.
 
         Returns
         -------
@@ -1952,7 +2082,9 @@ class IndiInterface(IndiClient):
             `True` if the slew command was accepted.
         """
         asked = asked or asked_at()
-        return self.mount_controller.slew(self.connect_to_telescope(), ra, dec, asked)
+        telescope = self.connect_to_telescope()
+        with self._solar_filter(telescope, solar_filter):
+            return self.mount_controller.slew(telescope, ra, dec, asked, track_mode=track_mode)
 
     def park(self, asked: int | None = None) -> bool:
         """Park the telescope mount.
@@ -1964,6 +2096,17 @@ class IndiInterface(IndiClient):
         """
         asked = asked or asked_at()
         return self.mount_controller.park(self.connect_to_telescope(), asked=asked)
+
+    def get_park_state(self) -> str | None:
+        """Say how far the last park has come. It sends nothing.
+
+        Returns
+        -------
+        state : `str` or `None`
+            As `MotionGate.park_state`; `None` with no mount.
+        """
+        name = self.motion_gate.mount_name()
+        return None if name is None else self.motion_gate.park_state(name)
 
     def _telescope_to_stop(self) -> PyIndi.BaseDevice | None:
         """Find the mount for a stop, as fast as possible.
@@ -1998,6 +2141,32 @@ class IndiInterface(IndiClient):
         """
         asked = self._note_stop_request("TELESCOPE_ABORT_MOTION", asked)
         return self.mount_controller.abort(self._telescope_to_stop(), asked)
+
+    def _finish_sync_unmeasured(self) -> None:
+        """Record a sync by another program whose error was never read.
+
+        Many mounts, and the INDI telescope simulator, do not report the
+        synced position before the program slews again. The sync itself is
+        still recorded, so it shows as it happens, with no error values.
+        """
+        armed, own = self._sync_mode_active, self._sync_is_own
+        self._sync_mode_active = False
+        self._pre_sync_ra = None
+        self._pre_sync_dec = None
+        if not armed or own:
+            return
+        ra_hours, dec = self._last_mount_ra, self._last_mount_dec
+        with self._external_syncs_lock:
+            self._external_syncs.append({
+                "time": time.time(),
+                "status": "idle",
+                "delta_ra_arcsec": None,
+                "delta_dec_arcsec": None,
+                "pointing_error_arcsec": None,
+                "ra": None if ra_hours is None else (ra_hours * 15.0) % 360.0,
+                "dec": dec,
+            })
+        self._tell_external_record()
 
     def _tell_external_record(self) -> None:
         """Say that another program's sync, polar run or pulse was queued."""
@@ -2117,17 +2286,16 @@ class IndiInterface(IndiClient):
                 for switch_item in switch_vector:
                     name = switch_item.getName()
                     state = switch_item.getState()
-                    if name == "SYNC":
-                        is_sync = state == PyIndi.ISS_ON
-                        self._sync_mode_active = is_sync
-                        if is_sync:
-                            self._sync_mode_start_time = time.time()
-                            self._pre_sync_ra = self._last_mount_ra
-                            self._pre_sync_dec = self._last_mount_dec
+                    if name == "SYNC" and state == PyIndi.ISS_ON:
+                        self._sync_mode_active = True
+                        self._sync_mode_start_time = time.time()
+                        self._pre_sync_ra = self._last_mount_ra
+                        self._pre_sync_dec = self._last_mount_dec
+                        self._sync_is_own = time.monotonic() - self._own_sync_at < OWN_SYNC_SECONDS
                     elif name in ("TRACK", "SLEW") and state == PyIndi.ISS_ON:
-                        self._sync_mode_active = False
-                        self._pre_sync_ra = None
-                        self._pre_sync_dec = None
+                        # A slew follows: the readings now show the motion, so
+                        # the error can no longer be measured.
+                        self._finish_sync_unmeasured()
         except INDI_ERRORS as switch_error:
             logger.debug("Error checking external switch property: %s", switch_error)
 
@@ -2191,7 +2359,7 @@ class IndiInterface(IndiClient):
                     import time
 
                     # Dict keys below are a data contract with
-                    # wayfindinglib.analytics.guide_pulses (read by the
+                    # wayfindinglib.drivers.guide_pulses (read by the
                     # guiding drivers) -- do not rename them.
                     with self._external_pulses_lock:
                         self._external_pulses.append({
@@ -2224,9 +2392,7 @@ class IndiInterface(IndiClient):
                         and self._sync_mode_start_time is not None
                         and time.time() - self._sync_mode_start_time > 15.0
                     ):
-                        self._sync_mode_active = False
-                        self._pre_sync_ra = None
-                        self._pre_sync_dec = None
+                        self._finish_sync_unmeasured()
 
                     if self._sync_mode_active:
                         base_ra = self._pre_sync_ra if self._pre_sync_ra is not None else self._last_mount_ra
@@ -2577,6 +2743,20 @@ class IndiInterface(IndiClient):
             return False
         return self.mount_controller.set_tracking(telescope, enabled, asked=asked)
 
+    def follow_the_stars(self, asked: int | None = None) -> bool:
+        """Set the pace of tracking to that of the stars.
+
+        Returns
+        -------
+        success : `bool`
+            As for `MountDriver.follow_the_stars`.
+        """
+        asked = asked or asked_at()
+        telescope = self.connect_to_telescope()
+        if not telescope or self.status.get("CONNECTION_STATUS") != "Connected":
+            return False
+        return self.mount_controller.set_track_mode(telescope, "SIDEREAL", asked)
+
     def set_slew_rate(self, rate_index: int) -> bool:
         """Set the manual-slew rate.
 
@@ -2615,6 +2795,7 @@ class IndiInterface(IndiClient):
         telescope = self.connect_to_telescope()
         if not telescope:
             return False
+        self._own_sync_at = time.monotonic()
         return self.mount_controller.sync_coordinates(telescope, ra, dec)
 
     def get_focuser_position(self) -> int:
@@ -2677,7 +2858,7 @@ class IndiInterface(IndiClient):
         pulses : `list` [`dict`]
             Each entry has ``"time"``, ``"pulse_n"``, ``"pulse_s"``,
             ``"pulse_w"``, and ``"pulse_e"`` keys -- this shape is a
-            data contract with `wayfindinglib.analytics.guide_pulses`,
+            data contract with `wayfindinglib.drivers.guide_pulses`,
             which the guiding drivers use; do not rename these keys.
         """
         with self._external_pulses_lock:
@@ -2699,6 +2880,30 @@ class IndiInterface(IndiClient):
         """
         device = self._find_guide_camera_device()
         return self.camera_controller.expose(device, exposure_s, gain=gain)
+
+    def get_guide_camera_gain(self) -> float | None:
+        """Read the gain the guide camera reports. A read: nothing is sent.
+
+        Returns
+        -------
+        gain : `float` or `None`
+            From ``CCD_GAIN``, or from the ``Gain`` element of
+            ``CCD_CONTROLS`` (ZWO and similar drivers). `None` when there is
+            no guide camera or it reports no gain.
+        """
+        if self.status.get("CONNECTION_STATUS") != "Connected":
+            return None
+        device = self._find_guide_camera_device()
+        if not device:
+            return None
+        for property_name in ("CCD_GAIN", "CCD_CONTROLS"):
+            values = device.getNumber(property_name)
+            if not values:
+                continue
+            for element in values:
+                if element.getName().upper() == "GAIN":
+                    return float(element.getValue())
+        return None
 
     def get_guide_image(self) -> bytes | None:
         """Retrieve the last image frame from the guide camera, as raw bytes.

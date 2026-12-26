@@ -25,6 +25,7 @@ import { handlePlanChanged, PLAN_UPDATED_FROM_ANOTHER_WINDOW, PlanChangedPayload
 import { IngestionJobsProvider } from './common/context/IngestionJobsContext';
 import { RemoteStatusProvider } from './common/context/RemoteStatusContext';
 import { AstrometricsProvider, useAstrometrics } from './common/context/AstrometricsContext';
+import { SunQuestionDialog } from './common/components/SunQuestionDialog';
 import { fallbackDisplayMode } from './common/constants/displayFlags';
 import { useIsModeReady } from './common/utils/appBootReadiness';
 import { useMountedModes } from './common/hooks/useMountedModes';
@@ -554,6 +555,7 @@ export const App: React.FC = () => {
             </TargetProvider>
           </HandoffProvider>
         </RemoteStatusProvider>
+        <SunQuestionDialog />
       </AstrometricsProvider>
     </QueryClientProvider>
   );

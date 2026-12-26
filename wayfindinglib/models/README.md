@@ -1,6 +1,6 @@
 # Models
 
-This folder defines the records that the observatory library passes between its parts and sends to the app, such as an observation, a night's package or a guiding result. A record checks its own fields when it is made, so a wrong value is found early. The records only hold data. The calculations are in the [analytics](../analytics/README.md) folder.
+This folder defines the records that the observatory library passes between its parts and sends to the app, such as an observation, a night's package or a guiding result. A record checks its own fields when it is made, so a wrong value is found early. The records only hold data. The calculations are in the [analytics](../shared/README.md) folder.
 
 Terms are defined in the [glossary](../../documentation/Glossary.md).
 
@@ -11,7 +11,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 | `equipment_and_site/` | The telescope, cameras, site and enclosure, their calibration records, and the limits of the equipment |
 | `planning/` | Observations, packages, mosaic panels and the sky data for the Planetarium |
 | `session/` | What happened in a night: a run of the app, guiding, capture, pointing, and the results of each analysis |
-| `policy/` | Which program may command each device, the safety rules, and how faults are handled |
+| `policy/` | Which program may command each device, the safety rules |
 | [`quality/`](quality/README.md) | The statements and rules that judge data |
 | `control_status.py` | The status of the mount, camera, guider, safety and equipment |
 

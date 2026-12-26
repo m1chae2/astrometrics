@@ -62,14 +62,6 @@ describe('Electron Platform Adapters', () => {
       vi.unstubAllEnvs();
     });
 
-    /** Verifies the advice names the Windows launcher and the Windows log folder */
-    it('gives Windows advice for a backend that is not running', () => {
-      const advice = platform.backendStartAdvice();
-      expect(advice).toContain('run_astrometrics.ps1');
-      expect(advice).toContain('%LOCALAPPDATA%\\Astrometrics');
-      expect(advice).not.toContain('State');
-    });
-
     /** Verifies a tray click must open the menu by code on Windows */
     it('needs a tray click to open the menu', () => {
       expect(platform.needsTrayClickToOpenMenu()).toBe(true);
@@ -118,13 +110,6 @@ describe('Electron Platform Adapters', () => {
       expect(program).toMatch(/powershell\.exe$/);
       expect(args).toContain(path.join('C:/src/astrometrics', 'build', 'windows', 'run_astrometrics.ps1'));
       expect(args[args.length - 1]).toBe('-Url');
-    });
-
-    /** Verifies the installed app's advice points to the Start menu and its own log */
-    it('gives installed-app advice for a backend that is not running', () => {
-      const advice = platform.backendStartAdvice(true);
-      expect(advice).toContain('Start menu');
-      expect(advice).not.toContain('run_astrometrics.ps1');
     });
 
     /** Verifies the installed app's Jump List starts its own program with --mode */
@@ -383,12 +368,11 @@ describe('Electron Platform Adapters', () => {
     });
   });
 
-  describe('Linux tray and advice', () => {
-    /** Verifies Linux shows the tray menu by itself and gives the Linux start advice */
-    it('needs no tray click code and points to run_backend.sh', () => {
+  describe('Linux tray', () => {
+    /** Verifies Linux shows the tray menu by itself */
+    it('needs no tray click code', () => {
       const linux = new LinuxPlatform();
       expect(linux.needsTrayClickToOpenMenu()).toBe(false);
-      expect(linux.backendStartAdvice()).toContain('build/linux/run_backend.sh start');
     });
   });
 

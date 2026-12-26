@@ -11,9 +11,9 @@ from datetime import date
 
 from astrometricslib.arguments import Page, TimeInput
 from astrometricslib.jobs import background_job
-from wayfindinglib.api.observatory.context import ControlChild
 from wayfindinglib.models.equipment_and_site.equipment_limits import EquipmentLimits
 from wayfindinglib.models.session.equipment_performance import NightPerformance
+from wayfindinglib.observatory.control.context import ControlChild
 
 __all__ = ["EquipmentPerformance"]
 
@@ -26,7 +26,7 @@ class EquipmentPerformance(ControlChild):
         """Say how the equipment did on one night.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.performance_records.get_performance
+            wayfindinglib.observatory.performance.nights.performance_records.get_performance
 
         Parameters
         ----------
@@ -42,7 +42,7 @@ class EquipmentPerformance(ControlChild):
             measured is `None`. The whole record is `None` when nothing is
             recorded for the night.
         """
-        from wayfindinglib.tasks.control_tasks.performance_records import get_performance
+        from wayfindinglib.observatory.performance.nights.performance_records import get_performance
 
         return get_performance(self._context, night)
 
@@ -62,7 +62,7 @@ class EquipmentPerformance(ControlChild):
         nights may take a minute; later ones are quick.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.performance_records.query_performance
+            wayfindinglib.observatory.performance.nights.performance_records.query_performance
 
         Parameters
         ----------
@@ -78,7 +78,7 @@ class EquipmentPerformance(ControlChild):
         nights : `Page` [`NightPerformance`]
             One record for each night.
         """
-        from wayfindinglib.tasks.control_tasks.performance_records import query_performance
+        from wayfindinglib.observatory.performance.nights.performance_records import query_performance
 
         return query_performance(self._context, since=since, until=until, limit=limit, offset=offset)
 
@@ -90,7 +90,7 @@ class EquipmentPerformance(ControlChild):
         how it did on every recorded night.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.performance_records.get_limits
+            wayfindinglib.observatory.performance.nights.performance_records.get_limits
 
         Returns
         -------
@@ -100,6 +100,6 @@ class EquipmentPerformance(ControlChild):
             `None`. The whole record is `None` when no telescope and camera
             are chosen.
         """
-        from wayfindinglib.tasks.control_tasks.performance_records import get_limits
+        from wayfindinglib.observatory.performance.nights.performance_records import get_limits
 
         return get_limits(self._context)

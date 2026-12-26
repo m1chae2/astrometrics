@@ -13,11 +13,13 @@ import copy
 import logging
 import sqlite3
 import time
+from collections.abc import Callable
 from typing import Any
 
 import astropy.units as u
 from astropy.coordinates import SkyCoord
 
+from astrometricslib import FrameRecord, Target
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
 from backend.services.coordinate_text import (
     format_angle,
@@ -25,6 +27,9 @@ from backend.services.coordinate_text import (
     format_right_ascension,
     parse_coordinate_text,
 )
+from backend.services.observatory.guiding_judgment import judge_live, main_pixel_limit_arcsec
+from backend.services.observatory.guiding_loss_watch import GuidingLossWatch
+from backend.services.observatory.guiding_service import guiding_start_refusal
 from backend.services.observatory.mount_stop_watch import MountStopWatch, mount_command_in_request
 
 logger = logging.getLogger(__name__)
@@ -51,6 +56,57 @@ Every 10 s that falls to about 6%. A telescope that comes back shows in the
 status chip within 10 s, which is the same wait as the driver's own offline
 recheck (10 s), so a shorter poll would not find it sooner.
 """
+
+
+class _LibraryFocus:
+    """Every call to the library about autofocus, in one place."""
+
+    def __init__(self, wayfinder: Any) -> None:
+        """Keep the Wayfinder whose observatory does the work."""
+        self._wayfinder = wayfinder
+
+    def refocus(self) -> None:
+        """Focus now, and return when the telescope has finished."""
+        self._wayfinder.observatory.imaging.refocus()
+
+    @staticmethod
+    def temperature_change_c(imaging: Any) -> float | None:
+        """Read the focuser temperature now minus the one at the last focus.
+
+        Parameters
+        ----------
+        imaging : `object`
+            The ``imaging`` part of the observatory's status.
+
+        Returns
+        -------
+        change_c : `float` or `None`
+            In degrees Celsius, or `None` when unknown.
+        """
+        change = getattr(imaging, "temperature_change_since_focus_c", None)
+        return float(change) if isinstance(change, int | float) else None
+
+
+def _short_filter(name: str | None) -> str | None:
+    """Give the one short name of a filter, whatever the wheel calls it.
+
+    Returns
+    -------
+    name : `str` or `None`
+        Such as ``"L"`` or ``"SPEC"``; `name` itself for a filter the library
+        does not know.
+    """
+    if not name:
+        return name
+    try:
+        return str(FrameRecord(path="", capture={"filter": name}).capture.filter.name)
+    except ValueError:
+        return name
+
+
+_REFOCUS_LIMITS_KEPT_S = 600.0
+"""How long the refocus limits are kept: they change only with a night's
+data, and the status is read every few seconds."""
 
 
 class TelescopeService:
@@ -102,6 +158,8 @@ class TelescopeService:
         self._sync_service: Any = None
         self._job_service: Any = None
         self._status_unavailable_logged = False
+        # When the refocus limits were read, and what they were.
+        self._refocus_limits: tuple[float, dict[str, float]] | None = None
         # The last answer of `get_status`, when it was made, and whether the
         # telescope answered. `poll_interval_seconds` and
         # `get_recent_status` read them from other threads.
@@ -110,6 +168,47 @@ class TelescopeService:
         self._telescope_offline = False
         # Fed by `poll` with statuses and by the RPC dispatch with commands.
         self._stop_watch = MountStopWatch()
+        # Fed by `poll` only.
+        self._guiding_watch = GuidingLossWatch(limit=self._guiding_far_off_limit)
+        self._session_step: Callable[[], str | None] | None = None
+        self._filter_alerts: Callable[[], list[dict[str, str]]] = list
+        # False until the poll has reached the telescope once. Until then
+        # the alerts are unknown, not empty.
+        self._alerts_known = False
+        self._download_folder: Callable[[], str | None] = lambda: None
+        self._camera_says_darks = False
+
+    def set_filter_alerts(self, filter_alerts: Callable[[], list[dict[str, str]]]) -> None:
+        """Add the alerts about the filter to those the poll publishes.
+
+        Parameters
+        ----------
+        filter_alerts : callable
+            Gives the alerts raised now (`WrongFilterWatch.alerts`).
+        """
+        self._filter_alerts = filter_alerts
+
+    def set_download_folder(self, download_folder: Callable[[], str | None]) -> None:
+        """Say which folder a finished frame belongs to, when not the target's.
+
+        Parameters
+        ----------
+        download_folder : callable
+            Gives the folder, such as ``"Dark"`` while a session takes its
+            darks, or `None` for the target's own.
+        """
+        self._download_folder = download_folder
+
+    def set_session_step(self, session_step: Callable[[], str | None]) -> None:
+        """Attach what says which step a running session is at.
+
+        Parameters
+        ----------
+        session_step : callable
+            Gives the step, or `None` without a session. It must not wait for
+            the telescope.
+        """
+        self._session_step = session_step
 
     def set_auto_download_service(self, auto_download_service: Any) -> None:
         """Attach the service that copies finished frames into the library.
@@ -139,6 +238,22 @@ class TelescopeService:
         """
         self._sync_service = sync_service
         self._job_service = job_service
+
+    def _guiding_far_off_limit(self) -> float | None:
+        """Read the guiding error that is an event and not noise.
+
+        Returns
+        -------
+        limit : `float` or `None`
+            Arcseconds, from the equipment's own limits, or `None` when they
+            cannot be read.
+        """
+        try:
+            limits = self.wayfinder.observatory.performance.get_limits()
+        except AstrometricsError as error:
+            logger.debug("The guiding limit is not known: %s", error)
+            return None
+        return None if limits is None else limits.guide_excursion_arcsec
 
     def get_frame_copy_status(self, target_name: str | None) -> dict[str, Any]:
         """Say whether new frames of the target are being copied and measured.
@@ -266,8 +381,8 @@ class TelescopeService:
         """Do one round of the background loop.
 
         Only the background loop calls this. It reads the status, looks for a
-        stop nobody asked for and tells the automatic download about the
-        camera, which may start a copy of new frames.
+        stop nobody asked for and for lost guiding, and tells the automatic
+        download about the camera, which may start a copy of new frames.
 
         Returns
         -------
@@ -286,8 +401,21 @@ class TelescopeService:
                 self._last_status["unaskedStop"] = stop
             if self._astrometrics_service:
                 self._astrometrics_service.update_telescope_state({"unaskedStop": stop})
+        try:
+            step = self._session_step() if self._session_step is not None else None
+            self._guiding_watch.observe(data, step)
+            if data.get("connectionStatus") != "Disconnected":
+                self._alerts_known = True
+            if self._alerts_known and self._astrometrics_service:
+                self._astrometrics_service.update_alerts(self._guiding_watch.alerts() + self._filter_alerts())
+        except Exception:  # a status detail must never break the telescope poll
+            logger.debug("Could not check for lost guiding", exc_info=True)
         if self._auto_download_service:
-            self._auto_download_service.on_camera_status(data.get("cameraStatus"), data.get("targetName"))
+            folder = self._download_folder() or data.get("targetName")
+            if not folder and self._camera_says_darks:
+                # The last dark can end after the session has.
+                folder = "Dark"
+            self._auto_download_service.on_camera_status(data.get("cameraStatus"), folder)
         return data
 
     def get_status(self) -> dict[str, Any]:
@@ -306,9 +434,11 @@ class TelescopeService:
         import logging
 
         logger = logging.getLogger(__name__)
+        is_capturing = False
         try:
             status = self.wayfinder.observatory.get_status(parts=["mount", "imaging"])
             mount, imaging = status.mount, status.imaging
+            is_capturing = bool(getattr(imaging, "capture_running", False))
             data = mount.model_dump(
                 by_alias=True,
                 exclude={"ra_deg", "dec_deg", "altitude_deg", "azimuth_deg", "last_alignment_at"},
@@ -321,9 +451,11 @@ class TelescopeService:
             })
             data.update({
                 "cameraStatus": imaging.camera_status,
-                "filter": imaging.current_filter,
+                "filter": _short_filter(imaging.current_filter),
                 "focuserPosition": imaging.focuser_position,
                 "cameraTemperature": imaging.camera_temperature,
+                "temperatureChangeSinceFocusC": _LibraryFocus.temperature_change_c(imaging),
+                "refocusLimitC": self._refocus_limit_c(imaging.current_filter),
             })
             if self._alignment_service:
                 self._alignment_service.note_last_alignment(mount.last_alignment_at)
@@ -347,30 +479,60 @@ class TelescopeService:
                 "connectionStatus": "Disconnected",
                 "temperature": "0.0",
                 "humidity": "0.0",
-                "filter": "None",
+                "filter": None,
                 "focuserPosition": 0,
+                "temperatureChangeSinceFocusC": None,
+                "refocusLimitC": None,
             }
 
-        if self._guiding_service:
+        if data.get("connectionStatus") == "Disconnected":
+            # The last samples of the night are not the guiding going on now.
+            data["guidingHistory"] = []
+            data["guidingState"] = None
+        elif self._guiding_service:
             try:
-                data["guidingHistory"] = self._guiding_service.get_status().get("history", [])
+                guiding = self._guiding_service.get_status()
+                data["guidingHistory"] = guiding.get("history", [])
+                data["guidingState"] = guiding.get("state")
             except AstrometricsError as e:
                 logger.debug("Failed to read the guiding status: %s", e)
                 data["guidingHistory"] = []
+                data["guidingState"] = None
+
+        data.update(
+            judge_live(
+                data.get("guidingHistory") or [],
+                main_pixel_limit_arcsec(self.wayfinder.astrometrics),
+                state=data.get("guidingState"),
+            ).model_dump(by_alias=True)
+        )
 
         # Inject real alignment attempt history if service is available
         if self._alignment_service:
             data.update(self._alignment_service.get_attempts())
             data["alignmentActive"] = self._alignment_service.is_active()
+        data["guidingStartRefusal"] = guiding_start_refusal(data, is_capturing)
 
         # Resolve active celestial target: prioritize target name reported
         # by driver (e.g. from camera FITS_HEADER / OBJECT or mount metadata),
         # then fall back to coordinate matching against catalog targets.
         target_name = data.get("targetName") or data.get("target_name")
-        if not target_name:
+        # The camera keeps the last picture's object name. After darks it says
+        # "Darks", which is not a target.
+        self._camera_says_darks = str(target_name or "").casefold() == "darks"
+        if self._camera_says_darks:
+            target_name = None
+            data.pop("target_name", None)
+        if target_name and self._position_disagrees(target_name, data.get("ra"), data.get("dec")):
+            target_name = None
+            data.pop("target_name", None)
+        # While the session takes its darks, the telescope is on no target.
+        if self._download_folder() is not None:
+            target_name = None
+        elif not target_name:
             target_name = self._infer_target_at_coordinates(data.get("ra"), data.get("dec"))
-        if target_name:
-            data["targetName"] = target_name
+        # Always sent, so that an app never keeps the name of the last target.
+        data["targetName"] = target_name or None
 
         data["frameCopy"] = self.get_frame_copy_status(target_name)
         data["unaskedStop"] = self.get_unasked_stop()
@@ -381,6 +543,36 @@ class TelescopeService:
         self._last_status = copy.deepcopy(data)
         self._last_status_at = time.monotonic()
         return data
+
+    def _position_disagrees(self, name: str, ra_str: str | None, dec_str: str | None) -> bool:
+        """Say whether a library target is far from where the mount points.
+
+        A name another program gave can be left over from the object before.
+        Where the name and the position disagree, the position decides.
+
+        Returns
+        -------
+        `bool`
+            `True` only when the name is a library target with a position and
+            the mount is more than 2 degrees from it. A name that cannot be
+            checked is kept.
+        """
+        if not ra_str or not dec_str or ra_str in ("-", "Unknown", "00 00 00") or not self._target_service:
+            return False
+        try:
+            targets = self._target_service.astrometrics.targets
+            here = SkyCoord(
+                parse_coordinate_text(ra_str, is_right_ascension=True),
+                parse_coordinate_text(dec_str, is_right_ascension=False),
+                unit="deg",
+            )
+            target = targets.get(name)
+            if target is None or target.sky is None:
+                return False
+            return bool(here.separation(target.sky) > 2.0 * u.deg)
+        except (AstrometricsError, sqlite3.Error, AttributeError, TypeError, ValueError) as exc:
+            logger.debug("Could not check the target name %s: %s", name, exc)
+            return False
 
     def _infer_target_at_coordinates(self, ra_str: str | None, dec_str: str | None) -> str | None:
         """Infer target identity by matching coordinates against catalog.
@@ -418,18 +610,7 @@ class TelescopeService:
             return None
         return nearest[0].id if len(nearest) else None
 
-    def connect(self) -> bool:
-        """Connect to the telescope hardware via the high-level interface.
-
-        Returns
-        -------
-        result : `bool`
-            `True` once every device was asked to connect.
-        """
-        self.wayfinder.observatory.equipment.connect()
-        return True
-
-    def slew_coordinates(self, ra: float, dec: float) -> bool:
+    def slew_coordinates(self, ra: float, dec: float, solar_filter_attached: bool = False) -> bool:
         """Command the telescope to slew to the specified coordinates.
 
         Parameters
@@ -438,6 +619,10 @@ class TelescopeService:
             Right ascension in hours, as the UI sends it.
         dec : `float`
             Declination in degrees.
+        solar_filter_attached : `bool`, optional
+            Whether the user confirmed the solar filter for this slew. Near
+            the Sun a slew without it is refused, and the error's details say
+            ``confirm: solar_filter``.
 
         Returns
         -------
@@ -453,11 +638,20 @@ class TelescopeService:
             position = SkyCoord(float(ra) * u.hourangle, float(dec) * u.deg)
         except ValueError as e:
             raise InvalidArgumentError(str(e)) from e
-        self.wayfinder.observatory.mount.slew(position)
+        self.wayfinder.observatory.mount.slew(position, solar_filter_attached=solar_filter_attached)
         return True
 
-    def slew_target(self, target_name: str) -> bool:
+    def slew_target(self, target_name: str, solar_filter_attached: bool = False) -> bool:
         """Resolve a target name from the library and slew to it.
+
+        The Sun, the Moon and the planets need not be in the library.
+
+        Parameters
+        ----------
+        target_name : `str`
+            The target's name.
+        solar_filter_attached : `bool`, optional
+            As for `slew_coordinates`.
 
         Returns
         -------
@@ -469,16 +663,23 @@ class TelescopeService:
         InvalidArgumentError
             If ``target_name`` is empty.
         NotFoundError
-            If no library target has that name.
+            If no library target has that name, and it is no body of the
+            solar system.
         """
         if not target_name or not target_name.strip():
             raise InvalidArgumentError("target_name must not be empty")
+        mount = self.wayfinder.observatory.mount
         target = self.wayfinder.astrometrics.targets.get(target_name)
-        if target is None:
+        if target is not None:
+            mount.slew(target, solar_filter_attached=solar_filter_attached)
+            return True
+        try:
+            # The library works out where the Sun, the Moon or a planet is.
+            mount.slew(Target(id=target_name), solar_filter_attached=solar_filter_attached)
+        except InvalidArgumentError as error:
             raise NotFoundError(
                 f"Target '{target_name}' not found in library", details={"target": target_name}
-            )
-        self.wayfinder.observatory.mount.slew(target)
+            ) from error
         return True
 
     def park_telescope(self) -> bool:
@@ -618,6 +819,17 @@ class TelescopeService:
         except ValueError as e:
             raise InvalidArgumentError(str(e)) from e
 
+    def refocus(self) -> bool:
+        """Have the telescope focus now. A running session allows this.
+
+        Returns
+        -------
+        result : `bool`
+            `True` once the telescope has focused.
+        """
+        _LibraryFocus(self.wayfinder).refocus()
+        return True
+
     def get_focuser_position(self) -> int:
         """Get current focuser position via the high-level interface.
 
@@ -660,20 +872,57 @@ class TelescopeService:
         self.wayfinder.observatory.imaging.set_filter(filter_name)
         return True
 
-    def get_observer_location(self) -> dict:
-        """Return observer location from INDI GPSD or a fallback default.
+    def _refocus_limit_c(self, filter_name: str | None) -> float | None:
+        """Give the refocus limit of the filter in use.
+
+        Parameters
+        ----------
+        filter_name : `str` or `None`
+            The filter wheel's name for it.
 
         Returns
         -------
-        location : `dict`
-            Geographic coordinate dictionary containing ``"latitude"``,
-            ``"longitude"``, and ``"elevation"``.
+        change_c : `float` or `None`
+            In degrees C; `None` when the filter or its limit is not known.
         """
+        if not filter_name:
+            return None
+        kept = self._refocus_limits
+        if kept is None or time.monotonic() - kept[0] > _REFOCUS_LIMITS_KEPT_S:
+            try:
+                limits = self.wayfinder.observatory.performance.get_limits()
+            except (AstrometricsError, OSError, RuntimeError, ValueError) as error:
+                logger.debug("The refocus limits are not known: %s", error)
+                limits = None
+            found = {} if limits is None else limits.refocus_interval_c
+            kept = self._refocus_limits = (time.monotonic(), found)
+        try:
+            name = FrameRecord(path="", capture={"filter": filter_name}).capture.filter.value
+        except ValueError:
+            return None
+        return kept[1].get(name)
+
+    def get_observer_location(self) -> dict | None:
+        """Return where the observatory is.
+
+        Returns
+        -------
+        location : `dict` or `None`
+            ``"latitude"``, ``"longitude"`` and ``"elevation"``, from the
+            settings, as the schedule and the safety checks use them, else
+            from the mount, or `None` when neither gives them.
+        """
+        read = getattr(getattr(self.wayfinder, "config", None), "get_observatory_site", None)
+        site = None if read is None else read()
+        if isinstance(getattr(site, "latitude_deg", None), float):
+            return {
+                "latitude": site.latitude_deg,
+                "longitude": site.longitude_deg,
+                "elevation": site.elevation_m,
+            }
         try:
             geo = self.wayfinder.observatory.get_status(parts=["equipment"]).equipment.observer_location
-            if geo:
-                return geo
         except (AstrometricsError, OSError, RuntimeError) as exc:
             logger.debug("Failed to get observer location from wayfinder: %s", exc)
-        # Default fallback: Denver, CO
-        return {"latitude": 39.7392, "longitude": -104.9903, "elevation": 1600.0}
+            return None
+        return geo or None

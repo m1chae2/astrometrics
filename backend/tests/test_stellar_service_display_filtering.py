@@ -65,16 +65,15 @@ def _count_by(**totals: int) -> Any:
     return query
 
 
-def _class_scans(service: StellarService) -> int:
-    """Count how often the class summary was worked out.
+def _scans(service: StellarService) -> int:
+    """Count how often the catalog was scanned.
 
     Returns
     -------
     scans : `int`
-        The queries for G stars: each summary makes one.
+        One for each listing of the targets.
     """
-    calls = service.astrometrics.stars.query.call_args_list
-    return len([call for call in calls if call.kwargs.get("spectral_class") == "G"])
+    return service.astrometrics.targets.query.call_count
 
 
 @pytest.fixture(autouse=True)
@@ -275,16 +274,6 @@ def test_target_availability_uses_the_app_keys() -> None:
     assert service.get_target_data_availability() == {
         "M 13": {"starCount": 3, "hasSpectra": True, "hasPhotometry": False}
     }
-
-
-def test_the_class_summary_comes_from_the_library() -> None:
-    """Class counts come from the library."""
-    service = _service()
-    service.astrometrics.stars.query.side_effect = _count_by(G=2)
-
-    assert service.get_spectral_class_summary() == [
-        {"spectralClass": "G", "label": "Yellow dwarfs", "count": 2}
-    ]
 
 
 def _counting_service(
@@ -710,31 +699,33 @@ def test_a_filtered_listing_refuses_an_unknown_feature_or_class() -> None:
 def test_whole_catalog_answers_are_cached_until_the_version_changes(catalog_version: list[int]) -> None:
     """A repeat is served from memory; a catalog write forces a new answer."""
     service = _service()
+    service.astrometrics.targets.query.return_value = [Target(id="M 13")]
     service.astrometrics.stars.query.side_effect = _count_by(G=2, all=3)
 
-    service.get_spectral_class_summary()
-    service.get_spectral_class_summary()
-    assert _class_scans(service) == 1
+    service.get_target_data_availability()
+    service.get_target_data_availability()
+    assert _scans(service) == 1
 
     catalog_version[0] = 2
-    service.get_spectral_class_summary()
-    assert _class_scans(service) == 2
+    service.get_target_data_availability()
+    assert _scans(service) == 2
 
 
 def test_an_unreadable_version_is_never_served_from_memory(mocker: MockerFixture) -> None:
     """With no readable write counter, every request asks the library."""
     mocker.patch.object(stellar_service_module, "star_catalog_version", return_value=None)
     service = _service()
+    service.astrometrics.targets.query.return_value = [Target(id="M 13")]
     service.astrometrics.stars.query.side_effect = _count_by(G=2, all=3)
 
-    service.get_spectral_class_summary()
-    service.get_spectral_class_summary()
+    service.get_target_data_availability()
+    service.get_target_data_availability()
 
-    assert _class_scans(service) == 2
+    assert _scans(service) == 2
 
 
 def test_warming_the_cache_answers_the_first_requests() -> None:
-    """After warm-up, target and class counts cost no library call."""
+    """After warm-up, the target counts cost no library call."""
     service = _service()
     service.astrometrics.targets.query.return_value = [Target(id="M 13")]
     service.astrometrics.stars.query.side_effect = _count_by(G=2, all=3)
@@ -742,10 +733,8 @@ def test_warming_the_cache_answers_the_first_requests() -> None:
 
     service.warm_catalog_summary_cache()
     service.get_target_data_availability()
-    service.get_spectral_class_summary()
 
-    assert service.astrometrics.targets.query.call_count == 1
-    assert _class_scans(service) == 1
+    assert _scans(service) == 1
 
 
 def test_an_empty_answer_is_not_kept_or_announced() -> None:
@@ -770,22 +759,23 @@ def test_simultaneous_requests_for_one_answer_share_one_scan() -> None:
     scan_started = threading.Event()
     release_scan = threading.Event()
 
-    def slow_count(**filters: Any) -> SimpleNamespace:
+    def slow_targets() -> list[Target]:
         """Hold the scan open until the test lets it finish.
 
         Returns
         -------
-        page : `types.SimpleNamespace`
-            The total of one class.
+        targets : `list` [`Target`]
+            The one target.
         """
         scan_started.set()
         release_scan.wait(timeout=5)
-        return _count_by(G=2)(**filters)
+        return [Target(id="M 13")]
 
-    service.astrometrics.stars.query.side_effect = slow_count
+    service.astrometrics.stars.query.side_effect = _count_by(G=2, all=3)
+    service.astrometrics.targets.query.side_effect = slow_targets
     answers: list[object] = []
-    first = threading.Thread(target=lambda: answers.append(service.get_spectral_class_summary()))
-    second = threading.Thread(target=lambda: answers.append(service.get_spectral_class_summary()))
+    first = threading.Thread(target=lambda: answers.append(service.get_target_data_availability()))
+    second = threading.Thread(target=lambda: answers.append(service.get_target_data_availability()))
 
     first.start()
     assert scan_started.wait(timeout=5)
@@ -794,22 +784,23 @@ def test_simultaneous_requests_for_one_answer_share_one_scan() -> None:
     first.join(timeout=5)
     second.join(timeout=5)
 
-    assert _class_scans(service) == 1
+    assert _scans(service) == 1
     assert len(answers) == 2
 
 
 def test_cached_answers_expire_after_the_fallback_window(mocker: MockerFixture) -> None:
     """A write the version counter missed is caught by the time limit."""
     service = _service()
+    service.astrometrics.targets.query.return_value = [Target(id="M 13")]
     service.astrometrics.stars.query.side_effect = _count_by(G=2, all=3)
     fake_time = [1000.0]
     mocker.patch.object(stellar_service_module.time, "monotonic", side_effect=lambda: fake_time[0])
 
-    service.get_spectral_class_summary()
+    service.get_target_data_availability()
     fake_time[0] += stellar_service_module._CATALOG_ANSWER_CACHE_FALLBACK_MAX_AGE_SECONDS + 1
-    service.get_spectral_class_summary()
+    service.get_target_data_availability()
 
-    assert _class_scans(service) == 2
+    assert _scans(service) == 2
 
 
 def test_a_new_catalog_version_is_announced_once() -> None:
@@ -817,13 +808,11 @@ def test_a_new_catalog_version_is_announced_once() -> None:
     service = _service()
     service.astrometrics.stars.query.side_effect = _count_by(G=2, all=3)
     service.astrometrics.targets.query.return_value = [Target(id="M 13")]
-    service.astrometrics.stars.query.side_effect = _count_by(G=2, all=3)
     socket_manager = MagicMock()
     service.set_socket_manager(socket_manager)
 
-    service.get_spectral_class_summary()
     service.get_target_data_availability()
-    service.get_spectral_class_summary()
+    service.get_target_data_availability()
 
     socket_manager.broadcast_ui_event_sync.assert_called_once_with(
         "catalog:changed", {"dataset": "stellar_catalog"}

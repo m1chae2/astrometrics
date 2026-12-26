@@ -11,7 +11,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 | `data/` | Targets with their stacks and frames, stars, images, links to a textbook, the constellation lines, and copies of deleted records |
 | `processing/` | Adding frames, stacking, the calibration frames, quality measurements and the job list |
 | `analysis/` | Runs astrometry, photometry and spectroscopy as one job |
-| `observatory/` | The telescope, cameras, guiding, night plan, advice and automatic downloads |
+| `observatory/` | The telescope, cameras, guiding, night plan, cloud forecast, advice and automatic downloads |
 | `infrastructure/` | Settings, messages to the app, security, backups, downloads from the telescope computer, and the order of the work |
 | `subject_resolver.py` | Finds the target, star or camera that an id names |
 | `rpc_protocol.py` | The form of requests and answers |
@@ -25,10 +25,12 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 - **Keeping the app quick.** Only a few slow requests run at once, so that quick ones are not held up. Equal requests share one answer.
 - **Preparing answers.** After a start, and when data changes in the night, the backend reads the slow parts of the likely next targets. This work has its own place in the queue and never delays a request of the user.
 - **News.** After a change, the services tell every open window, which then reads its data again.
+- **Alerts.** The backend decides when the user must act, such as when guiding is lost during pictures. It checks each time it reads the telescope, with or without an open window. The desktop app and the phone only show the alert. The list of alerts is always in the system state and is empty when all is well. It is null only until the telescope was read once after a start; null means change nothing.
+- **Observing session.** The backend works out the state of tonight's session and which of Start, Pause, Next target, Stop and Park are on, so the desktop app and a phone show the same. While a session runs, every other telescope and camera command is refused. Park and Stop are never refused.
 - **Suggestions.** New measurements lead to new suggested observations. Many changes in a row give only one or two updates.
 - **One writer.** Only one program may change the library. If another one does so already, the backend only reads and shows this as a status. Scripts send their changes through the open app.
 - **Security.** A request must come from the app itself: the address and a secret token are checked. Only this computer can ask for the token. The backend opens only files inside the library's own folders.
-- **Phones.** A phone has its own key, made in [Settings](../../documentation/user_interface/manual/settings.md#phone). The phone uses some of the desktop's own events and calls: status, jobs and the mount's controls. From another computer the backend answers only the phone's two connections, from the local network and with the key. They are not encrypted.
+- **Phones.** A phone has its own key, made in [Settings](../../documentation/user_interface/manual/settings.md#phone). The phone uses the desktop's own events and calls. It gets all of them except log lines, requests meant for the desktop window, script calls and the calls about its own key. From another computer the backend answers only the phone's two connections, from the local network and with the key. They are not encrypted.
 - **Changing the telescope source.** Switching between the real and the simulated telescope restarts the backend. It is refused while work is running.
 
 ## Related pages

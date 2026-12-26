@@ -5,21 +5,25 @@ real app: the same targets, frames, stacks and previews. The real library is
 read and never written. This module makes the copy cheap and safe:
 
 - The databases (``astrometrics.db``, ``astrometrics_log.db``,
-  ``wayfinding.db``, the deep star catalog) are copied with SQLite's online
-  backup call. The source is opened read only, so this is safe while the
-  real app runs. Absolute paths inside the copies that name the real frames
-  or stacks folder are rewritten to the mount point below, so a write that
-  the app plans for an existing row lands in the temporary library, not in
-  the real one.
+  ``frame_checks.db``, ``wayfinding.db``, the deep star catalog) are copied
+  with SQLite's online backup call. The source is opened read only, so this
+  is safe while the real app runs. Absolute paths inside the copies that name
+  the real frames or stacks folder are rewritten to the mount point below, so
+  a write that the app plans for an existing row lands in the temporary
+  library, not in the real one.
 - The frames, stacks and previews are not copied. A ``fuse-overlayfs``
   overlay shows them: the real folders are the read-only lower layer, a
   folder inside the simulator's root is the upper layer that takes every
   write, and the mount point is the library's frames folder.
+- The offline catalog files the user downloaded (`OFFLINE_CATALOG_FOLDERS`)
+  are shown the same way, one overlay each, in the simulator's own cache
+  folder. The databases of cached online answers beside them are not shown:
+  the simulator keeps its own.
 - The settings are a copy of the real settings in which only the library
   paths and the telescope, guiding, remote-transfer and online-solver parts
   are replaced by the simulator's.
 
-`teardown` unmounts the overlay and deletes the upper layer and the database
+`teardown` unmounts the overlays and deletes the upper layer and the database
 copies, and only those, only inside the simulator root. The TPM harness's
 real-snapshot mode uses the same functions.
 
@@ -55,9 +59,17 @@ logger = logging.getLogger(__name__)
 OVERLAY_PROGRAMS = ("fuse-overlayfs", "fusermount3")
 #: Databases in the real image library folder, copied to the same relative
 #: place in the simulator's library folder.
-LIBRARY_DATABASES = ("astrometrics.db", "astrometrics_log.db", "catalogs/deep_star_catalog.db")
+LIBRARY_DATABASES = (
+    "astrometrics.db",
+    "astrometrics_log.db",
+    "frame_checks.db",
+    "catalogs/deep_star_catalog.db",
+)
 #: The one database in the real wayfinding library folder.
 WAYFINDING_DATABASE = "wayfinding.db"
+#: What the app last read from the telescope, such as the filter wheel's slot
+#: names, which the simulated wheel takes over.
+TELESCOPE_OPTIONS = "telescope_options.json"
 #: Small plain files the app reads from the library folder.
 PLAIN_FILES = ("calibration_frames.json",)
 #: Sections of the real settings that the simulator replaces with its own.
@@ -80,6 +92,10 @@ TELESCOPE_SECTIONS = (
 )
 #: Name of the report file in the simulator root.
 REPORT_FILE_NAME = "library_copy.json"
+#: The folders of downloaded catalog files, under ``astrometrics/catalogs``
+#: in the user's cache folder. Without them the app knows fewer object types,
+#: star names and variable stars.
+OFFLINE_CATALOG_FOLDERS = ("bsc", "hipparcos", "iau", "openngc", "skiff", "stellarium", "vsx")
 #: Do not copy more than this many bytes of databases.
 MAXIMUM_COPY_BYTES = 5 * 1024**3
 #: Seconds to wait for an unmount before it is made lazy.
@@ -111,6 +127,66 @@ def overlay_folders(root: Path) -> dict[str, Path]:
         "stacks_work": root / "overlay" / "stacks_work",
         "stacks_mountpoint": root / "library" / "stacks_view",
     }
+
+
+def catalog_overlays(cache_home: Path, root: Path) -> list[dict[str, Path]]:
+    """Name the overlays of the offline catalog folders.
+
+    Parameters
+    ----------
+    cache_home : `pathlib.Path`
+        The user's cache folder.
+    root : `pathlib.Path`
+        The simulator's root folder.
+
+    Returns
+    -------
+    overlays : `list` [`dict` [`str`, `pathlib.Path`]]
+        For each of `OFFLINE_CATALOG_FOLDERS`: the user's folder (``lower``),
+        ``upper`` and ``work`` under ``<root>/overlay``, and the
+        ``mountpoint`` where the simulated app looks for it, under its own
+        ``XDG_CACHE_HOME`` of ``<root>/xdg_cache``.
+    """
+    return [
+        {
+            "lower": cache_home / "astrometrics" / "catalogs" / name,
+            "upper": root / "overlay" / "catalogs" / name / "upper",
+            "work": root / "overlay" / "catalogs" / name / "work",
+            "mountpoint": root / "xdg_cache" / "astrometrics" / "catalogs" / name,
+        }
+        for name in OFFLINE_CATALOG_FOLDERS
+    ]
+
+
+def mount_catalogs(cache_home: Path, root: Path) -> list[str]:
+    """Show the user's offline catalog files to the simulated app.
+
+    A catalog the user does not have is left out, and one that cannot be shown
+    is only logged: the simulator runs without it.
+
+    Parameters
+    ----------
+    cache_home : `pathlib.Path`
+        The user's cache folder.
+    root : `pathlib.Path`
+        The simulator's root folder.
+
+    Returns
+    -------
+    shown : `list` [`str`]
+        The names of the catalogs shown.
+    """
+    shown = []
+    for overlay in catalog_overlays(cache_home, root):
+        if not overlay["lower"].is_dir():
+            continue
+        try:
+            mount_overlay([overlay["lower"]], overlay["upper"], overlay["work"], overlay["mountpoint"])
+        except (SimulationUnavailableError, OSError, subprocess.SubprocessError) as error:
+            logger.warning("The %s catalog is not in the simulator: %s", overlay["lower"].name, error)
+            continue
+        shown.append(overlay["lower"].name)
+    return shown
 
 
 def world_logs_folder(root: Path) -> Path:
@@ -503,6 +579,9 @@ def copy_databases(
         for name, size, count in pool.map(copy_one, present):
             sizes[name] = size
             rewritten += count
+    if (wayfinding / TELESCOPE_OPTIONS).is_file():
+        (root / "wayfinding").mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(wayfinding / TELESCOPE_OPTIONS, root / "wayfinding" / TELESCOPE_OPTIONS)
     for name in PLAIN_FILES:
         if (library / name).is_file():
             # These files hold absolute paths too; read them as text and
@@ -604,7 +683,7 @@ def unmount_overlay(mountpoint: Path) -> bool:
 
 
 def teardown(root: Path) -> bool:
-    """End a library copy: unmount the overlay and delete the temporary files.
+    """End a library copy: unmount the overlays and delete the temporary files.
 
     Deletes only inside `root`: the overlay's upper and work folders, the
     whole ``library`` folder (database copies and every other file the world
@@ -628,6 +707,14 @@ def teardown(root: Path) -> bool:
         if not unmount_overlay(folders[name]):
             logger.error("The overlay at %s is still mounted; nothing was deleted.", folders[name])
             return False
+    # Only the mount points are used here, so the cache folder does not matter.
+    for overlay in catalog_overlays(root, root):
+        mountpoint = overlay["mountpoint"]
+        if not unmount_overlay(mountpoint):
+            logger.error("The overlay at %s is still mounted; nothing was deleted.", mountpoint)
+            return False
+        if mountpoint.is_dir() and not any(mountpoint.iterdir()):
+            mountpoint.rmdir()
     shutil.rmtree(folders["stacks_mountpoint"], ignore_errors=True)
     shutil.rmtree(root / "overlay", ignore_errors=True)
     # Both overlays are unmounted, so everything in the world's library
@@ -793,7 +880,8 @@ def prepare_library_copy(
         ``seconds`` (the whole copy), ``bytes``, ``paths_rewritten``,
         ``paths_mirrored`` (stale stored paths moved into the world),
         ``mounted`` (`True` if there was a real frames folder to overlay),
-        and the real folders used. Also written to
+        ``catalogs`` (the offline catalogs shown), and the real folders used.
+        Also written to
         ``<root>/library_copy.json``.
 
     Raises
@@ -813,7 +901,8 @@ def prepare_library_copy(
     key = None
     if reuse:
         sources = [real.library / name for name in (*LIBRARY_DATABASES, *PLAIN_FILES)]
-        key = kept_key([*sources, real.wayfinding / WAYFINDING_DATABASE], replacements)
+        sources += [real.wayfinding / WAYFINDING_DATABASE, real.wayfinding / TELESCOPE_OPTIONS]
+        key = kept_key(sources, replacements)
     kept = restore_files(root, key) if key else None
     try:
         if kept is not None:
@@ -824,7 +913,8 @@ def prepare_library_copy(
             report["paths_mirrored"] = make_paths_safe(root)
             if key:
                 names = [f"library/{name}" for name in (*LIBRARY_DATABASES, *PLAIN_FILES)]
-                keep_files(root, key, [*names, f"wayfinding/{WAYFINDING_DATABASE}"], report)
+                names += [f"wayfinding/{WAYFINDING_DATABASE}", f"wayfinding/{TELESCOPE_OPTIONS}"]
+                keep_files(root, key, names, report)
     except SimulationUnavailableError:
         teardown(root)
         raise
@@ -843,6 +933,8 @@ def prepare_library_copy(
         teardown(root)
         raise
     report["mounted"] = bool(mounted)
+    cache_home = getattr(real, "cache_home", None)
+    report["catalogs"] = [] if cache_home is None else mount_catalogs(cache_home, root)
     report["seconds"] = round(time.monotonic() - started, 2)
     report["real_frames"] = str(real.frames)
     report["real_stacks"] = str(real.stacks)
@@ -943,6 +1035,69 @@ def nearest_target_name(
         return None
     targets = [(str(target_id), float(ra_deg), float(dec_deg)) for target_id, ra_deg, dec_deg in rows]
     return nearest_target_id(targets, ra_hours, dec_degrees, radius_degrees)
+
+
+#: The lowest altitude, in degrees, of a target a session starts on: high
+#: enough to guide.
+START_MINIMUM_ALTITUDE_DEG = 40.0
+
+
+def start_target(
+    root: Path, latitude_deg: float, meridian_ra_hours: float
+) -> tuple[str, float, float] | None:
+    """Choose the library target a session starts on: one that is up.
+
+    The highest target west of the meridian is chosen, among those that have
+    frames. A western target only sinks, so the mount stays on one side of
+    the pier. Without a western target high enough, the highest of all.
+
+    Parameters
+    ----------
+    root : `pathlib.Path`
+        The simulator's root folder, holding ``library/astrometrics.db``.
+    latitude_deg : `float`
+        The site's latitude.
+    meridian_ra_hours : `float`
+        The right ascension on the meridian now.
+
+    Returns
+    -------
+    target : `tuple` [`str`, `float`, `float`] or `None`
+        The id, right ascension (hours) and declination (degrees), or `None`
+        when no target is above `START_MINIMUM_ALTITUDE_DEG` or the library
+        cannot be read.
+    """
+    database = root / "library" / "astrometrics.db"
+    if not database.is_file():
+        return None
+    try:
+        connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=10)
+        try:
+            rows = connection.execute(
+                "SELECT id, ra_deg, dec_deg FROM targets WHERE ra_deg IS NOT NULL AND dec_deg IS NOT NULL "
+                "AND target_key IN (SELECT target_key FROM frames)"
+            ).fetchall()
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        return None
+    latitude = math.radians(latitude_deg)
+    best: tuple[bool, float, str, float, float] | None = None
+    for target_id, ra_deg, dec_deg in rows:
+        hour_angle = math.radians((meridian_ra_hours * 15.0 - float(ra_deg)) % 360.0)
+        declination = math.radians(float(dec_deg))
+        altitude = math.degrees(
+            math.asin(
+                math.sin(latitude) * math.sin(declination)
+                + math.cos(latitude) * math.cos(declination) * math.cos(hour_angle)
+            )
+        )
+        if altitude < START_MINIMUM_ALTITUDE_DEG:
+            continue
+        found = (hour_angle < math.pi, altitude, str(target_id), float(ra_deg) / 15.0, float(dec_deg))
+        if best is None or found[:2] > best[:2]:
+            best = found
+    return None if best is None else best[2:]
 
 
 def read_report(root: Path) -> dict:

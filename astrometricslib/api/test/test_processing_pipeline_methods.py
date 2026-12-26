@@ -398,7 +398,7 @@ def test_solve_returns_the_center_scale_and_rotation(monkeypatch: pytest.MonkeyP
         def __init__(self, config: object, drivers: object = None) -> None:
             """Accept the configuration and drivers the catalog passes."""
 
-        def process_image(self, path: str) -> tuple[list, object]:
+        def process_image(self, path: str, solve_only: bool = False) -> tuple[list, object]:
             """Record the call and return a made-up solution.
 
             Returns
@@ -406,7 +406,7 @@ def test_solve_returns_the_center_scale_and_rotation(monkeypatch: pytest.MonkeyP
             result : `tuple`
                 No stars, and the made-up solution.
             """
-            calls.append((path, True))
+            calls.append((path, solve_only))
             return [], solved
 
     monkeypatch.setattr(star_identifier, "StarIdentifier", FakeIdentifier)

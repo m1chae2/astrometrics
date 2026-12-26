@@ -25,7 +25,7 @@ from backend.services.infrastructure.handoff_service import HandoffService
 from backend.services.observatory.equipment_service import EquipmentService
 from backend.services.observatory.mosaic_service import MosaicService
 from wayfindinglib.api.observatory import Observatory
-from wayfindinglib.api.planner.packages import PlannerPackages
+from wayfindinglib.api.planner.schedules import PlannerSchedules
 from wayfindinglib.api.planner.sky import PlannerSky
 
 
@@ -40,7 +40,7 @@ def _wayfinder() -> SimpleNamespace:
     """
     observatory = create_autospec(Observatory, instance=True)
     planning = SimpleNamespace(
-        packages=create_autospec(PlannerPackages, instance=True),
+        schedules=create_autospec(PlannerSchedules, instance=True),
         sky=create_autospec(PlannerSky, instance=True),
     )
     astrometrics = SimpleNamespace(
@@ -159,6 +159,17 @@ def test_visibility_passes_end_and_include() -> None:
     }
     with pytest.raises(NotFoundError, match="Nowhere"):
         service.get_visibility([{"id": "Nowhere", "type": "target"}])
+
+
+def test_visible_list_keeps_only_clear_targets_unless_asked_for_all() -> None:
+    """``all_targets`` also lists targets that are not above the horizon."""
+    wayfinder = _wayfinder()
+    wayfinder.planner.sky.get_visibility.return_value = SimpleNamespace(objects=[])
+    service = _stellar_service(wayfinder)
+    service.list_visible_targets()
+    assert wayfinder.planner.sky.get_visibility.call_args.kwargs == {"clear_only": True}
+    service.list_visible_targets(all_targets=True)
+    assert wayfinder.planner.sky.get_visibility.call_args.kwargs == {"clear_only": False}
 
 
 def test_planning_time_is_set_kept_and_cleared() -> None:

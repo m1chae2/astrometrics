@@ -5,7 +5,7 @@
 /**
  * Tells whether the mount's status text says it is tracking the sky.
  *
- * The mount reports "Tracking", "Idle" or "Parked". The app's own default
+ * The mount reports "Tracking", "Slewing", "Idle" or "Parked". The app's own default
  * text is "Not Tracking". A plain search for the word "tracking" would also
  * match "Not Tracking", so that text is ruled out first.
  *

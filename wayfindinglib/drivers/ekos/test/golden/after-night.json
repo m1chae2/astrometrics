@@ -1,0 +1,679 @@
+{
+ "name": "Astrometrics Shutdown Tasks",
+ "description": "Park, wait for the dark frames, then close",
+ "version": "1.0",
+ "tasks": [
+  {
+   "template_id": "dustcap_park",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "wait_timeout": 30
+   }
+  },
+  {
+   "template_id": "mount_park",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "wait_timeout": 60
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "script_execute",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "script_path": "/home/stellarmate/Pictures/.astrometrics-plans/darks/wait-for-darks.sh",
+    "timeout": 3600
+   }
+  },
+  {
+   "template_id": "dome_park",
+   "device": "",
+   "failure_action": 2,
+   "parameters": {
+    "wait_timeout": 120
+   }
+  }
+ ]
+}

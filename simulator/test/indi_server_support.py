@@ -14,13 +14,16 @@ user's own are not read or changed.
 import os
 import shutil
 import subprocess
+import sys
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
+from simulator import mount_driver
 from simulator.errors import GuardError
 from simulator.observatory import (
     choose_free_port,
@@ -38,6 +41,12 @@ CAMERA_DRIVER = "indi_simulator_ccd"
 MOUNT_DEVICE = "Telescope Simulator"
 DOME_DEVICE = "Dome Simulator"
 SIMULATOR_PREFIX = "indi_simulator_"
+
+NEAR_POLE_DEC = 89.0
+"""The declination of the first slew of a mount simulator. It starts at the
+pole, with an hour axis that depends on the time of day. A slew that ends next
+to the pole stays high whatever that axis does, and from there a slew along
+one hour angle only turns the declination axis."""
 
 _PROGRAMS = ("indiserver", "indi_getprop", "indi_setprop", MOUNT_DRIVER, DOME_DRIVER, CAMERA_DRIVER)
 
@@ -204,3 +213,107 @@ def write_settings(root: Path, port: int) -> Path:
     config_path = root / "astrometrics.config.toml"
     config_path.write_text(simulator_config_text(root, port, choose_free_port()), encoding="utf-8")
     return config_path
+
+
+@contextmanager
+def running_real_mount(root: Path) -> Generator[int]:
+    """Run the real mount's driver on simulated motors, with a site.
+
+    The driver never gets another serial port than that of the motors played
+    here, so it cannot reach a mount that is plugged in.
+
+    Parameters
+    ----------
+    root : `pathlib.Path`
+        A temporary folder.
+
+    Yields
+    ------
+    port : `int`
+        The port of the INDI server on this computer. The mount is
+        connected, knows the time and has the site of the settings.
+
+    Notes
+    -----
+    Raises `GuardError` if the driver has another serial port.
+    """
+    program = root / mount_driver.REAL_MOUNT_DRIVER
+    if reason := mount_driver.prepare(root, program):
+        pytest.skip(f"The real mount's driver cannot run: {reason}.")
+    port = choose_free_port()
+    refuse_guarded_port(port)
+    (indi_home(root) / ".indi").mkdir(parents=True)
+    link = mount_driver.motor_port(root)
+    commands = [
+        mount_driver.motor_command(root, sys.executable),
+        ["indiserver", "-p", str(port), "-u", indi_socket_name(root), str(program)],
+    ]
+    running = []
+    try:
+        with (root / "indiserver.log").open("wb") as log:
+            for command, is_up in zip(commands, (link.exists, lambda: is_listening(port)), strict=True):
+                environment = {**os.environ, **indiserver_environment(root)}
+                running.append(
+                    subprocess.Popen(command, env=environment, stdout=log, stderr=subprocess.STDOUT)
+                )
+                _wait(is_up, "The motors or the INDI server did not start.")
+        _wait(lambda: mount_driver.REAL_MOUNT in driver_programs(port), "The driver did not start.")
+        for setting in mount_driver.connection_settings(root):
+            set_property(port, setting)
+        name = f"{mount_driver.REAL_MOUNT}.DEVICE_PORT.PORT"
+        _wait(lambda: read_property(port, name) == str(link), "The driver has another serial port.")
+        set_property(port, f"{mount_driver.REAL_MOUNT}.CONNECTION.CONNECT=On")
+        name = f"{mount_driver.REAL_MOUNT}.CURRENTSTEPPERS.RAStepsCurrent"
+        _wait(lambda: bool(read_property(port, name)), "The driver did not connect to the motors.")
+        moment = f"{datetime.now(UTC):%Y-%m-%dT%H:%M:%S}"
+        set_property(port, f"{mount_driver.REAL_MOUNT}.TIME_UTC.UTC;OFFSET={moment};-7")
+        set_property(port, f"{mount_driver.REAL_MOUNT}.GEOGRAPHIC_COORD.LAT;LONG;ELEV=40;255;1500")
+        yield port
+    finally:
+        for process in reversed(running):
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+
+
+def _wait(condition: Callable[[], bool], problem: str) -> None:
+    """Wait up to 20 seconds.
+
+    Raises
+    ------
+    GuardError
+        With `problem`, if the condition does not come.
+    """
+    deadline = time.monotonic() + 20.0
+    while not condition():
+        if time.monotonic() > deadline:
+            raise GuardError(problem)
+        time.sleep(0.1)
+
+
+def read_property(port: int, name: str) -> str:
+    """Read one element of a device.
+
+    Parameters
+    ----------
+    port : `int`
+        The port of a server started here.
+    name : `str`
+        ``device.property.element``.
+
+    Returns
+    -------
+    value : `str`
+        Empty when it is not there.
+    """
+    refuse_guarded_port(port)
+    reply = subprocess.run(
+        ["indi_getprop", "-h", "127.0.0.1", "-p", str(port), "-t", "2", name],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return reply.stdout.strip().partition("=")[2]

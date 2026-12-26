@@ -280,8 +280,8 @@ export function viewRevisionKey(starKey: string, fullRange: [number, number] | n
 }
 
 /**
- * Names a reference curve for the legend: "Best match F6V", or "Catalog F8V (F7V)" when the star's catalog
- * type differs from the reference drawn for it.
+ * Names a reference curve for the legend: "Best match F6V" or "Catalog type F8V". When the reference drawn
+ * is not of the star's catalog type, it reads "Near catalog type K2II", so only the star's own type is named.
  * @param curve The reference spectrum.
  * @param catalogType The star's catalog spectral type, or an empty string when it has none.
  * @returns The legend label.
@@ -289,7 +289,8 @@ export function viewRevisionKey(starKey: string, fullRange: [number, number] | n
 export function referenceLegendName(curve: StarReferenceSpectrumTransfer, catalogType: string): string {
     if (curve.role === 'best_match') return `Best match ${curve.type}`;
     const shown = catalogType.trim();
-    return shown && shown !== curve.type ? `Catalog ${curve.type} (${shown})` : `Catalog ${curve.type}`;
+    if (shown && shown !== curve.type) return `Near catalog type ${shown}`;
+    return `Catalog type ${curve.type}`;
 }
 
 export const SpectrumViewer: React.FC<Props> = ({

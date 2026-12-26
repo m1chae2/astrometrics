@@ -19,6 +19,7 @@ from wayfindinglib.models.policy.commissioning import CommissioningRun
 from wayfindinglib.models.policy.delegation import DelegationPolicy
 from wayfindinglib.models.policy.safety import SafetyAssessment, SafetyRuleSet
 from wayfindinglib.models.session.live_session_status import LiveSessionStatus
+from wayfindinglib.models.session.night_session import NightSessionState
 from wayfindinglib.models.session.telemetry import (
     GuidingSpectrumAnalysis,
     LiveGuidingStatus,
@@ -47,7 +48,7 @@ class MountControlStatus(BaseModel):
     temperature: str = Field(default="-", description="Ambient temperature the equipment reports, or a dash.")
     humidity: str = Field(default="-", description="Ambient humidity the equipment reports, or a dash.")
     tracking_status: str = Field(
-        alias="trackingStatus", description='Such as "Tracking", "Idle" or "Parked".'
+        alias="trackingStatus", description='Such as "Tracking", "Slewing", "Idle" or "Parked".'
     )
     connection_status: str = Field(default="Disconnected", alias="connectionStatus")
     target_name: str | None = Field(
@@ -77,9 +78,19 @@ class ImagingStatus(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    filter_names: list[str] | None = Field(default=None, description="Filter wheel slot names, in order.")
+    filter_names: list[str] | None = Field(
+        default=None,
+        description="Filter wheel slot names, in order; those last read when the wheel cannot be read.",
+    )
     current_filter: str | None = Field(default=None, description="The filter in the beam now.")
     focuser_position: int | None = Field(default=None, description="Focuser position in steps.")
+    temperature_change_since_focus_c: float | None = Field(
+        default=None,
+        description=(
+            "The focuser temperature now minus the one at the last autofocus that worked, in degrees "
+            "Celsius. `None` when unknown."
+        ),
+    )
     camera_temperature: str | None = Field(
         default=None, description='The sensor temperature, such as "-10.0°C", or a dash if unknown.'
     )
@@ -177,6 +188,9 @@ class ObservatoryStatus(BaseModel):
     safety: SafetyStatus | None = Field(default=None, description="Who may command, and the weather verdict.")
     equipment: EquipmentStatus | None = Field(default=None, description="The equipment in use and the site.")
     remote: RemoteStatus | None = Field(default=None, description="Whether the observatory computer answers.")
+    session: NightSessionState | None = Field(
+        default=None, description="The night that the telescope runs by itself."
+    )
     device_properties: dict[str, dict[str, Any]] | None = Field(
         default=None, description="Device name to every raw INDI value of it. Only when asked for by name."
     )

@@ -8,7 +8,7 @@ Paths are relative to the repository root. The documentation site has seven grou
 
 - [Overview](documentation/introduction/overview.md): what the app produces, the organization of data by target, the pipelines and the documentation sections.
 - [Stored data](documentation/introduction/stored_data.md): targets, frames, stacks, equipment, and the star record that keeps measured values (position, light curve, variability, spectra) apart from catalog values.
-- [Quality checks](documentation/introduction/judging_quality.md): how the software judges the quality of frames and results. Code: astrometricslib/pipelines/shared/quality/, wayfindinglib/analytics/result_quality/.
+- [Quality checks](documentation/introduction/judging_quality.md): how the software judges the quality of frames and results. Code: astrometricslib/pipelines/shared/quality/, wayfindinglib/observatory/performance/.
 
 ## Astronomy basics
 
@@ -70,13 +70,13 @@ Paths are relative to the repository root. The documentation site has seven grou
 
 - [Wayfinding public API](wayfindinglib/api/README.md): `Wayfinder`, its two parts (observatory and planner) and the public modules (`exceptions`, `logs`, `drivers`). Code: wayfindinglib/.
 - [Wayfinding models](wayfindinglib/models/README.md): observations, packages, framing and camera noise.
-- Observation planning. Code: wayfindinglib/api/planner/, wayfindinglib/tasks/planning_tasks/.
-- Observation execution. Code: wayfindinglib/tasks/execution_tasks/.
-- Observatory control, safety and the safe state. Code: wayfindinglib/tasks/control_tasks/, wayfindinglib/drivers/.
-- [Session analysis](wayfindinglib/session_analysis/README.md): guiding and image-quality analysis of past nights.
-- [Result quality](wayfindinglib/analytics/result_quality/README.md): the sky model, the forecast behind the suggestions, the time between exposures and the findings of a night.
+- Observation planning. Code: wayfindinglib/api/planner/, wayfindinglib/observation/planning/.
+- Observation execution. Code: wayfindinglib/observation/execution/.
+- Observatory control, safety and the safe state. Code: wayfindinglib/observatory/control/, wayfindinglib/drivers/.
+- [Session analysis](wayfindinglib/observatory/performance/README.md): guiding and image-quality analysis of past nights.
+- [Result quality](wayfindinglib/observatory/performance/RESULT_QUALITY.md): the sky model, the forecast behind the suggestions, the time between exposures and the findings of a night.
 - [Quality models](wayfindinglib/models/quality/README.md): the shapes of a statement and a rule.
-- [Wayfinding analytics](wayfindinglib/analytics/README.md): which frames belong to which observation, its status, and the suggestions.
+- [What observation and observatory share](wayfindinglib/shared/README.md): which frames belong to which observation, its status, and the suggestions.
 - [Wayfinding data access](wayfindinglib/data_access/README.md): the readers of equipment, policy and site, and the writer of safety limits.
 
 ## Desktop app code

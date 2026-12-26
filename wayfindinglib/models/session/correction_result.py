@@ -10,10 +10,8 @@ anything they produce.
 Per `Wayfinding_Library_Architecture.md` Section 6.10 ("Corrections are
 pure"), computing one of
 these records issues nothing to hardware -- issuing is a separate,
-delegation-gated step layered on top. Each record is recorded through
-the `DivergenceRecord` it contributes to while its capability is
-shadowed, and through `GuidingSample` (pointing/guiding) while
-authoritative.
+delegation-gated step layered on top. Pointing and guiding corrections
+that are issued are recorded through `GuidingSample`.
 """
 
 from pydantic import BaseModel, ConfigDict, Field

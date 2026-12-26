@@ -7,20 +7,28 @@ become the library's objects, that every write announces itself once and a
 refused one not at all, and that a target can be added to tonight twice.
 """
 
+import time
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from astropy import units as u
 from astropy.coordinates import SkyCoord
+from astropy.time import Time
 
 from astrometricslib import AppConfiguration, Target
 from astrometricslib.exceptions import ConflictError, InvalidArgumentError, NotFoundError
 from backend.public_interface import RPC_METHODS, UI_EVENTS
 from backend.routers import rpc_router
+from backend.services.data.stellar_service import StellarService
 from backend.services.observatory.plan_service import PlanService
-from wayfindinglib import ChecklistItem
-from wayfindinglib.analytics.test.frame_library_helpers import FakeLibrary
+from backend.services.observatory.plan_views import label_schedule
+from backend.services.rpc_protocol import serialize_rpc_result
+from wayfindinglib import ExposureRequest
 from wayfindinglib.api.planner import Planner
+from wayfindinglib.observation.planning import planning_context
+from wayfindinglib.shared.test.frame_library_helpers import FakeLibrary
 
 ROWS = [{"frameType": "LIGHT", "filter": "Luminance", "exposureS": 60.0, "count": 5}]
 """One exposure row as the app sends it."""
@@ -61,7 +69,10 @@ def service(tmp_path: object, monkeypatch: pytest.MonkeyPatch) -> PlanService:
     """
     monkeypatch.setattr(AppConfiguration, "_find_config_file", lambda self: tmp_path / "config.toml")
     config = AppConfiguration()
-    config.update_config({"Wayfinding Library": {"path": str(tmp_path / "wayfinding_library")}})
+    config.update_config({
+        "Wayfinding Library": {"path": str(tmp_path / "wayfinding_library")},
+        "Observatory.Location": {"latitude": "40.0", "longitude": "-105.0", "elevation": "0"},
+    })
     library = FakeLibrary({"M 81": [], "M 57": []})
 
     def create(name: str) -> Target:
@@ -88,26 +99,28 @@ def service(tmp_path: object, monkeypatch: pytest.MonkeyPatch) -> PlanService:
 def test_the_methods_and_the_events_are_declared_and_served() -> None:
     """Every plan method is in the public interface and has a handler."""
     methods = {
-        "plan:current_package",
-        "plan:edit_package",
+        "plan:current_schedule",
+        "plan:edit_schedule",
         "plan:add_to_tonight",
+        "plan:arrange_schedule",
+        "plan:get_clouds",
         "plan:list_observations",
         "plan:create_observation",
         "plan:plan_again",
         "plan:edit_observation",
-        "plan:refresh_suggestions",
-        "plan:tick_checklist_item",
     }
     assert {name for name in RPC_METHODS if name.startswith("plan:")} == methods
     assert {name for name in rpc_router._HANDLERS if name.startswith("plan:")} == methods
-    assert all(hasattr(PlanService, rpc_router._HANDLERS[name][1]) for name in methods)
+    # The cloud forecast has a service of its own.
+    of_the_plan = methods - {"plan:get_clouds"}
+    assert all(hasattr(PlanService, rpc_router._HANDLERS[name][1]) for name in of_the_plan)
     assert {"plan:changed", "observations:changed"} <= {event.name for event in UI_EVENTS}
 
 
-def test_reading_tonight_never_makes_a_package(service: PlanService) -> None:
+def test_reading_tonight_never_makes_a_schedule(service: PlanService) -> None:
     """With nothing planned the answer is empty and nothing is stored."""
-    assert service.current_package() is None
-    assert service.wayfinder.planner.packages.query().total == 0
+    assert service.current_schedule() is None
+    assert service.wayfinder.planner.schedules.query().total == 0
     assert service.sockets.events == []
 
 
@@ -116,37 +129,37 @@ def test_a_target_is_added_to_tonight_and_then_again(service: PlanService) -> No
     observation = service.create_observation("M 81", ROWS, dither={"enabled": True, "everyNFrames": 2})
     assert service.sockets.kinds() == [("observations:changed", "created")]
 
-    package = service.add_to_tonight(observation.id)
-    assert [item.id for item in package.observations] == [observation.id]
+    schedule = service.add_to_tonight(observation.id)
+    assert [item.id for item in schedule.observations] == [observation.id]
     assert service.sockets.kinds() == [
         ("plan:changed", ["observations_changed"]),
         ("observations:changed", "planned"),
     ]
 
-    package = service.add_to_tonight(observation.id)
-    first, second = package.observations
+    schedule = service.add_to_tonight(observation.id)
+    first, second = schedule.observations
     assert first.id != second.id
     assert first.plan == second.plan
-    assert service.current_package().id == package.id
+    assert service.current_schedule().id == schedule.id
 
 
-def test_the_package_is_reordered_and_cut(service: PlanService) -> None:
-    """The list of ids is the new package; an unknown id is refused."""
+def test_the_schedule_is_reordered_and_cut(service: PlanService) -> None:
+    """The list of ids is the new schedule; an unknown id is refused."""
     for name in ("M 81", "M 57"):
-        package = service.add_to_tonight(service.create_observation(name, ROWS).id)
-    first, second = (item.id for item in package.observations)
-    package = service.edit_package(package.id, [second, first], package.revision)
-    assert [item.id for item in package.observations] == [second, first]
+        schedule = service.add_to_tonight(service.create_observation(name, ROWS).id)
+    first, second = (item.id for item in schedule.observations)
+    schedule = service.edit_schedule(schedule.night, [second, first], schedule.revision)
+    assert [item.id for item in schedule.observations] == [second, first]
     service.sockets.kinds()
-    package = service.edit_package(package.id, [second], package.revision)
+    schedule = service.edit_schedule(schedule.night, [second], schedule.revision)
     assert service.sockets.kinds() == [
         ("plan:changed", ["observations_changed"]),
         ("observations:changed", "edited"),
     ]
     with pytest.raises(NotFoundError):
-        service.edit_package(package.id, [first])
+        service.edit_schedule(schedule.night, [first])
     with pytest.raises(NotFoundError):
-        service.edit_package("gone", [])
+        service.edit_schedule("2000-01-01", [])
 
 
 def test_an_observation_is_edited_and_deleted(service: PlanService) -> None:
@@ -205,35 +218,253 @@ def test_a_catalog_name_becomes_a_target(service: PlanService) -> None:
     assert "Nowhere" not in service.wayfinder.astrometrics.frames_by_target
 
 
-def test_a_checklist_item_is_ticked(service: PlanService) -> None:
-    """The tick is stored and announced; a bad time or item is refused."""
-    package = service.add_to_tonight(service.create_observation("M 81").id)
-    package = service.wayfinder.planner.packages.update(package, checklist=[ChecklistItem(rule="flats")])
-    item_id = package.checklist[0].item_id
-    service.sockets.events.clear()
-
-    ticked = service.tick_checklist_item(package.id, item_id, package.revision, note="Done")
-    assert ticked.checklist[0].ticked_at is not None
-    assert ticked.checklist[0].note == "Done"
-    assert service.sockets.kinds() == [("plan:changed", ["checklist_ticked"])]
-    with pytest.raises(NotFoundError):
-        service.tick_checklist_item(package.id, "gone")
-    with pytest.raises(InvalidArgumentError):
-        service.tick_checklist_item(package.id, item_id, ticked_at="yesterday")
-
-
-def test_refresh_suggestions_hands_the_targets_to_the_worker(service: PlanService) -> None:
-    """With a worker the refresh starts; without one it says so."""
-    assert service.refresh_suggestions() == {"started": False}
-    asked: list[Any] = []
-    service._refresh_worker = SimpleNamespace(request=asked.append)
-    assert service.refresh_suggestions(["M 81"]) == {"started": True}
-    assert asked == [["M 81"]]
-
-
 def test_the_reply_leaves_the_frames_out(service: PlanService) -> None:
     """A reply carries the counts; the frames are read with the target."""
     observation = service.create_observation("M 81", ROWS)
     reply = observation.model_dump(mode="json")
     assert "frames" not in reply
     assert reply["plan"]["exposure_s"] == pytest.approx(300.0)
+
+
+@pytest.mark.parametrize(
+    ("status", "reason", "label"),
+    [
+        ("incomplete", "Alignment failure", "Alignment failure"),
+        ("incomplete", "Focus failure", "Focus failure"),
+        ("incomplete", "Guiding failure", "Guiding failure"),
+        ("incomplete", "Failed", "Failed"),
+        (
+            "incomplete",
+            "No filter",
+            "No filter",
+        ),
+        ("incomplete", "Too low", "Too low"),
+        ("incomplete", "Left out", "Left out"),
+        ("incomplete", "Skipped", "Skipped"),
+        ("incomplete", "The night ended after 1 of 8 exposures.", None),
+        ("complete", "Every planned exposure was taken.", None),
+    ],
+)
+def test_each_reply_says_why_a_target_was_left(
+    service: PlanService, status: str, reason: str, label: str | None
+) -> None:
+    """The label is sent with the observation, also inside a schedule."""
+    added = service.add_to_tonight(service.create_observation("M 57").id).observations[0]
+    record = added.model_copy(update={"status": status, "reason": reason})
+    schedule = service.current_schedule()
+    changed = label_schedule(schedule.model_copy(update={"observations": [record]}))
+
+    sent = serialize_rpc_result(changed)["observations"][0]
+
+    assert sent["left_out_label"] == label
+    assert serialize_rpc_result(service.list_observations())[0]["left_out_label"] is None
+
+
+@pytest.fixture
+def before_dusk(monkeypatch: pytest.MonkeyPatch) -> datetime:
+    """Hold the clock at an afternoon; after dawn nothing can be planned.
+
+    Returns
+    -------
+    now : `datetime`
+        The time the planner reads.
+    """
+    now = datetime(2026, 12, 25, 22, 0, tzinfo=UTC)
+    monkeypatch.setattr(planning_context, "utc_now", lambda: now)
+    monkeypatch.setattr(time, "time", now.timestamp)
+    return now
+
+
+@pytest.mark.usefixtures("before_dusk")
+def test_tonight_waits_for_darkness(service: PlanService) -> None:
+    """The expected start comes from the library's Sun and target altitudes."""
+    service.wayfinder.astrometrics.targets.get = lambda name: Target(
+        id=name, sky=SkyCoord(10.0, 41.0, unit="deg")
+    )
+    exposure = {"frameType": "LIGHT", "filter": "Luminance", "exposureS": 60, "count": 10}
+    observation = service.create_observation("M 81", exposures=[exposure])
+
+    (member,) = service.add_to_tonight(observation.id).observations
+
+    times = service.night_times()
+    assert member.expected_end_utc > member.expected_start_utc
+    # The exact dark time, or later where the target is not yet up.
+    dark = times.get("dark_starts_utc")
+    assert dark is None or member.expected_start_utc >= dark - timedelta(seconds=1)
+
+
+def test_tonight_carries_the_nights_times(service: PlanService) -> None:
+    """Sunset, full darkness and sunrise come in order from the library."""
+    service.add_to_tonight(service.create_observation("M 81").id)
+
+    schedule = service.current_schedule()
+
+    assert schedule.sunset_utc < schedule.dark_starts_utc < schedule.dark_ends_utc < schedule.sunrise_utc
+
+
+@pytest.mark.parametrize("hour", range(0, 24, 3))
+def test_the_night_is_whole_at_any_hour_in_any_time_zone(
+    service: PlanService, monkeypatch: pytest.MonkeyPatch, hour: int
+) -> None:
+    """The night follows the Sun at the telescope, not this computer."""
+    monkeypatch.setenv("TZ", "Pacific/Auckland" if hour % 2 else "UTC")
+    if hasattr(time, "tzset"):
+        time.tzset()
+    now = datetime(2026, 12, 25, hour, 50, tzinfo=UTC)
+
+    monkeypatch.setattr(planning_context, "utc_now", lambda: now)
+    monkeypatch.setattr(time, "time", now.timestamp)
+
+    times = service.night_times()
+
+    order = [times[name] for name in ("sunset_utc", "dark_starts_utc", "dark_ends_utc", "sunrise_utc")]
+    assert order == sorted(order)
+    assert now < order[-1] < now + timedelta(hours=25)
+    assert order[-1] - order[0] < timedelta(hours=16)
+    monkeypatch.undo()
+    if hasattr(time, "tzset"):
+        time.tzset()
+
+
+def test_tonight_merges_the_darks_and_names_what_is_missing(service: PlanService) -> None:
+    """Equal dark rows of two targets are one, with the larger count."""
+    light = {"frameType": "LIGHT", "filter": "Luminance", "exposureS": 60, "count": 5}
+    for name, count in (("M 81", 10), ("M 57", 20)):
+        dark = {"frameType": "DARK", "exposureS": 60, "count": count}
+        service.add_to_tonight(service.create_observation(name, exposures=[light, dark]).id)
+
+    schedule = service.current_schedule()
+
+    assert [(row.exposure_s, row.count, row.frames_taken) for row in schedule.night_darks] == [(60.0, 20, 0)]
+    assert {item.calibration_label for item in schedule.observations} <= {None, "No L flats"}
+
+
+def test_each_listed_time_says_how_it_lies_in_the_dark(service: PlanService) -> None:
+    """The finished facts for the words, worked out with the real planner."""
+    stellar = StellarService.__new__(StellarService)
+    stellar._wayfinder, stellar._dark_kept = service.wayfinder, None
+    report = service.wayfinder.planner.sky.get_visibility([
+        Target(id="up", sky=SkyCoord(0.0, 89.0, unit="deg")),
+        Target(id="never", sky=SkyCoord(0.0, -89.0, unit="deg")),
+    ])
+    entries = stellar._with_night_kind([entry.model_dump(mode="json") for entry in report.objects])
+    assert [entry["observable_kind"] for entry in entries] == ["all_night", "not_tonight"]
+
+
+@pytest.mark.usefixtures("before_dusk")
+def test_a_target_twice_in_a_row_has_one_setup(service: PlanService) -> None:
+    """The second card follows the first; a later visit is set up again."""
+    service.wayfinder.astrometrics.targets.get = lambda name: Target(
+        id=name, sky=SkyCoord(10.0, 80.0, unit="deg")
+    )
+    light = {"frameType": "LIGHT", "filter": "Luminance", "exposureS": 60, "count": 5}
+    for name in ("M 81", "M 81", "M 57", "M 81"):
+        service.add_to_tonight(service.create_observation(name, exposures=[light]).id)
+
+    schedule = service.current_schedule()
+
+    first, second = schedule.observations[:2]
+    assert second.expected_start_utc == first.expected_end_utc
+    assert [event.kind for event in schedule.night_events].count("setup") == 3
+
+
+def test_tonight_carries_the_moon_and_the_meridian_flip(service: PlanService, before_dusk: datetime) -> None:
+    """The night has its Moon, and a target crossing the meridian its flip."""
+    night = service.night_times()
+    crossing = max(before_dusk, night["dark_starts_utc"]) + timedelta(minutes=90)
+    location = service.wayfinder.planner.sky.get_visibility([]).site
+    ra_deg = Time(crossing).sidereal_time("apparent", longitude=location.longitude_deg * u.deg).deg
+    service.wayfinder.astrometrics.targets.get = lambda name: Target(
+        id=name, sky=SkyCoord(ra_deg, 80.0, unit="deg")
+    )
+    light = {"frameType": "LIGHT", "filter": "Luminance", "exposureS": 60, "count": 180}
+    service.add_to_tonight(service.create_observation("M 81", exposures=[light]).id)
+
+    schedule = service.current_schedule()
+
+    moon = schedule.moon
+    assert 0.0 <= moon.illumination_percent <= 100.0
+    assert moon.up_at_sunset in (True, False)
+    assert schedule.observations[0].moon_is_close in (True, False)
+    for moment in (moon.rise_utc, moon.set_utc):
+        assert moment is None or schedule.sunset_utc < moment < schedule.sunrise_utc
+    (member,) = schedule.observations
+    assert 0.0 <= member.moon_distance_deg <= 180.0
+    (event,) = [event for event in schedule.night_events if event.kind == "target"]
+    delay = event.meridian_flip_utc - crossing
+    assert timedelta(0) < delay < timedelta(minutes=20)
+
+
+def test_the_moon_is_given_with_nothing_planned(service: PlanService) -> None:
+    """No schedule and no observation are needed, and it is worked out once."""
+    assert service.current_schedule() is None
+
+    moon = service.night_moon()
+
+    assert 0.0 <= moon.illumination_percent <= 100.0
+    times = service.night_times()
+    assert moon.rise_utc is None or times["sunset_utc"] < moon.rise_utc < times["sunrise_utc"]
+    assert service.night_moon() == moon
+
+
+def test_a_screen_gets_no_sentence_about_an_observation(service: PlanService) -> None:
+    """Only what a chip's label needs goes out."""
+    observation = service.create_observation("M 81")
+    for reason, sent in (
+        ("Every observation is complete.", ""),
+        ("Waiting for download. Skipped by you.", "Waiting for download. Skipped by you."),
+        ("Too low", "Too low"),
+    ):
+        made = observation.model_copy(update={"reason": reason})
+        assert made.reason == reason
+        assert made.model_dump()["reason"] == sent
+
+
+def test_the_words_counted_are_those_of_the_observation_being_taken(service: PlanService) -> None:
+    """Not those of an earlier one of the same target that night."""
+    since = datetime(2026, 12, 26, 3, tzinfo=UTC)
+
+    def frame(minutes: int, verdict: str | None) -> SimpleNamespace:
+        """Make a frame with a word.
+
+        Returns
+        -------
+        frame : `SimpleNamespace`
+            The parts that are read.
+        """
+        return SimpleNamespace(
+            capture=SimpleNamespace(started_at=since + timedelta(minutes=minutes)),
+            quality=SimpleNamespace(verdict=verdict),
+        )
+
+    frames = [frame(-30, "clouded"), frame(0, "good"), frame(5, "clouded"), frame(10, None)]
+    service.wayfinder.astrometrics.targets.get = lambda name: SimpleNamespace(frames=frames)
+    running = SimpleNamespace(
+        status="running", target_id="M 81", captured=SimpleNamespace(started_at=since), frame_verdicts={}
+    )
+    earlier = SimpleNamespace(status="complete", target_id="M 81", captured=None, frame_verdicts={})
+
+    service._count_verdicts([earlier, running])
+
+    assert (earlier.frame_verdicts, running.frame_verdicts) == ({}, {"good": 1, "clouded": 1})
+
+
+@pytest.mark.parametrize(
+    ("taken_with", "planned_again"),
+    [(["None", "None"], []), (["None", "Luminance"], ["Luminance"])],
+    ids=["no filter", "mixed"],
+)
+def test_a_past_night_is_planned_again_without_the_filters_that_are_gone(
+    service: PlanService, taken_with: list[str], planned_again: list[str]
+) -> None:
+    """Planning it again never fails over a filter."""
+    earlier = service.create_observation(
+        "M 81", exposures=[{**ROWS[0], "filter": name} for name in taken_with]
+    )
+    row = ExposureRequest(**ROWS[0])
+    service._available_filters = lambda: [row.filter]
+    service.wayfinder.planner._context.config.update_config({"Observatory.Filters": {"available": "L"}})
+
+    again = service.plan_again(earlier.id)
+
+    assert [item.filter.value for item in again.plan.exposures] == planned_again

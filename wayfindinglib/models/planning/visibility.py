@@ -9,10 +9,19 @@ crossings, and when it is clear of the horizon limit and the sky is
 fully dark. The span reply also describes the night itself: twilight,
 the dark hours and the Moon.
 
+`observable_from` and `observable_until` say when an object is within the
+limits: above 0 degrees, above the horizon zone at its azimuth, and between
+the telescope's minimum and maximum altitude when those are on. When both
+are None the object is either within them for the whole next 24 hours or
+never. It is within them when `clear` is true and `altitude_deg` is between
+the telescope's limits; otherwise it is never within them.
+
 All angles are in degrees. Times are ISO 8601 text in the offset the
 caller chose; rise, set and transit at the start moment are UTC times of
 day (``HH:MM:SS``), or ``"Circumpolar"`` / ``"Never Rises"``.
 """
+
+from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -114,6 +123,21 @@ class ObjectVisibility(BaseModel):
     rise_utc: str = Field(description='UTC time of day it rises, or "Circumpolar" or "Never Rises".')
     set_utc: str = Field(description='UTC time of day it sets, or "Circumpolar" or "Never Rises".')
     transit_utc: str = Field(description="UTC time of day it crosses the meridian.")
+    observable_from: datetime | None = Field(
+        default=None,
+        description=(
+            "When it can first be observed in the dark of this night, or by day of the coming one: within "
+            "the telescope's altitude limits, in UTC with its time zone. The start of the dark, or the "
+            "start moment in the dark, when it can be observed from then. None when not at all."
+        ),
+    )
+    observable_until: datetime | None = Field(
+        default=None,
+        description=(
+            "When that time ends, in UTC with its time zone; the end of the dark when it lasts so long. "
+            "Of two such times in one night, the longer one is given. None when it cannot be observed."
+        ),
+    )
     meridian: MeridianStatus | None = Field(
         default=None, description='Hour angle and flip status. Filled with include=["meridian"].'
     )

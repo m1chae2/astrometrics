@@ -1,23 +1,28 @@
 import React from 'react';
 import { Button } from '../../common/components/Button';
-import { Slider } from '../../common/components/Slider';
 // Styles handled by panels.css
 
-/** The slew rate the slider starts at, until the parent says otherwise. */
+/** The names of the slew rates, slowest first. The place in the list is the rate the mount is given. */
+export const SLEW_RATES = ['Slowest', 'Slow', 'Fast', 'Fastest'] as const;
+
+/** The slew rate that is on, until the parent says otherwise. */
 export const DEFAULT_SLEW_RATE = 2;
 
 export interface DirectionalControlProps {
-    onStop: () => void;
+    /** Stops the mount. Give back the command's promise, so STOP shows that it is under way. */
+    onStop: () => unknown;
     onStartMove: (direction: string) => void;
     onStopMove: (direction: string) => void;
     onSetSlewRate: (rate: number) => void;
     /**
-     * The slew rate the slider shows. The parent keeps it, so it survives the
+     * The slew rate that is on. The parent keeps it, so it survives the
      * Manual tab being closed and opened again.
      */
     slewRate?: number;
     /** True when the app may not command the mount. Every control is then disabled. */
     disabled?: boolean;
+    /** Whether STOP alone is off. It follows `disabled` when left out. */
+    stopDisabled?: boolean;
 }
 
 /**
@@ -28,7 +33,7 @@ export interface DirectionalControlProps {
  * movement relative to press duration. A move never outlives the pad: it stops
  * when the pointer is released anywhere, when the window loses focus, and when
  * the pad is removed from the screen.
- * The 3x3 pad is compact and the slew-speed slider sits directly under it, as wide as the pad.
+ * The 3x3 pad is compact and the slew speeds sit under it.
  */
 export const DirectionalControl: React.FC<DirectionalControlProps> = ({
     onStop,
@@ -36,7 +41,8 @@ export const DirectionalControl: React.FC<DirectionalControlProps> = ({
     onStopMove,
     onSetSlewRate,
     slewRate = DEFAULT_SLEW_RATE,
-    disabled = false
+    disabled = false,
+    stopDisabled = disabled
 }) => {
     const [activeDirection, setActiveDirection] = React.useState<string | null>(null);
     // The newest move and stop callbacks, so the cleanup below never uses old ones.
@@ -78,12 +84,6 @@ export const DirectionalControl: React.FC<DirectionalControlProps> = ({
 
     // Closing the Manual tab (or switching display) while a move is held stops the mount.
     React.useEffect(() => stopActiveMove, [stopActiveMove]);
-
-    const handleRateChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-        if (disabled) return;
-        const value = parseInt(event.target.value, 10);
-        onSetSlewRate(value);
-    };
 
     return (
         <div id="manual-guide-controls" className="navigator navigator--side">
@@ -160,13 +160,14 @@ export const DirectionalControl: React.FC<DirectionalControlProps> = ({
                     variant="ghost"
                     id="btn-manual-stop"
                     className="navigator__stop"
-                    disabled={disabled}
-                    aria-disabled={disabled}
+                    repeatable
+                    disabled={stopDisabled}
+                    aria-disabled={stopDisabled}
                     onClick={() => {
-                        if (disabled) return;
+                        if (stopDisabled) return false;
                         activeDirectionRef.current = null;
                         setActiveDirection(null);
-                        onStop();
+                        return onStop();
                     }}
                 >
                     STOP
@@ -241,23 +242,21 @@ export const DirectionalControl: React.FC<DirectionalControlProps> = ({
                 </Button>
             </div>
 
-            <div id="slew-speed-control" className="slew-rate">
+            <div className="slew-rate" role="group" aria-labelledby="label-slew-speed">
                 <span id="label-slew-speed" className="slew-rate__title">Slew speed</span>
-                <div className="slew-rate__track">
-                    <span id="label-slew-min" className="slew-rate__end">Min</span>
-                    <Slider
-                        id="input-slew-rate-slider"
-                        aria-labelledby="label-slew-speed"
-                        min="0"
-                        max="3"
-                        step="1"
-                        value={slewRate}
-                        onChange={handleRateChange}
-                        disabled={disabled}
-                        aria-disabled={disabled}
-                        className="slew-rate__slider"
-                    />
-                    <span id="label-slew-max" className="slew-rate__end">Max</span>
+                <div className="slew-rate__choices">
+                    {SLEW_RATES.map((name, rate) => (
+                        <Button
+                            key={name}
+                            size="small"
+                            variant={rate === slewRate ? 'default' : 'secondary'}
+                            pressed={rate === slewRate}
+                            disabled={disabled}
+                            onClick={() => onSetSlewRate(rate)}
+                        >
+                            {name}
+                        </Button>
+                    ))}
                 </div>
             </div>
         </div>

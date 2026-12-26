@@ -79,9 +79,10 @@ describe('Safety limits form', () => {
         renderPanel();
         expect(((await screen.findByLabelText('Minimum altitude')) as HTMLInputElement).value).toBe('25');
         expect((screen.getByLabelText('Maximum altitude') as HTMLInputElement).value).toBe('85');
-        expect((screen.getByLabelText('Enable altitude limits') as HTMLInputElement).checked).toBe(true);
+        expect(screen.queryByLabelText('Enable altitude limits')).toBeNull();
         expect(screen.getAllByText('Telescope: Refractor').length).toBeGreaterThan(0);
-        expect((screen.getByLabelText('Enable hour angle limit') as HTMLInputElement).checked).toBe(false);
+        expect((screen.getByLabelText('Maximum hour angle') as HTMLInputElement).value).toBe('');
+        expect(screen.queryByRole('checkbox')).toBeNull();
         expect((screen.getByLabelText('Meridian flip after transit') as HTMLInputElement).value).toBe('5');
         expect(screen.getByText('hours')).toBeTruthy();
         // The flip field is stored in degrees, so its unit is degrees.
@@ -100,12 +101,12 @@ describe('Safety limits form', () => {
     /** An edit in the Hour angle group counts as a change and is sent. */
     it('enables Apply for an Hour angle edit and sends it', async () => {
         renderPanel();
-        fireEvent.change(await screen.findByLabelText('Meridian flip after transit'), { target: { value: '9' } });
+        fireEvent.change(await screen.findByLabelText('Maximum hour angle'), { target: { value: '9' } });
         const apply = screen.getAllByRole('button', { name: 'Apply safety limits' })[0] as HTMLButtonElement;
         expect(apply.disabled).toBe(false);
         fireEvent.click(apply);
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('observatory:set_active_telescope',
-            expect.objectContaining({ limits: expect.objectContaining({ flip_hour_angle_deg: 9 }) })));
+            expect.objectContaining({ limits: expect.objectContaining({ max_hour_angle_hours: 9 }) })));
     });
 
     /** A new read replaces what the user typed. */
@@ -134,8 +135,6 @@ describe('Safety limits form', () => {
                 min_altitude_deg: 30,
                 max_altitude_deg: 85,
                 hour_angle_limits_enabled: false,
-                max_hour_angle_hours: 3,
-                flip_hour_angle_deg: 5,
             },
         }));
         await waitFor(() => expect(emitToastMock).toHaveBeenCalled());
@@ -152,7 +151,7 @@ describe('Safety limits form', () => {
             throw new Error('Minimum altitude must be below maximum altitude');
         });
         renderPanel();
-        fireEvent.change(await screen.findByLabelText('Minimum altitude'), { target: { value: '95' } });
+        fireEvent.change(await screen.findByLabelText('Minimum altitude'), { target: { value: '40' } });
         fireEvent.click(screen.getAllByRole('button', { name: 'Apply safety limits' })[0]);
         const alert = (await screen.findAllByRole('alert'))[0];
         expect(alert.textContent).toContain('must be below maximum');
@@ -168,6 +167,127 @@ describe('Safety limits form', () => {
         expect(apply.disabled).toBe(true);
         expect(apply.getAttribute('aria-disabled')).toBe('true');
         expect((screen.getByLabelText('Minimum altitude') as HTMLInputElement).value).toBe('25');
+    });
+});
+
+describe('Meridian flip field', () => {
+    /** Ekos holds this setting, so the app shows it and never sends it. */
+    it('is read only and left out of a save', async () => {
+        renderPanel();
+        const field = (await screen.findByLabelText('Meridian flip after transit')) as HTMLInputElement;
+        expect(field.value).toBe('5');
+        expect(field.readOnly).toBe(true);
+        fireEvent.change(screen.getByLabelText('Minimum altitude'), { target: { value: '31' } });
+        fireEvent.click(screen.getAllByRole('button', { name: 'Apply safety limits' })[0]);
+        await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('observatory:set_active_telescope',
+            { telescope_id: 't1', limits: expect.not.objectContaining({ flip_hour_angle_deg: expect.anything() }) }));
+    });
+});
+
+describe('Altitude fields', () => {
+    /** Makes the backend answer with the saved telescope, changed as given. */
+    function answerWith(changes: Partial<typeof savedTelescope>) {
+        callBackendMock.mockImplementation(async (method: string) =>
+            method === 'observatory:get_active_telescope' ? { ...savedTelescope, ...changes } : true);
+    }
+
+    /** Reads the two altitude fields. */
+    async function fields() {
+        const minimum = (await screen.findByLabelText('Minimum altitude')) as HTMLInputElement;
+        return { minimum, maximum: screen.getByLabelText('Maximum altitude') as HTMLInputElement };
+    }
+
+    it.each([
+        ['the limits are off', { altitude_limits_enabled: false }, '', ''],
+        ['they are saved as the whole sky', { min_altitude_deg: -90, max_altitude_deg: 90 }, '', ''],
+        ['only the minimum is 0', { min_altitude_deg: 0, max_altitude_deg: 90 }, '0', ''],
+    ])('shows an empty field for no limit when %s', async (_, changes, expectedMinimum, expectedMaximum) => {
+        answerWith(changes);
+        renderPanel();
+        const { minimum, maximum } = await fields();
+        expect(minimum.value).toBe(expectedMinimum);
+        expect(maximum.value).toBe(expectedMaximum);
+    });
+
+    it.each([
+        ['both empty', '', '', false, -90, 90],
+        ['only a minimum', '30', '', true, 30, 90],
+        ['only a maximum', '', '70', true, -90, 70],
+        ['both set', '30', '70', true, 30, 70],
+    ])('saves %s', async (_, minimumText, maximumText, enabled, savedMinimum, savedMaximum) => {
+        renderPanel();
+        const { minimum, maximum } = await fields();
+        fireEvent.change(minimum, { target: { value: minimumText } });
+        fireEvent.change(maximum, { target: { value: maximumText } });
+        fireEvent.click(screen.getAllByRole('button', { name: 'Apply safety limits' })[0]);
+        await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('observatory:set_active_telescope', {
+            telescope_id: 't1',
+            limits: expect.objectContaining({
+                altitude_limits_enabled: enabled, min_altitude_deg: savedMinimum, max_altitude_deg: savedMaximum,
+            }),
+        }));
+    });
+
+    it.each([
+        ['the minimum is above the maximum', '80', '70'],
+        ['they are equal', '40', '40'],
+        ['one is out of range', '', '95'],
+    ])('refuses to save when %s', async (_, minimumText, maximumText) => {
+        renderPanel();
+        const { minimum, maximum } = await fields();
+        fireEvent.change(minimum, { target: { value: minimumText } });
+        fireEvent.change(maximum, { target: { value: maximumText } });
+        const apply = screen.getAllByRole('button', { name: 'Apply safety limits' })[0] as HTMLButtonElement;
+        expect(apply.disabled).toBe(true);
+        expect(screen.getAllByText(/minimum below the maximum/).length).toBeGreaterThan(0);
+    });
+});
+
+describe('Hour angle field', () => {
+    /** Clicks Apply and gives the limits that were sent. */
+    async function applied() {
+        fireEvent.click(screen.getAllByRole('button', { name: 'Apply safety limits' })[0]);
+        await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
+            'observatory:set_active_telescope', expect.anything()));
+        return callBackendMock.mock.calls.find(([method]) => method === 'observatory:set_active_telescope')![1].limits;
+    }
+
+    it('shows the saved number only while the limit is on, and empty turns it off', async () => {
+        callBackendMock.mockImplementation(async (method: string) => method === 'observatory:get_active_telescope'
+            ? { ...savedTelescope, hour_angle_limits_enabled: true } : true);
+        renderPanel();
+        const field = (await screen.findByLabelText('Maximum hour angle')) as HTMLInputElement;
+        expect(field.value).toBe('3');
+        fireEvent.change(field, { target: { value: '' } });
+        const limits = await applied();
+        expect(limits.hour_angle_limits_enabled).toBe(false);
+        expect(limits).not.toHaveProperty('max_hour_angle_hours');
+    });
+
+    it.each(['Minimum altitude', 'Maximum altitude', 'Maximum hour angle'])(
+        'does not take a mistyped %s for an empty one, which would turn the limit off', async (label) => {
+            renderPanel();
+            const field = (await screen.findByLabelText(label)) as HTMLInputElement;
+            fireEvent.change(field, { target: { value: '5' } });
+            // A browser reports text such as "3e" as empty and marks it as bad input.
+            Object.defineProperty(field, 'validity', { configurable: true, value: { badInput: true } });
+            fireEvent.change(field, { target: { value: '' } });
+            expect(screen.getAllByText('Enter a number, or leave the field empty for no limit.').length).toBeGreaterThan(0);
+            const apply = screen.getAllByRole('button', { name: 'Apply safety limits' })[0] as HTMLButtonElement;
+            expect(apply.disabled).toBe(true);
+        });
+
+    it('saves a number as a limit that is on', async () => {
+        renderPanel();
+        fireEvent.change(await screen.findByLabelText('Maximum hour angle'), { target: { value: '4' } });
+        expect(await applied()).toMatchObject({ hour_angle_limits_enabled: true, max_hour_angle_hours: 4 });
+    });
+
+    it.each(['0', '13'])('refuses to save %s hours', async (hours) => {
+        renderPanel();
+        fireEvent.change(await screen.findByLabelText('Maximum hour angle'), { target: { value: hours } });
+        const apply = screen.getAllByRole('button', { name: 'Apply safety limits' })[0] as HTMLButtonElement;
+        expect(apply.disabled).toBe(true);
     });
 });
 
@@ -231,7 +351,7 @@ describe('Telescope Control panel tabs', () => {
         const names = screen.getAllByRole('tab').map((tab) => tab.textContent);
         expect(names).toEqual(['Mount', 'Manual', 'Limits']);
         expect(screen.getByRole('tab', { name: 'Mount' }).getAttribute('aria-selected')).toBe('true');
-        expect(screen.getByRole('button', { name: 'PARK' })).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Park' })).toBeTruthy();
     });
 
     /** The Limits tab shows all four sections, the telescope and one Apply button. */
@@ -250,21 +370,21 @@ describe('Telescope Control panel tabs', () => {
         renderMergedPanel();
         fireEvent.click(screen.getByRole('tab', { name: 'Limits' }));
         fireEvent.change(await screen.findByLabelText('Minimum altitude'), { target: { value: '30' } });
-        fireEvent.change(screen.getByLabelText('Meridian flip after transit'), { target: { value: '9' } });
+        fireEvent.change(screen.getByLabelText('Maximum hour angle'), { target: { value: '9' } });
         fireEvent.click(screen.getByRole('tab', { name: 'Mount' }));
         fireEvent.click(screen.getByRole('tab', { name: 'Limits' }));
         expect((screen.getByLabelText('Minimum altitude') as HTMLInputElement).value).toBe('30');
         fireEvent.click(screen.getByRole('button', { name: 'Apply safety limits' }));
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('observatory:set_active_telescope', {
             telescope_id: 't1',
-            limits: expect.objectContaining({ min_altitude_deg: 30, flip_hour_angle_deg: 9 }),
+            limits: expect.objectContaining({ min_altitude_deg: 30, max_hour_angle_hours: 9 }),
         }));
     });
 
     /** The Mount tab no longer shows a limits summary line. */
     it('shows no limits summary on the Mount tab', async () => {
         renderMergedPanel();
-        await screen.findByRole('button', { name: 'PARK' });
+        await screen.findByRole('button', { name: 'Park' });
         expect(screen.queryByText(/^Limits:/)).toBeNull();
     });
 
@@ -272,12 +392,12 @@ describe('Telescope Control panel tabs', () => {
     it('greys the live controls on every tab when commands are off', async () => {
         renderMergedPanel(true);
         expect(screen.getAllByRole('button', { name: 'Why unavailable?' })).toHaveLength(1);
-        expect((screen.getByRole('button', { name: 'PARK' }) as HTMLButtonElement).disabled).toBe(true);
+        expect((screen.getByRole('button', { name: 'Park' }) as HTMLButtonElement).disabled).toBe(true);
         fireEvent.click(screen.getByRole('tab', { name: 'Limits' }));
         expect((screen.getByLabelText('Alignment Accuracy') as HTMLInputElement).disabled).toBe(true);
         expect(((await screen.findByRole('button', { name: 'Apply safety limits' })) as HTMLButtonElement).disabled).toBe(true);
-        expect((screen.getByLabelText('Enable altitude limits') as HTMLInputElement).disabled).toBe(true);
-        expect((screen.getByLabelText('Enable hour angle limit') as HTMLInputElement).disabled).toBe(true);
+        expect((screen.getByLabelText('Minimum altitude') as HTMLInputElement).disabled).toBe(true);
+        expect((screen.getByLabelText('Maximum hour angle') as HTMLInputElement).disabled).toBe(true);
     });
 });
 
@@ -286,17 +406,19 @@ describe('Telescope Control slew speed', () => {
     it('keeps the slew speed when the Manual tab is closed and opened again', () => {
         renderMergedPanel();
         fireEvent.click(screen.getByRole('tab', { name: 'Manual' }));
-        const slider = screen.getByRole('slider') as HTMLInputElement;
-        expect(slider.value).toBe('2');
-        fireEvent.change(slider, { target: { value: '0' } });
+        /** Tells whether one speed button is the pressed one. */
+        const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+        expect(pressed('Fast')).toBe('true');
+        fireEvent.click(screen.getByRole('button', { name: 'Slowest' }));
         fireEvent.click(screen.getByRole('tab', { name: 'Mount' }));
         fireEvent.click(screen.getByRole('tab', { name: 'Manual' }));
-        expect((screen.getByRole('slider') as HTMLInputElement).value).toBe('0');
+        expect(pressed('Slowest')).toBe('true');
+        expect(pressed('Fast')).toBe('false');
     });
 });
 
 describe('Telescope Control panel per-capability gates', () => {
-    /** A delegated focuser greys only the focuser; the direction pad stays on while the mount is authoritative. */
+    /** Delegated guiding greys only the guiding buttons and settings; the direction pad stays on while the mount is authoritative. */
     it('greys only the group whose own capability is off', async () => {
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
         render(
@@ -314,14 +436,19 @@ describe('Telescope Control panel per-capability gates', () => {
                     commandsDisabled={false}
                     capabilityGates={{
                         mount: { disabled: false, reason: '' },
-                        focuser: { disabled: true, reason: 'Ekos controls the focuser.' },
+                        guiding: { disabled: true, reason: 'Ekos controls the guiding.' },
                     }}
                 />
             </QueryClientProvider>,
         );
+        expect((screen.getByRole('button', { name: 'Start Guiding' }) as HTMLButtonElement).disabled).toBe(true);
+        expect((screen.getByRole('button', { name: 'Park' }) as HTMLButtonElement).disabled).toBe(false);
         fireEvent.click(screen.getByRole('tab', { name: 'Manual' }));
-        expect((await screen.findByRole('button', { name: 'Focus in' }) as HTMLButtonElement).disabled).toBe(true);
         expect((screen.getByRole('button', { name: 'STOP' }) as HTMLButtonElement).disabled).toBe(false);
+        expect(screen.queryByTestId('command-gate')).toBeNull();
+        fireEvent.click(screen.getByRole('tab', { name: 'Limits' }));
+        expect((await screen.findByLabelText('Guiding Gain') as HTMLInputElement).disabled).toBe(true);
+        expect((screen.getByLabelText('Alignment Accuracy') as HTMLInputElement).disabled).toBe(false);
         expect(screen.getAllByTestId('command-gate')).toHaveLength(1);
         // The header button still explains why something is greyed.
         expect(screen.getByRole('button', { name: 'Why unavailable?' })).toBeTruthy();

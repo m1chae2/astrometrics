@@ -102,7 +102,7 @@ def join_sweep(study: Path, context: object, needs_module: object) -> None:
         The ``solver_needs`` module, for the frame table.
     """
     from astrometricslib import SkyPosition
-    from wayfindinglib.tasks.control_tasks.centering_exposure import (
+    from wayfindinglib.observatory.control.centering_exposure import (
         predict_star_counts,
     )
 
@@ -151,7 +151,7 @@ def main() -> None:
     from astrometricslib.parameters import resolve_parameter
     from wayfindinglib import Wayfinder
     from wayfindinglib.drivers.catalog import deep_star_store
-    from wayfindinglib.tasks.control_tasks.centering_exposure import (
+    from wayfindinglib.observatory.control.centering_exposure import (
         TARGET_STAR_COUNT,
         choose_centering_exposure,
         predict_star_counts,

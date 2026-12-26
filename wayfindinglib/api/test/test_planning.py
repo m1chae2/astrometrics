@@ -4,7 +4,7 @@ Description: Checks the sky answers (visibility, mosaic panels, tonight's
 ranking), that the sky engine is built once even under concurrent first use,
 and that using the planner in a fresh process loads no hardware driver and no
 Control module, so planning stays free of hardware. The observations and
-packages are tested in ``test_planner_observations.py``.
+schedules are tested in ``test_planner_observations.py``.
 """
 
 import json
@@ -155,7 +155,10 @@ def isolated_butler(tmp_path: object, monkeypatch: pytest.MonkeyPatch) -> DiskBu
     config_path = tmp_path / "astrometrics.config.toml"
     monkeypatch.setattr(AppConfiguration, "_find_config_file", lambda self: config_path)
     config = AppConfiguration()
-    config.update_config({"Wayfinding Library": {"path": str(tmp_path / "wayfinding_library")}})
+    config.update_config({
+        "Wayfinding Library": {"path": str(tmp_path / "wayfinding_library")},
+        "Observatory.Location": {"latitude": "39.7392", "longitude": "-104.9903", "elevation": "1600"},
+    })
     return DiskButler(app_config=config)
 
 
@@ -308,7 +311,7 @@ def test_sky_engine_is_constructed_once_under_concurrent_first_access(
     import threading
     import time
 
-    import wayfindinglib.tasks.planning_tasks.sky_engine as sky_engine_module
+    import wayfindinglib.observation.planning.sky_engine as sky_engine_module
 
     construction_count = 0
     count_lock = threading.Lock()
@@ -353,7 +356,7 @@ def test_planning_module_tree_imports_no_device_driver() -> None:
     The check runs in a fresh Python process, because other tests in this
     pytest session import the INDI drivers on purpose. The child imports
     `wayfindinglib.api.planner`, reads the equipment catalog (which
-    checks each device's protocol name) and makes an empty package for
+    checks each device's protocol name) and makes an empty schedule for
     the active telescope and camera. Then no module of the hardware
     drivers, the Control tasks or the Control API may be in `sys.modules`.
     The import-linter contracts in ``pyproject.toml`` check the same rule
@@ -373,8 +376,8 @@ def test_planning_module_tree_imports_no_device_driver() -> None:
 
         assert get_equipment_catalog(config).active_telescope().mount_protocol == "indi"
         planning = Planner(config, DiskButler(app_config=config))
-        package = planning.packages.create("2026-08-10")
-        equipment = planning._context.astrometrics.equipment.get(package.configuration_id)
+        schedule = planning.schedules.create("2026-08-10")
+        equipment = planning._context.astrometrics.equipment.get(schedule.configuration_id)
         assert (equipment.telescope.id, equipment.camera.id) == ("Short", "Main A")
         """
     )
@@ -402,15 +405,14 @@ def test_get_visibility_for_one_moment_matches_a_direct_altitude_calculation(
 ) -> None:
     """Altitude and azimuth equal a direct astropy transform."""
     import astropy.units as u
-    from astropy.coordinates import AltAz, EarthLocation, SkyCoord
+    from astropy.coordinates import AltAz, SkyCoord
     from astropy.time import Time
 
     planning = _planning(isolated_butler)
+    planning._context.config.update_config({
+        "Observatory.Location": {"latitude": str(latitude), "longitude": str(longitude)}
+    })
     engine = planning._context.sky_engine
-    engine.latitude, engine.longitude = latitude, longitude
-    engine.location = EarthLocation(
-        lat=latitude * u.deg, lon=longitude * u.deg, height=engine.elevation * u.m
-    )
     moment = "2026-11-07T23:02:09Z"
     entry = planning.sky.get_visibility([_point(ra_deg, dec_deg)], time=moment, include=["meridian"]).objects[
         0

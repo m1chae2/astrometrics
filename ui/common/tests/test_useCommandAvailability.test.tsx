@@ -66,6 +66,19 @@ function renderAvailability() {
   return renderHook(() => useCommandAvailability(), { wrapper });
 }
 
+describe('useCommandAvailability while the simulator starts', () => {
+  /** The window can open some seconds before the simulator gives the app its command. */
+  it('asks again until the command is there', async () => {
+    vi.mocked(getObservatorySource).mockResolvedValue(report('simulated') as never);
+    mountIs('SHADOW');
+    const { result } = renderAvailability();
+    await waitFor(() => expect(callBackend).toHaveBeenCalled());
+    expect(result.current.canCommand).toBe(false);
+    mountIs('AUTHORITATIVE');
+    await waitFor(() => expect(result.current.canCommand).toBe(true), { timeout: 4000 });
+  });
+});
+
 describe('useCommandAvailability per capability', () => {
   /** An authoritative mount does not turn on a delegated focuser, and the reason names the focuser. */
   it('decides each capability from its own delegation state', async () => {

@@ -4,8 +4,8 @@ Description: ``/ws/events`` streams live events and telemetry to every app
 window. ``/ws/rpc`` carries app requests (see `backend.routers.rpc_socket`).
 All check the caller's origin and session token first
 (`authorize_websocket`), because browsers do not apply CORS to a WebSocket
-handshake. A phone uses the same two addresses with its own key, and gets
-less (`backend.routers.phone_socket`).
+handshake. A phone uses the same two addresses with its own key, and a few
+calls and events are closed to it (`backend.routers.phone_socket`).
 """
 
 import asyncio

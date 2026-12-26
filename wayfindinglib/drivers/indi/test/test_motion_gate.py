@@ -16,7 +16,9 @@ import pytest
 import wayfindinglib
 from astrometricslib import AppConfiguration
 from astrometricslib.exceptions import ConflictError
-from wayfindinglib.astronomy.pointing_limits import altitude_at, lowest_altitude_on_slew
+from wayfindinglib.astronomy.pointing_limits import altitude_at, direction_from_steps, lowest_altitude_on_slew
+from wayfindinglib.data_access.telescope_options import FlipOption, write_flip_option
+from wayfindinglib.drivers.butler import wayfinding_library_path
 from wayfindinglib.drivers.indi import motion_gate
 from wayfindinglib.drivers.indi.motion_gate import MotionGate
 from wayfindinglib.drivers.indi.mount_writes import PendingWrite, WriteKind
@@ -86,6 +88,29 @@ def declination_at(altitude_deg: float) -> float:
 def test_a_motion_goes_out_when_everything_is_known(mount: support.MadeUpMount, name: str) -> None:
     """With a good mount, site and clock each motion is allowed."""
     mount.gate.check(support.MOTIONS[name]())
+
+
+@pytest.mark.parametrize("name", support.MOTIONS)
+@pytest.mark.parametrize("latitude", [None, "north", "91.0"], ids=["missing", "not a number", "out of range"])
+def test_a_motion_is_refused_when_the_configured_site_is_no_good(
+    mount: support.MadeUpMount,
+    config: AppConfiguration,
+    name: str,
+    latitude: str | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing, non-numeric or out-of-range value refuses every move."""
+    read = config.get_value
+    monkeypatch.setattr(
+        config,
+        "get_value",
+        lambda section, key, fallback=None: (
+            latitude
+            if (section, key) == ("Observatory.Location", "latitude")
+            else read(section, key, fallback)
+        ),
+    )
+    assert refusal_of(mount, support.MOTIONS[name]())["reason"] == "site_unknown"
 
 
 @pytest.mark.parametrize("name", support.MOTIONS)
@@ -570,8 +595,8 @@ def report_steps(
     [
         ((-90.0, 90.0), support.LATITUDE),
         ((-90.0, 0.0), 0.0),
-        ((-45.0, 40.0), altitude_at(-3.0, 40.0, support.LATITUDE)),
-        ((-135.0, 140.0), altitude_at(3.0, 40.0, support.LATITUDE)),
+        ((-45.0, 45.0), altitude_at(-3.0, 45.0, support.LATITUDE)),
+        ((-135.0, 135.0), altitude_at(3.0, 45.0, support.LATITUDE)),
         ((-90.0, -20.0), altitude_at(-6.0, -20.0, support.LATITUDE)),
     ],
 )
@@ -668,6 +693,8 @@ def test_the_step_conversion_agrees_with_the_drivers_own(
         )
         lowest, highest = mount.gate._park_altitude_range(support.MOUNT)
         expected = altitude_at(park_hour_angle, park_dec_deg, latitude)
+        by_itself = direction_from_steps(counts[2], counts[3], HOUR_TURN, DEC_TURN, is_north=north)
+        assert altitude_at(*by_itself, latitude) == pytest.approx(expected, abs=0.01)
         assert lowest - 0.05 <= expected <= highest + 0.05
         if abs(dec_deg) < 80.0:
             assert highest - lowest < 1e-6
@@ -675,7 +702,7 @@ def test_the_step_conversion_agrees_with_the_drivers_own(
 
 def test_steps_are_not_converted_when_something_does_not_fit(mount: support.MadeUpMount) -> None:
     """A missing or contradicting report means no answer, not a guess."""
-    for missing in ("STEPPERS", "CURRENTSTEPPERS", "HEMISPHERE", "EQUATORIAL_EOD_COORD"):
+    for missing in ("STEPPERS", "HEMISPHERE"):
         mount.point(-3.0, 40.0)
         report_steps(mount, -45.0, 40.0)
         mount.gate.check(support.PARK)
@@ -684,6 +711,64 @@ def test_steps_are_not_converted_when_something_does_not_fit(mount: support.Made
     mount.point(-3.0, 40.0)
     report_steps(mount, -45.0, 40.0, north=False)
     assert refusal_of(mount, support.PARK)["reason"] == "cannot_be_checked"
+
+
+@pytest.mark.parametrize("missing", ["EQUATORIAL_EOD_COORD", "CURRENTSTEPPERS", "alert"])
+def test_a_park_needs_no_present_position(mount: support.MadeUpMount, missing: str) -> None:
+    """The counts from the home position say where it ends."""
+    for park_dec, allowed in ((90.0, True), (235.0, False)):
+        mount.point(-3.0, 40.0)
+        report_steps(mount, -45.0, 40.0, park_dec_axis_deg=park_dec)
+        if missing == "alert":
+            mount.report("EQUATORIAL_EOD_COORD", {"RA": 1.0, "DEC": 1.0}, state=PyIndi.IPS_ALERT)
+        else:
+            mount.readings.forget(support.MOUNT, missing)
+        if allowed:
+            mount.gate.check(support.PARK)
+        else:
+            assert refusal_of(mount, support.PARK)["reason"] == "park_below_horizon"
+
+
+def test_a_park_is_over_when_the_motors_stand_at_its_position(mount: support.MadeUpMount) -> None:
+    """The switch says "park" from the first moment."""
+    parked = {"PARK": True, "UNPARK": False}
+    mount.track(False)
+    report_steps(mount, -45.0, 40.0)
+    mount.report("TELESCOPE_PARK", parked, state=PyIndi.IPS_BUSY)
+    assert mount.gate.park_state(support.MOUNT) == "parking"
+    mount.report("TELESCOPE_PARK", parked)
+    assert mount.gate.park_state(support.MOUNT) == "elsewhere"
+    report_steps(mount, -90.3, 90.2)
+    assert mount.gate.park_state(support.MOUNT) == "parked"
+    mount.report("TELESCOPE_PARK", {"PARK": False, "UNPARK": True})
+    assert mount.gate.park_state(support.MOUNT) == "elsewhere"
+    mount.track(True)
+    assert mount.gate.park_state(support.MOUNT) == "moved_away"
+
+
+def test_a_position_reported_after_a_refused_command_counts(mount: support.MadeUpMount) -> None:
+    """The driver keeps the mark "alert" while it goes on reporting."""
+    ra_hours = support.right_ascension(-3.0)
+    alert = {"state": PyIndi.IPS_ALERT}
+    mount.report("EQUATORIAL_EOD_COORD", {"RA": ra_hours, "DEC": 40.0}, **alert)
+    # The same numbers again: perhaps the driver cannot read the mount.
+    mount.report("EQUATORIAL_EOD_COORD", {"RA": ra_hours, "DEC": 40.0}, **alert)
+    assert refusal_of(mount, support.TRACKING_ON)["reason"] == "position_unknown"
+
+    mount.report("EQUATORIAL_EOD_COORD", {"RA": ra_hours + 1e-6, "DEC": 40.0}, **alert)
+
+    for motion in support.MOTIONS.values():
+        mount.gate.check(motion())
+
+
+@pytest.mark.parametrize("name", support.MOTIONS)
+def test_nothing_moves_before_the_motors_were_read(mount: support.MadeUpMount, name: str) -> None:
+    """Just after it connects, an EQMod driver shows counts of its own."""
+    report_steps(mount, -45.0, 40.0)
+    mount.report("CURRENTSTEPPERS", {"RAStepsCurrent": 1.0, "DEStepsCurrent": 0.0})
+    assert refusal_of(mount, support.MOTIONS[name]())["reason"] == "position_unknown"
+    report_steps(mount, -45.0, 40.0)
+    mount.gate.check(support.MOTIONS[name]())
 
 
 def test_steps_and_position_from_two_moments_of_a_slew_leave_a_doubt(mount: support.MadeUpMount) -> None:
@@ -731,9 +816,9 @@ def test_a_slew_past_the_meridian_is_checked_for_both_sides(
     """With a change of side the path is clear; without one it is not."""
     mount.point(-5.5, 5.0)
     start = (-5.5, 5.0, "WEST")
-    assert lowest_altitude_on_slew(start, (hour_angle, -38.0, "EAST"), support.LATITUDE) > FLOOR
-    assert lowest_altitude_on_slew(start, (hour_angle, -38.0, "WEST"), support.LATITUDE) < 0.0
-    assert refusal_of(mount, support.slew(hour_angle, -38.0))["reason"] == "path_below_horizon"
+    assert lowest_altitude_on_slew(start, (hour_angle, -44.0, "EAST"), support.LATITUDE) > FLOOR
+    assert lowest_altitude_on_slew(start, (hour_angle, -44.0, "WEST"), support.LATITUDE) < 0.0
+    assert refusal_of(mount, support.slew(hour_angle, -44.0))["reason"] == "path_below_horizon"
 
 
 @pytest.mark.parametrize(("side", "warns"), [("WEST", True), ("EAST", False)])
@@ -757,6 +842,30 @@ def test_a_mount_past_the_meridian_limit_may_not_go_on(mount: support.MadeUpMoun
     mount.point(0.5, 40.0)
     details = refusal_of(mount, support.MOTIONS[name]())
     assert (details["reason"], details["pier_side"]) == ("past_meridian_limit", "WEST")
+
+
+@pytest.mark.parametrize(
+    ("ekos", "minutes", "allowed"),
+    [
+        (FlipOption(is_on=True, offset_deg=10.0), 39.0, True),
+        (FlipOption(is_on=True, offset_deg=10.0), 41.0, False),
+        (FlipOption(is_on=True, offset_deg=8.0), 35.0, True),
+        (FlipOption(is_on=True, offset_deg=30.0), 41.0, False),
+        (FlipOption(is_on=True, offset_deg=1.0), 19.0, True),
+        (FlipOption(is_on=False, offset_deg=10.0), 21.0, False),
+    ],
+)
+def test_the_commands_work_until_ekos_flips(
+    mount: support.MadeUpMount, config: AppConfiguration, ekos: FlipOption, minutes: float, allowed: bool
+) -> None:
+    """Whatever Ekos is set to, 10 degrees past the meridian is the end."""
+    write_flip_option(wayfinding_library_path(config), ekos)
+    mount.point(minutes / 60.0, 40.0)
+    for name in ("tracking on", "hand move"):
+        if allowed:
+            mount.gate.check(support.MOTIONS[name]())
+        else:
+            assert refusal_of(mount, support.MOTIONS[name]())["reason"] == "past_meridian_limit"
 
 
 @pytest.mark.parametrize("side", ["WEST", "neither"])

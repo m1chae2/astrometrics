@@ -24,16 +24,28 @@ const renderRow = (targetId: string | null) => render(
 describe('SuggestionRow', () => {
     beforeEach(() => { callBackendMock.mockReset(); });
 
-    it('shows the reason and what an hour gains', async () => {
+    it('shows one line: what an hour gains', async () => {
         callBackendMock.mockResolvedValue([{
             id: 's1', target_id: 'M 31', status: 'suggested',
             suggestion: { reason: 'It has 25 min now.', confidence: 'partly_measured', noise_reduction_per_hour: 0.343 },
         }]);
         renderRow('M 31');
-        expect(await screen.findByText('It has 25 min now. One more hour removes about 34% of the noise.')).toBeInTheDocument();
+        expect(await screen.findByText('One more hour removes about 34% of the noise.')).toBeInTheDocument();
         expect(callBackendMock).toHaveBeenCalledWith(
             'plan:list_observations', { target: 'M 31', status: 'suggested', limit: 1 }, { silent: true }
         );
+    });
+
+    it.each([
+        [0.06, 'At best, one more hour removes about 6% of the noise.'],
+        [null, 'It has 2 h now. This is the best case.'],
+    ])('marks an estimate, and gives the reason when the gain is unknown (%s)', async (gain, line) => {
+        callBackendMock.mockResolvedValue([{
+            id: 's1', target_id: 'M 31', status: 'suggested',
+            suggestion: { reason: 'It has 2 h now. This is the best case.', confidence: 'estimate', noise_reduction_per_hour: gain },
+        }]);
+        renderRow('M 31');
+        expect(await screen.findByText(line)).toBeInTheDocument();
     });
 
     it('shows nothing without a suggestion or a target', async () => {

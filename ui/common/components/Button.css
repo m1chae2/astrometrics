@@ -105,26 +105,6 @@
   box-shadow: inset 0 2px 4px color-mix(in srgb, var(--black) 30%, transparent);
 }
 
-/* A command that was sent and has not finished. */
-.btn--pending {
-  animation: btn-pulse 1.5s infinite;
-  opacity: 0.8;
-}
-
-@keyframes btn-pulse {
-  0% {
-    opacity: 0.6;
-  }
-
-  50% {
-    opacity: 1;
-  }
-
-  100% {
-    opacity: 0.6;
-  }
-}
-
 /* Sizes ------------------------------------------------------------------- */
 
 /* The small button: 24px tall, 11px text, same corner radius as every other button. */
@@ -135,6 +115,13 @@
   line-height: 1;
   width: auto;
   min-width: 32px;
+}
+
+/* As tall as a regular button, with small text that stays on one line. */
+.btn--compact {
+  padding: 0 var(--space-2);
+  font-size: var(--button-font-size-small);
+  white-space: nowrap;
 }
 
 /* A square icon button, as tall as a regular button. */
@@ -174,22 +161,9 @@
   font-weight: bold;
 }
 
-.btn--control.btn--pending {
-  background-color: var(--btn-blue-pending);
-  border: 1px solid var(--btn-blue-pending);
-  color: var(--white);
-  font-weight: bold;
-  cursor: wait;
-}
-
 /* A hardware command (start, on, unpark) in the primary variant. */
 .btn--control.btn--primary.btn--active {
   background-color: var(--slate-blue);
-  border: 1px solid var(--slate-blue-light);
-}
-
-.btn--control.btn--primary.btn--pending {
-  background-color: var(--slate-blue-light);
   border: 1px solid var(--slate-blue-light);
 }
 
@@ -197,11 +171,6 @@
 .btn--control.btn--danger.btn--active {
   background-color: var(--btn-red-active);
   border: 1px solid var(--btn-red-active);
-}
-
-.btn--control.btn--danger.btn--pending {
-  background-color: var(--btn-red-pending);
-  border: 1px solid var(--btn-red-pending);
 }
 
 /* Ghost -------------------------------------------------------------------
@@ -269,4 +238,53 @@
 .modal .btn:not(.btn--tiny):not(.btn--full-width):not(.btn--square) {
   width: auto;
   min-width: 120px;
+}
+
+/* A heading line that opens and closes its section: no frame and no fill, its arrow at the right end.
+   The section around it gives the shade or the line that sets it apart. */
+.btn-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin: 0;
+  padding: var(--space-2) 0;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.btn-heading:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: 2px;
+}
+
+/* A command under way -------------------------------------------------------
+   White with dark text until it is applied, in every variant and size, also while the command has
+   turned the button off. Last in the file, and with the class twice, so it wins over every variant. */
+.btn.btn.btn--pending,
+.btn.btn.btn--pending:hover,
+.btn.btn.btn--pending:active,
+.btn.btn.btn--pending:disabled,
+.btn-ghost.btn-ghost.btn-ghost--pending {
+  background-color: var(--btn-pending-bg);
+  border-color: var(--btn-pending-bg);
+  color: var(--btn-pending-text);
+  opacity: 1;
+  filter: none;
+  cursor: wait;
+}
+
+.btn--pending *,
+.btn-ghost--pending * {
+  color: inherit;
+}
+
+/* A stop button can be pressed again, and says so. */
+.btn.btn.btn--pending.btn--repeatable {
+  cursor: pointer;
 }

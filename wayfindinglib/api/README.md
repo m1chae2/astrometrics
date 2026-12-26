@@ -8,9 +8,9 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 
 One object, `Wayfinder`, opens the library and holds the two parts. Both share the same settings and records.
 
-**Observatory** watches and commands the equipment. One call reads what is happening now. Another runs the package of a night: it takes the exposures that are missing, one observation after another. A pause ends it after the observation being taken, and a stop ends it at once or parks the telescope. What was not taken stays planned. Six groups hold the commands: the mount, imaging, guiding, safety, the equipment and the telescope computer. A seventh, performance, says how the equipment did on each past night and what it normally manages. The library commands a device only when the safety settings give it that right. A capture that Ekos started is never stopped from here.
+**Observatory** watches and commands the equipment. One call reads what is happening now. Another starts the schedule of a night. When KStars is open on the telescope computer, its scheduler takes the night by itself; otherwise the app takes the exposures that are missing, one observation after another. A pause holds the night, a skip moves on to the next target, and a stop ends it at once or parks the telescope. What was not taken stays planned. Six groups hold the commands: the mount, imaging, guiding, safety, the equipment and the telescope computer. A seventh, performance, says how the equipment did on each past night and what it normally manages. The library commands a device only when the safety settings give it that right. A capture that Ekos started is never stopped from here.
 
-**Planner** decides what to observe. It has four topics: the packages (the observations of each night), the observations (one target, planned and photographed), the sky (what is up) and the star catalogs. It also suggests what to observe.
+**Planner** decides what to observe. It has four topics: the schedules (the observations of each night), the observations (one target, planned and photographed), the sky (what is up) and the star catalogs. It also suggests what to observe.
 
 ## Files
 

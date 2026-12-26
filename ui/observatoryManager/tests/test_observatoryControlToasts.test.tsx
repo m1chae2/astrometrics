@@ -39,7 +39,7 @@ describe('useObservatoryControl toasts', () => {
 
   /** Every command runs and none of them toasts. */
   it('sends no toast for commands that work', async () => {
-    const { result } = renderHook(() => useObservatoryControl(vi.fn()));
+    const { result } = renderHook(() => useObservatoryControl());
     const { handlers } = result.current;
     await act(async () => {
       await handlers.onPark();
@@ -61,7 +61,7 @@ describe('useObservatoryControl toasts', () => {
 
   /** A target the library has no coordinates for is still reported, as an error. */
   it('still shows an error when alignment has no coordinates to use', async () => {
-    const { result } = renderHook(() => useObservatoryControl(vi.fn()));
+    const { result } = renderHook(() => useObservatoryControl());
     let started = true;
     await act(async () => { started = await result.current.handlers.onStartAlignment('Nowhere'); });
     expect(started).toBe(false);

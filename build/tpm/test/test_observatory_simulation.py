@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 
 from simulator import guide_log_replay, mock_phd2, observatory_guard
+from simulator.telescope_ssh import host_name
 
 TPM_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TPM_DIR))
@@ -59,7 +60,9 @@ def test_simulated_settings_pass_the_guard(tmp_path: Path) -> None:
 def test_guard_refuses_a_remote_host(tmp_path: Path) -> None:
     """A telescope host that is not this computer is refused."""
     config = _simulated_config(tmp_path)
-    config.write_text(config.read_text().replace('hostname = "127.0.0.1"', 'hostname = "stellarmate.local"'))
+    config.write_text(
+        config.read_text().replace(f'hostname = "{host_name()}"', 'hostname = "stellarmate.local"')
+    )
     with pytest.raises(observatory_guard.GuardError, match=r"stellarmate\.local"):
         _check(tmp_path, config)
 
@@ -89,10 +92,10 @@ def test_guard_refuses_real_service_ports(tmp_path: Path) -> None:
 
 
 def test_guard_refuses_remote_phd2_and_outside_pictures(tmp_path: Path) -> None:
-    """PHD2 on the observatory or pictures outside the stand-in: refused."""
+    """Another place for PHD2, or pictures outside the stand-in: refused."""
     config = _simulated_config(tmp_path)
     original = config.read_text()
-    config.write_text(original.replace('phd2_location = "local"', 'phd2_location = "observatory"'))
+    config.write_text(original.replace('phd2_location = "observatory"', 'phd2_location = "local"'))
     with pytest.raises(observatory_guard.GuardError, match="phd2_location"):
         _check(tmp_path, config)
     config.write_text(original.replace("/standin/home/Pictures", "/home/someone/Pictures"))
@@ -183,56 +186,20 @@ def test_mock_phd2_sends_events_to_a_client(tmp_path: Path) -> None:
     assert json.loads(stats_path.read_text())["guide_steps_sent"] >= 3
 
 
-def _run_standin_ssh(home: Path, *arguments: str) -> subprocess.CompletedProcess:
-    """Run the ssh stand-in with a stand-in home.
-
-    Returns
-    -------
-    result : `subprocess.CompletedProcess`
-        The finished call.
-    """
-    environment = {**os.environ, "ASTROMETRICS_STANDIN_HOME": str(home)}
-    return subprocess.run(
-        [str(SIMULATION_DIR / "standin_ssh.sh"), *arguments],
-        capture_output=True,
-        text=True,
-        env=environment,
-        check=False,
-    )
-
-
-def test_standin_ssh_runs_the_command_in_the_standin_home(tmp_path: Path) -> None:
-    """Options and host are dropped; the command sees the stand-in as HOME."""
-    result = _run_standin_ssh(tmp_path, "-o", "BatchMode=yes", "--", "127.0.0.1", 'echo "$HOME"')
-    assert result.returncode == 0
-    assert result.stdout.strip() == str(tmp_path)
-
-
-def test_standin_ssh_refuses_other_hosts_forwards_and_a_missing_home(tmp_path: Path) -> None:
-    """Only the local host is accepted; forwards and a missing home fail."""
-    assert _run_standin_ssh(tmp_path, "--", "192.168.50.188", "true").returncode == 255
-    assert _run_standin_ssh(tmp_path, "-N", "-L", "1:127.0.0.1:2", "127.0.0.1").returncode == 255
-    environment = {key: value for key, value in os.environ.items() if key != "ASTROMETRICS_STANDIN_HOME"}
-    result = subprocess.run(
-        [str(SIMULATION_DIR / "standin_ssh.sh"), "127.0.0.1", "true"],
-        capture_output=True,
-        text=True,
-        env=environment,
-        check=False,
-    )
-    assert result.returncode == 255
-
-
-def test_standin_ssh_refuse_mode_never_runs_a_command(tmp_path: Path) -> None:
-    """Refuse mode prints a refusal and exits 255 and runs nothing."""
+def test_the_refusing_ssh_never_runs_a_command(tmp_path: Path) -> None:
+    """It prints what ssh prints for a closed port and exits 255."""
     marker = tmp_path / "ran"
-    environment = {key: value for key, value in os.environ.items() if key != "ASTROMETRICS_STANDIN_HOME"}
-    environment["ASTROMETRICS_STANDIN_SSH_MODE"] = "refuse"
     result = subprocess.run(
-        [str(SIMULATION_DIR / "standin_ssh.sh"), "-o", "BatchMode=yes", "localhost", f"touch {marker}"],
+        [
+            str(SIMULATION_DIR / "refusing_ssh.sh"),
+            "-o",
+            "BatchMode=yes",
+            "--",
+            "localhost",
+            f"touch {marker}",
+        ],
         capture_output=True,
         text=True,
-        env=environment,
         check=False,
     )
     assert result.returncode == 255

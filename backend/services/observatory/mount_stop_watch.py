@@ -59,6 +59,7 @@ _MOUNT_METHODS = {
     "telescope:slew_target": True,
     "telescope:unpark": False,
     "sequencer:begin": False,
+    "sequencer:skip": True,
     "sequencer:stop": True,
 }
 
@@ -70,7 +71,7 @@ _MOUNT_LIBRARY_PATHS = {
     "observatory.mount.slew": True,
     "observatory.mount.stop": True,
     "observatory.mount.unpark": False,
-    "observatory.run": False,
+    "observatory.start": False,
     "observatory.stop": True,
 }
 

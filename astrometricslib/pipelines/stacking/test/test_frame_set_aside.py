@@ -15,11 +15,16 @@ from typing import Any
 import numpy as np
 import pytest
 
+from astrometricslib._internal.drivers.frame_check_store import FrameCheckStore
 from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics, StackQualitySummary
 from astrometricslib.models.target import FrameRecord
 from astrometricslib.models.test.frame_support import make_frame as make_record
+from astrometricslib.pipelines.shared.quality import kept_frame_checks
+from astrometricslib.pipelines.shared.quality.kept_frame_checks import kept_raw_frame_measurement
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
+from astrometricslib.pipelines.shared.quality.saturation import resolve_saturation_threshold
 from astrometricslib.pipelines.shared.set_aside_path import SET_ASIDE_FOLDER_NAME, is_set_aside_path
+from astrometricslib.pipelines.stacking import live_check
 from astrometricslib.pipelines.stacking.post_processing.record_quality import stacking_notice_measurements
 from astrometricslib.pipelines.stacking.pre_processing import frame_set_aside
 from astrometricslib.pipelines.stacking.pre_processing.assess_input_quality import (
@@ -694,3 +699,68 @@ def test_a_short_run_at_another_pointing_is_a_stray_not_a_field() -> None:
     lone_decisions, _ = frame_set_aside.judge_batch_with_notes(lone)
     assert [decision.path for decision in lone_decisions] == ["field1_00.fits"]
     assert lone_decisions[0].reason.startswith("Pointing off the main field: ")
+
+
+def test_the_stacker_writes_its_word_and_keeps_drifting(tmp_path: Path) -> None:
+    """A trailed frame says so; a sound one stays "drifting" if it was."""
+    frames = [make_frame(tmp_path / f"f{index}.fits", float(index)) for index in range(10)]
+    for frame in frames:
+        frame.path = str(tmp_path / Path(frame.path).name)
+        Path(frame.path).write_bytes(b"frame")
+    frames[1].quality.verdict = "drifting"
+    frames[2].quality.verdict = "clouded"
+    trailed = frames[3]
+    target = SimpleNamespace(id="M 1", frames=list(frames))
+
+    set_aside_bad_frames(
+        target,
+        frames,
+        measure=lambda path: make_measurement(path, elongation=2.5 if path == trailed.path else 1.05),
+    )
+
+    assert [frame.quality.verdict for frame in frames[:4]] == ["good", "drifting", "good", "trailed"]
+
+
+def test_kept_and_fresh_measurements_give_the_same_decisions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second run reads nothing and leaves out the same frames."""
+    store = FrameCheckStore(str(tmp_path / "frame_checks.db"))
+    monkeypatch.setattr(kept_frame_checks, "frame_check_store", lambda: store)
+    random = np.random.default_rng(3)
+    frames = [make_frame(tmp_path / f"f{index}.fits", float(index) * 120.0) for index in range(10)]
+    for index, frame in enumerate(frames):
+        Path(frame.path).write_bytes(b"frame" * (index + 1))
+    reads: list[str] = []
+
+    def read(path: str) -> dict[str, Any]:
+        reads.append(path)
+        number = int(Path(path).stem[1:])
+        return {
+            "star_count": 20 if number == 4 else 3000 + int(random.integers(50)),
+            "sky_median_adu": 1000.0 + random.random() / 3.0,
+            "sky_grid_adu": (1000.0 + random.random(size=(4, 4))).tolist(),
+            "bright_star_flux_adu": 5000.0 + random.random(),
+            "width_px": 1000,
+            "height_px": 1000,
+            "colour_camera": False,
+            "camera": None,
+            "saturation_threshold_adu": float(resolve_saturation_threshold(None)[0]),
+            "_stars": random.random((30, 3)) * 1000.0,
+        }
+
+    def measure(path: str) -> dict[str, Any]:
+        return {**kept_raw_frame_measurement(path, read), "star_elongation": 1.05}
+
+    fresh = find_frames_to_set_aside(frames, measure=measure)
+    kept = find_frames_to_set_aside(frames, measure=measure)
+
+    assert len(reads) == 10
+    assert kept.moved == fresh.moved and [decision.path for decision in fresh.moved] == [frames[4].path]
+    assert (kept.flagged, kept.notes, kept.verdicts) == (fresh.flagged, fresh.notes, fresh.verdicts)
+    assert kept.measurements == fresh.measurements
+
+
+def test_every_rule_with_a_word_gives_one_of_the_live_words() -> None:
+    """The stacker and the live check use the same four words."""
+    assert set(frame_set_aside.VERDICT_WORDS.values()) == set(live_check.VERDICTS) - {"drifting"}

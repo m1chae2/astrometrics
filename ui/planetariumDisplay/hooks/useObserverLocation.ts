@@ -2,30 +2,32 @@
  * @module useObserverLocation
  * @fileoverview React hook for fetching the telescope observer's geographic position.
  *
- * Queries the INDI GPS daemon via the backend API. Falls back to Denver, CO
- * (39.7392°N, 104.9903°W, 1600m) when the backend is unavailable.
- *
+ * The backend answers with the site it knows, or null. No site is ever made up here: not while the
+ * answer is on its way, and not when the request fails.
  */
 
+import { useEffect, useState } from 'react';
 import { useBackendFetch } from '../../common/hooks/useBackendFetch';
 import { callBackend } from '../../common/services/backendApi';
 import { ObserverLocation } from '../../common/types/planetariumTypes';
 
-const DEFAULT_LOCATION: ObserverLocation = { latitude: 39.7392, longitude: -104.9903, elevation: 1600.0 };
-
 /**
- * Fetches the observer's geographic location from the backend INDI GPS daemon.
- *
- * Returns the Denver fallback during the initial load and if the fetch fails,
- * so the sky map always has a location to render with.
+ * Fetches the observer's site from the backend.
  *
  * @func useObserverLocation
- * @returns {{ location: ObserverLocation; loading: boolean }}
- *   location — The observer's coordinates, or the Denver fallback before the fetch completes or on failure.
+ * @returns {{ location: ObserverLocation | null; loading: boolean }}
+ *   location — The observer's coordinates, or null when no site is known.
  *   loading — True while the request is in flight.
  */
 export const useObserverLocation = () => {
-  const { data, loading } = useBackendFetch<ObserverLocation>(
+  // Saving the settings may move the observatory, so the site is read again.
+  const [reads, setReads] = useState(0);
+  useEffect(() => {
+    const readAgain = () => setReads((count) => count + 1);
+    window.addEventListener('astrometrics:configChange', readAgain);
+    return () => window.removeEventListener('astrometrics:configChange', readAgain);
+  }, []);
+  const { data, loading } = useBackendFetch<ObserverLocation | null>(
     async (signal) => {
       try {
         return await callBackend('planetarium:get_observer_location', {}, { signal, silent: true });
@@ -33,12 +35,13 @@ export const useObserverLocation = () => {
         if (err instanceof Error && err.name === 'AbortError') {
           throw err;
         }
-        console.error('Failed to get observer location, using default', err);
-        return DEFAULT_LOCATION;
+        // A site that cannot be read is the same as no site.
+        return null;
       }
     },
-    []
+    [reads]
   );
 
-  return { location: data ?? DEFAULT_LOCATION, loading };
+  // Only the first read counts as loading: a later one keeps the sky on screen.
+  return { location: data ?? null, loading: loading && reads === 0 };
 };

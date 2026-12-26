@@ -7,15 +7,7 @@
 /** Key of the observation lists (suggested, planned, complete). */
 export const OBSERVATIONS_QUERY_KEY = ['observations'] as const;
 
-/**
- * Builds the key of the observations of one night.
- * @param observingNightId The night.
- * @return The key. It starts with the key of the lists, so a changed observation refreshes it too.
- */
-export const nightObservationsQueryKey = (observingNightId: string) =>
-    [...OBSERVATIONS_QUERY_KEY, 'night', observingNightId] as const;
-
-/** Key of tonight's package with its observations (`plan:current_package`). */
+/** Key of tonight's package with its observations (`plan:current_schedule`). */
 export const TONIGHT_PACKAGE_QUERY_KEY = ['tonightPackage'] as const;
 
 /**

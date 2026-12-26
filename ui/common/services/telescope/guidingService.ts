@@ -4,6 +4,7 @@
  * Aligns with the Google TypeScript Style Guide.
  */
 
+import { GUIDING_START_TIMEOUT_MS } from '../../constants/guiding';
 import { callBackend } from '../backendApi';
 import { reportError } from '../../utils/reportError';
 
@@ -15,7 +16,7 @@ import { reportError } from '../../utils/reportError';
  */
 export async function startGuiding(exposure: number, gain: number): Promise<boolean> {
     try {
-        return await callBackend("guiding:start", { exposure, gain });
+        return await callBackend("guiding:start", { exposure, gain }, { timeoutMs: GUIDING_START_TIMEOUT_MS });
     } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         reportError(new Error(`Failed to start guiding: ${msg}`), 'backend');
@@ -50,19 +51,5 @@ export async function captureGuideFrame(exposure: number, gain?: number): Promis
         const msg = err instanceof Error ? err.message : String(err);
         reportError(new Error(`Failed to capture guide frame: ${msg}`), 'backend');
         return false;
-    }
-}
-
-/**
- * Fetches the current autoguider tracking status and error drift history.
- * @return Mapped status and history payload.
- */
-export async function fetchGuidingStatus(): Promise<Record<string, unknown>> {
-    try {
-        const data = await callBackend("guiding:status", {});
-        return (data as Record<string, unknown>) || {};
-    } catch {
-        // Suppress polling errors to avoid console spam.
-        return {};
     }
 }

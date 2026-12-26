@@ -19,6 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pytest
 
 from simulator import device_settings
@@ -28,6 +29,7 @@ from simulator.fit.fitting import (
     GO_TO_SCATTER_SEED,
     MOUNT_MODEL_SIGNS,
     MOUNT_MODEL_ZERO_TERMS,
+    REFERENCE_ZERO_POINT_MAG,
     FitResult,
     fit_values,
 )
@@ -92,6 +94,34 @@ def _setup(**guide: Any) -> WorldSetup:
         ),
         declination_deg=DECLINATION,
     )
+
+
+def test_a_star_is_as_bright_as_in_a_real_frame() -> None:
+    """The drawn star's total counts per second match the measured zero point.
+
+    The check sums the camera simulator's own star profile.
+    """
+    setup = replace(_setup(), main_pixel_scale_arcsec=1.915, main_aperture_mm=75.0)
+    result = fit_values(_measurements(), setup)
+    limiting = _written(result, MAIN_CAMERA, SETTINGS, "SIM_LIMITINGMAG")
+    saturation = _written(result, MAIN_CAMERA, SETTINGS, "SIM_SATURATION")
+    assert limiting - saturation == pytest.approx(2.5 * math.log10(65000))
+    gain_e_per_adu = setup.main.gain_e_per_adu
+    zero_point = REFERENCE_ZERO_POINT_MAG - 2.5 * math.log10(gain_e_per_adu / 0.783)
+    sigma = 3.5 / 2.3548
+    offsets = np.arange(-12, 13) * 1.915
+    profile = np.exp(-(offsets[:, None] ** 2 + offsets[None, :] ** 2) / (2 * sigma**2))
+    flux = 10 ** (0.4 * (limiting - 8.0))
+    total = flux / (sigma * math.sqrt(2 * math.pi)) * profile.sum()
+    assert total * (1 + math.sqrt(setup.main.gain)) == pytest.approx(
+        10 ** (0.4 * (zero_point - 8.0)), rel=0.02
+    )
+
+
+def test_without_an_aperture_the_brightness_is_left_alone() -> None:
+    """The simulator keeps its default when the settings lack a fact."""
+    result = fit_values(_measurements(), _setup())
+    assert _written(result, MAIN_CAMERA, SETTINGS, "SIM_LIMITINGMAG") is None
 
 
 def _candidate(kind: str, values: dict[str, float], **changes: Any) -> Candidate:
@@ -388,14 +418,14 @@ def test_sky_glow_makes_the_driver_produce_the_predicted_rate() -> None:
     assert "guide camera" in guide.note
 
 
-def test_focus_drift_and_download_time_are_recorded_but_not_applied() -> None:
-    """The simulators cannot do these; the file says so."""
+def test_focus_drift_and_download_time_are_not_written_as_properties() -> None:
+    """Neither is one INDI value: the driver uses the drift over time."""
     candidate = _candidate("history fit", {"steps_per_c": -12.0})
     result = fit_values(_measurements(focus_drift=candidate), _setup())
     focus = next(v for v in result.values if v.row == "focus_drift")
     download = next(v for v in result.values if v.row == "download_time")
     assert not focus.applied
-    assert "Not settable" in focus.note
+    assert focus.value == pytest.approx(-12.0)
     assert focus.source_kind == "history fit"
     assert not download.applied
     assert "no delay option" in download.note
@@ -664,16 +694,21 @@ def _fake_wayfinder(**overrides: Any) -> SimpleNamespace:
     )
     runs = [
         SimpleNamespace(
+            id="run-1",
             started_at=datetime.fromtimestamp(1_790_000_000.0, UTC),
             written_by_ekos=False,
             dec_rate_arcsec_per_s=7.3,
+            ra_rate_arcsec_per_s=6.0,
+            declination_deg=30.0,
+            focal_length_mm=121.05,
+            pixel_scale_arcsec_per_px=6.39,
             ra_aggressiveness=0.6,
             ra_hysteresis=0.1,
             ra_minimum_move_px=0.2,
             guide_exposure_s=2.0,
         )
     ]
-    periodic = SimpleNamespace(amplitude_arcsec=3.0, period_s=479.0, runs_used=4)
+    periodic = SimpleNamespace(amplitude_arcsec=3.0, period_s=479.0, runs_used=4, period_scatter_s=10.0)
     axis = SimpleNamespace(drift_median_arcsec_per_min=0.5, random_step_median_arcsec=0.3)
     summary = SimpleNamespace(
         periodic_error=periodic, ra=axis, dec=axis, nights_used=["2026-10-02", "2026-10-03"]
@@ -681,7 +716,7 @@ def _fake_wayfinder(**overrides: Any) -> SimpleNamespace:
     answers: dict[str, Any] = {
         "calibrations": [calibration],
         "runs": runs,
-        "mount_error": SimpleNamespace(summary=summary),
+        "mount_error": SimpleNamespace(summary=summary, runs=[SimpleNamespace(run_id="run-1")]),
         "spectrum": SimpleNamespace(dec_backlash_estimate_ms=None, message="too few samples"),
         "polar": SimpleNamespace(total_error_arcsec=2065.0, timestamp=1_790_000_000.0),
         "star_width": 3.9,
@@ -763,6 +798,98 @@ def test_a_simulator_calibration_is_not_a_real_record() -> None:
     )
     measurements = collect_measurements(_fake_wayfinder(calibrations=[simulated]), 0.0, 0.0)
     assert [c.kind for c in measurements.candidates["guide_rate"]] == ["history fit"]
+
+
+def _rate_run(number: int, ra: float, dec: float, declination: float = 0.0, **changes: Any) -> Any:
+    """Make one guiding run with its calibrated speeds.
+
+    Returns
+    -------
+    run : `~types.SimpleNamespace`
+        The run, with `changes` applied.
+    """
+    fields = {
+        "id": f"run-{number}",
+        "started_at": datetime.fromtimestamp(1_790_000_000.0 + number, UTC),
+        "written_by_ekos": True,
+        "ra_rate_arcsec_per_s": ra,
+        "dec_rate_arcsec_per_s": dec,
+        "declination_deg": declination,
+        "focal_length_mm": 121.05,
+        "pixel_scale_arcsec_per_px": 6.39,
+        "ra_aggressiveness": None,
+    }
+    fields.update(changes)
+    return SimpleNamespace(**fields)
+
+
+def _rate_wayfinder(nights: list[list[Any]], refused: set[str] = frozenset()) -> SimpleNamespace:
+    """Give a Wayfinder whose nights hold these runs, some of them refused.
+
+    Returns
+    -------
+    wayfinder : `~types.SimpleNamespace`
+        As `_fake_wayfinder`.
+    """
+    accepted = [SimpleNamespace(run_id=run.id) for runs in nights for run in runs if run.id not in refused]
+    wayfinder = _fake_wayfinder()
+    wayfinder._internal.measure_unguided_error = lambda: SimpleNamespace(
+        runs=accepted,
+        summary=SimpleNamespace(periodic_error=None, ra=None, dec=None, nights_used=[]),
+    )
+    wayfinder.observatory.performance.query = lambda: [
+        SimpleNamespace(night=f"2026-09-{index + 1:02}", guiding_runs=runs, alignments=[])
+        for index, runs in enumerate(nights)
+    ]
+    return wayfinder
+
+
+def test_the_guide_rate_is_the_median_over_nights_of_accepted_calibrations() -> None:
+    """A night counts once; refused runs and other optics are left out."""
+    half = math.cos(math.radians(60.0))
+    nights = [
+        [_rate_run(1, 8.0, 6.0), _rate_run(2, 8.0, 6.0), _rate_run(3, 8.0, 6.0)],
+        [_rate_run(4, 8.4, 6.6)],
+        [_rate_run(5, 8.2, 7.0, declination=30.0), _rate_run(6, 2000.0, 900.0)],
+        [_rate_run(7, 9.0 * half, 8.0, declination=59.0, focal_length_mm=300.0)],
+        [_rate_run(8, 7.0, 7.2)],
+        # The newest run: one night, and the value the old rule took.
+        [_rate_run(9, 7.9, 3.0)],
+    ]
+    rows = collect_measurements(_rate_wayfinder(nights, {"run-6", "run-9"}), 0.0, 0.0).candidates
+    (candidate,) = rows["guide_rate"]
+    assert candidate.kind == "history fit"
+    assert candidate.nights == ["2026-09-01", "2026-09-02", "2026-09-03", "2026-09-05"]
+    corrected = 8.2 / math.cos(math.radians(30.0))
+    assert candidate.values["ra_rate_arcsec_per_s"] == pytest.approx((8.0 + 8.4) / 2)
+    assert corrected > 8.4
+    assert candidate.values["dec_rate_arcsec_per_s"] == pytest.approx((6.6 + 7.0) / 2)
+    result = fit_values(_measurements(guide_rate=candidate), _setup())
+    assert _written(result, MOUNT, "GUIDE_RATE", "GUIDE_RATE_WE") == pytest.approx(8.2 / 15.0)
+    assert _written(result, MOUNT, "GUIDE_RATE", "GUIDE_RATE_NS") == pytest.approx(6.8 / 15.0)
+
+
+def test_too_few_nights_keep_the_single_run_fallback() -> None:
+    """Two nights give no median: the record and the newest run are used."""
+    nights = [[_rate_run(1, 8.0, 6.0)], [_rate_run(2, 8.0, 6.5)]]
+    rows = collect_measurements(_rate_wayfinder(nights), 0.0, 0.0).candidates
+    assert [c.kind for c in rows["guide_rate"]] == ["newest real record", "history fit"]
+    assert rows["guide_rate"][1].values == {"dec_rate_arcsec_per_s": 6.5}
+
+
+@pytest.mark.parametrize("scatter", [100.0, None])
+def test_runs_with_no_consistent_period_give_no_periodic_error(scatter: float | None) -> None:
+    """Periods that disagree, or a single run, are no periodic error."""
+    wayfinder = _fake_wayfinder()
+    periodic = SimpleNamespace(amplitude_arcsec=3.0, period_s=303.0, runs_used=12, period_scatter_s=scatter)
+    axis = SimpleNamespace(drift_median_arcsec_per_min=0.5, random_step_median_arcsec=0.3)
+    wayfinder._internal.measure_unguided_error = lambda: SimpleNamespace(
+        runs=[], summary=SimpleNamespace(periodic_error=periodic, ra=axis, dec=axis, nights_used=[])
+    )
+    measurements = collect_measurements(wayfinder, 0.0, 0.0)
+    assert "periodic_error" not in measurements.candidates
+    assert "guiding_disturbance" in measurements.candidates
+    assert any("no consistent one" in note for note in measurements.notes)
 
 
 def test_the_meridian_is_the_local_sidereal_time() -> None:

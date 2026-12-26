@@ -18,6 +18,11 @@
   transition: opacity 0.15s ease;
 }
 
+/* While a menu is open, a click here closes it instead of moving the window (useDismissOnOutsidePress). */
+[data-menu-open] .title-bar {
+  -webkit-app-region: no-drag;
+}
+
 /* Matches native GNOME/Windows title bars dimming when the window loses focus. */
 .title-bar--unfocused {
   opacity: 0.6;

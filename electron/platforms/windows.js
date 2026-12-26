@@ -118,22 +118,6 @@ export class WindowsPlatform extends BasePlatform {
   }
 
   /**
-   * Says how to start the backend and where its log is, for the "backend not running" dialog.
-   *
-   * @param {boolean} [isPackaged=false] Whether this is the installed app, which starts the
-   *   backend itself, or a copy of the source code, started by `run_astrometrics.ps1`.
-   * @returns {string}
-   */
-  backendStartAdvice(isPackaged = false) {
-    if (isPackaged) {
-      return 'Start Astrometrics again from the Start menu. ' +
-        'If it stops again, check logs\\main.log in %LOCALAPPDATA%\\Astrometrics, then retry.';
-    }
-    return 'Start Astrometrics again from its shortcut (build\\windows\\run_astrometrics.ps1). ' +
-      'If it stops again, check logs\\run\\backend.err.log in %LOCALAPPDATA%\\Astrometrics, then retry.';
-  }
-
-  /**
    * Says that a click on the tray icon must open the menu by code: Windows does not show the
    * menu by itself.
    *

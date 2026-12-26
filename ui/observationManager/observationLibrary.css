@@ -8,6 +8,8 @@
 }
 
 .observation-library__body {
+    /* The search, chips and order above the list fit themselves to this width. */
+    container: observation-body / inline-size;
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
@@ -19,6 +21,8 @@
     flex-direction: column;
     gap: var(--space-1);
     padding-top: var(--space-2);
+    /* The rows fit their columns to the width of the list. */
+    container: observation-list / inline-size;
 }
 
 .observation-library__error {
@@ -33,6 +37,10 @@
 .observation-row .card__header {
     padding: var(--space-1) var(--space-2);
     border-bottom: none;
+    /* Every row is as tall as one with a label, so the buttons over it sit in its middle. */
+    min-height: 20px;
+    /* In a very narrow column the time and label go to a second line, so the name stays readable. */
+    flex-wrap: wrap;
 }
 
 /* The row is as tall as its title bar; a suggestion's reason opens below it. */
@@ -41,7 +49,8 @@
 }
 
 .observation-row .card__title {
-    min-width: 0;
+    flex: 1 1 0;
+    min-width: 72px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -100,13 +109,6 @@
     white-space: nowrap;
 }
 
-/* Refresh suggestions sits at the top of the Observations tab, above the cards it refreshes. */
-.observation-library__tab-actions {
-    display: flex;
-    justify-content: flex-end;
-    margin-bottom: var(--space-2);
-}
-
 .observation-library__status {
     color: var(--text-dim);
     font-size: var(--small-font-size);
@@ -141,27 +143,133 @@
     min-width: 0;
 }
 
-/* The arrow and the X of a suggestion lie over the right end of the card's title bar. */
+/* Add, and the arrow and X of a suggestion, lie over the right end of the card's title bar. */
 .observation-row-wrap {
     position: relative;
 }
 
-.observation-row--suggestion .card__header {
-    padding-right: calc(2 * var(--button-height-small) + var(--space-2));
+/* The rows of the Observations tab share their columns, so set times and totals line up: name, when it
+   sets, total time, and the end column. The end column is two parts: Add, and the label or a suggestion's
+   arrow and X. */
+.observation-row {
+    --observation-set-width: 116px;
+    --observation-total-width: 88px;
 }
 
+/* The buttons lie outside the card, so the sizes they share with it are set on the wrapper. */
+.observation-row-wrap {
+    --observation-add-width: 116px;
+    --observation-label-width: 118px;
+    --observation-column-gap: 4px;
+}
+
+.observation-row .card__header {
+    display: grid;
+    grid-template-columns:
+        minmax(72px, 1fr) minmax(0, var(--observation-set-width)) var(--observation-total-width)
+        var(--observation-add-width) var(--observation-label-width);
+    column-gap: var(--observation-column-gap);
+}
+
+.observation-row .card__title {
+    grid-area: 1 / 1;
+}
+
+.observation-row__slots {
+    display: contents;
+}
+
+/* Each place is as high as a chip, with or without one, so every row has the same height and the
+   buttons over it sit in the same spot. Text wider than its column runs out to the left, so the right
+   edges of a column stay in line. */
+.observation-row__slots > * {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    min-height: 24px;
+    white-space: nowrap;
+}
+
+/* In a narrow list a time span, such as "8:11 PM – 2:10 AM", takes two lines inside the row's height. */
+.observation-row__slots > .observation-row__set {
+    white-space: normal;
+    text-align: right;
+    line-height: 1;
+}
+
+.observation-row__set {
+    grid-area: 1 / 2;
+}
+
+.observation-row__total {
+    grid-area: 1 / 3;
+}
+
+.observation-row__label {
+    grid-area: 1 / 5;
+}
+
+/* The card's border and padding put the buttons in the same columns as the slots under them. */
 .observation-row__actions {
     position: absolute;
-    top: 3px;
-    right: var(--space-1);
-    display: flex;
+    /* Centered on the header, as the chip in it is. */
+    top: 5px;
+    right: calc(var(--space-2) + 1px);
+    display: grid;
+    grid-template-columns: var(--observation-add-width) var(--observation-label-width);
+    column-gap: var(--observation-column-gap);
+    align-items: center;
+    justify-items: end;
 }
 
-.observation-row__meta {
+.observation-row__add {
+    grid-area: 1 / 1;
+}
+
+.observation-row__suggestion-actions {
+    grid-area: 1 / 2;
     display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-1);
+}
+
+/* A narrow list: when it sets goes under the total time; narrower still, both go under the name. */
+@container observation-list (max-width: 539px) {
+    .observation-row .card__header {
+        grid-template-columns:
+            minmax(0, 1fr) var(--observation-set-width) var(--observation-add-width) var(--observation-label-width);
+    }
+
+    .observation-row__total {
+        grid-area: 1 / 2;
+    }
+
+    .observation-row__set {
+        grid-area: 2 / 2;
+    }
+
+    .observation-row__label {
+        grid-area: 1 / 4;
+    }
+}
+
+@container observation-list (max-width: 459px) {
+    .observation-row .card__header {
+        grid-template-columns:
+            minmax(0, 1fr) var(--observation-add-width) var(--observation-label-width);
+    }
+
+    .observation-row__total {
+        grid-area: 2 / 1;
+        justify-self: start;
+    }
+
+    .observation-row__set {
+        grid-area: 2 / 2 / auto / -1;
+    }
+
+    .observation-row__label {
+        grid-area: 1 / 3;
+    }
 }
 
 .observation-row__time {
@@ -184,8 +292,251 @@
     }
 }
 
-.observation-row__explanation {
-    padding: var(--space-1) var(--space-2) var(--space-2);
+
+/* Exposure rows, in a queue card and in an opened observation row: the text, then its buttons. */
+.exposure-rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-variant-numeric: tabular-nums;
+}
+
+.exposure-rows__row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.exposure-rows__text {
+    flex: 1;
+}
+
+/* A row of a queue card that can be changed: a button that is only its line of text, from the left,
+   lit under the pointer and while it is loaded into the Image Planner. The two class names outrank the
+   button's own width, height, centering and clipping. */
+.exposure-rows .exposure-rows__pick {
+    flex: 1 1 auto;
+    justify-content: flex-start;
+    width: auto;
+    min-width: 0;
+    height: auto;
+    min-height: 18px;
+    max-height: 18px;
+    padding: 0 var(--space-1);
+    margin-inline: calc(-1 * var(--space-1));
+    overflow: hidden;
+    font: inherit;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The focus frame stays inside the row, so it is never wider than the card. */
+.exposure-rows .exposure-rows__pick:focus-visible {
+    outline-offset: -2px;
+}
+
+/* Every row of a card is as high as the others; from four rows on they fill two columns downwards. */
+.queue-card__rows .exposure-rows {
+    display: grid;
+    grid-template-rows: repeat(3, 18px);
+    grid-auto-flow: column;
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: var(--space-3);
+}
+
+.queue-card__rows .exposure-rows--two {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.queue-card__rows .exposure-rows__row {
+    min-width: 0;
+    line-height: 18px;
+}
+
+.exposure-rows .exposure-rows__pick:hover,
+.exposure-rows .exposure-rows__pick[aria-pressed="true"],
+.exposure-table__row:hover,
+.exposure-table__row[data-picked="true"] {
+    background: var(--surface-subtle);
+}
+
+.exposure-rows .exposure-rows__pick[aria-pressed="true"],
+.exposure-table__row[data-picked="true"] {
+    box-shadow: inset 2px 0 0 var(--accent-blue);
+}
+
+.exposure-table__row {
+    cursor: pointer;
+}
+
+/* Small shared buttons, so a row is no taller than its text. */
+.exposure-rows__button,
+.exposure-rows__more {
+    height: 18px;
+    min-height: 18px;
+    padding-block: 0;
+}
+
+.exposure-rows__button {
+    width: 20px;
+    min-width: 20px;
+    padding-inline: 0;
+}
+
+.observation-row__details {
+    padding: 0 var(--space-2) var(--space-1);
+    font-size: var(--compact-font-size);
+    color: var(--text-light);
+}
+
+.observation-row__details .observation-row__explanation {
+    padding: var(--space-1) 0 0;
+}
+
+/* The columns of an open tab's rows: name, when it sets, total time, Add, the chip and the tools. */
+.observation-row-wrap {
+    --observation-label-width: 118px;
+    --observation-tools-width: 48px;
+}
+
+.observation-row .card__header {
+    grid-template-columns:
+        minmax(72px, 1fr) minmax(0, var(--observation-set-width)) var(--observation-total-width)
+        var(--observation-add-width) var(--observation-label-width) var(--observation-tools-width);
+}
+
+.observation-row__actions {
+    grid-template-columns:
+        var(--observation-add-width) var(--observation-label-width) var(--observation-tools-width);
+}
+
+.observation-row__tools {
+    grid-area: 1 / 3;
+    display: flex;
+    gap: var(--space-1);
+}
+
+@container observation-list (max-width: 539px) {
+    .observation-row .card__header {
+        grid-template-columns:
+            minmax(0, 1fr) var(--observation-set-width) var(--observation-add-width)
+            var(--observation-label-width) var(--observation-tools-width);
+    }
+}
+
+@container observation-list (max-width: 459px) {
+    .observation-row .card__header {
+        grid-template-columns:
+            minmax(0, 1fr) var(--observation-add-width) var(--observation-label-width)
+            var(--observation-tools-width);
+    }
+}
+
+/* The opened row's table, as the app's other tables: headers in sentence case, numbers on the right
+   with equal-width digits, the buttons at the end of each row. */
+.observation-row__details {
+    padding: var(--space-2);
+}
+
+.observation-manager .data-table th {
+    text-transform: none;
+    letter-spacing: normal;
+    font-size: var(--section-label-size);
+}
+
+.exposure-table td,
+.exposure-table th {
+    white-space: nowrap;
+}
+
+.exposure-table .exposure-table__actions {
+    width: 1%;
+    text-align: right;
+}
+
+/* The night beside the name, only where two observations of one target must be told apart. */
+.observation-row__night {
+    color: var(--text-muted);
+    font-size: var(--small-font-size);
+    font-weight: normal;
+}
+
+/* Above the lists, one line: the search box, the chips and, at the right end, the order. The search box
+   gives way first; in a list too narrow for all of it the chips take a second line. Nothing scrolls. */
+.list-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+}
+
+.list-filters .list-filters__search {
+    flex: 1 1 140px;
+    width: auto;
+    min-width: 140px;
+    max-width: 250px;
+}
+
+.list-filters__chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+.list-filters__order {
+    margin-left: auto;
+}
+
+@container observation-body (max-width: 699px) {
+    .list-filters__chips {
+        flex: 0 0 100%;
+        order: 1;
+    }
+}
+
+.observation-library__none {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-3);
     color: var(--text-muted);
     font-size: var(--compact-font-size);
+}
+
+/* What was taken on a past night, under its exposure table. */
+.observation-row__frames {
+    padding-top: var(--space-1);
+    color: var(--text-muted);
+}
+
+/* The word that marks the entry for a name the library does not list. */
+.observation-search__new {
+    color: var(--text-muted);
+    font-size: var(--small-font-size);
+}
+
+/* The coordinates of a name nothing knows. */
+.observation-search__position {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+.observation-search__position > span {
+    flex: 0 0 100%;
+    font-size: var(--compact-font-size);
+}
+
+.observation-search__position .observation-search__coordinate {
+    flex: 1 1 140px;
+    width: auto;
+}
+
+/* A past night's date stays on one line. */
+.observation-row--complete .observation-row__slots > .observation-row__set {
+    white-space: nowrap;
 }

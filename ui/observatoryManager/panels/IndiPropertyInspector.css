@@ -8,3 +8,9 @@
     color: var(--text-dim);
     padding: 8px;
 }
+
+.indi-properties__group {
+    margin: var(--space-3) 0 var(--space-2);
+    color: var(--text-dim);
+    font-size: var(--compact-font-size);
+}

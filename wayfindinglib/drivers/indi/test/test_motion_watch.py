@@ -6,6 +6,7 @@ own thread. ``simulator/test/test_motion_gate_live.py`` does the same against
 the INDI mount simulator.
 """
 
+import math
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -18,6 +19,28 @@ from wayfindinglib.drivers.indi.motion_watch import MotionWatch
 from wayfindinglib.drivers.indi.mount_writes import PendingWrite
 from wayfindinglib.drivers.indi.pyindi_compatibility import PyIndi
 from wayfindinglib.drivers.indi.test import motion_gate_support as support
+
+
+def hour_angle_east_at(altitude_deg: float, dec_deg: float) -> float:
+    """Find where in the eastern sky a declination has an altitude.
+
+    Parameters
+    ----------
+    altitude_deg : `float`
+        The altitude wanted.
+    dec_deg : `float`
+        The declination.
+
+    Returns
+    -------
+    hour_angle : `float`
+        Hours, negative because the direction is east of the meridian.
+    """
+    latitude, declination = math.radians(support.LATITUDE), math.radians(dec_deg)
+    cosine = (math.sin(math.radians(altitude_deg)) - math.sin(latitude) * math.sin(declination)) / (
+        math.cos(latitude) * math.cos(declination)
+    )
+    return -math.degrees(math.acos(cosine)) / 15.0
 
 
 class RecordingStopper:
@@ -188,7 +211,8 @@ def test_a_hand_move_ends_when_the_floor_could_have_been_reached(
     rig: Rig, axes: int, silent_seconds: float, ends: bool
 ) -> None:
     """At 6 degrees a second, from 38 degrees up, with no news since."""
-    hour_angle, dec_deg = -3.0, 10.0
+    dec_deg = 10.0
+    hour_angle = hour_angle_east_at(37.6, dec_deg)
     rig.mount.point(hour_angle, dec_deg)
     assert rig.mount.gate.last_known_position(support.MOUNT).altitude_deg == pytest.approx(37.6, abs=0.2)
     rig.send(support.JOG_SOUTH)
@@ -252,14 +276,16 @@ def test_a_slew_that_leaves_its_path_is_stopped_well_above_the_floor(rig: Rig) -
     A slew whose path runs low may go down to the floor.
     """
     rig.send(support.slew(-2.0, 40.0))
-    rig.mount.point(-5.2, 0.0, slewing=True)
-    assert 7.0 < rig.mount.gate.last_known_position(support.MOUNT).altitude_deg < 9.0
+    low_in_the_east = hour_angle_east_at(8.0, 0.0)
+    rig.mount.point(low_in_the_east, 0.0, slewing=True)
+    altitude = rig.mount.gate.last_known_position(support.MOUNT).altitude_deg
+    assert altitude == pytest.approx(8.0, abs=0.2)
     rig.watch.look()
     assert rig.stopper.stops == ["all"]
     rig.stopper.stops.clear()
     rig.mount.point(-4.0, 10.0)
     rig.send(support.slew(-5.7, 0.0))
-    rig.mount.point(-5.2, 0.0, slewing=True)
+    rig.mount.point(low_in_the_east, 0.0, slewing=True)
     rig.watch.look()
     assert rig.stopper.stops == []
 

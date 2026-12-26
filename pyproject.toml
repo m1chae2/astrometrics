@@ -233,6 +233,10 @@ extend-exclude = [
     "scripts",
 ]
 
+[tool.ruff.per-file-target-version]
+# Runs with the Python of the telescope computer (Debian 12: 3.11).
+"build/agent_tools/telescope_capture/on_telescope.py" = "py39"
+
 [tool.ruff.lint]
 select = [
     "E",   # pycodestyle: flags broken formatting -- spacing, indentation, line length -- so code looks the same everywhere.
@@ -308,12 +312,11 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "wayfindinglib.drivers.simulators".msg = "Internal. Use the `Wayfinder` API or `wayfindinglib.drivers` (the PHD2 client) instead."
 "wayfindinglib.drivers.ssh_port_forward".msg = "Internal. Use the `Wayfinder` API or `wayfindinglib.drivers` (the PHD2 client) instead."
 "wayfindinglib.drivers.stellarmate_interface".msg = "Internal. Use the `Wayfinder` API or `wayfindinglib.drivers` (the PHD2 client) instead."
-"wayfindinglib.tasks".msg = "Internal. Use the `Wayfinder` API instead."
+"wayfindinglib.observation".msg = "Internal. Use the `Wayfinder` API instead."
+"wayfindinglib.observatory".msg = "Internal. Use the `Wayfinder` API instead."
 "wayfindinglib.models".msg = "Internal. Import from `wayfindinglib` or its public modules (`exceptions`, `reports`, `logs`) instead."
-"wayfindinglib.analytics".msg = "Internal. Use the `Wayfinder` API instead."
-"wayfindinglib.session_analysis".msg = "Internal. Use the `Wayfinder` API instead."
+"wayfindinglib.shared".msg = "Internal. Use the `Wayfinder` API instead."
 "wayfindinglib.data_access".msg = "Internal. Use the `Wayfinder` API instead."
-"wayfindinglib.watchdog".msg = "Internal. The watchdog must not be imported by what it watches."
 "wayfindinglib._internal".msg = "Private to wayfindinglib. Use its public modules instead."
 "logging.basicConfig".msg = "Only a program's entry point configures logging. Call the shared logging setup instead."
 
@@ -330,6 +333,8 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 # untrusted input into a shell command), which is the safe subprocess pattern.
 "astrometricslib/_internal/drivers/siril/core/*.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # the one place that starts Siril (see siril/test/test_siril_driver_rules.py)
 "astrometricslib/_internal/drivers/siril/stacking/*.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # the stack run pipes Siril's output and stops its process tree
+"wayfindinglib/observation/execution/test/test_ekos_session.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # runs the SSH script in a local shell against a stand-in busctl
+"wayfindinglib/drivers/ekos/test/test_plan_files.py" = ["suspicious-xml-etree-import", "suspicious-xml-element-tree-usage"] # parses the files the code under test just wrote
 "astrometricslib/scripts/check_drive_integrity.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
 "astrometricslib/scripts/upload_library.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
 "build/documentation/svg_pdf_converter.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # list-form rsvg-convert on the diagram files of the repository, for the PDF build
@@ -353,6 +358,8 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "simulator/test/test_fit_live.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path", "print"] # reads INDI properties with indi_getprop in list form (127.0.0.1 only) from a temporary world; with `-s` it reports the closure numbers
 "simulator/test/test_alignment_live.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path", "print"] # starts the real indiserver in list form and asks flatpak whether Siril is installed, in a temporary world on 127.0.0.1; with `-s` it reports the alignment outcome
 "simulator/test/test_motion_gate_live.py" = ["print", "invalid-function-name", "suspicious-non-cryptographic-random-usage"] # with `-s` it reports the lowest altitude; PyIndi's own callback names; a seeded choice of commands
+"simulator/test/test_real_mount_live.py" = ["print", "suspicious-non-cryptographic-random-usage"] # with `-s` it reports the lowest altitude; a seeded choice of commands
+"simulator/test/test_real_mount_guiding_live.py" = ["print"] # with `-s` it reports the guiding outcome
 "simulator/test/test_observing_run_live.py" = ["invalid-function-name"] # PyIndi's own callback name
 "simulator/test/test_status_reads_live.py" = ["invalid-function-name"] # PyIndi's own callback name
 "simulator/test/indi_server_support.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # starts the real indiserver and calls indi_getprop in list form, on 127.0.0.1 only
@@ -365,6 +372,10 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "simulator/launch.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "print"] # list-form start of the backend; also a command-line program
 "simulator/test/test_launch.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # runs the launcher and a fake backend in list form
 "simulator/steps.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # list-form start of the fit process, always through the supervisor
+"simulator/mount_driver.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # list-form call of `ldd` on the installed INDI driver, read only
+"simulator/telescope_ssh.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # list-form call of ssh-keygen for the world's own keys
+"simulator/test/test_telescope_ssh.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path", "print"] # starts the world's ssh server and a private D-Bus in list form, on 127.0.0.1 only; with `-s` it reports the time of a reading
+"simulator/test/telescope_support.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # starts the world's ssh server and a private D-Bus in list form, on 127.0.0.1 only
 "simulator/supervisor.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # list-form start of one stand-in command
 "simulator/mock_phd2.py" = ["print"] # a command-line program
 "simulator/night_replay.py" = ["print"] # a command-line program
@@ -422,6 +433,8 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "conftest.py" = ["banned-api"] # and the root test configuration
 "build/codegen/generate_types.py" = ["banned-api"] # TS codegen introspects the full model surface, not just the public API
 "build/tpm/seed_library.py" = ["banned-api"] # the seeder writes the private guiding stores directly, into a throwaway library
+"build/agent_tools/telescope_capture/capture.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # list-form ssh calls to the host the user names
+"build/agent_tools/telescope_capture/on_telescope.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "suspicious-xml-etree-import", "suspicious-xml-element-tree-usage", "hardcoded-sql-expression"] # list-form calls from a fixed list; the telescope computer has only the standard library; table names from a fixed list
 "build/agent_tools/benchmark_star_query.py" = ["banned-api"] # saves made-up star records through the private catalog access; star records come only from detections
 "build/agent_tools/validate_plate_solution_check.py" = ["banned-api"] # runs the private plate-solution check on shifted solutions of a library copy; no public call takes a shifted map
 "build/agent_tools/plate_solver_study/judge.py" = ["banned-api"] # measures saved plate solutions with the private detector, refit and Gaia cache reader, as the study records; no public call takes an outside solution
@@ -508,6 +521,7 @@ ignore_imports = [
     "wayfindinglib.** -> astrometricslib.parameters",
     "wayfindinglib -> astrometricslib.parameters",
     "wayfindinglib.test.** -> astrometricslib._internal.**",
+    "wayfindinglib.shared.test.** -> astrometricslib._internal.**",
 ]
 
 [[tool.importlinter.contracts]]
@@ -657,6 +671,7 @@ allow_indirect_imports = true
 unmatched_ignore_imports_alerting = "none"
 ignore_imports = [
     "wayfindinglib.test.** -> astrometricslib._internal.**",
+    "wayfindinglib.shared.test.** -> astrometricslib._internal.**",
     "backend.tests.** -> astrometricslib._internal.**",
 ]
 
@@ -763,110 +778,37 @@ forbidden_modules = [
 ]
 
 # --- wayfindinglib's own layers (issue #79) ---------------------------------
-# Wayfinding_Library_Architecture.md Section 2.1, Figure 1: Foundation depends on nothing
-# above it; Control and Planning are peers that never import each other;
-# nothing but `observatory.run` imports Execution; Planning is
-# hardware-free. The layer map:
-#   Foundation  models, astronomy, data_access, analytics, drivers.butler,
-#               drivers.control_record_store, drivers.catalog
-#   Control     tasks.control_tasks, session_analysis, watchdog, api.observatory,
-#               and the hardware drivers (drivers.indi, drivers.indi_interface,
-#               drivers.indi_worker, drivers.interfaces, drivers.phd2, drivers.simulators,
-#               drivers.ekos, drivers.stellarmate_interface, drivers.ssh_port_forward,
-#               drivers.host_resolver)
-#   Planning    tasks.planning_tasks, api.planner
-#   Execution   tasks.execution_tasks
-#   Root        wayfindinglib (package __init__), wayfindinglib.api (__init__)
-#   (The simulated observatory is not a layer of wayfindinglib. It lives in
-#   the top-level `simulator` package, which no part of the core imports; see
-#   "the core never imports the simulator".)
-# Every folder named here must be a regular package (have an __init__.py);
+# Every folder named below must be a regular package (have an __init__.py);
 # import-linter cannot see namespace folders.
+[[tool.importlinter.contracts]]
+name = "wayfindinglib observatory never imports observation"
+type = "forbidden"
+source_modules = ["wayfindinglib.observatory"]
+forbidden_modules = ["wayfindinglib.observation", "wayfindinglib.api.planner"]
 
 [[tool.importlinter.contracts]]
-name = "wayfindinglib Foundation imports nothing above it"
+name = "wayfindinglib planning never imports control"
 type = "forbidden"
-source_modules = [
-    "wayfindinglib.models",
-    "wayfindinglib.astronomy",
-    "wayfindinglib.data_access",
-    "wayfindinglib.analytics",
-    "wayfindinglib.drivers.butler",
-    "wayfindinglib.drivers.control_record_store",
-    "wayfindinglib.drivers.catalog",
-]
-forbidden_modules = [
-    # Control
-    "wayfindinglib.tasks.control_tasks",
-    "wayfindinglib.session_analysis",
-    "wayfindinglib.watchdog",
-    "wayfindinglib.api.observatory",
-    # The hardware drivers (Control)
-    "wayfindinglib.drivers.indi",
-    "wayfindinglib.drivers.indi_interface",
-    "wayfindinglib.drivers.indi_worker",
-    "wayfindinglib.drivers.interfaces",
-    "wayfindinglib.drivers.phd2",
-    "wayfindinglib.drivers.simulators",
-    "wayfindinglib.drivers.ekos",
-    "wayfindinglib.drivers.stellarmate_interface",
-    "wayfindinglib.drivers.ssh_port_forward",
-    "wayfindinglib.drivers.host_resolver",
-    # Planning
-    "wayfindinglib.tasks.planning_tasks",
-    "wayfindinglib.api.planner",
-    # Execution
-    "wayfindinglib.tasks.execution_tasks",
-    # The facade (`wayfindinglib.api` and everything in it) and the scripts
-    "wayfindinglib.api",
-    "wayfindinglib.scripts",
-]
+source_modules = ["wayfindinglib.observation.planning", "wayfindinglib.api.planner"]
+forbidden_modules = ["wayfindinglib.observatory.control", "wayfindinglib.api.observatory"]
+# Performance imports the control context for its type hints only.
+ignore_imports = ["wayfindinglib.observatory.performance.** -> wayfindinglib.observatory.control.context"]
+unmatched_ignore_imports_alerting = "none"
 
 [[tool.importlinter.contracts]]
-name = "wayfindinglib Control never imports Planning"
+name = "wayfindinglib performance never imports control"
 type = "forbidden"
-source_modules = [
-    "wayfindinglib.tasks.control_tasks",
-    "wayfindinglib.session_analysis",
-    "wayfindinglib.watchdog",
-    "wayfindinglib.api.observatory",
-    "wayfindinglib.drivers.indi",
-    "wayfindinglib.drivers.indi_interface",
-    "wayfindinglib.drivers.indi_worker",
-    "wayfindinglib.drivers.interfaces",
-    "wayfindinglib.drivers.phd2",
-    "wayfindinglib.drivers.simulators",
-    "wayfindinglib.drivers.ekos",
-    "wayfindinglib.drivers.stellarmate_interface",
-    "wayfindinglib.drivers.ssh_port_forward",
-    "wayfindinglib.drivers.host_resolver",
-]
-forbidden_modules = [
-    "wayfindinglib.tasks.planning_tasks",
-    "wayfindinglib.api.planner",
-]
+source_modules = ["wayfindinglib.observatory.performance"]
+forbidden_modules = ["wayfindinglib.observatory.control"]
+# The control context is imported for its type hints only.
+ignore_imports = ["wayfindinglib.observatory.performance.** -> wayfindinglib.observatory.control.context"]
+allow_indirect_imports = true
+unmatched_ignore_imports_alerting = "none"
 
 [[tool.importlinter.contracts]]
-name = "wayfindinglib Planning never imports Control"
+name = "wayfindinglib planning is hardware-free, even indirectly"
 type = "forbidden"
-source_modules = [
-    "wayfindinglib.tasks.planning_tasks",
-    "wayfindinglib.api.planner",
-]
-forbidden_modules = [
-    "wayfindinglib.tasks.control_tasks",
-    "wayfindinglib.session_analysis",
-    "wayfindinglib.watchdog",
-    "wayfindinglib.api.observatory",
-]
-
-[[tool.importlinter.contracts]]
-name = "wayfindinglib Planning is hardware-free, even indirectly"
-type = "forbidden"
-source_modules = [
-    "wayfindinglib.tasks.planning_tasks",
-    "wayfindinglib.api.planner",
-]
+source_modules = ["wayfindinglib.observation.planning", "wayfindinglib.api.planner"]
 forbidden_modules = [
     "wayfindinglib.drivers.indi",
     "wayfindinglib.drivers.indi_interface",
@@ -880,40 +822,74 @@ forbidden_modules = [
     "wayfindinglib.drivers.host_resolver",
 ]
 # Indirect imports are counted (the default): a chain such as
-# Planning -> Foundation reader -> driver registry is a violation too.
+# planning -> stored data -> driver registry is a violation too.
 allow_indirect_imports = false
 
 [[tool.importlinter.contracts]]
-name = "wayfindinglib Execution is imported only by observatory.run"
-type = "protected"
-# `as_packages = false` so that a name in `allowed_importers` means only that
-# module, not every module below it. The device groups beside
-# `api.observatory.observatory` still may not import Execution. The `**` wildcards then name each Execution
-# module, so the Execution modules may import one another.
-as_packages = false
-protected_modules = [
-    "wayfindinglib.tasks.execution_tasks",
-    "wayfindinglib.tasks.execution_tasks.**",
+name = "wayfindinglib shared imports neither observation nor observatory"
+type = "forbidden"
+source_modules = ["wayfindinglib.shared"]
+forbidden_modules = ["wayfindinglib.observation", "wayfindinglib.observatory", "wayfindinglib.api"]
+
+[[tool.importlinter.contracts]]
+name = "wayfindinglib drivers import nothing above them"
+type = "forbidden"
+source_modules = ["wayfindinglib.drivers"]
+forbidden_modules = [
+    "wayfindinglib.observation",
+    "wayfindinglib.observatory",
+    "wayfindinglib.shared",
+    "wayfindinglib.api",
+    "wayfindinglib.scripts",
 ]
-allowed_importers = [
-    "wayfindinglib.api.observatory.observatory",
-    "wayfindinglib.tasks.execution_tasks",
-    "wayfindinglib.tasks.execution_tasks.**",
+
+[[tool.importlinter.contracts]]
+name = "wayfindinglib nothing below the api imports it"
+type = "forbidden"
+source_modules = [
+    "wayfindinglib.observation",
+    "wayfindinglib.observatory",
+    "wayfindinglib.shared",
+    "wayfindinglib.drivers",
+    "wayfindinglib.data_access",
+    "wayfindinglib.models",
+    "wayfindinglib.astronomy",
 ]
+forbidden_modules = ["wayfindinglib.api"]
 
 [[tool.importlinter.contracts]]
 name = "wayfindinglib models are plain schemas that import no Foundation behavior"
 type = "forbidden"
-# Models sit at the bottom of the Foundation. Calculations on them live in
-# `analytics`, which imports the models; a model that called back into
-# `analytics` (or a reader or a store) would form an import cycle.
+# Models sit at the bottom. Calculations on them live beside the code that
+# uses them, which imports the models; a model that called back into it (or a reader or a store) would form an import cycle.
 source_modules = ["wayfindinglib.models"]
 forbidden_modules = [
-    "wayfindinglib.analytics",
+    "wayfindinglib.observation",
+    "wayfindinglib.observatory",
+    "wayfindinglib.shared",
     "wayfindinglib.data_access",
     "wayfindinglib.drivers.butler",
     "wayfindinglib.drivers.control_record_store",
     "wayfindinglib.drivers.catalog",
+]
+
+[[tool.importlinter.contracts]]
+name = "wayfindinglib Execution is imported only by the api"
+type = "protected"
+# `as_packages = false` so that a name in `allowed_importers` means only that
+# module, not every module below it. The `**` wildcards then name each
+# Execution module, so they may import one another.
+as_packages = false
+protected_modules = [
+    "wayfindinglib.observation.execution",
+    "wayfindinglib.observation.execution.**",
+]
+allowed_importers = [
+    "wayfindinglib.api.observatory.guiding",
+    "wayfindinglib.api.observatory.imaging",
+    "wayfindinglib.api.observatory.observatory",
+    "wayfindinglib.observation.execution",
+    "wayfindinglib.observation.execution.**",
 ]
 
 [[tool.importlinter.contracts]]

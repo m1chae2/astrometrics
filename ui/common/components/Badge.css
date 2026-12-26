@@ -133,7 +133,7 @@
 .status-chip__details {
     /* Drawn on the page body and placed by StatusChip, so no panel clips it. */
     position: fixed;
-    z-index: 1000;
+    z-index: var(--z-popover);
     width: max-content;
     max-width: min(480px, calc(100vw - 16px));
     max-height: 60vh;
@@ -188,4 +188,22 @@
     background: color-mix(in srgb, var(--accent-sky) 22%, transparent);
     border-color: color-mix(in srgb, var(--accent-sky) 70%, transparent);
     color: var(--white);
+}
+
+/* A status chip on a tinted bar: its icon and word in white, with no background or border. */
+.badge.status-chip--plain {
+    border-color: transparent;
+    background: transparent;
+    color: var(--white);
+}
+
+.badge.status-chip--plain .badge__icon {
+    color: var(--white);
+}
+
+/* A chip that nothing matches: greyed in place, with no background of a button that is off. */
+.badge.badge--plain:disabled,
+.badge.badge--plain:disabled:hover {
+    background-color: transparent;
+    opacity: 0.4;
 }

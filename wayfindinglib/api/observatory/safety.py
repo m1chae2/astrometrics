@@ -13,11 +13,11 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Literal
 
-from wayfindinglib.api.observatory.context import ControlChild
 from wayfindinglib.models.policy.safety import SafetyAssessment, SafetyRuleSet, SensorReadings
 from wayfindinglib.models.session.safe_state import SafeStateOutcome
-from wayfindinglib.tasks.control_tasks.capability_promotion import SafetyModeResult
-from wayfindinglib.tasks.control_tasks.safe_state import SafeStateSteps
+from wayfindinglib.observatory.control.capability_promotion import SafetyModeResult
+from wayfindinglib.observatory.control.context import ControlChild
+from wayfindinglib.observatory.control.safe_state import SafeStateSteps
 
 __all__ = ["SafetyControl"]
 
@@ -37,15 +37,15 @@ class SafetyControl(ControlChild):
         ``"monitor"`` moves the capabilities to `DELEGATED`: another
         program, such as Ekos, runs the equipment, and this app sends
         nothing. This always fully succeeds. ``"shadow"`` moves them to
-        `SHADOWED`: the app works out what it would do, next to the program
-        in charge, and commands nothing. ``"control"`` moves them toward
+        `SHADOWED`: the step a correction passes through before control. The
+        app commands nothing. ``"control"`` moves them toward
         `AUTHORITATIVE`: the app commands. A correction (alignment, guiding,
         focus) must be shadowed first, and capture needs all three. A
         capability that may not move yet is listed in ``rejected`` with the
         reason; it is never skipped silently or forced.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.delegation_changes.set_mode
+            wayfindinglib.observatory.control.delegation_changes.set_mode
 
         Parameters
         ----------
@@ -68,7 +68,7 @@ class SafetyControl(ControlChild):
         -----
         Raises `InvalidArgumentError` for an unknown mode or capability.
         """
-        from wayfindinglib.tasks.control_tasks.delegation_changes import set_mode
+        from wayfindinglib.observatory.control.delegation_changes import set_mode
 
         return set_mode(self._context, mode, capabilities=capabilities, reason=reason)
 
@@ -91,7 +91,7 @@ class SafetyControl(ControlChild):
         assessment : `SafetyAssessment`
             The verdict, the rule that produced it, and how fresh it is.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         return hardware_operations.assess_safety(self._context, readings, now)
 
@@ -122,7 +122,7 @@ class SafetyControl(ControlChild):
         outcome : `SafeStateOutcome`
             What each step did.
         """
-        from wayfindinglib.tasks.control_tasks.safe_state import execute
+        from wayfindinglib.observatory.control.safe_state import execute
 
         return execute(trigger, steps)
 
@@ -134,7 +134,7 @@ class SafetyControl(ControlChild):
         success : `bool`
             Whether the open command was issued and confirmed.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         return hardware_operations.open_enclosure(self._context)
 
@@ -146,6 +146,6 @@ class SafetyControl(ControlChild):
         success : `bool`
             Whether the close command was issued and confirmed.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         return hardware_operations.close_enclosure(self._context)

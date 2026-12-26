@@ -13,9 +13,9 @@ own code:
 - ``ingest`` asks the running throwaway backend to download each target's
   frames with its ``telescope:sync`` method, the same call as the app's
   "Download Frames" button. The backend then copies the frames with its one
-  transfer code (rsync through the stand-in ssh), sorts and indexes them and
-  measures each new frame (about 11 s per frame). It waits until the syncs end
-  and writes how long that took.
+  transfer code (rsync over SSH), sorts and indexes them and measures each new
+  frame (about 11 s per frame). It waits until the syncs end and writes how
+  long that took.
 
 The time this takes is setup time. It is reported separately from the run and
 does not enter any TPM.

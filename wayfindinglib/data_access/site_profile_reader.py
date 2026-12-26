@@ -10,20 +10,22 @@ configuration holds it::
     longitude = "-104.99"  # degrees, east is positive (west is negative)
     elevation = "1609"     # metres above sea level; 0 if unknown
 
-Every part of wayfindinglib reads the site through this module, so the
-planning code, the live-status tools and the stored default
-`SiteProfile` cannot disagree. `configured_observer_location` returns
-`None` when latitude or longitude is missing. `resolve_site_location`
-then falls back to a default site (Denver) and logs a warning, because a
-wrong site makes every altitude, rise time and set time wrong.
-`get_or_seed_default_site_profile` stores that resolved site as the
-default `SiteProfile` the first time it is asked for
+Every part of wayfindinglib reads the site through this module, which uses
+astrometricslib's reading (`AppConfiguration.get_observatory_site`), so both
+libraries agree on what counts as a site. No default site is ever used. A
+missing, non-numeric or out-of-range value means there is no site:
+`configured_observer_location` returns `None`, and
+`require_observer_location` raises `ConfigurationError` for work that cannot
+be done without one.
+`get_or_seed_default_site_profile` stores the configured site as the default
+`SiteProfile` the first time it is asked for
 (`Wayfinding_Library_Architecture.md` Section 3.2).
 """
 
 import logging
 from typing import Any
 
+from astrometricslib.exceptions import ConfigurationError
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
 
 logger = logging.getLogger(__name__)
@@ -33,12 +35,16 @@ LOCATION_SECTION = "Observatory.Location"
 
 _DEFAULT_SITE_PROFILE_ID = "default"
 
-FALLBACK_SITE: dict[str, float] = {"latitude": 39.7392, "longitude": -104.9903, "elevation": 1600.0}
-"""Denver: the site used when the configuration does not name one."""
+SITE_NOT_SET = (
+    "The observatory's location is not set. Enter the latitude and longitude in the settings, then try again."
+)
+"""The message of work that cannot be done without a site."""
+
+_noted: set[str] = set()
 
 
 def configured_observer_location(config: Any) -> dict[str, float] | None:
-    """Read the observatory site from the ``Observatory.Location`` settings.
+    """Read the observatory site from the configuration.
 
     Parameters
     ----------
@@ -49,21 +55,17 @@ def configured_observer_location(config: Any) -> dict[str, float] | None:
     -------
     location : `dict` [`str`, `float`] or `None`
         The ``"latitude"``, ``"longitude"`` and ``"elevation"`` (metres,
-        0.0 if unset), or `None` if latitude or longitude is not set.
+        0.0 if unset), or `None` if the configuration gives no usable site.
     """
-    app_config = getattr(config, "app_config", None)
-    if app_config is None:
+    read = getattr(config, "get_observatory_site", None)
+    site = None if read is None else read()
+    if site is None:
         return None
-    latitude = app_config.get(LOCATION_SECTION, "latitude", fallback=None)
-    longitude = app_config.get(LOCATION_SECTION, "longitude", fallback=None)
-    if latitude is None or longitude is None:
-        return None
-    elevation = app_config.get(LOCATION_SECTION, "elevation", fallback=0.0)
-    return {"latitude": float(latitude), "longitude": float(longitude), "elevation": float(elevation)}
+    return {"latitude": site.latitude_deg, "longitude": site.longitude_deg, "elevation": site.elevation_m}
 
 
-def resolve_site_location(config: Any) -> dict[str, float]:
-    """Return the configured site, or the Denver fallback with a warning.
+def require_observer_location(config: Any) -> dict[str, float]:
+    """Return the observatory site, or refuse when there is none.
 
     Parameters
     ----------
@@ -73,16 +75,24 @@ def resolve_site_location(config: Any) -> dict[str, float]:
     Returns
     -------
     location : `dict` [`str`, `float`]
-        The ``"latitude"``, ``"longitude"`` and ``"elevation"`` to use.
+        As `configured_observer_location` gives it.
+
+    Raises
+    ------
+    ConfigurationError
+        If the configuration gives no usable site.
     """
     site = configured_observer_location(config)
-    if site is not None:
-        return site
-    logger.warning(
-        "No Observatory.Location latitude/longitude in the configuration; using the default "
-        "site (Denver). Altitudes, rise and set times will be wrong for any other observatory."
-    )
-    return dict(FALLBACK_SITE)
+    if site is None:
+        raise ConfigurationError(SITE_NOT_SET)
+    return site
+
+
+def note_missing_site() -> None:
+    """Say once that values which need a site are left out."""
+    if "site" not in _noted:
+        _noted.add("site")
+        logger.info("%s Until then, times and altitudes that depend on it are left out.", SITE_NOT_SET)
 
 
 def get_or_seed_default_site_profile(butler: Any, config: Any = None) -> SiteProfile:
@@ -93,18 +103,22 @@ def get_or_seed_default_site_profile(butler: Any, config: Any = None) -> SitePro
     butler : `wayfindinglib.drivers.butler.DiskButler`
         The storage layer to read from and, if seeding, write to.
     config : `AppConfiguration`, optional
-        Application configuration to seed the default from. If `None`,
-        the Denver fallback is used.
+        Application configuration to seed the default from.
 
     Returns
     -------
     site_profile : `SiteProfile`
         The recorded or newly seeded default site profile.
+
+    Notes
+    -----
+    Raises `ConfigurationError` if none is recorded and the configuration
+    gives no usable site.
     """
     existing = butler.get("site_profile", {"id": _DEFAULT_SITE_PROFILE_ID})
     if existing is not None:
         return existing
-    site = resolve_site_location(config)
+    site = require_observer_location(config)
     seeded = SiteProfile(
         id=_DEFAULT_SITE_PROFILE_ID,
         name="Default Site",

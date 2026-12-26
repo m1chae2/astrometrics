@@ -1,5 +1,5 @@
 /**
- * @fileoverview Hook for the "Default configuration" setting: the stored observatory configuration the app
+ * @fileoverview Hook for the "Default setup" setting: the stored observatory configuration the app
  * uses where information is missing and opens its screens on.
  */
 
@@ -36,7 +36,7 @@ export function useDefaultConfiguration(enabled = true): DefaultConfigurationCon
     const { data, error } = useBackendFetch<ObservatoryConfigurationChoices>(
         (signal) => listObservatoryConfigurations({ signal }),
         [reloadKey, enabled],
-        { enabled, errorMessage: 'Failed to load the observatory configurations' },
+        { enabled, errorMessage: 'The setups could not be loaded.' },
     );
 
     const choose = useCallback(async (configurationId: string) => {
@@ -44,7 +44,7 @@ export function useDefaultConfiguration(enabled = true): DefaultConfigurationCon
         setSaving(true);
         try {
             const saved = await setDefaultObservatoryConfiguration(configurationId);
-            if (!saved) setSaveError('That configuration is not stored.');
+            if (!saved) setSaveError('That setup is not saved.');
             setReloadKey((key) => key + 1);
         } catch (failure) {
             setSaveError(failure instanceof Error ? failure.message : String(failure));

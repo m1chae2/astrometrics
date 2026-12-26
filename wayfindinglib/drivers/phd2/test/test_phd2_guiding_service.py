@@ -5,6 +5,7 @@ get_status) and drain_guiding_samples against a fake PHD2Client, so no real
 PHD2 connection is needed.
 """
 
+import json
 import socket
 import threading
 import time
@@ -66,8 +67,8 @@ def test_poll_external_telemetry_starts_background_thread_and_accumulates_sample
         {
             "Event": "GuideStep",
             "Timestamp": 1000.0,
-            "RADistanceGuide": 0.3,
-            "DECDistanceGuide": 0.1,
+            "RADistanceRaw": 0.3,
+            "DECDistanceRaw": 0.1,
             "RADuration": 80,
             "RADirection": "East",
             "DECDuration": 40,
@@ -76,12 +77,22 @@ def test_poll_external_telemetry_starts_background_thread_and_accumulates_sample
         },
         {"Event": "Settling"},
     ]
-    service = PHD2GuidingService(FakeClient(events))
+    service = PHD2GuidingService(FakeClient(events), pixel_scale=lambda: 6.39)
     service.poll_external_telemetry()
 
     assert _wait_until(lambda: len(service.get_status()["history"]) == 1)
     status = service.get_status()
     assert status["history"][0]["raPulse"] == pytest.approx(80.0)
+    assert status["history"][0]["raDrift"] == pytest.approx(0.3 * 6.39)
+    service.stop()
+
+
+def test_without_a_known_scale_nothing_is_shown() -> None:
+    """Pixels are not arcseconds, so an unknown scale gives no samples."""
+    step = {"Event": "GuideStep", "Timestamp": 1.0, "RADistanceRaw": 1.0, "DECDistanceRaw": 0.0}
+    service = PHD2GuidingService(FakeClient([{"Event": "Version"}, step]), pixel_scale=lambda: None)
+    service.poll_external_telemetry()
+    assert not _wait_until(lambda: service.get_status()["history"], timeout_seconds=0.3)
     service.stop()
 
 
@@ -93,9 +104,16 @@ def test_drain_guiding_samples_returns_and_clears_accumulated_samples() -> None:
     internal history is emptied afterward.
     """
     events = [
-        {"Event": "GuideStep", "Timestamp": 1000.0, "RADuration": 10, "RADirection": "East"},
+        {
+            "Event": "GuideStep",
+            "Timestamp": 1000.0,
+            "RADistanceRaw": 0.0,
+            "DECDistanceRaw": 0.0,
+            "RADuration": 10,
+            "RADirection": "East",
+        },
     ]
-    service = PHD2GuidingService(FakeClient(events))
+    service = PHD2GuidingService(FakeClient(events), pixel_scale=lambda: 6.39)
     service.poll_external_telemetry()
 
     assert _wait_until(lambda: len(service.get_status()["history"]) == 1)
@@ -187,13 +205,51 @@ def test_reading_the_guiding_sends_nothing_to_phd2() -> None:
     """The reader only listens: PHD2 gets no command, not even a question."""
     with socket.create_server(("127.0.0.1", 0)) as server:
         server.settimeout(5.0)
-        service = PHD2GuidingService(PHD2Client(host="127.0.0.1", port=server.getsockname()[1]))
+        client = PHD2Client(host="127.0.0.1", port=server.getsockname()[1])
+        service = PHD2GuidingService(client, pixel_scale=lambda: 6.39)
         service.poll_external_telemetry()
         connection, _ = server.accept()
         with connection:
-            connection.sendall(b'{"Event": "GuideStep", "Timestamp": 1000.0, "RADuration": 10}\r\n')
+            connection.sendall(
+                b'{"Event": "GuideStep", "Timestamp": 1.0, "RADistanceRaw": 0.1, "DECDistanceRaw": 0.1}\r\n'
+            )
             assert _wait_until(lambda: len(service.drain_guiding_samples()) == 1)
             connection.settimeout(0.3)
             with pytest.raises(TimeoutError):
                 connection.recv(1)
             service.close()
+
+
+def test_stop_guiding_sends_stop_capture_to_phd2() -> None:
+    """The real client is used, so a missing method cannot hide in a fake."""
+    received: list[str] = []
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def answer(connection: socket.socket) -> None:
+        """Answer every request of one connection, the events' included."""
+        with connection, connection.makefile("rw", encoding="utf-8") as stream:
+            for line in stream:
+                request = json.loads(line)
+                received.append(request["method"])
+                stream.write(json.dumps({"jsonrpc": "2.0", "result": 0, "id": request["id"]}) + "\r\n")
+                stream.flush()
+
+    def serve() -> None:
+        """Accept connections until the server closes."""
+        while True:
+            try:
+                connection, _address = server.accept()
+            except OSError:
+                return
+            threading.Thread(target=answer, args=(connection,), daemon=True).start()
+
+    threading.Thread(target=serve, daemon=True).start()
+    service = PHD2GuidingService(PHD2Client("127.0.0.1", server.getsockname()[1]))
+    try:
+        service.poll_external_telemetry()
+        assert _wait_until(service.is_reachable)
+        assert service.stop_guiding() is True
+    finally:
+        service.close()
+        server.close()
+    assert received == ["stop_capture"]

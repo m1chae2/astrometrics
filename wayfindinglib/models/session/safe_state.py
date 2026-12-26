@@ -22,7 +22,7 @@ class SafeStateOutcome(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     started_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
-    trigger: str = Field(description='e.g. "unsafe_verdict", "recovery_exhausted", "watchdog".')
+    trigger: str = Field(description='e.g. "unsafe_verdict".')
     exposure_abandoned: bool = Field(default=False)
     guiding_stopped: bool = Field(default=False)
     mount_parked: bool = Field(default=False)

@@ -44,7 +44,8 @@ EXPECTED_EXPORTS = frozenset({
     "HorizonZone",
     "MosaicPanel",
     "Observation",
-    "ObservationPackage",
+    "ObservationSchedule",
+    "ObservationTiming",
     "Wayfinder",
 })
 """What `from wayfindinglib import ...` offers."""
@@ -67,17 +68,18 @@ EXPECTED_MODULE_NAMES = {
 }
 """Names each public module of wayfindinglib offers (its `__all__`)."""
 
-PLANNER_MEMBERS = frozenset({"suggest", "packages", "observations", "sky", "catalogs"})
+PLANNER_MEMBERS = frozenset({"suggest", "schedules", "observations", "sky", "catalogs"})
 """The public members of `Wayfinder.planner`: `suggest` and four groups."""
 
 PLANNER_GROUPS = {
     "observations": frozenset({"get", "query", "create", "update", "delete"}),
-    "packages": frozenset({
+    "schedules": frozenset({
         "get",
         "query",
         "create",
         "update",
         "delete",
+        "arrange",
     }),
     "sky": frozenset({"get_visibility", "get_panels"}),
     "catalogs": frozenset({
@@ -91,7 +93,7 @@ PLANNER_GROUPS = {
 
 OBSERVATORY_GROUPS = {
     "mount": {"slew", "move", "stop", "park", "unpark", "set_tracking", "set_slew_rate"},
-    "imaging": {"capture", "stop", "set_filter", "move_focuser"},
+    "imaging": {"capture", "stop", "set_filter", "move_focuser", "refocus"},
     "guiding": {"start", "stop", "capture"},
     "safety": {"set_mode"},
     "equipment": {"connect", "get_settings", "update_settings", "set_device_property"},
@@ -100,7 +102,7 @@ OBSERVATORY_GROUPS = {
 }
 """Each group of `Wayfinder.observatory` and its public members."""
 
-OBSERVATORY_MEMBERS = frozenset({"get_status", "run", "pause", "stop", *OBSERVATORY_GROUPS})
+OBSERVATORY_MEMBERS = frozenset({"get_status", "start", "pause", "skip", "stop", *OBSERVATORY_GROUPS})
 """The public members of `Wayfinder.observatory` itself."""
 
 WAYFINDER_METHODS = frozenset({"close"})
@@ -154,7 +156,7 @@ def observatory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Observatory:
     return Observatory(config=config, butler=DiskButler(app_config=config))
 
 
-def test_the_package_exports_exactly_the_expected_names() -> None:
+def test_the_schedule_exports_exactly_the_expected_names() -> None:
     """`__all__` matches the pinned list, and every name resolves."""
     assert set(wayfindinglib.__all__) == EXPECTED_EXPORTS
     for name in EXPECTED_EXPORTS:
@@ -177,9 +179,9 @@ def test_no_background_job_can_skip_registering_a_job() -> None:
     import inspect
 
     from wayfindinglib.api.planner.catalogs import PlannerCatalogs
-    from wayfindinglib.api.planner.packages import PlannerPackages
+    from wayfindinglib.api.planner.schedules import PlannerSchedules
 
-    for owner in (PlannerCatalogs, PlannerPackages):
+    for owner in (PlannerCatalogs, PlannerSchedules):
         for name in dir(owner):
             method = getattr(owner, name)
             if getattr(method, "__background_job_type__", None) is not None:
@@ -256,7 +258,7 @@ def test_remote_query_files_tells_unreachable_from_missing_folder(
     message: str,
 ) -> None:
     """An unlisted folder is reported as offline or as absent, as it is."""
-    from wayfindinglib.tasks.control_tasks import remote_transfer_tasks as tasks
+    from wayfindinglib.observatory.control import remote_transfer_tasks as tasks
 
     monkeypatch.setattr(tasks, "list_remote_targets", lambda context: [])
     monkeypatch.setattr(tasks, "matching_remote_folder", lambda context, name, folders: None)

@@ -153,6 +153,9 @@ export default {
             'shared-mime-info',
             'libayatana-appindicator3-1'
           ],
+          // Optional: "Use current location" in Settings asks the computer's location
+          // service through the system's Python. Without them the button is not shown.
+          recommends: ['python3-gi', 'geoclue-2.0'],
           // The built-in desktop template can't add launcher actions and sets
           // the wrong StartupWMClass; see the template's header for details.
           // (The file is renamed to the app ID after the build; see

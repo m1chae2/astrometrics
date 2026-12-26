@@ -1,0 +1,25 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<SchedulerList version='1.6'>
+<Profile>My rig</Profile>
+<Job>
+<Name>M 31</Name><Priority>10</Priority>
+<Coordinates><J2000RA>0.712300</J2000RA><J2000DE>41.269000</J2000DE></Coordinates><PositionAngle>0</PositionAngle>
+<Sequence>/home/stellarmate/Pictures/.astrometrics-plans/20261224T230000_abc/000-t4d203331.esq</Sequence>
+<StartupCondition><Condition>ASAP</Condition></StartupCondition>
+<Constraints><Constraint value='15'>MinimumAltitude</Constraint></Constraints>
+<CompletionCondition><Condition>Sequence</Condition></CompletionCondition>
+<Steps><Step>Track</Step><Step>Focus</Step><Step>Align</Step><Step>Guide</Step></Steps>
+</Job>
+<Job>
+<Name>NGC 1 &lt;&amp;&gt; 'x'-y ü</Name><Priority>10</Priority>
+<Coordinates><J2000RA>1.564100</J2000RA><J2000DE>-30.660000</J2000DE></Coordinates><PositionAngle>0</PositionAngle>
+<Sequence>/home/stellarmate/Pictures/.astrometrics-plans/20261224T230000_abc/001-t4e47432031203c263e202778272f7920c3bc0a.esq</Sequence>
+<StartupCondition><Condition value="2026-12-25T03:00:00Z">At</Condition></StartupCondition>
+<Constraints></Constraints>
+<CompletionCondition><Condition>Sequence</Condition></CompletionCondition>
+<Steps><Step>Track</Step><Step>Align</Step><Step>Guide</Step></Steps>
+</Job>
+<ErrorHandlingStrategy value='0'><delay>0</delay></ErrorHandlingStrategy>
+<StartupProcedure></StartupProcedure>
+<ShutdownProcedure></ShutdownProcedure>
+</SchedulerList>

@@ -3,14 +3,13 @@
  * @description The observations, in the left column of the Observation Manager.
  * Two tabs with counts: Observations holds the user's plans and, below them, the suggestions, the ones
  * that help most first; Complete holds the past nights. Each card shows the target name, its night, the
- * total exposure time and a label: Planned, Suggested, or Incomplete. A suggestion also has an arrow that
- * opens its reason. Picking a card loads
- * the editor. "New Observation" opens a target search; "Add Target" adds a target that is not in the
- * library yet; "Refresh suggestions", at the top of the Observations tab, asks the library to refresh the
- * suggestions. A suggestion card has an X that dismisses it (with an Undo notice); a complete card has Plan Again. A
+ * total exposure time and, for a plan, a label such as Planned or Incomplete. A suggestion has an arrow
+ * that opens its reason. Only what is not in tonight's queue is listed: the Add button of a card on the
+ * Observations tab moves it there. Picking a card loads the editor. "Add Target" opens a box that searches the library and adds a new target. A card on the Observations tab also says when its target sets, and a card on the Complete tab
+ * how many frames were taken. A suggestion card has an X that dismisses it (with an Undo notice); a complete card has "Add Observation". A
  * polite status line reports "Suggestions updated: ..." after a refresh. When the focused card goes away,
- * focus moves to the card that takes its place. A presentational component: the lists, the loading and
- * error state and every action come in as props.
+ * focus moves to the card that takes its place. The lists, the loading and error state and every action
+ * come in as props; the panel itself only reads which targets are up now.
  */
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { SectionPanel } from '../common/components/SectionPanel';
@@ -20,16 +19,24 @@ import { StatusChip } from '../common/components/StatusChip';
 import { EmptyState } from '../common/components/EmptyState';
 import { Observation } from '../common/types/backendTypes';
 import { ObservationLibraryLists } from './hooks/useObservationLibrary';
-import { NewObservationSearch } from './NewObservationSearch';
+import { AddTargetBox } from './AddTargetBox';
 import { Reveal } from '../common/components/Reveal';
-import { formatTotalTime } from './ImagingCard';
-import { statusDisplay } from './observationModel';
+import { formatTimeLeft, formatTotalTime } from './ImagingCard';
+import {
+    capturedFramesText, hasExposures, isPlanFixed, setTimeText, statusDisplay, targetKey,
+} from './observationModel';
+import type { ObservableFields } from '../common/utils/observableText';
+import { ExposureTable } from './ExposureTable';
+import { ListFilterBar } from './ListFilterBar';
+import { filterList, ListedObservation, NO_FILTERS, TARGET_KINDS } from './listFilters';
+import { ConfirmDialog } from '../common/components/ConfirmDialog';
+import { useTargetVisibility } from './hooks/useTargetVisibility';
 import './observationLibrary.css';
 import { Button } from '../common/components/Button';
 
 /** The two tabs, in display order, with the words shown when a tab is empty. */
 const TAB_DEFINITIONS = [
-    { id: 'open', label: 'Observations', emptyText: 'Nothing planned or suggested yet. Choose New Observation, or Refresh suggestions.' },
+    { id: 'open', label: 'Observations', emptyText: 'Nothing planned or suggested yet. Choose Add Target.' },
     { id: 'complete', label: 'Complete', emptyText: 'No observations with pictures yet.' },
 ] as const;
 
@@ -48,21 +55,33 @@ export interface ObservationLibraryPanelProps {
     /** Id of the observation shown in the editor, if any. */
     selectedObservationId: string | null;
     onSelectObservation: (observation: Observation) => void;
-    /** Called with a library target id when the user picks a target in the New Observation search. */
+    /** Called with a library target id when the user picks a target under Add Target. */
     onNewObservation: (targetId: string) => void;
-    /** Called when the user chooses Add Target. */
-    onAddTarget: () => void;
+    /** Adds a new target under Add Target and plans it. */
+    onAddTarget: (name: string, ra?: string, dec?: string) => Promise<void>;
     /** Text of a refused create (for example an unknown target), or null. Stays until dismissed. */
     actionError?: string | null;
     onDismissActionError?: () => void;
     /** Called when the user chooses Dismiss on a suggestion card. */
     onDismissSuggestion?: (observation: Observation) => void;
-    /** Called when the user chooses Plan Again on a complete card. */
+    /** The picked observation as it is being edited, so its opened row shows each change at once. */
+    draft?: Observation | null;
+    /** Loads an exposure row into the Image Planner. */
+    onEditRow?: (observation: Observation, index: number) => void;
+    /** The exposure row loaded into the Image Planner, or null. */
+    editingRow?: { id: string; index: number } | null;
+    /** Removes an exposure row. */
+    onRemoveRow?: (observation: Observation, index: number) => void;
+    /** Deletes one of the user's own observations, after it was confirmed here. */
+    onDelete?: (observation: Observation) => void;
+    /** Called when the user chooses "Add Observation" on a complete card. */
     onPlanAgain?: (observation: Observation) => void;
-    /** Called when the user chooses Refresh suggestions. */
-    onRefreshSuggestions?: () => void;
-    /** Plain text shown after Refresh suggestions started (not announced), or null. */
-    refreshStartedText?: string | null;
+    /** Called when the user chooses Add on a card of the Observations tab. Omit to hide the button. */
+    onAddToTonight?: (observation: Observation) => void;
+    /** True while a session runs or is paused: nothing can be added to tonight. */
+    isTonightLocked?: boolean;
+    /** Observations being added to tonight, and those whose last add failed. */
+    addStates?: ReadonlyMap<string, 'adding' | 'failed'>;
     /** The line after a refresh, such as "Suggestions updated: 1 added" (announced politely), or null. */
     refreshNotice?: string | null;
     /** The notice after a dismissal, with the Undo and Close actions, or null. */
@@ -76,20 +95,64 @@ export interface ObservationLibraryPanelProps {
  */
 export const ObservationLibraryPanel: React.FC<ObservationLibraryPanelProps> = ({
     lists, isLoading, isCompleteLoading = false, error, onRetry, selectedObservationId, onSelectObservation, onNewObservation, onAddTarget,
-    actionError = null, onDismissActionError, onDismissSuggestion, onPlanAgain, onRefreshSuggestions,
-    refreshStartedText = null, refreshNotice = null, undoNotice = null,
+    actionError = null, onDismissActionError, onDismissSuggestion, onPlanAgain,
+    refreshNotice = null, undoNotice = null, onAddToTonight,
+    isTonightLocked = false, addStates, draft = null, editingRow = null, onEditRow, onRemoveRow, onDelete,
 }) => {
+    /** The one row that is open. Picking a row opens it. */
+    const [openId, setOpenId] = useState<string | null>(selectedObservationId);
+    useEffect(() => { setOpenId(selectedObservationId); }, [selectedObservationId]);
+    /** The observation whose deletion is being asked about, or null. */
+    const [deleting, setDeleting] = useState<Observation | null>(null);
     const [selectedTab, setSelectedTab] = useState<TabId>('open');
     const [isSearchOpen, setIsSearchOpen] = useState(false);
+    /** What narrows and orders the lists, kept while the app is open: a hidden display stays mounted. */
+    const [filters, setFilters] = useState(NO_FILTERS);
     const listRegionRef = useRef<HTMLDivElement>(null);
-    /** The New Observation button, so focus can return to it when the search closes. */
-    const newObservationButtonRef = useRef<HTMLButtonElement>(null);
+    /** The Add Target button, so focus can return to it when the search closes. */
+    const addButtonRef = useRef<HTMLButtonElement>(null);
     /** The card that last had focus: its id and its place in its list. Cleared when focus moves on. */
     const focusedCardRef = useRef<{ id: string; index: number } | null>(null);
     // The user's own plans come first, then the suggestions that help most.
-    const shownLists: Record<TabId, Observation[]> = {
+    const allLists: Record<TabId, ListedObservation[]> = {
         open: [...lists.planned, ...lists.suggested],
         complete: lists.complete,
+    };
+    // Read here, not by the display, so the half-minute read redraws only this panel.
+    const { visibleTargets, loaded: isVisibilityLoaded, error: visibilityError } = useTargetVisibility();
+    const targetsByKey = new Map(visibleTargets.map((target) => [targetKey(target.id), target]));
+    // A backend that says when each target can be observed lists every target, so a missing one is not known.
+    const listsAllTargets = visibleTargets.some((target) => (target as ObservableFields).observable_kind !== undefined);
+    const now = new Date();
+    /** Where a target is tonight, or undefined while that is not known. */
+    const timesOf = (targetId: string) => targetsByKey.get(targetKey(targetId));
+    const shownLists: Record<TabId, ListedObservation[]> = {
+        open: filterList(allLists.open, filters, timesOf),
+        complete: filterList(allLists.complete, filters, timesOf),
+    };
+    const everyItem = [...allLists.open, ...allLists.complete];
+    // Every chip is drawn at once, so nothing jumps when the first list arrives. One is left out only for a
+    // backend whose lists do not carry its field, and greyed once both tabs have no match.
+    const sends = (field: (item: Observation) => unknown) => (
+        everyItem.length === 0 || everyItem.some((item) => field(item) !== undefined)
+    );
+    const shownChips = {
+        kinds: sends((item) => item.target_kinds),
+        variable: sends((item) => item.is_variable),
+        emission: sends((item) => item.has_emission_star),
+    };
+    const emptyChips = new Set(isLoading || isCompleteLoading ? [] : [
+        ...TARGET_KINDS.map((kind) => kind.id)
+            .filter((kind) => !everyItem.some((item) => item.target_kinds?.includes(kind))),
+        ...(everyItem.some((item) => item.is_variable) ? [] : ['variable' as const]),
+        ...(everyItem.some((item) => item.has_emission_star) ? [] : ['emission' as const]),
+    ]);
+
+    /** When the target can be observed, or null while that is not known. */
+    const setTextFor = (targetId: string): string | null => {
+        if (!isVisibilityLoaded || visibilityError) return null;
+        const target = targetsByKey.get(targetKey(targetId));
+        return !target && listsAllTargets ? null : setTimeText(target, now);
     };
     const visibleIds = shownLists[selectedTab].map((candidate) => candidate.id);
     const visibleIdsKey = visibleIds.join('|');
@@ -116,7 +179,8 @@ export const ObservationLibraryPanel: React.FC<ObservationLibraryPanelProps> = (
     const tabs = TAB_DEFINITIONS.map((definition) => ({
         id: definition.id,
         label: definition.label,
-        count: shownLists[definition.id].length,
+        // The past nights load on their own, and a 0 while they do would read as none.
+        count: definition.id === 'complete' && isCompleteLoading ? undefined : shownLists[definition.id].length,
     }));
 
     /** Plans the picked target and closes the search. */
@@ -125,10 +189,16 @@ export const ObservationLibraryPanel: React.FC<ObservationLibraryPanelProps> = (
         onNewObservation(targetId);
     };
 
-    /** Closes the search and puts focus back on the New Observation button. */
+    /** Adds a new target and closes the box. A refused one is left to the box to say. */
+    const handleCreate = async (name: string, ra?: string, dec?: string) => {
+        await onAddTarget(name, ra, dec);
+        closeSearch();
+    };
+
+    /** Closes the search and puts focus back on the Add Target button. */
     function closeSearch() {
         setIsSearchOpen(false);
-        window.setTimeout(() => newObservationButtonRef.current?.focus(), 0);
+        window.setTimeout(() => addButtonRef.current?.focus(), 0);
     }
 
     return (
@@ -137,19 +207,20 @@ export const ObservationLibraryPanel: React.FC<ObservationLibraryPanelProps> = (
             className="observation-library"
             headerContent={
                 <span className="observation-library__actions">
-                    <Button variant="primary" size="small" fit ref={newObservationButtonRef} onClick={() => setIsSearchOpen(true)}>
-                        New Observation
-                    </Button>
-                    <Button
-                        size="small"
-                        fit
-                        onClick={onAddTarget}
-                    >
+                    <Button variant="primary" size="small" fit ref={addButtonRef} onClick={() => setIsSearchOpen(true)}>
                         Add Target
                     </Button>
                 </span>
             }
         >
+            <ConfirmDialog
+                open={deleting !== null}
+                title="Delete Observation"
+                message={`Delete the observation of ${deleting?.target_id ?? ''}? This cannot be undone.`}
+                confirmLabel="Delete"
+                onCancel={() => setDeleting(null)}
+                onConfirm={() => { if (deleting) onDelete?.(deleting); setDeleting(null); }}
+            />
             <div className="observation-library__body" aria-busy={isLoading}>
                 {actionError && (
                     <div className="observation-library__error" role="alert">
@@ -164,27 +235,26 @@ export const ObservationLibraryPanel: React.FC<ObservationLibraryPanelProps> = (
                         <Button size="small" onClick={undoNotice.onClose} aria-label="Close notice">Close</Button>
                     </div>
                 )}
-                {refreshStartedText && <div className="observation-library__status">{refreshStartedText}</div>}
-                <div className="observation-library__status" role="status" aria-live="polite">{refreshNotice}</div>
-                {isSearchOpen && <NewObservationSearch onPick={handlePick} onClose={closeSearch} />}
+                <div className="screen-reader-only" role="status" aria-live="polite">{refreshNotice}</div>
+                {isSearchOpen && <AddTargetBox onPick={handlePick} onCreate={handleCreate} onClose={closeSearch} />}
                 <Tabs
                     tabs={tabs}
                     selectedId={selectedTab}
                     onChange={(tabId) => setSelectedTab(tabId as TabId)}
                     ariaLabel="Observation status"
                     idPrefix={ID_PREFIX}
+                    size="compact"
+                />
+                <ListFilterBar
+                    filters={filters}
+                    onChange={setFilters}
+                    shown={shownChips}
+                    empty={emptyChips}
                 />
                 {TAB_DEFINITIONS.map((definition) => {
                     const isTabLoading = isLoading || (definition.id === 'complete' && isCompleteLoading);
                     return (
                         <TabPanel key={definition.id} idPrefix={ID_PREFIX} tabId={definition.id} selected={selectedTab === definition.id}>
-                            {definition.id === 'open' && (
-                                <div className="observation-library__tab-actions">
-                                    <Button size="small" onClick={onRefreshSuggestions}>
-                                        Refresh suggestions
-                                    </Button>
-                                </div>
-                            )}
                             <div className="observation-library__list" ref={selectedTab === definition.id ? listRegionRef : undefined}>
                                 {isTabLoading && <EmptyState variant="loading" message="Loading observations" />}
                                 {!isTabLoading && error && (
@@ -194,17 +264,44 @@ export const ObservationLibraryPanel: React.FC<ObservationLibraryPanelProps> = (
                                     </div>
                                 )}
                                 {!isTabLoading && !error && shownLists[definition.id].length === 0 && (
-                                    <EmptyState message={definition.emptyText} />
+                                    allLists[definition.id].length === 0 ? <EmptyState message={definition.emptyText} /> : (
+                                        <div className="observation-library__none">
+                                            <span>Nothing matches</span>
+                                            <Button size="small" fit onClick={() => setFilters({ ...NO_FILTERS, order: filters.order })}>
+                                                Clear filters
+                                            </Button>
+                                        </div>
+                                    )
                                 )}
                                 {!isTabLoading && !error && shownLists[definition.id].map((observation, index) => (
                                     <ObservationRow
                                         key={observation.id}
-                                        observation={observation}
+                                        observation={draft?.id === observation.id ? draft : observation}
                                         tabId={definition.id}
+                                        isOpen={openId === observation.id}
+                                        onToggle={() => {
+                                            if (openId === observation.id) {
+                                                setOpenId(null);
+                                            } else {
+                                                setOpenId(observation.id);
+                                                onSelectObservation(observation);
+                                            }
+                                        }}
+                                        onDelete={onDelete ? () => setDeleting(observation) : undefined}
+                                        onEditRow={onEditRow ? (index) => onEditRow(observation, index) : undefined}
+                                        editingIndex={editingRow?.id === observation.id ? editingRow.index : null}
+                                        onRemoveRow={onRemoveRow ? (index) => onRemoveRow(observation, index) : undefined}
+                                        setText={definition.id === 'open' ? setTextFor(observation.target_id) : null}
                                         selected={observation.id === selectedObservationId}
-                                        onSelect={() => onSelectObservation(observation)}
+                                        onSelect={() => { setOpenId(observation.id); onSelectObservation(observation); }}
                                         onDismiss={onDismissSuggestion ? () => onDismissSuggestion(observation) : undefined}
                                         onPlanAgain={onPlanAgain ? () => onPlanAgain(observation) : undefined}
+                                        isTonightLocked={isTonightLocked}
+                                        addState={addStates?.get(observation.id)}
+                                        showsNight={definition.id === 'complete' || allLists.open.filter(
+                                            (other) => targetKey(other.target_id) === targetKey(observation.target_id)
+                                        ).length > 1}
+                                        onAddToTonight={onAddToTonight ? () => onAddToTonight(observation) : undefined}
                                         onFocusCard={() => { focusedCardRef.current = { id: observation.id, index }; }}
                                         onBlurCard={() => { focusedCardRef.current = null; }}
                                     />
@@ -218,16 +315,41 @@ export const ObservationLibraryPanel: React.FC<ObservationLibraryPanelProps> = (
     );
 };
 
+/** Writes an observing night, "YYYY-MM-DD", as a date such as "Dec 2, 2026". */
+function nightLabel(night: string): string {
+    const [year, month, day] = night.split('-').map(Number);
+    return new Date(year, month - 1, day).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
 interface ObservationRowProps {
     observation: Observation;
     /** The tab the observation is listed under. */
     tabId: TabId;
+    /** When the target can be observed (Observations tab only), or null while that is not known. */
+    setText: string | null;
     selected: boolean;
     onSelect: () => void;
+    /** Whether the row shows its exposures. */
+    isOpen: boolean;
+    /** Opens or closes the row. */
+    onToggle: () => void;
+    /** Asks to delete one of the user's own observations. */
+    onDelete?: () => void;
+    onEditRow?: (index: number) => void;
+    editingIndex: number | null;
+    onRemoveRow?: (index: number) => void;
     /** Shows an X that dismisses the suggestion (suggestions only) when given. */
     onDismiss?: () => void;
-    /** Shows a Plan Again button (complete ones only) when given. */
+    /** Shows a "Add Observation" button (complete ones only) when given. */
     onPlanAgain?: () => void;
+    /** True while nothing can be added to tonight. */
+    isTonightLocked: boolean;
+    /** How an add to tonight stands. */
+    addState?: 'adding' | 'failed';
+    /** Whether the night is shown, to tell two observations of one target apart. */
+    showsNight: boolean;
+    /** Puts the observation on tonight's queue (Observations tab only) when given. */
+    onAddToTonight?: () => void;
     /** Called when focus enters the card or its button. */
     onFocusCard: () => void;
     /** Called when focus moves to another element (not when the card is removed). */
@@ -235,93 +357,154 @@ interface ObservationRowProps {
 }
 
 /**
- * One card: the target name, the night and the total exposure time on a single line, and a label: Suggested, Planned, or
- * Incomplete for a past observation that is missing exposures. A suggestion has an arrow that opens the reason below
- * (choosing the card opens it too) and an X that dismisses it. A past observation has a Plan Again
- * button beside it. The buttons lie over the card and are not part of it, because the card itself is a
- * button.
+ * One card: the target name, the night, the total exposure time and a label: Planned, or Incomplete for a
+ * past observation that is missing exposures. A suggestion has no label; its arrow opens the reason below
+ * (choosing the card opens it too) and its X dismisses it. On the Observations tab the card says when the
+ * target sets, in a column of its own, and an Add button moves the observation to tonight's queue;
+ * "No exposures" shows one that has nothing to take. On the Complete tab the
+ * card also says how many frames were taken. A past observation has a "Add Observation" button beside it. The
+ * buttons lie over the card and are not part of it, because the card itself is a button.
  * @param props See {@link ObservationRowProps}.
  * @return The card element.
  */
 const ObservationRow: React.FC<ObservationRowProps> = ({
-    observation, tabId, selected, onSelect, onDismiss, onPlanAgain, onFocusCard, onBlurCard,
+    observation, tabId, setText, selected, onSelect, onDismiss, onPlanAgain, onAddToTonight,
+    onFocusCard, onBlurCard, isTonightLocked, addState, showsNight, isOpen, onToggle, onDelete, onEditRow, onRemoveRow, editingIndex,
 }) => {
-    const [isReasonOpen, setIsReasonOpen] = useState(false);
-    const reasonId = useId();
+    const detailsId = useId();
     const suggestion = observation.status === 'suggested' ? observation.suggestion : null;
     const shownStatus = statusDisplay(observation);
-    // The exposures of the plan; a past night shows what was taken.
+    // An open one shows the time left, as a queue card does, else the plan's exposures; a past night
+    // shows what was taken.
+    const leftSeconds = tabId === 'open' ? observation.remaining?.time_s : undefined;
     const exposureSeconds = tabId === 'open' ? observation.plan?.exposure_s : observation.captured?.exposure_s;
-    const totalTime = exposureSeconds ? formatTotalTime(exposureSeconds) : null;
-    // On the Complete tab only the exception gets a label.
-    const hasLabel = tabId === 'open' || observation.status === 'incomplete';
-    const title = observation.night ? `${observation.target_id}, ${observation.night}` : observation.target_id;
+    let totalTime = exposureSeconds ? formatTotalTime(exposureSeconds) : null;
+    if (leftSeconds !== undefined) totalTime = formatTimeLeft(leftSeconds);
+    // On the Complete tab only the exception gets a label. A suggestion is marked by its arrow and X.
+    // A planned one needs no chip.
+    // Missing calibration frames matter only for one that is still to be taken.
+    const missing = tabId === 'open' && !suggestion ? observation.calibration_label : null;
+    const hasLabel = tabId === 'open'
+        ? !suggestion && (!!missing || shownStatus.word !== 'Planned')
+        : observation.status === 'incomplete';
+    const isEmptyPlan = tabId === 'open' && !hasExposures(observation);
+    const canAdd = tabId === 'open' && !!onAddToTonight;
+    const framesText = tabId === 'complete' && observation.captured ? capturedFramesText(observation.captured) : null;
+    const shownTime = isEmptyPlan ? 'No exposures' : totalTime;
+    // The Complete tab has a column for the night; the other tab names it only to tell two apart.
+    const night = showsNight && tabId === 'open' ? observation.night : null;
+    const nightText = tabId === 'complete' && observation.night ? nightLabel(observation.night) : null;
+    const spokenState = [setText ?? nightText, framesText, isEmptyPlan ? 'no exposures' : totalTime];
+    const title = night ? `${observation.target_id}, ${night}` : observation.target_id;
     const accessibleName = suggestion
-        ? [title, 'suggested', totalTime, suggestion.reason].filter(Boolean).join(', ')
-        : [title, shownStatus.word.toLowerCase(), totalTime].filter(Boolean).join(', ');
+        ? [title, 'suggested', ...spokenState].filter(Boolean).join(', ')
+        : [title, shownStatus.word.toLowerCase(), ...spokenState].filter(Boolean).join(', ');
+    // The words of the queue cards, short enough for the chip's column.
+    const missingWord = missing?.replace('darks or flats', 'darks/flats');
+    const statusWord = shownStatus.word.replace('Waiting for download', 'Not downloaded');
     /** Forgets the focused card only when focus goes to another element. */
     const handleBlur = (event: React.FocusEvent) => {
         if (event.relatedTarget) onBlurCard();
     };
-    /** Shows the observation in the editor and, for a suggestion, its reason. */
-    const handleSelect = () => {
-        if (suggestion) setIsReasonOpen(true);
-        onSelect();
-    };
+    const isFixedPlan = isPlanFixed(observation);
+    /** The arrow of every row, and the button that removes one that is still to be taken. */
+    const tools = (
+        <span className="observation-row__tools">
+            <Button
+                variant="ghost"
+                size="square"
+                aria-label={`Show the exposures of ${observation.target_id}`}
+                aria-expanded={isOpen}
+                aria-controls={isOpen ? detailsId : undefined}
+                onClick={onToggle}
+            >
+                <span aria-hidden="true" className={`observation-row__arrow${isOpen ? ' observation-row__arrow--open' : ''}`}>▾</span>
+            </Button>
+            {tabId === 'open' && (suggestion ? onDismiss : onDelete) && !isFixedPlan && (
+                <Button
+                    variant="ghost"
+                    size="square"
+                    aria-label={`${suggestion ? 'Dismiss' : 'Delete'} ${observation.target_id}`}
+                    onClick={suggestion ? onDismiss : onDelete}
+                >
+                    <span aria-hidden="true">✕</span>
+                </Button>
+            )}
+        </span>
+    );
     return (
         <div className="observation-row-wrap" data-observation-card={tabId} onFocus={onFocusCard} onBlur={handleBlur}>
             <Card
-                title={title}
-                headerContent={(totalTime || hasLabel) && (
-                    <span className="observation-row__meta">
-                        {totalTime && <span className="observation-row__time">{totalTime}</span>}
-                        {hasLabel && <StatusChip status={shownStatus.status} label={shownStatus.word} />}
+                title={night ? (
+                    <>
+                        {observation.target_id} <span className="observation-row__night">{night}</span>
+                    </>
+                ) : observation.target_id}
+                headerContent={(
+                    // Every slot is there, empty or not, so the columns line up between rows and tabs.
+                    <span className="observation-row__slots">
+                        <span className="observation-row__time observation-row__set">{setText ?? nightText}</span>
+                        <span className="observation-row__time observation-row__total">{shownTime}</span>
+                        <span className="observation-row__label">
+                            {suggestion && <StatusChip status="info" label="Suggested" hideIcon />}
+                            {missingWord && <StatusChip status="warning" label={missingWord} />}
+                            {hasLabel && !missing && <StatusChip status={shownStatus.status} label={statusWord} />}
+                        </span>
                     </span>
                 )}
                 selected={selected}
-                onClick={handleSelect}
+                onClick={onSelect}
                 ariaLabel={accessibleName}
-                className={suggestion ? 'observation-row observation-row--suggestion' : 'observation-row'}
+                className={[
+                    'observation-row',
+                    `observation-row--${tabId}`,
+                ].filter(Boolean).join(' ')}
             >
-                {suggestion && (
-                    <Reveal isOpen={isReasonOpen} id={reasonId}>
-                        <div className="observation-row__explanation">{suggestion.reason}</div>
-                    </Reveal>
-                )}
+                <Reveal isOpen={isOpen} id={detailsId}>
+                    <div className="observation-row__details">
+                        {hasExposures(observation) ? (
+                            <ExposureTable
+                                rows={observation.plan!.exposures!}
+                                target={observation.target_id}
+                                onEdit={tabId === 'open' && !isFixedPlan ? onEditRow : undefined}
+                                pickedIndex={editingIndex}
+                                onRemove={tabId === 'open' && !isFixedPlan ? onRemoveRow : undefined}
+                            />
+                        ) : !framesText && (
+                            <span>No exposures</span>
+                        )}
+                        {framesText && <div className="observation-row__frames">{framesText}</div>}
+                    </div>
+                </Reveal>
             </Card>
-            {suggestion && (
-                <div className="observation-row__actions">
+            <div className="observation-row__actions">
+                {canAdd && (
                     <Button
-                        variant="ghost"
-                        size="square"
-                        aria-label={`Why ${observation.target_id} is suggested`}
-                        aria-expanded={isReasonOpen}
-                        aria-controls={isReasonOpen ? reasonId : undefined}
-                        onClick={() => setIsReasonOpen((isOpen) => !isOpen)}
+                        variant="secondary"
+                        size="small"
+                        fit
+                        className="observation-row__add"
+                        disabled={isTonightLocked || addState === 'adding'}
+                        aria-label={`Add ${observation.target_id} to tonight`}
+                        onClick={() => onAddToTonight?.()}
                     >
-                        <span aria-hidden="true" className={`observation-row__arrow${isReasonOpen ? ' observation-row__arrow--open' : ''}`}>▾</span>
+                        {addState ? { adding: 'Adding', failed: 'Try again' }[addState] : 'Add'}
                     </Button>
-                    {onDismiss && (
-                        <Button
-                            variant="ghost"
-                            size="square"
-                            aria-label={`Dismiss ${observation.target_id}`}
-                            onClick={onDismiss}
-                        >
-                            <span aria-hidden="true">✕</span>
-                        </Button>
-                    )}
-                </div>
-            )}
-            {tabId === 'complete' && onPlanAgain && (
-                <Button
-                    size="small"
-                    aria-label={`Plan ${observation.target_id} again`}
-                    onClick={onPlanAgain}
-                >
-                    Plan Again
-                </Button>
-            )}
+                )}
+                {tabId === 'complete' && onPlanAgain && (
+                    <Button
+                        variant="secondary"
+                        size="small"
+                        fit
+                        className="observation-row__add"
+                        aria-label={`Add Observation, ${observation.target_id}`}
+                        onClick={onPlanAgain}
+                    >
+                        Add Observation
+                    </Button>
+                )}
+                {tools}
+            </div>
         </div>
     );
 };

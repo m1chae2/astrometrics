@@ -32,6 +32,12 @@ runs unaware of simulation. One session goes like this:
    the backend's port (a phone) is let through. The guard acts after the fact;
    the offline settings are what prevent traffic. The backend also gets
    ``ASTROMETRICS_OFFLINE=1`` as a backstop.
+   One thing goes online: started with ``--cloud-forecast``, as the app is,
+   the backend of the simulated sky may ask Open-Meteo for the cloud
+   forecast. It then sends the observatory's rounded latitude and longitude.
+   The backend gets ``ASTROMETRICS_OFFLINE=cloud-forecast``, which refuses
+   everything else, and the guard lets that one host through. Without the
+   option, and in the offline world of a failed start, nothing goes online.
 6. When the backend ends, the launcher stops the stand-ins, removes the
    library copy and releases the lock. Exit code 75 (`RESTART_EXIT_CODE`)
    means "the user changed the source": the launcher reads the choice again
@@ -52,6 +58,7 @@ import argparse
 import contextlib
 import logging
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -68,10 +75,17 @@ import filelock
 from astrometricslib.drivers import OFFLINE_VARIABLE
 from backend.public_interface import AstrometricsApp
 from simulator import phd2_launch
-from simulator.connection_guard import non_loopback_connections
+from simulator.connection_guard import forecast_addresses, non_loopback_connections, without_forecast
 from simulator.errors import SimulatorStartStoppedError
-from simulator.fit.results import RESULTS_FILE_NAME, fitted_controller_settings
-from simulator.fit.saved import source_key
+from simulator.fit.refit import NEXT_FIT_FOLDER, FitPlan, copy_for_next_fit, keep_next_fit, plan_fit
+from simulator.fit.results import (
+    RESULTS_FILE_NAME,
+    fitted_controller_settings,
+    mark_reused,
+    stamp_equipment,
+    stored_results,
+)
+from simulator.fit.saved import equipment_key, source_key
 from simulator.guiding_operator import GuidingOutcome, offline_identity, run_guiding_step
 from simulator.library_copy import teardown as remove_library_copy
 from simulator.observatory import (
@@ -126,6 +140,9 @@ logger = logging.getLogger("simulator.launch")
 #: Environment variable that chooses who plays PHD2: ``mock`` (the stand-in)
 #: or ``phd2`` (the real program). Unset: the real PHD2 when it can run.
 GUIDER_VARIABLE = "ASTROMETRICS_SIMULATOR_GUIDER"
+#: Value of the offline variable that lets only the cloud forecast go online
+#: (see `astrometricslib.drivers.require_online`).
+OFFLINE_BUT_FORECAST = "cloud-forecast"
 #: Name of the simulator's folder, beside the real data folder.
 SIMULATOR_FOLDER_NAME = "astrometrics-simulator"
 #: Name of the lock file, inside the simulator folder.
@@ -187,6 +204,10 @@ class World:
         ``phd2`` when the real PHD2 plays PHD2, else ``mock``.
     phd2 : `~simulator.phd2_launch.Phd2Instance` or `None`
         The real PHD2 that was started (the guiding step talks to it).
+    refit : `~collections.abc.Callable` or `None`
+        Fits again for the next start, once the session runs
+        (`refit_for_next_start`). It is given a function that says when to
+        stop.
     notes : `list` [`str`]
         Statuses about parts that are missing or replaced (not errors). They
         reach the settings page through the launch notes.
@@ -203,6 +224,7 @@ class World:
     guider: str = GuiderKind.MOCK.value
     phd2: phd2_launch.Phd2Instance | None = None
     notes: list[str] = field(default_factory=list)
+    refit: Callable[[Callable[[], bool]], None] | None = None
 
 
 def acquire_world_lock(root: Path) -> filelock.FileLock | None:
@@ -260,6 +282,7 @@ def remove_leftovers(root: Path) -> None:
     root : `pathlib.Path`
         The simulator folder.
     """
+    shutil.rmtree(root / NEXT_FIT_FOLDER, ignore_errors=True)
     if not (root / "overlay").exists() and not (root / "library").exists():
         return
     try:
@@ -339,6 +362,7 @@ def run_fit_process(
     environ: dict[str, str],
     key: str | None = None,
     should_stop: Callable[[], bool] = lambda: False,
+    reuse_results: bool = False,
 ) -> str | None:
     """Fit the simulators and record their calibrations, in one process.
 
@@ -363,6 +387,9 @@ def run_fit_process(
         (`simulator.fit.saved.source_key`). Default: save and reuse nothing.
     should_stop : `~collections.abc.Callable`, optional
         Says whether the launcher was asked to stop. Default: never.
+    reuse_results : `bool`, optional
+        Only record the calibrations; the results file of an earlier start
+        stays.
 
     Returns
     -------
@@ -381,6 +408,8 @@ def run_fit_process(
     command.append("--record-calibrations")
     if key is not None:
         command += ["--source-key", key]
+    if reuse_results:
+        command.append("--reuse-results")
     try:
         completed = run_step(command, environment, REPOSITORY, FIT_TIMEOUT_SECONDS, should_stop)
     except (OSError, subprocess.TimeoutExpired) as error:
@@ -396,6 +425,55 @@ def run_fit_process(
         "Fit step: %s", completed.stdout.strip().splitlines()[-1] if completed.stdout.strip() else "done"
     )
     return None
+
+
+def refit_for_next_start(
+    root: Path,
+    config_path: Path,
+    variables: dict[str, str],
+    environ: dict[str, str],
+    keys: tuple[str, str],
+    should_stop: Callable[[], bool] = lambda: False,
+) -> None:
+    """Fit on the second copy, so that the next start has new values.
+
+    A failure is logged and changes nothing: the old results stay, and the
+    next start tries again.
+
+    Parameters
+    ----------
+    root : `pathlib.Path`
+        The simulator folder.
+    config_path : `pathlib.Path`
+        The settings file of the second copy (`copy_for_next_fit`).
+    variables : `dict` [`str`, `str`]
+        The variables the world adds to the backend's environment.
+    environ : `dict` [`str`, `str`]
+        The launcher's environment.
+    keys : `tuple` [`str`, `str`]
+        The source key and the equipment key.
+    should_stop : `~collections.abc.Callable`, optional
+        Says whether the session is ending.
+    """
+    stub = World(root=root, source=SIMULATED, config_path=config_path, variables=variables)
+    environment = world_environment(environ, stub, environ)
+    environment["PYTHONPATH"] = f"{REPOSITORY}{os.pathsep}{environment.get('PYTHONPATH', '')}"
+    folder = root / NEXT_FIT_FOLDER
+    command = [sys.executable, "-m", "simulator.fit", "--root", str(folder), "--config", str(config_path)]
+    command += ["--source-key", keys[0], "--background"]
+    started = time.monotonic()
+    try:
+        completed = run_step(command, environment, REPOSITORY, FIT_TIMEOUT_SECONDS, should_stop)
+        if completed.returncode == 0 and keep_next_fit(root, keys[1]):
+            logger.info("Fit step: fitted anew for the next start in %.0f s.", time.monotonic() - started)
+        else:
+            logger.warning("Fit step: the background fit failed; the next start tries again.")
+    except SimulatorStartStoppedError:
+        logger.info("Fit step: the session ended before the background fit did.")
+    except (OSError, subprocess.TimeoutExpired) as error:
+        logger.warning("Fit step: the background fit did not run: %s", error)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def build_world(
@@ -463,14 +541,46 @@ def build_world(
         )
         # Before the copy, so a change during it is measured at the next start.
         key = source_key(folders)
+        equipment = equipment_key(folders)
         builder.prepare()
         # Fit the simulators to the recorded nights on the library copy, while
-        # nothing else uses it. A failure is a note; the defaults stay.
+        # nothing else uses it, or use an earlier fit. A failure is a note;
+        # the defaults stay.
         results_path = root / RESULTS_FILE_NAME
-        results_path.unlink(missing_ok=True)
-        fit_note = fitter(root, builder.config_path, builder.environment(), environ, key, should_stop)
+        plan = plan_fit(root, key, equipment)
+        refit = None
+        options: dict[str, object] = {}
+        if plan is FitPlan.FIT:
+            results_path.unlink(missing_ok=True)
+        else:
+            options["reuse_results"] = True
+            mark_reused(results_path, stored_results(results_path))
+            logger.info("Fit step: using the fit of an earlier start.")
+        if plan is FitPlan.REUSE_AND_REFIT:
+            logger.info(
+                "Fit step: the recorded data or the code changed; "
+                "fitting in the background for the next start."
+            )
+            try:
+                next_config = copy_for_next_fit(root, builder.config_path)
+            except OSError as error:
+                logger.warning("Fit step: no background fit, the copy failed: %s", error)
+            else:
+                refit = partial(
+                    refit_for_next_start,
+                    root,
+                    next_config,
+                    builder.environment(),
+                    environ,
+                    (key, equipment),
+                )
+        fit_note = fitter(
+            root, builder.config_path, builder.environment(), environ, key, should_stop, **options
+        )
         if fit_note is not None:
             notes.append(fit_note)
+        elif plan is FitPlan.FIT:
+            stamp_equipment(results_path, equipment)
         fitted = results_path.is_file()
         # The world is built; the runner only starts the stand-ins in it.
         runner = SimulatedObservatory(
@@ -508,6 +618,7 @@ def build_world(
         pointed_targets=running.pointed_targets,
         stop_standins=running.stop,
         remove_copy=lambda: remove_library_copy(root),
+        refit=refit,
         guider=GuiderKind.PHD2.value if running.phd2 is not None else GuiderKind.MOCK.value,
         phd2=running.phd2,
         notes=[*notes, *running.notes],
@@ -722,6 +833,11 @@ class Launcher:
         ``connection_check(pid)`` lists connections beyond this computer.
     guard_interval : `float`, optional
         Seconds between connection checks.
+    allow_cloud_forecast : `bool`, optional
+        Whether the backend of the simulated sky may ask for the cloud
+        forecast. Only the app's own start sets it.
+    forecast_lookup : `~collections.abc.Callable`, optional
+        ``forecast_lookup()`` gives the addresses of the forecast's host.
     """
 
     def __init__(
@@ -737,6 +853,8 @@ class Launcher:
         ready_check: Callable[[int], bool] = backend_is_ready,
         connection_check: Callable[[int], list[str]] | None = None,
         guard_interval: float = GUARD_INTERVAL_SECONDS,
+        allow_cloud_forecast: bool = False,
+        forecast_lookup: Callable[[], set[str]] = forecast_addresses,
     ) -> None:
         """Keep the settings; nothing starts yet."""
         self.environ = dict(os.environ if environ is None else environ)
@@ -760,6 +878,9 @@ class Launcher:
         self.ready_check = ready_check
         self.connection_check = connection_check or partial(non_loopback_connections, listen_port=self.port)
         self.guard_interval = guard_interval
+        self.allow_cloud_forecast = allow_cloud_forecast
+        self.forecast_lookup = forecast_lookup
+        self._forecast_addresses: set[str] = set()
         self.operator_outcome: dict | None = None
         self.sessions: list[str] = []
         self._child: subprocess.Popen | None = None
@@ -839,15 +960,27 @@ class Launcher:
             if self.stop_requested.is_set():
                 return 0
             child_environment = world_environment(self.environ, world, self.environ)
+            # A failed simulator stays fully offline, and so does a launcher
+            # that was itself started offline.
+            forecast = (
+                self.allow_cloud_forecast
+                and world.source == SIMULATED
+                and self.environ.get(OFFLINE_VARIABLE, "").strip().lower() in ("", "0", "false")
+            )
+            if forecast:
+                child_environment[OFFLINE_VARIABLE] = OFFLINE_BUT_FORECAST
+                logger.info(
+                    "The cloud forecast goes online: Open-Meteo is sent the observatory's rounded position."
+                )
             child = self._start_backend(child_environment)
             operator_thread = None
             if world.source == SIMULATED:
                 operator_thread = threading.Thread(
-                    target=self._operate, args=(child, world), name="launcher-operator", daemon=True
+                    target=self._operate_and_refit, args=(child, world), name="launcher-operator", daemon=True
                 )
                 operator_thread.start()
             try:
-                return self._supervise(child, guard=True)
+                return self._supervise(child, guard=True, forecast=forecast)
             finally:
                 if operator_thread is not None:
                     operator_thread.join(timeout=5.0)
@@ -880,7 +1013,7 @@ class Launcher:
         self._child = subprocess.Popen(self.backend_command, env=environment, cwd=REPOSITORY)
         return self._child
 
-    def _supervise(self, child: subprocess.Popen, guard: bool) -> int:
+    def _supervise(self, child: subprocess.Popen, guard: bool, forecast: bool = False) -> int:
         """Wait for the backend; watch the stop request and the connections.
 
         Parameters
@@ -889,6 +1022,8 @@ class Launcher:
             The backend.
         guard : `bool`
             Whether to look at its connections.
+        forecast : `bool`, optional
+            Whether connections to the cloud forecast are let through.
 
         Returns
         -------
@@ -927,6 +1062,10 @@ class Launcher:
                         self._end_backend(child)
                         return GUARD_EXIT_CODE
                     continue
+                if offending and forecast:
+                    # Looked up only when there is something to judge.
+                    self._forecast_addresses |= self.forecast_lookup()
+                    offending = without_forecast(offending, self._forecast_addresses)
                 if offending:
                     logger.critical(
                         "CONNECTION GUARD: the backend has connections beyond this computer; "
@@ -953,6 +1092,23 @@ class Launcher:
             logger.warning("The backend did not end in %.0f s; killing it.", BACKEND_STOP_SECONDS)
             child.kill()
             child.wait()
+
+    def _operate_and_refit(self, child: subprocess.Popen, world: World) -> None:
+        """Play the operator, then fit for the next start if the world asks.
+
+        The fit comes last and at the lowest priority, so it never delays
+        this start.
+
+        Parameters
+        ----------
+        child : `subprocess.Popen`
+            The backend.
+        world : `World`
+            The simulated world.
+        """
+        self._operate(child, world)
+        if world.refit is not None:
+            world.refit(lambda: child.poll() is not None or self.stop_requested.is_set())
 
     def _operate(self, child: subprocess.Popen, world: World) -> None:
         """Wait for ``/api/ready``, then play the operator.
@@ -1051,11 +1207,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--port", type=int, default=None, help="The backend's port (default: ASTROMETRICS_PORT)."
     )
+    parser.add_argument(
+        "--cloud-forecast",
+        action="store_true",
+        help="Let the simulated sky's backend ask Open-Meteo for the cloud forecast.",
+    )
     arguments = parser.parse_args(argv)
     logging.basicConfig(  # ruff: ignore[banned-api]
         level=logging.INFO, format="%(asctime)s [launcher] %(levelname)s %(message)s"
     )
-    launcher = Launcher(root=arguments.root, port=arguments.port)
+    launcher = Launcher(
+        root=arguments.root, port=arguments.port, allow_cloud_forecast=arguments.cloud_forecast
+    )
     install_signal_handlers(launcher)
     return launcher.run()
 

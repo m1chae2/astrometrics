@@ -59,9 +59,10 @@ describe('combined card for the same target', () => {
   });
 
   /** The position rows come from the object only. */
-  it('does not repeat the position rows', () => {
+  it('does not repeat the position rows', async () => {
     wrap(<PlanetariumInfoCard source={object as any} observerLocation={null} onClose={vi.fn()} alignment={{ session }} />);
-    expect(screen.getAllByText('Alt/Az')).toHaveLength(1);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.getAllByText('Altitude')).toHaveLength(1);
     expect(screen.queryByText('Altitude / Azimuth')).toBeNull();
     expect(screen.queryByText('Target Coordinates')).toBeNull();
     expect(screen.getByText('Meridian Side')).toBeTruthy();
@@ -73,7 +74,7 @@ describe('single-content cards', () => {
   it('shows only the object when there is no alignment', () => {
     wrap(<PlanetariumInfoCard source={object as any} observerLocation={null} onClose={vi.fn()} />);
     expect(screen.queryByText('Alignment')).toBeNull();
-    expect(screen.getByText('Alt/Az')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Details' })).toBeTruthy();
   });
 
   /** An alignment point alone shows its own header and position rows. */

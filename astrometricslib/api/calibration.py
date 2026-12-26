@@ -338,7 +338,7 @@ class CalibrationCatalog:
             cache=self._judged_sets,
         )
 
-    def match(self, frames: FrameChoice) -> list[CalibrationMatch]:
+    def match(self, frames: FrameChoice | Sequence[CaptureSetting]) -> list[CalibrationMatch]:
         """Group light frames by setting and say which calibration fits them.
 
         Owner:
@@ -349,17 +349,26 @@ class CalibrationCatalog:
         selection that the stacker runs, so a match here is a match when
         stacking. A group says why when nothing matches. Nothing is written.
 
+        Give capture settings to ask about pictures not yet taken. A set the
+        stacker would use only with a warning (another gain, offset or
+        temperature) has its warning in ``fallbacks``.
+
         Parameters
         ----------
-        frames : `FrameChoice`
+        frames : `FrameChoice` or `list` [`CaptureSetting`]
             The page `targets.frames.query` returns, or a list of frame
-            records. Frames that are not light frames are left out.
+            records. Frames that are not light frames are left out. Or the
+            settings of pictures not yet taken: ``camera``, ``telescope``,
+            ``filter_name`` (`None` for no filter), ``exposure_s``, ``gain``,
+            ``offset`` (`None` counts as 0), ``binning`` and
+            ``temperature_c``.
 
         Returns
         -------
         groups : `list` [`CalibrationMatch`]
-            One entry per group. A page cut short, or a list of paths,
-            raises `InvalidArgumentError`.
+            One entry per group of frames. For settings, one entry each in
+            the order given, with a ``frame_count`` of 0. A page cut short, or
+            a list of paths, raises `InvalidArgumentError`.
         """
         from astrometricslib.pipelines.stacking.calibration_catalog import match_calibration
 

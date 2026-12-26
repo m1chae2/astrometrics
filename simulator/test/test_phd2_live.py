@@ -35,6 +35,7 @@ import pytest
 
 from simulator import device_settings, observatory, phd2_launch
 from simulator.guiding_operator import GUIDING, mount_is_tracking, run_guiding_step
+from simulator.mount_driver import MOUNT_FALLBACK_NOTE
 from simulator.phd2_launch import GUIDE_CAMERA_DEVICE as GUIDE
 from simulator.phd2_launch import MOUNT_DEVICE as MOUNT
 from wayfindinglib.drivers import PHD2Client
@@ -299,7 +300,7 @@ def test_real_phd2_guides_and_writes_a_genuine_guide_log(world: dict) -> None:
     stream = PHD2Client(host="127.0.0.1", port=record.event_port).events()
     end = time.time() + GUIDING_SECONDS
     for event in stream:
-        sample = parse_guide_step_event(event)
+        sample = parse_guide_step_event(event, 1.0)
         if sample is not None:
             steps.append(sample)
         if time.time() > end and len(steps) >= 5:
@@ -344,7 +345,7 @@ def test_real_phd2_finds_a_real_gsc_star_and_guides(real_catalog_world: dict) ->
     steps = []
     end = time.time() + GUIDING_SECONDS
     for event in PHD2Client(host="127.0.0.1", port=record.event_port).events():
-        sample = parse_guide_step_event(event)
+        sample = parse_guide_step_event(event, 1.0)
         if sample is not None:
             steps.append(sample)
         if time.time() > end and len(steps) >= 5:
@@ -401,7 +402,7 @@ def test_the_observatory_runs_the_real_phd2_and_replays_no_guide_log(
     try:
         world.start()
         world.wait_ready()
-        assert world.notes == []
+        assert [note for note in world.notes if not note.startswith(MOUNT_FALLBACK_NOTE)] == []
         assert world.status()["guider"] == "phd2"
         assert world.phd2 is not None
         with PHD2Client(host="127.0.0.1", port=world.phd2.event_port).open_session() as session:

@@ -12,14 +12,14 @@ import pytest
 
 from astrometricslib import FrameRecord
 from astrometricslib.models.test.frame_support import make_frame
-from wayfindinglib.analytics import capture_history
-from wayfindinglib.analytics.capture_history import normalize_name
-from wayfindinglib.analytics.envelope_assembly import assemble_performance_envelope
-from wayfindinglib.analytics.test.frame_measurement_helpers import FakeAstrometrics
 from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.test.guiding_night_helpers import FIRST_NIGHT, record_good_history
 from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
-from wayfindinglib.tasks.control_tasks import night_analysis
+from wayfindinglib.observatory.performance.nights import night_analysis
+from wayfindinglib.observatory.performance.nights.envelope_assembly import assemble_performance_envelope
+from wayfindinglib.shared import capture_history
+from wayfindinglib.shared.capture_history import normalize_name
+from wayfindinglib.shared.test.frame_measurement_helpers import FakeAstrometrics
 
 
 @pytest.fixture(autouse=True)

@@ -1,6 +1,7 @@
 /**
  * @file DisplayModeSelect.tsx
- * @description The "Display" control of the FITS viewer: a labeled picker with two choices, Linear and Auto Stretch.
+ * @description The "Display" control of the FITS viewer: a picker with two choices, Linear and Auto Stretch,
+ * with the word "Display" before it unless the screen leaves it out.
  */
 import React from 'react';
 import { PopoverSelect } from '../components/PopoverSelect';
@@ -16,17 +17,19 @@ export interface DisplayModeSelectProps {
   onChange: (mode: DisplayMode) => void;
   /** True to dim the control, for example while no image is open. */
   disabled?: boolean;
+  /** False to leave out the visible word "Display". The picker keeps it as its accessible name. */
+  showLabel?: boolean;
 }
 
 /**
- * Shows the Display control for a viewer's header: the word "Display" and a picker of the two modes.
+ * Shows the Display control for a viewer's header: the word "Display" (if wanted) and a picker of the two modes.
  *
  * @param props See {@link DisplayModeSelectProps}.
  * @returns The control.
  */
-export const DisplayModeSelect: React.FC<DisplayModeSelectProps> = ({ mode, onChange, disabled = false }) => (
+export const DisplayModeSelect: React.FC<DisplayModeSelectProps> = ({ mode, onChange, disabled = false, showLabel = true }) => (
   <>
-    <span className="display-mode-select__label" aria-hidden="true">Display</span>
+    {showLabel && <span className="display-mode-select__label" aria-hidden="true">Display</span>}
     <PopoverSelect
       label="Display"
       size="compact"

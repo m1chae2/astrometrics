@@ -35,9 +35,10 @@ from wayfindinglib.models.equipment_and_site.focus_model import FocusModel
 from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCalibration
 from wayfindinglib.models.policy.delegation import DelegationPolicy, DelegationState, ObservatoryCapability
 from wayfindinglib.models.policy.safety import SafetyRule, SafetyRuleSet, SafetyVerdict
-from wayfindinglib.tasks.control_tasks import ekos_log_ingestion, external_alignment, night_analysis
-from wayfindinglib.tasks.control_tasks.performance_envelope_tasks import get_performance_envelope
-from wayfindinglib.tasks.control_tasks.safe_state import SafeStateSteps
+from wayfindinglib.observatory.control import external_alignment
+from wayfindinglib.observatory.control.safe_state import SafeStateSteps
+from wayfindinglib.observatory.performance.nights import ekos_log_ingestion, night_analysis
+from wayfindinglib.observatory.performance.nights.performance_envelope_tasks import get_performance_envelope
 
 _NOW = datetime(2026, 8, 5, 4, 0, 0, tzinfo=UTC)
 
@@ -110,6 +111,11 @@ def observatory(app_config: AppConfiguration) -> Observatory:
     """
     butler = DiskButler(app_config=app_config)
     return Observatory(config=app_config, butler=butler)
+
+
+def _configure_site(app_config: AppConfiguration) -> None:
+    """Give the observatory a site, for work that needs one."""
+    app_config.update_config({"Observatory.Location": {"latitude": "40.0", "longitude": "-105.0"}})
 
 
 def _configure_active_rig(app_config: AppConfiguration) -> None:
@@ -338,6 +344,7 @@ def test_changing_the_active_equipment_changes_every_limit_with_no_other_step(
     swapping the telescope, camera or guide scope is all it takes for
     every dependent limit to change.
     """
+    _configure_site(app_config)
     (tmp_path / "science_library").mkdir()
     app_config.update_config({"Image Library": {"path": str(tmp_path / "science_library")}})
     _configure_two_rigs(app_config)
@@ -365,6 +372,7 @@ def test_the_envelope_is_honest_about_data_a_new_setup_does_not_have_yet(
     observatory: Observatory, app_config: AppConfiguration, tmp_path: Path
 ) -> None:
     """Verify a setup with no frames or sessions gets no measured limits."""
+    _configure_site(app_config)
     (tmp_path / "science_library").mkdir()
     app_config.update_config({"Image Library": {"path": str(tmp_path / "science_library")}})
     _configure_two_rigs(app_config)
@@ -378,8 +386,11 @@ def test_the_envelope_is_honest_about_data_a_new_setup_does_not_have_yet(
     assert len(envelope.tracking_risk.scores) == len(envelope.tracking_risk.dec_deg)
 
 
-def test_compute_pointing_correction_delegates_with_astrometrics_config(observatory: Observatory) -> None:
+def test_compute_pointing_correction_delegates_with_astrometrics_config(
+    observatory: Observatory, app_config: AppConfiguration
+) -> None:
     """Verify compute_pointing_correction forwards to the task function."""
+    _configure_site(app_config)
     correction = observatory.mount._compute_pointing_correction(
         "frame-1", 180.0, 0.0, 180.0, 0.0, iteration=1
     )
@@ -459,12 +470,15 @@ def test_compute_guiding_correction_auto_resolves_persisted_mount_model(
     assert correction.suppressed_by_deadband is False
 
 
-def test_compute_pointing_correction_feeds_forward_a_passed_in_model(observatory: Observatory) -> None:
+def test_compute_pointing_correction_feeds_forward_a_passed_in_model(
+    observatory: Observatory, app_config: AppConfiguration
+) -> None:
     """Verify pointing correction feeds forward a caller-supplied model.
 
     Unlike guiding's mount model, `pointing_model` is never auto-resolved
     -- it is session-scoped state the caller must supply explicitly.
     """
+    _configure_site(app_config)
     from wayfindinglib.models.session.telemetry import PointingModel
 
     model = PointingModel(
@@ -515,7 +529,7 @@ def test_run_guider_calibration_persists_the_derived_calibration(
     observatory: Observatory, app_config: AppConfiguration
 ) -> None:
     """Verify run_guider_calibration sequences steps and saves the result."""
-    from wayfindinglib.tasks.control_tasks.calibration_routines import GuiderCalibrationSteps
+    from wayfindinglib.observatory.control.calibration_routines import GuiderCalibrationSteps
 
     _configure_active_rig(app_config)
 
@@ -540,7 +554,7 @@ def test_run_backlash_calibration_delegates_to_the_task_module(
     mocker: MockerFixture, observatory: Observatory
 ) -> None:
     """Verify run_backlash_calibration forwards to calibration_routines."""
-    from wayfindinglib.tasks.control_tasks import calibration_routines
+    from wayfindinglib.observatory.control import calibration_routines
 
     steps = mocker.Mock()
     mocker.patch.object(calibration_routines, "run_backlash_calibration", return_value=150.0)
@@ -557,7 +571,7 @@ def test_run_polar_alignment_assist_delegates_to_the_task_module(
     mocker: MockerFixture, observatory: Observatory
 ) -> None:
     """Verify run_polar_alignment_assist forwards attempts and latitude."""
-    from wayfindinglib.tasks.control_tasks import calibration_routines
+    from wayfindinglib.observatory.control import calibration_routines
 
     mocker.patch.object(calibration_routines, "run_polar_alignment_assist", return_value="model")
     attempts = [{"ra": 1.0, "dec": 2.0}]
@@ -574,7 +588,7 @@ def test_run_polar_alignment_assist_defaults_latitude_from_observer_location(
     mocker: MockerFixture, observatory: Observatory
 ) -> None:
     """Verify a missing explicit latitude falls back to observer location."""
-    from wayfindinglib.tasks.control_tasks import calibration_routines
+    from wayfindinglib.observatory.control import calibration_routines
 
     mocker.patch.object(
         observatory._context, "observer_location", return_value={"latitude": 39.7, "longitude": -105.0}
@@ -825,7 +839,7 @@ def test_connect_lazily_initializes_every_configured_driver(
 def test_remote_methods_delegate_to_the_task_module(mocker: MockerFixture, observatory: Observatory) -> None:
     """Verify the queries and download_frames forward to the tasks."""
     from astrometricslib import Target
-    from wayfindinglib.tasks.control_tasks import remote_transfer_tasks
+    from wayfindinglib.observatory.control import remote_transfer_tasks
 
     context = observatory._context
     context.remote_transfer_driver = mocker.Mock(
@@ -883,7 +897,7 @@ def test_remote_query_files_refuses_a_folder_that_is_not_listed(
 ) -> None:
     """Verify a made-up folder name never reaches the remote shell."""
     from astrometricslib.exceptions import NotFoundError
-    from wayfindinglib.tasks.control_tasks import remote_transfer_tasks
+    from wayfindinglib.observatory.control import remote_transfer_tasks
 
     observatory._context.remote_transfer_driver = mocker.Mock(resolve_remote_folder_name=lambda name: name)
     mocker.patch.object(remote_transfer_tasks, "list_remote_targets", return_value=["M_81"])
@@ -913,7 +927,7 @@ def test_download_frames_of_one_target_always_records_a_job(
 ) -> None:
     """Verify every copy of one target records a job."""
     from astrometricslib import Target
-    from wayfindinglib.tasks.control_tasks import remote_sync, remote_transfer_tasks
+    from wayfindinglib.observatory.control import remote_sync, remote_transfer_tasks
 
     mocker.patch.object(remote_transfer_tasks, "download_remote_targets", return_value=True)
     recorded = mocker.spy(remote_sync, "registered_job")
@@ -959,7 +973,7 @@ def test_unassociated_folder_listing_delegates_to_the_task_module(
     mocker: MockerFixture, observatory: Observatory
 ) -> None:
     """Verify the unassociated folder query hands the context to the task."""
-    from wayfindinglib.tasks.control_tasks import remote_transfer_tasks
+    from wayfindinglib.observatory.control import remote_transfer_tasks
 
     mocker.patch.object(
         remote_transfer_tasks, "discover_unassociated_remote_targets", return_value=["Unassociated"]
@@ -1658,7 +1672,7 @@ def test_the_status_reads_only_the_parts_asked_for(
     observatory: Observatory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An unknown part is refused, and an unasked part stays `None`."""
-    from wayfindinglib.tasks.control_tasks import hardware_operations
+    from wayfindinglib.observatory.control import hardware_operations
 
     monkeypatch.setattr(
         hardware_operations, "mount_status", lambda context: pytest.fail("the mount was read")
@@ -1675,7 +1689,7 @@ def test_a_silent_safety_device_does_not_hide_who_may_command(
 ) -> None:
     """The command buttons need the policy even when a sensor is off."""
     from astrometricslib.exceptions import HardwareError
-    from wayfindinglib.tasks.control_tasks import hardware_operations
+    from wayfindinglib.observatory.control import hardware_operations
 
     def fail(context: object) -> None:
         """Stand in for a device that is switched off.

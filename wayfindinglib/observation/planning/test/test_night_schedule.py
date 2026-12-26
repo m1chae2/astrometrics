@@ -12,6 +12,7 @@ from astropy import units as u
 from astropy.coordinates import AltAz, EarthLocation, SkyCoord
 from astropy.time import Time
 
+from wayfindinglib.models.planning.observation_schedule import ObservationSchedule
 from wayfindinglib.observation.planning.night_schedule import (
     Candidate,
     Night,
@@ -20,6 +21,7 @@ from wayfindinglib.observation.planning.night_schedule import (
     mean_airmass,
 )
 from wayfindinglib.observation.planning.run_times import Job, SkySample
+from wayfindinglib.observation.planning.schedule_reading import _never_starts
 
 DUSK = datetime(2026, 1, 1, 1, 0, tzinfo=UTC)
 """When the night of the tests gets dark."""
@@ -291,3 +293,13 @@ def test_one_target_twice_in_a_row_is_set_up_once() -> None:
     state = _follow([0, 1], candidates, NIGHT)
 
     assert state.cursor == DUSK + timedelta(hours=2, minutes=10)
+
+
+def test_a_high_target_after_dawn_is_not_called_down() -> None:
+    """Once the dark is over, that is the reason, however high it is."""
+    dawn = DUSK + timedelta(hours=6)
+    schedule = ObservationSchedule.model_construct(dark_start_at=DUSK, dark_end_at=dawn)
+    high, low = _sky(70.0, 0.0), _sky(5.0, 0.0)
+
+    assert _never_starts(high, 20.0, dawn + timedelta(minutes=7), schedule) == ("after_dawn", dawn)
+    assert _never_starts(low, 20.0, DUSK, schedule) == ("not_up", DUSK)

@@ -544,12 +544,15 @@ def _never_starts(
     -------
     kind : `str` or `None`
         ``"sets"`` when it is up for a while but too early to start,
-        ``"not_up"`` when it is not up; `None` when its position is not known.
+        ``"not_up"`` when it is not up, ``"after_dawn"`` when the dark is
+        over; `None` when its position is not known.
     at : `datetime` or `None`
-        When it goes too low, or when it is first not up.
+        When it goes too low, when it is first not up, or when the dark ended.
     """
     if not rows:
         return None, None
+    if schedule.dark_end_at is not None and now >= schedule.dark_end_at:
+        return "after_dawn", schedule.dark_end_at
     since = max(now, schedule.dark_start_at or now)
     until = schedule.dark_end_at or since + timedelta(days=1)
     up = [row.at for row in rows if now <= row.at <= until and row.target_deg >= floor_deg]

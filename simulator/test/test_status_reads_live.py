@@ -10,6 +10,7 @@ switched off. A second INDI client only listens and says what is on.
 Nothing real is touched (see `indi_server_support`).
 """
 
+import os
 import sqlite3
 import threading
 import time
@@ -24,6 +25,7 @@ from astrometricslib.exceptions import PermissionDeniedError
 from backend.services.observatory.alignment_service import AlignmentService
 from backend.services.observatory.guiding_service import GuidingService
 from backend.services.observatory.telescope_service import TelescopeService
+from simulator.observatory import REFUSING_SSH_SCRIPT
 from simulator.test import indi_server_support as support
 from wayfindinglib import Wayfinder
 from wayfindinglib.drivers.indi.pyindi_compatibility import PyIndi
@@ -138,6 +140,12 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
     """
     root = tmp_path_factory.mktemp("reads")
     with pytest.MonkeyPatch.context() as patch:
+        # There is no telescope computer here, so ssh refuses. A computer with
+        # an SSH server of its own would answer otherwise.
+        programs = root / "bin"
+        programs.mkdir()
+        (programs / "ssh").symlink_to(REFUSING_SSH_SCRIPT)
+        patch.setenv("PATH", str(programs), prepend=os.pathsep)
         drivers = (support.MOUNT_DRIVER, support.DOME_DRIVER, support.CAMERA_DRIVER)
         with support.running_simulators(root, *drivers) as port:
             config_path = support.write_settings(root, port)

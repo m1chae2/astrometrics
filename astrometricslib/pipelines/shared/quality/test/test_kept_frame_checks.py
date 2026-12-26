@@ -127,7 +127,7 @@ def test_a_changed_file_is_read_again(tmp_path: Path, store: FrameCheckStore, re
     path = _frame(tmp_path)
     kept_raw_frame_measurement(path)
     state = os.stat(path)
-    os.utime(path, ns=(state.st_atime_ns, state.st_mtime_ns + 1))
+    os.utime(path, ns=(state.st_atime_ns, state.st_mtime_ns + 1_000_000))
 
     kept_raw_frame_measurement(path)
 

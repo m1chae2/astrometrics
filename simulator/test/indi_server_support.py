@@ -26,7 +26,6 @@ import pytest
 from simulator import mount_driver
 from simulator.errors import GuardError
 from simulator.observatory import (
-    REFUSING_SSH_SCRIPT,
     choose_free_port,
     indi_home,
     indi_socket_name,
@@ -132,9 +131,6 @@ def require_simulators(port: int, expected_count: int) -> None:
 def running_simulators(root: Path, *drivers: str) -> Generator[int]:
     """Run an INDI server with simulator drivers, and stop it at the end.
 
-    There is no telescope computer in these tests, so the ``ssh`` on the path
-    refuses. A computer with an SSH server of its own would answer otherwise.
-
     Parameters
     ----------
     root : `pathlib.Path`
@@ -171,12 +167,7 @@ def running_simulators(root: Path, *drivers: str) -> Generator[int]:
                 raise GuardError(f"The INDI server did not start; see {root / 'indiserver.log'}.")
             time.sleep(0.1)
         require_simulators(port, len(drivers))
-        programs = root / "bin"
-        programs.mkdir(exist_ok=True)
-        (programs / "ssh").symlink_to(REFUSING_SSH_SCRIPT)
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setenv("PATH", str(programs), prepend=os.pathsep)
-            yield port
+        yield port
     finally:
         server.terminate()
         try:

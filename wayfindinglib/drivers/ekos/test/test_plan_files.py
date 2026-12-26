@@ -7,6 +7,7 @@ with the files under ``golden/``. Their layout follows the plans that KStars
 
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- the script is run for real
+import sys
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
@@ -232,6 +233,11 @@ def test_a_time_for_the_first_picture_adds_a_script_to_the_first_row(tmp_path: P
     assert not [path for path in _plan() if path.endswith(".sh")]
 
 
+needs_telescope_shell = pytest.mark.skipif(
+    sys.platform == "win32", reason="The script runs on the telescope computer, which is Linux."
+)
+
+
 def _run(files: dict[str, str], seconds_from_now: float) -> subprocess.Popen[bytes]:
     """Put the script of a plan on the disk and start it.
 
@@ -248,6 +254,7 @@ def _run(files: dict[str, str], seconds_from_now: float) -> subprocess.Popen[byt
     return subprocess.Popen([shell, str(path)])  # ruff: ignore[subprocess-without-shell-equals-true]
 
 
+@needs_telescope_shell
 def test_the_script_waits_until_the_time_and_no_longer(tmp_path: Path) -> None:
     """It ends with no error at the time, and at once when that has passed."""
     started = time.monotonic()
@@ -273,6 +280,7 @@ def waiting_path_of(folder: Path) -> Path:
     return folder / "s" / "000-waiting"
 
 
+@needs_telescope_shell
 def test_the_script_ends_when_it_is_released(tmp_path: Path) -> None:
     """A stopped night leaves no script behind, and a later start waits."""
     files = _held_plan(tmp_path, datetime.now(UTC) + timedelta(hours=1))

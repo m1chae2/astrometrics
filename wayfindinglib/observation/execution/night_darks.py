@@ -26,7 +26,7 @@ import numpy as np
 from astropy.io import fits
 
 from astrometricslib.arguments import observing_night_id
-from astrometricslib.exceptions import AstrometricsError, HardwareError
+from astrometricslib.exceptions import AstrometricsError, ExternalServiceError, HardwareError
 from wayfindinglib.drivers.ekos import dark_files
 from wayfindinglib.drivers.ekos.dbus_client import USUAL_CLOSING, Call, DBusTransport
 
@@ -125,9 +125,18 @@ def _read(transport: DBusTransport, path: str) -> str:
     -------
     text : `str`
         Its text without the last new line, or an empty string.
+
+    Raises
+    ------
+    ExternalServiceError
+        If the telescope computer does not answer.
     """
     try:
         return transport.read_file(path).strip()
+    except ExternalServiceError:
+        # A computer that does not answer says nothing about the file. Read as
+        # empty, the darks that wait for you would look as if none did.
+        raise
     except AstrometricsError, OSError, KeyError:
         return ""
 

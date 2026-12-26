@@ -35,7 +35,7 @@ import typing
 from collections.abc import Callable
 from typing import Any
 
-from pydantic import TypeAdapter
+from pydantic import BaseModel, TypeAdapter
 from pydantic.errors import PydanticSchemaGenerationError
 
 from astrometricslib import Camera, JobSummary, Stack, StellarObject, Target
@@ -268,15 +268,49 @@ class LibraryCallService:
         except NameError, TypeError, AttributeError:
             logger.debug("Type hints of %s cannot be read; its arguments pass as sent.", path)
             hints = {}
+        # The record a change is made to, as in ``update(record, **changes)``.
+        record: BaseModel | None = None
         for name, value in list(bound.arguments.items()):
+            kind = inspect.signature(method).parameters[name].kind
+            if kind == inspect.Parameter.VAR_KEYWORD and record is not None:
+                bound.arguments[name] = self._convert_fields(path, record, value)
+                continue
             hint = hints.get(name)
             if hint is None or value is None:
                 continue
-            kind = inspect.signature(method).parameters[name].kind
             if kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
                 continue
             bound.arguments[name] = self._convert(path, name, hint, value)
+            if record is None and isinstance(bound.arguments[name], BaseModel):
+                record = bound.arguments[name]
         return bound
+
+    def _convert_fields(self, path: str, record: BaseModel, changes: dict[str, Any]) -> dict[str, Any]:
+        """Turn the new values of a record's fields into the fields' types.
+
+        Parameters
+        ----------
+        path : `str`
+            The method's path, for messages.
+        record : `~pydantic.BaseModel`
+            The record that is changed.
+        changes : `dict` [`str`, `~typing.Any`]
+            New values by name, as sent.
+
+        Returns
+        -------
+        converted : `dict` [`str`, `~typing.Any`]
+            The same names. A list sent for a field of the record holds the
+            records of that field, not plain dictionaries. A name that is no
+            field of the record is left for the method to judge. A value that
+            does not fit its field is refused as `_convert` refuses it.
+        """
+        fields = type(record).model_fields
+        converted = dict(changes)
+        for name, value in changes.items():
+            if name in fields and isinstance(value, list | dict | str):
+                converted[name] = self._convert(path, name, fields[name].annotation, value)
+        return converted
 
     def _convert(self, path: str, name: str, hint: Any, value: Any) -> Any:
         """Turn one JSON argument into the type the method declares.

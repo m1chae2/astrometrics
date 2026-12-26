@@ -392,6 +392,10 @@ def _times_of(
         if logs is None
         else (measured_setup_s(logs(), is_first=True), measured_setup_s(logs(), is_first=False))
     )
+    # The long first setup calibrates the guider, once a night. A picture
+    # taken tonight says that is done, also after a pause or a new start.
+    if any(item.captured is not None and item.captured.started_at for item in observations):
+        first_s = later_s
     setups = progress.setup_left_s(ids, first_s, later_s, time.monotonic())
     began, done_s = progress.began, progress.taken_s or 0.0
     # The first observation of the target the telescope is on.

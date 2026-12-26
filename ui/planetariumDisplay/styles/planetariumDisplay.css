@@ -214,6 +214,7 @@
 .planetarium-info-card__plot {
   display: block;
   width: 100%;
+  text-align: left;
   margin-bottom: var(--space-2);
 }
 

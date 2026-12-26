@@ -473,7 +473,8 @@ def test_the_simulators_take_the_real_sensor_optics_and_capture_setting(
     assert header["FOCALLEN"] == pytest.approx(405.0)
     assert header["GAIN"] == pytest.approx(0.0)
     assert header["INSTRUME"] == "CCD Simulator"
-    assert "OFFSET" not in header
+    # As the real camera's driver does.
+    assert header["OFFSET"] == 10
     stamped = tmp_path / "stamped.fits"
     stamp_offset(frames[0], stamped, driver.camera_offset())
     assert fits.getheader(stamped)["OFFSET"] == 10
@@ -519,6 +520,8 @@ def test_the_running_driver_files_frames_with_the_offset(
     assert frames, "no frame reached the picture folder"
     header = fits.getheader(frames[0])
     assert header["OFFSET"] == 10
+    # Written by the driver itself, so a frame Ekos takes has it too.
+    assert header.comments["OFFSET"] == "Camera offset"
     assert header["GAIN"] == pytest.approx(0.0)
     assert header["FILTER"] == "Spectroscopy"
     assert header["CCD-TEMP"] == pytest.approx(-10.0, abs=1.0)

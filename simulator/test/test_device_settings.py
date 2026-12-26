@@ -84,6 +84,7 @@ def test_the_cameras_optics_and_capture_setting_come_from_the_real_settings() ->
         "Guide Simulator.SIMULATOR_SETTINGS.SIM_SEEING=15.89210227",
         "CCD Simulator.CCD_GAIN.GAIN=0",
         "CCD Simulator.CCD_OFFSET.OFFSET=394.85",
+        "CCD Simulator.FITS_HEADER.KEYWORD_NAME;KEYWORD_VALUE;KEYWORD_COMMENT=OFFSET;10;Camera offset",
     ]
 
 

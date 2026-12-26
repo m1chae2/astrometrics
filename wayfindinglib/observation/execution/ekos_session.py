@@ -661,13 +661,19 @@ def start(
     try:
         # One size serves the night: the largest that a target asks for.
         size = max((target.dither_pixels or 0.0 for target in targets), default=0.0)
-        if size:
-            ekos_dither.apply(
-                context,
-                transport,
-                ekos_dither.guide_pixels(context, size),
-                ekos_dither.settle_seconds(context, transport, size),
-            )
+        # Ekos counts every job down from one number, so the shortest interval
+        # serves: no target then waits longer than its own for a dither.
+        every = min(
+            (row.dither_every for target in targets for row in target.exposures if row.dither_every > 0),
+            default=None,
+        )
+        ekos_dither.apply(
+            context,
+            transport,
+            ekos_dither.guide_pixels(context, size) if size else None,
+            ekos_dither.settle_seconds(context, transport, size) if size else None,
+            every_n_frames=every,
+        )
         if darks:
             ekos_shutter.say_covered(context, transport)
         # A night of the Sun or the Moon alone keeps their pace.

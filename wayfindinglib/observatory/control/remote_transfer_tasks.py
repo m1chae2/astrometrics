@@ -174,9 +174,11 @@ def _check_filters(context: ControlContext, target_id: str, pictures: list[str])
     target_id : `str`
         The target copied.
     pictures : `list` [`str`]
-        The copied pictures, still under the planned filter's folder.
+        The copied pictures, or folders of them, still under the planned
+        filter's folder.
     """
-    for path in pictures:
+    found = [item for path in pictures for item in (_fits_states(path) if os.path.isdir(path) else [path])]
+    for path in found:
         root, name = os.path.split(path)
         send = os.path.basename(root)
         planned = os.path.basename(os.path.dirname(root))

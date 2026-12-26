@@ -115,7 +115,12 @@ class FakeEkos:
         self.settings = ""
         self.task_files = task_files()
         self.window_opens = True
-        self.options: dict[str, object] = {"DitherEnabled": False, "DitherPixels": 2.0, "DitherSettle": 0}
+        self.options: dict[str, object] = {
+            "DitherEnabled": False,
+            "DitherFrames": 5,
+            "DitherPixels": 2.0,
+            "DitherSettle": 0,
+        }
         self.shutter: dict[str, list[str]] = {"shutterfulCCDs": []}
         self.camera_name = "ZWO CCD ASI533MM Pro"
         self.flip: dict[str, object] = {"ExecuteMeridianFlip": True, "MeridianFlipOffsetDegrees": 1.0}
@@ -2264,12 +2269,29 @@ def sizes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ekos_dither, "guide_pixels", lambda context, pixels: round(pixels * 0.3, 2))
 
 
-def test_a_plan_without_dithering_leaves_the_options_alone(rig: Rig, sizes: None) -> None:
-    """Every row says -1."""
+_YOURS = {"DitherEnabled": False, "DitherFrames": 5, "DitherPixels": 2.0, "DitherSettle": 0}
+"""The fake's options before a night."""
+
+
+def test_a_plan_without_dithering_switches_it_off_and_gives_yours_back(rig: Rig, sizes: None) -> None:
+    """Every row says -1, and only the switch is changed."""
+    rig.ekos.options["DitherEnabled"] = True
     rig.observatory.start(_dithering(rig, M_106=0, M_57=0))
 
     assert _rows_dither(rig) == ["-1", "-1"]
-    assert not [entry for entry in rig.ekos.log if entry.startswith("set ")]
+    assert rig.ekos.options == _YOURS
+    rig.observatory.stop()
+    assert rig.ekos.options == {**_YOURS, "DitherEnabled": True}
+
+
+def test_ekos_is_given_the_plans_interval_and_gets_yours_back(rig: Rig, sizes: None) -> None:
+    """Ekos counts a job's first dither from the option, not from the row."""
+    rig.observatory.start(_dithering(rig, M_106=3.0))
+
+    assert "set DitherFrames=2" in rig.ekos.log
+    assert rig.ekos.options["DitherFrames"] == 2
+    rig.observatory.stop()
+    assert rig.ekos.options["DitherFrames"] == 5
 
 
 def test_the_largest_size_serves_the_night_and_stop_gives_yours_back(rig: Rig, sizes: None) -> None:
@@ -2277,9 +2299,14 @@ def test_the_largest_size_serves_the_night_and_stop_gives_yours_back(rig: Rig, s
     rig.observatory.start(_dithering(rig, M_106=3.0, M_57=5.0))
 
     assert _rows_dither(rig) == ["2", "2"]
-    assert rig.ekos.options == {"DitherEnabled": True, "DitherPixels": 1.5, "DitherSettle": 6}
+    assert rig.ekos.options == {
+        "DitherEnabled": True,
+        "DitherFrames": 2,
+        "DitherPixels": 1.5,
+        "DitherSettle": 6,
+    }
     rig.observatory.stop()
-    assert rig.ekos.options == {"DitherEnabled": False, "DitherPixels": 2.0, "DitherSettle": 0}
+    assert rig.ekos.options == _YOURS
 
 
 def test_a_restart_and_a_second_send_do_not_save_our_values(rig: Rig, sizes: None) -> None:
@@ -2295,7 +2322,7 @@ def test_a_restart_and_a_second_send_do_not_save_our_values(rig: Rig, sizes: Non
 
     rig.state()
 
-    assert rig.ekos.options == {"DitherEnabled": False, "DitherPixels": 2.0, "DitherSettle": 0}
+    assert rig.ekos.options == _YOURS
 
 
 def test_a_value_you_changed_meanwhile_stays(rig: Rig, sizes: None) -> None:
@@ -2305,7 +2332,7 @@ def test_a_value_you_changed_meanwhile_stays(rig: Rig, sizes: None) -> None:
 
     rig.observatory.stop()
 
-    assert rig.ekos.options == {"DitherEnabled": False, "DitherPixels": 4.0, "DitherSettle": 0}
+    assert rig.ekos.options == {**_YOURS, "DitherPixels": 4.0}
 
 
 def test_the_night_starts_when_ekos_takes_no_dither_setting(rig: Rig, sizes: None) -> None:
@@ -2974,3 +3001,62 @@ def test_the_mount_follows_the_stars_again_before_ekos_takes_over(rig: Rig) -> N
     rig.observatory.start(rig.tonight())
 
     assert rig.paces == [False]
+
+
+def test_a_target_that_made_way_for_a_timed_one_did_not_fail(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its pictures left still count, with no word on it."""
+    # The night's hours are not what is tested, and the test runs at any time.
+    monkeypatch.setattr(observation_records, "_refuse_time_outside_the_night", lambda *_: None)
+    schedule = rig.tonight()
+    rig.planner.observations.update(
+        schedule.observations[1], timing="START_AT", timing_at=datetime.now(UTC) + timedelta(seconds=30)
+    )
+    rig.observatory.start(schedule)
+    rig.ekos.stage = 13
+    rig.state()
+    rig.ekos.jobs[0]["state"], rig.ekos.current = 5, 1
+    rig.ekos.stage = 1
+
+    rig.state()
+    rig.state()
+
+    shown = _shown(rig, schedule)[0]
+    assert shown.status != "incomplete" and shown.reason == ""
+    assert shown.light_left_s > 0
+
+
+@pytest.mark.parametrize("name", ["HOLDING_NAME", "WAITING_NAME"])
+def test_a_cut_while_the_darks_wait_never_reads_as_parking(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """A file that cannot be asked for is not a file that is gone."""
+    _hold(rig)
+    before = rig.state()
+    read = rig.ekos.read_file
+
+    def cut(path: str) -> str:
+        """Lose the connection when one file is asked for.
+
+        Returns
+        -------
+        text : `str`
+            The file, when it is another one.
+
+        Raises
+        ------
+        ExternalServiceError
+            For the chosen file.
+        """
+        if path.endswith(getattr(dark_files, name)):
+            raise ExternalServiceError("The telescope computer could not be reached.")
+        return read(path)
+
+    monkeypatch.setattr(rig.ekos, "read_file", cut)
+    during = rig.state()
+    monkeypatch.setattr(rig.ekos, "read_file", read)
+    after = rig.state()
+
+    assert (during.state, during.step) == ("offline", None)
+    assert (after.state, after.message) == (before.state, before.message)

@@ -44,9 +44,11 @@ names. The camera simulator has no cooler switch (no ``CCD_COOLER``); setting
 ``CCD_TEMPERATURE`` starts the cooling, and the value read back is the current
 temperature, not the target, so that setting is not read back.
 
-The INDI driver does not write an ``OFFSET`` header into its frames (it
-writes ``GAIN``), so `simulator.exposure_driver` adds it from
-`DeviceSetting.header_value`.
+The INDI driver does not write an ``OFFSET`` header by itself (it writes
+``GAIN``), as the real camera's driver does. So the offset is also given to
+its ``FITS_HEADER`` property, which puts it in every frame it saves, also in
+those Ekos takes. `simulator.exposure_driver` adds it from
+`DeviceSetting.header_value` to a frame that lacks it.
 """
 
 import json
@@ -590,6 +592,18 @@ def device_settings_from_world(settings: Mapping[str, Any]) -> list[DeviceSettin
             pedestal = capture[1]
         result.append(
             DeviceSetting(MAIN_CAMERA, "CCD_OFFSET", (("OFFSET", pedestal),), header_value=capture[1])
+        )
+        result.append(
+            DeviceSetting(
+                MAIN_CAMERA,
+                "FITS_HEADER",
+                (
+                    ("KEYWORD_NAME", "OFFSET"),
+                    ("KEYWORD_VALUE", format(capture[1], ".10g")),
+                    ("KEYWORD_COMMENT", "Camera offset"),
+                ),
+                check=False,
+            )
         )
     setpoint = camera_setpoint(primary)
     if setpoint is not None:

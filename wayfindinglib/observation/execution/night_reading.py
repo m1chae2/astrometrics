@@ -654,6 +654,7 @@ def _remember(context: ControlContext, night: NightReading) -> None:
     left_out = dict(old.left_out) if old else {}
     failed: dict[str, str] = {}
     going: set[str] = set()
+    sent = _sent(context, sequence_of(ours[0]) if ours else "")
     for job in ours:
         target_id = str(plan_files.target_id_of(sequence_of(job)))
         # A target can have several jobs, one for each run of its rows.
@@ -668,6 +669,8 @@ def _remember(context: ControlContext, night: NightReading) -> None:
             max(taken, done),
         )
         if job.get("state") in _JOB_FAILED:
+            if _is_broken_off(context, night, sent, sequence_of(job)):
+                continue
             why = _WHY_LEFT_OUT.get(memory.stages.get(sequence_of(job), 0), "could not be photographed")
             failed.setdefault(target_id, why)
         else:
@@ -686,7 +689,6 @@ def _remember(context: ControlContext, night: NightReading) -> None:
     if night.current is not None:
         current = plan_files.target_id_of(sequence_of(night.current))
     wrong = frozenset(memory.filter_problems)
-    sent = _sent(context, sequence_of(ours[0]) if ours else "")
     counts, sent_ids = None, None
     if sent:
         shares = _observation_counts(memory.job_counts, sent, wrong)
@@ -710,6 +712,48 @@ def _remember(context: ControlContext, night: NightReading) -> None:
         sent_targets=frozenset(target_id for target_id, _, _ in memory.job_counts.values()),
         current_ids=current_ids,
     )
+
+
+def _is_broken_off(
+    context: ControlContext, night: NightReading, sent: dict[str, list], sequence: str
+) -> bool:
+    """Say whether an aborted job only made way for one with a set start.
+
+    The telescope reports such a job as aborted, the same as one that failed.
+    It was taking pictures, so nothing was wrong with it, and the job that
+    took over is one that was told when to start.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        The shared observatory state.
+    night : `NightReading`
+        What the telescope reports.
+    sent : `dict`
+        Which observations each job of the send holds.
+    sequence : `str`
+        The aborted job's sequence.
+
+    Returns
+    -------
+    broken_off : `bool`
+        `True` also on later looks, once it has been seen.
+    """
+    memory = context.night_session
+    if sequence in memory.broken_off:
+        return True
+    if night.current is None or sequence_of(night.current) == sequence:
+        return False
+    if memory.stages.get(sequence) != STAGE_CAPTURING:
+        return False
+    held = sent.get(PurePosixPath(sequence_of(night.current)).name, [])
+    if not held:
+        return False
+    stored = context.butler.read_plan().observations
+    if not any(item[0] in stored and stored[item[0]].plan.timing == "START_AT" for item in held):
+        return False
+    memory.broken_off.add(sequence)
+    return True
 
 
 def _sent(context: ControlContext, sequence: str) -> dict[str, list]:

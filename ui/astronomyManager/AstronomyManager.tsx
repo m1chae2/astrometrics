@@ -21,7 +21,7 @@ import { StellarAnalysisDetails } from './components/StellarAnalysisDetails';
 import { SectionPanel } from '../common/components/SectionPanel';
 import { GenericDisplayLayout } from '../common/components/GenericDisplayLayout';
 import { analyzeStarPeriodicity } from '../common/services/astronomyService';
-import { selectLightCurveSeries } from '../common/utils/starDisplayFormat';
+import { plottedLightCurve } from '../common/utils/starDisplayFormat';
 import { useReportModeReady } from '../common/utils/appBootReadiness';
 import { chooseTargetForStar, readHandedOffStar as readHandoffPayload, HandedOffStar } from './utils/handedOffStar';
 import './styles/astronomyManager.css';
@@ -212,7 +212,7 @@ export const AstronomyManager: React.FC = () => {
   const hasSpectrum =
     (astronomyData?.spectroscopy?.wavelengthsAngstrom?.length ?? 0) > 0 ||
     (astronomyData?.wavelength?.length ?? 0) > 0;
-  const hasPhotometry = selectLightCurveSeries(astronomyData?.photometry).values.length > 0;
+  const hasPhotometry = plottedLightCurve(astronomyData?.photometry).values.length > 0;
 
   // A target is marked in the list only while the shown star is one of its own.
   const starTargetIds: string[] | undefined = astronomyData?.targetIds;
@@ -289,11 +289,11 @@ export const AstronomyManager: React.FC = () => {
       )}
 
       {isStarLoaded && !hasPhotometry ? (
-        <SectionPanel title="Photometry" className="astronomy-display__panel--collapsed">
-          <div className="astronomy-display__collapsed-note">No photometry has been recorded for this star.</div>
+        <SectionPanel title="Brightness" className="astronomy-display__panel--collapsed">
+          <div className="astronomy-display__collapsed-note">No brightness has been measured for this star.</div>
         </SectionPanel>
       ) : (
-        <SectionPanel title="Photometry">
+        <SectionPanel title="Brightness">
           <PhotometryViewer
             astronomyData={astronomyData}
             loading={loading}

@@ -43,7 +43,13 @@ from astrometricslib import Target
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
 from backend.services.observatory.kept_reads import KeptReads
-from backend.services.observatory.plan_views import NightEvent, NightMoon, label_observation, label_schedule
+from backend.services.observatory.plan_views import (
+    NightEvent,
+    NightMoon,
+    label_observation,
+    label_schedule,
+    night_start,
+)
 from backend.services.observatory.target_facts import TargetFacts
 from backend.services.subject_resolver import SubjectResolver
 from wayfindinglib import DitherConfig, ExposureRequest, Framing, Observation, ObservationSchedule
@@ -148,9 +154,15 @@ class PlanService:
         # The start times the apps were last told of, and when.
         self._told_starts: dict[str, datetime] = {}
         self._told_at = float("-inf")
+        # By observation and when it was begun: when its pictures were last
+        # counted by the live check's words, and the count.
+        self._verdicts: dict[tuple[str, datetime], tuple[float, dict[str, int]]] = {}
         self._refresh_worker = refresh_worker
         self.step_label: Callable[[], str | None] = lambda: None
         """Set by the session, which knows how far the run is."""
+        self.darks_live: Callable[[], dict[float, int]] = dict
+        """Set by the session: by exposure, the darks it has seen taken
+        tonight, which are counted before they are downloaded."""
         # The Moon of each night in `_nights`, and each target's sky tonight.
         logs = getattr(getattr(wayfinder, "config", None), "get_logs_db_path", lambda: None)()
         self._kept = KeptReads(
@@ -388,7 +400,14 @@ class PlanService:
         """Count the words on the pictures of the observation being taken."""
         for item in observations:
             since = getattr(getattr(item, "captured", None), "started_at", None)
-            if item.status != "running" or since is None:
+            if since is None:
+                continue
+            # A target the night has left keeps its count. Its frames are read
+            # again only now and then, for pictures measured after it left.
+            key = (getattr(item, "id", item.target_id), since)
+            kept = self._verdicts.get(key)
+            if item.status != "running" and kept is not None and time.monotonic() - kept[0] < 60.0:
+                item.frame_verdicts = dict(kept[1])
                 continue
             try:
                 target = self.wayfinder.astrometrics.targets.get(item.target_id)
@@ -403,6 +422,7 @@ class PlanService:
                 and frame.quality.verdict is not None
             ]
             item.frame_verdicts = dict(Counter(words))
+            self._verdicts[key] = (time.monotonic(), item.frame_verdicts)
 
     def _add_schedule(self, labeled: ObservationSchedule, schedule: Any) -> None:
         """Give the apps what the library says of the night, under their names.
@@ -414,11 +434,15 @@ class PlanService:
         schedule : `wayfindinglib.ObservationSchedule`
             The library's schedule, with the times of its night.
         """
+        labeled.night_starts_utc = night_start(schedule)
         labeled.sunset_utc = schedule.sunset_at
         labeled.dark_starts_utc = schedule.dark_start_at
         labeled.dark_ends_utc = schedule.dark_end_at
         labeled.sunrise_utc = schedule.sunrise_at
         labeled.moon = _night_moon(schedule)
+        live = self.darks_live()
+        for row in labeled.night_darks:
+            row.frames_taken = max(row.frames_taken, min(live.get(row.exposure_s, 0), row.count))
         # A wait stands before the next observation that is set up or taken.
         gaps: dict[str, float] = {}
         waited: float | None = None

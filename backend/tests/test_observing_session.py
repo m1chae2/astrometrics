@@ -18,7 +18,7 @@ import pytest
 from astrometricslib import AppConfiguration, FilterType
 from astrometricslib.exceptions import ConflictError, HardwareError, PermissionDeniedError
 from astrometricslib.jobs import registered_job
-from backend.services.observatory import plan_service, session_rules, target_imaging_executor
+from backend.services.observatory import plan_service, session_rules, setup_clock, target_imaging_executor
 from backend.services.observatory.session_rules import (
     SessionState,
     is_locked_command,
@@ -617,7 +617,7 @@ def test_the_night_totals_leave_out_what_the_night_left_behind() -> None:
     assert totals["night_left_s"] == pytest.approx(60.0)
 
 
-def test_the_setup_times_are_kept_for_the_next_night(tmp_path: Path) -> None:
+def test_the_setup_times_are_kept_for_the_next_night(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The first target's longer time, with calibration, is known at once."""
     path = tmp_path / "setup.json"
     clock = SetupClock(path)
@@ -626,7 +626,9 @@ def test_the_setup_times_are_kept_for_the_next_night(tmp_path: Path) -> None:
     clock.observe("M 57", "moving", 1000.0)
     clock.observe("M 57", "imaging", 1100.0)
 
+    monkeypatch.setattr(setup_clock, "observing_night_id", lambda _now: "2999-01-01")
     later = SetupClock(path)
+    later.observe(None, None, 0.0)
 
     assert later.time_left_s(["M 1", "M 2"], 0.0) == pytest.approx(700.0)
 
@@ -638,6 +640,7 @@ def test_the_setup_times_are_kept_for_the_next_night(tmp_path: Path) -> None:
         ("guiding", "settling", "Starting guiding"),
         ("imaging", "settling", "Taking pictures"),
         ("dithering", "settling", "Dithering"),
+        ("parking", None, "Parking"),
         (None, None, None),
     ],
 )

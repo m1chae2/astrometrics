@@ -10,7 +10,7 @@
  * object's visibility and the objects the sky draws live in their own hooks.
  */
 
-import React, { useState, useCallback, useMemo, useEffect } from 'react';
+import React, { useRef, useState, useCallback, useMemo, useEffect } from 'react';
 import { GenericDisplayLayout } from '../common/components/GenericDisplayLayout';
 import { CelestialSkyMap } from './components/CelestialSkyMap';
 import { PlanetariumInfoCard } from './components/PlanetariumInfoCard';
@@ -53,7 +53,8 @@ import { useDetectedFieldObjectsQuery } from '../common/queries/useDetectedField
 import { detectedGalaxyLayers } from './layers/detectedGalaxies';
 import { usePlanetariumCountsQuery } from '../common/queries/usePlanetariumCountsQuery';
 import { useStackPictures } from './hooks/useStackPictures';
-import { completeStarFromLibrary, readMeasuredSpectralType } from './utils/libraryStarCard';
+import { completeStarFromLibrary, readMeasuredSpectralType, readStarTargets } from './utils/libraryStarCard';
+import { chooseTargetForStar } from '../astronomyManager/utils/handedOffStar';
 import { consumeHandoff, usePendingHandoff, useHandoffConsumer } from '../common/utils/displayHandoffStore';
 import { useTargetBrowserItems } from '../common/starBrowser/useTargetBrowserItems';
 import { useSpectrumList } from '../common/starBrowser/useSpectrumList';
@@ -460,6 +461,38 @@ export const PlanetariumDisplay: React.FC = () => {
   }, [setSelectedTargetId, setPendingTarget]);
 
 
+  // A selected star that no library target holds: the target list then marks none.
+  const [looseStarId, setLooseStarId] = useState<string>('');
+  const scopedTargetRef = useRef(scopedTarget);
+  useEffect(() => { scopedTargetRef.current = scopedTarget; }, [scopedTarget]);
+  const followedStarRef = useRef<string>('');
+  const { rememberPickedStar } = starsInScopedTarget;
+
+  /**
+   * Makes the left column show the list that holds a star chosen elsewhere: its own target's stars, on the
+   * page that holds it. A star with no library target leaves the target list, with none marked.
+   *
+   * @param {string} starId The star.
+   * @param {string} [cameFrom] The target the sender was showing, preferred when the star belongs to it.
+   * @returns {void}
+   */
+  const followStar = useCallback((starId: string, cameFrom?: string) => {
+    followedStarRef.current = starId;
+    void readStarTargets(starId).then((targetIds) => {
+      // Another star was chosen meanwhile.
+      // With nothing known, the column stays as it is.
+      if (followedStarRef.current !== starId || targetIds === undefined) return;
+      const chosen = chooseTargetForStar(targetIds, scopedTargetRef.current, cameFrom);
+      setLooseStarId(chosen ? '' : starId);
+      if (chosen) {
+        // Else the target's default star would be picked over this one.
+        rememberPickedStar(chosen, starId);
+        setScopedTarget(chosen);
+      }
+      setModeDrilledIn('target', chosen !== null);
+    });
+  }, [rememberPickedStar, setModeDrilledIn]);
+
   /**
    * Selects a target from the target list (level 1): scopes the star list
    * to it, centers and selects it on the map, and slides the column to the
@@ -525,11 +558,17 @@ export const PlanetariumDisplay: React.FC = () => {
   useHandoffConsumer<PlanetariumSource & { targetId?: string }>('Planetarium', 'locateStar', (handoff) => {
     if (!handoff) return;
     const { targetId: handoffTargetId, ...source } = handoff;
-    if (typeof handoffTargetId === 'string' && handoffTargetId !== '') {
-      setScopedTarget(handoffTargetId);
+    // No chip may hide the star in its list.
+    setStarFilters(NO_STAR_FILTERS);
+    applyLocateStar(source);
+    // The sender's target shows at once; the star's own record then settles which list holds it.
+    const cameFrom = typeof handoffTargetId === 'string' && handoffTargetId !== '' ? handoffTargetId : undefined;
+    if (cameFrom) {
+      rememberPickedStar?.(cameFrom, source.id);
+      setScopedTarget(cameFrom);
       setModeDrilledIn('target', true);
     }
-    applyLocateStar(source);
+    followStar(source.id, cameFrom);
     void completeStarFromLibrary(source).then((complete) => {
       if (complete === source) return;
       setSelectedSource((current) => (current && current.id === source.id ? { ...current, ...complete } : current));
@@ -544,6 +583,7 @@ export const PlanetariumDisplay: React.FC = () => {
    */
   const handleSelectSource = useCallback((source: PlanetariumSource | null) => {
     setSelectedSource(source);
+    if (source?.type === 'star') followStar(source.id);
     // A library target picked on the sky (its marker or its label) is picked in the Targets list
     // too, as a click on its row would: the row is highlighted and the column shows its stars.
     // Targets are drawn only in By target, so there is no other mode to switch from.
@@ -563,7 +603,7 @@ export const PlanetariumDisplay: React.FC = () => {
       setSelectedTargetId('');
       setPendingTarget('');
     }
-  }, [libraryTargets, openLevelTwo, setSelectedTargetId, setPendingTarget, setPlanningTime]);
+  }, [libraryTargets, openLevelTwo, setSelectedTargetId, setPendingTarget, setPlanningTime, followStar]);
 
   /**
    * Throttled callback invoked by CelestialSkyMap when the viewport center moves.
@@ -663,7 +703,7 @@ export const PlanetariumDisplay: React.FC = () => {
       canFilterByHorizon={!!horizonCheck}
       collapsedStorageKey="astrometrics:planetarium:targetListCollapsed"
       highlightedIds={targetList.highlightedIds}
-      scopedTarget={scopedTarget}
+      scopedTarget={looseStarId !== '' && looseStarId === selectedSource?.id ? '' : scopedTarget}
       onSelectTarget={handleSelectScopedTarget}
       isStarFilterActive={isStarFilterActive}
       filteredStarList={filteredStars}

@@ -325,7 +325,8 @@ def estimate_capture_overheads(
     autofocus_from_records = download_from_records and bool(focus_gaps)
     return CaptureOverheads(
         download_seconds=download,
-        dither_settle_seconds=float(np.mean(dither_gaps))
+        # The median: a few long stops, such as a flip, pull a mean far up.
+        dither_settle_seconds=float(np.median(dither_gaps))
         if dither_from_records
         else resolve_parameter(DEFAULT_DITHER_SETTLE_SECONDS).value,
         autofocus_seconds=float(np.mean(focus_gaps))

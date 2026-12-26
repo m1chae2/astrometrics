@@ -246,6 +246,8 @@ def test_a_dither_needs_the_guider(
 
     assert "<GuideDitherPerJob>2</GuideDitherPerJob>" in rig.ekos.files[SEQUENCE]
     assert "set DitherEnabled=true" in rig.ekos.log
+    assert "set DitherFrames=2" in rig.ekos.log
     assert context.night_session.dither_checked is False
     rig.state()
     assert rig.ekos.options["DitherEnabled"] is False
+    assert rig.ekos.options["DitherFrames"] == 5

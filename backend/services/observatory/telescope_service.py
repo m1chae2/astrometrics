@@ -12,6 +12,7 @@ degrees and is written here as the text the status shows.
 import copy
 import logging
 import sqlite3
+import threading
 import time
 from collections.abc import Callable
 from typing import Any
@@ -160,6 +161,7 @@ class TelescopeService:
         self._status_unavailable_logged = False
         # When the refocus limits were read, and what they were.
         self._refocus_limits: tuple[float, dict[str, float]] | None = None
+        self._refocus_limits_reading = threading.Lock()
         # The last answer of `get_status`, when it was made, and whether the
         # telescope answered. `poll_interval_seconds` and
         # `get_recent_status` read them from other threads.
@@ -883,24 +885,44 @@ class TelescopeService:
         Returns
         -------
         change_c : `float` or `None`
-            In degrees C; `None` when the filter or its limit is not known.
+            In degrees C; `None` when the filter or its limit is not known,
+            or not yet: the limits are worked out in the background.
         """
         if not filter_name:
             return None
         kept = self._refocus_limits
         if kept is None or time.monotonic() - kept[0] > _REFOCUS_LIMITS_KEPT_S:
-            try:
-                limits = self.wayfinder.observatory.performance.get_limits()
-            except (AstrometricsError, OSError, RuntimeError, ValueError) as error:
-                logger.debug("The refocus limits are not known: %s", error)
-                limits = None
-            found = {} if limits is None else limits.refocus_interval_c
-            kept = self._refocus_limits = (time.monotonic(), found)
+            self._read_refocus_limits()
+        if kept is None:
+            return None
         try:
             name = FrameRecord(path="", capture={"filter": filter_name}).capture.filter.value
         except ValueError:
             return None
         return kept[1].get(name)
+
+    def _read_refocus_limits(self) -> None:
+        """Read the refocus limits on a thread of their own, once at a time.
+
+        They come from every night, which takes seconds after each measured
+        frame. The status must not wait for that.
+        """
+        if not self._refocus_limits_reading.acquire(blocking=False):
+            return
+
+        def read() -> None:
+            """Read and keep; the top of a background thread."""
+            try:
+                limits = self.wayfinder.observatory.performance.get_limits()
+                found = {} if limits is None else limits.refocus_interval_c
+            except (AstrometricsError, OSError, RuntimeError, ValueError) as error:
+                logger.debug("The refocus limits are not known: %s", error)
+                found = {}
+            finally:
+                self._refocus_limits_reading.release()
+            self._refocus_limits = (time.monotonic(), found)
+
+        threading.Thread(target=read, name="refocus-limits", daemon=True).start()
 
     def get_observer_location(self) -> dict | None:
         """Return where the observatory is.

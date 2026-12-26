@@ -5,7 +5,8 @@
  * rolling RMS, and pulse corrections. The Guiding Trends panel keeps its trace
  * checkboxes and its History slider in the panel header, so the plot gets the whole body.
  * With no samples yet it shows a short message instead of an empty plot.
- * While the guider calibrates, settles or has lost its star, the panel says so.
+ * While the guider calibrates, settles or has lost its star, the panel says so, and the plot stays with the
+ * last samples, or with empty axes when there are none.
  * While the view shows a past night (chosen at the top of the Observatory Manager), the
  * panel shows that night's guiding summary in place of the live plot and its controls.
  * When Live has no samples (the mount is not guiding), the panel shows the summary of the
@@ -21,6 +22,7 @@ import { callBackend } from '../../common/services/backendApi';
 import { qualityQueryKeys } from '../../common/queries/qualityQueryKeys';
 import { StatusChip } from '../../common/components/StatusChip';
 import { guidingStateWord } from '../../common/utils/guidingState';
+import { GUIDING_SAMPLE_MAX_AGE_SECONDS } from '../../common/hooks/useFreshGuidingHistory';
 import { SectionPanel } from '../../common/components/SectionPanel';
 import { GuidingSample } from '../../common/types/backendTypes';
 import { TimeSeriesPlot } from '../../common/components/plotting/TimeSeriesPlot';
@@ -60,6 +62,16 @@ function withGaps(samples: GuidingSample[]): (GuidingSample | null)[] {
     return samples.flatMap((sample, index) => (
         index > 0 && sample.time - samples[index - 1].time > limit ? [null, sample] : [sample]
     ));
+}
+
+/**
+ * Gives a trace with nothing on it over the last minute, so the axes are drawn, with a true time, while the
+ * guider works and has no sample yet.
+ * @return The trace.
+ */
+function emptyTrace() {
+    const now = Date.now() / 1000;
+    return [{ name: '', color: 'transparent', values: [null, null] as unknown as number[], timestamps: [now - GUIDING_SAMPLE_MAX_AGE_SECONDS, now] }];
 }
 
 /**
@@ -286,15 +298,14 @@ export const GuidingTrendsPlot: React.FC<GuidingStatusProps> = ({ history }) => 
                 <GuidingNightSummaryView nightId={shownNight} />
             ) : (
             <div id="guiding-trends-plot" className="guiding-status__plot guiding-status__plot--trends">
-                {slicedHistory.length === 0 ? (
-                    // With no samples the time axis would only read 00:00:00, so say so in words instead.
+                {slicedHistory.length === 0 && stateWord === null ? (
                     <div className="guiding-trends__empty">
-                        {stateWord ?? 'No guiding data yet. The trends appear once guiding starts.'}
+                        No guiding data yet. The trends appear once guiding starts.
                     </div>
                 ) : (
                     <div className="guiding-trends__plot-fill">
                         <TimeSeriesPlot
-                            data={data}
+                            data={slicedHistory.length === 0 ? emptyTrace() : data}
                             yLabel="arcsec / seconds"
                             yRange={yRange}
                             y2Range={snrRange(slicedHistory)}

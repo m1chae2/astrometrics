@@ -73,9 +73,8 @@ describe('SpectrumViewer reference spectra', () => {
         render(<SpectrumViewer astronomyData={{ wavelength, spectrumFlux, spectroscopy: { features: [] } } as any} loading={false} />);
         const plot = await lastPlot();
         const [low, high] = plot.layout.xaxis.range;
-        const margin = (7991 - 4207) * 0.02;
-        expect(low).toBeCloseTo(4207 - margin, 3);
-        expect(high).toBeCloseTo(7991 + margin, 3);
+        expect(low).toBe(4207);
+        expect(high).toBe(7991);
     });
 
     /** Both curves are thin dashed lines with the agreed legend labels and no hover readout. */
@@ -155,17 +154,15 @@ describe('SpectrumViewer labels and axis', () => {
         expect(texts).toEqual(['Helium / Sodium']);
     });
 
-    /** The x-axis fits the spectrum and the references with a small margin, not a fixed 3000 to 10000. */
-    it('sets the x-axis to the plotted data with a small margin', async () => {
+    /** The x-axis spans what was measured, not the references' reach or a fixed 3000 to 10000. */
+    it('sets the x-axis to the measured range', async () => {
         render(<SpectrumViewer astronomyData={starWithReferences()} loading={false} />);
         const plot = await lastPlot();
 
         const [low, high] = plot.layout.xaxis.range;
         expect(plot.layout.xaxis.autorange).toBe(false);
-        expect(low).toBeLessThan(4200);
-        expect(low).toBeGreaterThan(4100);
-        expect(high).toBeGreaterThan(7600);
-        expect(high).toBeLessThan(7800);
+        const measured = starWithReferences().wavelength as number[];
+        expect([low, high]).toEqual([Math.min(...measured), Math.max(...measured)]);
     });
 });
 

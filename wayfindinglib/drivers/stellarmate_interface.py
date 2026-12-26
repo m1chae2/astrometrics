@@ -646,7 +646,11 @@ class StellarMateInterface(RemoteTransferDriver):
 
         except subprocess.CalledProcessError as e:
             err_msg = e.stderr.lower() if e.stderr else ""
-            is_conn_error = any(marker in err_msg for marker in _UNREACHABLE_MARKERS)
+            # A shared connection that is cut ends a command with ssh's own
+            # code 255 and not a word. A refused login says what is wrong.
+            is_conn_error = (cmd_list[0] == "ssh" and e.returncode == 255 and not err_msg.strip()) or any(
+                marker in err_msg for marker in _UNREACHABLE_MARKERS
+            )
 
             if is_conn_error:
                 self._update_connection_status(False, (e.stderr or "").strip())

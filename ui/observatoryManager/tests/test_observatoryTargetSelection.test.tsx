@@ -10,7 +10,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { waitFor, render, screen, within } from '@testing-library/react';
 
-const { slewToTargetMock, startAlignmentMock, fetchTargetObjectMock, targetState } = vi.hoisted(() => ({
+const { slewCoordinatesMock, slewToTargetMock, startAlignmentMock, fetchTargetObjectMock, targetState } = vi.hoisted(() => ({
+    slewCoordinatesMock: vi.fn(async (_ra: number, _dec: number) => true),
     slewToTargetMock: vi.fn(async (_id: string) => true),
     startAlignmentMock: vi.fn(async (_ra: string, _dec: string) => true),
     fetchTargetObjectMock: vi.fn(async (_id: string) => ({ ra: '16h 41m 42s', dec: '+36d 27m 36s' })),
@@ -18,6 +19,7 @@ const { slewToTargetMock, startAlignmentMock, fetchTargetObjectMock, targetState
         selected: 'Alnath' as string | undefined, pending: 'Alnath' as string | undefined,
         sharedSelected: undefined as string | undefined, sharedPending: undefined as string | undefined,
         // Where the targets are and where the observatory is; with neither, every target is offered.
+        star: null as { id: string; name: string; ra: number; dec: number } | null,
         positions: [] as { id: string; ra: number; dec: number }[],
         site: null as { latitude: number; longitude: number; elevation: number } | null,
     },
@@ -27,6 +29,7 @@ vi.mock('../../common/services/backendApi', () => ({
     callBackend: async (method: string) => {
         if (method === 'performance:query') return [];
         if (method === 'planetarium:get_targets') return targetState.positions;
+        if (method === 'astronomy:get') return targetState.star;
         if (method === 'planetarium:get_observer_location') return targetState.site;
         if (method === 'calibration:query') return { detail: 'counts', darks: [], biases: [], flats: [], camera_totals: [] };
         if (method === 'observatory:get_active_telescope') return { id: 't1', name: 'Scope', focal_length_mm: 500 };
@@ -42,6 +45,7 @@ vi.mock('../panels/GuidingStatusPanel', () => ({
 }));
 vi.mock('../../common/services/telescope/motionService', () => ({
     slewToTarget: slewToTargetMock,
+    slewTelescope: slewCoordinatesMock,
     parkTelescope: vi.fn(), unparkTelescope: vi.fn(), abortTelescopeMotion: vi.fn(),
     setTelescopeTracking: vi.fn(), moveTelescope: vi.fn(), setTelescopeSlewRate: vi.fn(),
 }));
@@ -185,5 +189,22 @@ describe('targets the mount would refuse', () => {
         renderDisplay();
         const menu = await openPicker(user);
         expect(menu.getAllByRole('button')).toHaveLength(4);
+    });
+});
+
+describe('a picked star', () => {
+    afterEach(() => { targetState.star = null; });
+
+    /** It shows by its name, not its catalog number, and the mount goes to its position. */
+    it('is named and slewed to by its position', async () => {
+        targetState.selected = 'Gaia DR3 123';
+        targetState.pending = 'Gaia DR3 123';
+        targetState.star = { id: 'Gaia DR3 123', name: 'BARN 154', ra: 250.5, dec: 36.4 };
+        const user = userEvent.setup();
+        renderDisplay();
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Target: BARN 154' })).toBeTruthy());
+        await user.click(screen.getByRole('button', { name: 'Slew to Target' }));
+        expect(slewCoordinatesMock).toHaveBeenCalledWith(250.5 / 15, 36.4);
+        expect(slewToTargetMock).not.toHaveBeenCalled();
     });
 });

@@ -26,6 +26,14 @@ vi.mock('../../common/services/telescope/deviceService', () => ({
 afterEach(() => vi.useRealTimers());
 
 describe('useFreshGuidingHistory', () => {
+    /** A lost star sends no new sample: the last ones stay while the guider looks for it. */
+    it('keeps old samples while the guider is at work', () => {
+        const old = [{ time: Date.now() / 1000 - 600, dra: 1, ddec: 1 }] as never;
+        expect(renderHook(() => useFreshGuidingHistory(old, true, true)).result.current).toBe(old);
+        expect(renderHook(() => useFreshGuidingHistory(old, false, true)).result.current).toEqual([]);
+        expect(renderHook(() => useFreshGuidingHistory(old, true, false)).result.current).toEqual([]);
+    });
+
     const sample = { time: 1000, dra: 0.1, ddec: 0.2, pulseRa: 0, pulseDec: 0 };
 
     it('drops the samples once no new one arrives for a minute', () => {

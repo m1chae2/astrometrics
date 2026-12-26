@@ -2493,6 +2493,8 @@ export interface ObservationSchedule {
   light_frames_taken?: number;
   /** Time the ones still to take need, in seconds. */
   light_left_s?: number;
+  /** The Sun's noon at the telescope with which this night begins. A picture taken from then on is from this night, whatever zone a screen is in. `None` when the site is not known. */
+  night_starts_utc?: string | null;
   /** When the Sun sets before this night. */
   sunset_utc?: string | null;
   /** When it is fully dark (Sun 18 degrees down). `None` if it never is. */
@@ -3313,6 +3315,10 @@ export interface StarPhotometryTransfer {
   airmasses?: number[];
   magnitudes?: number[];
   isSaturated?: boolean[];
+  /** The brightness both plots draw, one for each timestamp; brighter is smaller. */
+  brightnessMagnitudes?: (number | null)[];
+  /** gaia_g (Gaia G magnitudes) or night_change (change from each night's median). */
+  brightnessKind?: string | null;
   lightCurveWithheldReason?: string | null;
   notJudgedReason?: string | null;
   fluxErrors?: number[];

@@ -25,6 +25,7 @@ import { handlePlanChanged, PLAN_UPDATED_FROM_ANOTHER_WINDOW, PlanChangedPayload
 import { IngestionJobsProvider } from './common/context/IngestionJobsContext';
 import { RemoteStatusProvider } from './common/context/RemoteStatusContext';
 import { AstrometricsProvider, useAstrometrics } from './common/context/AstrometricsContext';
+import { useDisplayShortcuts } from './common/hooks/useDisplayShortcuts';
 import { SunQuestionDialog } from './common/components/SunQuestionDialog';
 import { fallbackDisplayMode } from './common/constants/displayFlags';
 import { useIsModeReady } from './common/utils/appBootReadiness';
@@ -290,6 +291,7 @@ const AppContent: React.FC = () => {
   useReportActiveView(mode, !isAuxWindow);
 
   const { config } = useAstrometrics();
+  useDisplayShortcuts(mode, config);
   // The display the person last opened on purpose. It stays shown even when Settings turns it off,
   // so a click that opens a star in the Astronomy Manager works. The saved settings never change.
   const [requestedMode, setRequestedMode] = useState<string | null>(null);

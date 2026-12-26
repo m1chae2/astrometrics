@@ -2,6 +2,7 @@
  * @file useFreshGuidingHistory.ts
  * @description Gives the guiding samples only while they are live. The backend keeps sending the last
  * samples after guiding stops or the telescope disconnects, so old samples must not be shown as live.
+ * While the guider is still at work but has no new sample, as with a lost star, the last ones stay.
  */
 
 import { useEffect, useState } from 'react';
@@ -24,9 +25,12 @@ const NO_SAMPLES: GuidingSample[] = [];
  * Says which guiding samples to show as live.
  * @param history Guiding samples, oldest first. `time` is in seconds since 1970.
  * @param isConnected False when the telescope is known to be disconnected.
+ * @param isAtWork True while the guider calibrates, settles or looks for a lost star.
  * @return All the samples, or none when disconnected or when the newest one is too old.
  */
-export function useFreshGuidingHistory(history: GuidingSample[] | undefined, isConnected: boolean): GuidingSample[] {
+export function useFreshGuidingHistory(
+    history: GuidingSample[] | undefined, isConnected: boolean, isAtWork: boolean = false,
+): GuidingSample[] {
     const [nowMilliseconds, setNowMilliseconds] = useState<number>(() => Date.now());
     const newestTime = Number(history?.[history.length - 1]?.time);
     const isFresh = isConnected && nowMilliseconds / 1000 - newestTime <= GUIDING_SAMPLE_MAX_AGE_SECONDS;
@@ -43,5 +47,5 @@ export function useFreshGuidingHistory(history: GuidingSample[] | undefined, isC
         return () => clearInterval(timer);
     }, [isFresh]);
 
-    return isFresh && history ? history : NO_SAMPLES;
+    return (isFresh || (isConnected && isAtWork)) && history ? history : NO_SAMPLES;
 }

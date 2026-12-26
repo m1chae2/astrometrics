@@ -13,6 +13,7 @@ import { useObserverLocation } from '../../planetariumDisplay/hooks/useObserverL
 import { usePlanetariumTargets } from '../../planetariumDisplay/hooks/usePlanetariumTargets';
 import { normalizeTargetName, useTargetsBelowHorizon } from '../../planetariumDisplay/hooks/useTargetsBelowHorizon';
 import { ACTIVE_TELESCOPE_QUERY_KEY } from '../panels/LimitSettings';
+import type { PickedStar } from './usePickedStar';
 
 /** The app never moves a telescope under this altitude, whatever its limits say, in degrees. */
 const LEAST_ALTITUDE_DEG = 2;
@@ -23,10 +24,12 @@ const MOVING_BODIES = new Set(['sun', 'moon', 'mercury', 'venus', 'mars', 'jupit
 /**
  * Keeps the choices the mount would take now. A target whose position, or a site that, is not known stays.
  * @param options The library's targets as choices.
+ * @param star The picked star, if the pick is one; it is judged by its height like a target.
  * @return The choices that stay.
  */
-export function useSlewableTargets(options: PopoverSelectOption[]): PopoverSelectOption[] {
-    const { targets } = usePlanetariumTargets();
+export function useSlewableTargets(options: PopoverSelectOption[], star: PickedStar | null = null): PopoverSelectOption[] {
+    const { targets: libraryTargets } = usePlanetariumTargets();
+    const targets = useMemo(() => (star ? [...libraryTargets, star] : libraryTargets), [libraryTargets, star]);
     const { location, loading } = useObserverLocation();
     const { data: telescope } = useQuery({
         queryKey: ACTIVE_TELESCOPE_QUERY_KEY,

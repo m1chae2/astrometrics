@@ -3,6 +3,7 @@ import { useTargetListLogic } from '../common/hooks/useTargetListLogic';
 import { ControlPanel } from './ControlPanel';
 import { targetOptions } from './panels/TargetSlewRow';
 import { useSlewableTargets } from './hooks/useSlewableTargets';
+import { usePickedStar } from './hooks/usePickedStar';
 import type { CapabilityGate, TelescopeCapabilityGates } from './panels/TelescopeControlPanel';
 import { ObservatoryCapability } from '../common/types/backendTypes';
 import { IndiStatusPanel } from './IndiStatusPanel';
@@ -10,6 +11,7 @@ import { useIsGuiding } from './hooks/useIsGuiding';
 import { useTargetContext } from '../common/context/TargetContext';
 import { useTelescopeStatus } from '../common/hooks/useTelescopeStatus';
 import { useFreshGuidingHistory } from '../common/hooks/useFreshGuidingHistory';
+import { guidingStateWord } from '../common/utils/guidingState';
 import { GenericDisplayLayout } from '../common/components/GenericDisplayLayout';
 import { useObservatoryControl } from './hooks/useObservatoryControl';
 import { useRemoteStatusContext } from '../common/context/RemoteStatusContext';
@@ -56,8 +58,11 @@ export const ObservatoryManager: React.FC = () => {
     const { isLive, liveOnlyReason } = nightPicker.value;
 
     const { trackingStatus, telemetry, telescopeConnection } = useTelescopeStatus();
+    const { telescope, session } = useAstrometrics();
     // The last samples stay in the status after guiding ends, so only fresh ones count as live.
-    const liveGuidingHistory = useFreshGuidingHistory(telemetry.guidingHistory, telescopeConnection !== false);
+    const liveGuidingHistory = useFreshGuidingHistory(
+        telemetry.guidingHistory, telescopeConnection !== false, guidingStateWord(telescope?.guidingState) !== null,
+    );
     // Equipment commands stay off until the library says this app may send them.
     const availability = useCommandAvailability();
     const equipment = useEquipmentConfiguration();
@@ -70,7 +75,7 @@ export const ObservatoryManager: React.FC = () => {
     // instant the component mounts.
     // A capture job in the shared job list means a capture is running. That list is the app's one
     // poll of job progress, so this adds no polling of its own.
-    const { connected, activeJobs, session } = useAstrometrics();
+    const { connected, activeJobs } = useAstrometrics();
     const isSessionRunning = !!session?.controlsLocked;
     const isCapturing = activeJobs.some((job) => job.jobType === 'capture');
     useReportModeReady('Observatory Manager', connected);
@@ -94,9 +99,13 @@ export const ObservatoryManager: React.FC = () => {
         setSelectedTarget(targetId);
         setPendingTarget(targetId);
     }, [setSelectedTarget, setPendingTarget]);
-    const libraryOptions = React.useMemo(() => targetOptions(targets, selectedTarget || null), [targets, selectedTarget]);
+    // The pick may be a star, picked on another screen.
+    const pickedStar = usePickedStar(selectedTarget || null, targets);
+    const libraryOptions = React.useMemo(() => targetOptions(targets, selectedTarget || null)
+        .map((option) => (option.id === pickedStar?.id ? { ...option, label: pickedStar.name } : option)),
+    [targets, selectedTarget, pickedStar]);
     // Only what the mount would take now is offered.
-    const pickerOptions = useSlewableTargets(libraryOptions);
+    const pickerOptions = useSlewableTargets(libraryOptions, pickedStar);
 
     // Equipment commands also stay off while a past night is shown.
     // While a session runs or is paused, only Park and Stop command the equipment.
@@ -142,7 +151,10 @@ export const ObservatoryManager: React.FC = () => {
                 options: pickerOptions,
                 selectedId: selectedTarget || null,
                 onSelect: handleTargetSelect,
-                onSlew: handlers.onSlewToTarget,
+                // The library knows a star only by its position.
+                onSlew: (id) => (pickedStar && id === pickedStar.id
+                    ? handlers.onSlewToCoordinates(pickedStar.ra / 15, pickedStar.dec)
+                    : handlers.onSlewToTarget(id)),
             }}
             isCapturing={isCapturing}
             captureTargetName={telemetry.targetName}

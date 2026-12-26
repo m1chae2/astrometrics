@@ -10,8 +10,11 @@ was measured, the usual times of the practice nights count.
 
 import json
 import logging
+import time
 from pathlib import Path
 from statistics import median
+
+from astrometricslib.arguments import observing_night_id
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +25,9 @@ KEPT_SAMPLES = 10
 """How many of the newest measurements count, so that the usual time follows
 the conditions."""
 
+
+OVERDUE_SETUP_S = 60.0
+"""What a setup that has taken longer than usual is still given, in seconds."""
 
 FIRST_SETUP_S = 540.0
 """What a night's first target usually takes, before one was measured. The
@@ -74,7 +80,13 @@ class SetupClock:
         self._target: str | None = None
         self._since: float | None = None
         self._is_ready = False
+        # The night these are of, the targets whose setup has begun in it, and
+        # whether one of those setups reached its first picture.
+        self._night = ""
+        self._begun: set[str] = set()
         self._is_first = True
+        # Whether the setup under way is one to keep.
+        self._is_sample = False
         self.taken_s: float | None = None
         """What the target under way took to get ready."""
         self.taken_by_target: dict[str, float] = {}
@@ -85,6 +97,10 @@ class SetupClock:
             stored = json.loads(path.read_text(encoding="utf-8"))
             self._first = [float(value) for value in stored["first"]][-KEPT_SAMPLES:]
             self._later = [float(value) for value in stored["later"]][-KEPT_SAMPLES:]
+            if stored.get("night") == observing_night_id(time.time()):
+                self._night = stored["night"]
+                self._begun = set(stored["begun"])
+                self._is_first = bool(stored["is_first"])
         except (OSError, ValueError, KeyError, TypeError) as error:
             logger.warning("The measured setup times could not be read: %s", error)
 
@@ -100,8 +116,9 @@ class SetupClock:
         now_s : `float`
             A monotonic clock, in seconds.
         """
-        if target_id is None:
-            self._is_first = True
+        night = observing_night_id(time.time())
+        if night != self._night:
+            self._night, self._begun, self._is_first = night, set(), True
         if target_id != self._target:
             self._target, self._since, self._is_ready = target_id, None, False
             self.taken_s = None
@@ -110,23 +127,36 @@ class SetupClock:
         if step in SETUP_STEPS:
             if self._since is None:
                 self._since = now_s
+                # One set up before tonight is already aligned and focused, so
+                # its setup is short and says nothing of another target's.
+                self._is_sample = target_id not in self._begun
+                self._begun.add(target_id)
+                self._save()
         elif step == "imaging":
             if self._since is not None:
                 self.taken_s = now_s - self._since
                 self.taken_by_target[target_id] = self.taken_s
-                self._keep(self.taken_s)
+                if self._is_sample:
+                    samples = self._first if self._is_first else self._later
+                    samples.append(self.taken_s)
+                    del samples[:-KEPT_SAMPLES]
+                self._is_first = False
+                self._save()
             self._is_ready = True
-            self._is_first = False
 
-    def _keep(self, taken_s: float) -> None:
-        """Add one measurement and write the file."""
-        samples = self._first if self._is_first else self._later
-        samples.append(taken_s)
-        del samples[:-KEPT_SAMPLES]
+    def _save(self) -> None:
+        """Write the measurements and what tonight has set up."""
         if self._path is None:
             return
+        stored = {
+            "first": self._first,
+            "later": self._later,
+            "night": self._night,
+            "begun": sorted(self._begun),
+            "is_first": self._is_first,
+        }
         try:
-            self._path.write_text(json.dumps({"first": self._first, "later": self._later}), encoding="utf-8")
+            self._path.write_text(json.dumps(stored), encoding="utf-8")
         except OSError as error:
             logger.warning("The measured setup times could not be saved: %s", error)
 
@@ -168,7 +198,9 @@ class SetupClock:
             usual_s = first_s if is_first else later_s
             is_first = False
             if index == start and self._since is not None:
-                usual_s = max(usual_s - (now_s - self._since), 0.0)
+                # A setup under way lasts until its first picture, also
+                # past its usual time.
+                usual_s = max(usual_s - (now_s - self._since), OVERDUE_SETUP_S)
             times[index] = usual_s
         return times
 

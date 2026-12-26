@@ -1,11 +1,13 @@
 """Purpose: Set Ekos to dither for a night, and give your settings back.
 
 Description: A dither is a small move of the telescope between pictures.
-Whether Ekos dithers, and how far, are two options of KStars for the whole
-night; how often is written on each row of the plan
-(`drivers.ekos.plan_files`).
+Whether Ekos dithers, how far and how often are options of KStars for the
+whole night. How often is also written on each row of the plan
+(`drivers.ekos.plan_files`), but Ekos 3.8.6 reads it there only after the
+first dither of a job: each job it starts, or starts again, counts down from
+the option ``DitherFrames``. So that option is set too.
 
-Your own two values are kept in a file on the telescope computer while ours
+Your own values are kept in a file on the telescope computer while ours
 stand. They are saved once: a second send or a restarted app must not take
 our values for yours. A value is put back only while it still holds what was
 set, so a change you made by hand meanwhile stays.
@@ -33,7 +35,7 @@ __all__ = ["apply", "guide_pixels", "restore_left", "settle_seconds"]
 logger = logging.getLogger(__name__)
 
 _KSTARS = ("org.kde.kstars", "/KStars", "org.kde.kstars")
-_TYPES = {"DitherEnabled": "b", "DitherPixels": "d", "DitherSettle": "u"}
+_TYPES = {"DitherEnabled": "b", "DitherFrames": "u", "DitherPixels": "d", "DitherSettle": "u"}
 """The options, each with its D-Bus type."""
 
 _SETTLE_EXPOSURES = 3
@@ -186,9 +188,14 @@ def _kept(transport: DBusTransport, path: str) -> dict[str, dict[str, Any]]:
 
 
 def apply(
-    context: ControlContext, transport: DBusTransport, pixels: float | None, settle_s: int | None = None
+    context: ControlContext,
+    transport: DBusTransport,
+    pixels: float | None = None,
+    settle_s: int | None = None,
+    *,
+    every_n_frames: int | None,
 ) -> bool:
-    """Switch dithering on for a night.
+    """Set how Ekos dithers for a night, or switch dithering off.
 
     Parameters
     ----------
@@ -196,10 +203,13 @@ def apply(
         Supplies the pictures folder.
     transport : `DBusTransport`
         Reaches the telescope computer.
-    pixels : `float` or `None`
+    pixels : `float`, optional
         The size in guide camera pixels. `None` keeps the size Ekos has.
     settle_s : `int`, optional
         The settle time in seconds. A longer one of your own is kept.
+    every_n_frames : `int` or `None`
+        Dither after this many pictures. `None` switches dithering off, and
+        the size and settle time are then left alone.
 
     Returns
     -------
@@ -207,9 +217,13 @@ def apply(
         `False` when the options could not be read or set. The night then
         starts all the same.
     """
-    wanted: dict[str, Any] = {"DitherEnabled": True}
-    if pixels is not None:
-        wanted["DitherPixels"] = pixels
+    wanted: dict[str, Any] = {"DitherEnabled": every_n_frames is not None}
+    if every_n_frames is None:
+        settle_s = None
+    else:
+        wanted["DitherFrames"] = every_n_frames
+        if pixels is not None:
+            wanted["DitherPixels"] = pixels
     context.night_session.dither_checked = False
     try:
         current = _get(transport, list(_TYPES))

@@ -8,7 +8,7 @@ The window has an optional title bar at the top, the status header below it and 
 
 ## Views
 
-The app has six views. The mode button in the status header switches between them.
+The app has six views. The mode button in the status header switches between them. Ctrl+1 to Ctrl+6 (Cmd on a Mac) open the enabled views in the order of its menu, and Ctrl+Tab goes back to the view shown before; neither works while a dialog is open.
 
 | View | Function |
 | --- | --- |

@@ -311,11 +311,9 @@ def test_a_later_target_is_taken_while_an_earlier_one_waits() -> None:
     assert times["a"].gap_min is None
     assert times["a"].wait_kind is None
     events = night_events(["b", "a"], times, now=NOW)
-    assert [(e.kind, e.observation_id) for e in events if e.kind != "setup"] == [
-        ("target", "b"),
-        ("target", "a"),
-    ]
-    assert next(e for e in events if e.kind == "target").duration_s == pytest.approx(120 * 60)
+    taken = [e for e in events if e.kind == "target"]
+    assert [e.observation_id for e in taken] == ["b", "a", "b"]
+    assert sum(e.duration_s for e in taken if e.observation_id == "b") == pytest.approx(120 * 60)
 
 
 def test_a_later_target_that_gains_ten_minutes_or_less_waits_its_turn() -> None:
@@ -385,3 +383,34 @@ def test_a_timed_job_further_off_lets_another_run_and_breaks_it_off_at_its_time(
     assert _minutes(times["a"].pictures_from) == 40
     assert times["b"].own_s == pytest.approx(60 * 60)
     assert _minutes(times["b"].end) == 85
+
+
+def test_a_running_job_is_broken_off_by_a_timed_one_that_is_nearly_due() -> None:
+    """The night of 2026-12-26: its end counts the other and a second setup.
+
+    The timed job's setup begins six minutes on. Ekos breaks the running one
+    off then, takes the other, and sets the first up again.
+    """
+    running = _job("b", 12, target_id="b", began=NOW)
+    timed = _job(
+        "a", 3, target_id="a", setup_s=300.0, timing="START_AT", timing_at=NOW + timedelta(minutes=11)
+    )
+
+    times = run_times([running, timed], NOW, is_running=True)
+
+    assert (_minutes(times["a"].start), _minutes(times["a"].pictures_from), _minutes(times["a"].end)) == (
+        6,
+        11,
+        14,
+    )
+    assert _minutes(times["b"].end) == pytest.approx(14 + 5 + 6)
+    assert times["b"].own_s == pytest.approx(12 * 60)
+    # The timed one starts as set, with nothing in its way.
+    assert times["a"].problem_kind is None
+    events = night_events(["b", "a"], times, running_id="b", step="imaging", is_running=True, now=NOW)
+    shown = [
+        (event.observation_id, _minutes(event.start), _minutes(event.end))
+        for event in events
+        if event.kind == "target"
+    ]
+    assert shown == [("b", 0, 6), ("a", 11, 14), ("b", 19, 25)]

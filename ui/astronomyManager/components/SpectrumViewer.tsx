@@ -49,7 +49,6 @@ const ASSUMED_PLOT_WIDTH = 700;
 // Space kept above the plot for things other than labels, and the plot's normal top margin.
 const PLOT_TOP_MARGIN = 20;
 // Space kept either side of the plotted data on the x-axis, as a share of its width.
-const X_AXIS_MARGIN_FRACTION = 0.02;
 
 /**
  * The wavelengths that have a finite observed brightness. The stored grid can be wider than the
@@ -399,22 +398,18 @@ export const SpectrumViewer: React.FC<Props> = ({
         // so nothing is drawn on hover.
         base.hovermode = 'closest';
 
-        // The x-axis spans the plotted data (the spectrum and the reference curves) with a small margin,
-        // not a fixed range.
-        const plottedWavelengths = [
-            ...observedWavelengths(astronomyData),
-            ...referenceSpectra.flatMap((curve) => curve.wavelengthsAngstrom ?? []),
-        ].filter((value: number) => Number.isFinite(value));
+        // The x-axis spans what was measured, as the small plot on the Planetarium's card does; a reference
+        // spectrum reaching further is cut there.
+        const observed = observedWavelengths(astronomyData);
         let fullRange: [number, number] | null = null;
-        if (plottedWavelengths.length > 1) {
+        if (observed.length > 1) {
             let lowest = Infinity;
             let highest = -Infinity;
-            for (const value of plottedWavelengths) {
+            for (const value of observed) {
                 if (value < lowest) lowest = value;
                 if (value > highest) highest = value;
             }
-            const margin = (highest - lowest) * X_AXIS_MARGIN_FRACTION;
-            fullRange = [lowest - margin, highest + margin];
+            fullRange = [lowest, highest];
             base.xaxis = { ...base.xaxis, range: fullRange, autorange: false };
         }
         // Keeps the user's zoom through redraws while the same star is open (and double-click goes back to

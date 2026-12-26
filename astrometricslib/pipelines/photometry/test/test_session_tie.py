@@ -431,3 +431,94 @@ def test_a_night_of_four_points_is_not_used_for_long_term_judging() -> None:
 
     assert _between_session_change(short) is None
     assert _between_session_change(enough) is not None
+
+
+def _short_night(level: float, position: int, session: TargetSession, points: int) -> StarRunState:
+    """Build a star of a night with only a few pictures.
+
+    Returns
+    -------
+    state : `StarRunState`
+        The star of `_make_star`, cut to `points`.
+    """
+    state = _make_star(session, position, level, seed=position)
+    state.curve = state.curve.keep(np.arange(len(state.curve)) < points)
+    return state
+
+
+def _merge_short(points: int, shared: int) -> tuple[list[StarRunState], list[SessionTieRecord]]:
+    """Merge a night of `points` pictures with a full night.
+
+    Returns
+    -------
+    merged, records : `list`, `list`
+        The merged stars and the tie records.
+    """
+    sessions = [_make_session(0), _make_session(1)]
+    results = [
+        (
+            analyzer_stub(
+                [_short_night(_FIELD_FACTOR, position, sessions[0], points) for position in range(shared)],
+                ensemble_size=20,
+                ensemble_flux=5000.0,
+                day_offset=0.0,
+                listed_variable=[False] * shared,
+            ),
+            [],
+        ),
+        (
+            analyzer_stub(
+                [
+                    _make_star(sessions[1], position, 1.0, seed=100 + position)
+                    for position in range(_STAR_COUNT + 5)
+                ],
+                ensemble_size=20,
+                ensemble_flux=9000.0,
+                day_offset=10.0,
+                listed_variable=[False] * (_STAR_COUNT + 5),
+            ),
+            [],
+        ),
+    ]
+    records: list[SessionTieRecord] = []
+    merged, _missing, _count = _match_and_merge_across_sessions(
+        sessions,
+        results,
+        Target(id="T"),
+        session_wcs_map={session.id: object() for session in sessions},
+        session_tie_records=records,
+    )
+    return merged, records
+
+
+def test_a_night_of_two_pictures_is_tied_and_no_constant_star_steps() -> None:
+    """The long-term search needs more points; the tie does not."""
+    merged, records = _merge_short(points=2, shared=_STAR_COUNT)
+
+    assert [record.status for record in records] == ["tied", "reference"]
+    star = _merged_by_position(merged, 3)
+    assert np.nanmedian(star.curve.normalized) == pytest.approx(1.0, rel=0.05)
+    assert np.ptp(star.curve.normalized) < 0.2
+
+
+def test_an_untied_night_stays_out_of_the_joined_series() -> None:
+    """Raw fluxes stay; the other night's scale and statistics are kept."""
+    merged, records = _merge_short(points=3, shared=5)
+
+    assert records[0].status == "untied"
+    assert "only 5 tie star(s) were usable" in records[0].reason
+    star = _merged_by_position(merged, 3)
+    assert np.isfinite(star.curve.flux).all()
+    known = np.isfinite(star.curve.normalized)
+    assert known.sum() == len(star.curve) - 3
+    assert np.median(star.curve.normalized[known]) == pytest.approx(1.0, rel=0.05)
+    # The variation is that of the tied night alone, with no step in it.
+    assert star.coefficient_of_variation < 0.1
+
+
+def test_the_reason_says_the_stars_were_seen_but_could_not_serve() -> None:
+    """One picture gives no level; the reason must not say no star was seen."""
+    _merged, records = _merge_short(points=1, shared=_STAR_COUNT)
+
+    assert records[0].status == "untied"
+    assert f"{_STAR_COUNT} star(s) were measured in both" in records[0].reason

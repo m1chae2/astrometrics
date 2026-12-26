@@ -102,7 +102,7 @@ export const StarSpectrumPlot: React.FC<{ star: Spectrum; onOpen?: () => void }>
  * @returns The drawing, or nothing without enough measurements.
  */
 export const StarBrightnessPlot: React.FC<{ star: Spectrum; onOpen?: () => void }> = ({ star, onOpen }) => {
-  const { nights, isMagnitude } = brightnessByNight(star);
+  const { nights, isMagnitude } = brightnessByNight(star.photometry);
   if (nights.length === 0) return null;
   const values = nights.flatMap((night) => night.points.map((point) => point.value));
   const least = Math.min(...values);

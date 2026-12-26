@@ -205,6 +205,16 @@ class StarPhotometryTransfer(BaseModel):
     airmasses: list[float] = Field(default_factory=list, alias="airmasses")
     magnitudes: list[float] = Field(default_factory=list, alias="magnitudes")
     is_saturated: list[bool] = Field(default_factory=list, alias="isSaturated")
+    brightness_magnitudes: list[float | None] = Field(
+        default_factory=list,
+        alias="brightnessMagnitudes",
+        description="The brightness both plots draw, one for each timestamp; brighter is smaller.",
+    )
+    brightness_kind: str | None = Field(
+        default=None,
+        alias="brightnessKind",
+        description="gaia_g (Gaia G magnitudes) or night_change (change from each night's median).",
+    )
     light_curve_withheld_reason: str | None = Field(default=None, alias="lightCurveWithheldReason")
     not_judged_reason: str | None = Field(default=None, alias="notJudgedReason")
     flux_errors: list[float] = Field(default_factory=list, alias="fluxErrors")

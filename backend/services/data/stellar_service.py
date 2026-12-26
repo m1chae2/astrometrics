@@ -38,6 +38,7 @@ from astrometricslib.exceptions import (
     InvalidArgumentError,
     NotFoundError,
 )
+from backend.services.data.brightness import brightness_values, zero_points_of_frames
 from backend.services.data.constellation_lines import read_constellation_lines
 from backend.services.data.delete_answer import DeleteAnswer, delete_answer
 from backend.services.data.deletion_archive import archive_record_before_delete
@@ -1411,7 +1412,64 @@ class StellarService:
             The star's record for the app, with its pixel position and
             brightness from the newest stack that detected it.
         """
-        return star_to_transfer(star, self._detection_of(star))
+        transfer = star_to_transfer(star, self._detection_of(star))
+        light_curve = star.light_curve
+        if light_curve is not None and len(light_curve) > 0:
+            values, kind = brightness_values(light_curve, self._zero_points_of(star))
+            transfer.photometry.brightness_magnitudes = values
+            transfer.photometry.brightness_kind = kind
+        return transfer
+
+    def _zero_points_of(self, star: StellarObject) -> dict[str, float]:
+        """Read the zero points of the pictures of a star's targets.
+
+        Parameters
+        ----------
+        star : `StellarObject`
+            The star.
+
+        Returns
+        -------
+        zero_points : `dict` [`str`, `float`]
+            As `zero_points_of_frames` gives them. Empty when none can be
+            read.
+        """
+        profiles: dict[str | None, Any] = {}
+
+        def gain_of(frame: Any) -> float | None:
+            """Give a frame's electrons for each camera unit.
+
+            Returns
+            -------
+            gain : `float` or `None`
+                From the camera's profile, `None` when it does not say.
+            """
+            identifier = frame.configuration_id
+            if identifier not in profiles:
+                setup = self.astrometrics.equipment.get(identifier) if identifier else None
+                profiles[identifier] = None if setup is None else setup.camera.profile
+            profile = profiles[identifier]
+            capture = frame.capture
+            noise = (
+                None
+                if profile is None or capture.gain is None
+                # The gain does not change with the offset, so an entry
+                # measured at another offset serves.
+                else profile.sensor_noise_for(
+                    capture.gain, capture.offset or 0, capture.binning or 1, clipped_at_zero=False
+                )
+            )
+            return None if noise is None or noise.gain_e_per_adu is None else noise.gain_e_per_adu.value
+
+        found: dict[str, float] = {}
+        for target_id in star.target_ids:
+            try:
+                target = self.astrometrics.targets.get(target_id)
+                if target is not None:
+                    found.update(zero_points_of_frames(target.frames, gain_of))
+            except (AstrometricsError, OSError) as error:
+                logger.debug("The zero points of %s could not be read: %s", target_id, error)
+        return found
 
     def _detection_of(self, star: StellarObject) -> dict[str, float | None] | None:
         """Find where a stack's star finder placed a star.

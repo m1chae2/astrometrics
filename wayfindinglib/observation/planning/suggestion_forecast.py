@@ -51,10 +51,13 @@ from wayfindinglib.astronomy.coordinate_transforms import earth_location
 from wayfindinglib.astronomy.solar_position import solar_altitude_deg
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
 from wayfindinglib.models.planning.observation import ExposureRequest, FrameType
+from wayfindinglib.models.planning.observation_schedule import ObservationSchedule
 from wayfindinglib.models.planning.planning_config import PlanningConfig
 from wayfindinglib.models.planning.stored_plan import SuggestionRecord
+from wayfindinglib.observation.planning import planning_context
 from wayfindinglib.observation.planning.night_window import resolve_night_window
-from wayfindinglib.observation.planning.planning_context import PlanningContext
+from wayfindinglib.observation.planning.planning_context import PlanningContext, current_night
+from wayfindinglib.observation.planning.schedule_reading import with_night_times
 from wayfindinglib.observation.planning.stack_frames import (
     BEST_CASE_TEXT,
     CHECK_CALIBRATION_TEXT,
@@ -183,6 +186,36 @@ class Outlook:
     stacked_at: datetime | None = None
 
 
+def _tonights_dark(context: PlanningContext, night: str) -> tuple[datetime, datetime] | None:
+    """Give tonight's dark hours as the cards show them.
+
+    A night's name is a date by this computer's clock, which for part of each
+    day is not the telescope's. The cards work tonight out from the Sun at the
+    telescope, so tonight's hours come from them.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+    night : `str`
+        The observing night.
+
+    Returns
+    -------
+    dark : `tuple` or `None`
+        When it gets dark and light; `None` for another night, or one that
+        never gets fully dark.
+    """
+    if night != current_night(planning_context.utc_now()):
+        return None
+    cards = with_night_times(
+        context, ObservationSchedule(id="", night=night, configuration_id="", status="planned")
+    )
+    if cards.dark_start_at is None or cards.dark_end_at is None:
+        return None
+    return cards.dark_start_at, cards.dark_end_at
+
+
 def why_never_suggested(target: Target) -> str:
     """Say why a kind of target is never suggested.
 
@@ -258,6 +291,9 @@ class NightSky:
         The observing site.
     telescope : `Telescope` or `None`
         The telescope, for its altitude limits.
+    dark : `tuple` [`~datetime.datetime`, `~datetime.datetime`], optional
+        When it gets dark and light, when the caller knows: tonight's as the
+        cards show them. Else they are worked out from the night's date.
 
     Attributes
     ----------
@@ -265,9 +301,17 @@ class NightSky:
         When it gets dark and light.
     """
 
-    def __init__(self, night: str, site: SiteProfile, telescope: Telescope | None) -> None:
-        dusk, dawn = resolve_night_window(site, date.fromisoformat(night))
-        self.dusk, self.dawn = dusk.replace(tzinfo=UTC), dawn.replace(tzinfo=UTC)
+    def __init__(
+        self,
+        night: str,
+        site: SiteProfile,
+        telescope: Telescope | None,
+        dark: tuple[datetime, datetime] | None = None,
+    ) -> None:
+        if dark is None:
+            dusk, dawn = resolve_night_window(site, date.fromisoformat(night))
+            dark = dusk.replace(tzinfo=UTC), dawn.replace(tzinfo=UTC)
+        self.dusk, self.dawn = dark
         midpoint = self.dusk + (self.dawn - self.dusk) / 2
         self.is_fully_dark = (
             solar_altitude_deg(
@@ -357,7 +401,7 @@ class SuggestionForecast:
             from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
 
             telescope = get_equipment_catalog(context.config).active_telescope()
-            self.sky = NightSky(night, self.inputs.site, telescope)
+            self.sky = NightSky(night, self.inputs.site, telescope, _tonights_dark(context, night))
             self._models = self.inputs.all_sky_models()
         self._sessions = context.butler.get_all("ekos_session_context")
         self._overheads: dict[tuple[float | None, str | None], CaptureOverheads] = {}

@@ -66,6 +66,8 @@ class SessionMemory:
     """The send that `reading` belongs to."""
     stages: dict[str, int] = field(default_factory=dict)
     """The last stage seen of each job that does work, by its sequence path."""
+    broken_off: set[str] = field(default_factory=set)
+    """Jobs, by sequence path, that one with a set start took the place of."""
     dropped: dict[str, str] = field(default_factory=dict)
     """Targets this app left out of the send, by id, with why."""
     solar_confirmed: bool = False

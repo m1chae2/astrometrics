@@ -37,6 +37,7 @@ _STEP_LABELS = {
     "guiding": "Starting guiding",
     "imaging": "Taking pictures",
     "dithering": "Dithering",
+    "parking": "Parking",
 }
 
 

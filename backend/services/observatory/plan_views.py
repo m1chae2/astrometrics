@@ -10,7 +10,7 @@ The two classes add the label to the library's records in what the backend
 sends. They keep the library's names, so the TypeScript types keep them too.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_serializer
@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, field_serializer
 from wayfindinglib import Observation as LibraryObservation
 from wayfindinglib import ObservationSchedule as LibrarySchedule
 
-__all__ = ["Observation", "ObservationSchedule", "label_observation", "label_schedule"]
+__all__ = ["Observation", "ObservationSchedule", "label_observation", "label_schedule", "night_start"]
 
 _WAITING_FOR_DOWNLOAD = "Waiting for download"
 """How the library's reason starts for pictures still on the telescope."""
@@ -192,6 +192,13 @@ class ObservationSchedule(LibrarySchedule):
     light_frames: int = Field(default=0, description="Pictures of the sky planned tonight.")
     light_frames_taken: int = Field(default=0, description="Those taken.")
     light_left_s: float = Field(default=0.0, description="Time the ones still to take need, in seconds.")
+    night_starts_utc: datetime | None = Field(
+        default=None,
+        description=(
+            "The Sun's noon at the telescope with which this night begins. A picture taken from then on "
+            "is from this night, whatever zone a screen is in. `None` when the site is not known."
+        ),
+    )
     sunset_utc: datetime | None = Field(default=None, description="When the Sun sets before this night.")
     dark_starts_utc: datetime | None = Field(
         default=None, description="When it is fully dark (Sun 18 degrees down). `None` if it never is."
@@ -208,6 +215,30 @@ class ObservationSchedule(LibrarySchedule):
     moon: NightMoon | None = Field(
         default=None, description="The Moon this night. `None` when the site is not known."
     )
+
+
+def night_start(schedule: LibrarySchedule) -> datetime | None:
+    """Give the noon at the telescope with which a schedule's night begins.
+
+    Parameters
+    ----------
+    schedule : `wayfindinglib.ObservationSchedule`
+        The schedule, with the times of its night.
+
+    Returns
+    -------
+    noon : `datetime` or `None`
+        12 hours before the middle of the night, taken from sunset and
+        sunrise, or else from the dark hours. `None` when neither pair is
+        there, as with no site.
+    """
+    for start, end in (
+        (schedule.sunset_at, schedule.sunrise_at),
+        (schedule.dark_start_at, schedule.dark_end_at),
+    ):
+        if start is not None and end is not None:
+            return (start + (end - start) / 2 - timedelta(hours=12)).replace(second=0, microsecond=0)
+    return None
 
 
 def _left_out_label(observation: LibraryObservation) -> str | None:

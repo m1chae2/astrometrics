@@ -101,7 +101,7 @@ vi.mock('../../common/starBrowser/useTargetBrowserItems', () => ({
 const starList = {
   items: [{ id: 'Albireo', value: 'Albireo', label: 'Albireo', ra: 292.68, dec: 27.96 }],
   isLoading: false, isError: false, retry: vi.fn(), filterText: '', setFilterText: vi.fn(),
-  page: 1, setPage: vi.fn(), hasMore: false, totalPages: 1,
+  page: 1, setPage: vi.fn(), hasMore: false, totalPages: 1, rememberPickedStar: vi.fn(),
 };
 vi.mock('../../common/starBrowser/useSpectrumList', () => ({ useSpectrumList: () => starList }));
 vi.mock('../../common/utils/appBootReadiness', () => ({ useReportModeReady: vi.fn() }));
@@ -302,5 +302,40 @@ describe('Planetarium drill-in column', () => {
     await waitFor(() => expect(drillParts().track.dataset.level).toBe('stars'));
     expect(within(drillParts().levelTwo).getByRole('button', { name: 'M 81' })).toBeTruthy();
     expect(mapProps.current.center).toEqual({ ra: 292.68, dec: 27.96 });
+  });
+
+  /** However a star arrives, the column shows a list that holds it: its own target's, or the targets with none marked. */
+  describe('a star chosen elsewhere', () => {
+    const albireo = {
+      id: 'Albireo', name: 'Albireo', ra: 292.68, dec: 27.96, hasSpectra: true, hasPhotometry: false, type: 'star',
+    };
+    /**
+     * Says which targets the library holds the star in.
+     * @param targetIds The targets.
+     */
+    const belongsTo = (targetIds: string[]) => callBackendMock.mockImplementation(async (method: string) => (
+      method === 'astronomy:get' ? { id: 'Albireo', targetIds } : null
+    ));
+
+    it.each([
+      ['handed over with no target', () => postHandoff('Planetarium', 'locateStar', albireo)],
+      ['handed over with another target', () => postHandoff('Planetarium', 'locateStar', { ...albireo, targetId: 'M 31' })],
+      ['clicked on the sky', () => mapProps.current.onSelectSource(albireo)],
+    ])('opens its own target when %s', async (_, arrive) => {
+      belongsTo(['M 81']);
+      renderPlanetarium();
+      act(() => { arrive(); });
+      await waitFor(() => expect(drillParts().track.dataset.level).toBe('stars'));
+      await waitFor(() => expect(within(drillParts().levelTwo).getByRole('button', { name: 'M 81' })).toBeTruthy());
+    });
+
+    it('leaves the target list with none marked for a star of no target', async () => {
+      belongsTo([]);
+      renderPlanetarium();
+      act(() => { mapProps.current.onSelectSource(albireo); });
+      await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('astronomy:get', expect.anything(), expect.anything()));
+      await waitFor(() => expect(drillParts().levelOne.querySelectorAll('input[type="radio"]:checked')).toHaveLength(0));
+      expect(drillParts().track.dataset.level).toBe('list');
+    });
   });
 });

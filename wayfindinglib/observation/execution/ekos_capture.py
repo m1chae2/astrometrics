@@ -258,12 +258,14 @@ def capture(
         memory.dither_sending = True
         try:
             transport.write_files({path: sequence})
+            # With no dithering the row's -1 is enough; no option changes.
             if dithers:
                 ekos_dither.apply(
                     context,
                     transport,
                     ekos_dither.guide_pixels(context, dither.pixels),
                     ekos_dither.settle_seconds(context, transport, dither.pixels),
+                    every_n_frames=dither.every_n_frames,
                 )
             _begin(transport, path, target_id)
             result = CaptureResult(exposure_s=exposure_s, filter_name=slot)

@@ -24,6 +24,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import AstrometricsError, ConflictError, PermissionDeniedError
 from astrometricslib.jobs import report_started_jobs
 from backend.services.error_logging import log_failure
@@ -792,6 +793,9 @@ class TargetImagingExecutor:
             Path(logs).parent / "session_setup_times.json" if isinstance(logs, str) else None
         )
         self._plan_service.step_label = lambda: self._step_label
+        # The darks seen taken, by exposure, and the night they are of.
+        self._darks_seen: tuple[str, dict[float, int]] = ("", {})
+        self._plan_service.darks_live = self._darks_taken_tonight
         # `None` until it was read while the telescope could be reached.
         self._can_command: bool | None = None
         self._read_at: float | None = None
@@ -968,6 +972,7 @@ class TargetImagingExecutor:
         if label is not None and state.step == "waiting":
             label = wait_label(label, observations, state.target_id)
         self._step_label = label
+        self._note_darks(state)
         return state.model_copy(
             update={
                 "message": message or None,
@@ -1027,7 +1032,8 @@ class TargetImagingExecutor:
             The ``night_*`` fields of `SessionState`.
         """
         is_going = state.state in GOING_PHASES
-        target_id = state.target_id if is_going or state.state == "paused" else None
+        # A pause breaks a setup off: its time until then is no measurement.
+        target_id = state.target_id if is_going else None
         self._setup_clock.observe(target_id, _picture_step(state.step), time.monotonic())
         if not observations:
             return {}
@@ -1061,6 +1067,35 @@ class TargetImagingExecutor:
             "night_setup_s": setup_s,
             "night_ends_at": ends_at,
         }
+
+    def _note_darks(self, state: Any) -> None:
+        """Keep how many darks the session has seen taken.
+
+        A dark is on the telescope computer for a while before it is here to
+        be counted. Darks that stopped to wait for you were set aside.
+        """
+        if state.target_name != "Darks":
+            return
+        night = observing_night_id(time.time())
+        if state.state == "paused":
+            self._darks_seen = (night, {})
+            return
+        exposure = state.exposure
+        if exposure is None or exposure.exposure_s is None:
+            return
+        seen = self._darks_seen[1] if self._darks_seen[0] == night else {}
+        self._darks_seen = (night, {**seen, exposure.exposure_s: exposure.frames_taken})
+
+    def _darks_taken_tonight(self) -> dict[float, int]:
+        """Give the darks seen taken tonight, by exposure.
+
+        Returns
+        -------
+        taken : `dict` [`float`, `int`]
+            Empty on another night.
+        """
+        night, seen = self._darks_seen
+        return seen if night == observing_night_id(time.time()) else {}
 
     def _publish(self) -> dict[str, Any]:
         """Work out the state and send it to every app when it changed.

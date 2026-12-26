@@ -997,8 +997,9 @@ def _tie_sessions_to_the_field(
     multiplied by the factor. A session with too few tie stars is left as
     measured, its reason is recorded and a warning is logged.
 
-    A star is a tie star when both sessions measured it with at least the
-    points the between-session search needs, no saturated point was removed
+    A star is a tie star when both sessions measured it with at least
+    `session_tie.MINIMUM_TIE_POINTS_PER_SESSION` points, no saturated point
+    was removed
     in either session, no catalog lists it as variable and neither session
     flagged it as a possible variable. A real change of one star cannot
     move the factor, because the factor is the clipped median of the
@@ -1038,10 +1039,8 @@ def _tie_sessions_to_the_field(
         nothing to tie.
     """
     from astrometricslib.models.quality.quality_summary import SessionTieRecord
-    from astrometricslib.pipelines.photometry.processing.variability_analyzer import (
-        MINIMUM_POINTS_PER_SESSION_FOR_LONG_TERM_SEARCH,
-    )
     from astrometricslib.pipelines.photometry.session_tie import (
+        MINIMUM_TIE_POINTS_PER_SESSION,
         TIE_STATUS_REFERENCE,
         TIE_STATUS_UNTIED,
         log_tied_session,
@@ -1053,7 +1052,7 @@ def _tie_sessions_to_the_field(
     solved_indices = [index for index, stars in enumerate(sky_states_by_session) if stars]
     if len(solved_indices) < 2:
         return []
-    minimum_points = int(resolve(MINIMUM_POINTS_PER_SESSION_FOR_LONG_TERM_SEARCH).value)
+    minimum_points = int(resolve(MINIMUM_TIE_POINTS_PER_SESSION).value)
 
     levels_by_session: dict[int, list[float | None]] = {}
     for index in solved_indices:
@@ -1121,7 +1120,9 @@ def _tie_sessions_to_the_field(
                 continue
             reference_levels.append(reference_level)
             session_levels.append(session_level)
-        record = measure_session_tie(session.id, reference_id, reference_levels, session_levels)
+        record = measure_session_tie(
+            session.id, reference_id, reference_levels, session_levels, matched_count=len(pairs)
+        )
         if record.factor is not None:
             scale_session_stars(per_session_results[index][0].states, record.factor)
             log_tied_session(record, target_id)
@@ -1129,6 +1130,31 @@ def _tie_sessions_to_the_field(
             warn_about_untied_session(record, target_id)
         records.append(record)
     return records
+
+
+def _is_untied(state: StarRunState) -> bool:
+    """Say whether none of a star's sessions is on the common scale.
+
+    Returns
+    -------
+    is_untied : `bool`
+        `True` when every session it holds was left untied.
+    """
+    return bool(state.sessions) and all(summary.tie_status == "untied" for summary in state.sessions)
+
+
+def _blank_normalized(state: StarRunState) -> None:
+    """Take a star's normalized and detrended fluxes out, keeping the rest.
+
+    The points stay, with their times and raw fluxes. Their normalized values
+    become NaN, which every statistic skips.
+    """
+    curve = state.curve
+    nothing = np.full(len(curve), np.nan)
+    curve.normalized = nothing.copy()
+    curve.normalized_err = nothing.copy()
+    curve.detrended = nothing.copy()
+    curve.detrended_err = nothing.copy()
 
 
 def _match_and_merge_across_sessions(
@@ -1268,6 +1294,12 @@ def _match_and_merge_across_sessions(
             claimed_session_star_indices.add(session_star_index)
             canonical_state, _canonical_ra, _canonical_dec = canonical_registry[canonical_index]
             new_state = session_states_with_sky[session_star_index]
+            # Two sessions not on one scale must not form a step in the joined
+            # normalized series. The raw fluxes and magnitudes are all kept.
+            if _is_untied(new_state):
+                _blank_normalized(new_state)
+            elif _is_untied(canonical_state):
+                _blank_normalized(canonical_state)
             _merge_light_curve_segments(canonical_state, new_state)
             merged_canonical_stars[id(canonical_state)] = canonical_state
             match_count += 1

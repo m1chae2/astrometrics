@@ -459,8 +459,14 @@ class ScheduleRun:
         plan = observation.plan
         config = getattr(self._frames.astrometrics, "config", None)
         logs = getattr(config, "get_logs_db_path", None)
-        # The first one taken tonight also has the guider to calibrate.
-        setup_s = 0.0 if logs is None else measured_setup_s(logs(), is_first=not self._finished)
+        # The first one taken tonight also has the guider to calibrate. A new
+        # run after a pause has finished nothing, so the night's pictures say.
+        is_first = not self._finished and not any(
+            any(run.capture_started_at for run in other.runs) or reader.read(other).captured
+            for other in list(reader.records.observations.values())
+            if other.night == observation.night and other.id != observation.id
+        )
+        setup_s = 0.0 if logs is None else measured_setup_s(logs(), is_first=is_first)
         # What is left is only needed to count back from a finish time.
         is_counted = plan.timing == ObservationTiming.FINISH_BY
         remaining = reader.read(observation).remaining if is_counted else None

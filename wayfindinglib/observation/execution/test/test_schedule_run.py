@@ -573,3 +573,37 @@ def test_a_target_below_the_limit_waits_and_a_later_one_goes_first(
     risen = first_time_within(skies["M 106"], 40.0, site, 30.0, now)
     if risen > high.computed_start_time:
         assert abs((low.computed_start_time - risen).total_seconds()) < 60.0
+
+
+@pytest.mark.parametrize("has_run_before", [False, True])
+def test_only_the_first_target_of_the_night_gets_the_first_setup(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, has_run_before: bool
+) -> None:
+    """A new run after a pause or a stop has finished nothing itself."""
+    asked: list[bool] = []
+
+    def measured(_logs: str, *, is_first: bool) -> float:
+        """Note which setup was asked for.
+
+        Returns
+        -------
+        seconds : `float`
+            No time.
+        """
+        asked.append(is_first)
+        return 0.0
+
+    monkeypatch.setattr(schedule_run, "measured_setup_s", measured)
+    first, second = rig.plan("M 106", 2), rig.plan("M 57", 2)
+    if has_run_before:
+        rig.result(first)
+        stored = rig.planner.schedules.get(current_night(datetime.now(UTC)))
+        schedule = rig.planner.schedules.update(stored, observations=[*stored.observations, second])
+    else:
+        schedule = rig.tonight(first, second)
+    monkeypatch.setattr(rig.library.config, "get_logs_db_path", lambda: "logs.db", raising=False)
+    asked.clear()
+
+    ScheduleRun(rig.butler, rig.library, schedule, None, None).state()
+
+    assert asked and all(value is not has_run_before for value in asked)

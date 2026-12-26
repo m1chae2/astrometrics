@@ -55,7 +55,10 @@ export default defineConfig(({ mode }) => {
       port: (typeof process !== 'undefined' && process.env && process.env.DEV_PORT) ? parseInt(process.env.DEV_PORT, 10) : 5173,
       // don't watch large folders like Python virtualenvs or node_modules to avoid inotify limits
       watch: {
-        ignored: ['**/.venv/**', '**/node_modules/**', '**/dist/**', '**/out/**']
+        ignored: ['**/.venv/**', '**/node_modules/**', '**/dist/**', '**/out/**'],
+        // An editor empties a file before it writes it. Read too early, the
+        // empty file would be served until the next change.
+        awaitWriteFinish: { stabilityThreshold: 200, pollInterval: 50 }
       }
     },
     root: 'ui',

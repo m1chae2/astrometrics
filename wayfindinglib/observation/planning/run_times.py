@@ -97,6 +97,10 @@ class RunTime:
     pictures_from: datetime | None = None
     """When the pictures begin, after the move and calibration that begin at
     `start`."""
+    parts: tuple[tuple[datetime, datetime, datetime], ...] = ()
+    """For one that is broken off, each of its stretches: when its setup
+    begins, when its pictures do and when it ends. Empty when it runs without
+    a break."""
     own_s: float | None = None
     """The time of its own pictures, when another target is taken between
     them. `None` when they run without a break."""
@@ -278,7 +282,7 @@ def run_times(
     times: dict[str, RunTime] = {}
     waiting = list(jobs)
     # By observation id, what a target that was broken off has had so far.
-    begun: dict[str, tuple[RunTime, float]] = {}
+    begun: dict[str, tuple[RunTime, float, list]] = {}
     cursor, previous, is_first = now, "", True
     while waiting:
         when = partial(
@@ -306,19 +310,24 @@ def run_times(
         # time wherever it stands.
         others = [*waiting[:index], *(item for item in waiting[index + 1 :] if item.timing == "START_AT")]
         higher = [(other, found) for other in others if (found := when(other)[0]) is not None]
-        ready = min(higher, key=lambda pair: pair[1].start, default=None)
+        breaks_at = partial(_breaks_at, free_at=cursor)
+        ready = min(higher, key=lambda pair: breaks_at(*pair), default=None)
         is_broken_off = (
-            time is not None and ready is not None and max(time.start, cursor) < ready[1].start < after
+            time is not None and ready is not None and max(time.start, cursor) < breaks_at(*ready) < after
         )
         if is_broken_off:
-            at = ready[1].start
+            at = breaks_at(*ready)
             pictures_from = time.pictures_from or time.start
             taken_s = max((at - max(pictures_from, cursor)).total_seconds(), 0.0)
-            first, had_s = begun.get(job.observation_id, (time, 0.0))
+            first, had_s, parts = begun.get(job.observation_id, (time, 0.0, []))
             if job.began is not None:
                 had_s += max((cursor - pictures_from).total_seconds(), 0.0)
             if taken_s or job.began is not None:
-                begun[job.observation_id] = (first, had_s + taken_s)
+                begun[job.observation_id] = (
+                    first,
+                    had_s + taken_s,
+                    [*parts, (time.start, pictures_from, at)],
+                )
             waiting[index] = replace(
                 job,
                 exposures_s=max(job.exposures_s - taken_s, 0.0),
@@ -336,10 +345,33 @@ def run_times(
             previous = job.target_id
         is_first = False
     # One that was broken off and cannot go on ends where it was broken off.
-    for key, (first, had_s) in begun.items():
-        end = (first.pictures_from or first.start) + timedelta(seconds=had_s)
-        times[key] = replace(first, end=end, own_s=had_s)
+    for key, (first, had_s, parts) in begun.items():
+        times[key] = replace(first, end=parts[-1][2], own_s=had_s, parts=tuple(parts))
     return times
+
+
+def _breaks_at(job: Job, found: RunTime, *, free_at: datetime) -> datetime:
+    """Say when another job takes over from the one under way.
+
+    Parameters
+    ----------
+    job : `Job`
+        The other job.
+    found : `RunTime`
+        When it would run if it were next.
+    free_at : `datetime`
+        When the telescope was free for the one under way.
+
+    Returns
+    -------
+    at : `datetime`
+        For a set start, the moment its setup is to begin: Ekos breaks a job
+        off then, also when it would have taken this one early with the
+        telescope free. Else when it can start.
+    """
+    if job.timing != "START_AT" or job.timing_at is None or job.began is not None:
+        return found.start
+    return max(free_at, job.timing_at - timedelta(seconds=job.setup_s))
 
 
 def _next(
@@ -386,7 +418,7 @@ def _next(
     return None if best is None else best[0]
 
 
-def _joined(begun: tuple[RunTime, float] | None, last: RunTime) -> RunTime:
+def _joined(begun: tuple[RunTime, float, list] | None, last: RunTime) -> RunTime:
     """Join what a broken-off target had with its last stretch.
 
     Returns
@@ -397,7 +429,7 @@ def _joined(begun: tuple[RunTime, float] | None, last: RunTime) -> RunTime:
     """
     if begun is None:
         return last
-    first, had_s = begun
+    first, had_s, parts = begun
     own_s = had_s + (last.end - (last.pictures_from or last.start)).total_seconds()
     return replace(
         first,
@@ -406,6 +438,7 @@ def _joined(begun: tuple[RunTime, float] | None, last: RunTime) -> RunTime:
         problem_at=last.problem_at,
         problem_target=last.problem_target,
         own_s=own_s,
+        parts=(*parts, (last.start, last.pictures_from or last.start, last.end)),
     )
 
 
@@ -496,6 +529,7 @@ def night_events(
             events.append(Event("setup", "done", began, run.start, run.setup_s, run.observation_id))
         events.append(Event("target", "done", run.start, run.end, run.duration_s, run.observation_id))
     last_end: datetime | None = None
+    ahead = len(events)
     for key in order:
         time = times.get(key)
         if time is None:
@@ -531,8 +565,15 @@ def night_events(
             )
         state = "running" if is_current and not is_setting_up and not is_waiting else "next"
         own_s = (time.end - pictures).total_seconds() if time.own_s is None else time.own_s
-        events.append(Event("target", state, pictures, time.end, own_s, key))
+        if time.parts:
+            events.extend(_part_events(key, time.parts, state))
+        else:
+            events.append(Event("target", state, pictures, time.end, own_s, key))
         last_end = time.end if last_end is None else max(last_end, time.end)
+    if any(time.parts for time in times.values()):
+        # The stretches of a broken-off target lie around the one that breaks
+        # it off. An event with no time stays at the end.
+        events[ahead:] = sorted(events[ahead:], key=lambda event: (event.start is None, event.start or now))
     if dark_starts is not None and dark_ends is not None:
         since = max(last_end or now, dark_starts)
         left = dark_ends - since
@@ -546,6 +587,37 @@ def night_events(
         start = last_end if darks_left else None
         end = start + timedelta(seconds=darks_s) if start else None
         events.append(Event("darks", state, start, end, darks_s))
+    return events
+
+
+def _part_events(
+    key: str, parts: Sequence[tuple[datetime, datetime, datetime]], first_state: str
+) -> list[Event]:
+    """Lay out the stretches of an observation that another one breaks off.
+
+    Parameters
+    ----------
+    key : `str`
+        The observation.
+    parts : `~collections.abc.Sequence` [`tuple`]
+        As `RunTime.parts`.
+    first_state : `str`
+        The state of the first stretch.
+
+    Returns
+    -------
+    events : `list` [`Event`]
+        A target for each stretch, and a setup before each later one. The
+        setup of the first is laid out with the other observations'.
+    """
+    events: list[Event] = []
+    for index, (setup_from, pictures_from, end) in enumerate(parts):
+        if index and pictures_from > setup_from:
+            length_s = (pictures_from - setup_from).total_seconds()
+            events.append(Event("setup", "next", setup_from, pictures_from, length_s, key))
+        state = first_state if not index else "next"
+        length_s = max((end - pictures_from).total_seconds(), 0.0)
+        events.append(Event("target", state, pictures_from, end, length_s, key))
     return events
 
 

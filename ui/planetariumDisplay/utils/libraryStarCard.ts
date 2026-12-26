@@ -76,3 +76,20 @@ export async function readMeasuredSpectralType(starId: string, signal?: AbortSig
     return undefined;
   }
 }
+
+/**
+ * Reads which library targets a star belongs to.
+ *
+ * @param {string} starId The star's id.
+ * @returns {Promise<string[] | undefined>} The targets' ids, empty for a star the library does not hold, or
+ *   undefined when the read failed.
+ */
+export async function readStarTargets(starId: string): Promise<string[] | undefined> {
+  try {
+    const star = await callBackend('astronomy:get', { star_id: starId }, { silent: true });
+    if (!star) return [];
+    return Array.isArray(star.targetIds) ? star.targetIds : undefined;
+  } catch {
+    return undefined;
+  }
+}

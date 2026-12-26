@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useAstronomyListQuery } from '../queries/useAstronomyListQuery';
+import { fetchAstronomyList } from '../services/astronomyService';
 import { useAstronomyCountQuery } from '../queries/useAstronomyCountQuery';
 import { reportError } from '../utils/reportError';
 import { SelectableItem } from '../components/SelectableList';
@@ -8,6 +9,25 @@ import { safeParse } from '../utils/coordinateParsing';
 import { buildStarListSubtitle, formatStarListLabel } from '../utils/starDisplayFormat';
 
 const STARS_PER_PAGE = 100;
+
+/** The most rows the library gives in one answer; used to look for a star's page. */
+const LARGEST_ANSWER = 500;
+
+/**
+ * Finds the page of a target's star list that holds a star, in the list's own order.
+ *
+ * @param targetId The target.
+ * @param starId The star.
+ * @returns The page, counted from 1, or null when the target's list does not hold the star.
+ */
+async function pageOfStar(targetId: string, starId: string): Promise<number | null> {
+    for (let offset = 0; ; offset += LARGEST_ANSWER) {
+        const rows = await fetchAstronomyList({ targetId, search: '', limit: LARGEST_ANSWER, offset });
+        const index = rows.findIndex((row) => row.id === starId);
+        if (index >= 0) return Math.floor((offset + index) / STARS_PER_PAGE) + 1;
+        if (rows.length < LARGEST_ANSWER) return null;
+    }
+}
 
 /**
  * Chooses the star to show when nothing has been picked.
@@ -44,6 +64,9 @@ export const chooseDefaultStar = (items: SelectableItem[]): string | undefined =
  * the star the user last picked in that target during this session, else the
  * most useful one (see `chooseDefaultStar`). A star already selected when the
  * panel first opens (a hand-off from another view) is kept.
+ *
+ * A star chosen elsewhere (another screen, the sky map) may not be on the page shown: the list then turns
+ * to the page that holds it.
  */
 export const useSpectrumList = (
     targetId?: string,
@@ -213,6 +236,24 @@ export const useSpectrumList = (
         if (starId) setPendingId(starId);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [targetId, astronomyListQuery.isLoading, astronomyListQuery.data, debouncedFilterText, page]);
+
+    // Turns to the selected star's page, once for each star and target, so that paging on afterwards works.
+    const lookedForRef = useRef<string>('');
+    useEffect(() => {
+        if (!targetId || !selectedId || selectedId === targetId || astronomyListQuery.isLoading) return;
+        const wanted = `${targetId}\n${selectedId}`;
+        if (lookedForRef.current === wanted) return;
+        lookedForRef.current = wanted;
+        if (spectra.some((star) => star.id === selectedId)) return;
+        void pageOfStar(targetId, selectedId).then((found) => {
+            if (lookedForRef.current !== wanted || found === null) return;
+            // A search would hide it, so it is cleared.
+            setFilterText('');
+            setDebouncedFilterText('');
+            setPage(found);
+        }).catch((error: unknown) => reportError(error as Error, 'astronomy-list'));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [targetId, selectedId, astronomyListQuery.isLoading]);
 
     return {
         items: filteredItems,

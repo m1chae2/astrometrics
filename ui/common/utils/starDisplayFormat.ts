@@ -200,22 +200,43 @@ export function selectLightCurveSeries(photometry: StarPhotometryTransfer | null
     return usableSeries ?? { values: [], axisTitle: 'Flux (ADU)', isMagnitude: false };
 }
 
+/** The brightness the backend prepared for plotting. A backend that was not restarted yet sends neither. */
+interface PreparedBrightness {
+    brightnessMagnitudes?: (number | null)[];
+    brightnessKind?: 'gaia_g' | 'night_change' | null;
+}
+
+/** The axis title of each kind of prepared brightness. */
+const BRIGHTNESS_TITLES = {
+    gaia_g: 'Brightness (Gaia G, mag)',
+    night_change: 'Change from the night\'s median (mag)',
+};
+
 /**
- * Gives the light curve both brightness plots draw: the series of `selectLightCurveSeries`, without the
- * saturated points and those with no value.
+ * Gives the light curve both brightness plots draw, without the saturated points and those with no value.
+ * It is the brightness the backend prepared, else the series of `selectLightCurveSeries`.
  *
  * @param photometry The star's photometry, if any.
- * @returns The series, with the timestamp of each value.
+ * @returns The series, with the timestamp of each value. `isNightChange` is true when each value is measured
+ *   from its own night's median, so nights cannot be compared.
  */
 export function plottedLightCurve(
     photometry: StarPhotometryTransfer | null | undefined
-): LightCurveSeries & { timestamps: string[] } {
-    const series = selectLightCurveSeries(photometry);
+): LightCurveSeries & { timestamps: string[]; isNightChange: boolean } {
+    const prepared = photometry as PreparedBrightness | null | undefined;
+    const kind = prepared?.brightnessKind;
+    // A kind of null says there is nothing to draw; a missing one says the backend does not prepare it yet.
+    const series: LightCurveSeries = kind === undefined ? selectLightCurveSeries(photometry) : {
+        values: (kind ? prepared?.brightnessMagnitudes ?? [] : []) as number[],
+        axisTitle: kind ? BRIGHTNESS_TITLES[kind] : '',
+        isMagnitude: true,
+    };
     const saturated = photometry?.isSaturated ?? [];
     const kept = (photometry?.timestamps ?? []).map((_, index) => index)
         .filter((index) => !saturated[index] && Number.isFinite(series.values[index]));
     return {
         ...series,
+        isNightChange: kind === 'night_change',
         timestamps: kept.map((index) => (photometry?.timestamps as string[])[index]),
         values: kept.map((index) => series.values[index]),
     };

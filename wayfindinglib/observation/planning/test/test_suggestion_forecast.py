@@ -6,6 +6,7 @@ exposures, the sky of the night, and the targets that are left out (stars,
 other setups, no stack, not clear that night).
 """
 
+import time
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -18,7 +19,10 @@ from astrometricslib.models.target import FrameCapture, TargetCatalogValues
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.models.equipment_and_site.site_profile import AvoidanceZone, SiteProfile
 from wayfindinglib.models.planning.observation import FrameType
-from wayfindinglib.observation.planning.planning_context import PlanningContext
+from wayfindinglib.models.planning.observation_schedule import ObservationSchedule
+from wayfindinglib.observation.planning import planning_context
+from wayfindinglib.observation.planning.planning_context import PlanningContext, current_night
+from wayfindinglib.observation.planning.schedule_reading import with_night_times
 from wayfindinglib.observation.planning.stack_frames import (
     BEST_CASE_TEXT,
 )
@@ -381,3 +385,36 @@ def test_a_blocked_part_of_the_sky_ends_the_clear_time() -> None:
 def test_a_forecast_is_said_as_a_range(ratio: float, words: str) -> None:
     """Ten points around the forecast, with ends rounded to five."""
     assert noise_words(ratio) == words
+
+
+@pytest.mark.parametrize("zone", ["UTC", "Pacific/Auckland"])
+def test_tonights_hours_are_those_the_cards_show(
+    context: PlanningContext, monkeypatch: pytest.MonkeyPatch, zone: str
+) -> None:
+    """Also on a computer whose date is ahead of the telescope's."""
+    monkeypatch.setenv("TZ", zone)
+    time.tzset()
+    # Early evening of the 9th in the Americas, the 10th in New Zealand.
+    now = datetime(2026, 10, 10, 0, 0, tzinfo=UTC)
+    monkeypatch.setattr(planning_context, "utc_now", lambda: now)
+    # The cards work from the configured place.
+    context.config.update_config({
+        "Observatory.Location": {
+            "latitude": str(SITE.latitude_deg),
+            "longitude": str(SITE.longitude_deg),
+            "elevation": str(SITE.elevation_m),
+        }
+    })
+    context._astrometrics = FakeLibrary([])
+    try:
+        night = current_night(now)
+        forecast = _forecast(context, FakeLibrary([]), night)
+        cards = with_night_times(
+            context, ObservationSchedule(id="", night=night, configuration_id="", status="planned")
+        )
+    finally:
+        monkeypatch.delenv("TZ")
+        time.tzset()
+
+    assert forecast.sky is not None
+    assert (forecast.sky.dusk, forecast.sky.dawn) == (cards.dark_start_at, cards.dark_end_at)

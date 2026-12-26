@@ -3,7 +3,7 @@
  * in useSpectrumList hook for stars with spectroscopy and photometry data.
  */
 
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { useSpectrumList } from '../common/starBrowser/useSpectrumList';
 import { Spectrum } from '../common/types/backendTypes';
@@ -16,6 +16,9 @@ vi.mock('../common/queries/useAstronomyListQuery', () => ({
 vi.mock('../common/queries/useAstronomyCountQuery', () => ({
     useAstronomyCountQuery: () => ({ data: undefined }),
 }));
+
+const fetchList = vi.hoisted(() => vi.fn());
+vi.mock('../common/services/astronomyService', () => ({ fetchAstronomyList: fetchList }));
 
 vi.mock('../common/hooks/useToast', () => ({
     useToast: () => ({ show: vi.fn() }),
@@ -359,5 +362,22 @@ describe('useSpectrumList coordinates', () => {
         expect(byId['none'].dec).toBeUndefined();
         expect(byId['south'].ra).toBeCloseTo(75, 5);
         expect(byId['south'].dec).toBeCloseTo(-5.5, 5);
+    });
+});
+
+describe('a star chosen elsewhere', () => {
+    /** The list turns to the page that holds it, once; paging on afterwards is left alone. */
+    it('turns to the page that holds the selected star', async () => {
+        const rows = Array.from({ length: 620 }, (_, index) => ({ id: `s${index}` })) as Spectrum[];
+        fetchList.mockImplementation(async ({ offset }: { offset: number }) => rows.slice(offset, offset + 500));
+        const firstPage = { data: rows.slice(0, 100), isLoading: false, error: null, refetch: vi.fn() };
+        vi.mocked(useAstronomyListQuery).mockReturnValue(firstPage as any);
+
+        const { result } = renderHook(() => useSpectrumList('M 13', undefined, '', 's555', vi.fn()));
+
+        await waitFor(() => expect(result.current.page).toBe(6));
+        act(() => result.current.setPage(1));
+        expect(result.current.page).toBe(1);
+        expect(fetchList).toHaveBeenCalledTimes(2);
     });
 });

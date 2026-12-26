@@ -22,6 +22,7 @@ from astrometricslib.exceptions import ConflictError, InvalidArgumentError, NotF
 from backend.public_interface import RPC_METHODS, UI_EVENTS
 from backend.routers import rpc_router
 from backend.services.data.stellar_service import StellarService
+from backend.services.infrastructure.library_call_service import LibraryCallService
 from backend.services.observatory.plan_service import PlanService
 from backend.services.observatory.plan_views import label_schedule
 from backend.services.rpc_protocol import serialize_rpc_result
@@ -468,3 +469,97 @@ def test_a_past_night_is_planned_again_without_the_filters_that_are_gone(
     again = service.plan_again(earlier.id)
 
     assert [item.filter.value for item in again.plan.exposures] == planned_again
+
+
+def test_a_script_changes_a_schedule_with_what_it_read(service: PlanService) -> None:
+    """``library:call`` gets records as plain JSON and hands models on."""
+    calls = LibraryCallService(service.wayfinder.astrometrics, service.wayfinder)
+    planner = service.wayfinder.planner
+    rows = [ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=60.0, count=5)]
+    observations = [
+        planner.observations.create(service.wayfinder.astrometrics.targets.get(name), rows)
+        for name in ("M 81", "M 57")
+    ]
+    night = planning_context.current_night(planning_context.utc_now())
+    schedule = planner.schedules.create(night, observations)
+    sent = serialize_rpc_result(schedule)
+
+    changed = calls.call(
+        "wayfinder", "planner.schedules.update", [sent], {"observations": sent["observations"][::-1]}
+    )
+
+    assert [item.target_id for item in changed.observations] == ["M 57", "M 81"]
+    for wrong in ([{"nothing": 1}], "M 81"):
+        with pytest.raises(InvalidArgumentError, match="observations"):
+            calls.call("wayfinder", "planner.schedules.update", [sent], {"observations": wrong})
+
+
+@pytest.mark.parametrize("zone", ["UTC", "Pacific/Auckland"])
+def test_tonight_says_when_its_night_began_at_the_telescope(
+    service: PlanService, monkeypatch: pytest.MonkeyPatch, before_dusk: datetime, zone: str
+) -> None:
+    """Noon by the Sun there, whatever zone this computer is in."""
+    monkeypatch.setenv("TZ", zone)
+    time.tzset()
+    try:
+        service.create_observation("M 81", ROWS)
+        schedule = service.add_to_tonight(service.list_observations()[0].id)
+    finally:
+        monkeypatch.delenv("TZ")
+        time.tzset()
+
+    assert schedule.night_starts_utc is not None and schedule.sunset_utc is not None
+    # The site is 105 degrees west, where the Sun's noon is about 19:00 UTC.
+    assert schedule.night_starts_utc.hour in (18, 19)
+    assert timedelta(hours=3) < schedule.sunset_utc - schedule.night_starts_utc < timedelta(hours=7)
+
+
+def test_a_target_the_night_has_left_keeps_its_count(service: PlanService) -> None:
+    """Broken off or finished, its pictures stay counted."""
+    frames = [
+        SimpleNamespace(
+            capture=SimpleNamespace(started_at=datetime(2026, 10, 10, 3, 0, tzinfo=UTC)),
+            quality=SimpleNamespace(verdict="good"),
+        )
+    ]
+    reads: list[str] = []
+
+    def get(name: str) -> SimpleNamespace:
+        """Give the target and note that it was read.
+
+        Returns
+        -------
+        target : `SimpleNamespace`
+            The target with its frames.
+        """
+        reads.append(name)
+        return SimpleNamespace(frames=frames)
+
+    service.wayfinder.astrometrics.targets.get = get
+    card = SimpleNamespace(
+        id="a",
+        target_id="M 81",
+        status="running",
+        captured=SimpleNamespace(started_at=datetime(2026, 10, 10, 2, 0, tzinfo=UTC)),
+        frame_verdicts={},
+    )
+    service._count_verdicts([card])
+    card.status, card.frame_verdicts = "incomplete", {}
+
+    service._count_verdicts([card])
+
+    assert card.frame_verdicts == {"good": 1}
+    assert reads == ["M 81"]
+
+
+def test_darks_the_session_saw_taken_count_before_they_are_here(service: PlanService) -> None:
+    """A downloaded count is never lowered, nor a row overfilled."""
+    rows = [*ROWS, {"frameType": "DARK", "exposureS": 5.0, "count": 3}]
+    service.create_observation("M 81", rows)
+    service.add_to_tonight(service.list_observations()[0].id)
+    taken = []
+    for seen in ({}, {5.0: 2}, {5.0: 9}):
+        service.darks_live = lambda seen=seen: seen
+        taken.append(service.read_current_schedule().night_darks[0].frames_taken)
+
+    assert taken == [0, 2, 3]

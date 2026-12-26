@@ -25,7 +25,6 @@ them.
 """
 
 import os
-import pwd
 import shlex
 import shutil
 import socket
@@ -63,6 +62,19 @@ SYSTEM_PROGRAM_FOLDERS = "/usr/sbin:/usr/local/sbin:/sbin"
 LOGIN_SCRIPT = Path(__file__).resolve().parent / "telescope_login.sh"
 #: The folder of the Flatpak KStars under the home folder.
 FLATPAK_FOLDER = ".var/app/org.kde.kstars"
+
+
+def _user_name() -> str:
+    """Give the name of the user that runs this program.
+
+    Returns
+    -------
+    name : `str`
+        From the system's own list, not from a variable that may be wrong.
+    """
+    import pwd  # only on Linux; the file is also read on Windows, by its tests
+
+    return pwd.getpwuid(os.getuid()).pw_name
 
 
 def host_name(environ: Mapping[str, str] | None = None) -> str:
@@ -182,7 +194,7 @@ def write_server(root: Path, home: Path, port: int, forwarded_port: int, bus_add
     _new_key(folder / "server_key")
     _new_key(folder / "login_key")
     shutil.copyfile(folder / "login_key.pub", folder / "authorized_keys")
-    user = pwd.getpwuid(os.getuid()).pw_name
+    user = _user_name()
     settings = folder / "sshd_config"
     settings.write_text(
         "\n".join([
@@ -278,7 +290,7 @@ def write_client(root: Path, port: int, link: Path) -> Path:
             "    HostName 127.0.0.1",
             f"    HostKeyAlias {HOST_NAME}",
             f"    Port {port}",
-            f"    User {pwd.getpwuid(os.getuid()).pw_name}",
+            f"    User {_user_name()}",
             f"    IdentityFile {_quoted(folder / 'login_key')}",
             f"Host * {' '.join('!' + name for name in ACCEPTED_NAMES)}",
             # Any other computer is refused before a connection is opened.

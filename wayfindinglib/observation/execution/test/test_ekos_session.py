@@ -601,14 +601,17 @@ def test_a_plan_started_twice_is_sent_once(rig: Rig) -> None:
 
 
 def test_pause_waits_for_the_picture_and_start_resumes(rig: Rig) -> None:
-    """A pause never cuts; a start during it is refused; then it resumes."""
+    """A pause never cuts; a start takes a planned one back, or resumes."""
     schedule = rig.tonight()
     rig.observatory.start(schedule)
 
     rig.observatory.pause()
     assert rig.state().state == "pausing"
-    with pytest.raises(ConflictError, match="finishing"):
-        rig.observatory.start(schedule)
+    rig.observatory.start(schedule)
+    assert rig.state().state == "running"
+    assert rig.ekos.log.count("Capture.toggleSequence") == 1
+
+    rig.observatory.pause()
     rig.ekos.capture = 4
     assert rig.state().state == "paused"
     rig.observatory.start(schedule)

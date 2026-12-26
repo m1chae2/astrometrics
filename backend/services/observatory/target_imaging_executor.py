@@ -238,6 +238,19 @@ def _step_of(status: dict[str, Any]) -> SessionStep:
     return "waiting"
 
 
+_START_SETTLE_S = 120.0
+"""How long after a start the telescope may take to report its night."""
+
+_NOT_OFFERED = {
+    "pause": "The session can only be paused while pictures are being taken.",
+    "skip": "There is no target to leave now.",
+}
+"""The words for a command the session does not offer at the moment."""
+
+_SESSION_PATHS = {"observatory.pause": "pause", "observatory.skip": "skip"}
+"""The library calls a script makes that are buttons of the session."""
+
+
 class _LibraryRun:
     """Every call to the library about the run, in one place.
 
@@ -275,6 +288,7 @@ class _LibraryRun:
         # Set from a start until the telescope has taken its first job. Until
         # then what it reports is partly left over from the night before.
         self._is_taking = False
+        self._taking_until = 0.0
         self.is_pausing = False
         """Whether the user asked to pause the latest run."""
         self.stop_requested = False
@@ -295,7 +309,7 @@ class _LibraryRun:
     @property
     def can_skip(self) -> bool:
         """Whether the current target can be ended for good."""
-        return self._reported_going and not getattr(self, "_is_taking", False)
+        return self._reported_going and not self.is_taking
 
     @property
     def can_pause(self) -> bool:
@@ -303,9 +317,30 @@ class _LibraryRun:
 
         A night on the telescope can only be paused while it takes a picture.
         """
-        if getattr(self, "_is_taking", False):
+        if getattr(self, "is_taking", False):
             return False
         return not self._reported_going or _picture_step(self._reported.step) == "imaging"
+
+    @property
+    def is_taking(self) -> bool:
+        """Say whether a start is still waiting for its first job.
+
+        A night the telescope does not report within `_START_SETTLE_S` is a
+        run of the app itself, which this does not hold back.
+        """
+        if not getattr(self, "_is_taking", False):
+            return False
+        return self._reported_going or time.monotonic() < self._taking_until
+
+    @property
+    def is_night_reported(self) -> bool:
+        """Say whether the telescope reports a night of its own."""
+        return self._reported_going
+
+    @property
+    def is_pause_planned(self) -> bool:
+        """Say whether a pause is asked for and has not yet taken place."""
+        return self._reported.state == "pausing"
 
     def is_call_running(self) -> bool:
         """Report whether the library's run call has not returned.
@@ -419,7 +454,7 @@ class _LibraryRun:
         """
         is_offline = telescope.get("connectionStatus") == "Disconnected"
         state = self._reported
-        if self._is_taking and self.is_going() and not self.stop_requested:
+        if self.is_taking and self.is_going() and not self.stop_requested:
             # One steady answer: the telescope waits for its first target.
             starting = self._derive(observations, telescope, False)
             return starting.model_copy(update={"state": "running", "step": "waiting"})
@@ -533,7 +568,7 @@ class _LibraryRun:
         return of the library's `run` does not say that the session ended: a
         night handed to the telescope goes on.
         """
-        if self._reported_going:
+        if self._reported_going and not self.is_pause_planned:
             raise ConflictError("A session is already running.")
         answered = threading.Event()
         refusals: list[Exception] = []
@@ -568,7 +603,9 @@ class _LibraryRun:
         self.stop_requested = False
         self.ended_reason = ""
         self._is_own_run = True
-        self._is_taking = True
+        # Going on with a night is not taking its first job.
+        self._is_taking = not (self._reported_going or self._reported_paused)
+        self._taking_until = time.monotonic() + _START_SETTLE_S
         thread = threading.Thread(target=run, name="sequencer", daemon=True)
         self._thread = thread
         thread.start()
@@ -729,6 +766,10 @@ class TargetImagingExecutor:
         tonight_ids = {str(getattr(item, "id", "")) for item in observations}
         if self.is_locked() and is_plan_change(method, params, tonight_ids):
             raise ConflictError(PLAN_LOCKED_MESSAGE, details={"sessionLocked": True})
+        if method == "library:call" and params.get("library") == "wayfinder":
+            command = _SESSION_PATHS.get(str(params.get("path")))
+            if command is not None:
+                self._refuse_unless_offered(command)
         if not is_locked_command(method, params):
             return
         if self.is_locked():
@@ -797,6 +838,9 @@ class TargetImagingExecutor:
         try:
             self._schedule = self._session_schedule()
             self._schedule_read = (read_at, datetime.now(UTC))
+            announce = getattr(self._plan_service, "announce_moved_times", None)
+            if announce is not None and not self._library.holds():
+                announce(self._schedule)
             can_command = self._library.can_command()
             # Before the telescope answers, a "no" is not yet an answer.
             self._can_command = can_command if can_command or self._is_telescope_reached() else None
@@ -1037,7 +1081,8 @@ class TargetImagingExecutor:
             # Start was pressed already.
             return self._answer()
         self._message = ""
-        is_resume = self._is_paused
+        # A start while a pause is still planned takes it back.
+        is_resume = self._is_paused or self._library.is_pause_planned
         if not is_resume:
             # A new send: the target is timed from this Start.
             self._setup_clock.observe(None, None, time.monotonic())
@@ -1047,7 +1092,7 @@ class TargetImagingExecutor:
         try:
             # A paused night's plan is locked, so the last read serves and the
             # resume does not wait for a new one.
-            schedule = self._schedule if self._is_paused else None
+            schedule = self._schedule if is_resume else None
             self._library.is_starting = True
             try:
                 self._publish()
@@ -1075,6 +1120,7 @@ class TargetImagingExecutor:
         state : `dict`
             The state after the request.
         """
+        self._refuse_unless_offered("pause")
         self._library.pause()
         return self._answer()
 
@@ -1110,9 +1156,35 @@ class TargetImagingExecutor:
             raise ConflictError("No session is running.")
         if target_id is not None and self.get_status()["targetId"] != target_id:
             raise ConflictError("The telescope has already moved on to the next target.")
+        self._refuse_unless_offered("skip")
         self._library.skip()
         self.note_plan_changed()
         return self._answer()
+
+    def _refuse_unless_offered(self, command: str) -> None:
+        """Refuse a command that the session's buttons do not offer.
+
+        Both apps show only what is offered, so this is one rule for every
+        way in. Stop and Park are never refused.
+
+        Parameters
+        ----------
+        command : `str`
+            ``"pause"`` or ``"skip"``.
+
+        Raises
+        ------
+        ConflictError
+            If the command is not offered now.
+        """
+        # Without command of the telescope the library refuses, and says why.
+        if self.get_status()["can"][command] or not self._library.can_command():
+            return
+        if not self._library.is_going():
+            raise ConflictError("No session is running.")
+        # With no night on the telescope, the app's own run takes the request.
+        if self._library.is_night_reported:
+            raise ConflictError(_NOT_OFFERED[command])
 
     def end_for_stop(self) -> None:
         """End the session after a Stop of the telescope's motion.

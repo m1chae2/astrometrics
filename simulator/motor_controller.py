@@ -20,14 +20,11 @@ points at the serial port. It needs only the standard library.
 """
 
 import argparse
-import fcntl
 import os
 import signal
 import sys
-import termios
 import threading
 import time
-import tty
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -278,6 +275,9 @@ def _serve(port: int, driver_side: int, controller: MotorController) -> None:
         except OSError:
             time.sleep(0.1)  # no driver has the port open
             continue
+        import fcntl  # only on Linux, like the serial port
+        import termios
+
         fcntl.ioctl(driver_side, termios.TIOCNXCL)
         while b"\r" in waiting:
             line, waiting = waiting.split(b"\r", 1)
@@ -305,6 +305,8 @@ def main(arguments: list[str] | None = None) -> int:
     # Before the thread starts, so that no thread takes the signal instead.
     signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGINT})
     port, driver_side = os.openpty()
+    import tty  # only on Linux, like the serial port
+
     tty.setraw(driver_side)
     options.link.unlink(missing_ok=True)
     options.link.symlink_to(os.ttyname(driver_side))

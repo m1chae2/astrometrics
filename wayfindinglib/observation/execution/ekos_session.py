@@ -663,16 +663,17 @@ def _is_plan(night: NightReading, plan_id: str) -> bool:
 def _resume(transport: DBusTransport, night: NightReading, plan_id: str) -> None:
     """Go on with the running night when it is this plan's.
 
+    A pause that is only planned is taken back, as is one that took place.
+
     Raises
     ------
     ConflictError
-        If it is another night, or the picture before a pause is not done.
+        If it is another night.
     """
     if not _is_plan(night, plan_id):
         raise ConflictError("The telescope is already running a night. Stop it first.")
-    if night.capture_status == CAPTURE_PAUSE_PLANNED:
-        raise ConflictError("The telescope is finishing a picture. Press Start again once it has paused.")
-    if night.capture_status == CAPTURE_PAUSED:
+    if night.capture_status in (CAPTURE_PAUSE_PLANNED, CAPTURE_PAUSED):
+        # For a planned pause Ekos goes back to capturing and drops it.
         _send(transport, [ask(CAPTURE, "toggleSequence")])
         mark_focus_pause(transport, night, paused=False)
     elif night.status == SCHEDULER_PAUSED:

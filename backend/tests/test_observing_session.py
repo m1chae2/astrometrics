@@ -18,7 +18,7 @@ import pytest
 from astrometricslib import AppConfiguration, FilterType
 from astrometricslib.exceptions import ConflictError, HardwareError, PermissionDeniedError
 from astrometricslib.jobs import registered_job
-from backend.services.observatory import session_rules, target_imaging_executor
+from backend.services.observatory import plan_service, session_rules, target_imaging_executor
 from backend.services.observatory.session_rules import (
     SessionState,
     is_locked_command,
@@ -156,7 +156,7 @@ def _executor(observatory: _Observatory, **services: Any) -> TargetImagingExecut
         ("idle", {"start", "park"}),
         ("done", {"start", "park"}),
         ("running", {"pause", "skip", "stop", "park"}),
-        ("pausing", {"skip", "stop", "park"}),
+        ("pausing", {"start", "skip", "stop", "park"}),
         ("paused", {"start", "stop", "park"}),
         ("stopping", {"park"}),
         ("offline", {"park"}),
@@ -1049,3 +1049,62 @@ def test_a_filter_has_one_short_name_in_both_sources() -> None:
     row = SimpleNamespace(filter=FilterType.SPEC, exposure_s=15.0, frames_taken=0, frames_planned=3)
 
     assert target_imaging_executor._exposure(row).filter == "SPEC"
+
+
+def test_a_command_that_is_not_offered_is_refused() -> None:
+    """A pause while the telescope waits, from either way, reaches nothing."""
+    observatory = _Starting()
+    observatory.state, observatory.step, observatory.target = "running", "waiting", "M 81"
+    executor = _executor(observatory)
+    executor._library.refresh()
+
+    with pytest.raises(ConflictError, match="only be paused"):
+        executor.pause_imaging()
+    with pytest.raises(ConflictError, match="only be paused"):
+        executor.refuse_if_locked("library:call", {"library": "wayfinder", "path": "observatory.pause"})
+
+    assert "pause" not in observatory.calls
+
+
+def test_start_takes_a_planned_pause_back() -> None:
+    """A night that is still pausing goes on."""
+    observatory = _Starting()
+    observatory.state, observatory.step, observatory.target = "pausing", "imaging", "M 81"
+    executor = _executor(observatory)
+    executor._library.refresh()
+    assert executor.get_status()["can"]["start"]
+
+    executor.begin_imaging()
+
+    assert observatory.calls.count("start") == 1
+    assert not executor._library._is_taking
+
+
+def test_a_moved_start_time_is_announced_once_a_minute_at_most(monkeypatch: pytest.MonkeyPatch) -> None:
+    """While nothing runs, both apps read the plan again when times move."""
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(plan_service.time, "monotonic", lambda: clock["now"])
+    events: list[tuple[str, Any]] = []
+    sockets = SimpleNamespace(broadcast_ui_event_sync=lambda name, payload: events.append((name, payload)))
+    service = plan_service.PlanService(SimpleNamespace(), sockets)
+    start = datetime(2026, 12, 26, 5, 0, tzinfo=UTC)
+
+    def schedule(seconds: float, left_s: float = 60.0) -> SimpleNamespace:
+        """Make tonight's schedule with one start moved by some seconds.
+
+        Returns
+        -------
+        schedule : `SimpleNamespace`
+            The parts that are read.
+        """
+        item = SimpleNamespace(
+            id="a", light_left_s=left_s, expected_start_utc=start + timedelta(seconds=seconds)
+        )
+        return SimpleNamespace(id="s1", revision=3, observations=[item])
+
+    for later_s, moved_s in ((0, 0), (90, 30), (90, 90), (100, 200), (200, 200), (600, 200)):
+        clock["now"] = 1000.0 + later_s
+        service.announce_moved_times(schedule(moved_s))
+    service.announce_moved_times(schedule(900, left_s=0.0))
+
+    assert events == [("plan:changed", {"scheduleId": "s1", "revision": 3, "changed": ["times"]})] * 2

@@ -14,7 +14,8 @@ Two events are sent:
 
 * ``plan:changed`` after a change to a schedule. Its payload is
   ``{scheduleId, revision, changed}``; ``changed`` lists what the write did:
-  ``observations_changed`` or ``checklist_ticked``.
+  ``observations_changed`` or ``checklist_ticked``, or ``times`` when an
+  expected start moved while nothing runs.
 * ``observations:changed`` after a change to an observation. Its payload is
   ``{observationId, targetId, kind, revision}``; ``kind`` is ``created``,
   ``edited``, ``deleted``, ``dismissed``, ``suggested`` or ``planned``. The
@@ -68,6 +69,9 @@ def _night_moon(schedule: Any) -> NightMoon | None:
         set_utc=moon.set_at,
     )
 
+
+TOLD_AGAIN_S = 60.0
+"""A start that moved by this much is announced, at most this often."""
 
 PLANNED_STATUSES = ("planned", "running", "complete", "incomplete")
 """The statuses of a schedule the user made. The library also suggests one."""
@@ -141,6 +145,9 @@ class PlanService:
         self._available_filters = available_filters
         self.wayfinder = wayfinder
         self._socket_manager = socket_manager
+        # The start times the apps were last told of, and when.
+        self._told_starts: dict[str, datetime] = {}
+        self._told_at = float("-inf")
         self._refresh_worker = refresh_worker
         self.step_label: Callable[[], str | None] = lambda: None
         """Set by the session, which knows how far the run is."""
@@ -861,6 +868,37 @@ class PlanService:
             return
         self._socket_manager.broadcast_ui_event_sync(
             "plan:changed", {"scheduleId": schedule.id, "revision": schedule.revision, "changed": [change]}
+        )
+
+    def announce_moved_times(self, schedule: Any) -> None:
+        """Tell the apps to read the plan when an expected start has moved.
+
+        While nothing runs, the times of tonight's schedule move on with the
+        clock and nothing is written. An app that reads the plan only when
+        told of a change would show old ones. Called while no session runs.
+
+        Parameters
+        ----------
+        schedule : `ObservationSchedule` or `None`
+            Tonight's schedule as just read.
+        """
+        starts = {
+            item.id: item.expected_start_utc
+            for item in getattr(schedule, "observations", None) or []
+            if getattr(item, "light_left_s", 0.0) > 0 and item.expected_start_utc is not None
+        }
+        told, now = self._told_starts, time.monotonic()
+        # The first times of an observation are the ones the apps read anyway.
+        self._told_starts = {key: told.get(key, start) for key, start in starts.items()}
+        moved = any(
+            abs((start - self._told_starts[key]).total_seconds()) >= TOLD_AGAIN_S
+            for key, start in starts.items()
+        )
+        if not moved or now - self._told_at < TOLD_AGAIN_S or self._socket_manager is None:
+            return
+        self._told_starts, self._told_at = starts, now
+        self._socket_manager.broadcast_ui_event_sync(
+            "plan:changed", {"scheduleId": schedule.id, "revision": schedule.revision, "changed": ["times"]}
         )
 
     def _announce_observation(self, observation: Observation, kind: str) -> None:

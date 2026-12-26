@@ -186,7 +186,14 @@ def session_actions(
     if phase == "offline":
         return SessionActions(stop=is_going, park=True)
     if phase in ("running", "pausing"):
-        return SessionActions(pause=phase == "running" and can_pause, skip=can_skip, stop=True, park=True)
+        # Start while pausing takes the pause back.
+        return SessionActions(
+            start=phase == "pausing",
+            pause=phase == "running" and can_pause,
+            skip=can_skip,
+            stop=True,
+            park=True,
+        )
     is_paused = phase == "paused"
     return SessionActions(start=has_work or is_paused, stop=is_paused, park=True)
 

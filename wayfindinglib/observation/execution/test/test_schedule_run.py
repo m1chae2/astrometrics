@@ -46,7 +46,7 @@ from wayfindinglib.models.policy.delegation import (
 from wayfindinglib.models.policy.safety import SafetyAssessment, SafetyVerdict
 from wayfindinglib.models.session.capture_result import CaptureResult
 from wayfindinglib.models.session.observation_run_result import ObservationRunResult
-from wayfindinglib.observation.execution import ekos_session, imaging_queue
+from wayfindinglib.observation.execution import ekos_session, imaging_queue, schedule_run
 from wayfindinglib.observation.execution.schedule_run import ScheduleRun
 from wayfindinglib.observation.planning.schedule_records import add_to_tonight
 from wayfindinglib.observation.planning.target_rise import first_time_within
@@ -548,8 +548,12 @@ def test_a_run_keeps_the_pauses_between_its_frames(rig: Rig) -> None:
     assert (len(run.pauses_s), len(run.dither_pauses_s)) == (2, 1)
 
 
-def test_a_target_below_the_limit_waits_and_a_later_one_goes_first(rig: Rig) -> None:
+def test_a_target_below_the_limit_waits_and_a_later_one_goes_first(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The order stays; only the start of the one that is low is later."""
+    # The test runs at any hour, so only the altitude counts.
+    monkeypatch.setattr(schedule_run, "_darkness", lambda *_: (None, ""))
     site = {"latitude": 40.0, "longitude": -105.0, "elevation": 0.0}
     now = datetime.now(UTC)
     # On the meridian is high; just past the eastern horizon rises later.

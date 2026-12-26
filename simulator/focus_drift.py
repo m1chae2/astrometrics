@@ -19,7 +19,8 @@ What is not real:
   real telescope's grows in a straight line far from focus, so very distant
   positions give stars that are too wide.
 - A defocused star stays a round blur. A real one looks like a ring.
-- Every filter has the same best focus.
+- Every filter has the same best focus, unless the fault ``filter-focus`` is on
+  (`simulator.trouble`).
 - The temperature falls at one steady rate.
 """
 
@@ -32,6 +33,8 @@ from dataclasses import dataclass
 
 CAMERA = "CCD Simulator"
 FOCUSER = "Focuser Simulator"
+WHEEL = "Filter Simulator"
+SPECTROSCOPY = "Spectroscopy"
 POSITION = f"{FOCUSER}.ABS_FOCUS_POSITION.FOCUS_ABSOLUTE_POSITION"
 TEMPERATURE = f"{FOCUSER}.FOCUS_TEMPERATURE.TEMPERATURE"
 SEEING = f"{CAMERA}.SIM_FOCUSING.SIM_SEEING"
@@ -124,11 +127,14 @@ class FocusDriftSettings:
         The main camera's arcseconds per pixel.
     speed_up : `float`, optional
         How many times faster than real time the temperature falls.
+    spectroscopy_steps : `float`, optional
+        How much higher the Spectroscopy filter focuses than the others.
     """
 
     steps_per_c: float
     pixel_scale_arcsec: float
     speed_up: float = 1.0
+    spectroscopy_steps: float = 0.0
 
     def temperature_c(self, elapsed_s: float) -> float:
         """Give the focuser temperature some time after the start.
@@ -217,10 +223,27 @@ class FocusDrift:
             return
         temperature = self.settings.temperature_c(self._clock() - self._started)
         self._set(f"{TEMPERATURE}={temperature:.2f}")
-        self._set(f"{CAMERA}.SIM_FOCUSING.SIM_FOCUS_POSITION={self.settings.best_position(temperature)}")
+        best = self.settings.best_position(temperature)
+        if self.settings.spectroscopy_steps and self._filter() == SPECTROSCOPY:
+            best = round(best + self.settings.spectroscopy_steps)
+        self._set(f"{CAMERA}.SIM_FOCUSING.SIM_FOCUS_POSITION={best}")
         # Reading the position makes the focuser send it again, and the camera
         # then computes its star width anew.
         self._get(POSITION)
+
+    def _filter(self) -> str:
+        """Read the name of the filter in place.
+
+        Returns
+        -------
+        name : `str`
+            Empty when the wheel does not answer.
+        """
+        try:
+            slot = round(float(self._get(f"{WHEEL}.FILTER_SLOT.FILTER_SLOT_VALUE")))
+        except ValueError:
+            return ""
+        return self._get(f"{WHEEL}.FILTER_NAME.FILTER_SLOT_NAME_{slot}")
 
     def watch(self, stop_event: threading.Event) -> None:
         """Update every `UPDATE_SECONDS` until stopped.

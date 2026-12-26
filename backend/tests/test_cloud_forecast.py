@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from astrometricslib import AppConfiguration
 from astrometricslib.exceptions import ExternalServiceError
 from backend.services.observatory import cloud_forecast
 from backend.services.observatory.cloud_forecast import CloudForecastService
@@ -19,22 +20,16 @@ SUNRISE = datetime(2026, 1, 2, 14, 20, tzinfo=UTC)
 SITE = {"latitude": "40.0012", "longitude": "-104.9987"}
 
 
-class Settings:
-    """A settings file that holds one section."""
+def config_with(values: dict[str, str]) -> SimpleNamespace:
+    """Make a configuration with this location, read as the library does.
 
-    def __init__(self, values: dict[str, str]) -> None:
-        """Keep the values of the section."""
-        self.values = values
-
-    def get(self, _section: str, key: str, fallback: str | None = None) -> str | None:
-        """Give one value.
-
-        Returns
-        -------
-        value : `str` or `None`
-            The value, or `fallback`.
-        """
-        return self.values.get(key, fallback)
+    Returns
+    -------
+    config : `SimpleNamespace`
+        The configuration.
+    """
+    reader = SimpleNamespace(get_value=lambda _section, key, fallback=None: values.get(key, fallback))
+    return SimpleNamespace(get_observatory_site=lambda: AppConfiguration.get_observatory_site(reader))
 
 
 class World:
@@ -47,7 +42,7 @@ class World:
         self.is_down = False
         monkeypatch.setattr(cloud_forecast, "get_cloud_cover", self.ask)
         self.service = CloudForecastService(
-            SimpleNamespace(app_config=Settings(site)),
+            config_with(site),
             lambda: {"sunset_utc": SUNSET, "sunrise_utc": SUNRISE},
             clock=lambda: self.now,
         )
@@ -143,8 +138,6 @@ def test_the_moon_comes_with_or_without_a_forecast(
         "sunrise_utc": datetime(2026, 12, 26, 14, tzinfo=UTC),
     }
     monkeypatch.setattr(cloud_forecast, "get_cloud_cover", lambda *a, **k: [])
-    service = CloudForecastService(
-        SimpleNamespace(app_config=Settings(site)), night_times=lambda: night, night_moon=lambda: moon
-    )
+    service = CloudForecastService(config_with(site), night_times=lambda: night, night_moon=lambda: moon)
 
     assert service.get_clouds().moon == (moon if site else None)

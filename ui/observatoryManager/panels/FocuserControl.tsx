@@ -9,20 +9,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../../common/components/Button';
 import { PopoverSelect } from '../../common/components/PopoverSelect';
-import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
-import { useWindowVisible } from '../../common/hooks/useWindowVisible';
 import { callBackend } from '../../common/services/backendApi';
 import { emitToast } from '../../common/utils/emitToast';
 import { focuserTemperature, useIndiDevices } from '../hooks/useIndiDevices';
+import { useOptionalAstrometrics } from '../../common/context/AstrometricsContext';
 
 /** The step sizes to offer, in focuser steps. A fixed list is always a valid whole number. */
 export const FOCUSER_STEP_SIZES = [10, 50, 100, 500] as const;
 
 /** The step size picked until the user picks another. */
 export const DEFAULT_FOCUSER_STEP = 100;
-
-/** Milliseconds between position reads while the section is visible. */
-export const FOCUSER_POLL_INTERVAL_MS = 3000;
 
 /**
  * Milliseconds to wait for a refocus. The telescope first ends the picture being taken, up to
@@ -45,36 +41,30 @@ export interface FocuserControlProps {
  * @return The section body.
  */
 export const FocuserControl: React.FC<FocuserControlProps> = ({ disabled = false, refocusDisabled = disabled }) => {
-    const [position, setPosition] = useState<number | null>(null);
     const [step, setStep] = useState<number>(DEFAULT_FOCUSER_STEP);
     const [moving, setMoving] = useState(false);
     const [refocusing, setRefocusing] = useState(false);
-    const displayActive = useIsDisplayActive();
-    const windowVisible = useWindowVisible();
+    const telescope = useOptionalAstrometrics()?.telescope;
+    const pushed = telescope && telescope.connectionStatus !== 'Disconnected' ? telescope.focuserPosition ?? null : null;
+    /** The position read right after a move, shown until the pushed state catches up. */
+    const [readBack, setReadBack] = useState<number | null>(null);
+    useEffect(() => { setReadBack(null); }, [pushed]);
+    const position = readBack ?? pushed;
     const mountedRef = useRef(true);
     useEffect(() => {
         mountedRef.current = true;
         return () => { mountedRef.current = false; };
     }, []);
 
-    /** Reads the position; a failed read means there is no focuser to show. */
+    /** Reads the position once, after a move, so it shows without waiting for the next push. */
     const refreshPosition = useCallback(async (): Promise<void> => {
         try {
             const value = await callBackend('telescope:get_focuser_position', {});
-            if (mountedRef.current) setPosition(typeof value === 'number' ? value : null);
+            if (mountedRef.current && typeof value === 'number') setReadBack(value);
         } catch {
-            if (mountedRef.current) setPosition(null);
+            // The pushed position stands.
         }
     }, []);
-
-    // Read now and then on a timer, but only while the display is visible and commands are allowed.
-    useEffect(() => {
-        // Reading is not commanding, so the position is read while another program has control too.
-        if (!displayActive || !windowVisible) return undefined;
-        void refreshPosition();
-        const timer = window.setInterval(() => { void refreshPosition(); }, FOCUSER_POLL_INTERVAL_MS);
-        return () => window.clearInterval(timer);
-    }, [displayActive, windowVisible, refreshPosition]);
 
     /** Moves the focuser by the signed step count, then reads the new position. */
     const move = async (signedSteps: number): Promise<void> => {

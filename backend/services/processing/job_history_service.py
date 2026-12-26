@@ -358,27 +358,3 @@ class JobHistoryService:
             truncated=len(failed) > MAXIMUM_WARNINGS,
             note=UNTRUSTED_TEXT_NOTE,
         )
-
-    def delete_job(self, job_id: str) -> bool:
-        """Delete a job, its log lines and its log file.
-
-        Parameters
-        ----------
-        job_id : `str`
-            The job.
-
-        Returns
-        -------
-        deleted : `bool`
-            `True` once it is deleted, `False` when there is no such job.
-
-        Notes
-        -----
-        The library raises `ConflictError` for a job that is still running or
-        that made a result still in the library.
-        """
-        job = self._astrometrics.jobs.get(job_id)
-        if job is None:
-            return False
-        self._astrometrics.jobs.delete(job)
-        return True

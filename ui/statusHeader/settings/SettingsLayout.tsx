@@ -26,6 +26,7 @@ export const SettingsLayout: React.FC<SettingsLayoutProps> = ({
     configData, loadingConfig,
     handleConfigChange,
     hasUnsavedChanges,
+    configPatch,
     handleSaveBackend,
     handleRevertBackend,
     isReindexing, reindexingStatus, reindexingProgress, handleReindex,
@@ -121,6 +122,7 @@ export const SettingsLayout: React.FC<SettingsLayoutProps> = ({
                                     isChangingControlMode={isChangingControlMode}
                                     onSetControlMode={handleSetControlMode}
                                     hasUnsavedChanges={hasUnsavedChanges}
+                                    configPatch={configPatch}
                                 />
                             )}
                             {activeConfigTab === 'Equipment' && (

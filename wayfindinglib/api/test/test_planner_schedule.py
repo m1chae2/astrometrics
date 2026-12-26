@@ -1,4 +1,4 @@
-"""Purpose: Test ``planner.packages.schedule`` on a stored plan.
+"""Purpose: Test ``planner.schedules.arrange`` on a stored plan.
 
 Description: A stored plan and a stand-in library, at an example site. The
 order itself is tested with ``analytics.night_schedule``.
@@ -12,9 +12,9 @@ from astropy.coordinates import SkyCoord
 
 from astrometricslib import Target
 from astrometricslib.exceptions import ConflictError
-from wayfindinglib.analytics.remaining_time import TelescopeNight
 from wayfindinglib.api.test.test_planner_observations import NIGHT, Night, night, row
-from wayfindinglib.tasks.planning_tasks import night_scheduling
+from wayfindinglib.observation.planning import night_scheduling
+from wayfindinglib.shared.remaining_time import TelescopeNight
 
 __all__ = ["night"]
 
@@ -45,18 +45,18 @@ def placed(night: Night, monkeypatch: pytest.MonkeyPatch) -> Night:
     return night
 
 
-def test_a_package_is_built_then_sorting_it_changes_nothing(placed: Night) -> None:
+def test_a_schedule_is_built_then_sorting_it_changes_nothing(placed: Night) -> None:
     """The user's planned observations are taken, each once."""
     made = [placed.plan("M 57", count=5), placed.plan("M 106", count=5)]
 
-    package = placed.planner.packages.schedule(night=NIGHT)
+    schedule = placed.planner.schedules.arrange(night=NIGHT)
 
-    assert sorted(item.id for item in package.observations) == sorted(item.id for item in made)
-    assert all(item.plan.exposures[0].count == 5 for item in package.observations)
-    again = placed.planner.packages.schedule(package)
+    assert sorted(item.id for item in schedule.observations) == sorted(item.id for item in made)
+    assert all(item.plan.exposures[0].count == 5 for item in schedule.observations)
+    again = placed.planner.schedules.arrange(schedule)
     assert (again.revision, [item.id for item in again.observations]) == (
-        package.revision,
-        [item.id for item in package.observations],
+        schedule.revision,
+        [item.id for item in schedule.observations],
     )
 
 
@@ -64,17 +64,17 @@ def test_sorting_keeps_what_does_not_fit_at_the_end(placed: Night) -> None:
     """Nothing is removed."""
     too_long = placed.plan("M 106", count=1000)
     short = placed.plan("M 57", count=5)
-    package = placed.planner.packages.create(NIGHT, [too_long, short])
+    schedule = placed.planner.schedules.create(NIGHT, [too_long, short])
 
-    package = placed.planner.packages.schedule(package)
+    schedule = placed.planner.schedules.arrange(schedule)
 
-    assert [item.id for item in package.observations] == [short.id, too_long.id]
-    assert package.revision == 1
+    assert [item.id for item in schedule.observations] == [short.id, too_long.id]
+    assert schedule.revision == 1
 
 
-def test_with_nothing_to_take_the_package_is_empty(placed: Night) -> None:
+def test_with_nothing_to_take_the_schedule_is_empty(placed: Night) -> None:
     """No observation is made up."""
-    assert placed.planner.packages.schedule(night=NIGHT).observations == []
+    assert placed.planner.schedules.arrange(night=NIGHT).observations == []
 
 
 def test_a_running_session_is_not_reordered(placed: Night) -> None:
@@ -82,7 +82,7 @@ def test_a_running_session_is_not_reordered(placed: Night) -> None:
     placed.planner._context.telescope_night = lambda: TelescopeNight(NIGHT, {"M 57": (5, 1)}, "M 57")
 
     with pytest.raises(ConflictError):
-        placed.planner.packages.schedule(night=NIGHT)
+        placed.planner.schedules.arrange(night=NIGHT)
 
 
 def test_a_plan_without_exposures_is_never_taken(placed: Night) -> None:
@@ -90,9 +90,9 @@ def test_a_plan_without_exposures_is_never_taken(placed: Night) -> None:
     placed.planner.observations.create(placed.target(), [])
     placed.planner.observations.create(placed.target("M 57"), [row(5)])
 
-    package = placed.planner.packages.schedule(night=NIGHT)
+    schedule = placed.planner.schedules.arrange(night=NIGHT)
 
-    assert [item.target_id for item in package.observations] == ["M 57"]
+    assert [item.target_id for item in schedule.observations] == ["M 57"]
 
 
 @pytest.mark.skipif(not hasattr(time, "tzset"), reason="The time zone cannot be changed on Windows.")

@@ -1,7 +1,7 @@
 """Abstract base class for mount hardware-control protocol drivers.
 
 Method set mirrors what
-`wayfindinglib/tasks/control_tasks/hardware_operations.py` and INDI's
+`wayfindinglib/observatory/control/hardware_operations.py` and INDI's
 own `wayfindinglib/drivers/indi/mount_controller.py` already do
 against `IndiInterface`, generalized so a second protocol can implement
 the same surface. ST4 pulse-guiding lives here (not on the camera) per
@@ -118,6 +118,19 @@ class MountDriver(ProtocolDriver):
         success : `bool`
             Whether the park command was issued successfully.
         """
+
+    async def park_state(self) -> str | None:
+        """Say how far the last park has come. A read.
+
+        Returns
+        -------
+        state : `str` or `None`
+            ``"parking"`` on the way; ``"parked"`` at the park position;
+            ``"elsewhere"`` when it stands still at another place; and
+            ``"moved_away"`` when it follows the sky or a new target. `None`
+            for a mount that cannot say.
+        """
+        return None
 
     @abc.abstractmethod
     async def unpark(self) -> bool:

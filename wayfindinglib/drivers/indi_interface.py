@@ -111,7 +111,7 @@ class TelescopeStatus(BaseModel):
     tracking_status: str = Field(..., alias="trackingStatus")
     connection_status: str = Field("Disconnected", alias="connectionStatus")
     focuser_position: int = Field(0, alias="focuserPosition")
-    filter: str = Field("L", alias="filter")
+    filter: str = Field("Unknown", alias="filter")
     guiding_history: list = Field([], alias="guidingHistory")
     camera_temperature: str = Field("-", alias="cameraTemperature")
     camera_status: str = Field("Idle", alias="cameraStatus")
@@ -1297,8 +1297,9 @@ class IndiInterface(IndiClient):
                 for element in switch or []
             )
 
-        if element_is_on(device_telescope.getSwitch("TELESCOPE_PARK"), "PARK"):
-            return "Parked"
+        park = device_telescope.getSwitch("TELESCOPE_PARK")
+        if element_is_on(park, "PARK"):
+            return "Slewing" if park.getState() == PyIndi.IPS_BUSY else "Parked"
 
         coordinates = device_telescope.getNumber("EQUATORIAL_EOD_COORD")
         if coordinates and coordinates.getState() == PyIndi.IPS_BUSY:
@@ -1352,6 +1353,9 @@ class IndiInterface(IndiClient):
 
         pier = switched_on("TELESCOPE_PIER_SIDE")
         park = switched_on("TELESCOPE_PARK")
+        if park and device_telescope.getSwitch("TELESCOPE_PARK").getState() == PyIndi.IPS_BUSY:
+            # On its way there: the switch already stands on "park".
+            park = []
         mode = switched_on("TELESCOPE_TRACK_MODE")
         return {
             "PIER_SIDE": pier[0].removeprefix("PIER_") if pier else None,
@@ -1584,13 +1588,11 @@ class IndiInterface(IndiClient):
         if self.status.get("CONNECTION_STATUS") != "Connected":
             return
 
+        # A wheel that is gone or does not answer leaves the filter unknown:
+        # the last name it gave may no longer be the one in the beam.
         device = self._find_filterwheel_device()
-        if not device:
-            return
-
-        current = self.filter_wheel_controller.get_current_filter(device)
-        if current is not None:
-            self.status["FILTER"] = current
+        current = self.filter_wheel_controller.get_current_filter(device) if device else None
+        self.status["FILTER"] = current if current is not None else "Unknown"
 
     def _refresh_camera_status(self) -> None:
         """Poll the main camera for temperature, exposure, and target."""
@@ -1988,7 +1990,7 @@ class IndiInterface(IndiClient):
             connection_status=self.status.get("CONNECTION_STATUS", "Disconnected"),
             tracking_status=self.status.get("TRACKING_STATUS", "Unknown"),
             focuser_position=self.get_focuser_position(),
-            filter=self.status.get("FILTER", "L"),
+            filter=self.status.get("FILTER", "Unknown"),
             guiding_history=[],  # observatory.guiding.status(include=["live"]) reports guiding
             camera_temperature=self.status.get("CAMERA_TEMPERATURE", "-"),
             camera_status=self.status.get("CAMERA_STATUS", "Idle"),
@@ -2038,6 +2040,17 @@ class IndiInterface(IndiClient):
         """
         asked = asked or asked_at()
         return self.mount_controller.park(self.connect_to_telescope(), asked=asked)
+
+    def get_park_state(self) -> str | None:
+        """Say how far the last park has come. It sends nothing.
+
+        Returns
+        -------
+        state : `str` or `None`
+            As `MotionGate.park_state`; `None` with no mount.
+        """
+        name = self.motion_gate.mount_name()
+        return None if name is None else self.motion_gate.park_state(name)
 
     def _telescope_to_stop(self) -> PyIndi.BaseDevice | None:
         """Find the mount for a stop, as fast as possible.
@@ -2290,7 +2303,7 @@ class IndiInterface(IndiClient):
                     import time
 
                     # Dict keys below are a data contract with
-                    # wayfindinglib.analytics.guide_pulses (read by the
+                    # wayfindinglib.drivers.guide_pulses (read by the
                     # guiding drivers) -- do not rename them.
                     with self._external_pulses_lock:
                         self._external_pulses.append({
@@ -2775,7 +2788,7 @@ class IndiInterface(IndiClient):
         pulses : `list` [`dict`]
             Each entry has ``"time"``, ``"pulse_n"``, ``"pulse_s"``,
             ``"pulse_w"``, and ``"pulse_e"`` keys -- this shape is a
-            data contract with `wayfindinglib.analytics.guide_pulses`,
+            data contract with `wayfindinglib.drivers.guide_pulses`,
             which the guiding drivers use; do not rename these keys.
         """
         with self._external_pulses_lock:

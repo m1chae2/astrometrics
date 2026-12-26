@@ -71,7 +71,7 @@ _MOUNT_LIBRARY_PATHS = {
     "observatory.mount.slew": True,
     "observatory.mount.stop": True,
     "observatory.mount.unpark": False,
-    "observatory.run": False,
+    "observatory.start": False,
     "observatory.stop": True,
 }
 

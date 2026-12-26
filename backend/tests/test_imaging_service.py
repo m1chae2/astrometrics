@@ -1,7 +1,7 @@
 """Purpose: Unit tests for the backend's thin ImagingService.
 
 Description: The capture and its stop are in the wayfinding library
-(`wayfindinglib/tasks/control_tasks/test/test_imaging_capture.py`). The
+(`wayfindinglib/observatory/control/test/test_imaging_capture.py`). The
 backend runs `observatory.imaging.capture` on a thread and waits for its job
 or its refusal. The tests use a stand-in `observatory.imaging` and check that
 a refused capture raises, that a started one gives its job's id at once, that

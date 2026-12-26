@@ -1,13 +1,13 @@
 """Purpose: Tests for the simulated and offline observatory settings.
 
-Description: The simulated observatory lets the app send commands, because
-they reach only the simulated devices on this computer. The offline settings
-keep commands off, because they exist so the app never reaches a telescope.
+Description: The simulated observatory's telescope has a name that means this
+computer. The offline settings exist so that the app never reaches a telescope.
 """
 
 import tomllib
 
 from simulator.settings import OFFLINE_TELESCOPE_SETTINGS, SIMULATED_TELESCOPE_SETTINGS
+from simulator.telescope_ssh import host_name
 
 
 def _telescope(settings_text: str) -> dict:
@@ -23,17 +23,14 @@ def _telescope(settings_text: str) -> dict:
     telescope : `dict`
         The ``Observatory.Telescope`` section.
     """
-    filled = settings_text.format(indi_port=7624, phd2_port=4400, pictures="/tmp/pictures")
+    filled = settings_text.format(
+        hostname=host_name(), indi_port=7624, phd2_port=4400, pictures="/tmp/pictures"
+    )
     return tomllib.loads(filled)["Observatory.Telescope"]
 
 
-def test_simulated_observatory_allows_commands() -> None:
-    """The simulated observatory takes commands, and only on this computer."""
-    telescope = _telescope(SIMULATED_TELESCOPE_SETTINGS)
-    assert telescope["allow_commands"] == "true"
-    assert telescope["hostname"] == "127.0.0.1"
-
-
-def test_offline_settings_keep_commands_off() -> None:
-    """The offline settings never allow commands."""
-    assert _telescope(OFFLINE_TELESCOPE_SETTINGS)["allow_commands"] == "false"
+def test_each_world_names_a_telescope_of_its_own() -> None:
+    """The simulated one has a name, and the offline one is never there."""
+    assert _telescope(SIMULATED_TELESCOPE_SETTINGS)["hostname"] == host_name()
+    offline = _telescope(OFFLINE_TELESCOPE_SETTINGS)
+    assert (offline["hostname"], offline["indi_port"]) == ("localhost", "1")

@@ -20,6 +20,7 @@ holds the settings (``_config``), the storage (``_catalog_access``) and the
 targets held in memory, the way `target_records` does.
 """
 
+import contextlib
 import logging
 import os
 from collections.abc import Sequence
@@ -28,6 +29,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from astrometricslib._internal.drivers.frame_check_store import file_key
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
 from astrometricslib.foundation.jobs.runner import registered_job
 from astrometricslib.foundation.storage.mount import require_mounted_storage
@@ -40,6 +42,7 @@ from astrometricslib.pipelines.shared import target_records
 from astrometricslib.pipelines.shared.confirmed_delete import ask_or_continue, delete_files, items_removed
 from astrometricslib.pipelines.shared.frame_choice import frames_from_choice
 from astrometricslib.pipelines.shared.job_history import summarize_handle
+from astrometricslib.pipelines.shared.quality.kept_frame_checks import frame_check_store
 from astrometricslib.pipelines.shared.set_aside_path import is_set_aside_path
 from astrometricslib.utilities.frame_identity import frame_subject_id
 
@@ -248,10 +251,11 @@ def add_frame_files(
         )
         lights = os.path.join(frames_folder, "lights")
         to_index.extend(path for path in moved if _is_inside(path, lights))
-    records = [add_frame(target, path) for path in dict.fromkeys(to_index)]
-    target_records.assign_configurations(catalog, target)
-    target_records.mark_touched(catalog, target.id)
-    target_records.save_targets(catalog)
+    with target_records.editing(catalog, target.id):
+        records = [add_frame(target, path) for path in dict.fromkeys(to_index)]
+        target_records.assign_configurations(catalog, target)
+        target_records.mark_touched(catalog, target.id)
+        target_records.save_targets(catalog)
     by_path = {frame.path: frame for frame in target.frames}
     return Page.of([by_path.get(record.path, record) for record in records])
 
@@ -379,13 +383,14 @@ def index_target(catalog: Any, target: Target, prune_missing: bool = False) -> _
     changes : `_FrameChanges`
         What changed.
     """
-    before = {frame.path for frame in target.frames}
-    updated = target_records.reindex_frames(
-        target, prune_missing=prune_missing, catalog_access=catalog._catalog_access, refresh_headers=True
-    )
-    target_records.assign_configurations(catalog, target)
-    target_records.mark_touched(catalog, target.id)
-    target_records.save_targets(catalog)
+    with target_records.editing(catalog, target.id):
+        before = {frame.path for frame in target.frames}
+        updated = target_records.reindex_frames(
+            target, prune_missing=prune_missing, catalog_access=catalog._catalog_access, refresh_headers=True
+        )
+        target_records.assign_configurations(catalog, target)
+        target_records.mark_touched(catalog, target.id)
+        target_records.save_targets(catalog)
     after = {frame.path for frame in target.frames}
     return _FrameChanges(added=list(after - before), updated=updated, removed=list(before - after))
 
@@ -513,17 +518,25 @@ def delete_frames(catalog: Any, frames: Any, *, token: str | None = None) -> Del
         return answer
     job_target = owners[0][0].id if len(owners) == 1 else "global"
     with registered_job(job_type=FRAME_JOB_TYPE, target_id=job_target) as job:
+        # Named while the files still exist: what was measured from them goes
+        # with them.
+        keys = {}
+        for path in paths:
+            with contextlib.suppress(OSError):
+                keys[path] = file_key(path)
         deleted, failed = delete_files(paths)
+        frame_check_store(config).forget([keys[path] for path in deleted if path in keys])
         gone = set(deleted)
         subject_ids = []
-        for owner, chosen in owners:
-            owner.frames = [frame for frame in owner.frames if frame.path not in gone]
-            target_records.mark_touched(catalog, owner.id)
-            for frame in chosen:
-                if frame.path in gone:
-                    first_path = frame.exclusion.original_path if frame.exclusion else None
-                    subject_ids.append(frame_subject_id(first_path or frame.path, owner.id))
-        target_records.save_targets(catalog)
+        with target_records.editing(catalog, *(owner.id for owner, _chosen in owners)):
+            for owner, chosen in owners:
+                owner.frames = [frame for frame in owner.frames if frame.path not in gone]
+                target_records.mark_touched(catalog, owner.id)
+                for frame in chosen:
+                    if frame.path in gone:
+                        first_path = frame.exclusion.original_path if frame.exclusion else None
+                        subject_ids.append(frame_subject_id(first_path or frame.path, owner.id))
+            target_records.save_targets(catalog)
         QualityStore(quality_database_path(config)).delete_frame_measurements(subject_ids)
         job.info(f"Deleted {len(deleted)} frame file(s).")
     return DeleteResult(

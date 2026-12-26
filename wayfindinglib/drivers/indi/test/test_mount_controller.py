@@ -6,6 +6,8 @@ over a made-up mount that answers each write as a test chooses. The rules of
 the gate itself are tested in ``test_motion_gate.py``.
 """
 
+import threading
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -16,7 +18,7 @@ from astrometricslib import AppConfiguration
 from astrometricslib.exceptions import HardwareError
 from wayfindinglib.drivers.indi import motion_gate, mount_controller
 from wayfindinglib.drivers.indi.mount_controller import MountController
-from wayfindinglib.drivers.indi.mount_writes import PendingWrite, StopTimes
+from wayfindinglib.drivers.indi.mount_writes import PendingWrite, StoppedBeforeSendError, StopTimes
 from wayfindinglib.drivers.indi.pyindi_compatibility import PyIndi
 from wayfindinglib.drivers.indi.test import motion_gate_support as support
 from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError
@@ -119,12 +121,17 @@ class FakeMount:
         self.made_up = support.MadeUpMount(config)
         self.motion_gate = self.made_up.gate
         self.sent: list[tuple[str, list[Any]]] = []
+        self.stopped = 0
         self.answers: dict[str, str | None] = {"EQUATORIAL_EOD_COORD": "busy"}
         self.made_up.report("TELESCOPE_PARK", {"PARK": True, "UNPARK": False})
         self.made_up.report("ON_COORD_SET", {"TRACK": True, "SLEW": False, "SYNC": False})
         self.made_up.report("TELESCOPE_MOTION_NS", {"MOTION_NORTH": False, "MOTION_SOUTH": False})
         self.made_up.report("TELESCOPE_MOTION_WE", {"MOTION_WEST": False, "MOTION_EAST": False})
         self.made_up.report("TELESCOPE_ABORT_MOTION", {"ABORT": False})
+
+    def stop_all_motion(self, _name: str) -> None:
+        """Count the stops."""
+        self.stopped += 1
 
     def getDeviceName(self) -> str:
         """Return the mount's name.
@@ -202,6 +209,7 @@ def mount(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeMount:
     monkeypatch.setattr(motion_gate, "computer_clock_is_synchronized", lambda: True)
     monkeypatch.setattr(mount_controller, "_ANSWER_SECONDS", 0.2)
     monkeypatch.setattr(mount_controller, "_EARLIEST_ANSWER_SECONDS", 0.0)
+    monkeypatch.setattr(mount_controller, "_REST_SECONDS", 1.0)
     config = AppConfiguration()
     config.update_config(support.SITE_SETTINGS)
     return FakeMount(config)
@@ -310,19 +318,21 @@ def test_a_sync_the_driver_refuses_is_an_error(mount: FakeMount) -> None:
 @pytest.mark.parametrize(
     ("command", "prop"),
     [
-        (lambda controller, mount: controller.park(mount, timeout=0.2), "TELESCOPE_PARK"),
         (
             lambda controller, mount: controller.set_tracking(mount, False, timeout=0.2),
             "TELESCOPE_TRACK_STATE",
         ),
+        (
+            lambda controller, mount: controller.unpark(mount, timeout=0.2),
+            "TELESCOPE_PARK",
+        ),
     ],
-    ids=["park", "tracking off"],
+    ids=["tracking off", "unpark"],
 )
 def test_a_command_is_confirmed_by_the_mount_only(
     mount: FakeMount, command: Callable[[MountController, FakeMount], bool], prop: str
 ) -> None:
     """Silence is no confirmation, and a refusal is an error."""
-    mount.made_up.report("TELESCOPE_PARK", {"PARK": False, "UNPARK": True})
     controller = MountController(mount)
     mount.answers[prop] = None
     assert command(controller, mount) is False
@@ -331,6 +341,92 @@ def test_a_command_is_confirmed_by_the_mount_only(
         command(controller, mount)
     mount.answers[prop] = "busy"
     assert command(controller, mount) is True
+
+
+def moving_then_still(mount: FakeMount, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let the mount slew, and stand still once an abort goes out.
+
+    As the driver of the real mount does, it refuses a park and a new target
+    until then.
+    """
+    mount.made_up.report("TELESCOPE_PARK", {"PARK": False, "UNPARK": True})
+    mount.made_up.point(-1.0, 40.0, slewing=True)
+    mount.answers["TELESCOPE_PARK"] = mount.answers["EQUATORIAL_EOD_COORD"] = "alert"
+    send = mount.send_values
+
+    def send_values(device_name: str, name: str, values: Mapping[str, Any], asked: object = None) -> None:
+        """Send, and stand still after an abort."""
+        send(device_name, name, values, asked)
+        if name == "TELESCOPE_ABORT_MOTION":
+            mount.answers["TELESCOPE_PARK"] = mount.answers["EQUATORIAL_EOD_COORD"] = "busy"
+            mount.made_up.point(-1.5, 40.0)
+
+    monkeypatch.setattr(mount, "send_values", send_values)
+    monkeypatch.setattr(mount_controller, "_QUIET_SECONDS", 0.1)
+
+
+def test_a_park_during_a_slew_stops_the_mount_first(
+    mount: FakeMount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Else the driver refuses it, and the mount goes on to its old target."""
+    moving_then_still(mount, monkeypatch)
+
+    assert MountController(mount).park(mount) is True
+
+    assert [name for name, _ in mount.sent] == ["TELESCOPE_ABORT_MOTION", "TELESCOPE_PARK"]
+
+
+def test_a_new_target_during_a_slew_stops_the_mount_first(
+    mount: FakeMount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The new target counts, not the old one."""
+    moving_then_still(mount, monkeypatch)
+
+    assert MountController(mount).slew(mount, *target()) is True
+
+    names = [name for name, _ in mount.sent]
+    assert names == ["TELESCOPE_ABORT_MOTION", "ON_COORD_SET", "EQUATORIAL_EOD_COORD"]
+
+
+def test_a_park_that_is_refused_is_tried_again_and_then_the_mount_stops(mount: FakeMount) -> None:
+    """The person is told, and the mount goes nowhere."""
+    mount.made_up.report("TELESCOPE_PARK", {"PARK": False, "UNPARK": True})
+    mount.answers["TELESCOPE_PARK"] = "alert"
+
+    with pytest.raises(HardwareError, match="did not park after several tries"):
+        MountController(mount).park(mount, timeout=0.2)
+
+    assert [name for name, _ in mount.sent].count("TELESCOPE_PARK") == 3
+    assert mount.stopped == 1
+
+
+def test_a_stop_while_the_park_waits_ends_it(mount: FakeMount, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Whoever stops the mount later has the last word."""
+    moving_then_still(mount, monkeypatch)
+    monkeypatch.setattr(mount_controller, "_QUIET_SECONDS", 60.0)
+    asked = mount_controller.asked_at()
+    timer = threading.Timer(0.3, lambda: setattr(mount, "stop_times", StopTimes(abort=asked + 10**12)))
+    timer.start()
+
+    with pytest.raises(StoppedBeforeSendError):
+        MountController(mount).park(mount, asked=asked)
+
+    assert "TELESCOPE_PARK" not in [name for name, _ in mount.sent]
+
+
+def test_a_park_waits_until_the_motors_were_read(mount: FakeMount) -> None:
+    """Just after it connects, the driver shows counts of its own."""
+    mount.made_up.report("TELESCOPE_PARK", {"PARK": False, "UNPARK": True})
+    counts = {"RAStepsCurrent": 1.0, "DEStepsCurrent": 0.0}
+    mount.made_up.report("CURRENTSTEPPERS", counts)
+    real = {"RAStepsCurrent": 8388608.0, "DEStepsCurrent": 9114368.0}
+    timer = threading.Timer(0.4, lambda: mount.made_up.report("CURRENTSTEPPERS", real))
+    timer.start()
+    begin = time.monotonic()
+
+    assert MountController(mount).park(mount) is True
+
+    assert time.monotonic() - begin > 0.3
 
 
 def test_a_second_park_during_a_park_is_not_sent(mount: FakeMount) -> None:

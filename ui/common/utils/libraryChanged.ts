@@ -7,6 +7,7 @@
  * makes old; `App.tsx` calls `handleLibraryChanged` for the event.
  */
 
+import { OBSERVATIONS_QUERY_KEY, TONIGHT_PACKAGE_QUERY_KEY } from '../queries/observationQueryKeys';
 import type { QueryClient } from '@tanstack/react-query';
 import { QUALITY_QUERY_KEY_PREFIX } from '../queries/qualityQueryKeys';
 import { invalidateTargetReads } from '../queries/targetReadQueryKeys';
@@ -48,7 +49,11 @@ export const STAR_QUERY_KEY_NAMES = [
 ] as const;
 
 /** The query keys (first item) of the settings reads. */
-export const SETTING_QUERY_KEY_NAMES = ['observatory', 'observatorySource'] as const;
+export const SETTING_QUERY_KEY_NAMES = [
+    'observatory', 'observatorySource',
+    // What depends on the observatory's location, which a save can change.
+    OBSERVATIONS_QUERY_KEY[0], TONIGHT_PACKAGE_QUERY_KEY[0], 'clouds',
+] as const;
 
 /**
  * Marks the cached reads of a changed kind of data as old, so the screens that show them read again.

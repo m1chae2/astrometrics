@@ -23,6 +23,7 @@ from simulator.device_settings import (
     load_world_settings,
     matches,
     real_filter_names,
+    wheel_names,
 )
 from simulator.exposure_driver import ExposureDriver
 
@@ -77,6 +78,8 @@ def test_the_cameras_optics_and_capture_setting_come_from_the_real_settings() ->
         "CCD Simulator.SIMULATOR_SETTINGS.SIM_XRES;SIM_YRES;SIM_XSIZE;SIM_YSIZE=3008;3008;3.76;3.76",
         "Guide Simulator.SIMULATOR_SETTINGS.SIM_XRES;SIM_YRES;SIM_XSIZE;SIM_YSIZE=1280;960;3.75;3.75",
         "CCD Simulator.SCOPE_INFO.FOCAL_LENGTH;APERTURE=405;75",
+        "Focuser Simulator.FOCUS_BACKLASH_TOGGLE.INDI_ENABLED=On",
+        "Focuser Simulator.FOCUS_BACKLASH_STEPS.FOCUS_BACKLASH_VALUE=244",
         "Guide Simulator.SCOPE_INFO.FOCAL_LENGTH;APERTURE=121.05;32",
         "Guide Simulator.SIMULATOR_SETTINGS.SIM_SEEING=15.89210227",
         "CCD Simulator.CCD_GAIN.GAIN=0",
@@ -109,9 +112,13 @@ def test_gain_and_offset_come_last_so_a_resolution_change_cannot_undo_them() -> 
     assert names.index("SIMULATOR_SETTINGS") < names.index("CCD_GAIN") < names.index("CCD_OFFSET")
 
 
-def test_an_empty_world_gets_the_made_up_optic_only() -> None:
-    """Without profiles, only the focal length and aperture fall back."""
-    assert _specifications({}) == ["CCD Simulator.SCOPE_INFO.FOCAL_LENGTH;APERTURE=405;75"]
+def test_an_empty_world_gets_the_made_up_optic_and_the_recorded_focuser() -> None:
+    """Without profiles, only what needs none is set."""
+    assert _specifications({}) == [
+        "CCD Simulator.SCOPE_INFO.FOCAL_LENGTH;APERTURE=405;75",
+        "Focuser Simulator.FOCUS_BACKLASH_TOGGLE.INDI_ENABLED=On",
+        "Focuser Simulator.FOCUS_BACKLASH_STEPS.FOCUS_BACKLASH_VALUE=244",
+    ]
 
 
 def test_a_dslr_iso_is_not_set_as_a_gain() -> None:
@@ -262,13 +269,17 @@ def test_a_property_the_device_does_not_have_is_reported_without_retries() -> No
 
 
 def test_filter_names_come_from_the_settings_and_the_camera_is_linked_to_the_wheel() -> None:
-    """The wheel slots take the real names, in order."""
-    world = {**WORLD, "Observatory.Filters": {"available": "NONE, L, SPEC"}}
-    specifications = _specifications(world)
-    assert specifications[:2] == [
-        "CCD Simulator.ACTIVE_DEVICES.ACTIVE_FILTER=Filter Simulator",
-        "Filter Simulator.FILTER_NAME.FILTER_SLOT_NAME_1;FILTER_SLOT_NAME_2;FILTER_SLOT_NAME_3=NONE;L;SPEC",
-    ]
+    """The slots have the names and the order of the real wheel."""
+    linked, slots = device_settings_from_world({"Observatory.Filters": {"available": "L, SPEC"}})[:2]
+    assert linked.specification() == "CCD Simulator.ACTIVE_DEVICES.ACTIVE_FILTER=Filter Simulator"
+    names = [name for _, name in slots.elements]
+    assert names == ["Spectroscopy", "Luminance", *["None"] * 6]
+
+
+def test_a_filter_that_no_record_names_comes_first() -> None:
+    """The performance measurements begin with no filter in place."""
+    assert wheel_names(["NONE", "L", "SPEC"]) == ["NONE", "Spectroscopy", "Luminance"]
+    assert wheel_names(["Red", "Luminance"]) == ["Red", "Luminance"]
 
 
 def test_repeats_and_blanks_in_the_filter_list_are_dropped() -> None:

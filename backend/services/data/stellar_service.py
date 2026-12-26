@@ -31,7 +31,13 @@ from astrometricslib.drivers import (
     read_data_versions,
     resolve_mounted_path,
 )
-from astrometricslib.exceptions import AstrometricsError, ConflictError, InvalidArgumentError, NotFoundError
+from astrometricslib.exceptions import (
+    AstrometricsError,
+    ConfigurationError,
+    ConflictError,
+    InvalidArgumentError,
+    NotFoundError,
+)
 from backend.services.data.constellation_lines import read_constellation_lines
 from backend.services.data.delete_answer import DeleteAnswer, delete_answer
 from backend.services.data.deletion_archive import archive_record_before_delete
@@ -92,18 +98,6 @@ _PHOTOMETRY_FILTERS = ("with photometry", "photometry", "hasphotometry")
 # and Wolf-Rayet (W) stars.
 MEASURED_CLASSES = ("O", "B", "A", "F", "G", "K", "M", "C", "W")
 
-# What the class browser calls each of them.
-SPECTRAL_CLASS_LABELS = {
-    "O": "Blue supergiants",
-    "B": "Blue giants",
-    "A": "White stars",
-    "F": "Yellow-white stars",
-    "G": "Yellow dwarfs",
-    "K": "Orange dwarfs",
-    "M": "Red dwarfs",
-    "C": "Carbon stars",
-    "W": "Wolf-Rayet stars",
-}
 
 # The spectral lines the Planetarium's By feature list offers, in order shown.
 # These are the names `astrometrics.stars.query(feature=...)` accepts; see the
@@ -318,6 +312,7 @@ class StellarService:
         self._wayfinder = wayfinder
         # When it was worked out, and the start and end of that darkness.
         self._dark_kept: tuple[datetime, datetime, datetime] | None = None
+        self._no_site_noted = False
         self._detected_field_objects = DetectedFieldObjects(self.astrometrics)
         self._detected_stars = DetectedStars(self.astrometrics)
         self._period_search_slots = threading.BoundedSemaphore(_MAXIMUM_CONCURRENT_PERIOD_SEARCHES)
@@ -738,13 +733,12 @@ class StellarService:
         """Compute the slow whole-catalog answers now, so they are cached.
 
         Call this once during backend startup, so a user who opens the
-        Astronomy Manager first does not wait for the per-target counts and
-        the class counts there. It also looks up one id that no star has,
-        which builds the library's map of spelling-free star ids, so the
-        first Planetarium click on a star does not wait for it.
+        Astronomy Manager first does not wait for the per-target counts there.
+        It also looks up one id that no star has, which builds the library's
+        map of spelling-free star ids, so the first Planetarium click on a
+        star does not wait for it.
         """
         self.get_target_data_availability()
-        self.get_spectral_class_summary()
         self.get_object("warm-up: no such star")
 
     def get_target_data_availability(self) -> dict[str, dict[str, bool | int]]:
@@ -780,40 +774,6 @@ class StellarService:
             return counts
 
         return self._cached_catalog_answer("target_counts", compute)
-
-    def get_spectral_class_summary(self) -> list[dict[str, Any]]:
-        """List the catalog spectral classes present, with counts.
-
-        Stars are grouped by the first letter of their catalog spectral type
-        (O, B, A, F, G, K, M, C or W).
-
-        Returns
-        -------
-        classes : `list` [`dict`]
-            One entry per spectral class present, in class order, each with
-            ``spectralClass`` (the letter), ``label`` (a short description),
-            and ``count`` (how many stars have that class).
-        """
-
-        def compute() -> list[dict[str, Any]]:
-            """Count the stars of each class with the library's star query.
-
-            Returns
-            -------
-            classes : `list` [`dict`]
-                The classes that have a star.
-            """
-            totals = {
-                letter: self.astrometrics.stars.query(spectral_class=letter, limit=0).total
-                for letter in MEASURED_CLASSES
-            }
-            return [
-                {"spectralClass": letter, "label": SPECTRAL_CLASS_LABELS[letter], "count": total}
-                for letter, total in totals.items()
-                if total
-            ]
-
-        return self._cached_catalog_answer("class_counts", compute)
 
     def get_planetarium_counts(
         self, target: str | None = None, target_ids: list[str] | None = None
@@ -1382,8 +1342,7 @@ class StellarService:
         back, replacing the whole table. That cost about 12 seconds and
         2.8 GB each time, ran at the end of every re-index, and could
         delete a star that another process added between the read and the
-        write. It stays as a method because the ``astronomy:save`` request
-        and the re-index job still call it.
+        write. It stays as a method because the re-index job still calls it.
 
         Returns
         -------
@@ -1722,17 +1681,6 @@ class StellarService:
         """
         return build_offline_catalog_report(self.astrometrics.catalogs.get_status())
 
-    def list_catalog_drivers(self) -> list[dict]:
-        """Return display metadata for all registered catalog drivers.
-
-        Returns
-        -------
-        List[dict]
-            One entry per driver with keys: driver_name, display_name,
-            maximum_query_radius_deg.
-        """
-        return [driver.model_dump() for driver in self.wayfinder.planner.catalogs.query()]
-
     def get_constellation_lines(self) -> list[dict]:
         """Return all bundled constellation stick-figure line segments.
 
@@ -1830,9 +1778,13 @@ class StellarService:
                 resolved.append(self._sky_object(str(object_entry.get("id"))))
         if not resolved:
             return []
-        report = self.wayfinder.planner.sky.get_visibility(
-            resolved, time=time, until=end, include=include if include is not None else ["meridian"]
-        )
+        try:
+            report = self.wayfinder.planner.sky.get_visibility(
+                resolved, time=time, until=end, include=include if include is not None else ["meridian"]
+            )
+        except ConfigurationError as error:
+            self._note_no_values(error)
+            return []
         moment = datetime.fromisoformat(time) if time else None
         return self._with_night_kind([entry.model_dump(mode="json") for entry in report.objects], moment)
 
@@ -1874,12 +1826,16 @@ class StellarService:
         kept = self._dark_kept
         if kept is not None and kept[0] <= moment < kept[2]:
             return kept[1], kept[2]
-        report = self.wayfinder.planner.sky.get_visibility(
-            [_star_at("zenith", "zenith", 0.0, 0.0)],
-            time=moment.isoformat(),
-            until=(moment + timedelta(hours=36)).isoformat(),
-            step_min=15.0,
-        )
+        try:
+            report = self.wayfinder.planner.sky.get_visibility(
+                [_star_at("zenith", "zenith", 0.0, 0.0)],
+                time=moment.isoformat(),
+                until=(moment + timedelta(hours=36)).isoformat(),
+                step_min=15.0,
+            )
+        except ConfigurationError as error:
+            self._note_no_values(error)
+            return None
         spans = report.night.astronomical_night if report.night is not None else []
         if not spans:
             return None
@@ -1887,21 +1843,16 @@ class StellarService:
         self._dark_kept = (moment, start, end)
         return start, end
 
-    def get_target_status(self, target_id: str) -> dict:
-        """Say where one target is in the sky now.
+    def forget_site_answers(self) -> None:
+        """Drop the answers worked out for the observatory's old site."""
+        self._dark_kept = None
+        self._no_site_noted = False
 
-        Parameters
-        ----------
-        target_id : `str`
-            The target's id or name, looked up in the library, then SIMBAD.
-
-        Returns
-        -------
-        status : `dict`
-            The target's `ObjectVisibility`.
-        """
-        report = self.wayfinder.planner.sky.get_visibility([self._sky_object(target_id)])
-        return report.objects[0].model_dump(mode="json")
+    def _note_no_values(self, error: ConfigurationError) -> None:
+        """Say once why a screen gets no values, such as with no site set."""
+        if not self._no_site_noted:
+            self._no_site_noted = True
+            logger.info("%s", error.message)
 
     def list_visible_targets(self, all_targets: bool = False) -> list[dict]:
         """List the library targets above the horizon now, highest first.
@@ -1917,5 +1868,9 @@ class StellarService:
         targets : `list` [`dict`]
             One `ObjectVisibility` per target listed, highest first.
         """
-        report = self.wayfinder.planner.sky.get_visibility(clear_only=not all_targets)
+        try:
+            report = self.wayfinder.planner.sky.get_visibility(clear_only=not all_targets)
+        except ConfigurationError as error:
+            self._note_no_values(error)
+            return []
         return self._with_night_kind([entry.model_dump(mode="json") for entry in report.objects])

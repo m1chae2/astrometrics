@@ -3,8 +3,8 @@
  * @description Data hook for tonight's package: its observations in order, each with its status and
  * the frames captured.
  *
- * Backend calls: `plan:current_package` (the package, or null when none was made yet),
- * `plan:add_to_tonight` and `plan:edit_package` (a new order, or without some observations). Each write names the revision the window last read. The `plan:changed`
+ * Backend calls: `plan:current_schedule` (the package, or null when none was made yet),
+ * `plan:add_to_tonight` and `plan:edit_schedule` (a new order, or without some observations). Each write names the revision the window last read. The `plan:changed`
  * and `observations:changed` events refresh the read (handlers in ui/App.tsx). The read also repeats
  * once a minute, because frames arrive without any event. While a session runs it repeats every 15
  * seconds, and each time the run's job reports progress, so the time left stays right. A hidden
@@ -21,7 +21,7 @@ import { useAstrometrics } from '../../common/context/AstrometricsContext';
 import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import { callBackend } from '../../common/services/backendApi';
 import { OBSERVATIONS_QUERY_KEY, TONIGHT_PACKAGE_QUERY_KEY } from '../../common/queries/observationQueryKeys';
-import { Observation, ObservationPackage } from '../../common/types/backendTypes';
+import { Observation, ObservationSchedule } from '../../common/types/backendTypes';
 import { revisionConflict } from '../observationModel';
 import { inOrder } from './changeQueue';
 
@@ -41,7 +41,7 @@ export const SESSION_REFRESH_MS = 15_000;
  * Reads tonight's package.
  * @return The package, or null when none was made yet.
  */
-const readPackage = () => callBackend('plan:current_package', {}, { silent: true });
+const readPackage = () => callBackend('plan:current_schedule', {}, { silent: true });
 
 /** After this long an add says so; a quick answer shows nothing. */
 const SLOW_ANSWER_MS = 1000;
@@ -59,7 +59,7 @@ type PendingChange = { key: number } & (
  * @param changes The changes on their way, oldest first.
  * @return The package with them.
  */
-export function withChanges(stored: ObservationPackage | null, changes: PendingChange[]): ObservationPackage | null {
+export function withChanges(stored: ObservationSchedule | null, changes: PendingChange[]): ObservationSchedule | null {
     if (changes.length === 0) return stored;
     let observations = stored?.observations ?? [];
     for (const change of changes) {
@@ -75,7 +75,7 @@ export function withChanges(stored: ObservationPackage | null, changes: PendingC
                 .sort((first, second) => place(first.id) - place(second.id));
         }
     }
-    return { ...(stored ?? { id: '', night: '', configuration_id: '', status: 'planned' }), observations } as ObservationPackage;
+    return { ...(stored ?? { id: '', night: '', configuration_id: '', status: 'planned' }), observations } as ObservationSchedule;
 }
 
 /**
@@ -129,7 +129,7 @@ export const useTonightPackage = () => {
     const changeCount = useRef(0);
 
     /** Keeps the package a write returned, and reads the lists again. */
-    const keep = useCallback((saved: ObservationPackage) => {
+    const keep = useCallback((saved: ObservationSchedule) => {
         queryClient.setQueryData(TONIGHT_PACKAGE_QUERY_KEY, saved);
         void queryClient.invalidateQueries({ queryKey: OBSERVATIONS_QUERY_KEY });
     }, [queryClient]);
@@ -158,12 +158,12 @@ export const useTonightPackage = () => {
      * read again and the add tried once more. Resolves to the package, or null when it failed or is
      * running already.
      */
-    const addToTonight = useCallback(async (observation: Observation): Promise<ObservationPackage | null> => {
+    const addToTonight = useCallback(async (observation: Observation): Promise<ObservationSchedule | null> => {
         const observationId = observation.id;
         if (adding.current.has(observationId)) return null;
         adding.current.add(observationId);
         markAdd(observationId, null);
-        const before = queryClient.getQueryData<ObservationPackage | null>(TONIGHT_PACKAGE_QUERY_KEY);
+        const before = queryClient.getQueryData<ObservationSchedule | null>(TONIGHT_PACKAGE_QUERY_KEY);
         const change: PendingChange = {
             key: ++changeCount.current,
             added: observation,
@@ -172,9 +172,9 @@ export const useTonightPackage = () => {
         setPending((changes) => [...changes, change]);
         const slow = window.setTimeout(() => markAdd(observationId, 'adding'), SLOW_ANSWER_MS);
         /** Says whether a package holds the observation. */
-        const holds = (found: ObservationPackage | null) => !!found?.observations?.some((item) => item.id === observationId);
+        const holds = (found: ObservationSchedule | null) => !!found?.observations?.some((item) => item.id === observationId);
         /** Sends the add, unless the plan holds it already. */
-        const send = async (): Promise<ObservationPackage> => {
+        const send = async (): Promise<ObservationSchedule> => {
             const current = await readAgain();
             if (current && holds(current)) return current;
             const saved = await callBackend('plan:add_to_tonight', { observation_id: observationId }, { silent: true });
@@ -215,7 +215,7 @@ export const useTonightPackage = () => {
      * plan changed in the meantime is read again and the same change made to it.
      */
     const setObservationIds = useCallback(async (
-        current: ObservationPackage,
+        current: ObservationSchedule,
         observationIds: string[]
     ): Promise<void> => {
         const removed = (current.observations ?? []).map((item) => item.id).filter((id) => !observationIds.includes(id));
@@ -223,15 +223,15 @@ export const useTonightPackage = () => {
         setPending((changes) => [...changes, change]);
         setFailedRemovals(new Set());
         /** Sends the change against the plan as it is now. */
-        const send = async (against: ObservationPackage) => {
+        const send = async (against: ObservationSchedule) => {
             const known = (id: string) => renamed.current.get(id) ?? id;
             const gone = removed.map(known);
             const members = (against.observations ?? []).map((item) => item.id).filter((id) => !gone.includes(id));
             const ordered = observationIds.map(known).filter((id) => members.includes(id));
             keep(await callBackend(
-                'plan:edit_package',
+                'plan:edit_schedule',
                 {
-                    package_id: against.id,
+                    night: against.night,
                     observation_ids: [...ordered, ...members.filter((id) => !ordered.includes(id))],
                     expected_revision: against.revision,
                 },
@@ -240,7 +240,7 @@ export const useTonightPackage = () => {
         };
         try {
             await inOrder(async () => {
-                const latest = queryClient.getQueryData<ObservationPackage | null>(TONIGHT_PACKAGE_QUERY_KEY);
+                const latest = queryClient.getQueryData<ObservationSchedule | null>(TONIGHT_PACKAGE_QUERY_KEY);
                 try {
                     await send(latest ?? current);
                 } catch (error) {
@@ -279,12 +279,12 @@ export const useTonightPackage = () => {
         setEmptyRevision(null);
         /** Sends the request. */
         const send = () => inOrder(
-            () => callBackend('plan:schedule', {}, { silent: true, timeoutMs: SCHEDULE_TIMEOUT_MS })
+            () => callBackend('plan:arrange_schedule', {}, { silent: true, timeoutMs: SCHEDULE_TIMEOUT_MS })
         );
         try {
             const current = await readAgain();
             const before = (current?.observations ?? []).map((item) => item.id);
-            let saved: ObservationPackage | null;
+            let saved: ObservationSchedule | null;
             try {
                 saved = await send();
             } catch (error) {

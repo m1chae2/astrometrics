@@ -3,12 +3,14 @@
 Description: Verifies what `suggest` stores: one suggestion for each target,
 added, changed and removed with the forecast, never removed for missing data;
 dismissals that hold until the evidence changes; targets that are planned
-already; the suggested package of a night; calibration items in the checklist
-of tonight's package; and nights that Ekos ran. The forecast itself is replaced
+already; the suggested schedule of a night; calibration items in the checklist
+of tonight's schedule; and nights that Ekos ran. The forecast itself is
+replaced
 by answers the tests set (it has its own tests). Uses a temporary database, a
 fixed clock and an in-memory science library, never real data.
 """
 
+import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -17,16 +19,15 @@ import pytest
 
 from astrometricslib import AppConfiguration, CaptureSetting, FilterType, JobSummary, Target
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
-from wayfindinglib.analytics.observation_reading import current_night
-from wayfindinglib.analytics.test.frame_library_helpers import FakeLibrary, make_frame
 from wayfindinglib.api.planner import Planner
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.models.planning.observation import ExposureRequest, FrameType, Observation
-from wayfindinglib.models.planning.observation_package import ChecklistItem, ObservationPackage
+from wayfindinglib.models.planning.observation_schedule import ChecklistItem, ObservationSchedule
 from wayfindinglib.models.planning.stored_plan import SuggestionRecord
-from wayfindinglib.models.session.observation_run_result import ObservationRunResult
-from wayfindinglib.tasks.planning_tasks import suggestion_refresh
-from wayfindinglib.tasks.planning_tasks.suggestion_forecast import ClearSpan, Outlook, Verdict
+from wayfindinglib.observation.planning import suggestion_refresh
+from wayfindinglib.observation.planning.suggestion_forecast import ClearSpan, Outlook, Verdict
+from wayfindinglib.shared.observation_reading import current_night
+from wayfindinglib.shared.test.frame_library_helpers import FakeLibrary, make_frame
 
 NOW = datetime(2026, 10, 24, 20, 0, tzinfo=UTC)
 """The fixed clock: two hours before the first test frame (22:00)."""
@@ -86,7 +87,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
         The clock, set to `NOW`.
     """
     fake = Clock(NOW)
-    monkeypatch.setattr("wayfindinglib.tasks.planning_tasks.planning_context.utc_now", fake)
+    monkeypatch.setattr("wayfindinglib.observation.planning.planning_context.utc_now", fake)
     return fake
 
 
@@ -256,7 +257,7 @@ def target_named(name: str) -> Target:
     return Target(id=name)
 
 
-def refresh(fixture: Fixture, *names: str, night: str | None = NIGHT) -> ObservationRunResult:
+def refresh(fixture: Fixture, *names: str, night: str | None = NIGHT) -> SimpleNamespace:
     """Run `suggest` for some targets, or for all.
 
     Parameters
@@ -270,11 +271,26 @@ def refresh(fixture: Fixture, *names: str, night: str | None = NIGHT) -> Observa
 
     Returns
     -------
-    result : `ObservationRunResult`
-        What the run did.
+    result : `~types.SimpleNamespace`
+        The observations returned, the night's schedule and the job log's
+        lines.
     """
     targets = [target_named(name) for name in names] or None
-    return fixture.planning.suggest(night, targets=targets)
+    heard: list[str] = []
+    handler = logging.Handler()
+    handler.emit = lambda record: heard.append(record.getMessage())
+    log = logging.getLogger(suggestion_refresh.__name__)
+    log.addHandler(handler)
+    try:
+        observations = fixture.planning.suggest(night, targets=targets)
+    finally:
+        log.removeHandler(handler)
+    schedule = None
+    if night is not None:
+        schedules = fixture.planning.schedules
+        planned = schedules.query(night=night, status="planned")
+        schedule = next(iter(planned or schedules.query(night=night, status="suggested")), None)
+    return SimpleNamespace(observations=observations, schedule=schedule, notes=heard)
 
 
 def judged(fixture: Fixture, *outlooks: Outlook) -> None:
@@ -326,25 +342,25 @@ def current(fixture: Fixture, observation: Observation) -> Observation:
     return fixture.planning.observations.get(observation.id)
 
 
-def queue(fixture: Fixture, package: ObservationPackage, observation: Observation) -> ObservationPackage:
-    """Add an observation to the stored package of a night.
+def queue(fixture: Fixture, schedule: ObservationSchedule, observation: Observation) -> ObservationSchedule:
+    """Add an observation to the stored schedule of a night.
 
     Parameters
     ----------
     fixture : `Fixture`
         The fixture.
-    package : `ObservationPackage`
-        The package, as once read.
+    schedule : `ObservationSchedule`
+        The schedule, as once read.
     observation : `Observation`
         The observation to add.
 
     Returns
     -------
-    package : `ObservationPackage`
-        The stored package.
+    schedule : `ObservationSchedule`
+        The stored schedule.
     """
-    stored = fixture.planning.packages.get(package.id)
-    return fixture.planning.packages.update(stored, observations=[*stored.observations, observation])
+    stored = fixture.planning.schedules.get(schedule.night)
+    return fixture.planning.schedules.update(stored, observations=[*stored.observations, observation])
 
 
 def suggested(fixture: Fixture, target: str = "M 81") -> list[Observation]:
@@ -365,8 +381,8 @@ def suggested(fixture: Fixture, target: str = "M 81") -> list[Observation]:
     return listed(fixture, status=["suggested", "dismissed"], target=target_named(target))
 
 
-def tonight_package(fixture: Fixture) -> ObservationPackage:
-    """Make the package of tonight.
+def tonight_schedule(fixture: Fixture) -> ObservationSchedule:
+    """Make the schedule of tonight.
 
     Parameters
     ----------
@@ -375,10 +391,10 @@ def tonight_package(fixture: Fixture) -> ObservationPackage:
 
     Returns
     -------
-    package : `ObservationPackage`
-        The package.
+    schedule : `ObservationSchedule`
+        The schedule.
     """
-    return fixture.planning.packages.create(current_night(NOW))
+    return fixture.planning.schedules.create(current_night(NOW))
 
 
 def frames(count: int, start: int = 0, target: str = "M 81") -> list:
@@ -416,8 +432,7 @@ def test_a_target_worth_an_hour_gets_one_suggestion(fixture: Fixture) -> None:
     assert suggestion.reason == observation.reason == "40 more pictures of M 81 help."
     assert (suggestion.noise_reduction_per_hour, suggestion.exposure_s) == (0.2, 2400.0)
     assert (suggestion.confidence, suggestion.use) == ("partly_measured", "imaging")
-    assert (result.outcome, result.job.target_id) == ("ran", "suggestions")
-    assert observation.job_id == result.job.id
+    assert observation.job_id
 
 
 def test_the_gain_gives_the_order(fixture: Fixture) -> None:
@@ -433,8 +448,8 @@ def test_a_second_run_with_the_same_answers_changes_nothing(fixture: Fixture) ->
     judged(fixture, worth_it("M 81"))
     first = refresh(fixture)
     second = refresh(fixture)
-    assert second.observations == []
-    assert second.package == first.package
+    assert second.observations == first.observations
+    assert second.schedule == first.schedule
     assert suggested(fixture)[0].revision == 0
 
 
@@ -454,7 +469,7 @@ def test_missing_data_changes_nothing_and_is_named(fixture: Fixture) -> None:
     refresh(fixture)
     judged(fixture)
     result = refresh(fixture)
-    assert result.observations == [] and len(suggested(fixture)) == 1
+    assert len(result.observations) == len(suggested(fixture)) == 1
     assert "They have no stack. Left as they are: M 81, M 13, M 57." in result.notes
 
 
@@ -496,7 +511,7 @@ def test_a_target_planned_for_the_night_is_not_suggested(fixture: Fixture) -> No
     """Also when the plan was made by hand."""
     judged(fixture, worth_it("M 81"))
     refresh(fixture)
-    queue(fixture, tonight_package(fixture), fixture.planning.observations.create(target_named("M 81")))
+    queue(fixture, tonight_schedule(fixture), fixture.planning.observations.create(target_named("M 81")))
     refresh(fixture)
     assert suggested(fixture) == []
 
@@ -515,7 +530,7 @@ def test_a_finished_night_counts_when_its_frames_are_in_the_stack(fixture: Fixtu
     """Until then the forecast does not know the new frames."""
     judged(fixture, worth_it("M 81", count=2))
     [observation] = refresh(fixture).observations
-    queue(fixture, tonight_package(fixture), observation)
+    queue(fixture, tonight_schedule(fixture), observation)
     fixture.library.frames_by_target["M 81"] = frames(2)
     clock.now = NOW + timedelta(days=1)
     tomorrow = current_night(clock.now)
@@ -558,10 +573,10 @@ def test_a_dismissed_suggestion_can_be_brought_back(fixture: Fixture) -> None:
     assert [item.id for item in listed(fixture, status="suggested")] == [observation.id]
 
 
-# -- The suggested package ---------------------------------------------------
+# -- The suggested schedule ---------------------------------------------------
 
 
-def test_the_suggestions_that_fit_become_a_package(fixture: Fixture) -> None:
+def test_the_suggestions_that_fit_become_a_schedule(fixture: Fixture) -> None:
     """The most useful go in first, then in the order they set."""
     judged(
         fixture,
@@ -570,63 +585,64 @@ def test_the_suggestions_that_fit_become_a_package(fixture: Fixture) -> None:
         worth_it("M 57", 0.2, count=120),
     )
     fixture.spans["M 57"] = ClearSpan(DUSK, DUSK + timedelta(hours=3), DUSK)
-    package = refresh(fixture).package
-    assert (package.status, package.night) == ("suggested", NIGHT)
+    schedule = refresh(fixture).schedule
+    assert (schedule.status, schedule.night) == ("suggested", NIGHT)
     # Ten dark hours: M 13 takes 6 and M 57 2, so the 5 of M 81 do not fit.
-    assert [item.target_id for item in package.observations] == ["M 57", "M 13"]
-    assert all(item.status == "suggested" and item.night is None for item in package.observations)
+    assert [item.target_id for item in schedule.observations] == ["M 57", "M 13"]
+    assert all(item.status == "suggested" and item.night is None for item in schedule.observations)
     assert len(listed(fixture, status="suggested")) == 3
 
 
-def test_no_night_makes_no_package(fixture: Fixture) -> None:
+def test_no_night_makes_no_schedule(fixture: Fixture) -> None:
     """The suggestions alone are written."""
     judged(fixture, worth_it("M 81"))
     result = refresh(fixture, night=None)
-    assert result.package is None and len(result.observations) == 1
-    assert fixture.planning.packages.query().total == 0
+    assert result.schedule is None and len(result.observations) == 1
+    assert fixture.planning.schedules.query().total == 0
 
 
-def test_a_night_you_planned_gets_no_suggested_package(fixture: Fixture) -> None:
-    """The result holds your own package."""
-    tonight = tonight_package(fixture)
+def test_a_night_you_planned_gets_no_suggested_schedule(fixture: Fixture) -> None:
+    """The result holds your own schedule."""
+    tonight = tonight_schedule(fixture)
     judged(fixture, worth_it("M 81"))
-    assert refresh(fixture).package.id == tonight.id
-    assert fixture.planning.packages.query(status="suggested").total == 0
+    assert refresh(fixture).schedule.id == tonight.id
+    assert fixture.planning.schedules.query(status="suggested").total == 0
 
 
-def test_making_the_package_of_the_night_accepts_the_suggestions(fixture: Fixture) -> None:
-    """The suggested package does not hold the night, and goes."""
+def test_making_the_schedule_of_the_night_accepts_the_suggestions(fixture: Fixture) -> None:
+    """The suggested schedule does not hold the night, and goes."""
     judged(fixture, worth_it("M 81"))
-    offered = refresh(fixture).package
-    own = fixture.planning.packages.create(NIGHT, offered.observations)
+    offered = refresh(fixture).schedule
+    own = fixture.planning.schedules.create(NIGHT, offered.observations)
     assert [item.status for item in own.observations] == ["planned"]
-    assert [package.id for package in fixture.planning.packages.query()] == [own.id]
+    assert [schedule.id for schedule in fixture.planning.schedules.query()] == [own.id]
 
 
-def test_changing_a_suggested_package_accepts_it(fixture: Fixture) -> None:
-    """The package and what is left in it become planned."""
+def test_changing_a_suggested_schedule_accepts_it(fixture: Fixture) -> None:
+    """The schedule and what is left in it become planned."""
     judged(fixture, worth_it("M 81"), worth_it("M 13"))
-    offered = refresh(fixture).package
-    kept = fixture.planning.packages.update(offered, observations=offered.observations[:1])
+    offered = refresh(fixture).schedule
+    kept = fixture.planning.schedules.update(offered, observations=offered.observations[:1])
     assert (kept.id, kept.status) == (offered.id, "planned")
     assert kept.observations[0].status == "planned"
     assert len(listed(fixture, status="suggested")) == 1
 
 
-def test_deleting_a_suggested_package_keeps_the_suggestions(fixture: Fixture) -> None:
+def test_deleting_a_suggested_schedule_keeps_the_suggestions(fixture: Fixture) -> None:
     """Only the group goes."""
     judged(fixture, worth_it("M 81"))
-    fixture.planning.packages.delete(refresh(fixture).package)
+    fixture.planning.schedules.delete(refresh(fixture).schedule)
     [observation] = suggested(fixture)
     assert (observation.status, observation.revision) == ("suggested", 0)
 
 
-def test_a_dismissed_suggestion_leaves_the_suggested_package(fixture: Fixture) -> None:
-    """The package lists only what is still suggested."""
+def test_a_dismissed_suggestion_leaves_the_suggested_schedule(fixture: Fixture) -> None:
+    """The schedule lists only what is still suggested."""
     judged(fixture, worth_it("M 81"), worth_it("M 13"))
-    offered = refresh(fixture).package
+    offered = refresh(fixture).schedule
     fixture.planning.observations.update(offered.observations[0], status="dismissed")
-    assert len(fixture.planning.packages.get(offered.id).observations) == 1
+    (left,) = fixture.planning.schedules.query(night=offered.night, status="suggested")
+    assert len(left.observations) == 1
 
 
 # -- Calibration and new frames ----------------------------------------------
@@ -634,27 +650,27 @@ def test_a_dismissed_suggestion_leaves_the_suggested_package(fixture: Fixture) -
 
 def test_a_calibration_problem_becomes_one_checklist_item(fixture: Fixture) -> None:
     """Two targets with the same problem add it once."""
-    tonight = tonight_package(fixture)
+    tonight = tonight_schedule(fixture)
     fixture.calibration = {"M 81": [flats_noisy()], "M 13": [flats_noisy()]}
     refresh(fixture)
     refresh(fixture)
-    [item] = fixture.planning.packages.get(tonight.id).checklist
+    [item] = fixture.planning.schedules.get(tonight.night).checklist
     assert (item.rule, item.label) == ("master_flat_noisy", "The master flat is noisy.")
 
 
-def test_with_no_package_the_calibration_is_not_checked_and_a_note_says_so(
+def test_with_no_schedule_the_calibration_is_not_checked_and_a_note_says_so(
     fixture: Fixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """There is no list to add the problems to, so none are looked for."""
     monkeypatch.setattr(suggestion_refresh, "CalibrationChecklist", None)
-    assert any("no package" in note for note in refresh(fixture).notes)
+    assert any("no schedule" in note for note in refresh(fixture).notes)
 
 
 def test_an_unreadable_target_does_not_stop_the_run(
     fixture: Fixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The suggestions are written all the same."""
-    tonight_package(fixture)
+    tonight_schedule(fixture)
 
     def fail(_target: Target) -> None:
         """Fail like a target that cannot be read.
@@ -675,20 +691,22 @@ def test_an_unreadable_target_does_not_stop_the_run(
 
 def test_an_item_stored_without_a_label_reads_back_with_its_rules_purpose(fixture: Fixture) -> None:
     """An old item reads back with its rule's purpose, else the rule name."""
-    from wayfindinglib.analytics.calibration_checklist import CHECKLIST_PURPOSES
+    from wayfindinglib.shared.calibration_checklist import CHECKLIST_PURPOSES
 
-    tonight = tonight_package(fixture)
-    fixture.planning.packages.update(
+    tonight = tonight_schedule(fixture)
+    fixture.planning.schedules.update(
         tonight, checklist=[ChecklistItem(rule="master_flat_noisy"), ChecklistItem(rule="no_such_rule")]
     )
-    labels = [item.label for item in fixture.planning.packages.get(tonight.id).checklist]
+    labels = [item.label for item in fixture.planning.schedules.get(tonight.night).checklist]
     assert labels == [CHECKLIST_PURPOSES["master_flat_noisy"], "no_such_rule"]
 
 
 def test_a_night_that_ekos_ran_gets_its_observation(fixture: Fixture, clock: Clock) -> None:
-    """The result names it, and a second run adds nothing."""
+    """It is recorded for that night, and a second run adds nothing."""
     fixture.library.frames_by_target["M 81"] = frames(2)
     clock.now = NOW + timedelta(hours=5)
-    [observation] = refresh(fixture, "M 81").observations
+    refresh(fixture, "M 81")
+    [observation] = listed(fixture, night=NIGHT)
     assert (observation.night, observation.captured.frame_count) == (NIGHT, 2)
-    assert refresh(fixture, "M 81").observations == []
+    refresh(fixture, "M 81")
+    assert [item.id for item in listed(fixture, night=NIGHT)] == [observation.id]

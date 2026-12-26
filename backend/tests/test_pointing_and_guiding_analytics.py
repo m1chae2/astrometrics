@@ -4,8 +4,8 @@ import math
 
 import pytest
 
-from wayfindinglib.analytics.guiding_spectrum import analyze_guiding_telemetry
-from wayfindinglib.analytics.pointing_model import fit_pointing_model
+from wayfindinglib.observatory.performance.guiding.guiding_spectrum import analyze_guiding_telemetry
+from wayfindinglib.observatory.performance.pointing.pointing_model import fit_pointing_model
 
 
 def test_fit_pointing_model_insufficient_points() -> None:

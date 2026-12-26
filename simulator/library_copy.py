@@ -5,12 +5,12 @@ real app: the same targets, frames, stacks and previews. The real library is
 read and never written. This module makes the copy cheap and safe:
 
 - The databases (``astrometrics.db``, ``astrometrics_log.db``,
-  ``wayfinding.db``, the deep star catalog) are copied with SQLite's online
-  backup call. The source is opened read only, so this is safe while the
-  real app runs. Absolute paths inside the copies that name the real frames
-  or stacks folder are rewritten to the mount point below, so a write that
-  the app plans for an existing row lands in the temporary library, not in
-  the real one.
+  ``frame_checks.db``, ``wayfinding.db``, the deep star catalog) are copied
+  with SQLite's online backup call. The source is opened read only, so this
+  is safe while the real app runs. Absolute paths inside the copies that name
+  the real frames or stacks folder are rewritten to the mount point below, so
+  a write that the app plans for an existing row lands in the temporary
+  library, not in the real one.
 - The frames, stacks and previews are not copied. A ``fuse-overlayfs``
   overlay shows them: the real folders are the read-only lower layer, a
   folder inside the simulator's root is the upper layer that takes every
@@ -59,7 +59,12 @@ logger = logging.getLogger(__name__)
 OVERLAY_PROGRAMS = ("fuse-overlayfs", "fusermount3")
 #: Databases in the real image library folder, copied to the same relative
 #: place in the simulator's library folder.
-LIBRARY_DATABASES = ("astrometrics.db", "astrometrics_log.db", "catalogs/deep_star_catalog.db")
+LIBRARY_DATABASES = (
+    "astrometrics.db",
+    "astrometrics_log.db",
+    "frame_checks.db",
+    "catalogs/deep_star_catalog.db",
+)
 #: The one database in the real wayfinding library folder.
 WAYFINDING_DATABASE = "wayfinding.db"
 #: Small plain files the app reads from the library folder.

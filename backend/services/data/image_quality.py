@@ -5,8 +5,9 @@ stored when the frame was measured and from the camera's profile. Nothing is
 measured here. A picture with no record, such as a dark, a test picture or one
 not measured yet, has no values; the picture before never stands in for it.
 
-`ImageQuality.verdict` and the drift are places for values that are not worked
-out yet (the drift is read from the frame, which holds none).
+The word and the drift come from the library's check of each new picture. The
+star width is off when the word is "out_of_focus", the drift when it is
+"drifting".
 """
 
 import logging
@@ -56,7 +57,13 @@ class ImageQuality(BaseModel):
         ),
     )
     camera_noise_is_off: bool = False
-    verdict: str | None = Field(default=None, description="One word on the picture. `None` for now.")
+    verdict: str | None = Field(
+        default=None,
+        description=(
+            '"good", "clouded", "trailed", "out_of_focus" or "drifting". `None` when the picture was not '
+            "judged."
+        ),
+    )
 
 
 def image_quality(astrometrics: Any, path: str) -> ImageQuality:
@@ -82,14 +89,17 @@ def image_quality(astrometrics: Any, path: str) -> ImageQuality:
         noise = camera_noise_percent(frame)
         share = frame.quality.saturated_star_fraction
         saturated = None if share is None else share * 100.0
-        drift = frame.quality.drift_px
+        drift, verdict = frame.quality.drift_px, frame.quality.verdict
     except (AstrometricsError, OSError) as error:
         logger.debug("Could not read the quality of %s: %s", path, error)
         return ImageQuality(path=path)
     return ImageQuality(
         path=path,
         star_width_arcsec=None if width_px is None or not scale else round(float(width_px * scale), 1),
+        star_width_is_off=verdict == "out_of_focus",
         drift_px=drift,
+        drift_is_off=verdict == "drifting",
+        verdict=verdict,
         saturated_stars_percent=None if saturated is None else round(saturated, 1),
         saturated_stars_is_off=saturated is not None and saturated > SATURATED_STARS_OFF_PERCENT,
         camera_noise_percent=None if noise is None else round(noise, 1),

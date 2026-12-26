@@ -2,11 +2,11 @@
 
 ![Observation Manager](../user_guides/assets/observation_manager.png)
 
-The Observation Manager plans imaging. An observation is one target, planned and photographed: a list of exposure rows, the dither setting, the framing sent from the [Planetarium](planetarium.md), and later the pictures that came in. An observation package is the ordered list of observations for one night. The view lists the observations, edits one at a time, puts observations in tonight's package and shows the progress of the night. When the [telescope computer](../../observatory/planning_control_review.md#equipment-connection) can run the night by itself, the app sends it the plan and watches. This page describes the layout of the Observation Manager, the Observation Schedule, the Observations panel, the editor and the related settings.
+The Observation Manager plans imaging. An observation is one target, planned and photographed: a list of exposure rows, the dither setting, the framing sent from the [Planetarium](planetarium.md), and later the pictures that came in. An observation schedule is the ordered list of observations for one night. The view lists the observations, edits one at a time, puts observations in tonight's schedule and shows the progress of the night. When the [telescope computer](../../observatory/planning_control_review.md#equipment-connection) can run the night by itself, the app sends it the plan and watches. This page describes the layout of the Observation Manager, the Observation Schedule, the Observations panel, the editor and the related settings.
 
 ## Layout
 
-A usual night starts in the [Planetarium](planetarium.md), where you pick targets on the sky and add them to tonight's package. Then you fill in the exposures here and start the run.
+A usual night starts in the [Planetarium](planetarium.md), where you pick targets on the sky and add them to tonight's schedule. Then you fill in the exposures here and start the run.
 
 The Observation Schedule runs across the top. Below it, the Observations panel is on the left. The right column holds the Image Planner with the Weather panel beside it, and Last Image under them. In a narrow window, the Weather panel moves below the Image Planner. The first line of the Image Planner is for the whole target (Start, Dither, Add missing darks), and the second for one set of pictures. The editor shows one observation, the one picked in the Observations panel or in the Observation Schedule.
 
@@ -16,6 +16,7 @@ The Observation Schedule runs across the top. Below it, the Observations panel i
 | --- | --- |
 | Schedule cards | One small card for each observation in tonight's schedule, in running order. An observation is either in the schedule or in the Observations panel. A card shows the target name, when it is expected to run, for example 9:10 – 9:36 PM, its exposures, such as 5 × 300 s L, and the pictures taken of those planned. A click shows it in the editor. Drag a card to another place in the order, or press Alt with the Left or Right arrow on it. × moves it back to Observations, after confirmation. A card that has pictures cannot be edited or taken out. While a session runs or is paused, tonight's order and exposures cannot change |
 | Chip | The top bar of a card holds the name, one chip only when there is something to say, and ✎ and ✕. Drag a card by this bar. The chip tells what the telescope is doing, such as Slewing, Aligning, Calibrating or Taking pictures; Paused, Done, Skipped, Incomplete, Waiting for download, No exposures; or why the night left the target behind, such as Alignment failure. Start tries a failed target again, but not a skipped one |
+| Problem count | On the card being imaged, above the progress line, when a picture had a problem: for example 3 clouded, with the words clouded, trailed, out of focus and drifting. With more than one kind it reads, for example, 5 with problems. A good night shows nothing |
 | Progress | The pictures taken of those planned, for example 12 of 20, also ones not downloaded yet. The card being imaged also shows the time left |
 | Auto schedule, Auto sort | In the head of the Observation Schedule. With no target in tonight's schedule, Auto schedule fills the night with targets; with targets there, Auto sort puts them in the best order. Both favor targets high in the sky, where there is less air to look through. Undo takes the last change back. Grayed out while a session runs or is paused |
 | Exposure row on a card | Click it, or press Enter on it, to load it into the Image Planner. There Save keeps the change, Remove takes the row out, and Cancel or Escape leaves it as it was. Picking another target also leaves it as it was |
@@ -26,7 +27,8 @@ The Observation Schedule runs across the top. Below it, the Observations panel i
 | Flip | On the line with a card's times, when the mount changes sides while the pictures are taken, such as Flip 11:42 PM. It is left out when the line is too narrow |
 | Gap card | When the telescope stands still for five minutes or more before a target, a dashed card before it shows how long and from when to when, such as 1 h 37 min |
 | Start | In the Image Planner. Soonest (the default), Start at or Finish by, with a time of the coming night; 1:30 AM means after midnight. Soonest and Start at set when the first picture is taken; the telescope moves and aligns before that. A card warns when the plan cannot keep the time: Overlaps the target before, Not up yet, or Ends and the time. The order of the cards stays as you set it |
-| Missing calibration | A warning when the library has no darks or flats for the planned pictures, such as No 600 s darks or No L flats. Start still works. Flats need an even light and are taken in the [Observatory Manager](observatory_manager.md) |
+| Lowest altitude | A target is not photographed below the telescope's Minimum altitude or the observation's own, whichever is higher, or below the horizon when neither is set. While one waits to rise, a later target that can start more than ten minutes sooner is taken first, and is broken off when the earlier one is up. The cards stay in your order and show when each is taken. A night that is running keeps the limit it started with |
+| Missing calibration | A warning when the library has no darks or flats for the planned pictures, such as No 600 s darks or No L flats. Frames at another gain or temperature do not count, although stacking would still use them with a warning. Start still works. Flats need an even light and are taken in the [Observatory Manager](observatory_manager.md) |
 | Add missing darks | In the Image List, shown when darks are missing. Ticked, the dark rows are added to the observation; unticked, they leave |
 | Darks card | After the last target, when any observation has dark rows. Equal rows count once, with the largest count. ✕ takes the darks out of all of them. When the session waits, the schedule scrolls to this card: cover the telescope and press Resume. It reads Not taken when the session ended without them. A button that was refused, and a session that failed, are told in the app's notifications |
 | Sunset and sunrise | At the left edge of the schedule, sunset and the time it is fully dark (the Sun 18 degrees below the horizon). At the right edge, when full darkness ends and sunrise |
@@ -43,7 +45,7 @@ The same buttons are grayed out here and on a paired phone. While a session runs
 
 ### The session
 
-A *session* is one run of tonight's package. A program on the telescope computer can run it by itself, so the night goes on if the connection drops. When no such program is open, the app takes the pictures itself. The chip on the card of the current target says what the telescope is doing, such as Slewing, Aligning, Calibrating, Starting guiding or Taking pictures, and the card lists with the pictures taken of those planned and the time left. This computer does not go to sleep while a session runs.
+A *session* is one run of tonight's schedule. A program on the telescope computer can run it by itself, so the night goes on if the connection drops. When no such program is open, the app takes the pictures itself. The chip on the card of the current target says what the telescope is doing, such as Slewing, Aligning, Calibrating, Starting guiding or Taking pictures, and the card lists with the pictures taken of those planned and the time left. This computer does not go to sleep while a session runs.
 
 The app sends each filter under the name the filter wheel gives it. A target whose filter the wheel does not have is not sent, and its card says so. If a picture comes back through another filter, the strip says so, and the picture does not count.
 
@@ -63,13 +65,13 @@ The time left is clock time. It includes the exposures, the pauses between them,
 
 ### The same target twice
 
-A target can be in tonight's package more than once, for example early in the night and again after another target. Each time is an observation of its own, with its own card and its own frames:
+A target can be in tonight's schedule more than once, for example early in the night and again after another target. Each time is an observation of its own, with its own card and its own frames:
 
 - Frames that the app takes count for the observation it was working on.
 - Frames from a night run on the telescope fill the first observation of the target that still needs frames like them, and then the next.
 - A frame that is set aside later stays with its observation, so the other counts do not change.
 
-For example, the package holds M 106 with 20 frames, then M 57, then M 106 again with 20 frames. The telescope takes 20 frames of M 106, then M 57, then 12 more of M 106. The first card is complete. The second shows 12 of 20 frames and is incomplete in the morning.
+For example, the schedule holds M 106 with 20 frames, then M 57, then M 106 again with 20 frames. The telescope takes 20 frames of M 106, then M 57, then 12 more of M 106. The first card is complete. The second shows 12 of 20 frames and is incomplete in the morning.
 
 ## Observations panel
 
@@ -141,7 +143,7 @@ The forecast comes from [Open-Meteo](https://open-meteo.com/). Astrometrics send
 
 ## Summary
 
-- The Observation Manager plans imaging with observations and one package for each night.
+- The Observation Manager plans imaging with observations and one schedule for each night.
 - The Observations panel lists them, and the editor changes one at a time.
 - A target can be photographed twice in a night, and each observation keeps its own frames.
 - The Observation Schedule shows the progress of the night.

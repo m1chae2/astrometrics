@@ -45,8 +45,8 @@ tools:
   - mcp__wayfindinglib-core__planner_catalogs_query_sources
   - mcp__wayfindinglib-core__planner_observations_get
   - mcp__wayfindinglib-core__planner_observations_query
-  - mcp__wayfindinglib-core__planner_packages_get
-  - mcp__wayfindinglib-core__planner_packages_query
+  - mcp__wayfindinglib-core__planner_schedules_get
+  - mcp__wayfindinglib-core__planner_schedules_query
   - mcp__wayfindinglib-core__planner_sky_get_panels
   - mcp__wayfindinglib-core__planner_sky_get_visibility
   - mcp__astrometrics-backend__app_controls

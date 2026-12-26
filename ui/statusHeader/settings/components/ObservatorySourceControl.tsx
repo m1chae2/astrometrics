@@ -10,6 +10,7 @@ import { useAstrometrics } from '../../../common/context/AstrometricsContext';
 import { isTrackingStatus } from '../../../common/utils/isTrackingStatus';
 import { useObservatorySource } from '../../hooks/useObservatorySource';
 import { SettingsRow } from './SettingsRow';
+import { isGuidingState } from '../../../common/utils/guidingState';
 
 /** The two sources the user can pick, with the word shown in the question. */
 const SOURCE_WORDS = { real: 'Real', simulated: 'Simulated' } as const;
@@ -39,7 +40,7 @@ export const ObservatorySourceControl: React.FC<ObservatorySourceControlProps> =
     // Work that a restart would cut short: tracking, guiding or an exposure (a sequence) under way.
     const running: string[] = [];
     if (isTrackingStatus(telescope?.trackingStatus)) running.push('tracking');
-    if (telescope?.guidingRmsTotal != null) running.push('guiding');
+    if (isGuidingState(telescope?.guidingState)) running.push('guiding');
     if (/expos/i.test(telescope?.cameraStatus ?? '')) running.push('a sequence');
     const confirmLines: string[] = [];
     if (running.length > 0) confirmLines.push(`The telescope is ${running.join(', ')} now. Restarting stops it.`);

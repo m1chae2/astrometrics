@@ -12,9 +12,9 @@ astrometricslib/pipelines/spectroscopy/processing/skiff_comparison_type.py,SKIFF
 astrometricslib/pipelines/spectroscopy/processing/skiff_comparison_type.py,SKIFF_MAXIMUM_MAGNITUDE_DIFFERENCE,,,,,Tuning value (largest magnitude difference accepted for a Skiff match); to become a TunedParameter once measured
 astrometricslib/pipelines/spectroscopy/processing/spectral_feature_detector.py,TELLURIC_WINDOWS_ANGSTROM,judgment,hardcoded,,SPE-D42,Nested tuple of band edges (oxygen B and A bands; water near 7200 A; response limit 7800 A) that keep a control position out of the air's absorption; cannot be a TunedParameter default
 astrometricslib/pipelines/spectroscopy/processing/emission_line_detector.py,_SAME_LINE_TOLERANCE_ANGSTROM,,,,,Tuning value (wavelength distance within which an emission line and an absorption feature are the same line); to become a TunedParameter once measured
-wayfindinglib/tasks/control_tasks/night_darks.py,_MARGIN_SIGMAS,"Set from the noise of the stored darks of 2026-12; to be declared once checked on uncovered frames"
-wayfindinglib/tasks/control_tasks/night_darks.py,_STORED_DARKS,"Set from the noise of the stored darks of 2026-12; to be declared once checked on uncovered frames"
-wayfindinglib/tasks/control_tasks/ekos_dither.py,_SETTLE_EXPOSURES,"Design estimate, not measured; to be declared once the settle times of real dithers are measured"
-wayfindinglib/tasks/control_tasks/ekos_dither.py,_LONGEST_SETTLE_SECONDS,"Design estimate, not measured; to be declared once the settle times of real dithers are measured"
-wayfindinglib/tasks/control_tasks/ekos_dither.py,_USUAL_GUIDE_EXPOSURE_SECONDS,"Design estimate, not measured; to be declared once the settle times of real dithers are measured"
+wayfindinglib/observation/execution/night_darks.py,_MARGIN_SIGMAS,"Set from the noise of the stored darks of 2026-12; to be declared once checked on uncovered frames"
+wayfindinglib/observation/execution/night_darks.py,_STORED_DARKS,"Set from the noise of the stored darks of 2026-12; to be declared once checked on uncovered frames"
+wayfindinglib/observation/execution/ekos_dither.py,_SETTLE_EXPOSURES,"Design estimate, not measured; to be declared once the settle times of real dithers are measured"
+wayfindinglib/observation/execution/ekos_dither.py,_LONGEST_SETTLE_SECONDS,"Design estimate, not measured; to be declared once the settle times of real dithers are measured"
+wayfindinglib/observation/execution/ekos_dither.py,_USUAL_GUIDE_EXPOSURE_SECONDS,"Design estimate, not measured; to be declared once the settle times of real dithers are measured"
 wayfindinglib/drivers/phd2/phd2_events.py,FAILED_SETTLES_LOST,"Design choice: one failed settle can be a gust; to be declared once judged on real nights"

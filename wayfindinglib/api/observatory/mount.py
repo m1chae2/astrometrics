@@ -7,7 +7,7 @@ slew rate. Its position is the ``mount`` part of
 plate-solve iteration and fits tonight's polar alignment error. Each command
 needs `MOUNT_CONTROL` (or, for a sync, `PLATE_SOLVE_ALIGNMENT`) to be
 `AUTHORITATIVE` in the delegation policy. A command returns `None` and
-raises when it fails. The work is done in `tasks.control_tasks`.
+raises when it fails. The work is done in `observatory.control`.
 """
 
 import time
@@ -16,9 +16,9 @@ from typing import Any
 from astropy.coordinates import SkyCoord
 
 from astrometricslib import SkyPosition, StellarObject, Target
-from wayfindinglib.api.observatory.context import ControlChild
 from wayfindinglib.models.session.correction_result import PointingCorrection
 from wayfindinglib.models.session.telemetry import PointingModel
+from wayfindinglib.observatory.control.context import ControlChild
 
 __all__ = ["MountControl"]
 
@@ -44,7 +44,7 @@ class MountControl(ControlChild):
         ends the rounds.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.centering.slew_to
+            wayfindinglib.observatory.control.centering.slew_to
 
         Parameters
         ----------
@@ -72,7 +72,7 @@ class MountControl(ControlChild):
         `HardwareError` if the mount refuses the slew or centering does not
         reach the tolerance.
         """
-        from wayfindinglib.tasks.control_tasks.centering import slew_to
+        from wayfindinglib.observatory.control.centering import slew_to
 
         slew_to(
             self._context,
@@ -88,14 +88,14 @@ class MountControl(ControlChild):
         Monitor mode refuses a stop too, whether or not anything moves.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.hardware_operations.stop_mount
+            wayfindinglib.observatory.control.hardware_operations.stop_mount
 
         Notes
         -----
         Raises `PermissionDeniedError` unless `MOUNT_CONTROL` is
         `AUTHORITATIVE`, and `HardwareError` if the mount refuses the abort.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.stop_mount(self._context)
 
@@ -103,7 +103,7 @@ class MountControl(ControlChild):
         """Start or stop moving the mount in one direction.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.hardware_operations.manual_move
+            wayfindinglib.observatory.control.hardware_operations.manual_move
 
         Parameters
         ----------
@@ -119,7 +119,7 @@ class MountControl(ControlChild):
         is not known to be safe. A move that is not stopped ends by itself
         before the telescope can reach the horizon.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.manual_move(self._context, direction, start)
 
@@ -127,7 +127,7 @@ class MountControl(ControlChild):
         """Park the mount.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.hardware_operations.park
+            wayfindinglib.observatory.control.hardware_operations.park
 
         Notes
         -----
@@ -135,7 +135,7 @@ class MountControl(ControlChild):
         `UnsafeMotionError` if its park position is below the horizon or the
         app cannot work out where it is. The mount is then stopped where it is.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.park(self._context)
 
@@ -143,7 +143,7 @@ class MountControl(ControlChild):
         """Unpark the mount.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.hardware_operations.unpark
+            wayfindinglib.observatory.control.hardware_operations.unpark
 
         Notes
         -----
@@ -151,7 +151,7 @@ class MountControl(ControlChild):
         `UnsafeMotionError`, with the reason in ``details``, if the mount may
         not track where it is parked. A slew unparks it as well.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.unpark(self._context)
 
@@ -159,7 +159,7 @@ class MountControl(ControlChild):
         """Turn mount tracking on or off.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.hardware_operations.set_tracking
+            wayfindinglib.observatory.control.hardware_operations.set_tracking
 
         Parameters
         ----------
@@ -173,7 +173,7 @@ class MountControl(ControlChild):
         ``details``, if it is not known to be safe. Tracking ends by itself
         when the target reaches the lowest altitude.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.set_tracking(self._context, on)
 
@@ -181,7 +181,7 @@ class MountControl(ControlChild):
         """Choose the mount's slew rate.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.hardware_operations.set_slew_rate
+            wayfindinglib.observatory.control.hardware_operations.set_slew_rate
 
         Parameters
         ----------
@@ -192,7 +192,7 @@ class MountControl(ControlChild):
         -----
         Raises `HardwareError` if the mount refuses the rate.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.set_slew_rate(self._context, rate)
 
@@ -206,7 +206,7 @@ class MountControl(ControlChild):
             in ICRS (J2000). The mount is sent the current-epoch (JNow)
             equivalent.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.sync_mount(self._context, hardware_operations.sky_position_from(position))
 
@@ -243,7 +243,7 @@ class MountControl(ControlChild):
         correction : `PointingCorrection`
             The pointing error and the closing move.
         """
-        from wayfindinglib.tasks.control_tasks.pointing_correction import compute_pointing_correction
+        from wayfindinglib.observatory.control.pointing_correction import compute_pointing_correction
 
         return compute_pointing_correction(
             comparison_input_id,
@@ -286,7 +286,7 @@ class MountControl(ControlChild):
         model : `PointingModel`
             The fitted model.
         """
-        from wayfindinglib.tasks.control_tasks.calibration_routines import (
+        from wayfindinglib.observatory.control.calibration_routines import (
             run_polar_alignment_assist as polar_alignment_assist,
         )
 

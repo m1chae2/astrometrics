@@ -36,7 +36,7 @@ def forget_camera_caches() -> None:
     that use stand-in libraries over an empty folder would otherwise share
     one entry.
     """
-    from wayfindinglib.analytics.result_quality import library_inputs
+    from wayfindinglib.shared import library_inputs
 
     library_inputs._OBSERVATIONS_CACHE.invalidate()
     library_inputs._SKY_MODEL_CACHE.invalidate()

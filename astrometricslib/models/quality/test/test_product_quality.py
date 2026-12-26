@@ -32,6 +32,7 @@ APPROVED_FIELDS = {
             "saturated_fraction",
             "saturated_star_fraction",
             "drift_px",
+            "verdict",
         },
     ),
     StackQuality: (

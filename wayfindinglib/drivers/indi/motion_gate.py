@@ -59,6 +59,7 @@ from wayfindinglib.astronomy.pointing_limits import (
     altitude_after_axis_turn,
     altitude_at,
     altitude_rate_sign,
+    direction_from_steps,
     hours_until_below_altitude,
     lowest_altitude_on_slew,
     normalize_hour_angle,
@@ -66,6 +67,8 @@ from wayfindinglib.astronomy.pointing_limits import (
 )
 from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
 from wayfindinglib.data_access.site_profile_reader import configured_observer_location
+from wayfindinglib.data_access.telescope_options import read_flip_option
+from wayfindinglib.drivers.butler import wayfinding_library_path
 from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError, UnsafeMotionReason, refusal_details
 
 from .clock_state import computer_clock_is_synchronized
@@ -74,6 +77,7 @@ from .property_readings import PropertyReading, PropertyReadings
 from .pyindi_compatibility import PyIndi
 
 __all__ = [
+    "FARTHEST_PAST_MERIDIAN_DEG",
     "FARTHEST_SYNC_DEG",
     "FASTEST_AXIS_DEG_PER_SECOND",
     "HORIZON_MARGIN_DEG",
@@ -117,9 +121,44 @@ PAST_MERIDIAN_LIMIT_HOURS = TunedParameter(
 )
 """How far past the meridian the mount may point on one side of the pier.
 
-Design estimate: 20 minutes, 5 degrees of turn. The angle at which this
-telescope touches its tripod has not been measured. The value is short on
-purpose, and longer than the 1 degree at which a flip is due."""
+Design estimate: 20 minutes, 5 degrees of turn. It holds until Ekos has said
+when it flips the mount, and when Ekos flips earlier (`MotionGate.limits`)."""
+
+FARTHEST_PAST_MERIDIAN_DEG = TunedParameter(
+    name="wayfinding.farthest_past_meridian_deg",
+    default=10.0,
+    unit="degrees",
+    description="How far past the meridian the mount may ever point on one side, whatever Ekos is set to.",
+    role=ParameterRole.HARDWARE_LIMIT,
+    source=ParameterSource.EQUIPMENT_PROFILE,
+    equipment=frozenset({EquipmentKind.MOUNT, EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
+    when_missing=WhenMissing.REFUSE,
+    pending_conversion=True,
+)
+"""How far past the meridian the mount may ever point on one side.
+
+Observed. The angle at which the telescope touches its tripod was never
+measured. What the logs of Ekos prove: on the night of 2 October 2026 this
+telescope tracked to 15 degrees past the meridian twice (declinations 23 and
+62 degrees) and on 3 October to 10 degrees once (35 degrees), and each time
+changed sides without trouble. They say nothing about other declinations or
+other equipment. The limit stays at the smaller angle, which is also the
+owner's setting in Ekos."""
+
+FLIP_MARGIN_DEG = 1.0
+"""How much longer than Ekos the app's own commands work, so that they do not
+refuse while Ekos waits for the end of an exposure. The limit above still
+holds."""
+
+MADE_UP_STEPS_BELOW = 1000.0
+"""An EQMod driver counts from the middle of 24 bits. Just after it connects
+it shows 0 or 1, before it has asked the motors. No mount gets that far."""
+
+PARKED_WITHIN_DEG = 1.0
+"""How far from the park position each axis of a parked mount may stand."""
+
+LARGEST_STEP_COUNT = 16_777_215.0
+"""The largest count of an EQMod driver, which it declares as the maximum."""
 
 FASTEST_AXIS_DEG_PER_SECOND = TunedParameter(
     name="wayfinding.fastest_axis_deg_per_second",
@@ -410,11 +449,30 @@ class MotionGate:
             horizon_floor_deg=horizon_floor,
             floor_deg=max(horizon_floor, float(lowest)),
             ceiling_deg=float(highest),
-            past_meridian_hours=float(resolve_parameter(PAST_MERIDIAN_LIMIT_HOURS).value),
+            past_meridian_hours=self._past_meridian_limit(),
             hour_angle_hours=hour_angle_limit,
         )
         self._limits_read_at = now
         return self._limits
+
+    def _past_meridian_limit(self) -> float:
+        """Work out how far past the meridian the mount may point.
+
+        Ekos flips the mount at its own angle, which the plan shows too. The
+        app's commands have to work until then.
+
+        Returns
+        -------
+        hours : `float`
+            At least `PAST_MERIDIAN_LIMIT_HOURS`, at most
+            `FARTHEST_PAST_MERIDIAN_DEG`.
+        """
+        usual = float(resolve_parameter(PAST_MERIDIAN_LIMIT_HOURS).value)
+        farthest = float(resolve_parameter(FARTHEST_PAST_MERIDIAN_DEG).value) / 15.0
+        option = read_flip_option(wayfinding_library_path(self._config))
+        if option is None or not option.is_on:
+            return min(usual, farthest)
+        return min(max(usual, (option.offset_deg + FLIP_MARGIN_DEG) / 15.0), farthest)
 
     def _site(self, device_name: str | None) -> dict[str, float]:
         """Return the configured site, once the mount's own agrees with it.
@@ -468,10 +526,10 @@ class MotionGate:
         longitude_difference = (longitude - site["longitude"] + 180.0) % 360.0 - 180.0
         difference = max(abs(latitude - site["latitude"]), abs(longitude_difference))
         if not difference <= SITE_TOLERANCE_DEG:
+            # No coordinates: they say where you are, and this is logged.
             raise UnsafeMotionError(
-                f"The mount's location (latitude {latitude:.2f}, longitude "
-                f"{(longitude + 180.0) % 360.0 - 180.0:.2f}) does not match the one in the settings "
-                f"({site['latitude']:.2f}, {site['longitude']:.2f}). Correct the wrong one, then try again.",
+                "The mount's location does not match the one in the settings. "
+                "Correct the wrong one, then try again.",
                 details=refusal_details(
                     UnsafeMotionReason.SITE_MISMATCH, limit=SITE_TOLERANCE_DEG, value=difference
                 ),
@@ -641,6 +699,63 @@ class MotionGate:
         """
         return self._park_state(device_name) == PyIndi.IPS_BUSY
 
+    def park_state(self, device_name: str) -> str | None:
+        """Say how far a park has come.
+
+        Parameters
+        ----------
+        device_name : `str`
+            The mount.
+
+        Returns
+        -------
+        state : `str` or `None`
+            ``"parking"``, ``"parked"``, ``"elsewhere"`` for a mount that
+            stands still away from its park position, or ``"moved_away"`` for
+            one that follows the sky or a target. `None` without a report.
+        """
+        reading = self.readings.get(device_name, "TELESCOPE_PARK")
+        if reading is None:
+            return None
+        if self.is_parking(device_name):
+            return "parking"
+        if self.is_parked(device_name):
+            return "elsewhere" if self._is_at_park_position(device_name) is False else "parked"
+        if self.is_slewing(device_name) or self.is_tracking(device_name):
+            return "moved_away"
+        return "elsewhere"
+
+    def _is_at_park_position(self, device_name: str) -> bool | None:
+        """Say whether the motors stand where the park should end.
+
+        Parameters
+        ----------
+        device_name : `str`
+            The mount.
+
+        Returns
+        -------
+        is_there : `bool` or `None`
+            `None` for a mount that does not count motor steps. Its driver's
+            word then counts alone.
+        """
+        park = self.readings.get(device_name, "TELESCOPE_PARK_POSITION")
+        counts = self.readings.get(device_name, "CURRENTSTEPPERS")
+        turns = self.readings.get(device_name, "STEPPERS")
+        if park is None or counts is None or turns is None:
+            return None
+        axes = (
+            ("PARK_RA", "RAStepsCurrent", "RASteps360"),
+            ("PARK_DEC", "DEStepsCurrent", "DESteps360"),
+        )
+        for wanted, now, turn in axes:
+            numbers = park.values.get(wanted), counts.values.get(now), turns.values.get(turn)
+            if not all(isinstance(number, float) for number in numbers) or numbers[2] <= 0.0:
+                return None
+            if abs(numbers[0] - numbers[1]) / numbers[2] * 360.0 > PARKED_WITHIN_DEG:
+                return False
+        return True
+
     def hand_moves_reported(self, device_name: str) -> dict[str, float]:
         """Return the axes that a mount reports to be moved by hand.
 
@@ -694,6 +809,52 @@ class MotionGate:
         reading = self.readings.get(device_name, "EQUATORIAL_EOD_COORD")
         return reading is not None and reading.state == PyIndi.IPS_BUSY
 
+    def is_on_its_way(self, device_name: str) -> bool:
+        """Say whether the mount may be moving to a target or to park.
+
+        Some drivers refuse a new target or a park meanwhile. The mark
+        "alert" hides whether the mount moves, so it counts as moving.
+
+        Parameters
+        ----------
+        device_name : `str`
+            The mount.
+
+        Returns
+        -------
+        is_on_its_way : `bool`
+            `False` for a mount that tracks or stands still.
+        """
+        reading = self.readings.get(device_name, "EQUATORIAL_EOD_COORD")
+        sent_at = self._sent_to(device_name).slew_sent_at
+        just_sent = sent_at is not None and time.monotonic() - sent_at < _SLEW_REPORT_SECONDS
+        return (
+            just_sent
+            or self.is_parking(device_name)
+            or (reading is not None and reading.state in (PyIndi.IPS_BUSY, PyIndi.IPS_ALERT))
+        )
+
+    def motor_counts_are_real(self, device_name: str) -> bool:
+        """Say whether the driver has asked the motors where they stand.
+
+        A slew or park sent before that goes the wrong way, because the
+        driver works out the way from the counts it has.
+
+        Parameters
+        ----------
+        device_name : `str`
+            The mount.
+
+        Returns
+        -------
+        are_real : `bool`
+            `True` also for a mount that reports no counts.
+        """
+        counts = self.readings.get(device_name, "CURRENTSTEPPERS")
+        return counts is None or all(
+            isinstance(value, float) and value >= MADE_UP_STEPS_BELOW for value in counts.values.values()
+        )
+
     def last_known_position(self, device_name: str, at: datetime | None = None) -> MountPosition | None:
         """Work out where the mount points now from its last report.
 
@@ -701,6 +862,11 @@ class MotionGate:
         report still holds. One that stands still keeps its hour angle: its
         position is worked out for the time of the report, or for the moment
         it stopped tracking when that was later.
+
+        A driver marks the coordinates "alert" when it refuses a command, and
+        some keep that mark while they go on reporting. So a position that
+        changed after the mark appeared counts. One that did not may be the
+        last that the driver could read.
 
         Parameters
         ----------
@@ -717,7 +883,9 @@ class MotionGate:
         """
         reading = self.readings.get(device_name, "EQUATORIAL_EOD_COORD")
         site = configured_observer_location(self._config)
-        if reading is None or site is None or reading.state == PyIndi.IPS_ALERT:
+        if reading is None or site is None:
+            return None
+        if reading.state == PyIndi.IPS_ALERT and not reading.changed_at > reading.state_since:
             return None
         ra_hours, dec_deg = reading.values.get("RA"), reading.values.get("DEC")
         # A mount moved by hand over the pole may report a declination past 90.
@@ -778,6 +946,12 @@ class MotionGate:
             has been silent for too long.
         """
         self._site(device_name)
+        if not self.motor_counts_are_real(device_name):
+            raise UnsafeMotionError(
+                "The mount has just connected and does not know yet where its motors stand, so the app will "
+                "not move it. Wait a few seconds, then try again.",
+                details=refusal_details(UnsafeMotionReason.POSITION_UNKNOWN),
+            )
         self._note_computer_clock()
         self._require_mount_clock(device_name)
         silent_for = self.readings.seconds_since_message(device_name)
@@ -1565,6 +1739,10 @@ class MotionGate:
             altitude = altitude_at(hour_angle, dec_deg, site["latitude"])
             return altitude, altitude
         from_steps = self._park_altitude_from_steps(device_name, reading, site)
+        if from_steps is None or from_steps[0] < -0.1 <= from_steps[1]:
+            # Not known, or not clear, from where the mount points now.
+            from_home = self._park_altitude_from_home(device_name, reading, site)
+            from_steps = from_home or from_steps
         if from_steps is None:
             self._refuse_unreadable_park(
                 "it gives its park position in a form the app cannot turn into a height above the horizon",
@@ -1642,6 +1820,8 @@ class MotionGate:
         )
         if not all(isinstance(number, float) for number in numbers):
             return None
+        if not self.motor_counts_are_real(device_name):
+            return None
         park_hour, park_dec, now_hour, now_dec, turn_hour, turn_dec = (float(number) for number in numbers)
         # An angle here would be a right ascension, which says nothing about
         # the horizon: it depends on when the mount parks.
@@ -1694,6 +1874,54 @@ class MotionGate:
                 coordinates.monotonic - current.monotonic
             )
         return min(altitudes) - doubt, max(altitudes) + doubt
+
+    def _park_altitude_from_home(
+        self, device_name: str, park: PropertyReading, site: dict[str, float]
+    ) -> tuple[float, float] | None:
+        """Work out the park altitude without the mount's present position.
+
+        An EQMod driver counts its steps from its home position, so the park
+        counts give a direction by themselves. That direction is wrong by as
+        much as the mount was off its home mark when it was switched on. A
+        sync may correct no more than `FARTHEST_SYNC_DEG`, so this much is
+        allowed for here.
+
+        Parameters
+        ----------
+        device_name : `str`
+            The mount.
+        park : `PropertyReading`
+            The park position.
+        site : `dict` [`str`, `float`]
+            The observatory.
+
+        Returns
+        -------
+        range_deg : `tuple` [`float`, `float`] or `None`
+            The lowest and highest altitude it may have, or `None` for a
+            mount that does not count this way.
+        """
+        turns = self.readings.get(device_name, "STEPPERS")
+        is_north = self._is_on(device_name, "HEMISPHERE", "NORTH")
+        names = ("PARK_RA", "PARK_DEC")
+        if (
+            turns is None
+            or is_north is None
+            or is_north != (site["latitude"] >= 0.0)
+            or any(park.maximums.get(name) != LARGEST_STEP_COUNT for name in names)
+        ):
+            return None
+        numbers = (
+            *(park.values.get(name) for name in names),
+            turns.values.get("RASteps360"),
+            turns.values.get("DESteps360"),
+        )
+        if not all(isinstance(number, float) and number > 0.0 for number in numbers):
+            return None
+        hour_angle, dec_deg = direction_from_steps(*numbers, is_north=is_north)
+        altitude = altitude_at(hour_angle, dec_deg, site["latitude"])
+        doubt = float(resolve_parameter(FARTHEST_SYNC_DEG).value)
+        return altitude - doubt, altitude + doubt
 
     def _agrees_on_time_and_site(self, device_name: str) -> bool:
         """Say whether the mount's clock and site fit the app's.

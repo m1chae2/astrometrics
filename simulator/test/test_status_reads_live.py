@@ -27,7 +27,7 @@ from backend.services.observatory.telescope_service import TelescopeService
 from simulator.test import indi_server_support as support
 from wayfindinglib import Wayfinder
 from wayfindinglib.drivers.indi.pyindi_compatibility import PyIndi
-from wayfindinglib.tasks.control_tasks.control_status import STATUS_PARTS
+from wayfindinglib.observatory.control.control_status import STATUS_PARTS
 
 pytestmark = support.needs_indi_simulators
 

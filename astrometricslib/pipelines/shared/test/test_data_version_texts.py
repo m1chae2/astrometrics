@@ -4,13 +4,22 @@ Description: Checks that saving one target changes its text alone, and that a
 library that cannot be read raises an error, so a caller keeps nothing.
 """
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from astrometricslib import AppConfiguration, Astrometrics, Target
 from astrometricslib._internal.drivers.local_database import save_target
+from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib.exceptions import StorageError
+from astrometricslib.models.quality.measurement import (
+    MeasurementOrigin,
+    MeasurementStatus,
+    QualityMeasurement,
+    QualitySubject,
+    SubjectLevel,
+)
 
 
 @pytest.fixture
@@ -52,3 +61,39 @@ def test_an_unreadable_library_raises_a_storage_error(config: AppConfiguration) 
     (Path(str(config.get_library_path())) / "astrometrics.db").write_text("not a database")
     with pytest.raises(StorageError):
         targets.get_record_versions()
+
+
+def test_a_quality_measurement_changes_the_text_of_its_target(config: AppConfiguration) -> None:
+    """A measurement of no target changes every text; its removal does too."""
+    targets = Astrometrics(config).targets
+    save_target(config, Target(id="M 31"))
+    save_target(config, Target(id="M 13"))
+    store = QualityStore(str(Path(str(config.get_library_path())) / "astrometrics.db"))
+
+    def measure(frame: str, target_id: str | None) -> None:
+        """Store one measurement of a frame."""
+        store.write_measurements([
+            QualityMeasurement(
+                metric="frame.background_level_adu",
+                definition_version=1,
+                subject=QualitySubject(level=SubjectLevel.FRAME, subject_id=frame, target_id=target_id),
+                status=MeasurementStatus.MEASURED,
+                value=1.0,
+                origin=MeasurementOrigin.MEASURED,
+                run_id=frame,
+                measured_at=datetime(2026, 12, 25, tzinfo=UTC),
+            )
+        ])
+
+    before = targets.get_record_versions().versions
+    measure("a", "M 31")
+    measured = targets.get_record_versions().versions
+    assert measured["M 31"] != before["M 31"]
+    assert measured["M 13"] == before["M 13"]
+
+    store.delete_frame_measurements(["a"])
+    assert targets.get_record_versions().versions == before
+
+    measure("dark", None)
+    changed = targets.get_record_versions().versions
+    assert all(changed[name] != before[name] for name in before)

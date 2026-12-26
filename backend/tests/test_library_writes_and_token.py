@@ -99,14 +99,14 @@ async def test_a_successful_write_sends_the_change_event(
     monkeypatch.setattr(rpc_router.rpc_registry, "execute", AsyncMock(return_value={"status": "success"}))
 
     await rpc_router.dispatch_rpc("target:update", {})
-    await rpc_router.dispatch_rpc("astronomy:save", {})
+    await rpc_router.dispatch_rpc("astronomy:delete", {})
     await rpc_router.dispatch_rpc("system:save_config", {})
     await rpc_router.dispatch_rpc("target:list", {})
     await rpc_router.dispatch_rpc("processing:stack", {})
 
     assert [call.args for call in announce.call_args_list] == [
         ("targets", "target:update"),
-        ("stars", "astronomy:save"),
+        ("stars", "astronomy:delete"),
         ("settings", "system:save_config"),
     ]
 

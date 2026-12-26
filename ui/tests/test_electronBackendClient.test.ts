@@ -58,13 +58,13 @@ describe('backend_client', () => {
         ? reply(200, { token: 'tok' })
         : reply(200, { jsonrpc: '2.0', id: 'a', result: { data: [1] } }));
 
-    const result = await callRpc('docs:search_topics', { query: 'x' }, { id: 'a', baseUrl: 'http://127.0.0.1:5000/' });
+    const result = await callRpc('target:get', { query: 'x' }, { id: 'a', baseUrl: 'http://127.0.0.1:5000/' });
 
     const [url, init] = fetchMock.mock.calls[1];
     expect(url).toBe('http://127.0.0.1:5000/api/rpc');
     expect(init.method).toBe('POST');
     expect(init.headers).toEqual({ 'Content-Type': 'application/json', Authorization: 'Bearer tok' });
-    expect(JSON.parse(init.body)).toEqual({ jsonrpc: '2.0', id: 'a', method: 'docs:search_topics', params: { query: 'x' } });
+    expect(JSON.parse(init.body)).toEqual({ jsonrpc: '2.0', id: 'a', method: 'target:get', params: { query: 'x' } });
     expect(result).toEqual({ ok: true, status: 200, statusText: 'OK', envelope: { jsonrpc: '2.0', id: 'a', result: { data: [1] } } });
   });
 

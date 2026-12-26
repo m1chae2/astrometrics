@@ -12,6 +12,13 @@ from pydantic import BaseModel, ConfigDict, Field
 __all__ = ["NightSessionExposure", "NightSessionState"]
 
 
+EKOS_TIMED_FIRST_S = 600.0
+"""When the telescope is free, Ekos takes a job with a time before one without
+if that time is at most this far off (``MIN_RUN_SECS`` of its greedy
+scheduler), and starts it then. The plan files and the forecast of the night
+both follow this."""
+
+
 class NightSessionExposure(BaseModel):
     """The row of exposures being taken now."""
 

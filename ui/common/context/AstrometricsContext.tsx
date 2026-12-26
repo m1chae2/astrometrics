@@ -6,7 +6,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef, ReactNode } from 'react';
 import { socketClient } from '../utils/socketClient';
-import { SystemPulse, SystemHealth, TelescopePulse, ProcessingJobPulse, ProcessingJob, SystemAlert } from '../types/backendTypes';
+import { SystemHealth, TelescopePulse, ProcessingJobPulse, ProcessingJob, SystemAlert } from '../types/backendTypes';
 import { getSystemConfig } from '../services/systemService';
 import { emit as emitEvent } from '../utils/eventBus';
 import { endedJobTargets } from '../utils/endedJobTargets';
@@ -87,7 +87,7 @@ const defaultTelescopeState: TelescopePulse = {
     connectionStatus: "Disconnected",
     temperature: "0.0",
     humidity: "0.0",
-    filter: "None",
+    filter: null,
     focuserPosition: 0
 };
 

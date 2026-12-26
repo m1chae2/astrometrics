@@ -1,6 +1,6 @@
 """Purpose: The rules of an observing session, the same for every app.
 
-Description: An observing session is the run of tonight's package. This module
+Description: An observing session is the run of tonight's schedule. This module
 holds the state that the desktop app and a phone are shown, which buttons that
 state allows, and which commands a running session locks. It reads no device
 and keeps nothing, so every rule can be tested on its own. The service that
@@ -90,11 +90,11 @@ class SessionState(BaseModel):
     """Whether every telescope and camera control but Park and Stop is off,
     which is so while a session runs or is paused."""
     night_exposure_s: float | None = Field(default=None, alias="nightExposureS")
-    """All planned exposure of tonight's package, without the pauses. `None`
-    without a package."""
+    """All planned exposure of tonight's schedule, without the pauses. `None`
+    without a schedule."""
     night_left_s: float | None = Field(default=None, alias="nightLeftS")
-    """How long the rest of tonight's package takes by the clock, including
-    `night_setup_s`. `None` without a package."""
+    """How long the rest of tonight's schedule takes by the clock, including
+    `night_setup_s`. `None` without a schedule."""
     night_setup_s: float | None = Field(default=None, alias="nightSetupS")
     """The part of `night_left_s` for moving, aligning and starting the
     guiding, as measured in this session. `None` while nothing is measured."""
@@ -126,9 +126,9 @@ def session_phase(
     stop_requested : `bool`
         Whether the user asked to stop the run.
     has_work : `bool`
-        Whether tonight's package still has pictures to take.
+        Whether tonight's schedule still has pictures to take.
     is_complete : `bool`
-        Whether every picture of tonight's package was taken.
+        Whether every picture of tonight's schedule was taken.
     is_offline : `bool`
         Whether the telescope cannot be reached.
 
@@ -166,7 +166,7 @@ def session_actions(
     is_going : `bool`
         Whether a run goes on.
     has_work : `bool`
-        Whether tonight's package still has pictures to take.
+        Whether tonight's schedule still has pictures to take.
     can_command : `bool`
         Whether this app may command the telescope at all.
     can_skip : `bool`
@@ -212,7 +212,7 @@ _LOCKED_METHODS = frozenset({
 and nor is ``telescope:refocus``, which waits for the picture and goes on."""
 
 _LOCKED_LIBRARY_PATHS = frozenset({
-    "observatory.run",
+    "observatory.start",
     "observatory.mount.slew",
     "observatory.mount.set_tracking",
     "observatory.mount.set_slew_rate",
@@ -289,21 +289,50 @@ def is_plan_change(method: str, params: dict[str, Any], tonight_ids: set[str]) -
     params : `dict`
         Its parameters, not yet checked.
     tonight_ids : `set` [`str`]
-        The ids of the observations in tonight's package.
+        The ids of the observations in tonight's schedule.
 
     Returns
     -------
     is_change : `bool`
         `True` for adding to tonight, reordering or removing, and editing or
-        deleting an observation of tonight.
+        deleting an observation of tonight. A script that calls the library
+        is refused by the library.
     """
-    if method in ("plan:add_to_tonight", "plan:edit_package", "plan:schedule"):
+    if method in ("plan:add_to_tonight", "plan:edit_schedule", "plan:arrange_schedule"):
         return True
     if method == "plan:edit_observation":
         return str(params.get("observation_id")) in tonight_ids
-    if method == "library:call" and params.get("library") == "wayfinder":
-        return str(params.get("path")).startswith("planner.packages.update")
     return False
+
+
+def wait_label(label: str, observations: list, target_id: str | None) -> str:
+    """Add to the words of a wait the time it ends.
+
+    Only a set time or full darkness holding the first picture is named.
+
+    Parameters
+    ----------
+    label : `str`
+        The words for the step.
+    observations : `list`
+        Tonight's observations, with their expected times.
+    target_id : `str` or `None`
+        The target the telescope is on.
+
+    Returns
+    -------
+    label : `str`
+        Such as ``Waiting until 7:06 PM``, by this computer's clock.
+    """
+    for item in observations:
+        expected = getattr(item, "expected", None)
+        if item.target_id != target_id or expected is None or expected.wait_until is None:
+            continue
+        if expected.wait_kind in ("start_time", "darkness"):
+            until = expected.wait_until.astimezone()
+            # As the cards write a time, such as 10:07 PM.
+            return f"{label} until {until.hour % 12 or 12}:{until:%M %p}"
+    return label
 
 
 def step_label(step: str | None, guiding_state: str | None, *, is_parking: bool) -> str | None:

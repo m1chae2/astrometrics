@@ -15,6 +15,11 @@ vi.mock('../../common/services/backendApi', () => ({
     callBackend: (...args: unknown[]) => callBackendMock(...args),
 }));
 
+vi.mock('../../common/context/AstrometricsContext', async (importActual) => ({
+    ...await importActual<Record<string, unknown>>(),
+    useOptionalAstrometrics: () => ({ telescope: { guidingState: guiding ? 'guiding' : null } }),
+}));
+
 import { useIsGuiding } from '../hooks/useIsGuiding';
 import { useObservatoryControl } from '../hooks/useObservatoryControl';
 import { TelescopeControlPanel, type TelescopeCapabilityGates } from '../panels/TelescopeControlPanel';
@@ -59,8 +64,9 @@ let startAccepted = true;
  */
 function renderPanel(gates?: TelescopeCapabilityGates) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(<QueryClientProvider client={client}><WiredPanel gates={gates} /></QueryClientProvider>);
-    return client;
+    const panel = () => <QueryClientProvider client={client}><WiredPanel key="panel" gates={gates} /></QueryClientProvider>;
+    const view = render(panel());
+    return () => view.rerender(panel());
 }
 
 /** Gives one of the two guiding buttons. */
@@ -75,7 +81,6 @@ beforeEach(() => {
     startAccepted = true;
     callBackendMock.mockReset();
     callBackendMock.mockImplementation(async (method: string) => {
-        if (method === 'guiding:status') return { is_guiding: guiding };
         if (method === 'guiding:start') {
             guiding = startAccepted;
             return startAccepted;
@@ -110,13 +115,14 @@ describe('Start Guiding and Stop Guiding', () => {
     /** Only one of the two can be pressed at a time. */
     it('follows the guider: only Stop is on while it guides', async () => {
         guiding = true;
-        const client = renderPanel();
+        const rerender = renderPanel();
         await waitFor(() => expect(button('Stop Guiding').disabled).toBe(false));
         expect(button('Start Guiding').disabled).toBe(true);
 
         await act(async () => { fireEvent.click(button('Stop Guiding')); });
         expect(callBackendMock).toHaveBeenCalledWith('guiding:stop', {});
-        await act(async () => { await client.refetchQueries({ queryKey: ['isGuiding'] }); });
+        // The next pushed state draws the panel again.
+        rerender();
         await waitFor(() => expect(button('Start Guiding').disabled).toBe(false));
         expect(button('Stop Guiding').disabled).toBe(true);
         expect(isPending(button('Stop Guiding'))).toBe(false);
@@ -138,7 +144,6 @@ describe('Start Guiding and Stop Guiding', () => {
         guider = 'phd2';
         renderPanel();
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('observatory:get_active_telescope', {}));
-        await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('guiding:status', {}));
         expect(button('Start Guiding').disabled).toBe(true);
         expect(button('Stop Guiding').disabled).toBe(true);
     });
@@ -147,7 +152,7 @@ describe('Start Guiding and Stop Guiding', () => {
     it('is off when the guiding gate is off', async () => {
         guiding = true;
         renderPanel({ mount: { disabled: false, reason: '' }, guiding: { disabled: true, reason: 'Ekos controls the guiding.' } });
-        await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('guiding:status', {}));
+        await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('observatory:get_active_telescope', {}));
         expect(button('Start Guiding').disabled).toBe(true);
         expect(button('Stop Guiding').disabled).toBe(true);
         fireEvent.click(button('Stop Guiding'));

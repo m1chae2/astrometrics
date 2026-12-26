@@ -1,6 +1,6 @@
 # Monitoring, control and planning
 
-An observing night has three parts: running the equipment, deciding what to image, and judging how the night went. The observatory library watches and commands the telescope and cameras, plans the night, and measures how the equipment did so that the next night can be better. An observation is one target, planned and photographed: which filters, how long each exposure lasts, how many frames, how the camera is framed, and which frames came in. An observation package is the ordered list of observations for one night. This page explains monitoring the equipment, controlling it, planning a night, and the performance of the equipment.
+An observing night has three parts: running the equipment, deciding what to image, and judging how the night went. The observatory library watches and commands the telescope and cameras, plans the night, and measures how the equipment did so that the next night can be better. An observation is one target, planned and photographed: which filters, how long each exposure lasts, how many frames, how the camera is framed, and which frames came in. An observation schedule is the ordered list of observations for one night. This page explains monitoring the equipment, controlling it, planning a night, and the performance of the equipment.
 
 ## Monitoring
 
@@ -22,7 +22,7 @@ The app starts in Safe Mode, in which it only monitors and computes. To let the 
 
 ### Running the equipment
 
-Control commands and reads the devices. The library points and parks the mount, corrects pointing by matching images to a star catalog, takes exposures, turns the filter wheel, moves the focuser and reads guiding. It runs the observations of a night's package and copies frames from the telescope computer into the library.
+Control commands and reads the devices. The library points and parks the mount, corrects pointing by matching images to a star catalog, takes exposures, turns the filter wheel, moves the focuser and reads guiding. It runs the observations of a night's schedule and copies frames from the telescope computer into the library.
 
 In the desktop app, these steps are on the Observatory Manager and the Observation Manager:
 
@@ -38,8 +38,8 @@ In the desktop app, these steps are on the Observatory Manager and the Observati
 - `Wayfinder()` opens the observatory library. While the app is open, control the telescope through `app.wayfinder` instead ([Working with the running app](../api/using_the_libraries.md#working-with-the-running-app)).
 - {py:meth}`wayfinder.observatory.get_status(parts=["mount"]) <wayfindinglib.api.observatory.observatory.Observatory.get_status>` reads what the equipment is doing. Leave `parts` out to read everything.
 - `wayfinder.observatory` also holds the commands, in six groups: `mount`, `imaging`, `guiding`, `safety`, `equipment` and `remote`.
-- {py:meth}`wayfinder.observatory.equipment.update_settings <wayfindinglib.api.observatory.equipment.EquipmentControl.update_settings>` changes the pointing limits, the meridian flip and the blocked parts of the sky.
-- {py:meth}`wayfinder.observatory.run(package) <wayfindinglib.api.observatory.observatory.Observatory.run>` takes the observations of tonight's package. When KStars is open on the telescope computer, its scheduler takes the night, so the night goes on if the connection drops, and the call returns as soon as the telescope has the plan. `wayfinder.observatory.pause()` holds the night after the current picture, `wayfinder.observatory.skip()` ends the current target and goes on with the next, `wayfinder.observatory.stop()` ends the night at once, and `stop(park=True)` also parks the telescope.
+- {py:meth}`wayfinder.observatory.equipment.update_settings <wayfindinglib.api.observatory.equipment.EquipmentControl.update_settings>` changes the pointing limits and the blocked parts of the sky. The meridian flip is set in Ekos.
+- {py:meth}`wayfinder.observatory.start(schedule) <wayfindinglib.api.observatory.observatory.Observatory.start>` takes the observations of tonight's schedule. When KStars is open on the telescope computer, its scheduler takes the night, so the night goes on if the connection drops, and the call returns as soon as the telescope has the plan. `wayfinder.observatory.pause()` holds the night after the current picture, `wayfinder.observatory.skip()` ends the current target and goes on with the next, `wayfinder.observatory.stop()` ends the night at once, and `stop(park=True)` also parks the telescope.
 - The [telescope control notebook](../notebooks/wayfinding/control/telescope_control.ipynb) runs these calls.
 :::
 
@@ -49,7 +49,7 @@ Planning decides what to image and when. A target name is looked up in the libra
 
 Noise has two parts. Random noise falls as exposure time is added: four times the exposure halves it. The other part is the same in every frame, so more time does not remove it. The library compares the noise of a stack with the noise its frames should give, and the excess is the part that stays. When that part is large, more time barely helps, and the advice is to check the [flats and darks](../basics/images_and_calibration.md#calibration-frames). When it is not known, the forecast is marked as the best case. Only stacks made with the setup in use count. Stars are left out, and so are targets that are too low that night or planned already.
 
-A night has one package, and a target may be in it more than once.
+A night has one schedule, and a target may be in it more than once.
 
 In the desktop app, click Add Target in the Observations panel of the Observation Manager and select the target. In the Image Planner, set Type, Count, Filter, Exposure and Delay, the pause between frames, then click Add to List for each filter or exposure length. Add places the observation in the Observation Schedule, where cards can be dragged into order. An observation is complete when every planned frame has arrived and was kept. When Ekos photographs a target without a plan, that night gets an observation too.
 
@@ -59,7 +59,7 @@ In the desktop app, click Add Target in the Observations panel of the Observatio
 - {py:meth}`wayfinder.planner.sky.get_visibility([target], until=...) <wayfindinglib.api.planner.sky.PlannerSky.get_visibility>` reports when a target is above the horizon and within the telescope's altitude limits.
 - {py:meth}`wayfinder.planner.suggest(night) <wayfindinglib.api.planner.Planner.suggest>` suggests what to photograph, and groups what fits into the night.
 - {py:class}`wayfinder.planner.observations <wayfindinglib.api.planner.observations.PlannerObservations>` plans targets and lists what was planned and photographed.
-- {py:class}`wayfinder.planner.packages <wayfindinglib.api.planner.packages.PlannerPackages>` puts observations in the package of a night.
+- {py:class}`wayfinder.planner.schedules <wayfindinglib.api.planner.schedules.PlannerSchedules>` puts observations in the schedule of a night.
 :::
 
 ## Equipment performance
@@ -75,7 +75,7 @@ The performance of a night says how the equipment did: how well the mount was gu
 
 ## Results
 
-Control produces status for the mount, camera, guiding and safety, and the frames of each capture run. Planning produces observations, packages, visibility reports and suggestions. The performance of the equipment is worked out for each night and each observation.
+Control produces status for the mount, camera, guiding and safety, and the frames of each capture run. Planning produces observations, schedules, visibility reports and suggestions. The performance of the equipment is worked out for each night and each observation.
 
 ## Summary
 

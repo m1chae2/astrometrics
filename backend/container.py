@@ -37,6 +37,13 @@ class Container:
     dependencies are properly wired and shared across the application.
     """
 
+    def _plan_written_by_a_script(self) -> None:
+        """Have the session and every app read the plan again."""
+        if self.target_imaging_executor is not None:
+            self.target_imaging_executor.note_plan_changed()
+        if self.plan_service is not None:
+            self.plan_service.announce_read_again()
+
     def __init__(self) -> None:
         """Start with every service unset; `init_resources` builds them."""
         # Core Infrastructure
@@ -65,6 +72,7 @@ class Container:
         self.phone_access_service = None
         self.app_selection_service = None
         self.settings_service = None
+        self.location_service = None
         self.observatory_source_service = None
         self.equipment_service = None
         self.documentation_service = None
@@ -86,6 +94,15 @@ class Container:
         self.stellar_service = None
 
         self.initialized = False
+
+    def _forget_site_answers(self) -> None:
+        """Drop what was worked out for the old observatory site."""
+        if self.plan_service:
+            self.plan_service.forget_kept_reads()
+        if self.stellar_service:
+            self.stellar_service.forget_site_answers()
+        if self.suggestion_refresh_worker:
+            self.suggestion_refresh_worker.request(None)
 
     def init_resources(self) -> None:
         """Initialize all resources.
@@ -259,7 +276,15 @@ class Container:
         self.settings_service = SettingsService(
             self.config_service,
             configurations=self.astrometrics.equipment,
+            is_session_locked=lambda: bool(
+                self.target_imaging_executor and self.target_imaging_executor.is_locked()
+            ),
+            on_site_changed=self._forget_site_answers,
         )
+
+        from backend.services.infrastructure.location_service import LocationService
+
+        self.location_service = LocationService()
 
         # 4. Initialize Infrastructure Services
         from backend.services.infrastructure.socket_manager import SocketManager
@@ -348,6 +373,7 @@ class Container:
             self.astrometrics,
             self.wayfinder,
             announce=self.astrometrics_service.broadcast_library_changed,
+            on_plan_write=self._plan_written_by_a_script,
         )
         self.quality_measurement_service = QualityMeasurementService(
             astrometrics=self.astrometrics,

@@ -52,17 +52,3 @@ export async function captureGuideFrame(exposure: number, gain?: number): Promis
         return false;
     }
 }
-
-/**
- * Fetches the current autoguider tracking status and error drift history.
- * @return Mapped status and history payload.
- */
-export async function fetchGuidingStatus(): Promise<Record<string, unknown>> {
-    try {
-        const data = await callBackend("guiding:status", {});
-        return (data as Record<string, unknown>) || {};
-    } catch {
-        // Suppress polling errors to avoid console spam.
-        return {};
-    }
-}

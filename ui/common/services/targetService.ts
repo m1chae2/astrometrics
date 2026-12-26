@@ -271,22 +271,6 @@ export interface FrameStat {
 }
 
 /**
- * Fetches aggregated frame statistics for a target.
- * @param targetId The identifier of the target.
- * @return List of frame statistics.
- */
-export async function getFrameStats(targetId: string): Promise<FrameStat[]> {
-    try {
-        const data = await callBackend("target:get_frames", { target_id: targetId });
-        return (data as unknown as FrameStat[]) || [];
-    } catch (err) {
-        console.error(`Failed to fetch frames for ${targetId}`, err);
-        return [];
-    }
-}
-
-
-/**
  * Fetches the library targets above the horizon now, highest first.
  * @return Where each visible target is.
  */

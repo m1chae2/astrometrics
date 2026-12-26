@@ -37,4 +37,4 @@ Local times are changed to universal time. A damaged line is skipped, and the re
 ## Related pages
 
 - [Monitoring, control and planning](../../../documentation/observatory/planning_control_review.md)
-- [Session analysis](../../session_analysis/README.md)
+- [Session analysis](../../observatory/performance/README.md)

@@ -40,13 +40,12 @@ HARDWARE_DRIVER_PACKAGES = (
 
 CONTROL_PACKAGES = (
     *HARDWARE_DRIVER_PACKAGES,
-    "wayfindinglib.tasks.control_tasks",
-    "wayfindinglib.session_analysis",
+    "wayfindinglib.observatory",
     "wayfindinglib.api.observatory",
 )
 """Every module group of the Control layer."""
 
-EXECUTION_PACKAGES = ("wayfindinglib.tasks.execution_tasks",)
+EXECUTION_PACKAGES = ("wayfindinglib.observation.execution",)
 """Every module group of the Execution layer."""
 
 _PREAMBLE = """

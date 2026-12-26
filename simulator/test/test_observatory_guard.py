@@ -224,7 +224,7 @@ def test_the_offline_world_names_no_telescope(world: dict, monkeypatch: pytest.M
     assert 'auto_download = "false"' in text
     assert (world["root"] / "standin" / "bin" / "ssh").is_symlink()
     environment = observatory_module.offline_environment(world["root"])
-    assert environment["ASTROMETRICS_STANDIN_SSH_MODE"] == "refuse"
+    assert (world["root"] / "standin" / "bin" / "ssh").resolve() == observatory_module.REFUSING_SSH_SCRIPT
     assert environment["PATH"].startswith(str(world["root"] / "standin" / "bin"))
     bad = text.replace('hostname = "localhost"', 'hostname = "stellarmate.local"')
     with pytest.raises(GuardError, match="stellarmate"):

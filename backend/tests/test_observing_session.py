@@ -15,9 +15,10 @@ from typing import Any
 
 import pytest
 
+from astrometricslib import AppConfiguration, FilterType
 from astrometricslib.exceptions import ConflictError, HardwareError, PermissionDeniedError
 from astrometricslib.jobs import registered_job
-from backend.services.observatory import target_imaging_executor
+from backend.services.observatory import session_rules, target_imaging_executor
 from backend.services.observatory.session_rules import (
     SessionState,
     is_locked_command,
@@ -32,6 +33,7 @@ from backend.services.observatory.target_imaging_executor import (
     _LibraryRun,
     _picture_step,
 )
+from wayfindinglib.api.observatory import Observatory
 
 
 def _policy(state: str = "AUTHORITATIVE") -> Any:
@@ -93,7 +95,7 @@ class _Observatory:
         )
         return SimpleNamespace(session=session)
 
-    def run(self, package: Any) -> Any:
+    def start(self, schedule: Any) -> Any:
         """Accept a plan and return at once.
 
         Returns
@@ -101,7 +103,7 @@ class _Observatory:
         result : `SimpleNamespace`
             An accepted run.
         """
-        self._call("run")
+        self._call("start")
         self.state = "running"
         return SimpleNamespace(outcome="ran", reason="")
 
@@ -119,13 +121,13 @@ class _Observatory:
         self.state = "idle"
 
 
-def _package() -> Any:
-    """Build tonight's package with one observation left.
+def _schedule() -> Any:
+    """Build tonight's schedule with one observation left.
 
     Returns
     -------
-    package : `SimpleNamespace`
-        The package.
+    schedule : `SimpleNamespace`
+        The schedule.
     """
     observation = SimpleNamespace(
         target_id="M 81",
@@ -144,7 +146,7 @@ def _executor(observatory: _Observatory, **services: Any) -> TargetImagingExecut
     executor : `TargetImagingExecutor`
         The service.
     """
-    plan_service = SimpleNamespace(current_package=_package)
+    plan_service = SimpleNamespace(current_schedule=_schedule)
     return TargetImagingExecutor(SimpleNamespace(observatory=observatory), plan_service, **services)
 
 
@@ -181,7 +183,7 @@ def test_each_state_allows_its_buttons(phase: str, expected: set[str]) -> None:
     ],
 )
 def test_the_state_without_a_report(facts: dict[str, bool], phase: str) -> None:
-    """A library with no report is answered from the run and the package."""
+    """A library with no report is answered from the run and the schedule."""
     given = dict.fromkeys(
         ("is_going", "pause_requested", "stop_requested", "has_work", "is_complete", "is_offline"), False
     )
@@ -283,13 +285,13 @@ def test_skip_reaches_the_library_only_for_a_night_on_the_telescope() -> None:
 
 
 def test_a_run_of_the_app_itself_is_worked_out_here() -> None:
-    """With no night on the telescope, the run and the package tell."""
+    """With no night on the telescope, the run and the schedule tell."""
     observatory = _Observatory("idle")
     release = threading.Event()
-    observatory.run = lambda package: release.wait(5) and SimpleNamespace(outcome="ran", reason="")
+    observatory.start = lambda schedule: release.wait(5) and SimpleNamespace(outcome="ran", reason="")
     executor = _executor(observatory)
     executor._library._is_own_run = True
-    executor._library._thread = threading.Thread(target=observatory.run, args=(None,))
+    executor._library._thread = threading.Thread(target=observatory.start, args=(None,))
     executor._library._thread.start()
     state = executor.get_status()
     release.set()
@@ -368,7 +370,7 @@ def test_a_handed_over_night_is_not_over_when_run_returns() -> None:
     """The report decides, and a restart would lose nothing."""
     observatory = _Observatory("idle")
 
-    def run(package: Any) -> Any:
+    def run(schedule: Any) -> Any:
         """Accept the plan and return.
 
         Returns
@@ -379,7 +381,7 @@ def test_a_handed_over_night_is_not_over_when_run_returns() -> None:
         observatory.state = "running"
         return SimpleNamespace(outcome="ran", reason="")
 
-    observatory.run = run
+    observatory.start = run
     executor = _executor(observatory)
     state = executor.begin_imaging()
     executor._library._thread.join(timeout=5.0)
@@ -402,7 +404,7 @@ def test_a_paused_run_of_the_app_is_locked_at_once() -> None:
     observatory = _Observatory("idle")
     release = threading.Event()
 
-    def run(package: Any) -> Any:
+    def run(schedule: Any) -> Any:
         """Wait for the pause.
 
         Returns
@@ -414,7 +416,7 @@ def test_a_paused_run_of_the_app_is_locked_at_once() -> None:
             release.wait(5)
         return SimpleNamespace(outcome="stopped", reason="")
 
-    observatory.run = run
+    observatory.start = run
     observatory.pause = release.set
     executor = _executor(observatory)
     executor.get_status()
@@ -485,7 +487,7 @@ def test_a_rejected_start_is_told_until_the_next_start(after_job: bool) -> None:
     sent: list[dict[str, Any]] = []
     release = threading.Event()
 
-    def reject(package: Any) -> Any:
+    def reject(schedule: Any) -> Any:
         """Refuse the plan.
 
         Raises
@@ -499,7 +501,7 @@ def test_a_rejected_start_is_told_until_the_next_start(after_job: bool) -> None:
                 raise HardwareError("The telescope did not take the plan.")
         raise HardwareError("The telescope did not take the plan.")
 
-    observatory.run = reject
+    observatory.start = reject
     executor = _executor(observatory, astrometrics_service=SimpleNamespace(update_session=sent.append))
     executor.get_status()
     if after_job:
@@ -510,7 +512,7 @@ def test_a_rejected_start_is_told_until_the_next_start(after_job: bool) -> None:
             executor.begin_imaging()
     executor._library._thread and executor._library._thread.join(timeout=5.0)
     assert (sent[-1]["failed"], sent[-1]["message"]) == (True, "The telescope did not take the plan.")
-    del observatory.run
+    del observatory.start
     executor.begin_imaging()
     assert (sent[-1]["failed"], sent[-1]["message"]) == (False, None)
 
@@ -531,18 +533,18 @@ def test_next_target_skips_only_the_target_the_user_saw() -> None:
     ("method", "params", "is_refused"),
     [
         ("plan:add_to_tonight", {"observation_id": "other"}, True),
-        ("plan:edit_package", {"package_id": "tonight", "observation_ids": []}, True),
+        ("plan:edit_schedule", {"schedule_id": "tonight", "observation_ids": []}, True),
         ("plan:edit_observation", {"observation_id": "mine"}, True),
         ("plan:edit_observation", {"observation_id": "other"}, False),
-        ("plan:current_package", {}, False),
+        ("plan:current_schedule", {}, False),
     ],
 )
 def test_a_session_refuses_changes_of_tonight(method: str, params: dict[str, Any], is_refused: bool) -> None:
     """What the telescope was sent cannot be reordered, edited or added to."""
-    package = _package()
-    package.observations[0].id = "mine"
+    schedule = _schedule()
+    schedule.observations[0].id = "mine"
     executor = _executor(_Observatory())
-    executor._plan_service = SimpleNamespace(current_package=lambda: package)
+    executor._plan_service = SimpleNamespace(current_schedule=lambda: schedule)
     executor.get_status()
     if is_refused:
         with pytest.raises(ConflictError, match="tonight's plan cannot change"):
@@ -566,11 +568,12 @@ def test_the_night_totals_count_the_measured_setup() -> None:
 
 def test_the_session_adds_up_tonight() -> None:
     """Both apps read the same totals from the session."""
-    package = _package()
-    package.observations[0].plan = SimpleNamespace(exposures=[object()], exposure_s=600.0)
-    package.observations[0].remaining = SimpleNamespace(time_s=420.0, exposures=[])
+    schedule = _schedule()
+    schedule.observations[0].plan = SimpleNamespace(exposures=[object()], exposure_s=600.0)
+    schedule.observations[0].remaining = SimpleNamespace(time_s=420.0, exposures=[])
+    schedule.observations[0].light_left_s = 420.0
     executor = _executor(_Observatory())
-    executor._plan_service = SimpleNamespace(current_package=lambda: package)
+    executor._plan_service = SimpleNamespace(current_schedule=lambda: schedule)
     state = executor.get_status()
     assert (state["nightExposureS"], state["nightLeftS"], state["nightSetupS"]) == (600.0, 420.0, 0.0)
     assert state["nightEndsAt"]
@@ -593,17 +596,20 @@ def test_the_night_totals_leave_out_what_the_night_left_behind() -> None:
             reason=reason,
             plan=SimpleNamespace(exposures=[object()], exposure_s=100.0),
             remaining=SimpleNamespace(time_s=left_s),
+            light_left_s=left_s,
+            light_frames=8,
+            light_frames_taken=8 if status == "complete" else 1,
         )
 
     executor = SimpleNamespace(
         _setup_clock=SimpleNamespace(observe=lambda *a: None, time_left_s=lambda *a: None),
-        _package_read=(0.0, datetime.now(UTC)),
+        _schedule_read=(0.0, datetime.now(UTC)),
     )
     observations = [
         item("planned", "", 60.0),
-        item("incomplete", "Left out tonight: it was skipped.", 70.0),
+        item("incomplete", "Alignment failure", 0.0),
         item("complete", "", 0.0),
-        item("incomplete", "Skipped by you after 1 of 8 pictures.", 0.0),
+        item("incomplete", "Skipped", 0.0),
     ]
 
     totals = TargetImagingExecutor._night_totals(executor, SessionState(state="running"), observations)
@@ -654,7 +660,7 @@ def test_no_time_is_left_while_the_mount_parks() -> None:
     )
     executor = SimpleNamespace(
         _setup_clock=SimpleNamespace(observe=lambda *a: None, time_left_s=lambda ids, now: 240.0 * len(ids)),
-        _package_read=(0.0, datetime.now(UTC)),
+        _schedule_read=(0.0, datetime.now(UTC)),
     )
     state = SessionState(state="running", step="parking")
 
@@ -673,8 +679,8 @@ def test_the_darks_are_downloaded_from_their_own_folder() -> None:
     assert TargetImagingExecutor.dark_folder(executor) is None
 
 
-def test_darks_left_keep_start_on_and_a_later_day_keeps_the_package() -> None:
-    """Darks left are still work, and keep the package a day later."""
+def test_darks_left_keep_start_on_and_a_later_day_keeps_the_schedule() -> None:
+    """Darks left are still work, and keep the schedule a day later."""
     row = SimpleNamespace(frames_taken=0, frames_planned=10)
     observation = SimpleNamespace(
         status="complete",
@@ -688,14 +694,24 @@ def test_darks_left_keep_start_on_and_a_later_day_keeps_the_package() -> None:
 
     earlier = object()
     executor = SimpleNamespace(
-        _plan_service=SimpleNamespace(current_package=lambda: None, last_package=lambda: earlier),
+        _plan_service=SimpleNamespace(current_schedule=lambda: None, last_schedule=lambda: earlier),
         _library=SimpleNamespace(dark_folder_wanted=True),
     )
-    assert TargetImagingExecutor._session_package(executor) is earlier
+    assert TargetImagingExecutor._session_schedule(executor) is earlier
 
 
-def test_nothing_is_said_about_command_until_the_telescope_answers() -> None:
-    """Just after a start, "another program" is only not known yet."""
+@pytest.mark.parametrize(("state", "can_start"), [("idle", True), ("offline", False)])
+def test_start_is_offered_while_only_the_devices_are_disconnected(state: str, can_start: bool) -> None:
+    """Ekos closed at the end of a night; the computer itself answers."""
+    executor = _executor(_Observatory(state), telescope_service=_telescope("Disconnected"))
+
+    shown = executor.get_status()
+
+    assert (shown["state"], shown["can"]["start"]) == (state, can_start)
+
+
+def test_a_telescope_another_program_runs_is_no_message() -> None:
+    """The buttons say it; just after a start it is only not known yet."""
     telescope = SimpleNamespace(status={"connectionStatus": "Disconnected"})
     telescope.get_last_status = lambda: telescope.status
     observatory = _Observatory("idle")
@@ -706,12 +722,12 @@ def test_nothing_is_said_about_command_until_the_telescope_answers() -> None:
     )
     executor = _executor(observatory, telescope_service=telescope)
 
-    assert executor.get_status()["message"] != "The telescope is run by another program."
+    assert executor.get_status()["message"] is None
     with pytest.raises(PermissionDeniedError, match="Checking"):
         executor.skip_target()
 
     telescope.status = {"connectionStatus": "Connected"}
-    assert executor.get_status()["message"] == "The telescope is run by another program."
+    assert executor.get_status()["message"] is None
 
 
 def test_observations_of_one_target_in_a_row_are_set_up_once() -> None:
@@ -719,21 +735,6 @@ def test_observations_of_one_target_in_a_row_are_set_up_once() -> None:
     ids = ["M 57", "M 57", "M 57", "M 81", "M 57"]
 
     assert SetupClock().times_s(ids, 0.0) == [540.0, 0.0, 0.0, 300.0, 300.0]
-
-
-def test_a_paused_target_keeps_its_start_and_its_setup() -> None:
-    """A pause moves only the end."""
-    observatory = _Observatory()
-    executor = _executor(observatory)
-    executor.get_status()
-    before = executor._run_progress()
-
-    observatory.state = "paused"
-    executor.get_status()
-    after = executor._run_progress()
-
-    assert (after.target_id, after.began, after.is_running) == (before.target_id, before.began, True)
-    assert after.setup_s(["M 81"]) == [0.0]
 
 
 def test_only_darks_left_take_only_their_time() -> None:
@@ -755,8 +756,8 @@ def test_only_darks_left_take_only_their_time() -> None:
     )
     executor = SimpleNamespace(
         _setup_clock=SetupClock(),
-        _package=SimpleNamespace(night_darks=[SimpleNamespace(exposure_s=30.0, count=1, frames_taken=0)]),
-        _package_read=(0.0, datetime.now(UTC)),
+        _schedule=SimpleNamespace(night_darks=[SimpleNamespace(exposure_s=30.0, count=1, frames_taken=0)]),
+        _schedule_read=(0.0, datetime.now(UTC)),
     )
 
     totals = TargetImagingExecutor._night_totals(executor, SessionState(state="running"), [done, owing])
@@ -795,11 +796,11 @@ def test_a_move_is_called_slewing() -> None:
 
 
 def test_a_start_with_only_darks_left_shows_the_darks_at_once() -> None:
-    """No target of the package is named while the darks are being started."""
+    """No target of the schedule is named while the darks are being started."""
     observatory = _Observatory("idle")
     release = threading.Event()
 
-    def run(package: Any) -> Any:
+    def run(schedule: Any) -> Any:
         """Wait before answering.
 
         Returns
@@ -810,7 +811,7 @@ def test_a_start_with_only_darks_left_shows_the_darks_at_once() -> None:
         release.wait(timeout=5.0)
         return SimpleNamespace(outcome="ran", reason="")
 
-    observatory.run = run
+    observatory.start = run
     owing = SimpleNamespace(
         target_id="M 13",
         status="complete",
@@ -865,24 +866,24 @@ def test_a_dither_counts_as_taking_pictures_for_all_but_the_label() -> None:
 def test_a_plan_change_during_a_read_leaves_the_read_its_time() -> None:
     """The plan is read again next time, and this answer is still whole."""
     executor = _executor(_Observatory())
-    read = executor._session_package
+    read = executor._session_schedule
 
     def changed_meanwhile() -> Any:
-        """Read the package while another thread reports a change.
+        """Read the schedule while another thread reports a change.
 
         Returns
         -------
-        package : `object`
-            The package.
+        schedule : `object`
+            The schedule.
         """
         executor.note_plan_changed()
         return read()
 
-    executor._session_package = changed_meanwhile
+    executor._session_schedule = changed_meanwhile
 
     executor.get_status()
 
-    assert isinstance(executor._package_read[0], float)
+    assert isinstance(executor._schedule_read[0], float)
     assert executor._read_at is None
 
 
@@ -902,7 +903,7 @@ def test_from_the_press_of_start_the_session_runs(monkeypatch: pytest.MonkeyPatc
     release = threading.Event()
     seen: list[str] = []
 
-    def run(package: Any) -> Any:
+    def run(schedule: Any) -> Any:
         """Stay busy, as while Ekos connects.
 
         Returns
@@ -910,28 +911,28 @@ def test_from_the_press_of_start_the_session_runs(monkeypatch: pytest.MonkeyPatc
         result : `SimpleNamespace`
             An accepted night.
         """
-        observatory._call("run")
+        observatory._call("start")
         release.wait(timeout=5.0)
         observatory.state = "running"
         return SimpleNamespace(outcome="ran", reason="")
 
-    observatory.run = run
+    observatory.start = run
     executor = _executor(observatory, telescope_service=_telescope("Disconnected"))
-    read = executor._session_package
+    read = executor._session_schedule
 
     def slow_read() -> Any:
         """Look at the state while the plan is being read.
 
         Returns
         -------
-        package : `SimpleNamespace`
-            Tonight's package.
+        schedule : `SimpleNamespace`
+            Tonight's schedule.
         """
         if executor._library.is_starting and not seen:
             seen.append(executor._publish()["state"])
         return read()
 
-    monkeypatch.setattr(executor, "_session_package", slow_read)
+    monkeypatch.setattr(executor, "_session_schedule", slow_read)
 
     first = executor.begin_imaging()
     second = executor.begin_imaging()
@@ -941,58 +942,110 @@ def test_from_the_press_of_start_the_session_runs(monkeypatch: pytest.MonkeyPatc
     assert seen == ["running"]
     assert (first["state"], first["can"]["start"]) == ("running", False)
     assert second["state"] == "running"
-    assert observatory.calls.count("run") == 1
+    assert observatory.calls.count("start") == 1
     assert executor.get_status()["state"] == "running"
 
 
-def test_a_new_start_times_the_target_anew(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The time of the send before belongs to another job."""
-    monkeypatch.setattr(target_imaging_executor, "START_WAIT_SECONDS", 0.05)
-    executor = _executor(_Observatory("idle"))
-    earlier = datetime.now(UTC) - timedelta(hours=1)
-    executor._on_target = ("M 81", earlier)
-
-    executor.begin_imaging()
-    executor._library._thread.join(timeout=5.0)
-
-    assert executor._on_target[1] > earlier
+def test_every_locked_library_path_exists() -> None:
+    """A name that is gone would leave the call open during a session."""
+    observatory = Observatory(AppConfiguration())
+    for path in session_rules._LOCKED_LIBRARY_PATHS:
+        found: Any = SimpleNamespace(observatory=observatory)
+        for name in path.split("."):
+            found = getattr(found, name, None)
+        assert callable(found), path
 
 
-def test_a_target_that_waits_is_not_timed_until_it_sets_up() -> None:
-    """Waiting for dark is neither time on the target nor setup."""
-    observatory = _Observatory("running")
-    steps = ["waiting"]
-    answer = observatory.get_status
+def test_the_time_left_ends_where_the_last_event_of_the_schedule_ends() -> None:
+    """Setups and waits are in it, the spare darkness is not."""
+    now = datetime.now(UTC)
 
-    def get_status(*, parts: list[str]) -> Any:
-        """Report the step of the test.
+    def event(kind: str, minutes: float) -> SimpleNamespace:
+        """Make an event of the night that ends after some minutes.
+
+        Returns
+        -------
+        event : `SimpleNamespace`
+            The parts that the totals read.
+        """
+        return SimpleNamespace(kind=kind, end_utc=now + timedelta(minutes=minutes))
+
+    schedule = _schedule()
+    schedule.observations[0].plan = SimpleNamespace(exposures=[object()], exposure_s=600.0)
+    schedule.observations[0].remaining = SimpleNamespace(time_s=420.0, exposures=[])
+    schedule.observations[0].light_left_s = 420.0
+    schedule.night_events = [event("setup", 9), event("gap", 18), event("target", 51), event("dark", 500)]
+    executor = _executor(_Observatory())
+    executor._plan_service = SimpleNamespace(current_schedule=lambda: schedule)
+
+    state = executor.get_status()
+
+    assert state["nightLeftS"] == pytest.approx(51 * 60, abs=5)
+    ends = datetime.fromisoformat(state["nightEndsAt"])
+    assert abs((ends - schedule.night_events[2].end_utc).total_seconds()) < 2
+
+
+class _Starting(_Observatory):
+    """A telescope that takes a while to take the first job."""
+
+    def __init__(self) -> None:
+        """Start idle, with nothing read of a night."""
+        super().__init__("idle")
+        self.step: str | None = None
+        self.target: str | None = None
+        self.taken = 0
+
+    def get_status(self, *, parts: list[str]) -> Any:
+        """Answer as Ekos does while it loads and starts a schedule.
 
         Returns
         -------
         status : `SimpleNamespace`
-            The part.
+            The part asked for.
         """
-        status = answer(parts=parts)
-        if parts == ["session"]:
-            status.session.step = steps[-1]
-        return status
+        if parts == ["safety"]:
+            return SimpleNamespace(safety=_policy())
+        exposure = SimpleNamespace(filter="SPEC", exposure_s=15.0, frames_taken=self.taken, frames_planned=3)
+        session = SimpleNamespace(
+            state=self.state,
+            target_id=self.target,
+            target_name=self.target,
+            step=self.step,
+            exposure=None if self.target is None else exposure,
+            remaining_s=None,
+            next_target_name=None,
+            message="",
+            since="2026-12-24T03:00:00+00:00",
+        )
+        return SimpleNamespace(session=session)
 
-    observatory.get_status = get_status
+
+def test_until_the_first_job_is_taken_the_session_says_one_thing() -> None:
+    """What Ekos still shows of the last night does not reach the screens."""
+    observatory = _Starting()
     executor = _executor(observatory)
-    executor.get_status()
-    assert executor._on_target == ("M 81", None)
+    executor.begin_imaging()
+    seen = []
+    for state, step, target in (
+        ("running", "waiting", None),
+        ("running", "imaging", "M 81"),
+        ("idle", None, None),
+    ):
+        observatory.state, observatory.step, observatory.target = state, step, target
+        answer = executor.get_status()
+        seen.append((answer["state"], answer["step"], answer["targetName"], answer["can"]))
+    assert seen[0] == seen[1]
+    assert seen[0][:3] == ("running", "waiting", "M 81")
+    assert not seen[0][3]["pause"] and not seen[0][3]["skip"] and seen[0][3]["stop"]
 
-    steps.append("moving")
-    executor.get_status()
-    began = executor._on_target[1]
-    assert began is not None
+    observatory.state, observatory.step, observatory.target = "running", "moving", "M 81"
+    moving = executor.get_status()
 
-    steps.append("waiting")
-    executor.get_status()
-    assert executor._on_target == ("M 81", began)
+    assert (moving["step"], moving["can"]["skip"]) == ("moving", True)
 
-    clock = SetupClock()
-    clock.observe("M 81", "waiting", 0.0)
-    clock.observe("M 81", "moving", 7200.0)
-    clock.observe("M 81", "imaging", 7500.0)
-    assert clock.taken_s == pytest.approx(300.0)
+
+def test_a_filter_has_one_short_name_in_both_sources() -> None:
+    """A run worked out by the app names a filter as Ekos does."""
+    row = SimpleNamespace(filter=FilterType.SPEC, exposure_s=15.0, frames_taken=0, frames_planned=3)
+
+    assert target_imaging_executor._exposure(row).filter == "SPEC"

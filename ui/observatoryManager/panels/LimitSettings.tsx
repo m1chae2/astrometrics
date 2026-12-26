@@ -4,7 +4,7 @@
  * the Telescope Control panel. It shows the active telescope's saved limits and saves changes
  * through the library. The limits sit on two tabs: "Altitude" (the
  * altitude window) and "Hour angle" (the hour angle limit and the
- * meridian flip point). An empty limit field means no limit. An empty altitude is saved as -90 or 90; an empty
+ * meridian flip point, which is set in Ekos and only shown here). An empty limit field means no limit. An empty altitude is saved as -90 or 90; an empty
  * hour angle turns that limit off.
  * Both tabs share one form and one Apply button. The form fills in when the read arrives. "Apply safety limits"
  * is at the bottom of the tab. It is enabled only when something changed, and,
@@ -39,7 +39,6 @@ export interface LimitFormValues {
     minimumAltitude: string;
     maximumAltitude: string;
     maximumHourAngle: string;
-    flipHourAngle: string;
     /** The limit fields that hold text the browser cannot read as a number, such as "3e". It reports those as empty. */
     unreadable?: Partial<Record<LimitField, boolean>>;
 }
@@ -65,7 +64,6 @@ function formValuesFromTelescope(telescope: Telescope): LimitFormValues {
         minimumAltitude: altitudeText(telescope.min_altitude_deg, NO_MINIMUM_DEG),
         maximumAltitude: altitudeText(telescope.max_altitude_deg, NO_MAXIMUM_DEG),
         maximumHourAngle: telescope.hour_angle_limits_enabled ? String(telescope.max_hour_angle_hours) : '',
-        flipHourAngle: String(telescope.flip_hour_angle_deg ?? 0),
     };
 }
 
@@ -84,21 +82,15 @@ function limitsFromFormValues(values: LimitFormValues): Record<string, number | 
         max_altitude_deg: maximum === '' ? NO_MAXIMUM_DEG : Number(maximum),
         hour_angle_limits_enabled: hourAngle !== '',
         ...(hourAngle === '' ? {} : { max_hour_angle_hours: Number(hourAngle) }),
-        flip_hour_angle_deg: Number(values.flipHourAngle),
     };
 }
 
 /**
- * Says what is wrong with the form, if anything. The limit fields may be empty; the meridian flip
- * may not.
+ * Says what is wrong with the form, if anything. The limit fields may be empty.
  * @param values The form values.
  * @return The line to show, or null when the form can be saved.
  */
 function formProblem(values: LimitFormValues): string | null {
-    const flip = values.flipHourAngle;
-    if (flip.trim() === '' || !Number.isFinite(Number(flip))) {
-        return 'Enter a number for the meridian flip.';
-    }
     if (Object.values(values.unreadable ?? {}).some(Boolean)) {
         return 'Enter a number, or leave the field empty for no limit.';
     }
@@ -342,8 +334,8 @@ export const LimitSettings: React.FC<LimitSettingsProps> = ({ form, group, disab
                                     width="short"
                                     size="small"
                                     centered
-                                    value={values.flipHourAngle}
-                                    onChange={(event) => update({ flipHourAngle: event.target.value })}
+                                    value={telescope.flip_hour_angle_deg ?? 0}
+                                    readOnly
                                     disabled={disabled}
                                     {...unavailable}
                                 />

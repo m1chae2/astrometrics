@@ -34,6 +34,15 @@ const ROWS: {
     },
 ];
 
+/** The words for the library's check of a picture. An unknown one is not shown. */
+const VERDICT_WORDS: Record<string, string> = {
+    good: 'Good',
+    clouded: 'Clouds',
+    trailed: 'Trailed',
+    out_of_focus: 'Out of focus',
+    drifting: 'Drifting',
+};
+
 /**
  * Shows the quality of one picture.
  * @param props ``picture`` is the file of the picture in Last Image, or null before there is one.
@@ -68,6 +77,7 @@ export const ImageQualityPanel: React.FC<{ picture: string | null }> = ({ pictur
     }, [isMissing, picture, refetch]);
     // Values of another picture never stand beside this one.
     const quality = data && data.path === picture ? data : null;
+    const verdictWord = VERDICT_WORDS[quality?.verdict ?? ''];
 
     return (
         <SectionPanel
@@ -75,8 +85,8 @@ export const ImageQualityPanel: React.FC<{ picture: string | null }> = ({ pictur
             className="image-quality"
             headerContent={(
                 <span className="image-quality__verdict">
-                    {quality?.verdict && (
-                        <StatusChip status={quality.verdict === 'Good' ? 'ok' : 'warning'} label={quality.verdict} />
+                    {verdictWord && (
+                        <StatusChip status={quality?.verdict === 'good' ? 'ok' : 'warning'} label={verdictWord} />
                     )}
                 </span>
             )}

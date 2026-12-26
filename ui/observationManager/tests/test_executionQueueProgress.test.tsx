@@ -14,7 +14,7 @@ import { formatTotalTime } from '../ImagingCard';
 import { isPlanFixed } from '../observationModel';
 import { beginImagingSession } from '../../common/services/sequencerService';
 import { emitToast } from '../../common/utils/emitToast';
-import { FilterType, FrameType, Observation, ObservationPackage } from '../../common/types/backendTypes';
+import { FilterType, FrameType, Observation, ObservationSchedule } from '../../common/types/backendTypes';
 
 vi.mock('../../common/utils/emitToast', () => ({ emitToast: vi.fn() }));
 
@@ -35,6 +35,7 @@ vi.mock('../../common/context/AstrometricsContext', () => ({
 /** Builds an observation of tonight with some of its pictures captured. */
 const observation = (id: string, targetId: string, requested: number, captured: number, status: string, reason = ''): Observation => ({
     id, target_id: targetId, status, reason, night: '2026-10-25',
+    light_frames: requested, light_frames_taken: captured,
     plan: {
         exposures: [{ frameType: FrameType.LIGHT, filter: FilterType.L, count: requested, exposureS: 60 }],
         exposure_s: requested * 60,
@@ -52,7 +53,7 @@ const observations = [
     observation('e4', 'M 51', 5, 0, 'incomplete', 'Camera offline. 0 of 5 exposures were taken.'),
 ];
 
-const tonight: ObservationPackage = {
+const tonight: ObservationSchedule = {
     id: 's1', night: '2026-10-25', configuration_id: 'c', status: 'running', revision: 3, observations,
     checklist: [
         { itemId: 'c1', rule: 'flat_residual', label: 'Take new flats', createdAt: '2026-10-25T01:00:00Z' },
@@ -113,7 +114,7 @@ describe('ExecutionQueue progress', () => {
     });
 
     it('shows no progress bar for an observation that asks for no pictures of the sky', () => {
-        renderQueue({ tonight: { ...tonight, observations: [{ ...observations[1], plan: { exposures: [] } }] } });
+        renderQueue({ tonight: { ...tonight, observations: [{ ...observations[1], plan: { exposures: [] }, light_frames: 0 }] } });
         expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     });
 
@@ -344,12 +345,33 @@ describe('queue cards', () => {
             { frameType: FrameType.DARK, count: 20, exposureS: 300 },
         ];
         const item = {
-            ...observations[1], plan: { exposures: rows }, calibration_label: 'No darks or flats',
+            ...observations[1], plan: { exposures: rows }, calibration_label: 'No darks or flats', light_frames: 5,
         } as Observation;
         render(<ImagingCard observation={item} onRemove={vi.fn()} onEdit={vi.fn()} />);
         expect(screen.getByText('No darks/flats')).toBeInTheDocument();
         expect(screen.getByText('5 × 300 s L')).toBeInTheDocument();
         expect(screen.queryByText(/20 × 300/)).not.toBeInTheDocument();
         expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '0 of 5');
+    });
+});
+
+describe('ImagingCard count of pictures with a problem', () => {
+    const observation = (verdicts?: Record<string, number>) => ({
+        id: 'p1', target_id: 'M 81', status: 'running', frame_verdicts: verdicts,
+        plan: { exposures: [{ frameType: 'Light', filter: 'L', count: 10, exposureS: 60 }] },
+    }) as unknown as Observation;
+
+    it.each([
+        [{ good: 12, clouded: 3 }, '3 clouded'],
+        [{ out_of_focus: 1 }, '1 out of focus'],
+        [{ clouded: 3, drifting: 2 }, '5 with problems'],
+    ])('writes %o as "%s"', (verdicts, text) => {
+        render(<ImagingCard observation={observation(verdicts)} onRemove={vi.fn()} onEdit={vi.fn()} />);
+        expect(screen.getByText(text)).toHaveClass('queue-card__problems');
+    });
+
+    it.each<[Record<string, number> | undefined]>([[undefined], [{}], [{ good: 12 }]])('writes nothing on a good night (%o)', (verdicts) => {
+        const { container } = render(<ImagingCard observation={observation(verdicts)} onRemove={vi.fn()} onEdit={vi.fn()} />);
+        expect(container.querySelector('.queue-card__problems')).toBeNull();
     });
 });

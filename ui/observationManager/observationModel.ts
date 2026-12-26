@@ -7,7 +7,7 @@
  */
 import { BackendError } from '../common/services/backendError';
 import { SuggestionRefreshCounts } from '../common/queries/observationQueryKeys';
-import { CapturedFrames, DarkRow, DitherConfig, ExposureRequest, FrameType, RemainingTime, ObjectVisibility, Observation } from '../common/types/backendTypes';
+import { CapturedFrames, DarkRow, DitherConfig, ExposureRequest, FrameType, ObjectVisibility, Observation } from '../common/types/backendTypes';
 import { ObservableFields, observableText } from '../common/utils/observableText';
 import type { StatusChipStatus } from '../common/components/StatusChip';
 
@@ -124,29 +124,15 @@ export function statusDisplay(
 }
 
 /**
- * Counts the planned pictures of the sky, and how many of them are there. The library's count of
- * what is left includes pictures taken but not downloaded yet, so it is used when it is sent.
+ * Gives the planned pictures of the sky, and how many of them are there, as the library counts them.
+ * Calibration exposures are left out, because they never join the target.
  * @param observation The observation.
- * @return The two counts. Calibration exposures are left out, because they never join the target.
+ * @return The two counts.
  */
 export function pictureCounts(observation: Observation): { captured: number; requested: number } {
-    const { remaining } = observation;
-    if (remaining) {
-        // The rows are in plan order, so the plan tells which of them are pictures of the sky.
-        const lightRows = remaining.exposures.filter(
-            (_, index) => (observation.plan?.exposures?.[index]?.frameType ?? FrameType.LIGHT) === FrameType.LIGHT
-        );
-        return {
-            captured: lightRows.reduce((total, row) => total + Math.min(row.frames_taken, row.frames_planned), 0),
-            requested: lightRows.reduce((total, row) => total + row.frames_planned, 0),
-        };
-    }
-    const requested = (observation.plan?.exposures ?? [])
-        .filter((row) => row.frameType === FrameType.LIGHT)
-        .reduce((total, row) => total + row.count, 0);
-    // Null means nothing is left to take. An older backend leaves the field out.
-    if (remaining === null) return { captured: requested, requested };
-    const captured = Math.round((observation.captured?.planned_fraction ?? 0) * requested);
+    const requested = observation.light_frames ?? 0;
+    // Null means nothing is left to take: every picture is there.
+    const captured = observation.remaining === null ? requested : observation.light_frames_taken ?? 0;
     return { captured, requested };
 }
 
@@ -288,19 +274,11 @@ export function problemStatus(observation: Observation): 'error' | 'warning' {
 const isLightRow = (row: ExposureRequest) => (row.frameType ?? FrameType.LIGHT) === FrameType.LIGHT;
 
 /**
- * Adds up the time of the pictures of the sky: of the plan's exposures, or of what is left of them.
+ * Adds up the time the planned pictures of the sky expose.
  * @param exposures The plan's rows.
- * @param remaining What is left of each row, in the same order; left out for the whole plan.
  * @return The seconds.
  */
-export function lightSeconds(exposures: ExposureRequest[] | undefined, remaining?: RemainingTime | null): number {
-    if (remaining) {
-        return remaining.exposures.reduce((total, left, index) => {
-            const row = exposures?.[index];
-            return !row || isLightRow(row) ? total + left.time_s : total;
-        }, 0);
-    }
-    if (remaining === null) return 0;
+export function lightSeconds(exposures: ExposureRequest[] | undefined): number {
     return (exposures ?? []).filter(isLightRow).reduce((total, row) => total + row.count * row.exposureS, 0);
 }
 

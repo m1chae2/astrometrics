@@ -1,11 +1,11 @@
-"""Purpose: What the library stores of an observation and of a package.
+"""Purpose: What the library stores of an observation and of a schedule.
 
-Description: `StoredObservation` and `StoredPackage` are the rows of the
-tables ``observations`` and ``night_packages`` in ``wayfinding.db``. They hold
+Description: `StoredObservation` and `StoredSchedule` are the rows of the
+tables ``observations`` and ``night_schedules`` in ``wayfinding.db``. They hold
 only what cannot be worked out again: the plan, the user's choices, and when
 the app ran each observation. Which frames belong to an observation, how many
 there are and what its status is are worked out on every read
-(`wayfindinglib.analytics.frame_sharing` and `observation_reading`), so frames
+(`wayfindinglib.shared.frame_sharing` and `observation_reading`), so frames
 that arrive days later still count.
 
 `SuggestionRecord` is what the library keeps about a suggestion: the reason it
@@ -15,12 +15,12 @@ shows, the gain, and a code for the evidence.
 from datetime import UTC, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 from wayfindinglib.models.planning.observation import ObservationPlan
-from wayfindinglib.models.planning.observation_package import ChecklistItem, Fault, WeatherSample
+from wayfindinglib.models.planning.observation_schedule import ChecklistItem, Fault, WeatherSample
 
-__all__ = ["ObservationRun", "StoredObservation", "StoredPackage", "SuggestionRecord"]
+__all__ = ["ObservationRun", "StoredObservation", "StoredSchedule", "SuggestionRecord"]
 
 
 class ObservationRun(BaseModel):
@@ -81,7 +81,8 @@ class StoredObservation(BaseModel):
     id: str
     target_id: str
     configuration_id: str | None = None
-    package_id: str | None = None
+    # Read under its old name too.
+    schedule_id: str | None = Field(default=None, validation_alias=AliasChoices("schedule_id", "package_id"))
     night: str | None = None
     state: Literal["suggested", "dismissed", "planned"] = "planned"
     plan: ObservationPlan = Field(default_factory=ObservationPlan)
@@ -109,8 +110,8 @@ class StoredObservation(BaseModel):
     revision: int = Field(default=0, ge=0)
 
 
-class StoredPackage(BaseModel):
-    """One row of the table ``night_packages``."""
+class StoredSchedule(BaseModel):
+    """One row of the table ``night_schedules``."""
 
     id: str
     night: str

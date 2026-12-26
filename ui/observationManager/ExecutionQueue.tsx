@@ -7,7 +7,7 @@ import { liveCardId } from './liveCard';
 import { beforeTargets } from './nightEvents';
 import { darkLines, formatAsOfTime, plainMessage } from './observationModel';
 import type { ObservingSession } from '../common/hooks/useObservingSession';
-import { Observation, ObservationPackage } from '../common/types/backendTypes';
+import { Observation, ObservationSchedule } from '../common/types/backendTypes';
 import { SectionPanel } from '../common/components/SectionPanel';
 import { useAstrometrics } from '../common/context/AstrometricsContext';
 import { tellRefusal } from '../common/utils/sessionFailures';
@@ -27,7 +27,7 @@ const SCROLL_STEP_PX = 20;
 
 interface Props {
     /** Tonight's package, or null when none exists yet. */
-    tonight: ObservationPackage | null;
+    tonight: ObservationSchedule | null;
     /** When the package was read, in milliseconds since 1970. */
     readAt?: number;
     /** Takes an observation out of the package. */
@@ -120,7 +120,9 @@ export const ExecutionQueue: React.FC<Props> = ({
     const darks = tonight?.night_darks ?? [];
     /** What the session does with the darks: it names them "Darks". */
     let darkState: 'waiting' | 'taking' | null = null;
-    if (session?.targetName === 'Darks') darkState = session.state === 'paused' ? 'waiting' : 'taking';
+    const isDarks = session?.targetName === 'Darks';
+    // Named with nothing going on, the darks were not taken.
+    if (isDarks && session.state !== 'idle') darkState = session.state === 'paused' ? 'waiting' : 'taking';
     /** The id of the card under way, if any. None while the dark frames are taken. */
     const liveId = darkState ? undefined : liveCardId(observations, tonight?.night_events, session?.targetId);
     // Takes the plan's order, except while a card is being dragged. A change that was not saved takes
@@ -422,7 +424,7 @@ export const ExecutionQueue: React.FC<Props> = ({
                             taken={darks.reduce((total, row) => total + row.frames_taken, 0)}
                             asked={darks.reduce((total, row) => total + row.count, 0)}
                             state={darkState}
-                            isNotTaken={!!session?.message?.startsWith('The darks were not taken')}
+                            isNotTaken={isDarks && session.state === 'idle'}
                             isLocked={isLocked}
                             onRemove={() => onRemoveDarks?.()}
                         />

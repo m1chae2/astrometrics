@@ -18,7 +18,7 @@ const panel = (picture: string | null, queries: QueryClient) => (
 const values = () => screen.getAllByRole('definition').map((item) => item.textContent);
 
 const good = {
-    path: '/a.fits', verdict: 'Good', star_width_arcsec: 3.42, drift_px: 1.2,
+    path: '/a.fits', verdict: 'good', star_width_arcsec: 3.42, drift_px: 1.2,
     saturated_stars_percent: 11, saturated_stars_is_off: true, camera_noise_percent: null,
 };
 
@@ -30,6 +30,16 @@ describe('ImageQualityPanel', () => {
         render(panel('/a.fits', new QueryClient()));
         expect(await screen.findByText('Good')).toBeInTheDocument();
         expect(values()).toEqual(['3.4″', '1.2 px', '11%, off', '–']);
+    });
+
+    it.each([
+        ['good', 'Good', 'ok'], ['clouded', 'Clouds', 'warning'], ['trailed', 'Trailed', 'warning'],
+        ['out_of_focus', 'Out of focus', 'warning'], ['drifting', 'Drifting', 'warning'],
+    ])('writes the library\'s word %s as %s', async (verdict, word, status) => {
+        vi.mocked(callBackend).mockResolvedValue({ ...good, verdict } as never);
+        render(panel('/a.fits', new QueryClient()));
+        const chip = await screen.findByText(word);
+        expect(chip.closest(`[class*="${status}"]`)).not.toBeNull();
     });
 
     it('never shows one picture\'s values beside another', async () => {

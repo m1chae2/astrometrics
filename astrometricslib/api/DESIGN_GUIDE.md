@@ -10,7 +10,7 @@ A public call goes through the `Astrometrics` or the `Wayfinder` object, and it 
 
 ## How a name is chosen
 
-The data has four main shapes: a target, a star, an observation (one target, planned and photographed) and an observation package (the observations of one night). Each is read and changed with the same verbs.
+The data has four main shapes: a target, a star, an observation (one target, planned and photographed) and an observation schedule (the observations of one night). Each is read and changed with the same verbs.
 
 - **The name starts with a verb** from the table below.
 - **The thing comes first.** A call takes the record, such as a target or a stack. Only `get` takes an id.
@@ -30,7 +30,7 @@ The data has four main shapes: a target, a star, an observation (one target, pla
 | `find`, `match`, `compare`, `resolve`, `check`, `suggest` | Answer the question that the name asks |
 | `plot`, `render` | Draw a chart, or make a picture |
 | `set` | Change one setting |
-| `schedule` | Put a night in order, or build it |
+| `arrange` | Put a night in order, or build it |
 | `download` | Copy what is new from the telescope computer |
 
 A device has its own verbs, such as `slew`, `park`, `capture`, `refocus` and `stop`.
@@ -45,6 +45,7 @@ One idea has one name in both libraries, the app and the documentation.
 | Error bar | a name that ends in `_err` | `uncertainty`, `error` |
 | When it was made | `created_at` | `made_at`, `generated_at` |
 | Why | `reason` for one cause, `notes` for remarks | `note`, `detail`, `message` |
+| A night's observations in order | `schedule` | `package` |
 | Exposure length | `exposure_s` | `exposure_seconds` |
 | Filter | `filter` | `filter_name`, `filter_type` |
 | Observing night | `night` | `night_id`, `session_id` |
@@ -68,7 +69,7 @@ A few older fields still use a word from the last column. A new name does not.
 
 Each frame, stack, light curve and spectrum has a `quality`: a flat group of plain numbers. The headline is the number to look at first. A number that was not measured is `None`, never a guess. A number belongs there only if one or two plain sentences can say what it tells the user and what to do about it.
 
-`quality` gives no verdict. Limits, reasons and warnings are checks of the job that made the result, and `jobs.get_checks` lists them. How the equipment did is the `performance` of an observation. It never copies the quality of a frame. A measured value and a catalog value are always kept apart.
+`quality` gives no verdict, with one exception: the `verdict` of a frame is one word on a new picture, such as `clouded`, so that you see it during the night. It decides nothing. Limits, reasons and warnings are checks of the job that made the result, and `jobs.get_checks` lists them. How the equipment did is the `performance` of an observation. It never copies the quality of a frame. A measured value and a catalog value are always kept apart.
 
 ## How a name gets approved
 

@@ -109,12 +109,11 @@ from backend.services.infrastructure.system_status_service import (
     ProcessingJobPulse,
     SystemAlert,
     SystemHealth,
-    SystemPulse,
     TelescopePulse,
 )
 from backend.services.observatory.cloud_forecast import CloudForecast
 from backend.services.observatory.guiding_judgment import GuidingVerdict
-from backend.services.observatory.plan_views import Observation, ObservationPackage
+from backend.services.observatory.plan_views import Observation, ObservationSchedule
 from backend.services.observatory.session_rules import SessionActions, SessionExposure, SessionState
 from backend.services.processing.calibration_service import CalibrationQueryResult
 from backend.services.processing.job_history_service import JobQueryResult
@@ -607,7 +606,6 @@ def render_types() -> str:
         generate_interface(TelescopePulse, "TelescopePulse"),
         generate_interface(GuidingVerdict, "GuidingVerdict"),
         generate_interface(ProcessingJobPulse, "ProcessingJobPulse"),
-        generate_interface(SystemPulse, "SystemPulse"),
         generate_interface(SystemAlert, "SystemAlert"),
         generate_interface(SessionExposure, "SessionExposure"),
         generate_interface(SessionActions, "SessionActions"),
@@ -679,7 +677,7 @@ def render_types() -> str:
     interfaces.extend(
         generate_closure(
             [
-                ObservationPackage,
+                ObservationSchedule,
                 CloudForecast,
                 ImageQuality,
                 TargetLookup,

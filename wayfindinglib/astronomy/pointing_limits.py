@@ -36,6 +36,7 @@ __all__ = [
     "altitude_at",
     "altitude_change_per_degree",
     "altitude_rate_sign",
+    "direction_from_steps",
     "hours_until_below_altitude",
     "lowest_altitude_on_slew",
     "normalize_hour_angle",
@@ -66,6 +67,10 @@ west by way of the pole starts with such a dip of some hundredths."""
 
 _PATH_STEP_DEG = 0.5
 """Distance between two checked points of a slew path, in axis degrees."""
+
+
+STEP_ORIGIN = 8_388_608.0
+"""Where EQMod drivers begin to count motor steps: the middle of 24 bits."""
 
 
 def normalize_hour_angle(hour_angle_hours: float) -> float:
@@ -166,6 +171,40 @@ def altitude_after_axis_turn(
         hour_angle_hours += 12.0
         dec_axis_deg = 180.0 - dec_axis_deg
     return altitude_at(hour_angle_hours + hour_turn_deg / 15.0, dec_axis_deg + dec_turn_deg, latitude_deg)
+
+
+def direction_from_steps(
+    hour_steps: float, dec_steps: float, hour_turn: float, dec_turn: float, *, is_north: bool
+) -> tuple[float, float]:
+    """Turn the step counts of an EQMod mount into a direction.
+
+    The driver counts both motors from the middle of 24 bits, and its home
+    position fixes where that is. So the counts alone give the direction,
+    apart from the error of the home position itself. This follows
+    ``EncodersToRADec`` in the driver's ``eqmodbase.cpp``.
+
+    Parameters
+    ----------
+    hour_steps, dec_steps : `float`
+        The counts.
+    hour_turn, dec_turn : `float`
+        The steps of a full turn of each axis.
+    is_north : `bool`
+        The hemisphere.
+
+    Returns
+    -------
+    hour_angle_hours, dec_deg : `tuple` [`float`, `float`]
+        The hour angle, west positive, from -12 to 12, and the declination.
+    """
+    direction = 1.0 if is_north else -1.0
+    hour_axis = direction * (hour_steps - STEP_ORIGIN) / hour_turn * 24.0 - 6.0
+    dec_axis = direction * (dec_steps - STEP_ORIGIN) / dec_turn * 360.0 % 360.0
+    is_over_the_pole = 90.0 < dec_axis <= 270.0
+    hour_angle = normalize_hour_angle(hour_axis + (12.0 if is_over_the_pole == is_north else 0.0))
+    if is_over_the_pole:
+        return hour_angle, 180.0 - dec_axis
+    return hour_angle, dec_axis - 360.0 if dec_axis > 270.0 else dec_axis
 
 
 def past_meridian_hours(hour_angle_hours: float, pier_side: str) -> float:

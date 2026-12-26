@@ -158,7 +158,7 @@
 
 /* The buttons lie outside the card, so the sizes they share with it are set on the wrapper. */
 .observation-row-wrap {
-    --observation-add-width: 108px;
+    --observation-add-width: 116px;
     --observation-label-width: 118px;
     --observation-column-gap: 4px;
 }

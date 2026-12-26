@@ -26,7 +26,7 @@ def _frame(path: str, exposure_s: float = 60.0, sky: float | None = 6.0, width: 
             camera=CAMERA, gain=0, offset=10, binning=1, exposure_s=exposure_s, pixel_scale_arcsec=1.9
         ),
         quality=SimpleNamespace(
-            sky_glow=sky, star_width_px=width, saturated_star_fraction=0.02, drift_px=None
+            sky_glow=sky, star_width_px=width, saturated_star_fraction=0.02, drift_px=None, verdict=None
         ),
     )
 
@@ -154,3 +154,19 @@ def test_many_saturated_stars_are_off(tmp_path: Path, share: float | None, is_of
 
     assert quality.saturated_stars_is_off is is_off
     assert quality.saturated_stars_percent == (None if share is None else share * 100)
+
+
+@pytest.mark.parametrize(
+    ("verdict", "off"),
+    [("out_of_focus", (True, False)), ("drifting", (False, True)), ("good", (False, False))],
+)
+def test_the_word_says_which_value_is_off(tmp_path: Path, verdict: str, off: tuple[bool, bool]) -> None:
+    """The width for focus, the drift for drifting."""
+    path = _light(tmp_path, "a.fits")
+    frame = _frame(path)
+    frame.quality.verdict, frame.quality.drift_px = verdict, 12.0
+
+    quality = image_quality(_library(tmp_path, [frame]), path)
+
+    assert (quality.verdict, quality.drift_px) == (verdict, 12.0)
+    assert (quality.star_width_is_off, quality.drift_is_off) == off

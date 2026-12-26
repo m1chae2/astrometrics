@@ -765,42 +765,6 @@ def generate_user_interface_index() -> str:
     return "\n".join(lines)
 
 
-def get_api_topics() -> list[dict[str, str]]:
-    """Return catalog descriptors for virtual API documentation topics.
-
-    Returns
-    -------
-    topics : `list` of `dict`
-        Topic descriptors compatible with ScriptingService.list_doc_topics().
-    """
-    return [
-        {
-            "id": "api/index",
-            "title": "Python API Reference",
-            "path": "api/index.rst",
-            "category": "API Reference",
-        },
-        {
-            "id": "api/astrometricslib",
-            "title": "Astrometrics Library (astrometricslib)",
-            "path": "api/astrometricslib.rst",
-            "category": "API Reference",
-        },
-        {
-            "id": "api/wayfindinglib",
-            "title": "Wayfinding Library (wayfindinglib)",
-            "path": "api/wayfindinglib.rst",
-            "category": "API Reference",
-        },
-        {
-            "id": "user_interface/index",
-            "title": "Desktop app",
-            "path": "user_interface/index.rst",
-            "category": "Desktop Application",
-        },
-    ]
-
-
 def get_api_topic_content(topic_id: str) -> dict[str, Any] | None:
     """Resolve and return documentation content for an API or virtual topic.
 

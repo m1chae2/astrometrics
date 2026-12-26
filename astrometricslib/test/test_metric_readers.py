@@ -72,7 +72,7 @@ READERS: dict[str, tuple[str, ...]] = {
     "astrometricslib/pipelines/stacking/pre_processing/dark_current_tuning.py": (
         "frame.sensor_temperature_degc",
     ),
-    "wayfindinglib/analytics/calibration_checklist.py": (
+    "wayfindinglib/shared/calibration_checklist.py": (
         "stacking.empty_aperture_noise_stack_unit",
         "stacking.flat_frame_count",
         "stacking.flat_noise_fraction",
@@ -81,7 +81,7 @@ READERS: dict[str, tuple[str, ...]] = {
         "stacking.frames_stacked_count",
         "stacking.group_exposure_s",
     ),
-    "wayfindinglib/analytics/star_definitions.py": (
+    "wayfindinglib/shared/star_definitions.py": (
         "frame.star_width_moffat_arcsec",
         "frame.star_width_moffat_px",
     ),

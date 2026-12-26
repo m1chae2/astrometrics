@@ -374,7 +374,7 @@ def test_a_log_without_controller_lines_leaves_the_settings_empty(tmp_path: Path
 
 def test_the_run_summary_carries_the_controller_settings(tmp_path: Path) -> None:
     """Ingestion copies the settings into the guiding run record."""
-    from wayfindinglib.tasks.control_tasks.ekos_log_ingestion import _summarize_run
+    from wayfindinglib.observatory.performance.nights.ekos_log_ingestion import _summarize_run
 
     section = parse_guide_log_file(_write(tmp_path, "phd2.txt", _PHD2_HEADER_LOG)).sections[0]
     run = _summarize_run(section, 1, "phd2.txt", False)

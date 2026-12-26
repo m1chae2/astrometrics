@@ -25,7 +25,7 @@ from backend.services.infrastructure.handoff_service import HandoffService
 from backend.services.observatory.equipment_service import EquipmentService
 from backend.services.observatory.mosaic_service import MosaicService
 from wayfindinglib.api.observatory import Observatory
-from wayfindinglib.api.planner.packages import PlannerPackages
+from wayfindinglib.api.planner.schedules import PlannerSchedules
 from wayfindinglib.api.planner.sky import PlannerSky
 
 
@@ -40,7 +40,7 @@ def _wayfinder() -> SimpleNamespace:
     """
     observatory = create_autospec(Observatory, instance=True)
     planning = SimpleNamespace(
-        packages=create_autospec(PlannerPackages, instance=True),
+        schedules=create_autospec(PlannerSchedules, instance=True),
         sky=create_autospec(PlannerSky, instance=True),
     )
     astrometrics = SimpleNamespace(

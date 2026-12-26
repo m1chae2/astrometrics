@@ -5,13 +5,21 @@ writes. Whether a write may go out is decided by the client that sends it
 (see `motion_gate`), which raises `UnsafeMotionError` for one that is not
 known to be safe. A slew and a sync take several writes, so they ask first
 and send nothing when the answer is no.
+
+Some drivers, such as the one of the Star Adventurer GTi, refuse a new target
+and a park while the mount is on its way, and it then goes on to the old
+target. So a mount on its way is stopped first, and the command goes out once
+it stands still. A park that fails is tried again; after the last try the
+mount is stopped, so that it never goes on after a park was asked for.
 """
 
+import logging
 import time
 from typing import TYPE_CHECKING
 
 from astrometricslib.exceptions import HardwareError
 from wayfindinglib.drivers.request_time import asked_at
+from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError, UnsafeMotionReason
 
 from .mount_writes import StoppedBeforeSendError
 from .property_readings import PropertyReading, read_elements
@@ -20,6 +28,8 @@ from .pyindi_compatibility import PyIndi
 
 if TYPE_CHECKING:
     from wayfindinglib.drivers.indi_interface import IndiInterface
+
+logger = logging.getLogger(__name__)
 
 _ANSWER_SECONDS = 2.0
 """How long a mount gets to answer a command it acts on at once."""
@@ -31,6 +41,26 @@ the motors have their orders, however slowly the mount then turns."""
 _EARLIEST_ANSWER_SECONDS = 0.3
 """Wait at least this long for a refusal of a sync. A report that comes sooner
 may have been on its way before the sync."""
+
+_REST_SECONDS = 8.0
+"""How long a stopped mount gets to stand still. The Star Adventurer GTi slows
+down from its fastest turn in under two seconds and reports once a second."""
+
+_QUIET_SECONDS = 2.5
+"""A stopped mount that says nothing for so long stands still: some drivers
+report a position only when it changes."""
+
+_AT_REST_DEG = 0.05
+"""Two reports of a mount that stands still differ by less than this. The sky
+turns by a tenth of it in a second."""
+
+_MOTOR_COUNT_SECONDS = 5.0
+"""How long a park waits for a mount that has just connected to read its
+motors."""
+
+_PARK_TRIES = 3
+_PARK_AGAIN_SECONDS = 20.0
+"""No new try begins later than this, so that the person soon hears of it."""
 
 _AGREEMENT_DEG = 1.0
 """How close the reported position has to be to the one that was sent."""
@@ -57,6 +87,19 @@ def _points_at(reading: PropertyReading, ra_hours: float, dec_deg: float) -> boo
     ra_error = (float(reading.values.get("RA", 0.0)) - ra_hours + 12.0) % 24.0 - 12.0
     dec_error = float(reading.values.get("DEC", 0.0)) - dec_deg
     return abs(ra_error) * 15.0 < _AGREEMENT_DEG and abs(dec_error) < _AGREEMENT_DEG
+
+
+def _moved_deg(before: PropertyReading, after: PropertyReading) -> float:
+    """Say how far the mount turned between two reports.
+
+    Returns
+    -------
+    angle : `float`
+        The larger turn of the two coordinates, in degrees.
+    """
+    first, second = before.values, after.values
+    ra_turn = (float(second.get("RA", 0.0)) - float(first.get("RA", 0.0)) + 12.0) % 24.0 - 12.0
+    return max(abs(ra_turn) * 15.0, abs(float(second.get("DEC", 0.0)) - float(first.get("DEC", 0.0))))
 
 
 class MountController:
@@ -100,6 +143,9 @@ class MountController:
         # Ask before anything is sent, so a refused slew leaves the mount
         # parked. The coordinates are checked again when they go out.
         self.client.motion_gate.check_slew(name, ra, dec)
+        if self.client.motion_gate.is_on_its_way(name):
+            self._bring_to_rest(telescope, asked)
+            self.client.motion_gate.check_slew(name, ra, dec)
 
         has_park = telescope.getSwitch("TELESCOPE_PARK") or telescope.getSwitch("PARK")
         if has_park and not self.unpark(telescope, asked=asked):
@@ -163,7 +209,18 @@ class MountController:
         -------
         bool
             True if the park command was sent and confirmed, False
-            otherwise.
+            when there is no mount or it cannot park.
+
+        Raises
+        ------
+        HardwareError
+            If the mount did not take the park after several tries. It was
+            then told to stop where it is.
+        StoppedBeforeSendError
+            If somebody stopped the mount before the park went out.
+        UnsafeMotionError
+            If the end of the park is not known to be safe. The client stops
+            the mount then.
         """
         if not telescope:
             return False
@@ -175,7 +232,96 @@ class MountController:
         if reading is not None and reading.state == PyIndi.IPS_BUSY and reading.values.get("PARK") is True:
             # INDI takes a second park during a park as "abort it".
             return True
-        return self._switch_and_confirm(name, park_switch, "PARK", timeout, asked)
+        asked = asked or asked_at()
+        self._wait_for_motor_counts(name, asked)
+        failure: Exception | None = None
+        begin = time.monotonic()
+        for attempt in range(_PARK_TRIES):
+            if attempt and time.monotonic() - begin > _PARK_AGAIN_SECONDS:
+                break
+            if attempt or self.client.motion_gate.is_on_its_way(name):
+                self._bring_to_rest(telescope, asked)
+            try:
+                if self._switch_and_confirm(name, park_switch, "PARK", timeout, asked):
+                    return True
+                failure = None
+            except StoppedBeforeSendError:
+                raise
+            except UnsafeMotionError as refusal:
+                if refusal.details.get("reason") == UnsafeMotionReason.PARK_BELOW_HORIZON:
+                    raise
+                failure = refusal
+            except HardwareError as refusal:
+                failure = refusal
+            logger.warning("Park try %d of %d failed: %s", attempt + 1, _PARK_TRIES, failure or "no answer")
+        self.client.stop_all_motion(name)
+        if isinstance(failure, UnsafeMotionError):
+            raise failure
+        raise HardwareError(
+            "The mount did not park after several tries, so it was told to stop where it is. "
+            "Look at it, then park it again, with its own hand control or in Ekos if need be.",
+            details={"device": name},
+            retryable=True,
+        ) from failure
+
+    def _wait_for_motor_counts(self, name: str, asked: int) -> None:
+        """Wait a little for a mount that has just connected."""
+        deadline = time.monotonic() + _MOTOR_COUNT_SECONDS
+        while not self.client.motion_gate.motor_counts_are_real(name) and time.monotonic() < deadline:
+            self._require_not_stopped(asked)
+            time.sleep(0.1)
+
+    def _require_not_stopped(self, asked: int) -> None:
+        """Give up a command when somebody stopped the mount meanwhile.
+
+        Raises
+        ------
+        StoppedBeforeSendError
+            If a stop was asked for after the command.
+        """
+        if self.client.stop_times.abort > asked:
+            raise StoppedBeforeSendError(
+                "The mount was stopped before this command went out, so it was not sent."
+            )
+
+    def _bring_to_rest(self, telescope: PyIndi.BaseDevice, asked: int) -> None:
+        """Stop a mount that is on its way, and wait until it stands still.
+
+        The stop carries the time of the command it belongs to, so that only
+        a stop that somebody asks for later ends that command.
+
+        Parameters
+        ----------
+        telescope
+            INDI device handle for the mount.
+        asked : `int`
+            When the command was asked for.
+
+        Notes
+        -----
+        It returns after `_REST_SECONDS` even when the mount still moves. The
+        command is then sent all the same, and refused by a mount that cannot
+        take it.
+        """
+        self._require_not_stopped(asked)
+        name = telescope.getDeviceName()
+        sent_at = time.monotonic()
+        self.abort(telescope, asked)
+        last: PropertyReading | None = None
+        while time.monotonic() < sent_at + _REST_SECONDS:
+            self._require_not_stopped(asked)
+            reading = self.client.motion_gate.readings.get(name, "EQUATORIAL_EOD_COORD")
+            if reading is not None and reading.monotonic > sent_at and reading.state != PyIndi.IPS_BUSY:
+                if last is None or last.state == PyIndi.IPS_BUSY:
+                    last = reading
+                elif reading.monotonic > last.monotonic:
+                    if _moved_deg(last, reading) < _AT_REST_DEG:
+                        return
+                    last = reading
+                elif time.monotonic() - reading.monotonic > _QUIET_SECONDS:
+                    return
+            time.sleep(0.05)
+        logger.warning("%s did not say that it stands still after a stop.", name)
 
     def unpark(self, telescope: PyIndi.BaseDevice, timeout: float = 5.0, asked: int | None = None) -> bool:
         """Unparks the telescope, waiting for the driver to confirm the change.

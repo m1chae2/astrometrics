@@ -42,6 +42,10 @@ QUALITY_KIND = "quality"
 STARS_KIND = "stars"
 """Counter for the star catalog."""
 
+_QUALITY_TOTALS: dict[str, tuple[int, dict]] = {}
+"""The totals of `get_quality_totals` by database, with the quality counter
+they were read at."""
+
 _CREATE_TABLE_STATEMENT = (
     "CREATE TABLE IF NOT EXISTS data_versions (kind TEXT PRIMARY KEY, version INTEGER NOT NULL)"
 )
@@ -149,6 +153,64 @@ def get_target_document_signs(config: AppConfiguration) -> dict[str, tuple[int, 
     finally:
         if connection is not None:
             connection.close()
+
+
+def get_quality_totals(config: AppConfiguration) -> dict[str | None, tuple[int, int, int]] | None:
+    """Give what tells whether each target's quality measurements changed.
+
+    Measurements are only added and removed, so their number, the sum of their
+    row ids and the highest one change with every change. The totals are kept
+    until the quality counter moves.
+
+    Parameters
+    ----------
+    config : `AppConfiguration`
+        The settings, which give the library folder.
+
+    Returns
+    -------
+    totals : `dict` [`str` or `None`, `tuple` [`int`, `int`, `int`]] or `None`
+        By target id, `None` for measurements of no target. Empty when no
+        measurement is stored, and `None` when the library cannot be read.
+    """
+    path = _library_database_path(config)
+    if path is None:
+        return None
+    versions = read_data_versions(path)
+    if versions is None:
+        return None
+    counter = versions.get(QUALITY_KIND)
+    kept = _QUALITY_TOTALS.get(path)
+    if counter is not None and kept is not None and kept[0] == counter:
+        return kept[1]
+    if not os.path.isfile(path):
+        return {}
+    connection = None
+    try:
+        connection = sqlite3.connect(f"file:{quote(path)}?mode=ro", uri=True, timeout=5.0)
+        rows = connection.execute(
+            "SELECT target_id, COUNT(*), SUM(row_id), MAX(row_id) FROM quality_measurements "
+            "GROUP BY target_id"
+        ).fetchall()
+    except sqlite3.OperationalError as error:
+        if "no such table" not in str(error):
+            logger.warning("Could not read the quality totals from %s.", path, exc_info=True)
+            return None
+        rows = []
+    except sqlite3.Error, OSError:
+        logger.warning("Could not read the quality totals from %s.", path, exc_info=True)
+        return None
+    finally:
+        if connection is not None:
+            connection.close()
+    totals = {
+        None if target_id is None else str(target_id): (int(count), int(total), int(highest))
+        for target_id, count, total, highest in rows
+    }
+    # Without a counter nothing says when the totals are old.
+    if counter is not None:
+        _QUALITY_TOTALS[path] = (counter, totals)
+    return totals
 
 
 def _library_database_path(config: AppConfiguration) -> str | None:

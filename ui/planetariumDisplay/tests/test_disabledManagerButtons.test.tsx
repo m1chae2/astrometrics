@@ -11,7 +11,7 @@ import { render, screen } from '@testing-library/react';
 
 vi.mock('../../common/services/backendApi', () => ({
   // There is no package for tonight yet; every other call answers nothing.
-  callBackend: vi.fn(async (method: string) => (method === 'plan:current_package' ? null : undefined)),
+  callBackend: vi.fn(async (method: string) => (method === 'plan:current_schedule' ? null : undefined)),
 }));
 
 let frontendConfig: Record<string, string> = {};

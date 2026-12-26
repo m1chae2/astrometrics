@@ -20,6 +20,13 @@ vi.mock('../../common/utils/emitToast', () => ({
 
 vi.mock('../../common/components/plotting/TimeSeriesPlot', () => ({ TimeSeriesPlot: () => null }));
 
+/** The telescope state the backend pushes. */
+const app = vi.hoisted(() => ({ telescope: {} as Record<string, unknown> }));
+vi.mock('../../common/context/AstrometricsContext', async (importActual) => ({
+    ...await importActual<Record<string, unknown>>(),
+    useOptionalAstrometrics: () => ({ telescope: app.telescope }),
+}));
+
 import { FocuserControl, REFOCUS_TIMEOUT_MS } from '../panels/FocuserControl';
 import { CameraPanel } from '../panels/CameraPanel';
 import { addTemperatureSample } from '../hooks/temperatureHistory';
@@ -33,11 +40,12 @@ const draw = (section: React.ReactElement) => render(
 const called = () => callBackendMock.mock.calls.map(([method]) => method);
 
 /** Makes the backend answer the position read and the move. */
-function answerBackend(move: () => Promise<boolean> = async () => true, position: () => Promise<number> = async () => 1234) {
+function answerBackend(move: () => Promise<boolean> = async () => true) {
+    app.telescope = { connectionStatus: 'Connected', focuserPosition: 1234 };
     callBackendMock.mockImplementation(async (method: string) => {
         if (method === 'telescope:indi_devices') return ['Focuser'];
         if (method === 'telescope:indi_properties') return { FOCUS_TEMPERATURE: { elements: { TEMPERATURE: 4.25 } } };
-        return method === 'telescope:get_focuser_position' ? position() : move();
+        return method === 'telescope:get_focuser_position' ? 1334 : move();
     });
 }
 
@@ -55,9 +63,10 @@ describe('FocuserControl', () => {
         expect(await screen.findByText('4.3 °C')).toBeTruthy();
     });
 
-    /** With no focuser (the read fails) a dash shows and the buttons are off. */
+    /** With no telescope a dash shows and the buttons are off. */
     it('shows a dash and disables the buttons with no focuser', async () => {
-        answerBackend(async () => true, async () => { throw new Error('no focuser'); });
+        answerBackend();
+        app.telescope = { connectionStatus: 'Disconnected', focuserPosition: 0 };
         draw(<FocuserControl />);
         await screen.findByText('4.3 °C');
         expect(screen.getByText('—')).toBeTruthy();
@@ -76,6 +85,8 @@ describe('FocuserControl', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Focus in' }));
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('telescope:focus_move', { steps: -100 }));
         expect(emitToastMock).not.toHaveBeenCalled();
+        // The new position shows without waiting for the next push.
+        expect(await screen.findByText('1334')).toBeTruthy();
     });
 
     /** The picked step size is the one sent. */

@@ -27,7 +27,7 @@ The worker compares the suggestions before and after a run. When something
 changed, it sends ``observations:changed``
 with the counts (kind ``refreshed``) and the ids of the removed suggestions
 (`deletedObservationIds`). If the run added checklist items, it also sends
-``plan:changed`` for tonight's package.
+``plan:changed`` for tonight's schedule.
 """
 
 import logging
@@ -38,7 +38,7 @@ from typing import Any
 
 from astrometricslib import Target
 from astrometricslib.arguments import observing_night_id
-from astrometricslib.exceptions import AstrometricsError
+from astrometricslib.exceptions import AstrometricsError, ConfigurationError
 from backend.services.error_logging import log_failure
 from backend.services.infrastructure.background_logging import background_log_context
 from backend.services.observatory.plan_service import PLANNED_STATUSES
@@ -84,6 +84,7 @@ class SuggestionRefreshWorker:
         self._refresh_everything = False
         self._has_pending = False
         self._thread: threading.Thread | None = None
+        self._said = ""
 
     def request(self, target_ids: Iterable[str] | None = None) -> None:
         """Ask for a refresh. Returns at once and never raises.
@@ -138,7 +139,7 @@ class SuggestionRefreshWorker:
             asked = None
             while not self._stop_watching.is_set():
                 try:
-                    # The night of the package, which the suggestions are for.
+                    # The night of the schedule, which the suggestions are for.
                     night = observing_night_id(clock())
                     if night != asked and not is_session_going():
                         self.request()
@@ -201,7 +202,14 @@ class SuggestionRefreshWorker:
                 return
             try:
                 with background_log_context("suggestion-refresh"):
-                    counts, checklist_package = self._suggest(self._targets(target_ids))
+                    counts, checklist_schedule = self._suggest(self._targets(target_ids))
+            except ConfigurationError as error:
+                # Such as no site set: a retry would not help; nothing failed.
+                if str(error) != self._said:
+                    self._said = str(error)
+                    logger.info("No suggestions are made: %s", error.message)
+                delay_s = 0.0
+                continue
             except AstrometricsError as error:
                 log_failure(logger, error, "The suggestion refresh failed")
                 delay_s = self._wait_to_try_again(target_ids, delay_s)
@@ -212,7 +220,7 @@ class SuggestionRefreshWorker:
                 continue
             delay_s = 0.0
             try:
-                self._announce(counts, checklist_package)
+                self._announce(counts, checklist_schedule)
             except Exception:  # an announcement must never stop the worker
                 logger.exception("Could not announce the suggestion refresh")
 
@@ -269,7 +277,7 @@ class SuggestionRefreshWorker:
         return [targets.get(target_id) or Target(id=target_id) for target_id in target_ids]
 
     def _stored(self, night: str) -> tuple[dict[str, int], Any]:
-        """Read the suggestions and tonight's package.
+        """Read the suggestions and tonight's schedule.
 
         Parameters
         ----------
@@ -278,14 +286,25 @@ class SuggestionRefreshWorker:
 
         Returns
         -------
-        revisions, package : `dict` [`str`, `int`], `ObservationPackage`
+        revisions, schedule : `dict` [`str`, `int`], `ObservationSchedule`
             The revision of each suggestion by id, dismissed ones too, and
-            the package the user planned (`None` with none).
+            the schedule the user planned (`None` with none).
         """
         planner = self._wayfinder.planner
         suggestions = planner.observations.query(status=["suggested", "dismissed"])
-        packages = planner.packages.query(night=night, status=PLANNED_STATUSES, limit=1)
-        return {item.id: item.revision for item in suggestions}, next(iter(packages), None)
+        schedules = planner.schedules.query(night=night, status=PLANNED_STATUSES, limit=1)
+        return {item.id: item.revision for item in suggestions}, next(iter(schedules), None)
+
+    def _records(self) -> dict[str, int]:
+        """Read which observations hold pictures, and how often each changed.
+
+        Returns
+        -------
+        revisions : `dict` [`str`, `int`]
+            The revision of each observation with a night, by id.
+        """
+        found = self._wayfinder.planner.observations.query()
+        return {item.id: item.revision for item in found if item.night is not None}
 
     def _suggest(self, targets: list[Target] | None) -> tuple[dict[str, Any], Any]:
         """Run the library's `suggest` for tonight and see what changed.
@@ -297,41 +316,45 @@ class SuggestionRefreshWorker:
 
         Returns
         -------
-        counts, checklist_package : `dict` [`str`, `Any`], `ObservationPackage`
+        counts, checklist_schedule : `dict` [`str`, `Any`],
+        `ObservationSchedule`
             The counts of the event with the removed ids, and tonight's
-            package if its checklist grew (else `None`).
+            schedule if its checklist grew (else `None`).
         """
         night = observing_night_id(time.time())
-        before, package_before = self._stored(night)
-        result = self._wayfinder.planner.suggest(night, targets=targets)
-        after, package = self._stored(night)
+        before, schedule_before = self._stored(night)
+        recorded_before = self._records()
+        self._wayfinder.planner.suggest(night, targets=targets)
+        after, schedule = self._stored(night)
+        recorded = self._records()
         # A suggestion the user accepted meanwhile left the list, but is there.
         deleted = [
             key
             for key in before.keys() - after.keys()
             if self._wayfinder.planner.observations.get(key) is None
         ]
-        items_before = 0 if package_before is None else len(package_before.checklist)
-        items_added = 0 if package is None else max(0, len(package.checklist) - items_before)
+        items_before = 0 if schedule_before is None else len(schedule_before.checklist)
+        items_added = 0 if schedule is None else max(0, len(schedule.checklist) - items_before)
         counts = {
             "added": len(after.keys() - before.keys()),
             "updated": sum(before[key] != after[key] for key in before.keys() & after.keys()),
             "deleted": len(deleted),
-            "recorded": sum(item.status not in ("suggested", "dismissed") for item in result.observations),
+            # Past nights the run made records of.
+            "recorded": sum(recorded_before.get(key) != revision for key, revision in recorded.items()),
             "checklistItemsAdded": items_added,
             "deletedObservationIds": sorted(deleted),
         }
-        return counts, package if items_added else None
+        return counts, schedule if items_added else None
 
-    def _announce(self, counts: dict[str, Any], checklist_package: Any) -> None:
+    def _announce(self, counts: dict[str, Any], checklist_schedule: Any) -> None:
         """Send the events for one finished refresh.
 
         Parameters
         ----------
         counts : `dict` [`str`, `Any`]
             What changed.
-        checklist_package : `ObservationPackage` or `None`
-            Tonight's package, if its checklist grew.
+        checklist_schedule : `ObservationSchedule` or `None`
+            Tonight's schedule, if its checklist grew.
         """
         if self._socket_manager is None or not any(counts.values()):
             return
@@ -339,12 +362,12 @@ class SuggestionRefreshWorker:
             "observations:changed",
             {"observationId": None, "targetId": None, "kind": "refreshed", **counts},
         )
-        if checklist_package is not None:
+        if checklist_schedule is not None:
             self._socket_manager.broadcast_ui_event_sync(
                 "plan:changed",
                 {
-                    "packageId": checklist_package.id,
-                    "revision": checklist_package.revision,
+                    "scheduleId": checklist_schedule.id,
+                    "revision": checklist_schedule.revision,
                     "changed": ["checklist_added"],
                 },
             )

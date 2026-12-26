@@ -48,6 +48,7 @@ __all__ = [
     "NEW_DESTINATION_DEGREES",
     "GotoScatter",
     "GotoScatterSettings",
+    "separation_degrees",
 ]
 
 #: A slew to a place at least this far (degrees) from the last slew's place is
@@ -236,7 +237,7 @@ class GotoScatter:
             return False
         if not all(math.isfinite(value) for value in destination):
             return False
-        if self._last_destination is not None and _separation_degrees(self._last_destination, destination) < (
+        if self._last_destination is not None and separation_degrees(self._last_destination, destination) < (
             NEW_DESTINATION_DEGREES
         ):
             return False
@@ -258,7 +259,7 @@ class GotoScatter:
             stop_event.wait(POLL_SECONDS)
 
 
-def _separation_degrees(first: tuple[float, float], second: tuple[float, float]) -> float:
+def separation_degrees(first: tuple[float, float], second: tuple[float, float]) -> float:
     """Give the small-angle distance between two targets.
 
     Parameters

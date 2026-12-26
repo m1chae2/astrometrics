@@ -23,7 +23,7 @@ from wayfindinglib._internal.observatory import ObservatoryCapability
 from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.observatory.equipment import EquipmentControl
 from wayfindinglib.api.observatory.safety import SafetyControl
-from wayfindinglib.tasks.control_tasks.capability_promotion import SafetyModeResult
+from wayfindinglib.observatory.control.capability_promotion import SafetyModeResult
 
 
 def _configuration(
@@ -144,9 +144,13 @@ def test_the_chosen_default_is_saved() -> None:
 def test_the_telescope_in_use_shows_its_limits_without_asking_a_device() -> None:
     """The screens ask on a timer, so no device may be read for it."""
     service, observatory, _ = _service(MONO_REFRACTOR)
-    observatory.equipment.get_settings.return_value.model_dump.return_value = {"min_altitude_deg": 25.0}
+    observatory.equipment.get_settings.return_value.model_dump.return_value = {
+        "min_altitude_deg": 25.0,
+        "flip_hour_angle_deg": 10.0,
+    }
     telescope = service.get_active_telescope()
-    assert (telescope.id, telescope.min_altitude_deg) == ("Refractor", 25.0)
+    shown = (telescope.id, telescope.min_altitude_deg, telescope.flip_hour_angle_deg)
+    assert shown == ("Refractor", 25.0, 10.0)
     observatory.get_status.assert_not_called()
 
 

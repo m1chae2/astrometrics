@@ -83,3 +83,10 @@ def test_a_library_change_sends_the_library_changed_event() -> None:
     service.broadcast_library_changed("targets", "target:update")
 
     broadcast.assert_called_once_with("library:changed", {"domain": "targets", "reason": "target:update"})
+
+
+def test_the_filter_starts_out_unknown() -> None:
+    """Before the telescope answers, no filter is named."""
+    service, _ = _service()
+
+    assert service.get_state()["telescope"]["filter"] is None

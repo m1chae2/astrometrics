@@ -1,6 +1,6 @@
 # Models
 
-This folder defines the records that the observatory library passes between its parts and sends to the app, such as an observation, a night's package or a guiding result. A record checks its own fields when it is made, so a wrong value is found early. The records only hold data. The calculations are in the [analytics](../analytics/README.md) folder.
+This folder defines the records that the observatory library passes between its parts and sends to the app, such as an observation, a night's package or a guiding result. A record checks its own fields when it is made, so a wrong value is found early. The records only hold data. The calculations are in the [analytics](../shared/README.md) folder.
 
 Terms are defined in the [glossary](../../documentation/Glossary.md).
 

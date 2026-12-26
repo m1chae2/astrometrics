@@ -4,14 +4,14 @@
  * and what those settings say about a device: whether it is connected or has a fault, and its cooling.
  */
 
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import type { StatusChipStatus } from '../../common/components/StatusChip';
 import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import { useWindowVisible } from '../../common/hooks/useWindowVisible';
 import { fetchIndiDevices, fetchIndiProperties } from '../../common/services/telescope/deviceService';
 import type { IndiPropertyData } from '../../common/types/indiTypes';
 
-/** The query key of the devices. */
+/** The query key of the devices. The settings of each are under it, so one invalidation reads them all again. */
 export const INDI_DEVICES_QUERY_KEY = ['indiDevices'] as const;
 
 /** How often the devices are read while the screen is shown, in milliseconds. */
@@ -23,27 +23,67 @@ export interface IndiDevice {
     properties: Record<string, IndiPropertyData>;
 }
 
+/** The query of the devices' names, shared by everything that reads them. */
+export const indiNamesQuery = () => ({ queryKey: INDI_DEVICES_QUERY_KEY, queryFn: fetchIndiDevices });
+
 /**
- * Reads the devices and keeps them current while the screen is shown.
- * @return The query. Its data is the devices, or undefined until the first read.
+ * The query of one device's settings, shared by everything that reads them.
+ * @param name The device.
+ * @return Its key and its read.
  */
-export function useIndiDevices() {
+export const indiPropertiesQuery = (name: string) => ({
+    queryKey: [...INDI_DEVICES_QUERY_KEY, 'properties', name],
+    queryFn: async () => await fetchIndiProperties(name) as Record<string, IndiPropertyData>,
+});
+
+/**
+ * Tells whether the screen is shown, so that it is worth reading the devices.
+ * @return True while it is.
+ */
+function useIsShown(): boolean {
     const displayActive = useIsDisplayActive();
     const windowVisible = useWindowVisible();
-    const isActive = displayActive && windowVisible;
-    return useQuery({
-        queryKey: INDI_DEVICES_QUERY_KEY,
-        queryFn: async (): Promise<IndiDevice[]> => {
-            const names = await fetchIndiDevices();
-            return Promise.all(names.map(async (name) => ({
-                name,
-                properties: await fetchIndiProperties(name) as Record<string, IndiPropertyData>,
-            })));
+    return displayActive && windowVisible;
+}
+
+/**
+ * Reads the devices and keeps them current while the screen is shown.
+ * @return The devices, or undefined until the first read, and whether that read is still under way.
+ */
+export function useIndiDevices(): { data: IndiDevice[] | undefined; isPending: boolean } {
+    const isActive = useIsShown();
+    const poll = { enabled: isActive, refetchInterval: isActive ? DEVICES_POLL_INTERVAL_MS : false as const };
+    const { data: names, isPending: namesPending } = useQuery({ ...indiNamesQuery(), ...poll });
+    return useQueries({
+        queries: (names ?? []).map((name) => ({ ...indiPropertiesQuery(name), ...poll })),
+        combine: (results) => {
+            const isPending = namesPending || results.some((result) => result.isPending);
+            return {
+                data: isPending ? undefined : (names ?? []).map((name, index) => ({
+                    name, properties: results[index]!.data!,
+                })),
+                isPending,
+            };
         },
-        enabled: isActive,
-        refetchInterval: isActive ? DEVICES_POLL_INTERVAL_MS : false,
     });
 }
+
+/**
+ * Reads the settings of one device, more often than the list does: the device picked for a closer look.
+ * @param name The device, or "" for none.
+ * @param intervalMs How often to read it while the screen is shown.
+ * @return Its settings, empty until read.
+ */
+export function useIndiProperties(name: string, intervalMs: number): Record<string, IndiPropertyData> {
+    const isActive = useIsShown() && name !== '';
+    const { data } = useQuery({
+        ...indiPropertiesQuery(name), enabled: isActive, refetchInterval: isActive ? intervalMs : false,
+    });
+    return name ? data ?? NO_PROPERTIES : NO_PROPERTIES;
+}
+
+/** The settings of a device not read yet. */
+const NO_PROPERTIES: Record<string, IndiPropertyData> = {};
 
 /**
  * Says how a device is doing.

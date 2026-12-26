@@ -35,7 +35,7 @@ from wayfindinglib import Wayfinder
 from wayfindinglib.astronomy.coordinate_transforms import current_epoch_to_icrs
 from wayfindinglib.drivers.indi.pyindi_compatibility import PyIndi
 from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError
-from wayfindinglib.tasks.control_tasks import hardware_operations
+from wayfindinglib.observatory.control import hardware_operations
 
 pytestmark = support.needs_indi_simulators
 
@@ -85,6 +85,8 @@ class World:
         The INDI server's port.
     lock : `threading.Lock`
         Held while the listener's reports are read.
+    mount_device : `str`
+        The INDI name of the mount.
     """
 
     wayfinder: Wayfinder
@@ -93,6 +95,7 @@ class World:
     config_path: Path
     port: int
     lock: threading.Lock = field(default_factory=threading.Lock)
+    mount_device: str = support.MOUNT_DEVICE
 
     def switch(self, property_name: str) -> dict[str, bool]:
         """Read a switch as the listener sees it.
@@ -107,7 +110,7 @@ class World:
         states : `dict` [`str`, `bool`]
             Element name to on or off.
         """
-        switch = self.listener.getDevice(support.MOUNT_DEVICE).getSwitch(property_name)
+        switch = self.listener.getDevice(self.mount_device).getSwitch(property_name)
         return {element.getName(): element.getState() == PyIndi.ISS_ON for element in switch}
 
     def is_busy(self) -> bool:
@@ -118,7 +121,7 @@ class World:
         is_busy : `bool`
             `True` while it moves.
         """
-        mount = self.listener.getDevice(support.MOUNT_DEVICE)
+        mount = self.listener.getDevice(self.mount_device)
         return PyIndi.IPS_BUSY in (
             mount.getNumber("EQUATORIAL_EOD_COORD").getState(),
             mount.getSwitch("TELESCOPE_PARK").getState(),
@@ -132,7 +135,7 @@ class World:
         altitude_deg : `float`
             Degrees above the horizon.
         """
-        coordinates = self.listener.getDevice(support.MOUNT_DEVICE).getNumber("EQUATORIAL_EOD_COORD")
+        coordinates = self.listener.getDevice(self.mount_device).getNumber("EQUATORIAL_EOD_COORD")
         return altitudes([(time.time(), coordinates[0].getValue(), coordinates[1].getValue())])[0]
 
     def raw(self, property_name: str, element: str, value: object = "On") -> None:
@@ -146,7 +149,7 @@ class World:
             The value.
         """
         self.wayfinder.observatory.equipment.set_device_property(
-            support.MOUNT_DEVICE, property_name, value, element=element
+            self.mount_device, property_name, value, element=element
         )
 
     def slew(self, hour_angle: float, dec_deg: float, wait: bool = True) -> None:

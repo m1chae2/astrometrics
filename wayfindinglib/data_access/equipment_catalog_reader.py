@@ -254,10 +254,11 @@ def get_equipment_catalog(config: AppConfiguration) -> EquipmentCatalog:
 
 
 def get_meridian_flip_delay_min(config: AppConfiguration | None) -> float:
-    """Return how long after the meridian the mount flips, in minutes.
+    """Return how long after the meridian the app's own setting flips.
 
-    Worked out from ``flip_hour_angle_deg`` of the active telescope, the one
-    meridian-flip setting.
+    Worked out from ``flip_hour_angle_deg`` of the active telescope. It
+    counts only until the telescope's own option was read
+    (`data_access.telescope_options`).
 
     Parameters
     ----------

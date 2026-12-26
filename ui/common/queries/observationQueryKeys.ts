@@ -7,7 +7,7 @@
 /** Key of the observation lists (suggested, planned, complete). */
 export const OBSERVATIONS_QUERY_KEY = ['observations'] as const;
 
-/** Key of tonight's package with its observations (`plan:current_package`). */
+/** Key of tonight's package with its observations (`plan:current_schedule`). */
 export const TONIGHT_PACKAGE_QUERY_KEY = ['tonightPackage'] as const;
 
 /**

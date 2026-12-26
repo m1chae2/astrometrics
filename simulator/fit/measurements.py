@@ -35,6 +35,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
+from simulator.recorded_telescope import POLAR_ERROR_ARCSEC, POLAR_ERROR_DATE
+
 if TYPE_CHECKING:
     from wayfindinglib import Wayfinder
 
@@ -471,31 +473,27 @@ def _backlash(wayfinder: Wayfinder, measurements: Measurements) -> None:
     )
 
 
-def _polar(wayfinder: Wayfinder, measurements: Measurements) -> None:
-    """Collect the newest polar alignment record, as one measurement.
+def _polar(measurements: Measurements) -> None:
+    """Collect the newest polar alignment on record, as one measurement.
+
+    The library has no stored one. Asking it for the mount's state would also
+    connect to the telescope, which a fit behind a running session may not.
 
     Parameters
     ----------
-    wayfinder : `Wayfinder`
-        The entry point.
     measurements : `Measurements`
         Receives the candidate.
     """
-    mount = wayfinder.observatory.get_status(parts=["mount"]).mount
-    status = None if mount is None else mount.polar_alignment
-    if status is None or status.total_error_arcsec is None:
-        measurements.notes.append("Polar alignment: no stored run.")
-        return
     measurements.add(
         "polar_error",
         Candidate(
             "newest real record",
-            {"total_error_arcsec": status.total_error_arcsec},
-            "wayfinder.observatory.get_status",
-            {"parts": ["mount"]},
-            [],
-            "A single polar alignment measurement, not a trend.",
-            _date(status.timestamp),
+            {"total_error_arcsec": POLAR_ERROR_ARCSEC},
+            "simulator.recorded_telescope",
+            {},
+            [POLAR_ERROR_DATE],
+            "A single polar alignment measurement, not a trend: what was left after the adjustment.",
+            POLAR_ERROR_DATE,
         ),
     )
 
@@ -825,7 +823,7 @@ def collect_measurements(
         ),
         ("unguided mount error", lambda found: _mount_error(found, read_mount_error)),
         ("Dec backlash", lambda found: _backlash(wayfinder, found)),
-        ("polar alignment", lambda found: _polar(wayfinder, found)),
+        ("polar alignment", _polar),
         ("mount pointing model", lambda found: _mount_model(found, read_nights)),
         ("equipment limits", lambda found: _limits(wayfinder, found)),
         (SKY_RATE_STEP, lambda found: _sky(wayfinder, found, moment, ra_deg, dec_deg, longitude_deg)),

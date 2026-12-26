@@ -6,7 +6,11 @@ waits || exit 0
 echo 20261224T230000_abc > holding
 waited=0
 while waits && [ ! -e go-on ]; do
-    [ "$(find /home/stellarmate/Pictures/Dark/20261224T230000_abc -name '*.fits' 2>/dev/null | wc -l)" -ge 23 ] && break
+    if [ "$(find /home/stellarmate/Pictures/Dark/20261224T230000_abc -name '*.fits' 2>/dev/null | wc -l)" -ge 23 ]; then
+        # The runs still in the queue then end at once.
+        echo taken:20261224T230000_abc > waiting
+        break
+    fi
     # The next task in the queue goes on waiting.
     [ "$waited" -ge 3000 ] && exit 0
     sleep 5

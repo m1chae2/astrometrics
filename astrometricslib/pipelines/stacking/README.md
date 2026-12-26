@@ -39,6 +39,7 @@ The pipeline can also say what more exposure would do for a stack, before you ta
 | `noise_forecast.py` | Says what more exposure would do for a stack |
 | `frame_queries.py`, `frame_status.py` | List a target's frames and say what happened to each |
 | `frame_changes.py` | Add and measure frames, and put set-aside frames back |
+| `live_check.py` | Says what is wrong with a new picture as soon as it arrives |
 | `frame_measurement_run.py` | Measures the light frames of a target |
 | `calibration_catalog.py`, `calibration_changes.py`, `exact_bias_frames.py` | List, match, add, measure and delete calibration frames |
 | `calibration_measurement_run.py`, `dark_defect_run.py`, `sensor_noise_run.py` | Measure dark and bias frames and the noise of a camera |

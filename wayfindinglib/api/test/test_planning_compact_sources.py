@@ -11,8 +11,8 @@ from astrometricslib import AppConfiguration
 from astrometricslib.exceptions import InvalidArgumentError
 from wayfindinglib.api.planner.catalogs import PlannerCatalogs
 from wayfindinglib.models.planning.sky_source import SkySource
-from wayfindinglib.tasks.planning_tasks import sky_sources
-from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
+from wayfindinglib.observation.planning import sky_sources
+from wayfindinglib.observation.planning.planning_context import PlanningContext
 
 
 def make_catalogs() -> PlannerCatalogs:

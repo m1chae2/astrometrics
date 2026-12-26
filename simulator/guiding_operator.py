@@ -39,6 +39,7 @@ import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from astrometricslib.drivers import OFFLINE_VARIABLE
@@ -151,7 +152,9 @@ def offline_identity(config_path: Path | None = None) -> Generator[None]:
                 os.environ[name] = value
 
 
-def mount_is_tracking(indi_port: int, timeout_seconds: float = 20.0) -> bool:
+def mount_is_tracking(
+    indi_port: int, timeout_seconds: float = 20.0, mount_device: str = MOUNT_DEVICE
+) -> bool:
     """Say whether the simulated mount tracks and is not slewing.
 
     Reads the world's INDI server with ``indi_getprop``.
@@ -162,6 +165,8 @@ def mount_is_tracking(indi_port: int, timeout_seconds: float = 20.0) -> bool:
         The port of the world's INDI server.
     timeout_seconds : `float`, optional
         Longest the tool may take.
+    mount_device : `str`, optional
+        The INDI name of the mount.
 
     Returns
     -------
@@ -174,8 +179,8 @@ def mount_is_tracking(indi_port: int, timeout_seconds: float = 20.0) -> bool:
                 "indi_getprop",
                 "-p",
                 str(indi_port),
-                f"{MOUNT_DEVICE}.TELESCOPE_TRACK_STATE.TRACK_ON",
-                f"{MOUNT_DEVICE}.EQUATORIAL_EOD_COORD._STATE",
+                f"{mount_device}.TELESCOPE_TRACK_STATE.TRACK_ON",
+                f"{mount_device}.EQUATORIAL_EOD_COORD._STATE",
             ],
             capture_output=True,
             text=True,
@@ -189,8 +194,8 @@ def mount_is_tracking(indi_port: int, timeout_seconds: float = 20.0) -> bool:
         name, _, value = line.partition("=")
         values[name.strip()] = value.strip()
     return (
-        values.get(f"{MOUNT_DEVICE}.TELESCOPE_TRACK_STATE.TRACK_ON") == "On"
-        and values.get(f"{MOUNT_DEVICE}.EQUATORIAL_EOD_COORD._STATE") == "Ok"
+        values.get(f"{mount_device}.TELESCOPE_TRACK_STATE.TRACK_ON") == "On"
+        and values.get(f"{mount_device}.EQUATORIAL_EOD_COORD._STATE") == "Ok"
     )
 
 
@@ -393,7 +398,7 @@ def _bring_to_guiding(
 def run_guiding_step(
     phd2: Phd2Instance,
     should_stop: Callable[[], bool] = lambda: False,
-    is_tracking: Callable[[int], bool] = mount_is_tracking,
+    is_tracking: Callable[[int], bool] | None = None,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> GuidingOutcome:
@@ -406,8 +411,8 @@ def run_guiding_step(
     should_stop : `~collections.abc.Callable`, optional
         Says when the session is ending, so the step gives up at once.
     is_tracking : `~collections.abc.Callable`, optional
-        ``is_tracking(indi_port)`` says whether the mount tracks. Tests pass
-        a fake.
+        ``is_tracking(indi_port)`` says whether the mount tracks. Default:
+        `mount_is_tracking` for PHD2's mount. Tests pass a fake.
     sleep, clock : `~collections.abc.Callable`, optional
         The pause and the time source. Tests pass fakes.
 
@@ -417,6 +422,7 @@ def run_guiding_step(
         What happened. Every failure is a status with a warning in the log;
         nothing is raised.
     """
+    is_tracking = is_tracking or partial(mount_is_tracking, mount_device=phd2.mount_device)
     with offline_identity():
         return _run_guiding_step(phd2, should_stop, is_tracking, sleep, clock)
 

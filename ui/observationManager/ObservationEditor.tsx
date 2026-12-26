@@ -202,9 +202,6 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
                         {edited && isFixed && requests.length > 0 && (
                             <ExposureTable rows={requests} target={edited.target_id} />
                         )}
-                        {edited && isFixed && requests.length === 0 && (
-                            <p className="image-planner__hint">No exposures</p>
-                        )}
                         {/* Heard, not shown: the greyed fields say it on screen, and the panel keeps its height. */}
                         {!edited && <p className="screen-reader-only">{NO_OBSERVATION_MESSAGE}</p>}
                         {!isFixed && (

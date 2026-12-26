@@ -433,6 +433,7 @@ FRAME_FIELDS = {
         "saturated_fraction",
         "saturated_star_fraction",
         "drift_px",
+        "verdict",
     },
 }
 """The public fields of `FrameRecord`, and of each of its groups (#214)."""

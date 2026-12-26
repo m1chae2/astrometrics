@@ -674,6 +674,7 @@ def test_every_value_of_a_frame_is_kept(library: tuple[str, str], tmp_path: Path
             "sensitivity_mag": None,
             "saturated_star_fraction": None,
             "drift_px": None,
+            "verdict": None,
         },
     }
     assert frame.__pydantic_private__ == {

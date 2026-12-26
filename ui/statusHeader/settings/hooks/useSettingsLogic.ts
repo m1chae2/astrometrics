@@ -5,6 +5,7 @@ import { useToast } from '../../../common/hooks/useToast';
 import { reportError } from '../../../common/utils/reportError';
 import { useBackendFetch } from '../../../common/hooks/useBackendFetch';
 import { ConfigData } from '../utils/configUtils';
+import { siteErrors } from '../utils/siteLocation';
 
 export const DEFAULT_SETTINGS_TAB = 'General';
 
@@ -209,6 +210,11 @@ export const useSettingsLogic = (open: boolean, closing: boolean, onClose: () =>
             onClose();
             return;
         }
+        // A location that is not valid is not saved; its fields show which.
+        if (Object.keys(siteErrors(configData, configPatch)).length > 0) {
+            setActiveConfigTab('Observatory');
+            return;
+        }
 
         saveSystemConfig(configPatch).then(success => {
             if (success) {
@@ -226,7 +232,7 @@ export const useSettingsLogic = (open: boolean, closing: boolean, onClose: () =>
         activeConfigTab, setActiveConfigTab,
         secondaryWindowEnabled, handleToggleSecondaryWindow,
         controllerModeEnabled, isChangingControlMode, handleSetControlMode,
-        configData, loadingConfig,
+        configData, configPatch, loadingConfig,
         handleConfigChange,
         hasUnsavedChanges: Object.keys(configPatch).length > 0,
         handleSaveBackend,

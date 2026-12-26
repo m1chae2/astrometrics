@@ -1,6 +1,6 @@
 """Purpose: Live tests of a night's run on the INDI simulators.
 
-Description: The whole path runs for real: ``observatory.run``, ``pause`` and
+Description: The whole path runs for real: ``observatory.start``, ``pause`` and
 ``stop`` of the public API, the worker process that holds the INDI client, an
 ``indiserver`` these tests start on a free port, and the INDI telescope and
 camera simulators. A second INDI client only listens. It notes where the mount
@@ -25,9 +25,9 @@ from astropy.coordinates import SkyCoord
 
 from astrometricslib import AppConfiguration
 from simulator.test import indi_server_support as support
+from simulator.test.telescope_support import private_bus, running_telescope
 from simulator.test.test_motion_gate_live import Listener, World, sky_position, wait_until
-from wayfindinglib import ExposureRequest, Observation, ObservationPackage, Wayfinder
-from wayfindinglib.analytics.observation_reading import current_night
+from wayfindinglib import ExposureRequest, Observation, ObservationSchedule, Wayfinder
 from wayfindinglib.data_access.safety_policy_reader import save_safety_rule_set
 from wayfindinglib.drivers.indi.pyindi_compatibility import PyIndi
 from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError
@@ -38,7 +38,8 @@ from wayfindinglib.models.policy.delegation import (
     ObservatoryCapability,
 )
 from wayfindinglib.models.policy.safety import SafetyRule, SafetyRuleSet
-from wayfindinglib.tasks.execution_tasks import package_run
+from wayfindinglib.observation.execution import schedule_run
+from wayfindinglib.shared.observation_reading import current_night
 
 pytestmark = support.needs_indi_simulators
 
@@ -128,20 +129,20 @@ class Night(World):
         target = self.wayfinder.astrometrics.targets.get(name)
         return self.wayfinder.planner.observations.create(target, rows)
 
-    def tonight(self, *observations: Observation) -> ObservationPackage:
+    def tonight(self, *observations: Observation) -> ObservationSchedule:
         """Make tonight's package.
 
         Returns
         -------
-        package : `ObservationPackage`
+        package : `ObservationSchedule`
             The package.
         """
         equipment = self.wayfinder.astrometrics.equipment.query()[0]
-        return self.wayfinder.planner.packages.create(
+        return self.wayfinder.planner.schedules.create(
             current_night(datetime.now(UTC)), observations, configuration=equipment
         )
 
-    def start(self, package: ObservationPackage) -> threading.Thread:
+    def start(self, package: ObservationSchedule) -> threading.Thread:
         """Run the package on a thread, as the app does.
 
         Returns
@@ -152,13 +153,13 @@ class Night(World):
 
         def run() -> None:
             """Keep the result."""
-            self.results.append(self.wayfinder.observatory.run(package))
+            self.results.append(self.wayfinder.observatory.start(package))
 
         thread = threading.Thread(target=run, daemon=True)
         thread.start()
         return thread
 
-    def frames(self, package: ObservationPackage) -> list[int]:
+    def frames(self, package: ObservationSchedule) -> list[int]:
         """Count the frames that the app stored for each observation.
 
         Returns
@@ -186,6 +187,8 @@ def simulators(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Night]:
     root = tmp_path_factory.mktemp("run")
     with (
         pytest.MonkeyPatch.context() as patch,
+        private_bus(root) as bus_address,
+        running_telescope(root, root, bus_address),
         support.running_simulators(root, support.MOUNT_DRIVER, support.CAMERA_DRIVER) as port,
     ):
         config_path = support.write_settings(root, port)
@@ -234,7 +237,7 @@ def simulators(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Night]:
                 ("Near", -3.0, 40.0),
                 ("Next", -3.0, 44.0),
                 ("Far", -1.0, 5.0),
-                ("Low", -11.0, -20.0),
+                ("Low", -11.0, -60.0),
             ):
                 position = sky_position(hour_angle, declination)
                 wayfinder.astrometrics.targets.create(
@@ -261,9 +264,9 @@ def night(simulators: Night, monkeypatch: pytest.MonkeyPatch) -> Iterator[Night]
         No exposure was noted yet.
     """
     # These tests run at any time of day, so nothing waits for darkness.
-    monkeypatch.setattr(package_run, "_darkness", lambda _site: (None, ""))
+    monkeypatch.setattr(schedule_run, "_darkness", lambda _site: (None, ""))
     simulators.wayfinder.observatory._context.butler.change_plan(
-        lambda records: (records.observations.clear(), records.packages.clear())
+        lambda records: (records.observations.clear(), records.schedules.clear())
     )
     simulators.listener.exposures.clear()
     simulators.results.clear()
@@ -291,21 +294,21 @@ def test_each_observation_gets_its_own_frames(night: Night) -> None:
         night.plan("Moon", 1.0),
         night.plan("Near", 1.0),
     )
-    result = night.wayfinder.observatory.run(package)
+    result = night.wayfinder.observatory.start(package)
 
     assert result.outcome == "ran"
     assert _pointing(night) == [40, 40, 44, 40]
     assert all(exposure.is_whole for exposure in night.exposures)
     assert night.frames(package) == [2, 0, 1, 0, 1]
-    low, moon = result.package.observations[1], result.package.observations[3]
+    low, moon = result.schedule.observations[1], result.schedule.observations[3]
     assert (low.status, moon.status) == ("incomplete", "incomplete")
     assert "degrees" in low.reason
     assert "no coordinates" in moon.reason
     assert (result.job.job_type, result.job.status) == ("observation_run", "completed")
-    assert result.package.job_id == result.job.id
+    assert result.schedule.job_id == result.job.id
 
     # Again: only the two that failed are tried, and nothing is photographed.
-    again = night.wayfinder.observatory.run(result.package)
+    again = night.wayfinder.observatory.start(result.schedule)
     assert [item.target_id for item in again.observations] == ["Low", "Moon"]
     assert len(night.exposures) == 4
 
@@ -322,7 +325,7 @@ def test_a_pause_finishes_the_observation_and_a_later_run_takes_the_rest(night: 
     assert night.frames(package) == [2, 0]
     assert night.switch("TELESCOPE_TRACK_STATE")["TRACK_ON"]
 
-    assert night.wayfinder.observatory.run(package).outcome == "ran"
+    assert night.wayfinder.observatory.start(package).outcome == "ran"
     assert _pointing(night) == [40, 40, 44]
     assert night.frames(package) == [2, 1]
 
@@ -344,10 +347,10 @@ def test_a_stop_in_an_exposure_ends_it_at_once(night: Night) -> None:
     assert night.switch("TELESCOPE_TRACK_STATE")["TRACK_ON"]
     result = night.results[0]
     assert (result.outcome, result.reason) == ("stopped", "Stopped by you.")
-    assert result.package.observations[0].reason == "Stopped by you. 1 of 2 exposures were taken."
-    assert result.package.observations[1].status == "planned"
+    assert result.schedule.observations[0].reason == "Stopped by you. 1 of 2 exposures were taken."
+    assert result.schedule.observations[1].status == "planned"
 
-    assert night.wayfinder.observatory.run(package).outcome == "ran"
+    assert night.wayfinder.observatory.start(package).outcome == "ran"
     assert night.frames(package) == [2, 1]
     assert _pointing(night) == [40, 40, 40, 44]
 
@@ -367,7 +370,7 @@ def test_a_stop_in_a_slew_stops_the_mount(night: Night) -> None:
     assert night.exposures == []
     assert night.listener.positions[-1][2] > 10.0
     assert night.results[0].reason == "Stopped by you."
-    assert night.results[0].package.observations[0].status == "planned"
+    assert night.results[0].schedule.observations[0].status == "planned"
     time.sleep(1.0)
     assert not night.is_busy()
 
@@ -405,6 +408,6 @@ def test_park_telescope_works_in_a_slew(night: Night) -> None:
     wait_until(lambda: night.switch("TELESCOPE_PARK")["PARK"] and not night.is_busy(), 90)
 
     assert night.exposures == []
-    assert [item.status for item in night.results[0].package.observations] == ["planned", "planned"]
+    assert [item.status for item in night.results[0].schedule.observations] == ["planned", "planned"]
     time.sleep(1.0)
     assert night.switch("TELESCOPE_PARK")["PARK"]

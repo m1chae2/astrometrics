@@ -33,7 +33,7 @@ class TrackingRiskMap(BaseModel):
     mount, so it holds all night. Scores combine a geometric prior (west of
     the meridian, near the pole, low altitude) with the tracking jitter
     measured on earlier targets near each point (see
-    `wayfindinglib.analytics.tracking_risk`).
+    `wayfindinglib.observatory.performance.pointing.tracking_risk`).
 
     Attributes
     ----------

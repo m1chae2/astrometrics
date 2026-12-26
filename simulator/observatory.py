@@ -3,14 +3,15 @@
 Description: `SimulatedObservatory` gives the app a telescope that is "on"
 without a telescope. It owns these pieces, all on this computer:
 
-* an INDI server (``indiserver``) with the INDI simulators, on a free port;
+* an INDI server (``indiserver``) with the INDI simulators, on a free port, and
+  the real mount's driver on simulated motors (`mount_driver`);
 * the guider on a free port: the real PHD2 (`phd2_launch`) for the interactive
   simulation mode, or the stand-in PHD2 (`mock_phd2`) for the TPM runs and the
   replay. If the real PHD2 is not installed, or does not start,
   the stand-in plays it and the world reports a note (a status, not an error);
 * a folder that plays the telescope computer (``<root>/standin/home``) and an
-  ``ssh`` stand-in (`standin_ssh.sh`) that the app's transfer code reaches by
-  PATH;
+  SSH server on 127.0.0.1 that gives the app access to it (`telescope_ssh`),
+  as to the real one;
 * the exposure driver (`exposure_driver`) for the "simulated sky" kind, or the
   replay driver (`replay_driver`) for the "replay" kind.
 
@@ -57,7 +58,15 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from simulator import library_copy, observatory_guard, phd2_calibration, phd2_launch
+from simulator import (
+    library_copy,
+    mount_driver,
+    observatory_guard,
+    phd2_calibration,
+    phd2_launch,
+    telescope_ssh,
+    trouble,
+)
 from simulator.device_settings import load_world_settings
 from simulator.errors import SimulationUnavailableError, SimulatorStartStoppedError
 from simulator.exposure_driver import site_from_world
@@ -120,8 +129,8 @@ INDI_SOCKET_NAME_LIMIT = 100
 GUIDE_LOG_FIXTURE = Path(__file__).resolve().parent / "guide_log_sample.txt"
 #: The supervisor, run by path: it needs only the standard library.
 SUPERVISOR_SCRIPT = Path(__file__).resolve().parent / "supervisor.py"
-#: The ssh stand-in script.
-STANDIN_SSH_SCRIPT = Path(__file__).resolve().parent / "standin_ssh.sh"
+#: The ``ssh`` of a world with no telescope: it refuses every connection.
+REFUSING_SSH_SCRIPT = Path(__file__).resolve().parent / "refusing_ssh.sh"
 #: Stands in front of the star catalog, so the main camera draws faint stars.
 STANDIN_GSC_SCRIPT = Path(__file__).resolve().parent / "standin_gsc.sh"
 #: The target the simulated sky points at (the exposure driver default).
@@ -236,7 +245,8 @@ def missing_programs(include_overlay: bool = True) -> list[str]:
     """
     # ss is the connection guard's only eyes; without it the guard cannot work.
     names = (*REQUIRED_PROGRAMS, "ss", *(library_copy.OVERLAY_PROGRAMS if include_overlay else ()))
-    return [name for name in names if shutil.which(name) is None]
+    missing = [name for name in names if shutil.which(name) is None]
+    return missing + telescope_ssh.missing_ssh_programs()
 
 
 def unavailable_reason(include_overlay: bool = True) -> str | None:
@@ -276,13 +286,9 @@ def offline_environment(root: Path) -> dict[str, str]:
     Returns
     -------
     variables : `dict` [`str`, `str`]
-        ``PATH`` with the stand-in first, and ``ASTROMETRICS_STANDIN_SSH_MODE``
-        set to ``refuse``.
+        ``PATH`` with the stand-in first.
     """
-    return {
-        "PATH": f"{root / 'standin' / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}",
-        "ASTROMETRICS_STANDIN_SSH_MODE": "refuse",
-    }
+    return {"PATH": f"{root / 'standin' / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"}
 
 
 def indi_socket_name(root: Path) -> str:
@@ -401,7 +407,7 @@ def indiserver_environment(root: Path, environ: Mapping[str, str] | None = None)
     return variables
 
 
-def indiserver_command(root: Path, port: int) -> list[str]:
+def indiserver_command(root: Path, port: int, mount_program: Path | None = None) -> list[str]:
     """Give the command that starts the world's INDI server.
 
     Parameters
@@ -410,6 +416,10 @@ def indiserver_command(root: Path, port: int) -> list[str]:
         The simulator's root folder.
     port : `int`
         The TCP port the server listens on.
+    mount_program : `pathlib.Path`, optional
+        The program that starts the real mount's driver
+        (`simulator.mount_driver`), used in place of INDI's telescope
+        simulator.
 
     Returns
     -------
@@ -422,11 +432,14 @@ def indiserver_command(root: Path, port: int) -> list[str]:
     this computer only. It runs only while the world does, and it serves
     only simulators.
     """
-    return ["indiserver", "-p", str(port), "-u", indi_socket_name(root), *INDI_DRIVERS]
+    mount = INDI_DRIVERS[0] if mount_program is None else str(mount_program)
+    return ["indiserver", "-p", str(port), "-u", indi_socket_name(root), mount, *INDI_DRIVERS[1:]]
 
 
 def _make_folders(root: Path) -> None:
-    """Make the folders every world needs and link the ``ssh`` stand-in.
+    """Make the folders every world needs, with an ``ssh`` that refuses.
+
+    A simulated telescope replaces that ``ssh`` when its server starts.
 
     Parameters
     ----------
@@ -439,7 +452,7 @@ def _make_folders(root: Path) -> None:
     bin_directory.mkdir(parents=True, exist_ok=True)
     link = bin_directory / "ssh"
     link.unlink(missing_ok=True)
-    link.symlink_to(STANDIN_SSH_SCRIPT)
+    link.symlink_to(REFUSING_SSH_SCRIPT)
     catalog = bin_directory / STAR_CATALOG_PROGRAM
     catalog.unlink(missing_ok=True)
     if shutil.which(STAR_CATALOG_PROGRAM) is not None:
@@ -691,6 +704,9 @@ class SimulatedObservatory:
         self.fitted_settings_path = fitted_settings_path
         #: The PHD2 that runs, once started (`None` while the stand-in plays).
         self.phd2: phd2_launch.Phd2Instance | None = None
+        #: The program that runs the real mount's driver (`None` while INDI's
+        #: telescope simulator plays the mount).
+        self.mount_program: Path | None = None
         #: Statuses about parts that are missing or replaced; not errors.
         self.notes: list[str] = []
         self.sky_target_name = SIMULATED_TARGET_NAME
@@ -709,7 +725,7 @@ class SimulatedObservatory:
 
     @property
     def bin_directory(self) -> Path:
-        """The folder whose ``ssh`` is the stand-in; put it first on PATH."""
+        """The folder with the world's own ``ssh``; put it first on PATH."""
         return self.root / "standin" / "bin"
 
     def environment(self) -> dict[str, str]:
@@ -718,13 +734,9 @@ class SimulatedObservatory:
         Returns
         -------
         variables : `dict` [`str`, `str`]
-            ``PATH`` with the ssh stand-in first, and
-            ``ASTROMETRICS_STANDIN_HOME``.
+            ``PATH`` with the world's ``ssh`` first.
         """
-        return {
-            "PATH": f"{self.bin_directory}{os.pathsep}{os.environ.get('PATH', '')}",
-            "ASTROMETRICS_STANDIN_HOME": str(self.standin_home),
-        }
+        return {"PATH": f"{self.bin_directory}{os.pathsep}{os.environ.get('PATH', '')}"}
 
     def prepare(self) -> None:
         """Make the folders and the settings file, and run the safety checks.
@@ -995,9 +1007,12 @@ class SimulatedObservatory:
             self.start_fresh_night()
         if self.kind is SimulationKind.SIMULATED_SKY:
             self._choose_start_target()
+        self._start_ssh_server()
+        if self.kind is SimulationKind.SIMULATED_SKY:
+            self._start_mount()
         self._launch(
             "indiserver",
-            indiserver_command(self.root, self.indi_port),
+            indiserver_command(self.root, self.indi_port, self.mount_program),
             "indiserver.log",
             indiserver_environment(self.root),
         )
@@ -1055,6 +1070,57 @@ class SimulatedObservatory:
                 ],
                 "driver.log",
             )  # fmt: skip
+
+    def _start_mount(self) -> None:
+        """Start the motors for the real mount's driver, when it can run.
+
+        Raises
+        ------
+        SimulationUnavailableError
+            If the faults to turn on cannot be read.
+        """
+        try:
+            faults = trouble.Trouble.from_environment()
+        except ValueError as error:
+            raise SimulationUnavailableError(f"{trouble.TROUBLE_VARIABLE}: {error}") from error
+        program = self.bin_directory / mount_driver.REAL_MOUNT_DRIVER
+        is_wanted = mount_driver.is_wanted()
+        reason = mount_driver.prepare(self.root, program) if is_wanted else None
+        if reason is not None:
+            self.notes.append(f"{mount_driver.MOUNT_FALLBACK_NOTE} ({reason})")
+            logger.warning("%s: %s.", mount_driver.MOUNT_FALLBACK_NOTE, reason)
+        if reason is not None or not is_wanted:
+            if faults.moves_the_aim:
+                self.notes.append(f"The mount faults in {trouble.TROUBLE_VARIABLE} need the real driver")
+            return
+        port = mount_driver.motor_port(self.root)
+        port.unlink(missing_ok=True)
+        self._launch("motors", mount_driver.motor_command(self.root, sys.executable))
+        deadline = time.time() + LISTEN_WAIT_SECONDS
+        while not port.exists():
+            if time.time() > deadline:
+                raise SimulationUnavailableError("The simulated mount motors did not start.")
+            time.sleep(0.05)
+        self.mount_program = program
+
+    @property
+    def mount_device(self) -> str:
+        """The INDI name of the mount."""
+        return phd2_launch.MOUNT_DEVICE if self.mount_program is None else mount_driver.REAL_MOUNT
+
+    def _start_ssh_server(self) -> None:
+        """Start the SSH server of the simulated telescope computer.
+
+        It gets new keys each time. The app's ``ssh`` then reaches it, and
+        nothing else (see `simulator.telescope_ssh`).
+        """
+        port = choose_free_port()
+        bus_address = os.environ.get("DBUS_SESSION_BUS_ADDRESS") or f"unix:path=/run/user/{os.getuid()}/bus"
+        telescope_ssh.write_server(self.root, self.standin_home, port, self.phd2_port, bus_address)
+        telescope_ssh.link_ekos_folders(self.standin_home)
+        self._launch("ssh", telescope_ssh.server_command(self.root), "telescope_ssh.log")
+        self._wait_listening((port,))
+        telescope_ssh.write_client(self.root, port, self.bin_directory / "ssh")
 
     def _choose_start_target(self) -> None:
         """Start on a library target that is up (`library_copy.start_target`).
@@ -1115,6 +1181,8 @@ class SimulatedObservatory:
             ``--fitted-settings`` when the fit wrote its file.
         """
         arguments: list[str] = []
+        if self.mount_program is not None:
+            arguments += ["--mount-root", str(self.root)]
         guide_log = self._driver_guide_log()
         if guide_log is not None:
             arguments += ["--guide-log", str(guide_log)]
@@ -1173,7 +1241,9 @@ class SimulatedObservatory:
             else the mount simulator's default of 7.5.
         """
         fraction = None
-        if self.fitted_settings_path is not None:
+        # The fitted speeds are set only on INDI's simulator. The real driver
+        # keeps its own, 0.5, as at the telescope.
+        if self.fitted_settings_path is not None and self.mount_program is None:
             from simulator.fit.results import fitted_guide_rate_fraction
 
             fraction = fitted_guide_rate_fraction(self.fitted_settings_path)
@@ -1229,7 +1299,7 @@ class SimulatedObservatory:
             ra_rate,
             dec_rate,
             phd2_launch.GUIDE_CAMERA_DEVICE,
-            phd2_launch.MOUNT_DEVICE,
+            self.mount_device,
             self._start_pier_side(),
         )
         try:
@@ -1245,6 +1315,7 @@ class SimulatedObservatory:
                 max(ra_rate, dec_rate),
                 self.start_dec_degrees,
                 calibration,
+                self.mount_device,
             )
         except ValueError as error:
             return str(error)
@@ -1347,17 +1418,18 @@ class SimulatedObservatory:
         self._processes.clear()
 
     def is_running(self) -> bool:
-        """Say whether the INDI server and the stand-in PHD2 are still alive.
+        """Say whether the servers of the world are still alive.
 
         Returns
         -------
         running : `bool`
-            `True` when both processes exist and have not ended.
+            `True` when the SSH server, the INDI server and PHD2 exist and
+            have not ended.
         """
         with self._lock:
             return all(
                 name in self._processes and self._processes[name].poll() is None
-                for name in ("indiserver", "phd2")
+                for name in ("ssh", "indiserver", "phd2")
             )
 
     def pointed_targets(self) -> list[tuple[str, float, float]]:

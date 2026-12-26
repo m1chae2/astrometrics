@@ -22,6 +22,7 @@ search-path = [
     # by name, like the TPM harness above.
     "build/agent_tools/plate_solver_study",
     "build/agent_tools/centering_exposure_study",
+    "build/agent_tools/telescope_capture",
     "build/linux/siril_gpu",
 ]
 

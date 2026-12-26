@@ -6,7 +6,7 @@ the guide camera -- mirroring how
 `wayfindinglib/drivers/indi/camera_controller.py` already distinguishes
 the two internally. No cooling-setpoint command:
 nothing in the codebase commands `CCD_TEMPERATURE` today
-(`wayfindinglib/tasks/control_tasks/cooling_control.py`'s ramp math is
+(`wayfindinglib/observatory/control/cooling_control.py`'s ramp math is
 pure and unwired), so this is left as a documented future extension
 point rather than guessed at.
 """

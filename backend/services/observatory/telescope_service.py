@@ -103,6 +103,11 @@ def _short_filter(name: str | None) -> str | None:
         return name
 
 
+_REFOCUS_LIMITS_KEPT_S = 600.0
+"""How long the refocus limits are kept: they change only with a night's
+data, and the status is read every few seconds."""
+
+
 class TelescopeService:
     """Service responsible for telescope control and telemetry.
 
@@ -152,6 +157,8 @@ class TelescopeService:
         self._sync_service: Any = None
         self._job_service: Any = None
         self._status_unavailable_logged = False
+        # When the refocus limits were read, and what they were.
+        self._refocus_limits: tuple[float, dict[str, float]] | None = None
         # The last answer of `get_status`, when it was made, and whether the
         # telescope answered. `poll_interval_seconds` and
         # `get_recent_status` read them from other threads.
@@ -445,6 +452,7 @@ class TelescopeService:
                 "focuserPosition": imaging.focuser_position,
                 "cameraTemperature": imaging.camera_temperature,
                 "temperatureChangeSinceFocusC": _LibraryFocus.temperature_change_c(imaging),
+                "refocusLimitC": self._refocus_limit_c(imaging.current_filter),
             })
             if self._alignment_service:
                 self._alignment_service.note_last_alignment(mount.last_alignment_at)
@@ -468,9 +476,10 @@ class TelescopeService:
                 "connectionStatus": "Disconnected",
                 "temperature": "0.0",
                 "humidity": "0.0",
-                "filter": "None",
+                "filter": None,
                 "focuserPosition": 0,
                 "temperatureChangeSinceFocusC": None,
+                "refocusLimitC": None,
             }
 
         if data.get("connectionStatus") == "Disconnected":
@@ -596,17 +605,6 @@ class TelescopeService:
             logger.debug("Target inference failed: %s", exc)
             return None
         return nearest[0].id if len(nearest) else None
-
-    def connect(self) -> bool:
-        """Connect to the telescope hardware via the high-level interface.
-
-        Returns
-        -------
-        result : `bool`
-            `True` once every device was asked to connect.
-        """
-        self.wayfinder.observatory.equipment.connect()
-        return True
 
     def slew_coordinates(self, ra: float, dec: float) -> bool:
         """Command the telescope to slew to the specified coordinates.
@@ -850,20 +848,57 @@ class TelescopeService:
         self.wayfinder.observatory.imaging.set_filter(filter_name)
         return True
 
-    def get_observer_location(self) -> dict:
-        """Return observer location from INDI GPSD or a fallback default.
+    def _refocus_limit_c(self, filter_name: str | None) -> float | None:
+        """Give the refocus limit of the filter in use.
+
+        Parameters
+        ----------
+        filter_name : `str` or `None`
+            The filter wheel's name for it.
 
         Returns
         -------
-        location : `dict`
-            Geographic coordinate dictionary containing ``"latitude"``,
-            ``"longitude"``, and ``"elevation"``.
+        change_c : `float` or `None`
+            In degrees C; `None` when the filter or its limit is not known.
         """
+        if not filter_name:
+            return None
+        kept = self._refocus_limits
+        if kept is None or time.monotonic() - kept[0] > _REFOCUS_LIMITS_KEPT_S:
+            try:
+                limits = self.wayfinder.observatory.performance.get_limits()
+            except (AstrometricsError, OSError, RuntimeError, ValueError) as error:
+                logger.debug("The refocus limits are not known: %s", error)
+                limits = None
+            found = {} if limits is None else limits.refocus_interval_c
+            kept = self._refocus_limits = (time.monotonic(), found)
+        try:
+            name = FrameRecord(path="", capture={"filter": filter_name}).capture.filter.value
+        except ValueError:
+            return None
+        return kept[1].get(name)
+
+    def get_observer_location(self) -> dict | None:
+        """Return where the observatory is.
+
+        Returns
+        -------
+        location : `dict` or `None`
+            ``"latitude"``, ``"longitude"`` and ``"elevation"``, from the
+            settings, as the schedule and the safety checks use them, else
+            from the mount, or `None` when neither gives them.
+        """
+        read = getattr(getattr(self.wayfinder, "config", None), "get_observatory_site", None)
+        site = None if read is None else read()
+        if isinstance(getattr(site, "latitude_deg", None), float):
+            return {
+                "latitude": site.latitude_deg,
+                "longitude": site.longitude_deg,
+                "elevation": site.elevation_m,
+            }
         try:
             geo = self.wayfinder.observatory.get_status(parts=["equipment"]).equipment.observer_location
-            if geo:
-                return geo
         except (AstrometricsError, OSError, RuntimeError) as exc:
             logger.debug("Failed to get observer location from wayfinder: %s", exc)
-        # Default fallback: Denver, CO
-        return {"latitude": 39.7392, "longitude": -104.9903, "elevation": 1600.0}
+            return None
+        return geo or None

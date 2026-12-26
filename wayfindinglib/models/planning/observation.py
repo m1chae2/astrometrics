@@ -4,7 +4,7 @@ Description: An `Observation` is one target, planned and captured. Its `plan`
 says which exposures to take; `captured` says what was taken; `suggestion`
 says why the library asked for it; `remaining` says what is left and how long
 it takes. A night's group of observations is an
-`ObservationPackage` (`observation_package.py`). A target may have several
+`ObservationSchedule` (`observation_schedule.py`). A target may have several
 observations in one night, each with its own plan and its own share of the
 frames.
 
@@ -203,6 +203,38 @@ class Suggestion(BaseModel):
     use: str = Field(default="", description="``imaging``, ``photometry`` or ``spectroscopy``.")
 
 
+class ExpectedTimes(BaseModel):
+    """When an observation is expected to run, and what may go wrong."""
+
+    start_at: datetime | None = Field(
+        default=None, description="When its pictures are expected to start. `None` when it is not to run."
+    )
+    end_at: datetime | None = None
+    problem_kind: str | None = Field(
+        default=None,
+        description=(
+            """``"before_dark"``, ``"after_dawn"``, ``"overlaps"``, ``"not_up"``, ``"sets"`` or ``"late"`` """
+            "when the plan cannot be kept."
+        ),
+    )
+    problem_at: datetime | None = None
+    problem_target: str | None = Field(
+        default=None, description='The target not done at a fixed start, for ``"overlaps"``.'
+    )
+    wait_kind: str | None = Field(
+        default=None,
+        description='``"start_time"``, ``"altitude"`` or ``"darkness"`` when the telescope waits for it.',
+    )
+    wait_until: datetime | None = None
+    meridian_flip_at: datetime | None = Field(
+        default=None, description="When the mount changes sides while its pictures are taken."
+    )
+    moon_distance_deg: float | None = Field(
+        default=None, description="Degrees between the Moon and the target in the middle of its time."
+    )
+    is_moon_close: bool = Field(default=False, description="Whether moonlight is likely to spoil it.")
+
+
 class Observation(BaseModel):
     """One target, planned and captured.
 
@@ -215,7 +247,6 @@ class Observation(BaseModel):
     id: str
     target_id: str
     configuration_id: str | None = Field(default=None, description="The equipment it is planned for.")
-    package_id: str | None = Field(default=None, description="The package it is in, or `None`.")
     night: str | None = Field(
         default=None, description="The observing night, ``YYYY-MM-DD``. `None` until it has one."
     )
@@ -252,5 +283,16 @@ class Observation(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     revision: int = Field(
         default=0, ge=0, description="Counts the changes. A change made from an older copy is refused."
+    )
+    light_frames: int = Field(default=0, description="Pictures of the sky planned.")
+    light_frames_taken: int = Field(default=0, description="Those taken.")
+    light_left_s: float = Field(
+        default=0.0,
+        description="Time the ones left take, in seconds. 0 for one skipped or left out.",
+    )
+    expected: ExpectedTimes | None = Field(
+        default=None,
+        description="Its expected times. Only in a schedule read with `get`, or given back by `create`, "
+        "`update`, `arrange` or `start`.",
     )
     frames: list[FrameRecord] = Field(default_factory=list, exclude=True, repr=False)

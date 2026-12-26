@@ -302,7 +302,7 @@ def warm_night_performance() -> None:
             )
         try:
             plan_started_at = time.monotonic()
-            container.plan_service.read_current_package()
+            container.plan_service.read_current_schedule()
             container.plan_service.warm_sky()
             # The three lists the Observation Manager asks for.
             container.plan_service.read_observations("suggested", order_by="gain")

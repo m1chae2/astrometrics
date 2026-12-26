@@ -33,6 +33,7 @@ __all__ = [
     "QUEUE_NAME",
     "ROWS_NAME",
     "SEQUENCE_NAME",
+    "TAKEN_MARK",
     "WAITING_NAME",
     "DarkRow",
     "dark_folder",
@@ -54,7 +55,11 @@ ROWS_NAME = "darks.json"
 """The same, for this app to read back."""
 
 WAITING_NAME = "waiting"
-"""Holds the id of the send whose darks wait, or ``released``."""
+"""Holds the id of the send whose darks wait, or ``released``. A word and a
+colon before the id say how the wait ended."""
+
+TAKEN_MARK = "taken"
+"""The word for darks that are all saved."""
 
 HOLDING_NAME = "holding"
 """Written by the script while it waits, with the id of the send."""
@@ -73,9 +78,11 @@ _SLICE_SECONDS = 3000
 """How long one run of the script waits. KStars allows a script task an hour
 at most, so the wait is made of many runs that each end well within it."""
 
-_SLICES = 720
-"""Runs of the script in the queue: 25 days. The wait has no limit of its
-own; you end it with Resume or Stop."""
+_SLICES = 72
+"""Runs of the script in the queue: two and a half days, so that you can take
+the darks the next day. You end the wait with Resume or Stop. Ekos works
+through the runs that are left one by one, so more of them hold up the closing:
+with 720 it took 40 seconds."""
 
 
 @dataclass(frozen=True)
@@ -169,7 +176,11 @@ waits || exit 0
 echo {send_id} > {HOLDING_NAME}
 waited=0
 while waits && [ ! -e {GO_ON_NAME} ]; do
-    [ "$(find {darks} -name '*.fits' 2>/dev/null | wc -l)" -ge {frames} ] && break
+    if [ "$(find {darks} -name '*.fits' 2>/dev/null | wc -l)" -ge {frames} ]; then
+        # The runs still in the queue then end at once.
+        echo {TAKEN_MARK}:{send_id} > {WAITING_NAME}
+        break
+    fi
     # The next task in the queue goes on waiting.
     [ "$waited" -ge {_SLICE_SECONDS} ] && exit 0
     sleep 5
@@ -180,17 +191,17 @@ exit 0
 """
 
 
-def _queue(script: str, own_tasks: Sequence[dict] | None) -> str:
-    """Write the queue: the mount's park, the wait, then your own tasks.
+def _queue(script: str, own_tasks: Sequence[dict]) -> str:
+    """Write the queue: the mount's park, the wait, then the other tasks.
 
     Parameters
     ----------
     script : `str`
         The waiting script.
-    own_tasks : `~collections.abc.Sequence` [`dict`] or `None`
-        The tasks of the shutdown queue you had set; `None` for the usual
-        ones of KStars. A park of the mount among them is left out, since
-        it is parked already, and a dust cap closes before the wait.
+    own_tasks : `~collections.abc.Sequence` [`dict`]
+        The tasks that close the telescope without darks. A park of the mount
+        among them is left out, since it is parked already, and a dust cap
+        closes before the wait.
 
     Returns
     -------
@@ -208,12 +219,6 @@ def _queue(script: str, own_tasks: Sequence[dict] | None) -> str:
         """
         return {"template_id": name, "device": "", "failure_action": 2, "parameters": parameters}
 
-    if own_tasks is None:
-        own_tasks = [
-            task("dustcap_park", {"wait_timeout": 30}),
-            task("dome_shutter_close", {"wait_timeout": 120}),
-            task("dome_park", {"wait_timeout": 120}),
-        ]
     before = [item for item in own_tasks if item.get("template_id") == "dustcap_park"]
     after = [item for item in own_tasks if item.get("template_id") not in ("dustcap_park", "mount_park")]
     wait = task("script_execute", {"script_path": script, "timeout": 3600})
@@ -241,7 +246,7 @@ def write_darks(
     send_id: str,
     pictures_path: str,
     frame_size_px: tuple[int, int],
-    own_tasks: Sequence[dict] | None = None,
+    own_tasks: Sequence[dict] = (),
     temperature_c: float | None = None,
 ) -> dict[str, str]:
     """Write the files that hold a night open for its darks.
@@ -259,7 +264,7 @@ def write_darks(
     frame_size_px : `tuple` [`int`, `int`]
         The width and height of the camera's sensor.
     own_tasks : `~collections.abc.Sequence` [`dict`], optional
-        The tasks of your own shutdown queue, run after the darks.
+        The other closing tasks, run after the darks.
     temperature_c : `float`, optional
         The sensor temperature to cool to first. `None` leaves the cooler as
         it is.

@@ -11,7 +11,7 @@ import { callBackend } from '../common/services/backendApi';
 import { useIsDisplayActive } from '../common/context/DisplayActiveContext';
 import { SectionPanel } from '../common/components/SectionPanel';
 import { ExternalLink } from '../common/components/ExternalLink';
-import type { CloudHour, ObservationPackage } from '../common/types/backendTypes';
+import type { CloudHour, ObservationSchedule } from '../common/types/backendTypes';
 import './WeatherPanel.css';
 import { hourLabel } from './hourLabel';
 import { MoonLine, TimeStretch } from './MoonLine';
@@ -33,7 +33,7 @@ const TIME_LABELS = 5;
  * @param selectedId The picked observation.
  * @return The stretches of time; empty when the night has none for it.
  */
-function pictureSpans(tonight: ObservationPackage | null | undefined, selectedId: string | null): TimeStretch[] {
+function pictureSpans(tonight: ObservationSchedule | null | undefined, selectedId: string | null): TimeStretch[] {
     if (!selectedId) return [];
     let times = (tonight?.night_events ?? [])
         .filter((event) => event.kind === 'target' && event.observation_id === selectedId)
@@ -50,7 +50,7 @@ function pictureSpans(tonight: ObservationPackage | null | undefined, selectedId
 
 interface Props {
     /** Tonight's package, for the times of its targets. */
-    tonight: ObservationPackage | null | undefined;
+    tonight: ObservationSchedule | null | undefined;
     /** The observation picked in the queue or open in the Image Planner, or null. */
     selectedId: string | null;
 }

@@ -1,6 +1,7 @@
 """Purpose: The mount's unguided error, measured from guide logs.
 
-Description: Results of `wayfindinglib.analytics.unguided_mount_error`. A guide
+Description: Results of
+`wayfindinglib.observatory.performance.guiding.unguided_mount_error`. A guide
 log holds the error the guide star showed while the guider was correcting it,
 and every correction the guider sent. Adding the corrections back gives the
 error the mount would have made on its own: its periodic error (a repeating

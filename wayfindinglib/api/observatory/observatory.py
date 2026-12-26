@@ -17,16 +17,16 @@ The groups share one `ControlContext` (configuration, storage and
 drivers) and hold no reference back to the `Observatory`. The driver
 properties stay here, private, as the place where tests put in their own
 drivers. Setting one updates the shared context, so every group sees it.
-Callers never import `wayfindinglib.tasks` directly.
+Callers never import `wayfindinglib.observation` or
+`wayfindinglib.observatory` directly.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Hashable, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
 from astrometricslib.jobs import background_job
-from wayfindinglib.api.observatory.context import ControlContext
 from wayfindinglib.api.observatory.equipment import EquipmentControl
 from wayfindinglib.api.observatory.guiding import GuidingControl
 from wayfindinglib.api.observatory.imaging import ImagingControl
@@ -39,8 +39,9 @@ from wayfindinglib.models.control_status import ObservatoryStatus
 # The backend reads the type hints of `run` to turn a script's JSON into these
 # models, so they are imported at run time.
 from wayfindinglib.models.planning.observation import Observation
-from wayfindinglib.models.planning.observation_package import ObservationPackage
+from wayfindinglib.models.planning.observation_schedule import ObservationSchedule
 from wayfindinglib.models.session.observation_run_result import ObservationRunResult
+from wayfindinglib.observatory.control.context import ControlContext
 
 if TYPE_CHECKING:
     from astrometricslib import AppConfiguration, Astrometrics, FrameRecord
@@ -141,6 +142,21 @@ class Observatory:
             separate_process=separate_process,
             open_port_forwards=open_port_forwards,
         )
+        # What the status reads of a night comes from the part that follows it.
+        context = self._context
+
+        def read_session() -> Any:
+            from wayfindinglib.observation.execution.night_reading import read_state
+
+            return read_state(context)
+
+        def temperature_change() -> float | None:
+            from wayfindinglib.observation.execution.night_reading import temperature_change_since_focus
+
+            return temperature_change_since_focus(context)
+
+        context.read_session = read_session
+        context.temperature_change = temperature_change
         self.mount = MountControl(self._context)
         self.imaging = ImagingControl(self._context)
         self.guiding = GuidingControl(self._context)
@@ -174,7 +190,7 @@ class Observatory:
         parts you need keeps the call quick.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.control_status.read_observatory_status
+            wayfindinglib.observatory.control.control_status.read_observatory_status
 
         Parameters
         ----------
@@ -207,23 +223,28 @@ class Observatory:
         -----
         Raises `InvalidArgumentError` if `parts` names an unknown part.
         """
-        from wayfindinglib.tasks.control_tasks.control_status import read_observatory_status
+        from wayfindinglib.observatory.control.control_status import read_observatory_status
 
         return read_observatory_status(self._context, parts)
 
     @background_job("observation_run", grace_period_seconds=5.0)
-    def run(self, plan: ObservationPackage | Observation) -> ObservationRunResult:
-        """Take tonight's observations, one after another.
+    def start(self, plan: ObservationSchedule | Observation) -> ObservationRunResult:
+        """Start tonight's observations, as the app's Start button does.
+
+        Given one observation, it is put at the end of tonight's schedule
+        first (the schedule is made when there is none, and a suggestion is
+        accepted), and then the schedule starts with whatever is on it.
 
         When KStars is open on the telescope computer, the missing exposures
         are sent to its scheduler, Ekos, which takes the night by itself: the
         night goes on if the connection drops. The call returns once the
-        telescope has accepted the plan, with ``outcome`` ``"ran"`` and a
-        ``reason`` that says so; watch it with the ``session`` part of
-        `get_status`. Running the same plan again does nothing while it runs,
-        and resumes it when it is paused; that answer comes at once and holds
-        no package. Targets outside the altitude limits for the next day, or
-        with no position, are left out and named in ``notes``.
+        telescope has accepted the night, with ``outcome`` ``"ran"`` and a
+        ``reason`` that says so; follow it with
+        ``get_status(parts=["session"])``. Starting the same plan again does
+        nothing while it runs, and resumes it when it is paused; that answer
+        comes at once and holds no schedule. Targets outside the altitude
+        limits for the next day, or with no position, are left out and named
+        in ``notes``.
 
         Otherwise this app takes the pictures itself. For each observation
         with exposures missing: check that no weather sensor reports a
@@ -236,20 +257,20 @@ class Observatory:
         camera by hand ends it too.
 
         The call is recorded as a job. What was not taken stays planned, so
-        running the same plan again takes only what is missing.
+        starting the same plan again takes only what is missing.
 
         Owner:
-            wayfindinglib.tasks.execution_tasks.ekos_session.run_night
+            wayfindinglib.observation.execution.ekos_session.start_night
 
         Parameters
         ----------
-        plan : `ObservationPackage` or `Observation`
-            Tonight's package, or one observation to take alone.
+        plan : `ObservationSchedule` or `Observation`
+            Tonight's schedule, or one observation to add to it.
 
         Returns
         -------
         result : `ObservationRunResult`
-            The job, the outcome, and the package and the observations as
+            The job, the outcome, and the schedule and the observations as
             they are after the call.
 
         Notes
@@ -257,24 +278,26 @@ class Observatory:
         Raises, before anything is sent, `PermissionDeniedError` in monitor
         mode; `ConflictError` if a night or a run already goes on or the
         weather is not safe; `InvalidArgumentError` if the plan is for another
-        night or holds nothing that can be taken; `NotFoundError` if it is
-        not stored; and `ExternalServiceError`, with nothing sent, if it cannot
+        night or holds nothing that can be taken, or an observation is
+        dismissed or complete; `ConfigurationError` for an observation when no
+        site is set; `NotFoundError` if it is not stored; and
+        `ExternalServiceError`, with nothing sent, if it cannot
         be told whether the telescope is running a night.
         """
-        from wayfindinglib.tasks.execution_tasks.ekos_session import run_night
+        from wayfindinglib.observation.execution.ekos_session import start_night
 
-        return run_night(self._context, plan)
+        return start_night(self._context, plan)
 
     def pause(self) -> None:
         """Hold the night after what is being taken now.
 
         A night on the telescope pauses after the picture being taken, which
-        is never cut; `run` with the same plan resumes it. This app's own run
+        is never cut; `start` with the same plan resumes it. This app's own run
         ends after the observation being taken. The mount and the guider go
         on. With no night going it does nothing.
 
         Owner:
-            wayfindinglib.tasks.execution_tasks.ekos_session.pause_night
+            wayfindinglib.observation.execution.ekos_session.pause_night
 
         Notes
         -----
@@ -283,7 +306,7 @@ class Observatory:
         night cannot be paused; and `ExternalServiceError` if it cannot be
         told whether a night is running.
         """
-        from wayfindinglib.tasks.execution_tasks.ekos_session import pause_night
+        from wayfindinglib.observation.execution.ekos_session import pause_night
 
         pause_night(self._context)
 
@@ -291,13 +314,13 @@ class Observatory:
         """End the current target for good and go on with the next.
 
         The picture being taken is cut. The skip is kept with tonight's
-        observations of the target, so no later `run` takes it; add the target
-        to tonight anew to take it after all. After the last target the night
-        ends and the mount is parked. With no night going on the telescope it
-        does nothing.
+        observations of the target, so no later `start` takes it; add the
+        target to tonight anew to take it after all. After the last target
+        the night ends and the mount is parked. With no night going on the
+        telescope it does nothing.
 
         Owner:
-            wayfindinglib.tasks.execution_tasks.ekos_session.skip_target
+            wayfindinglib.observation.execution.ekos_session.skip_target
 
         Notes
         -----
@@ -307,7 +330,7 @@ class Observatory:
         running; and `HardwareError` if the telescope did not go on. It is
         then parked.
         """
-        from wayfindinglib.tasks.execution_tasks.ekos_session import skip_target
+        from wayfindinglib.observation.execution.ekos_session import skip_target
 
         skip_target(self._context)
 
@@ -321,7 +344,7 @@ class Observatory:
         What was not taken stays planned.
 
         Owner:
-            wayfindinglib.tasks.execution_tasks.ekos_session.stop_night
+            wayfindinglib.observation.execution.ekos_session.stop_night
 
         Parameters
         ----------
@@ -338,7 +361,7 @@ class Observatory:
         still sent); and `ExternalServiceError` if it cannot be told whether
         a night is running on the telescope (the park is still sent).
         """
-        from wayfindinglib.tasks.execution_tasks.ekos_session import stop_night
+        from wayfindinglib.observation.execution.ekos_session import stop_night
 
         stop_night(self._context, park)
 
@@ -355,7 +378,7 @@ class Observatory:
         `Observation.performance` with it and so needs no hardware code.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.performance_records.measure_observation
+            wayfindinglib.observatory.performance.nights.performance_records.measure_observation
 
         Parameters
         ----------
@@ -369,9 +392,26 @@ class Observatory:
         performance : `ObservationPerformance` or `None`
             The values, or `None` with no dated frame.
         """
-        from wayfindinglib.tasks.control_tasks.performance_records import measure_observation
+        from wayfindinglib.observatory.performance.nights.performance_records import measure_observation
 
         return measure_observation(self._context, night, target_id, frames, other_frames)
+
+    def _performance_version(self, night: str) -> Hashable | None:
+        """Read the version of what `_measure_observation` reads for a night.
+
+        Parameters
+        ----------
+        night : `str`
+            The observing night.
+
+        Returns
+        -------
+        version : `~collections.abc.Hashable` or `None`
+            See `performance_records.performance_version`.
+        """
+        from wayfindinglib.observatory.performance.nights.performance_records import performance_version
+
+        return performance_version(self._context, night)
 
     @property
     def _driver(self) -> Any:

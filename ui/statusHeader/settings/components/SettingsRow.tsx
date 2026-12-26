@@ -10,6 +10,8 @@ export interface SettingsRowProps {
     label: string;
     /** A few words needed to fill it in, shown small under the name. Optional. */
     hint?: string;
+    /** What is wrong with the value, shown under the name while it is. Optional. */
+    error?: string;
     /** True when the control is a text or number box, so that a click on the name goes to the box. */
     isInput?: boolean;
     /** The control. */
@@ -22,13 +24,14 @@ export interface SettingsRowProps {
  * @param props See {@link SettingsRowProps}.
  * @return The row.
  */
-export const SettingsRow: React.FC<SettingsRowProps> = ({ label, hint, isInput = false, children }) => {
+export const SettingsRow: React.FC<SettingsRowProps> = ({ label, hint, error, isInput = false, children }) => {
     const Row = isInput ? 'label' : 'div';
     return (
         <Row className="settings__row">
             <span>
                 <span>{label}</span>
                 {hint && <span className="settings__row-hint">{hint}</span>}
+                {error && <span className="settings__row-error" role="alert">{error}</span>}
             </span>
             <span className="settings__row-control">{children}</span>
         </Row>

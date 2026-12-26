@@ -138,6 +138,18 @@ class IndiMountDriver(MountDriver):
         """
         return await asyncio.to_thread(self._session.park)
 
+    async def park_state(self) -> str | None:
+        """Say how far a park has come, per `MountDriver.park_state`.
+
+        Returns
+        -------
+        state : `str` or `None`
+            `None` also with the in-memory test telescope, which parks at
+            once.
+        """
+        read = getattr(self._session, "get_park_state", None)
+        return None if read is None else await asyncio.to_thread(read)
+
     async def unpark(self) -> bool:
         """Unpark the mount, per `MountDriver.unpark`.
 

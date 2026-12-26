@@ -150,7 +150,7 @@ describe('ExecutionQueue session buttons', () => {
     });
 
     it('says on the darks card that they were not taken', () => {
-        app.session = sessionIn('idle', {}, { message: 'The darks were not taken.' });
+        app.session = sessionIn('idle', {}, { targetName: 'Darks' });
         const night_darks = [{ exposure_s: 300, count: 20, frames_taken: 0 }];
         const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations: [], night_darks, checklist: [] };
         render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
@@ -164,7 +164,7 @@ describe('ExecutionQueue session buttons', () => {
             exposure: { filter: 'L', exposureS: 60, framesTaken: 3, framesPlanned: 10 },
         });
         const plan = { exposures: [{ frameType: 'LIGHT', filter: 'L', count: 10, exposureS: 60 }] };
-        const observations = [{ id: 'p1', target_id: 'M 81', status: 'planned', night: '2026-10-25', plan }];
+        const observations = [{ id: 'p1', target_id: 'M 81', status: 'planned', night: '2026-10-25', plan, light_frames: 10 }];
         const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations, checklist: [] };
         render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
         // The chip says the step, once.
@@ -198,6 +198,7 @@ describe('ExecutionQueue with a target in it twice', () => {
     /** One observation, with frames left unless `left` says none. */
     const item = (id: string, target: string, status: string, left = 10) => ({
         id, target_id: target, status, plan: { exposures: rows },
+        light_frames: 10, light_frames_taken: 10 - left, light_left_s: left * 60,
         remaining: {
             time_s: left * 60,
             exposures: [{ filter: 'L', exposure_s: 60, frames_taken: 10 - left, frames_planned: 10, time_s: left * 60 }],

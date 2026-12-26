@@ -131,12 +131,15 @@ export const ObservationLibraryPanel: React.FC<ObservationLibraryPanelProps> = (
         complete: filterList(allLists.complete, filters, timesOf),
     };
     const everyItem = [...allLists.open, ...allLists.complete];
-    // A chip is drawn once the backend sends its field at all, and greyed once both tabs are loaded and
-    // neither has a match, so the line does not change under the user's hand.
+    // Every chip is drawn at once, so nothing jumps when the first list arrives. One is left out only for a
+    // backend whose lists do not carry its field, and greyed once both tabs have no match.
+    const sends = (field: (item: Observation) => unknown) => (
+        everyItem.length === 0 || everyItem.some((item) => field(item) !== undefined)
+    );
     const shownChips = {
-        kinds: everyItem.some((item) => item.target_kinds !== undefined),
-        variable: everyItem.some((item) => item.is_variable !== undefined),
-        emission: everyItem.some((item) => item.has_emission_star !== undefined),
+        kinds: sends((item) => item.target_kinds),
+        variable: sends((item) => item.is_variable),
+        emission: sends((item) => item.has_emission_star),
     };
     const emptyChips = new Set(isLoading || isCompleteLoading ? [] : [
         ...TARGET_KINDS.map((kind) => kind.id)
@@ -467,7 +470,7 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
                                 pickedIndex={editingIndex}
                                 onRemove={tabId === 'open' && !isFixedPlan ? onRemoveRow : undefined}
                             />
-                        ) : (
+                        ) : !framesText && (
                             <span>No exposures</span>
                         )}
                         {framesText && <div className="observation-row__frames">{framesText}</div>}

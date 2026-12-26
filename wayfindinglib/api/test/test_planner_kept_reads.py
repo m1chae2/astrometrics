@@ -6,10 +6,10 @@ observations are read from their frames.
 
 import pytest
 
-from wayfindinglib.analytics.observation_reading import ObservationReader
 from wayfindinglib.api.test.test_planner_observations import NIGHT, Night, night, row
 from wayfindinglib.models.planning.stored_plan import StoredObservation
-from wayfindinglib.tasks.planning_tasks import planning_context
+from wayfindinglib.observation.planning import planning_context
+from wayfindinglib.shared.observation_reading import ObservationReader
 
 __all__ = ["night"]
 
@@ -46,18 +46,18 @@ def built(night: Night, monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def test_adding_to_a_night_reads_no_other_observation_again(night: Night, built: list[str]) -> None:
     """A past observation depends on nothing in tonight's plan."""
     old = night.plan("M 57", count=2)
-    night.planner.packages.create("2026-10-20", [old])
+    night.planner.schedules.create("2026-10-20", [old])
     added = night.plan("M 106", count=5)
     night.planner.observations.query()
     built.clear()
 
-    package = night.planner.packages.create(NIGHT, [added])
+    schedule = night.planner.schedules.create(NIGHT, [added])
     night.planner.observations.query()
 
     past = {item.id for item in night.planner.observations.query(night="2026-10-20")}
     assert past
     assert not past & set(built)
-    assert {item.id for item in package.observations} >= set(built)
+    assert {item.id for item in schedule.observations} >= set(built)
 
 
 def test_nothing_changed_reads_nothing(night: Night, built: list[str]) -> None:

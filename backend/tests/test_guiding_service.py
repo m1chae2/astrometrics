@@ -1,7 +1,7 @@
 """Purpose: Unit tests for the backend's thin GuidingService.
 
 Description: The guiding itself is in the wayfinding library (see
-`wayfindinglib/tasks/control_tasks/test/test_live_guiding.py`). The
+`wayfindinglib/observatory/control/test/test_live_guiding.py`). The
 backend only starts and stops the library's loop (`observatory.guiding.start`
 and `stop`) and hands on the live status. The tests use a stand-in
 `observatory.guiding`.

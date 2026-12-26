@@ -225,6 +225,9 @@ class JobStore:
         repository.
     """
 
+    _claims_library = True
+    """Whether writing through this store takes the library claim."""
+
     def __init__(self, db_path: str, read_only: bool = False) -> None:
         """Initialize the repository and ensure its tables exist.
 
@@ -499,7 +502,7 @@ class JobStore:
             That claims the library, and raises `LibraryInUseError` if
             another process holds it. A caller that only reads passes
             `False`: it takes no claim, and the database opens read-only
-            while another process holds the claim.
+            while another process holds the library.
 
         Returns
         -------
@@ -513,7 +516,7 @@ class JobStore:
             )
             conn.execute("PRAGMA busy_timeout=30000;")
             return conn
-        if for_write:
+        if for_write and self._claims_library:
             claim_library()
         conn = sqlite3.connect(self.db_path, timeout=timeout)
         conn.execute("PRAGMA journal_mode=WAL;")
@@ -1287,7 +1290,6 @@ def write_job_inputs(db_path: str, job_id: str, inputs: dict[str, Any]) -> None:
     if not names:
         return
     stored = [json.dumps(inputs[name]) if name in _JSON_COLUMNS else str(inputs[name]) for name in names]
-    claim_library()
     conn = sqlite3.connect(db_path, timeout=30.0)
     try:
         with conn:
@@ -1472,3 +1474,14 @@ class DbLogHandler(logging.Handler):
             # The message could not be formatted. Let the logging system
             # report it in its usual way.
             self.handleError(record)
+
+
+class JobRecordStore(JobStore):
+    """The store a running job writes its own row and log lines through.
+
+    A record of work is not part of the library, so writing it claims nothing:
+    a lookup listed as a job must not keep the library from the app. What the
+    job writes to the library claims it where it is written.
+    """
+
+    _claims_library = False

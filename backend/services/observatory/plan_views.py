@@ -11,33 +11,30 @@ sends. They keep the library's names, so the TypeScript types keep them too.
 """
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_serializer
 
 from wayfindinglib import Observation as LibraryObservation
-from wayfindinglib import ObservationPackage as LibraryPackage
+from wayfindinglib import ObservationSchedule as LibrarySchedule
 
-__all__ = ["Observation", "ObservationPackage", "label_observation", "label_package"]
+__all__ = ["Observation", "ObservationSchedule", "label_observation", "label_schedule"]
 
-_SKIPPED = "Skipped by you"
-"""How the library's reason starts after Next target."""
+_WAITING_FOR_DOWNLOAD = "Waiting for download"
+"""How the library's reason starts for pictures still on the telescope."""
 
-_LEFT_OUT = "Left out tonight"
-"""How the library's reason starts for a target the telescope gave up."""
-
-_LABELS = {
-    "could not be aligned.": "Alignment failure",
-    "could not be focused.": "Focus failure",
-    "could not be guided.": "Guiding failure",
-    "could not be photographed.": "Failed",
-    "which the filter wheel does not have.": "No filter",
-    "and the wheel cannot be read.": "No filter",
-    "stays outside the altitude limits.": "Too low",
-    "has no position.": "No position",
-}
-"""The label by how the reason of a given up target ends."""
-
+_LEFT_OUT_WORDS = frozenset({
+    "Skipped",
+    "Alignment failure",
+    "Focus failure",
+    "Guiding failure",
+    "Failed",
+    "Left out",
+    "No filter",
+    "Too low",
+    "No position",
+})
+"""The reasons that are a chip's words, for a target the night left behind."""
 
 _FILTER_NAMES = {"Luminance": "L", "Red": "R", "Green": "G", "Blue": "B", "Star Analyzer 200": "SPEC"}
 """The short names the apps show for the library's filter names."""
@@ -57,6 +54,22 @@ class DarkRow(BaseModel):
 class Observation(LibraryObservation):
     """An observation as the apps read it."""
 
+    @field_serializer("reason")
+    def _reason_for_screens(self, reason: str) -> str:
+        """Keep the library's sentences here; a screen gets a chip's words.
+
+        Returns
+        -------
+        reason : `str`
+            Why a target was left out, or that it waits for its pictures to be
+            downloaded, else nothing.
+        """
+        return reason if reason in _LEFT_OUT_WORDS or reason.startswith(_WAITING_FOR_DOWNLOAD) else ""
+
+    light_frames: int = Field(default=0, description="Pictures of the sky planned.")
+    light_frames_taken: int = Field(default=0, description="Those taken.")
+    light_left_s: float = Field(default=0.0, description="Time the ones left take, in seconds.")
+    expected: Any = Field(default=None, exclude=True)
     target_kinds: list[str] = Field(
         default_factory=list,
         description='"galaxy", "nebula", "cluster" or "star". Two for a cluster with a nebula.',
@@ -72,13 +85,20 @@ class Observation(LibraryObservation):
             "star. A possible line counts; a glowing nebula does not."
         ),
     )
+    frame_verdicts: dict[str, int] = Field(
+        default_factory=dict,
+        description=(
+            "Of the observation being taken: how many of its pictures got each word of the live check, such "
+            'as {"good": 12, "clouded": 3}. Empty for the others.'
+        ),
+    )
     left_out_label: str | None = Field(
         default=None,
         description='Why the night left it behind, in a word or two, such as "Skipped". `None` otherwise.',
     )
     expected_start_utc: datetime | None = Field(
         default=None,
-        description="When it is expected to start. `None` outside tonight's package and when done.",
+        description="When it is expected to start. `None` outside tonight's schedule and when done.",
     )
     expected_end_utc: datetime | None = Field(default=None, description="When it is expected to end.")
     problem_kind: str | None = Field(
@@ -112,7 +132,7 @@ class Observation(LibraryObservation):
         default=None,
         description=(
             "Degrees between the Moon and the target in the middle of its expected time or, without one, "
-            "of the time it is high enough in full darkness. `None` outside tonight's package."
+            "of the time it is high enough in full darkness. `None` outside tonight's schedule."
         ),
     )
     moon_is_close: bool = Field(
@@ -159,10 +179,19 @@ class NightMoon(BaseModel):
     )
 
 
-class ObservationPackage(LibraryPackage):
-    """A night's package as the apps read it."""
+class ObservationSchedule(LibrarySchedule):
+    """A night's schedule as the apps read it."""
 
     observations: list[Observation] = Field(default_factory=list)
+    # The library's names for these are not sent: the apps read the ones below.
+    sunset_at: datetime | None = Field(default=None, exclude=True)
+    dark_start_at: datetime | None = Field(default=None, exclude=True)
+    dark_end_at: datetime | None = Field(default=None, exclude=True)
+    sunrise_at: datetime | None = Field(default=None, exclude=True)
+    events: list[Any] | None = Field(default=None, exclude=True)
+    light_frames: int = Field(default=0, description="Pictures of the sky planned tonight.")
+    light_frames_taken: int = Field(default=0, description="Those taken.")
+    light_left_s: float = Field(default=0.0, description="Time the ones still to take need, in seconds.")
     sunset_utc: datetime | None = Field(default=None, description="When the Sun sets before this night.")
     dark_starts_utc: datetime | None = Field(
         default=None, description="When it is fully dark (Sun 18 degrees down). `None` if it never is."
@@ -189,13 +218,9 @@ def _left_out_label(observation: LibraryObservation) -> str | None:
     label : `str` or `None`
         The label, or `None` when the night has not left it behind.
     """
-    if observation.status != "incomplete":
+    if observation.status != "incomplete" or observation.reason not in _LEFT_OUT_WORDS:
         return None
-    if observation.reason.startswith(_SKIPPED):
-        return "Skipped"
-    if not observation.reason.startswith(_LEFT_OUT):
-        return None
-    return next((label for end, label in _LABELS.items() if observation.reason.endswith(end)), "Left out")
+    return observation.reason
 
 
 def _calibration_label(observation: LibraryObservation) -> str | None:
@@ -274,21 +299,23 @@ def label_observation(observation: LibraryObservation) -> Observation:
     return Observation.model_construct(**values)
 
 
-def label_package(package: LibraryPackage) -> ObservationPackage:
-    """Give every observation of a package its label.
+def label_schedule(schedule: LibrarySchedule) -> ObservationSchedule:
+    """Give every observation of a schedule its label.
 
     Parameters
     ----------
-    package : `wayfindinglib.ObservationPackage`
+    schedule : `wayfindinglib.ObservationSchedule`
         The library's record.
 
     Returns
     -------
-    package : `ObservationPackage`
+    schedule : `ObservationSchedule`
         The same values, with labeled observations.
     """
-    values = dict(package)
-    values["observations"] = [label_observation(item) for item in package.observations]
-    values["night_darks"] = _night_darks(package.observations)
+    values = dict(schedule)
+    values["observations"] = [label_observation(item) for item in schedule.observations]
+    values["night_darks"] = _night_darks(schedule.observations)
     values["night_events"] = []
-    return ObservationPackage.model_construct(**values)
+    # Given in the apps' words by the plan service.
+    values["moon"] = None
+    return ObservationSchedule.model_construct(**values)

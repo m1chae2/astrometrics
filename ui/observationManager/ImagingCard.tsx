@@ -108,6 +108,8 @@ interface FrameProps extends React.HTMLAttributes<HTMLDivElement> {
     timeMark?: string | null;
     /** The exposure lines. */
     rows: React.ReactNode;
+    /** The count of pictures with a problem, such as "3 clouded", above the progress line. */
+    problemCount?: string | null;
     /** The progress bar and its count, under the exposure lines. */
     progress?: React.ReactNode;
     /** The buttons, at the right of the top bar. */
@@ -119,13 +121,31 @@ interface FrameProps extends React.HTMLAttributes<HTMLDivElement> {
     isPast?: boolean;
 }
 
+/** The words the card writes for each verdict of the live check that is a problem. */
+const VERDICT_WORDS: Record<string, string> = {
+    clouded: 'clouded', trailed: 'trailed', out_of_focus: 'out of focus', drifting: 'drifting',
+};
+
+/**
+ * Writes how many of the running observation's pictures have a problem. One kind is named, such as
+ * "3 clouded"; several are counted together, as "5 with problems".
+ * @param verdicts Each word of the live check and how many pictures got it.
+ * @return The text, or null when no picture has a problem.
+ */
+function problemCountText(verdicts: Record<string, number> = {}): string | null {
+    const found = Object.entries(verdicts).filter(([word, count]) => word in VERDICT_WORDS && count > 0);
+    if (found.length === 0) return null;
+    const total = found.reduce((sum, [, count]) => sum + count, 0);
+    return `${total} ${found.length === 1 ? VERDICT_WORDS[found[0][0]] : 'with problems'}`;
+}
+
 /**
  * The parts every card of the queue has, in the same places.
  * @param props See {@link FrameProps}.
  * @return The card element.
  */
 const QueueCard: React.FC<FrameProps> = ({
-    name, chip = null, timeText, rows, timeMark = null, progress = null, controls, children,
+    name, chip = null, timeText, rows, timeMark = null, progress = null, problemCount = null, controls, children,
     mark = null, isDone = false, isPast = false, className = '',
     onPointerDown, onDragStart, ...divProps
 }) => {
@@ -172,6 +192,7 @@ const QueueCard: React.FC<FrameProps> = ({
             <div className="queue-card__plan">
                 <div className="queue-card__rows">{rows}</div>
             </div>
+            {problemCount && <span className="queue-card__problems">{problemCount}</span>}
             <div className="queue-card__progress">{progress}</div>
             {children}
         </div>
@@ -263,7 +284,7 @@ export const ImagingCard: React.FC<Props> = ({
     // The time line: when it runs, else how long it takes or has left.
     // Darks are taken after all targets, so they count for none.
     let timeText = formatTotalTime(lightSeconds(observation.plan?.exposures));
-    const leftSeconds = remaining ? lightSeconds(observation.plan?.exposures, remaining) : 0;
+    const leftSeconds = observation.light_left_s ?? 0;
     const hasTimeLeft = leftSeconds > 0 && observation.status !== 'complete';
     if (hasTimeLeft) timeText = `${formatTimeLeft(leftSeconds)} left`;
     if (startsAt && endsAt) {
@@ -353,6 +374,7 @@ export const ImagingCard: React.FC<Props> = ({
                     )}
                 />
             )}
+            problemCount={problemCountText(observation.frame_verdicts)}
             aria-current={isImagingNow || mark ? 'step' : undefined}
             className={`imaging-card ${isSelected ? 'imaging-card--selected' : ''} ${divProps.className || ''}`}
             data-selected={isSelected ? 'true' : undefined}

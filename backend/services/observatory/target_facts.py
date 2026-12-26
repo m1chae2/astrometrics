@@ -72,7 +72,10 @@ class TargetFacts:
             The science library.
         """
         self._astrometrics = astrometrics
-        self._version: tuple[int, int] | None = None
+        self._stars_version: int | None = None
+        self._targets_version: int | None = None
+        # The text of each target that its facts were read at.
+        self._records: dict[str, str] = {}
         self._kept: dict[str, tuple[list[str], bool, bool]] = {}
         # The targets with a variable star, and with an emission-line star.
         self._fields: tuple[frozenset[str], frozenset[str]] | None = None
@@ -100,14 +103,33 @@ class TargetFacts:
             item.is_variable, item.has_emission_star = facts[1], facts[2]
 
     def _forget_if_written(self) -> None:
-        """Forget what is kept when the targets or the stars were written."""
+        """Forget the facts of the targets that were written.
+
+        A write of the stars drops everything, because a star may be listed
+        under any target.
+        """
         config = getattr(self._astrometrics, "config", None)
         versions = None
         if config is not None:
             versions = read_data_versions(str(Path(config.get_library_path()) / "astrometrics.db"))
-        version = None if versions is None else (versions.get("targets", 0), versions.get("stars", 0))
-        if version is None or version != self._version:
-            self._version, self._kept, self._fields = version, {}, None
+        if versions is None or versions.get("stars", 0) != self._stars_version:
+            self._kept, self._fields, self._records = {}, None, {}
+            self._targets_version = None
+            self._stars_version = None if versions is None else versions.get("stars", 0)
+        if versions is None or versions.get("targets", 0) == self._targets_version:
+            return
+        self._targets_version = versions.get("targets", 0)
+        try:
+            records = dict(self._astrometrics.targets.get_record_versions().versions)
+        except (AttributeError, AstrometricsError, OSError) as error:
+            logger.debug("Could not read which targets changed: %s", error)
+            records = {}
+        self._kept = {
+            name: facts
+            for name, facts in self._kept.items()
+            if name in records and records[name] == self._records.get(name)
+        }
+        self._records = records
 
     def _found_in(self, **finding: bool) -> frozenset[str]:
         """List the targets whose field holds a star with a finding.

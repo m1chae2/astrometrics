@@ -551,3 +551,22 @@ def test_a_user_with_no_catalogs_gets_none(tmp_path: Path) -> None:
     assert library_copy.mount_catalogs(tmp_path / "no_cache", root) == []
     assert not (root / "xdg_cache").exists()
     assert library_copy.teardown(root)
+
+
+@pytest.mark.parametrize("present", [False, True], ids=["none", "kept"])
+def test_the_kept_frame_checks_are_copied_when_there_are_any(tmp_path: Path, present: bool) -> None:
+    """The simulator reads a frame no more often than the real app would."""
+    library, root = tmp_path / "library", tmp_path / "root"
+    library.mkdir()
+    if present:
+        with sqlite3.connect(library / "frame_checks.db") as connection:
+            connection.execute("CREATE TABLE frame_checks (method TEXT)")
+            connection.execute("INSERT INTO frame_checks VALUES ('0:old')")
+
+    library_copy.copy_databases(root, library, library / "wayfinding", [])
+
+    copy = root / "library" / "frame_checks.db"
+    assert copy.exists() == present
+    if present:
+        with sqlite3.connect(copy) as connection:
+            assert connection.execute("SELECT method FROM frame_checks").fetchall() == [("0:old",)]

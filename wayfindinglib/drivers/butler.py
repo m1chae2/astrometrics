@@ -13,7 +13,7 @@ Each dataset type maps to a table and a pydantic model class in
 `_DATASET_TYPES`. A record's key is its ``id`` field, except for
 ``calibration_stats``, whose key is ``camera_id``.
 
-Observations and night packages are changed together, in one transaction, with
+Observations and night schedules are changed together, in one transaction, with
 `DiskButler.change_plan`.
 
 The alignment, guiding and polar alignment records of each night are too
@@ -23,7 +23,9 @@ the same ``wayfinding.db`` file. `DiskButler.control_records` gives the
 """
 
 import configparser
+import contextlib
 import json
+import sqlite3
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -39,7 +41,7 @@ from wayfindinglib.models.equipment_and_site.enclosure import Enclosure
 from wayfindinglib.models.equipment_and_site.focus_model import FocusModel
 from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCalibration
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
-from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredPackage
+from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredSchedule
 from wayfindinglib.models.policy.commissioning import CommissioningRun
 from wayfindinglib.models.policy.delegation import DelegationPolicy
 from wayfindinglib.models.policy.safety import SafetyRuleSet
@@ -49,7 +51,7 @@ from wayfindinglib.models.session.telemetry import GuidingSpectrumAnalysis
 
 _DATASET_TYPES: dict[str, tuple[str, type]] = {
     "observation": ("observations", StoredObservation),
-    "observation_package": ("night_packages", StoredPackage),
+    "observation_schedule": ("night_schedules", StoredSchedule),
     "site_profile": ("site_profiles", SiteProfile),
     "enclosure": ("enclosures", Enclosure),
     "guider_calibration": ("guider_calibrations", GuiderCalibration),
@@ -78,7 +80,7 @@ key is not `id` -- everything else defaults to `id`."""
 class _PlanTable:
     """The statements for one table that `DiskButler.change_plan` writes."""
 
-    model: type[StoredObservation] | type[StoredPackage]
+    model: type[StoredObservation] | type[StoredSchedule]
     create: str
     select: str
     store: str
@@ -93,12 +95,12 @@ _PLAN_TABLES = {
         store="INSERT OR REPLACE INTO observations (id, data_json) VALUES (?, ?)",
         remove="DELETE FROM observations WHERE id = ?",
     ),
-    "night_packages": _PlanTable(
-        model=StoredPackage,
-        create="CREATE TABLE IF NOT EXISTS night_packages (id TEXT PRIMARY KEY, data_json TEXT)",
-        select="SELECT id, data_json FROM night_packages",
-        store="INSERT OR REPLACE INTO night_packages (id, data_json) VALUES (?, ?)",
-        remove="DELETE FROM night_packages WHERE id = ?",
+    "night_schedules": _PlanTable(
+        model=StoredSchedule,
+        create="CREATE TABLE IF NOT EXISTS night_schedules (id TEXT PRIMARY KEY, data_json TEXT)",
+        select="SELECT id, data_json FROM night_schedules",
+        store="INSERT OR REPLACE INTO night_schedules (id, data_json) VALUES (?, ?)",
+        remove="DELETE FROM night_schedules WHERE id = ?",
     ),
 }
 """The tables of the plan. The generic butler reads the same ones."""
@@ -106,17 +108,17 @@ _PLAN_TABLES = {
 
 @dataclass
 class PlanRecords:
-    """Every stored observation and night package, by id.
+    """Every stored observation and night schedule, by id.
 
     `DiskButler.change_plan` hands one to the code that changes the plan and
     stores what that code changed, added or took out.
     """
 
     observations: dict[str, StoredObservation] = field(default_factory=dict)
-    packages: dict[str, StoredPackage] = field(default_factory=dict)
+    schedules: dict[str, StoredSchedule] = field(default_factory=dict)
 
-    def package_for_night(self, night: str) -> StoredPackage | None:
-        """Find the package the user planned for one night.
+    def schedule_for_night(self, night: str) -> StoredSchedule | None:
+        """Find the schedule the user planned for one night.
 
         Parameters
         ----------
@@ -125,21 +127,21 @@ class PlanRecords:
 
         Returns
         -------
-        package : `StoredPackage` or `None`
-            The night's package. A night has at most one. A suggested
-            package does not count.
+        schedule : `StoredSchedule` or `None`
+            The night's schedule. A night has at most one. A suggested
+            schedule does not count.
         """
         return next(
             (
-                package
-                for package in self.packages.values()
-                if package.night == night and package.state == "planned"
+                schedule
+                for schedule in self.schedules.values()
+                if schedule.night == night and schedule.state == "planned"
             ),
             None,
         )
 
 
-def _wayfinding_library_path(app_config: Any) -> Path:
+def wayfinding_library_path(app_config: Any) -> Path:
     """Return wayfindinglib's own library folder, creating it if needed.
 
     The folder comes from the ``path`` option of the
@@ -196,7 +198,7 @@ class DiskButler(AbstractButler):
         Holds ``wayfinding.db`` and the files wayfindinglib keeps next to
         it, such as downloaded Ekos logs and the latest centering frame.
         """
-        return _wayfinding_library_path(self.config)
+        return wayfinding_library_path(self.config)
 
     @property
     def control_records(self) -> ControlRecordStore:
@@ -335,21 +337,39 @@ class DiskButler(AbstractButler):
             raise InvalidArgumentError(f"Unknown dataset type: {dataset_type}")
         return self.get(dataset_type, selector) is not None
 
+    def _rename_old_table(self) -> None:
+        """Give the table of the nights' schedules its name of today.
+
+        It was ``night_packages``. A database that still has it keeps its rows.
+        """
+        path = self.library_path / "wayfinding.db"
+        if not path.exists():
+            return
+        # Looked at read-only, so that reading claims no library.
+        with contextlib.closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as look:
+            names = {row[0] for row in look.execute("SELECT name FROM sqlite_master")}
+        if "night_packages" not in names or "night_schedules" in names:
+            return
+        with contextlib.closing(connect_db(str(path))) as connection:
+            connection.execute("ALTER TABLE night_packages RENAME TO night_schedules")
+            connection.commit()
+
     def read_plan(self) -> PlanRecords:
-        """Read every stored observation and night package.
+        """Read every stored observation and night schedule.
 
         Returns
         -------
         records : `PlanRecords`
             The records. Changing them stores nothing (see `change_plan`).
         """
+        self._rename_old_table()
         return PlanRecords(
             {record.id: record for record in self.get_all("observation")},
-            {record.id: record for record in self.get_all("observation_package")},
+            {record.id: record for record in self.get_all("observation_schedule")},
         )
 
     def change_plan[Result](self, change: Callable[[PlanRecords], Result]) -> Result:
-        """Change the observations and packages in one database transaction.
+        """Change the observations and schedules in one database transaction.
 
         The transaction holds the write lock from the read to the write, so
         two programs, or the planner and a run, cannot overwrite each other.
@@ -368,6 +388,7 @@ class DiskButler(AbstractButler):
         result : `Result`
             What `change` returned.
         """
+        self._rename_old_table()
         connection = connect_db(str(self.library_path / "wayfinding.db"))
         try:
             for table in _PLAN_TABLES.values():
@@ -382,9 +403,12 @@ class DiskButler(AbstractButler):
                 name: {key: table.model.model_validate_json(text) for key, text in before[name].items()}
                 for name, table in _PLAN_TABLES.items()
             }
-            records = PlanRecords(loaded["observations"], loaded["night_packages"])
+            records = PlanRecords(loaded["observations"], loaded["night_schedules"])
             result = change(records)
-            for name, kept in (("observations", records.observations), ("night_packages", records.packages)):
+            for name, kept in (
+                ("observations", records.observations),
+                ("night_schedules", records.schedules),
+            ):
                 texts = {
                     key: json.dumps(record.model_dump(mode="json", by_alias=True))
                     for key, record in kept.items()

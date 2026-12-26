@@ -45,7 +45,7 @@ from backend.services.data.target_transfer import (
 )
 from backend.services.error_logging import log_failure
 from backend.services.infrastructure.phone_share import send_file_to_phone
-from backend.services.processing.calibration_service import CalibrationService, light_frame_counts
+from backend.services.processing.calibration_service import CalibrationService
 from backend.services.subject_resolver import SubjectResolver
 
 logger = logging.getLogger(__name__)
@@ -599,22 +599,6 @@ class TargetService:
         if token is None and result.outcome == "deleted":
             archive_record_before_delete(library_path, "target", target.id, record)
         return delete_answer(result)
-
-    def get_frame_stats(self, target_id: str) -> dict[str, list[dict[str, Any]]]:
-        """Provide aggregated exposure statistics.
-
-        Totals and counts are grouped by lens/filter specs.
-
-        Returns
-        -------
-        result : `dict`
-            Mapping of grouping keys to lists of statistics dicts;
-            ``{"lights": []}`` if the target is not found.
-        """
-        target = self.astrometrics.targets.get(target_id)
-        if not target:
-            return {"lights": []}
-        return {"lights": light_frame_counts(target, known_configurations(self.astrometrics))}
 
     def get_file_list(self, target_id: str) -> dict:
         """Return a formatted catalog file list with all frame details.

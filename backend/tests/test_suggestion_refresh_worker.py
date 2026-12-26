@@ -1,7 +1,7 @@
 """Purpose: Test the background worker that refreshes the suggestions.
 
-Description: The worker takes triggers from the measurement announcer, the
-frame sync and the `plan:refresh_suggestions` method. These tests use an
+Description: The worker takes triggers from the measurement announcer and
+the frame sync. These tests use an
 autospec of the real `Planner.suggest` so a wrong argument fails. They
 check that many triggers make at most one run going and one waiting, that a
 failing refresh does not stop the worker, that the events carry the counts,
@@ -50,7 +50,9 @@ def _suggestion(key: str, revision: int = 0, status: str = "suggested") -> Simpl
     observation : `types.SimpleNamespace`
         The stand-in.
     """
-    return SimpleNamespace(id=key, revision=revision, status=status)
+    # A record of pictures already taken has a night.
+    night = None if status in ("suggested", "dismissed", "planned") else "2026-10-24"
+    return SimpleNamespace(id=key, revision=revision, status=status, night=night)
 
 
 class _Planning:
@@ -62,12 +64,14 @@ class _Planning:
         self.accepted: list[SimpleNamespace] = []
         self.package: SimpleNamespace | None = None
         self.suggest = create_autospec(Planner, instance=True).suggest
-        self.suggest.return_value = SimpleNamespace(observations=[])
+        self.suggest.return_value = []
         self.observations = SimpleNamespace(
-            query=lambda status: list(self.stored),
+            query=lambda status=None: [
+                item for item in self.stored if status is None or item.status in status
+            ],
             get=lambda key: next((item for item in self.accepted if item.id == key), None),
         )
-        self.packages = SimpleNamespace(
+        self.schedules = SimpleNamespace(
             query=lambda night, status, limit: [] if self.package is None else [self.package]
         )
 
@@ -112,7 +116,7 @@ def test_many_triggers_run_one_refresh_and_one_more() -> None:
     running = []
     peak = []
 
-    def refresh(night: str, *, targets: list[Target] | None = None) -> SimpleNamespace:
+    def refresh(night: str, *, targets: list[Target] | None = None) -> list:
         """Block the first run so more triggers can pile up.
 
         Returns
@@ -125,7 +129,7 @@ def test_many_triggers_run_one_refresh_and_one_more() -> None:
         started.set()
         release.wait(timeout=5.0)
         running.pop()
-        return SimpleNamespace(observations=[])
+        return []
 
     planning.suggest.side_effect = refresh
     worker = _worker(planning)
@@ -160,7 +164,7 @@ def test_a_failing_refresh_is_logged_and_the_worker_goes_on(
 ) -> None:
     """A raising refresh sends no event and does not stop later runs."""
     planning = _Planning()
-    planning.suggest.side_effect = [error, SimpleNamespace(observations=[])]
+    planning.suggest.side_effect = [error, []]
     sockets = _Sockets()
     worker = _worker(planning, sockets, retry_first_s=0.01)
 
@@ -187,10 +191,10 @@ def test_a_finished_refresh_announces_the_counts_and_the_checklist() -> None:
         result : `types.SimpleNamespace`
             The observations written.
         """
-        planning.stored = [_suggestion("changed", 1), _suggestion("new")]
+        planning.stored = [_suggestion("changed", 1), _suggestion("new"), _suggestion("night", 0, "complete")]
         planning.accepted = [_suggestion("accepted", 1, "planned")]
         planning.package = SimpleNamespace(id="night-1", revision=4, checklist=["flats"])
-        return SimpleNamespace(observations=[*planning.stored, _suggestion("night", 0, "complete")])
+        return planning.stored[:2]
 
     planning.suggest.side_effect = refresh
     sockets = _Sockets()
@@ -214,7 +218,7 @@ def test_a_finished_refresh_announces_the_counts_and_the_checklist() -> None:
                 "deletedObservationIds": ["gone"],
             },
         ),
-        ("plan:changed", {"packageId": "night-1", "revision": 4, "changed": ["checklist_added"]}),
+        ("plan:changed", {"scheduleId": "night-1", "revision": 4, "changed": ["checklist_added"]}),
     ]
 
 
@@ -332,7 +336,7 @@ def _wait_for(condition: Callable[[], bool]) -> bool:
 
 
 def test_each_new_night_is_refreshed_once_and_not_during_a_session() -> None:
-    """At the start, then when the package's night changes."""
+    """At the start, then when the schedule's night changes."""
     planning = _Planning()
     worker = _worker(planning)
     # Before and after the local noon that starts a new night.

@@ -235,6 +235,7 @@ class FrameQuality(_FramePart, ProductQuality):
         QualityLine("saturated_fraction", "Saturated pixels", "input", digits=3, unit="%", scale=100.0),
         QualityLine("saturated_star_fraction", "Saturated stars", "input", digits=1, unit="%", scale=100.0),
         QualityLine("drift_px", "Drift", "input", unit="px"),
+        QualityLine("verdict", "Live check", "input"),
     )
 
     # How wide the stars look (full width at half maximum): the middle star of
@@ -261,9 +262,14 @@ class FrameQuality(_FramePart, ProductQuality):
     # saturated pixels, from 0 to 1. `None` for a spectral frame, and for a
     # frame measured before this was kept.
     saturated_star_fraction: float | None = None
-    # How far the stars have moved since the first picture of the session, in
-    # pixels. Nothing measures it yet, so it is always `None`.
+    # How far the stars have moved since the first picture of the session, or
+    # since the telescope was last pointed or flipped, in pixels.
     drift_px: float | None = None
+    # What the check of each new picture says of it: "good", "clouded",
+    # "trailed", "out_of_focus" or "drifting". It may change as the night's
+    # pictures arrive. `None` when not judged: fewer than 5 pictures of the
+    # session, or a spectrum. It only describes; it excludes nothing.
+    verdict: str | None = None
 
     # The version of the method that gave `star_width_px` and
     # `star_roundness` (`STAR_WIDTH_METHOD`). A value stored with no version is

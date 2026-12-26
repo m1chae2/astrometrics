@@ -5,7 +5,7 @@ recording (not mocked) for the dataset types introduced by the
 three-function redesign, that a genuinely unrecognized type still raises, that
 a model with `datetime` and StrEnum fields survives a round trip through
 model_dump(mode="json"), and that `change_plan` stores a change to the
-observations and packages as one step.
+observations and schedules as one step.
 """
 
 import threading
@@ -18,7 +18,7 @@ from astrometricslib.exceptions import InvalidArgumentError
 from wayfindinglib.drivers.butler import DiskButler, PlanRecords
 from wayfindinglib.models.equipment_and_site.enclosure import Enclosure, EnclosureType
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
-from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredPackage
+from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredSchedule
 
 
 @pytest.fixture
@@ -161,9 +161,9 @@ def test_a_plan_change_adds_edits_and_removes_in_one_step(isolated_butler: DiskB
     """What the change does to the records is what is stored."""
 
     def first(records: PlanRecords) -> None:
-        """Add two observations and a package."""
+        """Add two observations and a schedule."""
         records.observations.update({name: _observation(name) for name in ("one", "two")})
-        records.packages["p"] = StoredPackage(id="p", night="2026-10-24", configuration_id="c")
+        records.schedules["p"] = StoredSchedule(id="p", night="2026-10-24", configuration_id="c")
 
     def second(records: PlanRecords) -> int:
         """Edit one observation and take the other out.
@@ -181,8 +181,8 @@ def test_a_plan_change_adds_edits_and_removes_in_one_step(isolated_butler: DiskB
     assert isolated_butler.change_plan(second) == 1
     records = isolated_butler.read_plan()
     assert [(item.id, item.notes) for item in records.observations.values()] == [("one", "Windy.")]
-    assert records.package_for_night("2026-10-24").id == "p"
-    assert records.package_for_night("2026-10-25") is None
+    assert records.schedule_for_night("2026-10-24").id == "p"
+    assert records.schedule_for_night("2026-10-25") is None
 
 
 def test_a_plan_change_that_fails_stores_nothing(isolated_butler: DiskButler) -> None:

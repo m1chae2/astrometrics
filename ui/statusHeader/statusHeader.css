@@ -988,3 +988,15 @@
   min-width: 0;
   white-space: nowrap;
 }
+
+/* A value that cannot be saved: said under its name, and its box is outlined. */
+.settings__row-error {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--small-font-size);
+  color: var(--danger-red);
+}
+
+.settings__row-control [aria-invalid="true"] {
+  border-color: var(--danger-red);
+}

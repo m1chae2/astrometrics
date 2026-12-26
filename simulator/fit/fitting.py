@@ -1177,7 +1177,7 @@ def fit_values(measurements: Measurements, setup: WorldSetup) -> FitResult:
             value=None,
             applied=False,
             source_kind=DEFAULT_SOURCE,
-            note="Not applied: the stand-in ssh (simulator/standin_ssh.sh) has no delay option.",
+            note="Not applied: the ssh server of the simulated telescope has no delay option.",
         )
     )
     return result

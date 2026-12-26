@@ -121,7 +121,7 @@ def sensor_numbers(camera: str) -> tuple[float, float]:
     """
     try:
         from astrometricslib import Astrometrics
-        from wayfindinglib.analytics.camera_profiles import profile_for_name
+        from wayfindinglib.shared.camera_profiles import profile_for_name
 
         profile = profile_for_name(Astrometrics(), camera)
         for gain_setting in (0, 100, 800, None):

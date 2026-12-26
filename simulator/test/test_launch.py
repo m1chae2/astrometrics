@@ -35,7 +35,7 @@ from simulator.launch import (
     acquire_world_lock,
     release_world_lock,
 )
-from simulator.observatory import SimulatedObservatory, unavailable_reason
+from simulator.observatory import REFUSING_SSH_SCRIPT, SimulatedObservatory, unavailable_reason
 from simulator.source_choice import (
     ACTIVE_PORTS_VARIABLE,
     ACTIVE_ROOT_VARIABLE,
@@ -526,7 +526,7 @@ def test_build_world_falls_back_to_the_offline_world(tmp_path: Path, monkeypatch
     assert world.source == NO_TELESCOPE
     assert world.error == "RuntimeError: fuse-overlayfs is missing"
     assert world.config_path.exists()
-    assert world.variables["ASTROMETRICS_STANDIN_SSH_MODE"] == "refuse"
+    assert (world.root / "standin" / "bin" / "ssh").resolve() == REFUSING_SSH_SCRIPT
 
 
 @pytest.mark.skipif(

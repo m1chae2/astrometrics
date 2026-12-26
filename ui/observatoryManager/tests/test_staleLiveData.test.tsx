@@ -5,6 +5,7 @@
  */
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, renderHook, screen } from '@testing-library/react';
 import { useFreshGuidingHistory } from '../../common/hooks/useFreshGuidingHistory';
 import { addTemperatureSample } from '../hooks/temperatureHistory';
@@ -51,7 +52,9 @@ describe('Camera temperature graph', () => {
     const open = { disabled: false, reason: '' };
 
     it('ends the lines at a gap, then hides the graph', () => {
-        render(<CameraPanel cooling={open} focuser={open} filter={open} />);
+        render(
+            <QueryClientProvider client={new QueryClient()}><CameraPanel cooling={open} focuser={open} filter={open} /></QueryClientProvider>,
+        );
         act(() => addTemperatureSample({ time: 30, cameraC: -10, focuserC: 4 }));
         act(() => addTemperatureSample({ time: 60, cameraC: null, focuserC: null }));
         expect(plotted.data.map((line) => line.values)).toEqual([[-10, null], [4, null]]);

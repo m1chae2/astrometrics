@@ -18,7 +18,7 @@ from wayfindinglib.models.planning.observation import (
     RemainingTime,
     Suggestion,
 )
-from wayfindinglib.models.planning.observation_package import ChecklistItem
+from wayfindinglib.models.planning.observation_schedule import ChecklistItem
 from wayfindinglib.models.planning.sky_source import SkySource
 from wayfindinglib.models.planning.visibility import (
     HorizonZone,

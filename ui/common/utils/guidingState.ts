@@ -19,3 +19,13 @@ const GUIDING_STATE_WORDS: Record<string, string> = {
 export function guidingStateWord(state: string | null | undefined): string | null {
     return (state && GUIDING_STATE_WORDS[state]) || null;
 }
+
+/**
+ * Tells whether the guider is at work: calibrating, settling, guiding or looking for a lost star. It is
+ * the one rule for every screen.
+ * @param state The backend's `guidingState`, or nothing.
+ * @return True while the guider is at work.
+ */
+export function isGuidingState(state: string | null | undefined): boolean {
+    return !!state;
+}

@@ -3,6 +3,9 @@ import { TextInput } from '../../../common/components/TextInput';
 import { SettingsRow } from './SettingsRow';
 import { ObservatorySourceControl } from './ObservatorySourceControl';
 import { ConfigData } from '../utils/configUtils';
+import { useAstrometrics } from '../../../common/context/AstrometricsContext';
+import { UseCurrentLocation } from './UseCurrentLocation';
+import { LOCATION_SECTION, shownSiteValue, siteErrors, type SiteKey } from '../utils/siteLocation';
 
 interface ObservatoryFormProps {
     configData: ConfigData;
@@ -11,12 +14,21 @@ interface ObservatoryFormProps {
     controllerModeEnabled: boolean;
     isChangingControlMode: boolean;
     onSetControlMode: (enterController: boolean) => void;
+    /** The values the user changed and has not saved. */
+    configPatch?: ConfigData;
     /** True while the form has changes that are not saved. */
     hasUnsavedChanges?: boolean;
 }
 
 const TELESCOPE_SECTION = 'Observatory.Telescope';
 const FILTERS_SECTION = 'Observatory.Filters';
+
+/** The fields of the observatory's location, in order. */
+const LOCATION_FIELDS: [SiteKey, string][] = [
+    ['latitude', 'Latitude (°)'],
+    ['longitude', 'Longitude (°)'],
+    ['elevation', 'Elevation (m)'],
+];
 
 export const ObservatoryForm: React.FC<ObservatoryFormProps> = ({
     configData,
@@ -26,7 +38,11 @@ export const ObservatoryForm: React.FC<ObservatoryFormProps> = ({
     isChangingControlMode,
     onSetControlMode,
     hasUnsavedChanges = false,
+    configPatch = {},
 }) => {
+    // The telescope was told where it is when the session began, so the location waits for the session to end.
+    const isSessionOn = !!useAstrometrics().session?.controlsLocked;
+    const locationErrors = siteErrors(configData, configPatch);
     return (
         <div className="settings__form">
             <h3>Observatory</h3>
@@ -56,6 +72,26 @@ export const ObservatoryForm: React.FC<ObservatoryFormProps> = ({
                         disabled={loadingConfig}
                     />
                 </label>
+            </div>
+
+            <div className="settings__divider">
+                <h4>Location</h4>
+                {LOCATION_FIELDS.map(([key, label]) => (
+                    <SettingsRow key={key} label={label} error={locationErrors[key]} isInput>
+                        <TextInput
+                            inputMode="decimal"
+                            aria-label={label}
+                            aria-invalid={!!locationErrors[key]}
+                            value={shownSiteValue(configData, configPatch, key)}
+                            onChange={(e) => handleConfigChange(LOCATION_SECTION, key, e.target.value)}
+                            disabled={loadingConfig || isSessionOn}
+                        />
+                    </SettingsRow>
+                ))}
+                <UseCurrentLocation
+                    onFill={(key, value) => handleConfigChange(LOCATION_SECTION, key, value)}
+                    disabled={loadingConfig || isSessionOn}
+                />
             </div>
 
             <div className="settings__divider">

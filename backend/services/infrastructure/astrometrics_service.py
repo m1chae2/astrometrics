@@ -52,7 +52,7 @@ class AstrometricsService:
                 "connectionStatus": "Disconnected",
                 "temperature": "0.0",
                 "humidity": "0.0",
-                "filter": "None",
+                "filter": None,
                 "focuserPosition": 0,
                 "unaskedStop": None,
             },

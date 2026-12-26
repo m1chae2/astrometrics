@@ -1,5 +1,5 @@
 /**
- * @fileoverview Service for fetching system configuration, and status pulse.
+ * @fileoverview Service for fetching system configuration.
  * Communicates via JSON-RPC.
  * Aligns with the Google TypeScript Style Guide.
  */
@@ -24,11 +24,6 @@ export interface TelescopePulse {
     alignmentAttempts?: any[];
     alignmentActive?: boolean;
     guidingHistory?: Record<string, any>[];
-}
-
-export interface SystemPulse {
-    telescope: TelescopePulse;
-    processing: Array<{ target_id: string; job_id: string; status: string }>;
 }
 
 /**
@@ -100,19 +95,5 @@ export async function fetchAvailableFilters(): Promise<string[]> {
     } catch (err: unknown) {
         console.error('Failed to fetch available filters', err);
         return [];
-    }
-}
-
-/**
- * Fetches a lightweight status pulse of telescope and active background tasks.
- * @return Mapped SystemPulse.
- */
-export async function getSystemPulse(): Promise<SystemPulse | null> {
-    try {
-        const data = await callBackend("system:pulse", {});
-        return data as SystemPulse | null;
-    } catch (err: unknown) {
-        console.error('Failed to fetch system status pulse', err);
-        return null;
     }
 }

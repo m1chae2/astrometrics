@@ -52,7 +52,7 @@ describe('idle timers with fake time', () => {
   it('useTargetsBelowHorizon pauses while the display is hidden', () => {
     const display = { value: false };
     const targets = [{ id: 'a', name: 'M 31', ra: 10, dec: 40 }] as never;
-    const location = { latitude: 45, longitude: -111 } as never;
+    const location = { latitude: 48, longitude: 11 } as never;
     const { result, rerender } = renderHook(
       () => useTargetsBelowHorizon(targets, location, true, null),
       { wrapper: displayWrapper(display) },

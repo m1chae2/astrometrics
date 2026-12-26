@@ -289,7 +289,7 @@ def test_a_phone_gets_all_events_but_the_desktops(desktop: SimpleNamespace, key:
         for action in ("log", "capture-window", "navigate-mode", "library:changed"):
             client.portal.call(desktop.socket_manager.dispatch_ui_event, action, {"domain": "jobs"})
         assert json.loads(connection.receive_text())["action"] == "library:changed"
-        for action in ("handoff", "plan:changed", "device_alert"):
+        for action in ("handoff", "plan:changed"):
             client.portal.call(desktop.socket_manager.dispatch_ui_event, action, {})
             assert json.loads(connection.receive_text())["action"] == action
 

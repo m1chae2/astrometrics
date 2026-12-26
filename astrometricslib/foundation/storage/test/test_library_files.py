@@ -259,6 +259,7 @@ HELPER_MODULE = "foundation/storage/library_files.py"
 
 # (module, function) -> why it may write directly. "*" means the whole module.
 ALLOWED: dict[tuple[str, str], str] = {
+    ("_internal/drivers/frame_check_store.py", "_pack"): "to memory, for the database",
     ("foundation/config.py", "*"): "the settings file and its log folder",
     ("foundation/paths.py", "*"): "makes the cache, state, lock and backup folders",
     ("foundation/logging.py", "*"): "the log folder",

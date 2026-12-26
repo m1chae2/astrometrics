@@ -725,7 +725,7 @@ export interface TelescopePulse {
   connectionStatus?: string;
   temperature?: string;
   humidity?: string;
-  filter?: string;
+  filter?: string | null;
   focuserPosition?: number;
   guidingHistory?: Record<string, any>[];
   guidingRmsTotal?: number | null;
@@ -757,14 +757,6 @@ export interface ProcessingJobPulse {
   target_id: string;
   job_id: string;
   status: string;
-}
-
-/**
- * Aggregated lightweight system status for frequent polling.
- */
-export interface SystemPulse {
-  telescope: TelescopePulse;
-  processing?: ProcessingJobPulse[];
 }
 
 /**
@@ -947,7 +939,7 @@ export interface PointingModel {
  * mount, so it holds all night. Scores combine a geometric prior (west of
  * the meridian, near the pole, low altitude) with the tracking jitter
  * measured on earlier targets near each point (see
- * `wayfindinglib.analytics.tracking_risk`).
+ * `wayfindinglib.observatory.performance.pointing.tracking_risk`).
  *
  * Attributes
  * ----------
@@ -1000,8 +992,8 @@ export interface EquipmentLimits {
   guide_excursion_arcsec?: number | null;
   /** Losing a larger share of the guide frames than this is unusual. */
   guiding_lost_fraction?: number | null;
-  /** Focus again after the focuser temperature changed this much. */
-  refocus_interval_c?: number | null;
+  /** By filter name: focus again after the focuser temperature changed this many degrees C. Empty when nothing can be worked out. */
+  refocus_interval_c?: Record<string, number>;
   /** How risky each part of the sky is for tracking. */
   tracking_risk?: TrackingRiskMap | null;
   /** What each limit rests on. */
@@ -2469,9 +2461,9 @@ export interface StarProfileMeasurement {
 }
 
 /**
- * A night's package as the apps read it.
+ * A night's schedule as the apps read it.
  */
-export interface ObservationPackage {
+export interface ObservationSchedule {
   id: string;
   /** The observing night, ``YYYY-MM-DD``: the local date it begins. */
   night: string;
@@ -2490,6 +2482,14 @@ export interface ObservationPackage {
   created_at?: string;
   /** Counts the changes. A change made from an older copy is refused. */
   revision?: number;
+  /** The Moon this night. `None` when the site is not known. */
+  moon?: NightMoon | null;
+  /** Pictures of the sky planned tonight. */
+  light_frames?: number;
+  /** Those taken. */
+  light_frames_taken?: number;
+  /** Time the ones still to take need, in seconds. */
+  light_left_s?: number;
   /** When the Sun sets before this night. */
   sunset_utc?: string | null;
   /** When it is fully dark (Sun 18 degrees down). `None` if it never is. */
@@ -2502,8 +2502,6 @@ export interface ObservationPackage {
   night_darks?: DarkRow[];
   /** The night in running order: before each target its gap and setup, the darks last. */
   night_events?: NightEvent[];
-  /** The Moon this night. `None` when the site is not known. */
-  moon?: NightMoon | null;
 }
 
 /**
@@ -2536,7 +2534,7 @@ export interface ImageQuality {
   /** How much the camera's read noise adds to the noise. `None` when that noise was not measured at the frame's setting. */
   camera_noise_percent?: number | null;
   camera_noise_is_off?: boolean;
-  /** One word on the picture. `None` for now. */
+  /** "good", "clouded", "trailed", "out_of_focus" or "drifting". `None` when the picture was not judged. */
   verdict?: string | null;
 }
 
@@ -2558,8 +2556,6 @@ export interface Observation {
   target_id: string;
   /** The equipment it is planned for. */
   configuration_id?: string | null;
-  /** The package it is in, or `None`. */
-  package_id?: string | null;
   /** The observing night, ``YYYY-MM-DD``. `None` until it has one. */
   night?: string | null;
   /** ``suggested``, ``dismissed``, ``planned``, ``running``, ``complete`` or ``incomplete``. */
@@ -2584,15 +2580,23 @@ export interface Observation {
   created_at?: string;
   /** Counts the changes. A change made from an older copy is refused. */
   revision?: number;
+  /** Pictures of the sky planned. */
+  light_frames?: number;
+  /** Those taken. */
+  light_frames_taken?: number;
+  /** Time the ones left take, in seconds. */
+  light_left_s?: number;
   /** "galaxy", "nebula", "cluster" or "star". Two for a cluster with a nebula. */
   target_kinds?: string[];
   /** The target is a known variable star, or a variable star was found in its field. */
   is_variable?: boolean;
   /** Your spectra found a star with emission lines in the target's field, or the target is such a star. A possible line counts; a glowing nebula does not. */
   has_emission_star?: boolean;
+  /** Of the observation being taken: how many of its pictures got each word of the live check, such as {"good": 12, "clouded": 3}. Empty for the others. */
+  frame_verdicts?: Record<string, number>;
   /** Why the night left it behind, in a word or two, such as "Skipped". `None` otherwise. */
   left_out_label?: string | null;
-  /** When it is expected to start. `None` outside tonight's package and when done. */
+  /** When it is expected to start. `None` outside tonight's schedule and when done. */
   expected_start_utc?: string | null;
   /** When it is expected to end. */
   expected_end_utc?: string | null;
@@ -2610,7 +2614,7 @@ export interface Observation {
   gap_before_min?: number | null;
   /** Which calibration frames are missing, such as "No 600 s darks". `None` when none are. */
   calibration_label?: string | null;
-  /** Degrees between the Moon and the target in the middle of its expected time or, without one, of the time it is high enough in full darkness. `None` outside tonight's package. */
+  /** Degrees between the Moon and the target in the middle of its expected time or, without one, of the time it is high enough in full darkness. `None` outside tonight's schedule. */
   moon_distance_deg?: number | null;
   /** Whether moonlight is likely to spoil it: the Moon within 30 degrees, more than half lit and up during its expected pictures or, without them, while it is high enough in full darkness. */
   moon_is_close?: boolean;
@@ -3428,7 +3432,7 @@ export interface FrameTransfer {
 }
 
 /**
- * One fix the user means to try, kept with the night's package.
+ * One fix the user means to try, kept with the night's schedule.
  *
  * The rule name and capture setting say what the fix is about. Ticking
  * the item records when the user did it.
@@ -3470,6 +3474,20 @@ export interface Fault {
 }
 
 /**
+ * The Moon during the night that the plan shows.
+ */
+export interface NightMoon {
+  /** The lit part of the Moon, from 0 to 100. */
+  illumination_percent: number;
+  /** Whether it is up at sunset. With no rise or set, it says if it is up all night. */
+  up_at_sunset?: boolean;
+  /** When it rises between sunset and sunrise. `None` if it does not. */
+  rise_utc?: string | null;
+  /** When it sets between sunset and sunrise. `None` if it does not. */
+  set_utc?: string | null;
+}
+
+/**
  * Dark frames the session takes after all the targets.
  */
 export interface DarkRow {
@@ -3500,20 +3518,6 @@ export interface NightEvent {
   step?: string | null;
   /** Of a target: when the mount changes sides while its pictures are taken. `None` when it does not. The times do not allow for how long that takes. */
   meridian_flip_utc?: string | null;
-}
-
-/**
- * The Moon during the night that the plan shows.
- */
-export interface NightMoon {
-  /** The lit part of the Moon, from 0 to 100. */
-  illumination_percent: number;
-  /** Whether it is up at sunset. With no rise or set, it says if it is up all night. */
-  up_at_sunset?: boolean;
-  /** When it rises between sunset and sunrise. `None` if it does not. */
-  rise_utc?: string | null;
-  /** When it sets between sunset and sunrise. `None` if it does not. */
-  set_utc?: string | null;
 }
 
 /**
@@ -4148,15 +4152,14 @@ export const RPC_METHODS = [
   "system:static_mounts",
   "system:frontend_log",
   "system:get_config",
+  "system:can_locate",
+  "system:locate",
   "system:save_config",
   "system:cameras",
   "system:filters",
-  "system:pulse",
   "system:notifications",
   "system:save",
   "library:call",
-  "docs:list_topics",
-  "docs:search_topics",
   "docs:get_topic",
   "ui:show",
   "ui:get_displays",
@@ -4166,10 +4169,6 @@ export const RPC_METHODS = [
   "ui:capture_window",
   "handoff:get_state",
   "handoff:update_state",
-  "handoff:beam",
-  "handoff:list_devices",
-  "handoff:send_alert",
-  "handoff:share_file",
   "phone:get_access",
   "phone:create_key",
   "phone:remove_key",
@@ -4177,7 +4176,6 @@ export const RPC_METHODS = [
   "guiding:start",
   "guiding:stop",
   "guiding:capture_frame",
-  "telescope:connect",
   "telescope:abort_motion",
   "telescope:focus_move",
   "telescope:get_focuser_position",
@@ -4220,7 +4218,6 @@ export const RPC_METHODS = [
   "processing:siril_open",
   "processing:cancel",
   "processing:status",
-  "processing:delete_job",
   "processing:stack_summary",
   "processing:remake_preview",
   "processing:check_stack",
@@ -4247,26 +4244,21 @@ export const RPC_METHODS = [
   "target:get_frame_statuses",
   "target:put_back_frames",
   "target:get_camera_index",
-  "target:get_frames",
   "target:get_frames_grouped",
   "target:get_frame_header",
   "astronomy:list",
   "astronomy:count",
   "astronomy:target_data_availability",
-  "astronomy:spectral_class_summary",
   "astronomy:get",
-  "astronomy:save",
   "astronomy:delete",
   "astronomy:analyze_periodicity",
   "astronomy:get_overlay_stars",
-  "astronomy:get_status",
   "astronomy:visible",
   "planetarium:get_sources",
   "planetarium:get_targets",
   "planetarium:get_visibility",
   "planetarium:get_observer_location",
   "planetarium:get_catalog_sources",
-  "planetarium:list_catalog_drivers",
   "planetarium:get_deep_catalog_status",
   "planetarium:get_constellation_lines",
   "planetarium:get_counts",
@@ -4288,17 +4280,15 @@ export const RPC_METHODS = [
   "images:last_quality",
   "calibration:measure_sensor_noise",
   "mosaic:preview",
-  "plan:current_package",
-  "plan:edit_package",
+  "plan:current_schedule",
+  "plan:edit_schedule",
   "plan:add_to_tonight",
-  "plan:schedule",
+  "plan:arrange_schedule",
   "plan:get_clouds",
   "plan:list_observations",
   "plan:create_observation",
   "plan:plan_again",
   "plan:edit_observation",
-  "plan:refresh_suggestions",
-  "plan:tick_checklist_item",
   "performance:query",
   "performance:get",
   "performance:query_newest_alignments",
@@ -4328,7 +4318,7 @@ export const UI_EVENTS = {
   "library:frames_updated": "library:frames_updated",
   /** A guide log sync (the sync button or the automatic download) stored guiding samples. The payload is {nightIds, samplesStored}, where nightIds lists the observing nights the samples belong to. Past-night guiding views read again. */
   "library:guiding_updated": "library:guiding_updated",
-  /** A write changed a night's package. The payload is {packageId, revision, changed}, where revision is the revision now stored and changed lists the kind of each change. */
+  /** A write changed a night's schedule. The payload is {scheduleId, revision, changed}, where revision is the revision now stored and changed lists the kind of each change. */
   "plan:changed": "plan:changed",
   /** A write created, edited, deleted, dismissed, brought back or planned an observation, or a suggestion refresh ran. The payload is {observationId, targetId, kind, revision}; kind says which. After a refresh, kind is "refreshed", observationId and targetId are null, and the payload adds the counts added, updated, deleted, recorded and checklistItemsAdded, and deletedObservationIds (the suggestions removed). */
   "observations:changed": "observations:changed",
@@ -4344,8 +4334,6 @@ export const UI_EVENTS = {
   "navigate-mode": "navigate-mode",
   /** Another client asked the desktop app to save a picture of its main window. The payload is {path}, the PNG file to write; Electron checks it before saving. */
   "capture-window": "capture-window",
-  /** A device needs attention; shown on a paired phone. */
-  "device_alert": "device_alert",
 } as const;
 
 /** The name of one event the backend pushes to the app. */

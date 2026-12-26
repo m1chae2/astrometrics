@@ -129,14 +129,10 @@ class CloudForecastService:
             Latitude and longitude rounded to two decimals, or `None` when
             they are not set.
         """
-        settings = self._config.app_config
-        try:
-            return (
-                round(float(settings.get("Observatory.Location", "latitude", fallback=None)), 2),
-                round(float(settings.get("Observatory.Location", "longitude", fallback=None)), 2),
-            )
-        except TypeError, ValueError:
+        site = self._config.get_observatory_site()
+        if site is None:
             return None
+        return round(site.latitude_deg, 2), round(site.longitude_deg, 2)
 
     def _refresh(self, place: tuple[float, float]) -> None:
         """Ask for a new forecast when it is time.

@@ -1,4 +1,4 @@
-"""Purpose: Test starting, pausing and stopping tonight's package.
+"""Purpose: Test starting, pausing and stopping tonight's schedule.
 
 Description: The service calls the library's run on a thread. The tests use a
 stand-in observatory that waits for a stop, and check that Start answers once
@@ -51,7 +51,7 @@ class _Observatory:
         )
         return SimpleNamespace(session=session)
 
-    def run(self, package: Any) -> Any:
+    def start(self, schedule: Any) -> Any:
         """Record a job and wait for the end.
 
         Returns
@@ -61,7 +61,7 @@ class _Observatory:
         """
         if self.refusal is not None:
             raise self.refusal
-        self.calls.append(package.id)
+        self.calls.append(schedule.id)
         with registered_job(job_type="observation_run", target_id="tonight"):
             self.ended.wait(timeout=5.0)
             if self.failure is not None:
@@ -93,7 +93,7 @@ def observatory() -> _Observatory:
 
 @pytest.fixture
 def executor(observatory: _Observatory) -> TargetImagingExecutor:
-    """Build the service over a package with one observation.
+    """Build the service over a schedule with one observation.
 
     Returns
     -------
@@ -103,8 +103,8 @@ def executor(observatory: _Observatory) -> TargetImagingExecutor:
     observation = SimpleNamespace(
         target_id="M 81", status="planned", plan=SimpleNamespace(exposures=[object()]), remaining=None
     )
-    package = SimpleNamespace(id="tonight", observations=[observation])
-    plan_service = SimpleNamespace(current_package=lambda: package)
+    schedule = SimpleNamespace(id="tonight", observations=[observation])
+    plan_service = SimpleNamespace(current_schedule=lambda: schedule)
     return TargetImagingExecutor(SimpleNamespace(observatory=observatory), plan_service)
 
 
@@ -131,10 +131,10 @@ def test_a_refused_start_reaches_the_app(executor: TargetImagingExecutor, observ
     assert not executor.is_running()
 
 
-@pytest.mark.parametrize("package", [None, SimpleNamespace(observations=[])])
-def test_a_night_with_nothing_planned_starts_nothing(executor: TargetImagingExecutor, package: Any) -> None:
-    """No package or an empty one is refused, and starts no thread."""
-    executor._plan_service = SimpleNamespace(current_package=lambda: package)
+@pytest.mark.parametrize("schedule", [None, SimpleNamespace(observations=[])])
+def test_a_night_with_nothing_planned_starts_nothing(executor: TargetImagingExecutor, schedule: Any) -> None:
+    """No schedule or an empty one is refused, and starts no thread."""
+    executor._plan_service = SimpleNamespace(current_schedule=lambda: schedule)
     with pytest.raises(ConflictError, match="Nothing is planned"):
         executor.begin_imaging()
     assert executor._library._thread is None

@@ -58,10 +58,12 @@ from pathlib import Path
 from typing import Any
 
 from simulator.fit import driver_model
+from simulator.recorded_telescope import EMPTY_SLOT_NAME, FILTER_WHEEL_NAMES, FOCUSER_BACKLASH_STEPS
 
 LOGGER = logging.getLogger(__name__)
 MAIN_CAMERA = "CCD Simulator"
 GUIDE_CAMERA = "Guide Simulator"
+FOCUSER = "Focuser Simulator"
 #: Arcseconds per pixel for a 1 micrometer pixel behind a 1 millimeter focal
 #: length (206265 arcseconds per radian, divided by 1000 for the units).
 PIXEL_SCALE_CONSTANT = 206.265
@@ -425,6 +427,29 @@ def real_filter_names(settings: Mapping[str, Any]) -> list[str]:
     return names
 
 
+def wheel_names(names: list[str]) -> list[str]:
+    """Give the filters the names and the order of the real wheel's slots.
+
+    The settings list the filters by the app's short names. The real wheel
+    has names of its own, which Ekos writes into the pictures and into the
+    names of their folders.
+
+    Parameters
+    ----------
+    names : `list` [`str`]
+        The names in the settings.
+
+    Returns
+    -------
+    slots : `list` [`str`]
+        Every name the records do not know, as it is, then the slots of
+        `simulator.recorded_telescope.FILTER_WHEEL_NAMES` that are listed.
+    """
+    known = [(slot, short) for slot, short in FILTER_WHEEL_NAMES if short in names or slot in names]
+    used = {name for pair in known for name in pair}
+    return [name for name in names if name not in used] + [slot for slot, _ in known]
+
+
 def _filter_settings(settings: Mapping[str, Any]) -> list[DeviceSetting]:
     """Build the filter wheel settings.
 
@@ -439,9 +464,12 @@ def _filter_settings(settings: Mapping[str, Any]) -> list[DeviceSetting]:
         The camera's link to the wheel, then the slot names. Empty when the
         settings list no filters. A list longer than the wheel is cut.
     """
-    names = real_filter_names(settings)[:FILTER_WHEEL_SLOTS]
+    names = wheel_names(real_filter_names(settings))[:FILTER_WHEEL_SLOTS]
     if not names:
         return []
+    # The driver's own names for the other slots would offer filters that the
+    # telescope does not have.
+    names += [EMPTY_SLOT_NAME] * (FILTER_WHEEL_SLOTS - len(names))
     elements = tuple((f"FILTER_SLOT_NAME_{number}", name) for number, name in enumerate(names, start=1))
     return [
         DeviceSetting(MAIN_CAMERA, "ACTIVE_DEVICES", (("ACTIVE_FILTER", FILTER_WHEEL),)),
@@ -504,6 +532,10 @@ def device_settings_from_world(settings: Mapping[str, Any]) -> list[DeviceSettin
             "SCOPE_INFO",
             (("FOCAL_LENGTH", focal_length), ("APERTURE", focal_length / focal_ratio)),
         )
+    )
+    result.append(DeviceSetting(FOCUSER, "FOCUS_BACKLASH_TOGGLE", (("INDI_ENABLED", "On"),)))
+    result.append(
+        DeviceSetting(FOCUSER, "FOCUS_BACKLASH_STEPS", (("FOCUS_BACKLASH_VALUE", FOCUSER_BACKLASH_STEPS),))
     )
     guide_scopes = settings.get("Observatory.GuideScope", {})
     guide_scope = settings.get(f"Observatory.GuideScope.{guide_scopes.get('active_guide_scope', '')}", {})

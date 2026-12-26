@@ -6,9 +6,10 @@
  */
 
 import { useEffect, useSyncExternalStore } from 'react';
-import { fetchIndiDevices, fetchIndiProperties } from '../../common/services/telescope/deviceService';
-import type { IndiPropertyData } from '../../common/types/indiTypes';
-import { deviceNumber, findCooledCamera, focuserTemperature, type IndiDevice } from './useIndiDevices';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+    deviceNumber, findCooledCamera, focuserTemperature, indiNamesQuery, indiPropertiesQuery, type IndiDevice,
+} from './useIndiDevices';
 
 /** The time between two readings, in milliseconds. */
 const SAMPLE_INTERVAL_MS = 30_000;
@@ -39,11 +40,17 @@ export function addTemperatureSample(sample: TemperatureSample): void {
     listeners.forEach((listener) => listener());
 }
 
-/** Reads the devices once and keeps their temperatures. */
-async function readTemperatures(): Promise<void> {
-    const names = await fetchIndiDevices();
+/** A reading this young, in milliseconds, is used as it is rather than read again. */
+const FRESH_READING_MS = 5000;
+
+/**
+ * Keeps the temperatures of one reading of the devices, shared with the panels that show them.
+ * @param client The app's query client.
+ */
+async function readTemperatures(client: QueryClient): Promise<void> {
+    const names = await client.fetchQuery({ ...indiNamesQuery(), staleTime: FRESH_READING_MS });
     const devices: IndiDevice[] = await Promise.all(names.map(async (name) => ({
-        name, properties: await fetchIndiProperties(name) as Record<string, IndiPropertyData>,
+        name, properties: await client.fetchQuery({ ...indiPropertiesQuery(name), staleTime: FRESH_READING_MS }),
     })));
     // A disconnected device may still list its last temperature.
     const connected = devices.filter((device) => device.properties['CONNECTION']?.elements?.['CONNECT'] !== 'Off');
@@ -59,11 +66,12 @@ async function readTemperatures(): Promise<void> {
  * @return The readings, oldest first.
  */
 export function useTemperatureHistory(): TemperatureSample[] {
+    const client = useQueryClient();
     useEffect(() => {
         if (timer !== null) return;
-        void readTemperatures();
-        timer = setInterval(() => { void readTemperatures(); }, SAMPLE_INTERVAL_MS);
-    }, []);
+        void readTemperatures(client);
+        timer = setInterval(() => { void readTemperatures(client); }, SAMPLE_INTERVAL_MS);
+    }, [client]);
     return useSyncExternalStore(
         (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
         () => samples,

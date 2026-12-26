@@ -36,6 +36,7 @@ from simulator.observatory import (
     with_camera_alias,
 )
 from simulator.settings import SIMULATED_LOCKED_KEYS, endpoint_keys
+from simulator.telescope_ssh import host_name
 
 REAL_SETTINGS = """
 ["Observatory.Telescope"]
@@ -200,11 +201,10 @@ def test_the_copy_keeps_every_real_telescope_key_and_changes_only_the_endpoints(
     assert telescope["focal_ratio"] == "5.4"
     assert telescope["mount_name"] == "Real Mount"
     assert guiding["guide_rate"] == "0.5"
-    assert telescope["hostname"] == "127.0.0.1"
+    assert telescope["hostname"] == host_name()
     assert telescope["indi_port"] == str(observatory.indi_port)
     assert telescope["remote_pictures_path"] == str(observatory.standin_home / "Pictures")
-    assert telescope["allow_commands"] == "true"
-    assert guiding["phd2_location"] == "local"
+    assert guiding["phd2_location"] == "observatory"
     assert guiding["phd2_port"] == str(observatory.phd2_port)
     assert settings["Observatory.RemoteTransfer"]["auto_download"] == "true"
     assert settings["Image Library"]["path"] != "/real/library"
@@ -233,7 +233,7 @@ def test_a_real_file_without_telescope_sections_gets_the_made_up_optic(
     settings = tomllib.loads(observatory._copy_settings_text())
     assert settings["Observatory.Telescope"]["focal_length_mm"] == "405"
     assert settings["Observatory.Telescope"]["focal_ratio"] == "5.4"
-    assert settings["Observatory.Telescope"]["hostname"] == "127.0.0.1"
+    assert settings["Observatory.Telescope"]["hostname"] == host_name()
     assert settings["Observatory.Guiding"]["phd2_port"] == str(observatory.phd2_port)
 
 
@@ -439,7 +439,7 @@ def test_the_simulators_take_the_real_sensor_optics_and_capture_setting(
             port, root / "standin", Path("log"), root / "stats.json", 1.0, "M 13", 16.695, 36.46,
             device_settings_from_world(settings),
         )  # fmt: skip
-        for device in ("CCD Simulator", "Guide Simulator", "Filter Simulator"):
+        for device in ("CCD Simulator", "Guide Simulator", "Filter Simulator", "Focuser Simulator"):
             driver._set(f"{device}.CONNECTION.CONNECT=On")
         time.sleep(3)
         assert driver.apply_device_settings() == []
@@ -520,7 +520,7 @@ def test_the_running_driver_files_frames_with_the_offset(
     header = fits.getheader(frames[0])
     assert header["OFFSET"] == 10
     assert header["GAIN"] == pytest.approx(0.0)
-    assert header["FILTER"] == "L"
+    assert header["FILTER"] == "Spectroscopy"
     assert header["CCD-TEMP"] == pytest.approx(-10.0, abs=1.0)
     assert driver.cooling_seconds is not None
     assert driver.cooling_seconds < 120

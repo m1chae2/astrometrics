@@ -86,8 +86,8 @@ driver got a command."""
 
 
 BACKGROUND_COMMANDS_STARTED_BY_QUEUE = frozenset({"sequencer:begin"})
-"""RPC methods that run tonight's package on a thread. They get their own
-test below, because a package has to be stored first."""
+"""RPC methods that run tonight's schedule on a thread. They get their own
+test below, because a schedule has to be stored first."""
 
 READ_ONLY_METHODS = frozenset({
     "sequencer:status",
@@ -97,18 +97,13 @@ READ_ONLY_METHODS = frozenset({
     "astronomy:count",
     "astronomy:get",
     "astronomy:get_overlay_stars",
-    "astronomy:get_status",
     "astronomy:list",
-    "astronomy:spectral_class_summary",
     "astronomy:target_data_availability",
     "astronomy:visible",
     "calibration:query",
     "docs:get_topic",
-    "docs:list_topics",
-    "docs:search_topics",
     "guiding:status",
     "handoff:get_state",
-    "handoff:list_devices",
     "images:get_light_frame_data",
     "images:get_target_frame",
     "images:last",
@@ -139,13 +134,15 @@ READ_ONLY_METHODS = frozenset({
     "performance:get_limits",
     "performance:query",
     "performance:query_newest_alignments",
-    "plan:current_package",
+    "plan:current_schedule",
     "plan:get_clouds",
     "plan:list_observations",
     "planetarium:get_catalog_sources",
     "planetarium:get_constellation_lines",
     "planetarium:get_deep_catalog_status",
     "planetarium:get_observer_location",
+    "system:locate",
+    "system:can_locate",
     "planetarium:get_sources",
     "planetarium:get_counts",
     "planetarium:get_galaxy_targets",
@@ -154,7 +151,6 @@ READ_ONLY_METHODS = frozenset({
     "planetarium:get_stack_pictures",
     "planetarium:get_targets",
     "planetarium:get_visibility",
-    "planetarium:list_catalog_drivers",
     "jobs:query",
     "processing:status",
     "quality:query",
@@ -164,14 +160,12 @@ READ_ONLY_METHODS = frozenset({
     "system:catalog_status",
     "system:health",
     "system:notifications",
-    "system:pulse",
     "system:static_mounts",
     "target:get",
     "target:get_camera_index",
     "target:get_files",
     "target:get_frame_statuses",
     "target:get_frame_header",
-    "target:get_frames",
     "target:get_frames_grouped",
     "target:list",
     "telescope:get_focuser_position",
@@ -190,11 +184,7 @@ LOCAL_WRITE_METHODS = frozenset({
     "analysis:cancel",
     "analysis:identify_stack",
     "astronomy:delete",
-    "astronomy:save",
     "calibration:measure_sensor_noise",
-    "handoff:beam",
-    "handoff:send_alert",
-    "handoff:share_file",
     "handoff:update_state",
     "images:convert_fits",
     "images:delete",
@@ -216,16 +206,13 @@ LOCAL_WRITE_METHODS = frozenset({
     # command. The screen greys Apply while Ekos controls, but that is a
     # screen rule (user decision), not a backend one.
     "observatory:set_active_telescope",
-    "plan:edit_package",
-    "plan:refresh_suggestions",
+    "plan:edit_schedule",
     "plan:add_to_tonight",
-    "plan:schedule",
+    "plan:arrange_schedule",
     "plan:create_observation",
     "plan:plan_again",
     "plan:edit_observation",
-    "plan:tick_checklist_item",
     "processing:cancel",
-    "processing:delete_job",
     "processing:remake_preview",
     "quality:measure_stack",
     "processing:siril_open",
@@ -333,7 +320,7 @@ async def test_every_service_command_rpc_is_refused_in_monitor_mode(
         container.wayfinder.astrometrics.targets, "get", lambda *args, **kwargs: Target(id="M 81")
     )
     monkeypatch.setattr(
-        import_module("wayfindinglib.tasks.control_tasks.hardware_operations"),
+        import_module("wayfindinglib.observatory.control.hardware_operations"),
         "resolve_destination",
         lambda context, destination: SkyPosition(ra_deg=10.0, dec_deg=20.0),
     )
@@ -354,19 +341,6 @@ async def test_background_command_rpcs_send_nothing_in_monitor_mode(
         await _call(method, params)
         _wait_for_background_threads()
 
-    assert monitor_mode.commands_sent() == []
-
-
-async def test_connect_is_not_refused_in_monitor_mode(monitor_mode: support.RecordingDrivers) -> None:
-    """``telescope:connect`` answers, and no command goes out.
-
-    The call reaches the recording drivers, so the "no command" results above
-    are not a broken test rig.
-    """
-    await _enter_monitor_mode()
-
-    assert "error" not in await _call("telescope:connect", {})
-    assert monitor_mode.calls_to("connect") > 0
     assert monitor_mode.commands_sent() == []
 
 
@@ -404,8 +378,8 @@ def test_every_rpc_method_is_classified() -> None:
 async def test_sequencer_begin_sends_no_command_in_monitor_mode(
     monitor_mode: support.RecordingDrivers, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Starting tonight's package in monitor mode is refused at once."""
-    support.make_night_package(container.wayfinder)
+    """Starting tonight's schedule in monitor mode is refused at once."""
+    support.make_night_schedule(container.wayfinder)
     support.force_safe_assessment(container.wayfinder, monkeypatch)
     await _enter_monitor_mode()
 

@@ -1,7 +1,7 @@
 """Purpose: The record that says what a run of observations did.
 
-Description: `observatory.run` returns an `ObservationRunResult`. It has the
-same shape as the result of a processing pipeline, with a night's package and
+Description: `observatory.start` returns an `ObservationRunResult`. It has the
+same shape as the result of a processing pipeline, with a night's schedule and
 its observations where a pipeline has a stack.
 """
 
@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib import JobSummary
 from wayfindinglib.models.planning.observation import Observation
-from wayfindinglib.models.planning.observation_package import ObservationPackage
+from wayfindinglib.models.planning.observation_schedule import ObservationSchedule
 
 __all__ = ["ObservationRunResult"]
 
@@ -27,8 +27,8 @@ class ObservationRunResult(BaseModel):
         "and ``reason`` says so. ``skipped``: no exposure was missing. "
         "``stopped``: the run ended early, by a pause, a stop or unsafe weather."
     )
-    package: ObservationPackage | None = Field(
-        default=None, description="The night's package after the run, or `None` without one."
+    schedule: ObservationSchedule | None = Field(
+        default=None, description="The night's schedule after the run, or `None` without one."
     )
     observations: list[Observation] = Field(
         default_factory=list, description="The observations the run worked on, in order."

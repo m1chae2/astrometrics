@@ -3,7 +3,8 @@
 Description: `Observatory` (the telescope and everything around it, and the
 run of a night) and `Planner` (decide what to observe) live here, in
 `observatory/` and `planner/`. `Wayfinder` builds them; never import
-`wayfindinglib.tasks` or `wayfindinglib.drivers` directly.
+`wayfindinglib.observation`, `wayfindinglib.observatory` or
+`wayfindinglib.drivers` directly.
 
 Each name is loaded on first use (module `__getattr__`, PEP 562) from the
 lookup table below. Loading `observatory` eagerly would make importing

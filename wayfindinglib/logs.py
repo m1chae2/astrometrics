@@ -19,7 +19,7 @@ from wayfindinglib.drivers.ekos.analyze_log_parser import (
     UTC_OFFSET_HOURS_BY_ABBREVIATION,
     parse_ekos_analyze_log,
 )
-from wayfindinglib.tasks.control_tasks.frame_end_detection import FrameEndDetector
+from wayfindinglib.observatory.performance.capture.frame_end_detection import FrameEndDetector
 
 __all__ = [
     "FrameEndDetector",

@@ -22,11 +22,14 @@ pictures of an earlier night would be counted against this plan.
 """
 
 import re
+import shlex
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from xml.sax.saxutils import escape, quoteattr, unescape
+
+from wayfindinglib.models.session.night_session import EKOS_TIMED_FIRST_S
 
 __all__ = [
     "SCHEDULE_NAME",
@@ -38,7 +41,9 @@ __all__ = [
     "read_sequence",
     "send_of",
     "target_id_of",
+    "write_capture",
     "write_plan",
+    "write_shutdown",
 ]
 
 SENT_NAME = "sent.json"
@@ -86,6 +91,9 @@ class PlanTarget:
     minimum_altitude_deg: float | None = None
     start_at: datetime | None = None
     end_at: datetime | None = None
+    not_before: datetime | None = None
+    """The earliest moment of the first picture, held by a script on the
+    telescope computer (`_wait_script`). `None` holds nothing."""
     observations: tuple[tuple[str, tuple[tuple[int, int, int], ...]], ...] = ()
     """The observations the job holds: each id with its rows of sky pictures,
     as their place in the plan, the pictures they ask for in all, and those the
@@ -103,8 +111,8 @@ _STEPS = "<Steps><Step>Track</Step><Step>Align</Step><Step>Guide</Step></Steps>"
 _FOCUS_STEPS = "<Steps><Step>Track</Step><Step>Focus</Step><Step>Align</Step><Step>Guide</Step></Steps>"
 """The same with an autofocus after the slew."""
 
-_STARTS_AT_ONCE = "<StartupCondition><Condition>ASAP</Condition></StartupCondition>"
-"""Marks a job that waits for no time."""
+_START_TIME = re.compile(r'<StartupCondition><Condition value="([^"]+)">At</Condition></StartupCondition>')
+"""Finds the time a job is to start at."""
 
 
 def _refocus_rules(degc: float | None) -> str:
@@ -223,7 +231,13 @@ def camera_settings(gain: int | None, offset: int | None) -> str:
     return f"<Properties>{vectors}{vector('CCD_CONTROLS', controls)}</Properties>"
 
 
-def _sequence(target: PlanTarget, send_id: str, pictures_path: str, frame_size_px: tuple[int, int]) -> str:
+def _sequence(
+    target: PlanTarget,
+    send_id: str,
+    pictures_path: str,
+    frame_size_px: tuple[int, int],
+    wait_script: str | None = None,
+) -> str:
     """Write the sequence of one target.
 
     Returns
@@ -242,13 +256,115 @@ def _sequence(target: PlanTarget, send_id: str, pictures_path: str, frame_size_p
         + f"<GuideDitherPerJob>{row.dither_every}</GuideDitherPerJob>\n"
         + f"<PlaceholderFormat>/%t/%T/%F/{send_id}/%t_%T_%F_%e_%D</PlaceholderFormat>"
         f"<PlaceholderSuffix>3</PlaceholderSuffix>\n"
-        f"<FITSDirectory>{_text(pictures_path)}</FITSDirectory><UploadMode>0</UploadMode></Job>\n"
-        for row in target.exposures
+        f"<FITSDirectory>{_text(pictures_path)}</FITSDirectory><UploadMode>0</UploadMode>"
+        + (f"<PreJobScript>{_text(wait_script)}</PreJobScript>" if wait_script and place == 0 else "")
+        + "</Job>\n"
+        for place, row in enumerate(target.exposures)
     )
     return (
         "<?xml version='1.0' encoding='UTF-8'?>\n<SequenceQueue version='2.6'>\n"
         f"{_refocus_rules(target.refocus_degc)}{jobs}</SequenceQueue>\n"
     )
+
+
+def write_capture(
+    row: PlanExposure, *, send_id: str, pictures_path: str, frame_size_px: tuple[int, int]
+) -> str:
+    """Write the sequence of a capture outside a night: one row.
+
+    Parameters
+    ----------
+    row : `PlanExposure`
+        The pictures.
+    send_id : `str`
+        The name of the folder they are saved in, as for a night.
+    pictures_path : `str`
+        The folder on the telescope computer that pictures are saved under.
+    frame_size_px : `tuple` [`int`, `int`]
+        The width and height of the camera's sensor.
+
+    Returns
+    -------
+    sequence : `str`
+        The ``.esq`` document. Ekos puts the target's name in the file names.
+    """
+    target = PlanTarget(target_id="", name="", ra_hours=0.0, dec_deg=0.0, exposures=[row])
+    return _sequence(target, send_id, pictures_path, frame_size_px)
+
+
+RELEASE_NAME = "wait-over"
+"""Written into the send's folder to end a waiting script (`_wait_script`)."""
+
+WAITING_SUFFIX = "-waiting"
+"""Ends the name of the file a script keeps while it waits."""
+
+_LONGEST_WAIT_S = 1800
+"""A script gives up after this long. Ekos starts a job at most about 25
+minutes before the time of its first picture."""
+
+
+def _wait_script(until: datetime, folder: str, order: int) -> str:
+    """Write the script that holds a target's first picture until its time.
+
+    Ekos may start a job with a time well before it, so the time of the first
+    picture is held by the job's pre-job script. It waits on the telescope
+    computer's clock, the one Ekos uses, never fails, and ends when the app
+    writes a new `RELEASE_NAME` file.
+
+    Returns
+    -------
+    text : `str`
+        A shell script.
+    """
+    over = shlex.quote(f"{folder}/{RELEASE_NAME}")
+    waiting = shlex.quote(f"{folder}/{order:03d}{WAITING_SUFFIX}")
+    return f"""#!/bin/sh
+# Holds the first picture until {_moment(until)}.
+was=$(cat {over} 2>/dev/null)
+n=0
+while [ "$(date +%s)" -lt {int(until.timestamp())} ] && [ "$n" -lt {_LONGEST_WAIT_S} ]; do
+    [ "$(cat {over} 2>/dev/null)" = "$was" ] || break
+    echo {int(until.timestamp())} > {waiting}
+    sleep 1
+    n=$((n + 1))
+done
+rm -f {waiting}
+exit 0
+"""
+
+
+def _first_to_run(starts: Sequence[datetime | None], now: datetime) -> int:
+    """Say which job Ekos runs first.
+
+    Parameters
+    ----------
+    starts : `~collections.abc.Sequence` [`~datetime.datetime` or `None`]
+        The time each job is to start at, in order.
+    now : `~datetime.datetime`
+        When the schedule starts.
+
+    Returns
+    -------
+    place : `int`
+        The job with a time that is near or past, else the first without a
+        time, else the one with the earliest time. 0 with no jobs.
+    """
+
+    def order(place: int) -> tuple[int, float, int]:
+        """Rank one job.
+
+        Returns
+        -------
+        rank : `tuple` [`int`, `float`, `int`]
+            The smallest runs first.
+        """
+        start = starts[place]
+        if start is None:
+            return (1, 0.0, place)
+        left_s = (start - now).total_seconds()
+        return (0 if left_s <= EKOS_TIMED_FIRST_S else 2, left_s, place)
+
+    return min(range(len(starts)), key=order, default=0)
 
 
 def write_plan(
@@ -261,13 +377,14 @@ def write_plan(
     frame_size_px: tuple[int, int],
     after_night: str | None = None,
     shutdown_enabled: bool = True,
+    now: datetime | None = None,
 ) -> dict[str, str]:
     """Write the schedule and the sequences of one send.
 
     Every target is tracked, aligned by plate solving and guided. A target
     that fails is given up after Ekos's own five tries and is not started
     again (error handling strategy 0), so the night goes on with the next.
-    The job that starts first also focuses.
+    The job that Ekos runs first also focuses.
 
     Parameters
     ----------
@@ -288,6 +405,8 @@ def write_plan(
         (`dark_files`). Without it the schedule leaves that as it is set.
     shutdown_enabled : `bool`, optional
         Whether the named queue runs; with `after_night` only.
+    now : `~datetime.datetime`, optional
+        When the schedule starts; the present moment if not given.
 
     Returns
     -------
@@ -297,11 +416,7 @@ def write_plan(
     folder = PurePosixPath(plans_path) / send_id
     files: dict[str, str] = {}
     jobs = []
-    first = min(
-        range(len(targets)),
-        key=lambda place: (targets[place].start_at is not None, targets[place].start_at or 0),
-        default=0,
-    )
+    first = _first_to_run([target.start_at for target in targets], now or datetime.now(UTC))
     seen: dict[str, int] = {}
     for order, target in enumerate(targets):
         # Jobs that save into one folder count each other's pictures in Ekos,
@@ -310,7 +425,11 @@ def write_plan(
         number = seen[target.target_id]
         saved_as = send_id if number == 1 else f"{send_id}-{number}"
         path = str(folder / f"{order:03d}-t{target.target_id.encode().hex()}.esq")
-        files[path] = _sequence(target, saved_as, pictures_path, frame_size_px)
+        script = None
+        if target.not_before is not None:
+            script = str(folder / f"{order:03d}-wait.sh")
+            files[script] = _wait_script(target.not_before, str(folder), order)
+        files[path] = _sequence(target, saved_as, pictures_path, frame_size_px, script)
         limit = (
             ""
             if target.minimum_altitude_deg is None
@@ -336,6 +455,27 @@ def write_plan(
     return files
 
 
+def write_shutdown(queue: str, enabled: bool) -> str:
+    """Write a schedule with no jobs that only sets the shutdown procedure.
+
+    Parameters
+    ----------
+    queue : `str`
+        The queue of closing tasks. Empty for none.
+    enabled : `bool`
+        Whether Ekos runs it.
+
+    Returns
+    -------
+    schedule : `str`
+        The ``.esl`` document.
+    """
+    return (
+        "<?xml version='1.0' encoding='UTF-8'?>\n<SchedulerList version='1.6'>\n"
+        f"{_shutdown(queue, enabled)}\n</SchedulerList>\n"
+    )
+
+
 def _shutdown(after_night: str | None, enabled: bool) -> str:
     """Write the shutdown procedure of a schedule.
 
@@ -352,7 +492,7 @@ def _shutdown(after_night: str | None, enabled: bool) -> str:
     )
 
 
-def keep_jobs(schedule: str, sequences: set[str], *, focus: bool = False) -> str:
+def keep_jobs(schedule: str, sequences: set[str], *, focus: bool = False, now: datetime | None = None) -> str:
     """Take out of a schedule every job but those with the given sequences.
 
     Parameters
@@ -362,8 +502,10 @@ def keep_jobs(schedule: str, sequences: set[str], *, focus: bool = False) -> str
     sequences : `set` [`str`]
         The names of the sequence files to keep.
     focus : `bool`, optional
-        Whether a kept job is to focus after its slew: the first that waits
-        for no time, or else the first. No other job does.
+        Whether the kept job that Ekos runs first is to focus after its
+        slew. No other job does.
+    now : `~datetime.datetime`, optional
+        When the schedule starts; the present moment if not given.
 
     Returns
     -------
@@ -387,7 +529,9 @@ def keep_jobs(schedule: str, sequences: set[str], *, focus: bool = False) -> str
     result = _JOB_PATTERN.sub(kept, schedule)
     jobs = _JOB_PATTERN.findall(result)
     if focus and jobs:
-        chosen = next((job for job in jobs if _STARTS_AT_ONCE in job), jobs[0])
+        times = [_START_TIME.search(job) for job in jobs]
+        starts = [None if found is None else datetime.fromisoformat(found[1]) for found in times]
+        chosen = jobs[_first_to_run(starts, now or datetime.now(UTC))]
         result = result.replace(chosen, chosen.replace(_STEPS, _FOCUS_STEPS), 1)
     return result
 

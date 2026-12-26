@@ -1,29 +1,16 @@
 /**
  * @file useIsGuiding.ts
- * @description Whether the guider guides now, whoever started it. The guiding buttons follow it.
+ * @description Whether the guider is at work now, whoever started it. The guiding buttons follow it. It
+ * comes from the state the backend pushes, so nothing is asked here.
  */
 
-import { useQuery } from '@tanstack/react-query';
-import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
-import { useWindowVisible } from '../../common/hooks/useWindowVisible';
-import { fetchGuidingStatus } from '../../common/services/telescope/guidingService';
-
-/** How often the guider is asked while the screen is shown, in milliseconds. */
-const GUIDING_POLL_INTERVAL_MS = 3000;
+import { useOptionalAstrometrics } from '../../common/context/AstrometricsContext';
+import { isGuidingState } from '../../common/utils/guidingState';
 
 /**
- * Asks the guider whether it guides.
+ * Reads whether the guider guides.
  * @return True while it does.
  */
 export function useIsGuiding(): boolean {
-    const displayActive = useIsDisplayActive();
-    const windowVisible = useWindowVisible();
-    const isActive = displayActive && windowVisible;
-    const { data = false } = useQuery({
-        queryKey: ['isGuiding'],
-        queryFn: async () => (await fetchGuidingStatus())['is_guiding'] === true,
-        enabled: isActive,
-        refetchInterval: isActive ? GUIDING_POLL_INTERVAL_MS : false,
-    });
-    return data;
+    return isGuidingState(useOptionalAstrometrics()?.telescope?.guidingState);
 }

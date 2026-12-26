@@ -974,6 +974,7 @@ FRAME_QUALITY_KEYS = (
     ("saturatedFraction", "saturated_fraction"),
     ("saturatedStarFraction", "saturated_star_fraction"),
     ("driftPx", "drift_px"),
+    ("verdict", "verdict"),
     ("starWidthMethod", "_star_width_method"),
     ("skyLevelMethod", "_sky_level_method"),
     ("saturatedFractionLimitAdu", "_saturated_fraction_limit_adu"),

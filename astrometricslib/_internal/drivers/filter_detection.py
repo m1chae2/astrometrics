@@ -45,9 +45,18 @@ def get_filter_type(header: dict) -> FilterType:
         "NONE": FilterType.NONE,
     }
 
-    # The whole name first, so that "H_Alpha" is not taken for "L".
-    exact = {**mapping, **{member.value.upper(): member for member in FilterType}}
-    exact.update({"H_ALPHA": FilterType.Ha, "HALPHA": FilterType.Ha, "LUM": FilterType.L})
+    # The whole name first, so that "H_Alpha" is not taken for "L". A color has
+    # two spellings in `FilterType`; the short one wins, as on a frame record.
+    exact = {member.value.upper(): member for member in FilterType}
+    exact.update(mapping)
+    exact.update({
+        "H_ALPHA": FilterType.Ha,
+        "HALPHA": FilterType.Ha,
+        "LUM": FilterType.L,
+        # Clear glass or an empty slot is no filter. Luminance is a filter of
+        # its own, which blocks infrared and ultraviolet light.
+        "CLEAR": FilterType.NONE,
+    })
     if filter_str.strip() in exact:
         return exact[filter_str.strip()]
 

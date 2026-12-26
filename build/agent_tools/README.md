@@ -47,6 +47,19 @@ The tests, docs and golden checks and real-data runs wait for a free place. `AST
 - Before a run that uses Siril, set `XDG_DATA_HOME` to a folder inside the scratch folder. Siril saves its settings when it ends and would change your own.
 - Keep the copy out of `/tmp`, because the Flatpak version of Siril cannot read files there.
 
+## Describing the real telescope computer
+
+This compares the real telescope computer with the simulator. Switch the telescope on, connect the equipment in Ekos, and run:
+
+```bash
+cd build/agent_tools/telescope_capture
+../../../.venv/bin/python capture.py stellarmate.local ~/telescope-reports
+```
+
+It only reads. It moves nothing, takes no picture and stores nothing on the telescope computer. Your place, passwords, network names and addresses are removed there, before anything is copied. Connecting the equipment in Ekos can unpark the mount and change the clock setting, so do that yourself.
+
+The top of the output says whether PHD2 is installed, set up and chosen in Ekos, and whether that KStars offers everything the app asks for. To read the program first, run `capture.py --show`.
+
 ## Files
 
 | File | Purpose |
@@ -55,6 +68,7 @@ The tests, docs and golden checks and real-data runs wait for a free place. `AST
 | `common.sh`, `copy_path_guard.py`, `set_aside_off.awk` | Used by them: the waiting line, the path check and the safe settings |
 | `benchmark_star_query.py` | Times the star list on a made-up library |
 | `validate_plate_solution_check.py` | Checks on real frames that a wrong plate solution is found |
+| `telescope_capture/` | `capture.py` runs `on_telescope.py` on the telescope computer; `expected_calls.py` lists what the app asks of KStars |
 | [`plate_solver_study/`](plate_solver_study/README.md) | Compares two plate solvers |
 | [`centering_exposure_study/`](centering_exposure_study/README.md) | Measures how few stars a plate solution needs |
 

@@ -10,7 +10,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ExecutionQueue } from '../ExecutionQueue';
 import { SESSION_REFRESH_MS, useTonightPackage } from '../hooks/useTonightPackage';
 import {
-    FilterType, FrameType, Observation, ObservationPackage, RemainingExposure,
+    FilterType, FrameType, Observation, ObservationSchedule, RemainingExposure,
 } from '../../common/types/backendTypes';
 
 const callBackendMock = vi.fn();
@@ -53,16 +53,19 @@ const observation = (
         exposure_s: 300,
     },
     ...(rows ? { remaining: { time_s: timeS ?? rows.reduce((total, item) => total + item.time_s, 0), exposures: rows } } : {}),
+    light_frames: rows ? rows.reduce((total, item) => total + item.frames_planned, 0) : 5,
+    light_frames_taken: (rows ?? []).reduce((total, item) => total + Math.min(item.frames_taken, item.frames_planned), 0),
+    light_left_s: timeS ?? (rows ?? []).reduce((total, item) => total + item.time_s, 0),
 });
 
 /** Builds tonight's package. */
-const packageOf = (...observations: Observation[]): ObservationPackage => ({
+const packageOf = (...observations: Observation[]): ObservationSchedule => ({
     id: 's1', night: '2026-12-24', revision: 1, observations, checklist: [],
-} as unknown as ObservationPackage);
+} as unknown as ObservationSchedule);
 
 /** Renders the queue with the given package. */
 function renderQueue(
-    tonight: ObservationPackage | null, extra: Partial<React.ComponentProps<typeof ExecutionQueue>> = {}
+    tonight: ObservationSchedule | null, extra: Partial<React.ComponentProps<typeof ExecutionQueue>> = {}
 ) {
     return render(
         <ExecutionQueue

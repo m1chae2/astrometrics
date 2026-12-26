@@ -46,6 +46,10 @@ import { Button } from '../../common/components/Button';
 import { Slider } from '../../common/components/Slider';
 import { StatusChip } from '../../common/components/StatusChip';
 
+/** With no site the sky is drawn as from the north pole at sidereal time zero, in degrees. */
+const NO_SITE_LATITUDE = 90;
+const NO_SITE_SIDEREAL_TIME = 0;
+
 /**
  * Props for CelestialSkyMap.
  */
@@ -365,10 +369,15 @@ export const CelestialSkyMap: React.FC<Props> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the object is new on each render
   }, [center?.ra, center?.dec]);
 
-  const observerLat = safeParse(location?.latitude ?? 39.7392);
-  const observerLon = safeParse(location?.longitude ?? -104.9903);
+  // With no site there is no horizon and no local sky. The map is then drawn as from the pole with the
+  // clock stopped, which shows the sky by its own coordinates: every layer that needs a site is left out.
+  const hasSite = !!location;
+  const observerLat = location ? safeParse(location.latitude) : NO_SITE_LATITUDE;
+  const observerLon = location ? safeParse(location.longitude) : 0;
 
-  const currentLST = calculateLST(simulationDate || new Date(), timeOffsetMinutes, observerLon);
+  const currentLST = hasSite
+    ? calculateLST(simulationDate || new Date(), timeOffsetMinutes, observerLon)
+    : NO_SITE_SIDEREAL_TIME;
 
   // Kept in sync so the 't' keydown handler (subscribed once) can read the
   // latest selection without recreating the window listener on every change.
@@ -586,7 +595,9 @@ export const CelestialSkyMap: React.FC<Props> = ({
       if (trackingMode && trackedCoords.current !== null && !isLockedOn(trackedCoords.current, trackingStateRef.current)) return true;
       const scale = pixelsPerDegree(canvas.width, canvas.height, localFOVRef.current);
       if (holdsSkyTime(scale)) return false;
-      const clock = calculateLST(simulationDateRef.current ?? new Date(), getOffsetMinutesAt(performance.now()), observerLon);
+      const clock = hasSite
+        ? calculateLST(simulationDateRef.current ?? new Date(), getOffsetMinutesAt(performance.now()), observerLon)
+        : NO_SITE_SIDEREAL_TIME;
       return skyMovedEnoughToDraw(clock, skyLstRef.current, scale);
     };
 
@@ -631,11 +642,9 @@ export const CelestialSkyMap: React.FC<Props> = ({
       // 1. Advance tracking target position for current sidereal time
       // The clock is read on every frame, so the sky turns smoothly. Playback offsets are carried
       // forward between steps (useTimeController). Drawing is gated below by how far the sky moved.
-      const clockLST = calculateLST(
-        simulationDateRef.current ?? new Date(),
-        getOffsetMinutesAt(performance.now()),
-        observerLon,
-      );
+      const clockLST = hasSite
+        ? calculateLST(simulationDateRef.current ?? new Date(), getOffsetMinutesAt(performance.now()), observerLon)
+        : NO_SITE_SIDEREAL_TIME;
 
       // The sky is drawn at skyLST, which catches up with the clock only when the sky has turned
       // enough to show. While the camera is locked on a tracked point and the horizon is far
@@ -801,8 +810,8 @@ export const CelestialSkyMap: React.FC<Props> = ({
         detectedGalaxies,
         showStars,
         showFOV,
-        showEnvironment,
-        showGrid,
+        showEnvironment: hasSite && showEnvironment,
+        showGrid: hasSite && showGrid,
         showMyStars,
         showConstellations,
         constellationLines,
@@ -812,10 +821,10 @@ export const CelestialSkyMap: React.FC<Props> = ({
         telescopeRa: telescopeRaRef.current,
         telescopeDec: telescopeDecRef.current,
         showAlignment,
-        showTrackingRisk,
+        showTrackingRisk: hasSite && showTrackingRisk,
         alignmentTargets,
         trackingRisk,
-        polarAlignment,
+        polarAlignment: hasSite ? polarAlignment : null,
         selectedSessionId,
         framingPanels,
         stackPictures,
@@ -843,6 +852,8 @@ export const CelestialSkyMap: React.FC<Props> = ({
       // 5. Execute overlay draw stack sequentially
       const overlayDrawStartedAt = perfStart();
       overlays.forEach(overlay => {
+        // The compass letters and ticks stand on the horizon.
+        if (!hasSite && overlay instanceof CompassOverlay) return;
         try {
           overlay.draw(context, projectionContext);
         } catch (error) {
@@ -891,7 +902,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
     framingPanels,
     stackPictures, stackPicturesVersion,
     simulationDate,
-    trackingMode, observerLat, observerLon, overlays, getOffsetMinutesAt, isDisplayActive, isTimePlaying
+    trackingMode, observerLat, observerLon, hasSite, overlays, getOffsetMinutesAt, isDisplayActive, isTimePlaying
   ]);
 
   // Click handler to select sources.
@@ -910,7 +921,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
     const nearest = findNearestSource({
       clickX: e.clientX - rect.left,
       clickY: e.clientY - rect.top,
-      sources, targets, showStars, showMyStars, showEnvironment,
+      sources, targets, showStars, showMyStars, showEnvironment: hasSite && showEnvironment,
       showAlignment, alignmentTargets,
       canvasWidth: rect.width, canvasHeight: rect.height,
       fov: localFOVRef.current,
@@ -934,7 +945,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
     const nearest = findNearestSource({
       clickX: e.clientX - rect.left,
       clickY: e.clientY - rect.top,
-      sources, targets, showStars, showMyStars, showEnvironment,
+      sources, targets, showStars, showMyStars, showEnvironment: hasSite && showEnvironment,
       showAlignment, alignmentTargets,
       canvasWidth: rect.width, canvasHeight: rect.height,
       fov: localFOVRef.current,

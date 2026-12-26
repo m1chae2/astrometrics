@@ -23,6 +23,7 @@ import { useObservatoryNight } from '../ObservatoryNightContext';
 import { useNightAlignmentAttempts } from '../hooks/useNightAlignmentAttempts';
 
 import { Skeleton } from '../../common/components/Skeleton';
+import { isGuidingState } from '../../common/utils/guidingState';
 /** The two tabs of the panel. */
 const TABS: TabDefinition[] = [
     { id: 'alignment', label: 'Alignment' },
@@ -70,7 +71,7 @@ export const AlignmentGuidingTabs: React.FC<AlignmentGuidingTabsProps> = ({ alig
     const { isLive, nightId, nightDate } = useObservatoryNight();
     const { telescope, session } = useAstrometrics();
     const isDisplayActive = useIsDisplayActive();
-    const isGuiding = useSteadyGuiding(telescope?.guidingRmsTotal != null);
+    const isGuiding = useSteadyGuiding(isGuidingState(telescope?.guidingState));
     // Opening the panel again forgets the pick.
     useEffect(() => {
         if (!isDisplayActive) setPickedTab(null);

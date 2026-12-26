@@ -23,7 +23,7 @@ class CorrectionConfig(BaseModel):
     alignment_convergence_tolerance_arcsec: float = Field(default=30.0, gt=0.0)
     alignment_iteration_limit: int = Field(default=3, gt=0)
     # Exposure of a centering frame when the equipment's measurements cannot
-    # give one (`tasks.control_tasks.centering_exposure`), and for a camera
+    # give one (`observatory.control.centering_exposure`), and for a camera
     # that has no stored zero point yet (the Nikon D5300). 5 s: with Siril's
     # plate solver a 5 s frame of the 75 mm f/5.4 telescope with the
     # ASI533MM Pro shows hundreds of stars, far above the 25 the solver

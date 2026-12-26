@@ -101,12 +101,12 @@ describe('Safety limits form', () => {
     /** An edit in the Hour angle group counts as a change and is sent. */
     it('enables Apply for an Hour angle edit and sends it', async () => {
         renderPanel();
-        fireEvent.change(await screen.findByLabelText('Meridian flip after transit'), { target: { value: '9' } });
+        fireEvent.change(await screen.findByLabelText('Maximum hour angle'), { target: { value: '9' } });
         const apply = screen.getAllByRole('button', { name: 'Apply safety limits' })[0] as HTMLButtonElement;
         expect(apply.disabled).toBe(false);
         fireEvent.click(apply);
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('observatory:set_active_telescope',
-            expect.objectContaining({ limits: expect.objectContaining({ flip_hour_angle_deg: 9 }) })));
+            expect.objectContaining({ limits: expect.objectContaining({ max_hour_angle_hours: 9 }) })));
     });
 
     /** A new read replaces what the user typed. */
@@ -135,7 +135,6 @@ describe('Safety limits form', () => {
                 min_altitude_deg: 30,
                 max_altitude_deg: 85,
                 hour_angle_limits_enabled: false,
-                flip_hour_angle_deg: 5,
             },
         }));
         await waitFor(() => expect(emitToastMock).toHaveBeenCalled());
@@ -168,6 +167,20 @@ describe('Safety limits form', () => {
         expect(apply.disabled).toBe(true);
         expect(apply.getAttribute('aria-disabled')).toBe('true');
         expect((screen.getByLabelText('Minimum altitude') as HTMLInputElement).value).toBe('25');
+    });
+});
+
+describe('Meridian flip field', () => {
+    /** Ekos holds this setting, so the app shows it and never sends it. */
+    it('is read only and left out of a save', async () => {
+        renderPanel();
+        const field = (await screen.findByLabelText('Meridian flip after transit')) as HTMLInputElement;
+        expect(field.value).toBe('5');
+        expect(field.readOnly).toBe(true);
+        fireEvent.change(screen.getByLabelText('Minimum altitude'), { target: { value: '31' } });
+        fireEvent.click(screen.getAllByRole('button', { name: 'Apply safety limits' })[0]);
+        await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('observatory:set_active_telescope',
+            { telescope_id: 't1', limits: expect.not.objectContaining({ flip_hour_angle_deg: expect.anything() }) }));
     });
 });
 
@@ -276,14 +289,6 @@ describe('Hour angle field', () => {
         const apply = screen.getAllByRole('button', { name: 'Apply safety limits' })[0] as HTMLButtonElement;
         expect(apply.disabled).toBe(true);
     });
-
-    it('keeps the meridian flip editable and required without an hour angle limit', async () => {
-        renderPanel();
-        const flip = (await screen.findByLabelText('Meridian flip after transit')) as HTMLInputElement;
-        expect(flip.disabled).toBe(false);
-        fireEvent.change(flip, { target: { value: '' } });
-        expect(screen.getAllByText(/number for the meridian flip/).length).toBeGreaterThan(0);
-    });
 });
 
 describe('Why unavailable button', () => {
@@ -365,14 +370,14 @@ describe('Telescope Control panel tabs', () => {
         renderMergedPanel();
         fireEvent.click(screen.getByRole('tab', { name: 'Limits' }));
         fireEvent.change(await screen.findByLabelText('Minimum altitude'), { target: { value: '30' } });
-        fireEvent.change(screen.getByLabelText('Meridian flip after transit'), { target: { value: '9' } });
+        fireEvent.change(screen.getByLabelText('Maximum hour angle'), { target: { value: '9' } });
         fireEvent.click(screen.getByRole('tab', { name: 'Mount' }));
         fireEvent.click(screen.getByRole('tab', { name: 'Limits' }));
         expect((screen.getByLabelText('Minimum altitude') as HTMLInputElement).value).toBe('30');
         fireEvent.click(screen.getByRole('button', { name: 'Apply safety limits' }));
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('observatory:set_active_telescope', {
             telescope_id: 't1',
-            limits: expect.objectContaining({ min_altitude_deg: 30, flip_hour_angle_deg: 9 }),
+            limits: expect.objectContaining({ min_altitude_deg: 30, max_hour_angle_hours: 9 }),
         }));
     });
 

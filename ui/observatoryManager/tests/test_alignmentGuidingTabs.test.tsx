@@ -6,7 +6,7 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
-const app = vi.hoisted(() => ({ telescope: {} as { guidingRmsTotal?: number | null } }));
+const app = vi.hoisted(() => ({ telescope: {} as { guidingState?: string | null } }));
 vi.mock('../../common/context/AstrometricsContext', () => ({ useAstrometrics: () => app }));
 vi.mock('../ObservatoryNightContext', () => ({ useObservatoryNight: () => ({ isLive: true, nightId: null }) }));
 vi.mock('../hooks/useNightAlignmentAttempts', () => ({ useNightAlignmentAttempts: () => ({ attempts: [] }) }));
@@ -26,10 +26,10 @@ describe('AlignmentGuidingTabs', () => {
         vi.useFakeTimers();
         const { rerender } = render(panel());
         expect(chosen()).toBe('Alignment');
-        app.telescope = { guidingRmsTotal: 1.2 };
+        app.telescope = { guidingState: 'guiding' };
         rerender(panel());
         expect(chosen()).toBe('Guiding target');
-        app.telescope = { guidingRmsTotal: null };
+        app.telescope = { guidingState: null };
         rerender(panel());
         act(() => { vi.advanceTimersByTime(GUIDING_PAUSE_HOLD_MS - 1000); });
         expect(chosen()).toBe('Guiding target');
@@ -40,7 +40,7 @@ describe('AlignmentGuidingTabs', () => {
     it('keeps the tab the user picked', () => {
         const { rerender } = render(panel());
         fireEvent.click(screen.getByRole('tab', { name: 'Alignment' }));
-        app.telescope = { guidingRmsTotal: 1.2 };
+        app.telescope = { guidingState: 'guiding' };
         rerender(panel());
         expect(chosen()).toBe('Alignment');
     });

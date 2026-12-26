@@ -2,7 +2,7 @@
 
 Description: The centering loop itself is `observatory.mount.slew(center=True)`
 in the wayfinding library, tested in
-`wayfindinglib/tasks/control_tasks/test/test_centering.py`. Here the
+`wayfindinglib/observatory/control/test/test_centering.py`. Here the
 backend only starts and stops that call on a thread, lists the recorded
 attempts in their camelCase form, and parses the coordinate
 strings of the ``telescope:alignment_start`` call.

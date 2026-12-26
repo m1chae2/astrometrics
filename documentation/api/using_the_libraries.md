@@ -204,15 +204,22 @@ The other part of `wayfinder` is `observatory`: the devices, how they did on pas
 The library also suggests what to photograph. `suggest` writes at most one suggested observation for each target, with the exposures to take, the reason, and how much of the noise one more hour removes. The most useful come first with `order_by="gain"`.
 
 ```python
-result = wayfinder.planner.suggest("2026-12-22")
-for observation in wayfinder.planner.observations.query(status="suggested", order_by="gain"):
+suggested = wayfinder.planner.suggest("2026-12-22")
+for observation in suggested:
     print(observation.target_id, observation.suggestion.noise_reduction_per_hour)
-    print(observation.suggestion.reason)
+    print(observation.reason)
 ```
 
-With a night, only targets that are clear that night are suggested, and `result.package` holds the ones that fit into it, in order. Accept it with `packages.create("2026-12-22", result.package.observations)`. To accept, hide or bring back one suggestion, use `observations.update` with the status `"planned"`, `"dismissed"` or `"suggested"`. A hidden one comes back when the stack of its target changes.
+`suggest` returns the suggested observations, the most an hour gains first. With a night, only targets that are clear that night are suggested, and the ones that fit into it are kept as a suggested schedule, read with `schedules.query(night="2026-12-22", status="suggested")`. To accept, hide or bring back one suggestion, use `observations.update` with the status `"planned"`, `"dismissed"` or `"suggested"`. A hidden one comes back when the stack of its target changes.
 
-To plan a night yourself, make an observation of each target and put them in the package of the night. A target may be in it twice.
+To take the first one tonight, start it. This does what Add and Start do in the app: it goes at the end of tonight's schedule, and the schedule starts.
+
+```python
+suggested = wayfinder.planner.suggest()
+wayfinder.observatory.start(suggested[0])
+```
+
+To plan a night yourself, make an observation of each target and put them in the schedule of the night. A target may be in it twice.
 
 ```python
 from wayfindinglib import ExposureRequest
@@ -221,12 +228,14 @@ planner = wayfinder.planner
 exposures = [ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=60, count=20)]
 first = planner.observations.create(target, exposures)
 again = planner.observations.create(target, exposures)
-package = planner.packages.create("2026-12-22", [first, again])
+schedule = planner.schedules.create("2026-12-22", [first, again])
 ```
 
 An observation takes its first picture as soon as the sky is fully dark, and the telescope moves to it before that. Give `timing` and `timing_at` to take its first picture no earlier than a time, or to have it finished by one. The second is an estimate from what the exposures need, and nothing is cut off at that time. `missing_calibration` lists the dark and flat rows that your library lacks for it, ready to be added to its plan.
 
-`planner.packages.schedule()` puts tonight's package in the order that looks through the least air, or builds one from your planned observations and the suggestions.
+`planner.schedules.arrange()` puts tonight's schedule in the order that looks through the least air, or builds one from your planned observations and the suggestions.
+
+While a session runs, the library refuses to change tonight's schedule or an observation in it, from a script as well as from the app: the telescope already has the plan. Other observations can still be changed. A fixed time that has passed or falls in daylight is refused too, as is a filter that is not set up.
 
 Later the same observations say what was taken. `status` is `"complete"` when every planned frame is there, `reason` says why it is not, `captured` holds the counts and `frames` the frames themselves. `remaining` says what is left: for each row of the plan the frames taken and planned, and the time it still needs by the clock. The time counts the exposures, the waits between them, the downloads and the dithers, but not autofocus or the moves between targets. It is `None` when nothing is left. A plan is fixed once it has pictures; to take more, make another observation. Without a plan, a night that Ekos ran gets an observation when its frames are downloaded.
 
@@ -242,7 +251,7 @@ for observation in planner.observations.query(night="2026-12-22", order_by="time
 for night in wayfinder.observatory.performance.query(limit=5):
     print(night.night, night.guiding_rms_arcsec, night.notes)
 limits = wayfinder.observatory.performance.get_limits()
-print(limits.guiding_rms_arcsec, limits.refocus_interval_c)
+print(limits.guiding_rms_arcsec, limits.refocus_interval_c)  # refocus: degrees C for each filter
 ```
 
 `query` lists the newest night first, and `get("2026-12-22")` reads one night with its guiding runs and alignments. `get_limits` says what your equipment normally manages, worked out from its past nights. A guiding error above the limit makes stars wider than they should be.
@@ -292,7 +301,8 @@ In a frame, the headline is `star_width_px`:
 | `sensitivity_mag` | The magnitude of a star that gives one electron per second. A higher number means the frame catches fainter stars. Haze or cloud makes it drop. Photometry finds it. |
 | `saturated_fraction` | The share of the pixels that are too bright to measure, from 0 to 1. If it is high, use a shorter exposure. |
 | `saturated_star_fraction` | The share of the brightest stars that are too bright to measure, from 0 to 1. At most 1000 stars are counted. |
-| `drift_px` | How far the stars have moved since the first picture of the session, in pixels. It is not measured yet. |
+| `drift_px` | How far the stars have moved since the first picture of the session, or since the telescope was last pointed or flipped, in pixels. |
+| `verdict` | What the check of a new picture says: `good`, `clouded`, `trailed`, `out_of_focus` or `drifting`. It may change as more pictures of the night arrive, and it excludes nothing. |
 
 The app measures star width and roundness with Siril. A frame last measured by an older version of the app keeps its old values, which are smaller, until its target is stacked or its frames are measured again. Do not compare the two kinds.
 

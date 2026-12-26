@@ -248,7 +248,7 @@ def test_a_broken_logs_database_degrades_instead_of_raising(monkeypatch: pytest.
     def _unopenable(*args: object, **kwargs: object) -> object:
         raise OSError("logs database unavailable")
 
-    monkeypatch.setattr(runner, "JobStore", _unopenable)
+    monkeypatch.setattr(runner, "JobRecordStore", _unopenable)
     did_the_work = False
 
     with registered_job(job_type="analysis", target_id="Vega") as job:

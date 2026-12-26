@@ -698,44 +698,47 @@ export const PlanetariumDisplay: React.FC = () => {
     </StarFilterBar>
     <div className="planetarium-viewer-container">
 
-      <CelestialSkyMap
-        center={selectedSource ? { ra: selectedSource.ra, dec: selectedSource.dec } : (selectedTarget ? { ra: selectedTarget.ra, dec: selectedTarget.dec } : null)}
-        sources={visibleStars}
-        targets={mapTargets}
-        detectedGalaxies={detectedGalaxies}
-        location={location}
-        showStars={showStars}
-        showFOV={showFOVOutline}
-        showEnvironment={showEnvironment}
-        showGrid={showGrid}
-        showMyStars={showMyStars}
-        showConstellations={showConstellations}
-        constellationLines={constellationLines}
-        showTelescope={showTelescope}
-        showTrackingRisk={showTrackingRisk}
-        alignmentTargets={activeAlignmentTargets}
-        trackingRisk={trackingRisk}
-        polarAlignment={activePolarAlignment}
-        selectedSessionId={selectedSessionId}
-        simulationDate={isLiveTime ? undefined : currentDate}
-        fov={currentFOV}
-        onFOVChange={setCurrentFOV}
-        onSelectSource={handleSelectSource}
-        onRightClickSource={(src, pos) => {
-          setContextSource(src);
-          setContextPos(pos);
-        }}
-        selectedTargetId={selectedTargetId}
-        slewRequestId={slewRequestId}
-        trackOnSlew={trackOnSlew}
-        telescopeCenterRequestId={telescopeCenterRequestId}
-        onCenterChange={handleCenterChange}
-        sensorFovWidthDeg={equipmentConfig?.fovWidthDeg}
-        sensorFovHeightDeg={equipmentConfig?.fovHeightDeg}
-        framingPanels={framingPanels}
-        stackPictures={stackPictures}
-        stackPicturesVersion={stackPictureLayer.loadedVersion}
-      />
+      {/* Drawn once the site is known, or known to be missing, so the sky never jumps at start. */}
+      {!isLocationLoading && (
+        <CelestialSkyMap
+          center={selectedSource ? { ra: selectedSource.ra, dec: selectedSource.dec } : (selectedTarget ? { ra: selectedTarget.ra, dec: selectedTarget.dec } : null)}
+          sources={visibleStars}
+          targets={mapTargets}
+          detectedGalaxies={detectedGalaxies}
+          location={location}
+          showStars={showStars}
+          showFOV={showFOVOutline}
+          showEnvironment={showEnvironment}
+          showGrid={showGrid}
+          showMyStars={showMyStars}
+          showConstellations={showConstellations}
+          constellationLines={constellationLines}
+          showTelescope={showTelescope}
+          showTrackingRisk={showTrackingRisk}
+          alignmentTargets={activeAlignmentTargets}
+          trackingRisk={trackingRisk}
+          polarAlignment={activePolarAlignment}
+          selectedSessionId={selectedSessionId}
+          simulationDate={isLiveTime ? undefined : currentDate}
+          fov={currentFOV}
+          onFOVChange={setCurrentFOV}
+          onSelectSource={handleSelectSource}
+          onRightClickSource={(src, pos) => {
+            setContextSource(src);
+            setContextPos(pos);
+          }}
+          selectedTargetId={selectedTargetId}
+          slewRequestId={slewRequestId}
+          trackOnSlew={trackOnSlew}
+          telescopeCenterRequestId={telescopeCenterRequestId}
+          onCenterChange={handleCenterChange}
+          sensorFovWidthDeg={equipmentConfig?.fovWidthDeg}
+          sensorFovHeightDeg={equipmentConfig?.fovHeightDeg}
+          framingPanels={framingPanels}
+          stackPictures={stackPictures}
+          stackPicturesVersion={stackPictureLayer.loadedVersion}
+        />
+      )}
 
       <DeepCatalogPrompt status={deepCatalogStatus} />
       <StarSourcesStatus error={starsError} />

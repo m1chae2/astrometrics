@@ -5,10 +5,17 @@ stand-in so no test calls an outside service. The plate-solve driver, which
 the live alignment test runs for real with Siril, also imports
 ``astroquery.exceptions``, so the stand-in needs that module as a real
 exception class, as the other libraries' test settings give it.
+
+It also offers the fixtures of `telescope_support`, the simulated telescope
+computer.
 """
 
 import sys
 from unittest.mock import MagicMock
+
+from simulator.test.telescope_support import bus, telescope
+
+__all__ = ["bus", "telescope"]
 
 if isinstance(sys.modules.get("astroquery"), MagicMock):
     stand_in = sys.modules["astroquery"]

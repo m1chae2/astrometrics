@@ -26,6 +26,7 @@ vi.mock('../../common/hooks/useTelescopeStatus', () => ({
 const app = vi.hoisted(() => ({ session: null as { controlsLocked: boolean } | null }));
 vi.mock('../../common/context/AstrometricsContext', () => ({
     useAstrometrics: () => ({ connected: true, activeJobs: [], session: app.session }),
+    useOptionalAstrometrics: () => undefined,
 }));
 vi.mock('../../common/utils/appBootReadiness', () => ({ useReportModeReady: () => undefined }));
 vi.mock('../../common/context/TargetContext', () => ({

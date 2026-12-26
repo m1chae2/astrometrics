@@ -25,7 +25,7 @@ from astrometricslib._internal.drivers.test.library_measurement_support import (
     star_with_measurements,
 )
 from wayfindinglib._internal.planning import SkySource
-from wayfindinglib.tasks.planning_tasks import resolution_operations, sky_sources
+from wayfindinglib.observation.planning import resolution_operations, sky_sources
 
 
 def _library_star(

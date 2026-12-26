@@ -12,7 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderWithProviders } from '../../common/tests/testUtils';
 import { ObservationManager } from '../ObservationManager';
-import { FilterType, FrameType, Observation, ObservationPackage } from '../../common/types/backendTypes';
+import { FilterType, FrameType, Observation, ObservationSchedule } from '../../common/types/backendTypes';
 
 const callBackendMock = vi.fn();
 
@@ -231,7 +231,7 @@ describe('ObservationManager display', () => {
 
     describe('tonight', () => {
         const queued: Observation = { ...planned, id: 's1', target_id: 'M 51', night: '2026-10-25' };
-        const tonight: ObservationPackage = {
+        const tonight: ObservationSchedule = {
             id: 'n1', night: '2026-10-25', configuration_id: 'c', status: 'planned', revision: 2, observations: [queued],
         };
 
@@ -252,8 +252,8 @@ describe('ObservationManager display', () => {
         const addCalls = () => callBackendMock.mock.calls.filter(([action]) => action === 'plan:add_to_tonight');
 
         it('adds only once when Add is clicked twice before the first answer', async () => {
-            let release: (value: ObservationPackage) => void = () => undefined;
-            const answer = new Promise<ObservationPackage>((resolve) => { release = resolve; });
+            let release: (value: ObservationSchedule) => void = () => undefined;
+            const answer = new Promise<ObservationSchedule>((resolve) => { release = resolve; });
             answerBackend({ 'plan:add_to_tonight': () => answer });
             const { container } = renderDisplay();
             const add = await screen.findByRole('button', { name: 'Add M 81 to tonight' });
@@ -266,7 +266,7 @@ describe('ObservationManager display', () => {
         it('does not add one that is in the package already, though the window has not seen it', async () => {
             let reads = 0;
             answerBackend({
-                'plan:current_package': () => {
+                'plan:current_schedule': () => {
                     reads += 1;
                     return reads === 1 ? tonight : { ...tonight, observations: [queued, planned] };
                 },
@@ -280,7 +280,7 @@ describe('ObservationManager display', () => {
 
         it('shows an added card at once, and takes it back with Try again when refused', async () => {
             let refuse: (error: Error) => void = () => undefined;
-            const answer = new Promise<ObservationPackage>((_, reject) => { refuse = reject; });
+            const answer = new Promise<ObservationSchedule>((_, reject) => { refuse = reject; });
             answerBackend({ 'plan:add_to_tonight': () => answer });
             const { container } = renderDisplay();
             await userEvent.click(await screen.findByRole('button', { name: 'Add M 81 to tonight' }));
@@ -295,8 +295,8 @@ describe('ObservationManager display', () => {
         });
 
         it('says Adding only when the answer is slow, and tries once more when the plan had changed', async () => {
-            let release: (value: ObservationPackage) => void = () => undefined;
-            const answer = new Promise<ObservationPackage>((resolve) => { release = resolve; });
+            let release: (value: ObservationSchedule) => void = () => undefined;
+            const answer = new Promise<ObservationSchedule>((resolve) => { release = resolve; });
             let tries = 0;
             answerBackend({
                 'plan:add_to_tonight': () => {
@@ -321,8 +321,8 @@ describe('ObservationManager display', () => {
             let members = [queued, second];
             let revision = 2;
             answerBackend({
-                'plan:current_package': () => ({ ...tonight, revision, observations: members }),
-                'plan:edit_package': async (params: { observation_ids: string[] }) => {
+                'plan:current_schedule': () => ({ ...tonight, revision, observations: members }),
+                'plan:edit_schedule': async (params: { observation_ids: string[] }) => {
                     if (revision === 2) await held;
                     members = members.filter((item) => params.observation_ids.includes(item.id));
                     revision += 1;
@@ -336,13 +336,13 @@ describe('ObservationManager display', () => {
             }
             expect(container.querySelectorAll('.imaging-card')).toHaveLength(0);
             release();
-            const edits = () => callBackendMock.mock.calls.filter(([action]) => action === 'plan:edit_package');
+            const edits = () => callBackendMock.mock.calls.filter(([action]) => action === 'plan:edit_schedule');
             await waitFor(() => expect(edits()).toHaveLength(2));
-            expect(edits()[1][1]).toEqual({ package_id: 'n1', observation_ids: [], expected_revision: 3 });
+            expect(edits()[1][1]).toEqual({ night: '2026-10-25', observation_ids: [], expected_revision: 3 });
         });
 
         it('shows a picked queue card in the editor and unselects the list', async () => {
-            answerBackend({ 'plan:current_package': () => tonight });
+            answerBackend({ 'plan:current_schedule': () => tonight });
             const { container } = renderDisplay();
             await userEvent.click(await screen.findByRole('button', { name: /^M 81, planned/ }));
             await userEvent.click(screen.getByRole('group', { name: 'M 51' }));
@@ -359,7 +359,7 @@ describe('ObservationManager display', () => {
         it('keeps the finished observations of past nights in the Complete tab', async () => {
             const past = { ...planned, id: 'c1', target_id: 'M 31', status: 'complete', night: '2026-10-03' };
             answerBackend({
-                'plan:current_package': () => tonight,
+                'plan:current_schedule': () => tonight,
                 'plan:list_observations': (params: { status: string[] }) => (
                     params.status.includes('complete') ? [past, { ...past, id: 'c2', target_id: 'M 51' }] : []
                 ),
@@ -372,7 +372,7 @@ describe('ObservationManager display', () => {
         it('lists a queued observation only in the queue, and follows the selection there', async () => {
             let members = [queued];
             answerBackend({
-                'plan:current_package': () => ({ ...tonight, observations: members }),
+                'plan:current_schedule': () => ({ ...tonight, observations: members }),
                 'plan:add_to_tonight': () => {
                     members = [queued, planned];
                     return { ...tonight, observations: members };
@@ -394,7 +394,7 @@ describe('ObservationManager display', () => {
 
         it('picks the card being taken at the start, and a card with the keyboard', async () => {
             const running = { ...queued, id: 's2', target_id: 'M 13', status: 'running' };
-            answerBackend({ 'plan:current_package': () => ({ ...tonight, observations: [queued, running] }) });
+            answerBackend({ 'plan:current_schedule': () => ({ ...tonight, observations: [queued, running] }) });
             const { container } = renderDisplay();
             await waitFor(() => expect(selectedElements(container)[0]).toHaveTextContent('M 13'));
             screen.getByRole('group', { name: 'M 51' }).focus();
@@ -405,14 +405,14 @@ describe('ObservationManager display', () => {
 
         it('takes an observation out with the revision last read', async () => {
             answerBackend({
-                'plan:current_package': () => tonight,
-                'plan:edit_package': () => ({ ...tonight, observations: [], revision: 3 }),
+                'plan:current_schedule': () => tonight,
+                'plan:edit_schedule': () => ({ ...tonight, observations: [], revision: 3 }),
             });
             const { container } = renderDisplay();
             await userEvent.click(await screen.findByRole('button', { name: 'Remove M 51' }));
             await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
             await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
-                'plan:edit_package', { package_id: 'n1', observation_ids: [], expected_revision: 2 }, expect.anything()
+                'plan:edit_schedule', { night: '2026-10-25', observation_ids: [], expected_revision: 2 }, expect.anything()
             ));
             await waitFor(() => expect(container.querySelectorAll('.imaging-card')).toHaveLength(0));
         });

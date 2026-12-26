@@ -1,20 +1,18 @@
-import React, { useState, useEffect } from 'react';
-import { useIsDisplayActive } from '../common/context/DisplayActiveContext';
-import { useWindowVisible } from '../common/hooks/useWindowVisible';
+import { useQueryClient } from '@tanstack/react-query';
+import React, { useState } from 'react';
 import { IndiDevicePanel } from './panels/IndiDevicePanel';
 import { IndiPropertyInspector } from './panels/IndiPropertyInspector';
 import { MountPanel } from './panels/MountPanel';
 import { PerformancePanel } from './panels/PerformancePanel';
 import type { ObservatoryNightPicker } from './hooks/useObservatoryNightPicker';
-import { useIndiDevices } from './hooks/useIndiDevices';
+import { indiPropertiesQuery, useIndiDevices, useIndiProperties } from './hooks/useIndiDevices';
 import { Button } from '../common/components/Button';
-import { fetchIndiProperties, setIndiProperty } from '../common/services/telescope/deviceService';
+import { setIndiProperty } from '../common/services/telescope/deviceService';
 import { CommandGate, WhyUnavailableButton } from './CommandGate';
 import { SectionPanel } from '../common/components/SectionPanel';
 import '../common/styles/manager.css';
 import '../common/styles/panels.css';
 
-import { IndiPropertyData } from '../common/types/indiTypes';
 
 /** Properties of {@link IndiStatusPanel}. */
 export interface IndiStatusPanelProps {
@@ -26,6 +24,9 @@ export interface IndiStatusPanelProps {
     nightPicker: ObservatoryNightPicker;
 }
 
+/** How often the picked device's settings are read, in milliseconds. */
+const PICKED_DEVICE_POLL_INTERVAL_MS = 2000;
+
 /**
  * IndiStatusPanel Component
  *
@@ -36,34 +37,12 @@ export interface IndiStatusPanelProps {
 export const IndiStatusPanel: React.FC<IndiStatusPanelProps> = ({ commandsDisabled, commandsDisabledReason, nightPicker }) => {
     const { data: devices = [], isPending: devicesLoading } = useIndiDevices();
     const [selectedDevice, setSelectedDevice] = useState<string>('');
-    const [properties, setProperties] = useState<Record<string, IndiPropertyData>>({});
-
-    const displayActive = useIsDisplayActive();
-    const windowVisible = useWindowVisible();
-    const isActive = displayActive && windowVisible;
-
-    useEffect(() => {
-        if (!selectedDevice) {
-            setProperties({});
-            return;
-        }
-        if (!isActive) return;
-        let mounted = true;
-        const loadProps = async () => {
-            const props = await fetchIndiProperties(selectedDevice);
-            if (mounted) {
-                setProperties(props as Record<string, IndiPropertyData>);
-            }
-        };
-        loadProps();
-        const interval = setInterval(loadProps, 2000);
-        return () => { mounted = false; clearInterval(interval); };
-    }, [selectedDevice, isActive]);
+    const properties = useIndiProperties(selectedDevice, PICKED_DEVICE_POLL_INTERVAL_MS);
+    const queryClient = useQueryClient();
 
     const handleApply = async (device: string, prop: string, val: string, element?: string) => {
         await setIndiProperty(device, prop, val, element);
-        const props = await fetchIndiProperties(device);
-        setProperties(props as Record<string, IndiPropertyData>);
+        await queryClient.invalidateQueries({ queryKey: indiPropertiesQuery(device).queryKey });
     };
 
     return (

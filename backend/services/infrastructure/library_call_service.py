@@ -85,15 +85,23 @@ class LibraryCallService:
         Called as ``announce(domain, reason)`` after a call that may have
         changed data, so the app's screens read it again. Nothing is
         announced when omitted.
+    on_plan_write : `~collections.abc.Callable`, optional
+        Called after a call that may have changed the plan of a night, so
+        that every app reads it again at once.
     """
 
     def __init__(
-        self, astrometrics: Any, wayfinder: Any, announce: Callable[[str, str], None] | None = None
+        self,
+        astrometrics: Any,
+        wayfinder: Any,
+        announce: Callable[[str, str], None] | None = None,
+        on_plan_write: Callable[[], None] | None = None,
     ) -> None:
         """Keep the library objects a call can reach."""
         self._roots = {"astrometrics": astrometrics, "wayfinder": wayfinder}
         self._subjects = SubjectResolver(astrometrics)
         self._announce = announce
+        self._on_plan_write = on_plan_write
 
     def call(
         self,
@@ -147,7 +155,7 @@ class LibraryCallService:
         background = self._background_grace(method, path)
         if background is None:
             result = self._run(method, arguments)
-            self._announce_if_changed(path)
+            self._announce_if_changed(library, path)
             return result
         outcome = run_as_background_job(
             lambda: self._run(method, arguments),
@@ -155,8 +163,11 @@ class LibraryCallService:
             follow_hint="follow it with jobs:query using this job id",
         )
         if "result" in outcome:
-            self._announce_if_changed(path)
+            self._announce_if_changed(library, path)
             return {"status": "completed", **outcome}
+        # A start that is still going stored the schedule already.
+        if (library, path) == ("wayfinder", "observatory.start"):
+            self._announce_if_changed(library, path)
         return outcome
 
     @staticmethod
@@ -203,17 +214,23 @@ class LibraryCallService:
             return asyncio.run(method(*arguments.args, **arguments.kwargs))
         return method(*arguments.args, **arguments.kwargs)
 
-    def _announce_if_changed(self, path: str) -> None:
+    def _announce_if_changed(self, library: str, path: str) -> None:
         """Tell the app that data may have changed, unless the call only reads.
 
         Parameters
         ----------
+        library : `str`
+            ``"astrometrics"`` or ``"wayfinder"``.
         path : `str`
             The path that ran.
         """
-        if self._announce is None or path.rsplit(".", 1)[-1].startswith(READ_NAME_PREFIXES):
+        if path.rsplit(".", 1)[-1].startswith(READ_NAME_PREFIXES):
             return
-        self._announce("jobs", f"library:call {path}")
+        is_plan = path.startswith("planner.") or path == "observatory.start"
+        if library == "wayfinder" and is_plan and self._on_plan_write is not None:
+            self._on_plan_write()
+        if self._announce is not None:
+            self._announce("jobs", f"library:call {path}")
 
     def _bind(
         self, method: Callable[..., Any], path: str, args: list[Any], kwargs: dict[str, Any]

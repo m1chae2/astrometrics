@@ -21,7 +21,9 @@ import logging
 import os
 import re
 import shlex
+import stat
 import subprocess
+import tempfile
 import threading
 import time
 from typing import Any
@@ -51,6 +53,9 @@ _UNREACHABLE_MARKERS = (
     "connection closed by",
     "connection reset by",
     "kex_exchange_identification",
+    "broken pipe",
+    "read from master failed",
+    "not responding",
 )
 """Parts of ssh error text that mean the telescope computer is unusable now.
 
@@ -58,6 +63,7 @@ These are an expected state (the computer is off, the network is down, or ssh
 cannot run on this computer), so they set the offline status and are logged
 once at info level. ``kex_exchange_identification`` is what ssh prints when a
 connection opens and is dropped at once, for example in a sealed network.
+The last three are what ssh prints when a link in use breaks.
 ``permission denied (publickey)`` and ``bad owner or permissions`` are
 deliberately not listed: both are configuration errors (the login was refused,
 or ssh rejects the user's own config files), so they stay errors the user must
@@ -139,6 +145,30 @@ should finish in a few seconds, so 30 s leaves a wide margin without letting
 one call hold a thread (or an MCP reply) for minutes. Downloads do not use it;
 `_run_rsync` has its own limits.
 """
+
+_SHARED_CONNECTION_OPTIONS = (
+    "ControlMaster=auto",
+    "ControlPersist=60",
+    "ServerAliveInterval=5",
+    "ServerAliveCountMax=2",
+)
+"""SSH options that let short commands share one connection.
+
+The app reads the night every few seconds, and a login costs far more than the
+command itself. Measured 2026-12-25 against an SSH server on this computer:
+about 130 ms with a login and 20 ms without. Over Wi-Fi the login takes several
+round trips more.
+
+The first command opens the connection and the next ones use it. It closes
+after 60 s without a command. A link that goes silent is given up after 5 s x 2
+= 10 s, so that the telescope soon shows as offline and the next command logs
+in anew. Transfers and the port forward keep connections of their own, so a
+large picture does not hold up a status reading.
+"""
+
+_LONGEST_SOCKET_FOLDER = 48
+"""Most characters in the folder of a shared connection's socket file. Linux
+allows 107 for the whole path, and ssh's own file name takes up to 58."""
 
 _SSH_PORT = 22
 """Port passed to the name lookup for the saved-address check."""
@@ -281,6 +311,60 @@ class StellarMateInterface(RemoteTransferDriver):
         if address is None:
             return []
         return ["-o", f"HostName={address}", "-o", f"HostKeyAlias={self.host_alias}"]
+
+    def _shared_connection_options(self) -> list[str]:
+        """Build the ssh options that make commands share one connection.
+
+        Returns
+        -------
+        options : `list` [`str`]
+            Tokens to put right after ``ssh``. Empty where it cannot work:
+            on Windows, whose ssh has no shared connections, and without a
+            folder that only this user can open.
+        """
+        if os.name != "posix":
+            return []
+        runtime = os.environ.get("XDG_RUNTIME_DIR")
+        folder = (
+            os.path.join(runtime, "astrometrics-ssh")
+            if runtime
+            else os.path.join(tempfile.gettempdir(), f"astrometrics-ssh-{os.getuid()}")
+        )
+        if len(folder.encode()) > _LONGEST_SOCKET_FOLDER:
+            return []
+        try:
+            os.makedirs(folder, mode=0o700, exist_ok=True)
+            details = os.lstat(folder)
+        except OSError:
+            return []
+        if (
+            not stat.S_ISDIR(details.st_mode)
+            or details.st_uid != os.getuid()
+            or stat.S_IMODE(details.st_mode) & 0o077
+        ):
+            return []
+        options = (*_SHARED_CONNECTION_OPTIONS, f"ControlPath={folder}/%C")
+        return [token for option in options for token in ("-o", option)]
+
+    def _close_shared_connection(self, options: list[str]) -> None:
+        """Close the shared connection, which hangs, so that the next is new.
+
+        Parameters
+        ----------
+        options : `list` [`str`]
+            The options that the hanging command ran with.
+        """
+        close_command = ["ssh", *options, "-O", "exit", "--", self.host_alias]
+        try:
+            subprocess.run(
+                close_command,
+                capture_output=True,
+                check=False,
+                stdin=subprocess.DEVNULL,
+                timeout=_SSH_CONFIG_TIMEOUT_SECONDS,
+            )
+        except subprocess.SubprocessError, OSError:
+            logger.debug("The shared connection to '%s' could not be closed", self.host_alias)
 
     def _ssh_config_host_name(self) -> str | None:
         """Return the host name ssh will look up for the alias, if plain.
@@ -518,6 +602,7 @@ class StellarMateInterface(RemoteTransferDriver):
         A host alias that is not a valid host name or IP address raises
         `ConfigurationError` before any command runs.
         """
+        shared_options: list[str] = []
         if cmd_list and cmd_list[0] == "ssh":
             self._checked_host_alias()
             self._require_host_reachable_from_here()
@@ -528,7 +613,11 @@ class StellarMateInterface(RemoteTransferDriver):
             cmd_list = cmd_list.copy()
             cmd_list.insert(1, "-o")
             cmd_list.insert(2, _SSH_CONNECT_TIMEOUT_OPTION)
-            cmd_list[3:3] = self._ssh_address_options()
+            address_options = self._ssh_address_options()
+            connection_options = self._shared_connection_options()
+            if connection_options:
+                shared_options = [*address_options, *connection_options]
+            cmd_list[3:3] = [*address_options, *connection_options]
 
         self._last_probe_time = time.time()
 
@@ -547,6 +636,8 @@ class StellarMateInterface(RemoteTransferDriver):
         except subprocess.TimeoutExpired as e:
             reason = f"no answer within {_COMMAND_TIMEOUT_SECONDS} s"
             self._update_connection_status(False, reason)
+            if shared_options:
+                self._close_shared_connection(shared_options)
             raise ExternalServiceError(f"SSH/Command Failed: {reason}") from e
 
         except FileNotFoundError as e:
@@ -829,8 +920,6 @@ class StellarMateInterface(RemoteTransferDriver):
         files_from_path = None
         extra_options: list[str] = []
         if selected_files:
-            import tempfile
-
             files_from_fd = tempfile.NamedTemporaryFile(
                 mode="w", suffix=".txt", delete=False, dir=scratch_directory()
             )

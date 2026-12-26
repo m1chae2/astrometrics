@@ -1,9 +1,9 @@
-"""Purpose: Test ``planner.observations`` and ``planner.packages``.
+"""Purpose: Test ``planner.observations`` and ``planner.schedules``.
 
 Description: Runs the planner on a stored plan in a temporary folder and a
 stand-in library that holds frames in memory. The tests follow a night: plan
-targets, put them in the night's package, let frames arrive, and read what
-each observation got. They also check what is refused: a second package for a
+targets, put them in the night's schedule, let frames arrive, and read what
+each observation got. They also check what is refused: a second schedule for a
 night, a changed plan after the first picture, a stale copy.
 """
 
@@ -24,14 +24,19 @@ from wayfindinglib import (
     Observation,
     ObservationTiming,
 )
-from wayfindinglib.analytics.observation_reading import record_captured_observations
-from wayfindinglib.analytics.test.frame_library_helpers import NIGHT_START, SETUP, FakeLibrary, make_frame
 from wayfindinglib.api.planner import Planner
 from wayfindinglib.drivers.butler import DiskButler, PlanRecords
-from wayfindinglib.drivers.ekos.dbus_client import SessionMemory
 from wayfindinglib.models.planning.observation import ObservationPlan
 from wayfindinglib.models.planning.stored_plan import ObservationRun, StoredObservation, SuggestionRecord
-from wayfindinglib.tasks.planning_tasks import planning_context
+from wayfindinglib.observation.planning import planning_context
+from wayfindinglib.shared.observation_reading import (
+    ObservationReader,
+    current_night,
+    record_captured_observations,
+)
+from wayfindinglib.shared.remaining_time import TelescopeNight
+from wayfindinglib.shared.session_memory import SessionMemory
+from wayfindinglib.shared.test.frame_library_helpers import NIGHT_START, SETUP, FakeLibrary, make_frame
 from wayfindinglib.test.camera_profile_support import use_camera_profile
 
 NIGHT = "2026-10-24"
@@ -142,26 +147,29 @@ def night(tmp_path: object, monkeypatch: pytest.MonkeyPatch) -> Night:
     """
     monkeypatch.setattr(AppConfiguration, "_find_config_file", lambda self: tmp_path / "config.toml")
     config = AppConfiguration()
-    config.update_config({"Wayfinding Library": {"path": str(tmp_path / "wayfinding_library")}})
+    config.update_config({
+        "Wayfinding Library": {"path": str(tmp_path / "wayfinding_library")},
+        "Observatory.Location": {"latitude": "39.7392", "longitude": "-104.9903", "elevation": "1600"},
+    })
     return Night(DiskButler(app_config=config), monkeypatch)
 
 
 def test_the_worked_example_shares_the_frames_between_two_visits(night: Night) -> None:
     """M 106, M 57, M 106 again: 20 frames fill the first, 12 the second."""
     visits = [night.plan(), night.plan("M 57", 5), night.plan()]
-    package = night.planner.packages.create(NIGHT, visits)
-    assert [item.target_id for item in package.observations] == ["M 106", "M 57", "M 106"]
-    assert [item.status for item in package.observations] == ["planned"] * 3
+    schedule = night.planner.schedules.create(NIGHT, visits)
+    assert [item.target_id for item in schedule.observations] == ["M 106", "M 57", "M 106"]
+    assert [item.status for item in schedule.observations] == ["planned"] * 3
 
     night.take("M 106", *range(20), *range(60, 72))
     night.take("M 57", *range(30, 35))
     night.now = NIGHT_START + timedelta(minutes=75)
-    tonight = night.planner.packages.get(package.id)
+    tonight = night.planner.schedules.get(schedule.night)
     assert [item.status for item in tonight.observations] == ["complete", "complete", "running"]
     assert tonight.status == "running"
 
     night.now = NEXT_DAY
-    first, between, second = night.planner.packages.query(night=NIGHT)[0].observations
+    first, between, second = night.planner.schedules.query(night=NIGHT)[0].observations
     assert (first.status, first.captured.frame_count, first.captured.planned_fraction) == (
         "complete",
         20,
@@ -172,13 +180,13 @@ def test_the_worked_example_shares_the_frames_between_two_visits(night: Night) -
     assert second.captured.planned_fraction == pytest.approx(0.6)
     assert second.reason == "The night ended after 12 of 20 exposures."
     assert len(second.frames) == 12
-    assert night.planner.packages.get(package.id).status == "incomplete"
+    assert night.planner.schedules.get(schedule.night).status == "incomplete"
 
 
 def test_frames_the_app_took_go_to_the_visit_that_ran(night: Night) -> None:
     """The second visit ran, so its frames do not fill the first."""
     first, second = night.plan(), night.plan()
-    night.planner.packages.create(NIGHT, [first, second])
+    night.planner.schedules.create(NIGHT, [first, second])
     night.store_run(first, 0, 5, stop_reason="Stopped by you.")
     night.store_run(second, 60, 65)
     night.take("M 106", 1, 2, 61, 62, 63)
@@ -193,7 +201,7 @@ def test_frames_the_app_took_go_to_the_visit_that_ran(night: Night) -> None:
 def test_a_failed_capture_is_not_complete(night: Night) -> None:
     """The status comes from the frames, not from the end of the run."""
     observation = night.plan(count=5)
-    night.planner.packages.create(NIGHT, [observation])
+    night.planner.schedules.create(NIGHT, [observation])
     night.store_run(observation, 0, 3, frames_taken=[2], stop_reason="Camera offline.")
     night.now = NIGHT_START + timedelta(minutes=30)
 
@@ -205,7 +213,7 @@ def test_a_failed_capture_is_not_complete(night: Night) -> None:
 def test_frames_on_the_telescope_computer_are_named_in_the_reason(night: Night) -> None:
     """The app took all of them, and the download has not run yet."""
     observation = night.plan(count=5)
-    night.planner.packages.create(NIGHT, [observation])
+    night.planner.schedules.create(NIGHT, [observation])
     night.store_run(observation, 0, 5, frames_taken=[5])
     night.now = NIGHT_START + timedelta(minutes=30)
 
@@ -221,7 +229,7 @@ def test_frames_on_the_telescope_computer_are_named_in_the_reason(night: Night) 
 def test_a_frame_set_aside_leaves_the_observation_incomplete(night: Night) -> None:
     """It still counts as taken, but not as kept."""
     first, second = night.plan(count=3), night.plan(count=3)
-    night.planner.packages.create(NIGHT, [first, second])
+    night.planner.schedules.create(NIGHT, [first, second])
     night.take("M 106", 0, 2, 60, 61, 62)
     night.take("M 106", 1, excluded=True)
     night.now = NEXT_DAY
@@ -235,64 +243,64 @@ def test_a_frame_set_aside_leaves_the_observation_incomplete(night: Night) -> No
     assert (first.status, second.status) == ("incomplete", "complete")
 
 
-def test_a_night_can_have_one_package(night: Night) -> None:
+def test_a_night_can_have_one_schedule(night: Night) -> None:
     """The second one is refused, and so is moving another to the night."""
-    night.planner.packages.create(NIGHT)
-    with pytest.raises(ConflictError, match="already has a package"):
-        night.planner.packages.create(NIGHT)
-    other = night.planner.packages.create("2026-10-25")
-    with pytest.raises(ConflictError, match="already has a package"):
-        night.planner.packages.update(other, night=NIGHT)
-    assert night.planner.packages.update(other, night="2026-10-26").night == "2026-10-26"
-    assert [package.night for package in night.planner.packages.query()] == ["2026-10-26", NIGHT]
+    night.planner.schedules.create(NIGHT)
+    with pytest.raises(ConflictError, match="already has a schedule"):
+        night.planner.schedules.create(NIGHT)
+    other = night.planner.schedules.create("2026-10-25")
+    with pytest.raises(ConflictError, match="already has a schedule"):
+        night.planner.schedules.update(other, night=NIGHT)
+    assert night.planner.schedules.update(other, night="2026-10-26").night == "2026-10-26"
+    assert [schedule.night for schedule in night.planner.schedules.query()] == ["2026-10-26", NIGHT]
 
 
-def test_a_package_takes_the_whole_new_list(night: Night) -> None:
+def test_a_schedule_takes_the_whole_new_list(night: Night) -> None:
     """Add, reorder and take out, all with one list of observations."""
     first, second = night.plan(), night.plan("M 57")
-    package = night.planner.packages.create(NIGHT, [first])
-    package = night.planner.packages.update(package, observations=[second, *package.observations])
-    assert [item.id for item in package.observations] == [second.id, first.id]
-    assert {item.night for item in package.observations} == {NIGHT}
+    schedule = night.planner.schedules.create(NIGHT, [first])
+    schedule = night.planner.schedules.update(schedule, observations=[second, *schedule.observations])
+    assert [item.id for item in schedule.observations] == [second.id, first.id]
+    assert {item.night for item in schedule.observations} == {NIGHT}
 
-    package = night.planner.packages.update(package, observations=[package.observations[0]])
+    schedule = night.planner.schedules.update(schedule, observations=[schedule.observations[0]])
     left_out = night.again(first)
-    assert (left_out.package_id, left_out.night, left_out.status) == (None, None, "planned")
+    assert (left_out.night, left_out.status) == (None, "planned")
 
 
-def test_a_package_refuses_what_it_cannot_hold(night: Night) -> None:
+def test_a_schedule_refuses_what_it_cannot_hold(night: Night) -> None:
     """The same one twice, one of another night, one that is not stored."""
     observation = night.plan()
-    package = night.planner.packages.create(NIGHT, [observation])
-    other = night.planner.packages.create("2026-10-25")
+    schedule = night.planner.schedules.create(NIGHT, [observation])
+    other = night.planner.schedules.create("2026-10-25")
     with pytest.raises(InvalidArgumentError, match="there twice"):
-        night.planner.packages.update(package, observations=[observation, observation])
+        night.planner.schedules.update(schedule, observations=[observation, observation])
     with pytest.raises(ConflictError, match="another night"):
-        night.planner.packages.update(other, observations=[observation])
+        night.planner.schedules.update(other, observations=[observation])
     with pytest.raises(NotFoundError):
-        night.planner.packages.update(other, observations=[observation.model_copy(update={"id": "gone"})])
+        night.planner.schedules.update(other, observations=[observation.model_copy(update={"id": "gone"})])
 
 
 def test_an_observation_with_pictures_stays_as_it_is(night: Night) -> None:
     """No new plan, no removal, no delete; notes may change."""
     observation = night.plan()
-    package = night.planner.packages.create(NIGHT, [observation])
+    schedule = night.planner.schedules.create(NIGHT, [observation])
     night.take("M 106", 0)
     observation = night.again(observation)
 
     with pytest.raises(ConflictError, match="plan the target again"):
         night.planner.observations.update(observation, exposures=[row(40)])
-    with pytest.raises(ConflictError, match="stays in the package"):
-        night.planner.packages.update(package, observations=[])
+    with pytest.raises(ConflictError, match="stays in the schedule"):
+        night.planner.schedules.update(schedule, observations=[])
     with pytest.raises(ConflictError, match="cannot be deleted"):
         night.planner.observations.delete(observation)
     with pytest.raises(ConflictError, match="has run"):
-        night.planner.packages.delete(package)
+        night.planner.schedules.delete(schedule)
     assert night.planner.observations.update(observation, notes="Windy.").notes == "Windy."
 
     # To take more, the target is planned again and comes last.
-    package = night.planner.packages.get(package.id)
-    more = night.planner.packages.update(package, observations=[*package.observations, night.plan()])
+    schedule = night.planner.schedules.get(schedule.night)
+    more = night.planner.schedules.update(schedule, observations=[*schedule.observations, night.plan()])
     assert [item.captured is not None for item in more.observations] == [True, False]
 
 
@@ -304,10 +312,10 @@ def test_a_stale_copy_is_refused(night: Night) -> None:
         night.planner.observations.update(observation, notes="second")
     assert refused.value.details["current_revision"] == 1
 
-    package = night.planner.packages.create(NIGHT)
-    night.planner.packages.update(package, checklist=[ChecklistItem(rule="flats_noisy")])
+    schedule = night.planner.schedules.create(NIGHT)
+    night.planner.schedules.update(schedule, checklist=[ChecklistItem(rule="flats_noisy")])
     with pytest.raises(ConflictError):
-        night.planner.packages.update(package, checklist=[])
+        night.planner.schedules.update(schedule, checklist=[])
 
 
 def test_the_plan_holds_everything_that_was_given(night: Night) -> None:
@@ -346,7 +354,7 @@ def test_the_plan_holds_everything_that_was_given(night: Night) -> None:
         lambda planner, item: planner.observations.create("M 106"),
         lambda planner, item: planner.observations.query(status="done"),
         lambda planner, item: planner.observations.query(order_by="name"),
-        lambda planner, item: planner.packages.create("tonight"),
+        lambda planner, item: planner.schedules.create("tonight"),
     ],
 )
 def test_a_value_that_makes_no_sense_is_refused(
@@ -357,11 +365,11 @@ def test_a_value_that_makes_no_sense_is_refused(
         change(night.planner, night.plan())
 
 
-def test_observations_and_packages_are_deleted(night: Night) -> None:
-    """A package goes and its observations stay; an observation goes."""
+def test_observations_and_schedules_are_deleted(night: Night) -> None:
+    """A schedule goes and its observations stay; an observation goes."""
     observation = night.plan()
-    package = night.planner.packages.create(NIGHT, [observation])
-    assert night.planner.packages.delete(package).items == [package.id]
+    schedule = night.planner.schedules.create(NIGHT, [observation])
+    assert night.planner.schedules.delete(schedule).items == [schedule.id]
     observation = night.again(observation)
     assert (observation.night, observation.status) == (None, "planned")
     assert night.planner.observations.delete(observation).outcome == "deleted"
@@ -371,7 +379,7 @@ def test_observations_and_packages_are_deleted(night: Night) -> None:
 
 
 def test_a_suggestion_is_accepted_dismissed_and_brought_back(night: Night) -> None:
-    """The status changes; putting it in a package accepts it too."""
+    """The status changes; putting it in a schedule accepts it too."""
     record = SuggestionRecord(reason="An hour helps.", confidence="estimate")
     stored = [
         StoredObservation(
@@ -397,8 +405,8 @@ def test_a_suggestion_is_accepted_dismissed_and_brought_back(night: Night) -> No
     with pytest.raises(ConflictError):
         observations.update(one, status="dismissed")
 
-    package = night.planner.packages.create(NIGHT, [observations.get("two")])
-    assert package.observations[0].status == "planned"
+    schedule = night.planner.schedules.create(NIGHT, [observations.get("two")])
+    assert schedule.observations[0].status == "planned"
 
 
 def test_a_night_ekos_ran_without_a_plan_gets_an_observation(night: Night) -> None:
@@ -435,7 +443,7 @@ def test_frames_older_than_a_plan_do_not_use_it_up(night: Night) -> None:
 def test_query_filters_and_orders(night: Night) -> None:
     """By target, night, status, time range and order."""
     first, second = night.plan(), night.plan("M 57")
-    night.planner.packages.create(NIGHT, [first, second])
+    night.planner.schedules.create(NIGHT, [first, second])
     waiting = night.plan()
     night.take("M 57", 0)
     night.take("M 106", 30)
@@ -452,30 +460,30 @@ def test_query_filters_and_orders(night: Night) -> None:
 
 def test_the_checklist_is_ticked_and_keeps_its_history(night: Night) -> None:
     """A new time on an item is a tick; a repeated item is not added."""
-    package = night.planner.packages.create(NIGHT)
-    package = night.planner.packages.update(
-        package, checklist=[ChecklistItem(rule="flats_noisy"), ChecklistItem(rule="flats_noisy")]
+    schedule = night.planner.schedules.create(NIGHT)
+    schedule = night.planner.schedules.update(
+        schedule, checklist=[ChecklistItem(rule="flats_noisy"), ChecklistItem(rule="flats_noisy")]
     )
-    (item,) = package.checklist
+    (item,) = schedule.checklist
     assert item.label
     for hour in (1, 2):
         item = item.model_copy(update={"ticked_at": NIGHT_START + timedelta(hours=hour)})
-        package = night.planner.packages.update(package, checklist=[item])
-        (item,) = package.checklist
+        schedule = night.planner.schedules.update(schedule, checklist=[item])
+        (item,) = schedule.checklist
     assert len(item.tick_history) == 2
-    assert night.planner.packages.update(package, checklist=[]).checklist == []
+    assert night.planner.schedules.update(schedule, checklist=[]).checklist == []
 
 
 def test_an_unreadable_target_says_so(night: Night) -> None:
     """A night whose frames cannot be read is not called empty."""
     observation = night.plan()
-    night.planner.packages.create(NIGHT, [observation])
+    night.planner.schedules.create(NIGHT, [observation])
     night.library.read_failures.add("M 106")
     night.now = NEXT_DAY
     assert "could not be read" in night.again(observation).reason
 
 
-def test_a_package_refuses_a_setting_the_camera_never_had(
+def test_a_schedule_refuses_a_setting_the_camera_never_had(
     night: Night, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The camera's profile knows gain 100 with offset 10 only."""
@@ -488,24 +496,24 @@ def test_a_package_refuses_a_setting_the_camera_never_had(
         night.planner.observations.create(night.target(), [row(2, gain=gain, offset=10)])
         for gain in (100, 250)
     )
-    package = night.planner.packages.create(NIGHT, [good])
+    schedule = night.planner.schedules.create(NIGHT, [good])
     with pytest.raises(InvalidArgumentError, match="gain setting 100"):
-        night.planner.packages.update(package, observations=[good, bad])
-    assert len(night.planner.packages.get(package.id).observations) == 1
+        night.planner.schedules.update(schedule, observations=[good, bad])
+    assert len(night.planner.schedules.get(schedule.night).observations) == 1
 
 
-def test_a_package_needs_equipment(night: Night) -> None:
+def test_a_schedule_needs_equipment(night: Night) -> None:
     """With no equipment given and no default, the error says what to do."""
     night.library.equipment.get_default = lambda: None
     with pytest.raises(ConfigurationError, match="Settings"):
-        night.planner.packages.create(NIGHT)
+        night.planner.schedules.create(NIGHT)
 
 
 def test_a_download_records_the_nights_of_the_new_frames(
     night: Night, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The night is there right after the copy; a failure is only logged."""
-    from wayfindinglib.tasks.control_tasks import remote_sync
+    from wayfindinglib.observatory.control import remote_sync
 
     context = SimpleNamespace(butler=night.butler, astrometrics=night.library, night_session=SessionMemory())
     monkeypatch.setattr(remote_sync, "_sync_folder", lambda *_arguments: {"success": True})
@@ -568,7 +576,11 @@ def test_a_plan_stored_with_a_fixed_start_keeps_its_time(
 def test_an_observation_says_which_calibration_rows_it_lacks(night: Night) -> None:
     """Until the library holds the frames, or the plan asks for them."""
     night.library.config = SimpleNamespace(get_minimum_calibration_frames=lambda: 3)
-    night.library.calibration = SimpleNamespace(query=lambda kind: [])
+    nothing = SimpleNamespace(problem="none", fallbacks=[], count=0)
+    night.library.calibration = SimpleNamespace(
+        query=lambda kind: [],
+        match=lambda settings: [SimpleNamespace(dark=nothing, flat=nothing) for _ in settings],
+    )
     observation = night.plan()
 
     missing = observation.missing_calibration
@@ -586,3 +598,188 @@ def test_an_observation_says_which_calibration_rows_it_lacks(night: Night) -> No
 def test_an_unreadable_library_calls_nothing_missing(night: Night) -> None:
     """No false alarm."""
     assert night.plan().missing_calibration == []
+
+
+def test_a_new_time_must_lie_ahead_and_in_the_night(night: Night) -> None:
+    """Scripts get the refusal too; an old time that is kept is let be."""
+    with pytest.raises(InvalidArgumentError, match="has passed"):
+        night.planner.observations.create(
+            night.target(), [row()], timing="START_AT", timing_at=night.now - timedelta(hours=1)
+        )
+    with pytest.raises(InvalidArgumentError, match="dark hours"):
+        night.planner.observations.create(
+            night.target(), [row()], timing="START_AT", timing_at=NIGHT_START + timedelta(hours=18)
+        )
+    at = NIGHT_START + timedelta(hours=6)
+    planned = night.planner.observations.create(night.target(), [row()], timing="START_AT", timing_at=at)
+
+    night.now = NEXT_DAY
+    kept = night.planner.observations.update(planned, timing="START_AT", timing_at=at, notes="kept")
+
+    assert kept.plan.timing_at == at
+    with pytest.raises(InvalidArgumentError, match="has passed"):
+        night.planner.observations.update(kept, timing_at=at + timedelta(minutes=5))
+
+
+def test_only_the_filters_there_are_can_be_planned(night: Night) -> None:
+    """A dark needs none, and a row that stays as it was is not refused."""
+    config = night.planner._context.config
+    planned = night.planner.observations.create(night.target(), [row(filter="Red")])
+    config.update_config({"Observatory.Filters": {"available": "L, SPEC"}})
+
+    with pytest.raises(InvalidArgumentError, match="RED filter cannot be used: the telescope has L, SPEC"):
+        night.planner.observations.create(night.target(), [row(filter="Red")])
+    with pytest.raises(InvalidArgumentError, match="without a filter"):
+        night.planner.observations.create(night.target(), [row(filter="None")])
+    assert night.planner.observations.update(planned, exposures=[row(filter="Red")], notes="as it was")
+    with pytest.raises(InvalidArgumentError, match="RED"):
+        night.planner.observations.update(night.again(planned), exposures=[row(5, filter="Red")])
+    assert night.planner.observations.create(night.target(), [row(filter="None", frame_type="DARK")])
+
+
+def test_tonights_plan_is_locked_while_a_session_runs(night: Night) -> None:
+    """Other observations and the checklist can still be changed."""
+    tonight, other = night.plan("M 106"), night.plan("M 57")
+    schedule = night.planner.schedules.create(current_night(night.now), [tonight])
+    night.planner._context.telescope_night = lambda: TelescopeNight(
+        current_night(night.now), current_target_id="M 106"
+    )
+
+    with pytest.raises(ConflictError, match="session is running"):
+        night.planner.observations.update(night.again(tonight), notes="no")
+    with pytest.raises(ConflictError, match="session is running"):
+        night.planner.observations.delete(night.again(tonight))
+    with pytest.raises(ConflictError, match="session is running"):
+        night.planner.schedules.update(schedule, observations=[])
+    assert night.planner.observations.update(other, notes="yes").notes == "yes"
+    night.planner.schedules.update(schedule, checklist=[ChecklistItem(rule="flats")])
+
+    night.planner._context.telescope_night = lambda: None
+    assert night.planner.observations.update(night.again(tonight), notes="after").notes == "after"
+
+
+def test_a_night_taken_without_a_filter_is_still_recorded(night: Night) -> None:
+    """A record of a past night is made whatever filters are set up now."""
+    night.planner._context.config.update_config({"Observatory.Filters": {"available": "L"}})
+    night.take("M 106", 0, 1, filter_value="None")
+
+    night.record_frames("M 106")
+
+    (recorded,) = night.planner.observations.query().items
+    assert recorded.night is not None
+    assert recorded.captured is not None
+
+
+@pytest.mark.parametrize(
+    ("taken", "expected"),
+    [((20, 0), (20, 20)), ((25, 0), (20, 20)), ((8, 0), (20, 8)), ((0, 0), (20, 0))],
+    ids=["complete", "more than planned", "ended early", "nothing"],
+)
+def test_the_pictures_of_the_sky_are_counted_also_when_none_is_missing(
+    night: Night, taken: tuple[int, int], expected: tuple[int, int]
+) -> None:
+    """A finished observation says what it has, never more than planned."""
+    planned = night.plan("M 106", 20)
+    night.planner.schedules.create(NIGHT, [planned])
+    night.take("M 106", *range(taken[0]))
+    night.now = NEXT_DAY
+
+    found = night.again(planned)
+
+    assert (found.light_frames, found.light_frames_taken) == expected
+
+
+def test_two_rows_count_each_and_darks_count_for_none(night: Night) -> None:
+    """Skipped after some pictures, the count stays and no time is left."""
+    rows = [
+        row(3),
+        row(2, exposure_s=120.0),
+        row(5, frame_type="DARK"),
+    ]
+    planned = night.planner.observations.create(night.target(), rows)
+    night.planner.schedules.create(NIGHT, [planned])
+    night.take("M 106", 0, 1, 2)
+    night.take("M 106", 10, exposure_s=120.0)
+    night.now = NEXT_DAY
+
+    part = night.again(planned)
+    assert (part.light_frames, part.light_frames_taken) == (5, 4)
+    assert part.light_left_s > 0
+
+    def skip(records: PlanRecords) -> None:
+        """Skip it."""
+        records.observations[planned.id].skipped_at = night.now
+
+    night.butler.change_plan(skip)
+    skipped = night.again(planned)
+    assert (skipped.light_frames, skipped.light_frames_taken, skipped.light_left_s) == (5, 4, 0.0)
+
+    night.butler.change_plan(lambda records: setattr(records.observations[planned.id], "skipped_at", None))
+    night.take("M 106", 11, exposure_s=120.0)
+    done = night.again(planned)
+    assert (done.light_frames, done.light_frames_taken, done.light_left_s) == (5, 5, 0.0)
+
+
+def _read_again(night: Night, monkeypatch: pytest.MonkeyPatch, *planned: Observation) -> list[str]:
+    """Read observations and say which were worked out anew.
+
+    Returns
+    -------
+    target_ids : `list` [`str`]
+        The targets of those not given from memory.
+    """
+    built: list[str] = []
+    build = ObservationReader._build
+
+    def spy(self: ObservationReader, observation: StoredObservation) -> Observation:
+        """Note it, then work it out.
+
+        Returns
+        -------
+        made : `Observation`
+            The record.
+        """
+        built.append(observation.target_id)
+        return build(self, observation)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(ObservationReader, "_build", spy)
+        for observation in planned:
+            night.again(observation)
+    return built
+
+
+def test_a_new_frame_reads_its_own_target_only(night: Night, monkeypatch: pytest.MonkeyPatch) -> None:
+    """What is kept of other targets stays."""
+    first, second = night.plan("M 106"), night.plan("M 57")
+    _read_again(night, monkeypatch, first, second)
+    assert _read_again(night, monkeypatch, first, second) == []
+
+    night.take("M 57", 0)
+
+    assert _read_again(night, monkeypatch, first, second) == ["M 57"]
+
+
+@pytest.mark.parametrize("shared", ["wayfinding records", "equipment", "settings", "calibration"])
+def test_what_every_observation_shares_reads_all_again(
+    night: Night, monkeypatch: pytest.MonkeyPatch, shared: str
+) -> None:
+    """Each shared input of the planning context drops every reading."""
+    first, second = night.plan("M 106"), night.plan("M 57")
+    _read_again(night, monkeypatch, first, second)
+
+    if shared == "wayfinding records":
+        counters = night.butler.control_records.data_versions
+        monkeypatch.setattr(
+            night.butler.control_records, "data_versions", lambda tables: {**counters(tables), "x": 1}
+        )
+    elif shared == "equipment":
+        monkeypatch.setattr(planning_context, "equipment_signs", lambda config: "changed")
+    elif shared == "settings":
+        monkeypatch.setattr(planning_context, "config_signs", lambda config: "changed")
+    else:
+        path = night.planner._context.config.get_library_file_path("calibration_frames.json")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}")
+
+    assert _read_again(night, monkeypatch, first, second) == ["M 106", "M 57"]

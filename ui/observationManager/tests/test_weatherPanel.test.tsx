@@ -9,7 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { WeatherPanel } from '../WeatherPanel';
 import { moonWords } from '../MoonLine';
 import { callBackend } from '../../common/services/backendApi';
-import type { ObservationPackage } from '../../common/types/backendTypes';
+import type { ObservationSchedule } from '../../common/types/backendTypes';
 
 vi.mock('../../common/services/backendApi', () => ({ callBackend: vi.fn() }));
 
@@ -26,7 +26,7 @@ const night = (first: number, count: number) => ({
 });
 
 /** Shows the panel with a package, after the forecast answer. */
-const show = (answer: unknown, tonight: ObservationPackage | null = null, selectedId: string | null = null) => {
+const show = (answer: unknown, tonight: ObservationSchedule | null = null, selectedId: string | null = null) => {
     vi.mocked(callBackend).mockResolvedValue(answer as never);
     return render(
         <QueryClientProvider client={new QueryClient()}>
@@ -55,7 +55,7 @@ describe('WeatherPanel', () => {
                 start_utc: new Date(2026, 0, 1, 18, 30).toISOString(),
                 end_utc: new Date(2026, 0, 1, 20, 0).toISOString(),
             }],
-        } as unknown as ObservationPackage;
+        } as unknown as ObservationSchedule;
         show(night(4, 16), tonight, 'a');
         await screen.findByRole('list', { name: 'Cloud by hour' });
         const outline = screen.getByTestId('picked-hours');
@@ -82,7 +82,7 @@ describe('WeatherPanel', () => {
         const tonight = {
             moon: { illumination_percent: 93, up_at_sunset: true },
             observations: [{ id: 'a', target_id: 'NGC 2903', moon_is_close: true, moon_distance_deg: 15.4 }],
-        } as unknown as ObservationPackage;
+        } as unknown as ObservationSchedule;
         show(night(4, 16), tonight, 'a');
         expect(await screen.findByText('Moon 93%, 15° from NGC 2903')).toBeInTheDocument();
     });

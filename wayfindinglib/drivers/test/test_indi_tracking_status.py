@@ -12,6 +12,25 @@ from wayfindinglib.drivers.indi.pyindi_compatibility import PyIndi
 from wayfindinglib.drivers.indi_interface import IndiInterface
 
 
+class _Switches(list):
+    """The elements of a switch property, with the state of the whole."""
+
+    state = PyIndi.IPS_OK
+
+    def get_state(self) -> int:
+        """Return the property's state.
+
+        Returns
+        -------
+        state : `int`
+            "Ok" unless a test sets another.
+        """
+        return self.state
+
+
+_Switches.getState = _Switches.get_state
+
+
 def _fake_mount(
     switches: dict[str, list[tuple[str, bool]]],
     lights: dict[str, list[tuple[str, int]]] | None = None,
@@ -35,13 +54,13 @@ def _fake_mount(
         lookups.
     """
     switch_properties = {
-        name: [
+        name: _Switches([
             SimpleNamespace(
                 getName=lambda element=element: element,
                 getState=lambda on=on: PyIndi.ISS_ON if on else PyIndi.ISS_OFF,
             )
             for element, on in elements
-        ]
+        ])
         for name, elements in switches.items()
     }
     light_properties = {
@@ -101,6 +120,15 @@ def test_park_wins_whatever_the_element_order() -> None:
     assert (
         IndiInterface._read_tracking_status(_fake_mount({**track, "TELESCOPE_PARK": unparked})) == "Tracking"
     )
+
+
+def test_a_mount_on_its_way_to_park_is_not_parked_yet() -> None:
+    """The switch stands on "park" from the first moment."""
+    mount = _fake_mount({"TELESCOPE_PARK": [("PARK", True), ("UNPARK", False)]})
+    mount.getSwitch("TELESCOPE_PARK").state = PyIndi.IPS_BUSY
+    client = IndiInterface.__new__(IndiInterface)
+    assert IndiInterface._read_tracking_status(mount) == "Slewing"
+    assert IndiInterface._read_mount_switches(client, mount)["PARKED"] is False
 
 
 def test_busy_coordinates_read_as_slewing() -> None:

@@ -28,10 +28,11 @@ A pipeline also stores its checks here. A *notice* is a warning that belongs to 
 | `background_measurement.py`, `sky_electrons.py` | Measure the sky |
 | `saturation.py`, `clipped_frames.py` | Find pixels that are too bright, and frames cut off at zero |
 | `raw_frame_check.py` | Measures the stars, sky and trails of a raw frame for the stacker's checks |
+| `kept_frame_checks.py` | Keeps those numbers, so each frame is read once |
 | `frame_selection.py`, `frame_statistics.py` | Choose and count the frames to measure |
 
 ## Related pages
 
 - [Quality checks](../../../../documentation/introduction/judging_quality.md)
 - [Shared code](../README.md)
-- [Result quality](../../../../wayfindinglib/analytics/result_quality/README.md), which uses the numbers for the suggestions
+- [Result quality](../../../../wayfindinglib/observatory/performance/RESULT_QUALITY.md), which uses the numbers for the suggestions

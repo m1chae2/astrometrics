@@ -154,7 +154,7 @@ HEAVY_LISTS: tuple[HeavyList, ...] = (
     HeavyList("StellarObject", ("light_curve",), 0, "light curve points", "Read one star with star_get."),
     HeavyList("StellarSpectrum", ("data",), 0, "spectrum points", "Read one star with star_get."),
     HeavyList("StellarSpectrum", ("features",), 50, "spectral lines", "Read one star with star_get."),
-    HeavyList("ObservationPackage", ("weather",), 20, "weather readings", _WEATHER_NOTE),
+    HeavyList("ObservationSchedule", ("weather",), 20, "weather readings", _WEATHER_NOTE),
     HeavyList("LiveGuidingStatus", ("history",), 50, "guiding samples", "The newest samples are first."),
     HeavyList(
         "Alignment",

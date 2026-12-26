@@ -23,7 +23,7 @@ from simulator.test import indi_server_support as support
 from wayfindinglib import Wayfinder
 from wayfindinglib.astronomy.coordinate_transforms import icrs_to_current_epoch
 from wayfindinglib.drivers.indi.motion_gate import MotionGate
-from wayfindinglib.tasks.control_tasks import centering
+from wayfindinglib.observatory.control import centering
 
 pytestmark = support.needs_indi_simulators
 

@@ -28,7 +28,7 @@ def test_control_and_planning_work_without_loading_execution() -> None:
     """Using `observatory` and `planning` loads no Execution module.
 
     The child builds both sub-APIs over one storage, asks Control for a
-    safety assessment and has Planning build an empty package for the
+    safety assessment and has Planning build an empty schedule for the
     active rig.
     """
     loaded = wayfindinglib_modules_loaded_by(
@@ -45,8 +45,8 @@ def test_control_and_planning_work_without_loading_execution() -> None:
         assert assessment.verdict == "UNKNOWN"
 
         planning = Planner(config, butler)
-        package = planning.packages.create("2026-08-10")
-        assert package.observations == []
+        schedule = planning.schedules.create("2026-08-10")
+        assert schedule.observations == []
         """
     )
 
@@ -71,7 +71,7 @@ def test_safety_runs_without_loading_execution() -> None:
             EnclosureType,
         )
         from wayfindinglib.models.policy.safety import SafetyVerdict
-        from wayfindinglib.tasks.control_tasks import enclosure_control, safe_state, safety_monitor
+        from wayfindinglib.observatory.control import enclosure_control, safe_state, safety_monitor
 
         assessment = safety_monitor.SafetyMonitor().evaluate(None, {}, datetime.now(UTC))
         assert assessment.verdict == SafetyVerdict.UNKNOWN
@@ -99,5 +99,5 @@ def test_safety_runs_without_loading_execution() -> None:
         """
     )
 
-    assert "wayfindinglib.tasks.control_tasks.safe_state" in loaded
+    assert "wayfindinglib.observatory.control.safe_state" in loaded
     assert modules_within(loaded, EXECUTION_PACKAGES) == []

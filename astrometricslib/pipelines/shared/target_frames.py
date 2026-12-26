@@ -66,6 +66,11 @@ FITS_SUFFIXES = (".fits", ".fit", ".fts")
 """File endings of a FITS frame."""
 
 
+# The folders Ekos files frames under by their type. No telescope has such a
+# name, so a frame below one has not been filed under a telescope yet.
+_FRAME_TYPE_FOLDER_NAMES = frozenset({"light", "lights", "dark", "darks", "flat", "flats", "bias", "biases"})
+
+
 def night_text(night: str | date | None) -> str | None:
     """Write an observing night as ``YYYY-MM-DD``.
 
@@ -132,30 +137,30 @@ def _is_inside(path: str, folder: str) -> bool:
 
 
 def _is_sorted_light(path: str, frames_folder: str) -> bool:
-    """Say whether a path already lies where the library keeps light frames.
+    """Tell whether a light frame already lies in a telescope folder.
 
-    The library keeps a light frame at ``lights/<target>/<telescope>/
-    <camera>/<file>``. A file there, or a telescope or camera folder there,
-    is indexed where it is. Anything else (a file outside the library, or
-    one loose in a target folder) is sorted into place first.
+    A sorted frame is at ``lights/<target>/<telescope>/.../<file>``. A frame
+    just copied from the telescope computer lies in its own layout, which
+    has no telescope folder: the file directly in the target's folder, or
+    under a folder named after the frame type, such as ``Light``.
 
     Parameters
     ----------
     path : `str`
-        A file or folder.
+        A FITS file.
     frames_folder : `str`
         The library's frames folder.
 
     Returns
     -------
     sorted_light : `bool`
-        `True` when the path is a telescope folder of a target, or below one.
+        `True` when the file is in a telescope folder of a target.
     """
     lights = os.path.join(frames_folder, "lights")
     if not _is_inside(path, lights):
         return False
-    depth = len(os.path.relpath(os.path.realpath(path), os.path.realpath(lights)).split(os.sep))
-    return depth >= (4 if os.path.isfile(path) else 2)
+    parts = os.path.relpath(os.path.realpath(path), os.path.realpath(lights)).split(os.sep)
+    return len(parts) >= 3 and parts[1].lower() not in _FRAME_TYPE_FOLDER_NAMES
 
 
 def _fits_files(path: str) -> list[str]:
@@ -240,10 +245,14 @@ def add_frame_files(
             )
         if not os.path.exists(path):
             raise NotFoundError(f"File not found: {path}", details={"path": path})
-        if _is_sorted_light(path, frames_folder):
-            to_index.extend(_fits_files(path))
-        else:
+        lights = os.path.join(frames_folder, "lights")
+        if not _is_inside(path, lights):
             to_move.append(path)
+            continue
+        # A target's folder can hold both: frames filed long ago under a
+        # telescope, which must never move again, and newly copied ones.
+        for found in _fits_files(path):
+            (to_index if _is_sorted_light(found, frames_folder) else to_move).append(found)
     if to_move:
         moved: list[str] = []
         classify_and_sort_fits_files(

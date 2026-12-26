@@ -342,6 +342,7 @@ astrometricslib/pipelines/shared/field_object_catalog.py,KEEP_INSIDE_OTHER_ARCMI
 astrometricslib/pipelines/shared/field_object_catalog.py,MAXIMUM_IDENTIFIER_LOOKUPS,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/pipelines/shared/field_object_catalog.py,MINIMUM_UNNAMED_ARCMIN,"Design choice for which listed objects the menu keeps; a menu filter, not a measurement"
 astrometricslib/pipelines/shared/frame_orientation.py,_FIT_POINTS_PER_SIDE,"Fitting grid density for a smooth exact mapping; the fit residual is far below 0.01 pixel (MOV-09), so it does not change results"
+astrometricslib/pipelines/shared/frame_scanning.py,_SAME_FOCAL_LENGTH_FRACTION,Tells two telescopes apart by the focal length in a header when a frame is filed; affects no measured value.
 astrometricslib/pipelines/shared/frame_scanning.py,HEADER_FIELDS_VERSION,Record format version: which header fields a frame record holds; not a measurement
 astrometricslib/pipelines/shared/frame_star_match.py,_QUADRANT_COUNT,A frame has four quadrants; geometry
 astrometricslib/pipelines/shared/frame_star_match.py,_QUARTER_TURN_DEGREES,A quarter turn is 90 degrees; geometry

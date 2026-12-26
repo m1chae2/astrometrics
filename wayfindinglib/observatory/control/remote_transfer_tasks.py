@@ -164,7 +164,7 @@ _SEND_FOLDER = re.compile(r"^\d{8}T\d{6}_[0-9a-f]{10}(-\d+)?$")
 of the same target in one send has a number after it."""
 
 
-def _check_filters(context: ControlContext, target_id: str, folders: list[str]) -> None:
+def _check_filters(context: ControlContext, target_id: str, pictures: list[str]) -> None:
     """Note pictures whose header names another filter than the plan asked.
 
     Parameters
@@ -173,36 +173,49 @@ def _check_filters(context: ControlContext, target_id: str, folders: list[str]) 
         Holds what the session tells you.
     target_id : `str`
         The target copied.
-    folders : `list` [`str`]
-        The staging folders, with the pictures still under the planned
-        filter's folder.
+    pictures : `list` [`str`]
+        The copied pictures, still under the planned filter's folder.
     """
-    for folder in folders:
-        for root, _, files in os.walk(folder):
-            send = os.path.basename(root)
-            planned = os.path.basename(os.path.dirname(root))
-            if not _SEND_FOLDER.match(send) or planned == "Light":
-                continue
-            for name in files:
-                if not name.lower().endswith((".fits", ".fit")):
-                    continue
-                try:
-                    taken = str(fits.getheader(os.path.join(root, name), memmap=False).get("FILTER", ""))
-                except OSError as error:
-                    logger.warning("The filter of %s could not be read: %s", name, error)
-                    continue
-                if taken and normalize_filter(taken) != normalize_filter(planned):
-                    problem = (
-                        f"{target_id}'s pictures were taken through {taken}, not {planned}. "
-                        "Check the filter wheel."
-                    )
-                    logger.warning(problem)
-                    session = context.night_session
-                    session.filter_problems[target_id] = problem
-                    if session.reading is not None:
-                        wrong = session.reading.miscounted | {target_id}
-                        session.reading = replace(session.reading, miscounted=wrong)
-                    return
+    for path in pictures:
+        root, name = os.path.split(path)
+        send = os.path.basename(root)
+        planned = os.path.basename(os.path.dirname(root))
+        if not _SEND_FOLDER.match(send) or planned == "Light":
+            continue
+        try:
+            taken = str(fits.getheader(path, memmap=False).get("FILTER", ""))
+        except OSError as error:
+            logger.warning("The filter of %s could not be read: %s", name, error)
+            continue
+        if taken and normalize_filter(taken) != normalize_filter(planned):
+            problem = (
+                f"{target_id}'s pictures were taken through {taken}, not {planned}. Check the filter wheel."
+            )
+            logger.warning(problem)
+            session = context.night_session
+            session.filter_problems[target_id] = problem
+            if session.reading is not None:
+                wrong = session.reading.miscounted | {target_id}
+                session.reading = replace(session.reading, miscounted=wrong)
+            return
+
+
+def _fits_states(folder: str) -> dict[str, tuple[int, int]]:
+    """Give the size and time of change of every FITS file below a folder.
+
+    Returns
+    -------
+    states : `dict` [`str`, `tuple` [`int`, `int`]]
+        By path. Empty when the folder is not there.
+    """
+    states: dict[str, tuple[int, int]] = {}
+    for root, _, files in os.walk(folder):
+        for name in files:
+            if name.lower().endswith((".fits", ".fit")):
+                path = os.path.join(root, name)
+                info = os.stat(path)
+                states[path] = (info.st_size, info.st_mtime_ns)
+    return states
 
 
 def _copy_folder(
@@ -238,7 +251,7 @@ def _copy_folder(
     success : `bool`
         Whether the copy worked.
     staging : `list` [`str`]
-        The folder to sort into the library, or none.
+        The frames to sort into the library: those this copy brought.
     """
     from astrometricslib import get_configuration
 
@@ -247,6 +260,8 @@ def _copy_folder(
     staging_dir = os.path.join(lights_root, folder_name)
     files_to_transfer = selected_files
     nothing_new_to_transfer = False
+    remote_files: list[tuple[str, int]] = []
+    held_before = _fits_states(staging_dir)
     if incremental:
         remote_files = list(driver.list_remote_files_with_sizes(folder_name))
         if remote_files:
@@ -321,10 +336,13 @@ def _copy_folder(
             log_callback=log_callback,
             selected_files=files_to_transfer,
         )
-    # A staging folder that was never made (nothing to transfer) holds
-    # nothing to sort, and the library refuses a path that is not there.
-    scan_list = [staging_dir] if os.path.isdir(staging_dir) or not nothing_new_to_transfer else []
-    return success, scan_list
+    # Only what this copy brought, by name: the folder can be the target's own,
+    # with frames that were filed long ago. A file at the telescope computer's
+    # own path is one an earlier, interrupted copy left unsorted.
+    brought = {os.path.join(staging_dir, remote_file) for remote_file, _size in remote_files}
+    brought = {path for path in brought if os.path.isfile(path)}
+    brought |= {path for path, state in _fits_states(staging_dir).items() if held_before.get(path) != state}
+    return success, sorted(brought)
 
 
 def download_remote_targets(

@@ -293,7 +293,21 @@ def test_download_remote_targets_stages_into_the_resolved_remote_folder(tmp_path
     driver = _driver_mock()
     driver.resolve_remote_folder_name.return_value = "M_42"
     driver.list_remote_files_with_sizes.return_value = [("Light/Luminance/a.fits", 10)]
-    driver.download_target_folder.return_value = True
+    landed = tmp_path / "lights" / "M_42" / "Light" / "Luminance" / "a.fits"
+
+    def copy(**_kwargs: object) -> bool:
+        """Put the frame where the copy would.
+
+        Returns
+        -------
+        copied : `bool`
+            Always `True`.
+        """
+        landed.parent.mkdir(parents=True)
+        landed.write_bytes(b"0123456789")
+        return True
+
+    driver.download_target_folder.side_effect = copy
     observatory = _FakeObservatory(driver)
     observatory.astrometrics = fake_astrometrics
 
@@ -308,8 +322,8 @@ def test_download_remote_targets_stages_into_the_resolved_remote_folder(tmp_path
     assert success is True
     # The driver is asked for the resolved folder, not the raw target id.
     assert driver.download_target_folder.call_args.kwargs["remote_target_name"] == "M_42"
-    # Classification scans the same directory the download landed in.
-    assert fake_astrometrics.add_frames_calls[0][0] == [str(tmp_path / "lights" / "M_42")]
+    # Classification takes the frame from where the download put it.
+    assert fake_astrometrics.add_frames_calls[0][0] == [str(landed)]
 
 
 def test_download_remote_targets_transfers_only_files_not_held_locally(tmp_path: Path) -> None:
@@ -894,3 +908,41 @@ def test_download_progress_does_nothing_outside_a_job(
     monkeypatch.setattr("astrometricslib.jobs.get_current_job", lambda: None)
     with remote_operations.report_download_progress(str(tmp_path), expected=3):
         pass
+
+
+def test_a_download_leaves_the_frames_already_filed_where_they_are(tmp_path: Path) -> None:
+    """A target's folder can have the telescope computer's own name."""
+    lights = tmp_path / "lights"
+    old = lights / "NGC 1499" / "Nikkor 300mm" / "Nikon D5300" / "old_001.fits"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"old")
+    new_name = "Light/Luminance/20261226T151352_19a969a761/new_001.fits"
+    library = _FakeAstrometrics()
+    driver = _driver_mock()
+    context = _FakeObservatory(driver)
+    context.astrometrics = library
+    driver.resolve_remote_folder_name.return_value = "NGC 1499"
+    driver.list_remote_files_with_sizes.return_value = [(new_name, 3)]
+
+    def copy(**_kwargs: object) -> bool:
+        """Put the new frame where the copy would.
+
+        Returns
+        -------
+        copied : `bool`
+            Always `True`.
+        """
+        new = lights / "NGC 1499" / new_name
+        new.parent.mkdir(parents=True)
+        new.write_bytes(b"new")
+        return True
+
+    driver.download_target_folder.side_effect = copy
+    config = _patched_config(frames_path=str(tmp_path))
+
+    with patch("astrometricslib.get_configuration", return_value=config):
+        remote_operations.download_remote_targets(context, "NGC 1499")
+
+    scanned = [paths for paths, _target_id in library.add_frames_calls]
+    assert scanned == [[str(lights / "NGC 1499" / new_name)]]
+    assert old.read_bytes() == b"old"

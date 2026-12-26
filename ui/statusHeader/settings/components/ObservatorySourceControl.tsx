@@ -71,7 +71,11 @@ export const ObservatorySourceControl: React.FC<ObservatorySourceControlProps> =
                 pressed={isActive}
                 pending={switching && !isActive}
                 disabled={switching || reason !== undefined}
-                onClick={() => { if (!isActive) setAsking(source); }}
+                // This only asks; nothing is under way until the question is answered, which `pending` shows.
+                onClick={() => {
+                    if (!isActive) setAsking(source);
+                    return false;
+                }}
             >
                 {source === 'real' ? 'REAL' : 'SIMULATED'}
             </Button>

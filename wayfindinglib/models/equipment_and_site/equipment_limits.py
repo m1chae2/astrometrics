@@ -18,7 +18,10 @@ class EquipmentLimits(BaseModel):
 
     guiding_rms_arcsec: float | None = Field(
         default=None,
-        description="The guiding error for each axis from which stars look wider than they should.",
+        description=(
+            "The largest good guiding error for each axis: together the two axes make one pixel of the "
+            "main camera."
+        ),
     )
     trailing_arcsec: float | None = Field(
         default=None,

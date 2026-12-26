@@ -65,6 +65,8 @@ export interface PopoverSelectProps {
      * contains what was typed; spaces, underscores and letter case are ignored. Enter picks the first one.
      */
     searchable?: boolean;
+    /** Called when the menu opens or closes, for a caller that holds its choices still while it is open. */
+    onOpenChange?: (isOpen: boolean) => void;
 }
 
 /**
@@ -96,6 +98,7 @@ export const PopoverSelect: React.FC<PopoverSelectProps> = ({
     placement = 'below',
     fill = false,
     searchable = false,
+    onOpenChange,
 }) => {
     const triggerRef = useRef<HTMLButtonElement>(null);
     const menuRef = useRef<HTMLDivElement>(null);
@@ -106,6 +109,9 @@ export const PopoverSelect: React.FC<PopoverSelectProps> = ({
     const selectedText = selectedOption ? selectedOption.label : (emptyLabel ?? placeholder);
 
     const close = useCallback(() => setIsOpen(false), []);
+    useEffect(() => {
+        onOpenChange?.(isOpen);
+    }, [isOpen, onOpenChange]);
     // The search starts empty each time the menu closes.
     useEffect(() => {
         if (!isOpen) setSearchText('');

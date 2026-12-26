@@ -156,10 +156,10 @@ SESSION_RULES: tuple[QualityRule, ...] = (
         _RECOMMENDATION,
         Severity.ADVICE,
         ActionClass.ADJUSTMENT,
-        "Guiding error was {rms:.2f} arcsec per axis, above the {limit:.2f} arcsec this equipment absorbs.",
-        "Guiding error above the limit widens stars more than the blur tolerance allows.",
+        "Guiding error was {rms:.2f} arcsec, above the {limit:.2f} arcsec of one camera pixel.",
+        "A guiding error larger than one pixel of the camera widens its stars.",
         plain_wording=(
-            "The guiding drifted by about {error:.2f} arcsec, more than your equipment can absorb "
+            "The guiding drifted by about {error:.2f} arcsec, more than one camera pixel "
             "({limit:.2f}), so stars may look soft. Check the mount balance and the guide settings."
         ),
     ),

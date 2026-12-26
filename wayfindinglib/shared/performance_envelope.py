@@ -814,6 +814,27 @@ def default_blur_tolerance(star_definition_version: int) -> float:
     return float(resolve_parameter(DEFAULT_BLUR_TOLERANCE_FRACTION).value)
 
 
+def guiding_limit_total_arcsec(envelope: PerformanceEnvelope | None) -> float | None:
+    """Give the largest good guiding error that you are told about.
+
+    It is one pixel of the main imaging camera on the sky, for the error of
+    both axes together. The stricter blur limit of the envelope
+    (``guiding_rms_limit``, for one axis) is for working out thresholds and
+    the guide exposure, not for judging a night.
+
+    Parameters
+    ----------
+    envelope : `PerformanceEnvelope` or `None`
+        What the equipment can do.
+
+    Returns
+    -------
+    limit : `float` or `None`
+        In arcseconds, or `None` when the equipment is not known.
+    """
+    return None if envelope is None else envelope.value("imaging_plate_scale")
+
+
 def derive_performance_envelope(
     equipment: ObservatoryConfiguration,
     guide_scope: GuideScope | None,

@@ -1,11 +1,11 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useAstronomyListQuery } from '../../common/queries/useAstronomyListQuery';
-import { useAstronomyCountQuery } from '../../common/queries/useAstronomyCountQuery';
-import { reportError } from '../../common/utils/reportError';
-import { SelectableItem } from '../../common/components/SelectableList';
-import { Spectrum } from '../../common/types/backendTypes';
-import { safeParse } from '../../common/utils/coordinateParsing';
-import { buildStarListSubtitle, formatStarListLabel } from '../../common/utils/starDisplayFormat';
+import { useAstronomyListQuery } from '../queries/useAstronomyListQuery';
+import { useAstronomyCountQuery } from '../queries/useAstronomyCountQuery';
+import { reportError } from '../utils/reportError';
+import { SelectableItem } from '../components/SelectableList';
+import { Spectrum } from '../types/backendTypes';
+import { safeParse } from '../utils/coordinateParsing';
+import { buildStarListSubtitle, formatStarListLabel } from '../utils/starDisplayFormat';
 
 const STARS_PER_PAGE = 100;
 

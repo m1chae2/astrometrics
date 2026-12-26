@@ -5,12 +5,43 @@
  */
 
 import { callBackend } from './backendApi';
+import { askAboutSun, startNeeds, type SunNeeds } from '../utils/sunQuestion';
+
+/** What the backend says a Start would need confirmed. A backend that does not say sends none. */
+export interface StartQuestions {
+    startNeedsDaylight?: boolean;
+    startNeedsSolarFilter?: boolean;
+}
 
 /**
- * Starts tonight's observations, or goes on with them after a pause.
+ * Starts tonight's observations, or goes on with them after a pause. Where the Sun needs a yes, the user
+ * is asked first; a no sends nothing. A backend that refuses for a yes it still misses is asked about
+ * the same way.
+ * @param questions What the session's status says is needed.
  */
-export async function beginImagingSession(): Promise<void> {
-    await callBackend('sequencer:begin', {});
+export async function beginImagingSession(questions?: StartQuestions | null): Promise<void> {
+    const given: { in_daylight?: boolean; solar_filter_attached?: boolean } = {};
+    let needs: SunNeeds = {
+        daylight: !!questions?.startNeedsDaylight, solarFilter: !!questions?.startNeedsSolarFilter,
+    };
+    for (;;) {
+        if (needs.daylight || needs.solarFilter) {
+            if (!await askAboutSun(needs)) return;
+            if (needs.daylight) given.in_daylight = true;
+            if (needs.solarFilter) given.solar_filter_attached = true;
+        }
+        try {
+            await callBackend('sequencer:begin', { ...given }, { silentWhen: (error) => startNeeds(error) !== null });
+            return;
+        } catch (error) {
+            const missing = startNeeds(error);
+            const isNew = !!missing && ((!!missing.daylight && !given.in_daylight)
+                || (!!missing.solarFilter && !given.solar_filter_attached));
+            // Another reason, or a yes that was already given: the screen shows the refusal.
+            if (!missing || !isNew) throw error;
+            needs = missing;
+        }
+    }
 }
 
 /**

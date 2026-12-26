@@ -19,6 +19,7 @@ down. ``"EAST"`` is the opposite. This is how INDI names the sides.
 """
 
 import math
+from collections.abc import Iterator
 
 from astrometricslib.parameters import (
     HardcodedKind,
@@ -36,6 +37,8 @@ __all__ = [
     "altitude_at",
     "altitude_change_per_degree",
     "altitude_rate_sign",
+    "angle_between_deg",
+    "closest_approach_on_slew",
     "direction_from_steps",
     "hours_until_below_altitude",
     "lowest_altitude_on_slew",
@@ -319,6 +322,119 @@ def _axes_for(hour_angle_hours: float, dec_deg: float, pier_side: str) -> tuple[
     return (hour_angle_deg + 270.0) % 360.0 - 270.0, dec_deg
 
 
+def angle_between_deg(first: tuple[float, float], second: tuple[float, float]) -> float:
+    """Return the angle between two directions in the sky.
+
+    Parameters
+    ----------
+    first, second : `tuple` [`float`, `float`]
+        Hour angle in hours and declination in degrees. Declinations past 90
+        mean a telescope that turned over the pole.
+
+    Returns
+    -------
+    angle_deg : `float`
+        From 0 to 180 degrees.
+    """
+    hour_turn = math.radians((second[0] - first[0]) * 15.0)
+    first_dec, second_dec = math.radians(first[1]), math.radians(second[1])
+    # This form stays accurate for small angles, unlike the plain cosine.
+    across = math.cos(second_dec) * math.sin(hour_turn)
+    along = math.cos(first_dec) * math.sin(second_dec) - math.sin(first_dec) * math.cos(
+        second_dec
+    ) * math.cos(hour_turn)
+    toward = math.sin(first_dec) * math.sin(second_dec) + math.cos(first_dec) * math.cos(
+        second_dec
+    ) * math.cos(hour_turn)
+    return math.degrees(math.atan2(math.hypot(across, along), toward))
+
+
+def _paths_of_slew(
+    start: tuple[float, float, str], end: tuple[float, float, str]
+) -> Iterator[Iterator[tuple[float, float]]]:
+    """Work out the ways a slew may take, one for each axis speed ratio.
+
+    Parameters
+    ----------
+    start, end : `tuple` [`float`, `float`, `str`]
+        Hour angle in hours, declination in degrees and pier side.
+
+    Yields
+    ------
+    path : `~collections.abc.Iterator` [`tuple` [`float`, `float`]]
+        The directions on the way, from the start to the end: hour angle in
+        hours and declination in degrees, which passes 90 at the pole.
+    """
+    start_hour_axis, start_dec_axis = _axes_for(*start)
+    end_hour_axis, end_dec_axis = _axes_for(*end)
+    hour_turn = end_hour_axis - start_hour_axis
+    dec_turn = end_dec_axis - start_dec_axis
+
+    def path(speed_ratio: float) -> Iterator[tuple[float, float]]:
+        """Follow both axes, the declination axis at this relative speed.
+
+        Yields
+        ------
+        direction : `tuple` [`float`, `float`]
+            The next direction.
+        """
+        duration = max(abs(hour_turn), abs(dec_turn) / speed_ratio)
+        steps = max(1, math.ceil(duration * max(1.0, speed_ratio) / _PATH_STEP_DEG))
+        for step in range(steps + 1):
+            elapsed = duration * step / steps
+            hour_axis = start_hour_axis + math.copysign(min(abs(hour_turn), elapsed), hour_turn)
+            dec_axis = start_dec_axis + math.copysign(min(abs(dec_turn), elapsed * speed_ratio), dec_turn)
+            yield hour_axis / 15.0, dec_axis
+
+    for speed_ratio in resolve_parameter(AXIS_SPEED_RATIOS).value:
+        yield path(speed_ratio)
+
+
+def closest_approach_on_slew(
+    start: tuple[float, float, str],
+    end: tuple[float, float, str],
+    direction: tuple[float, float],
+    *,
+    leaving_within_deg: float | None = None,
+) -> float:
+    """Return how close to a direction a slew may pass.
+
+    The ways are those of `lowest_altitude_on_slew`.
+
+    Parameters
+    ----------
+    start, end : `tuple` [`float`, `float`, `str`]
+        Hour angle in hours, declination in degrees and pier side, before
+        and after the slew.
+    direction : `tuple` [`float`, `float`]
+        Hour angle in hours and declination in degrees.
+    leaving_within_deg : `float`, optional
+        For a slew that starts closer than this: points at the start of the
+        path are left out until the telescope is clear of it, as long as it
+        does not come closer by more than a quarter of a degree on the way.
+
+    Returns
+    -------
+    angle_deg : `float`
+        The smallest angle, in degrees.
+    """
+    closest = 180.0
+    for path in _paths_of_slew(start, end):
+        farthest: float | None = None
+        for step, place in enumerate(path):
+            angle = angle_between_deg(place, direction)
+            if leaving_within_deg is not None and angle < leaving_within_deg:
+                if step == 0:
+                    farthest = angle
+                    continue
+                if farthest is not None and angle >= farthest - _LEAVING_SINK_DEG:
+                    farthest = max(farthest, angle)
+                    continue
+            farthest = None
+            closest = min(closest, angle)
+    return closest
+
+
 def lowest_altitude_on_slew(
     start: tuple[float, float, str],
     end: tuple[float, float, str],
@@ -352,20 +468,11 @@ def lowest_altitude_on_slew(
     altitude_deg : `float`
         The lowest altitude in degrees.
     """
-    start_hour_axis, start_dec_axis = _axes_for(*start)
-    end_hour_axis, end_dec_axis = _axes_for(*end)
-    hour_turn = end_hour_axis - start_hour_axis
-    dec_turn = end_dec_axis - start_dec_axis
     lowest = 90.0
-    for speed_ratio in resolve_parameter(AXIS_SPEED_RATIOS).value:
-        duration = max(abs(hour_turn), abs(dec_turn) / speed_ratio)
-        steps = max(1, math.ceil(duration * max(1.0, speed_ratio) / _PATH_STEP_DEG))
+    for path in _paths_of_slew(start, end):
         rising_from: float | None = None
-        for step in range(steps + 1):
-            elapsed = duration * step / steps
-            hour_axis = start_hour_axis + math.copysign(min(abs(hour_turn), elapsed), hour_turn)
-            dec_axis = start_dec_axis + math.copysign(min(abs(dec_turn), elapsed * speed_ratio), dec_turn)
-            altitude = altitude_at(hour_axis / 15.0, dec_axis, latitude_deg)
+        for step, (hour_angle_hours, dec_axis) in enumerate(path):
+            altitude = altitude_at(hour_angle_hours, dec_axis, latitude_deg)
             if leaving_below_deg is not None:
                 clear_deg = leaving_below_deg + _LEAVING_SINK_DEG
                 if step == 0 and altitude < clear_deg:

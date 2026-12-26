@@ -27,8 +27,7 @@ The dialog has six tabs on the left: General, Observatory, Equipment, Processing
 | INDI Port | The port of the INDI server |
 | Remote Pictures Path | The folder on the telescope computer that holds captured frames |
 | Latitude (°), Longitude (°), Elevation (m) | Where the observatory is. North and east are positive. An empty elevation counts as 0. With latitude and longitude both empty the app has no location: it shows no rise, set or night times and will not move the mount. The fields are off while a session runs or is paused |
-| Use current location | Fills the three fields from this computer's location service, which your system settings turn on or off. Nothing is stored until Save. The button is not shown where there is no such service, or in the simulator |
-| Available Filters | Filter names separated by commas. They should match the filters in the wheel |
+| Use current location | Fills the three fields from this computer's location service, which your system settings turn on or off. Nothing is stored until Save. The button is not shown where there is no such service. In the simulator it is off, with Not available in the simulator beside it |
 | Allow Telescope Commands | Lets the app move the mount and run the camera. See [Telescope command permission](../../observatory/planning_control_review.md#telescope-command-permission). The change takes effect at once, without Save |
 
 ## Equipment tab

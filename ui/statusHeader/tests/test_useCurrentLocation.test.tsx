@@ -15,7 +15,7 @@ vi.mock('../../common/services/backendApi', () => ({ callBackend: vi.fn() }));
 vi.mock('../../common/utils/emitToast', () => ({ emitToast: vi.fn() }));
 
 /** Makes the backend answer. */
-const answer = (available: boolean, position: unknown = { found: false }) => {
+const answer = (available: unknown, position: unknown = { found: false }) => {
     vi.mocked(callBackend).mockImplementation((async (method: string) => (
         method === 'system:can_locate' ? available : position
     )) as never);
@@ -26,11 +26,28 @@ const button = () => screen.findByRole('button', { name: 'Use current location' 
 describe('UseCurrentLocation', () => {
     beforeEach(() => { vi.clearAllMocks(); });
 
-    it('is not shown where nothing can tell the location', async () => {
-        answer(false);
+    it.each([
+        ['an older backend says no', false],
+        ['the computer has no location service', { available: false, reason: 'no_service' }],
+    ])('is not shown when %s', async (_, sources) => {
+        answer(sources);
         render(<UseCurrentLocation onFill={vi.fn()} />);
         await waitFor(() => expect(callBackend).toHaveBeenCalled());
         expect(screen.queryByRole('button')).toBeNull();
+    });
+
+    it('is off in the simulator, with a note beside it', async () => {
+        answer({ available: false, reason: 'offline' });
+        render(<UseCurrentLocation onFill={vi.fn()} />);
+        expect(await button()).toBeDisabled();
+        expect(screen.getByText('Not available in the simulator')).toBeVisible();
+    });
+
+    it('is on where the computer can be asked', async () => {
+        answer({ available: true, reason: null });
+        render(<UseCurrentLocation onFill={vi.fn()} />);
+        expect(await button()).toBeEnabled();
+        expect(screen.queryByText('Not available in the simulator')).toBeNull();
     });
 
     it('fills in what was found, and keeps the elevation when none is known', async () => {

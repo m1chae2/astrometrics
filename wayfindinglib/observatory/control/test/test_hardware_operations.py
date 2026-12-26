@@ -322,6 +322,41 @@ def test_resolve_destination_reads_a_target_s_coordinates(mocker: MockerFixture)
     assert position.dec_deg == pytest.approx(45.0, abs=1e-3)
 
 
+def test_a_planet_is_where_it_stands_now(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A library target keeps the place of an old picture, which is wrong."""
+    old = SkyCoord("12h 00m 00s", "+45d 00m 00s", unit=("hourangle", "deg"))
+    site = {"latitude": 48.0, "longitude": 11.0, "elevation": 500.0}
+    noon = Time("2026-06-21T11:18:00")
+    monkeypatch.setattr(ops, "require_observer_location", lambda _config: site)
+    monkeypatch.setattr(ops, "Time", SimpleNamespace(now=lambda: noon))
+
+    position = ops.resolve_destination(_FakeManager(), Target(id="Sun", sky=old))
+
+    # On the longest day the Sun stands at 6 hours, 23.44 degrees north.
+    assert position.ra_deg == pytest.approx(89.7, abs=0.1)
+    assert position.dec_deg == pytest.approx(23.43, abs=0.02)
+
+
+def test_a_body_whose_place_is_not_known_is_not_sent_to_an_old_one() -> None:
+    """Pluto moves, and the built-in table of orbits does not have it."""
+    old = SkyCoord("20h 00m 00s", "-23d 00m 00s", unit=("hourangle", "deg"))
+    with pytest.raises(InvalidArgumentError, match="no coordinates"):
+        ops.resolve_destination(_FakeManager(), Target(id="Pluto", sky=old))
+
+
+@pytest.mark.parametrize("is_taken", [True, False])
+def test_a_mount_that_keeps_the_moons_pace_is_an_error(mocker: MockerFixture, is_taken: bool) -> None:
+    """Every long exposure of the night would show trails."""
+    mount_driver = mocker.Mock()
+    mount_driver.follow_the_stars = mocker.AsyncMock(return_value=is_taken)
+    manager = _FakeManager(mount_driver=mount_driver)
+    if is_taken:
+        ops.follow_the_stars(manager)
+        return
+    with pytest.raises(HardwareError):
+        ops.follow_the_stars(manager)
+
+
 def test_resolve_destination_accepts_a_position_or_its_dictionary() -> None:
     """Verify a `SkyPosition`, or its JSON form, passes through unchanged."""
     position = SkyPosition(ra_deg=10.0, dec_deg=20.0)
@@ -371,7 +406,7 @@ def test_slew_and_park_stop_the_apps_own_capture_run_first(mocker: MockerFixture
     """A slew or park flags the run, aborts its exposure, then moves."""
     order: list[str] = []
     mount_driver = mocker.Mock()
-    mount_driver.slew = mocker.AsyncMock(side_effect=lambda *_: order.append("slew") or True)
+    mount_driver.slew = mocker.AsyncMock(side_effect=lambda *_, **_options: order.append("slew") or True)
     mount_driver.park = mocker.AsyncMock(side_effect=lambda: order.append("park") or True)
     camera_driver = mocker.Mock()
     camera_driver.abort_exposure = mocker.AsyncMock(side_effect=lambda: order.append("abort") or True)

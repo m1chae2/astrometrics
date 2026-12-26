@@ -19,9 +19,9 @@ import { useTargetObservation } from '../hooks/useTargetObservation';
 import { Button } from '../../common/components/Button';
 import { NumberInput } from '../../common/components/NumberInput';
 import { InfoButton } from '../../common/components/InfoButton';
-import { Reveal } from '../../common/components/Reveal';
 
 import { Skeleton } from '../../common/components/Skeleton';
+import '../../common/styles/tables.css';
 /** Props of the framing panel. */
 interface FramingPanelProps {
   /** The chosen target's name, or null when none is chosen. */
@@ -115,16 +115,13 @@ export const FramingPanel: React.FC<FramingPanelProps> = ({ targetName, libraryI
     });
   };
 
+  // Closed, it keeps its grid and draws nothing.
+  if (!isOpen) return null;
+
   return (
-    <Reveal isOpen={isOpen} testId="framing-reveal">
-    <section
-      className="framing-panel"
-      aria-label="Framing"
-      data-testid="framing-panel"
-      inert={!isOpen}
-    >
+    <section className="framing-panel" aria-label="Framing" data-testid="framing-panel">
       <header className="framing-panel__header">
-        <h3 className="framing-panel__title">Framing{targetName ? `: ${targetName}` : ''}</h3>
+        <h3 className="framing-panel__title">Framing{targetName ? `: ${libraryId ?? targetName}` : ''}</h3>
         <Button variant="secondary" size="small" ref={closeButtonRef} onClick={onClose}>
           Close
         </Button>
@@ -166,7 +163,7 @@ export const FramingPanel: React.FC<FramingPanelProps> = ({ targetName, libraryI
       {center !== null && preview.isError && (
         <div className="framing-panel__state" role="alert">
           Could not load the framing
-          <Button variant="secondary" size="small" onClick={() => void preview.refetch()}>Try again</Button>
+          <Button variant="secondary" size="small" onClick={() => preview.refetch()}>Try again</Button>
         </div>
       )}
       {center !== null && preview.isSuccess && panels.length === 0 && (
@@ -175,23 +172,22 @@ export const FramingPanel: React.FC<FramingPanelProps> = ({ targetName, libraryI
 
       {center !== null && panels.length > 0 && (
         <div className="framing-panel__table-scroll">
-          <table className="framing-panel__table">
-            <caption>Panel centers (degrees)</caption>
+          <table className="data-table data-table--plain" aria-label="Panel centers">
             <thead>
               <tr>
                 <th scope="col">Panel</th>
-                <th scope="col">RA</th>
-                <th scope="col">Dec</th>
-                {showRotationColumn && <th scope="col">Rotation</th>}
+                <th scope="col" className="data-table__number">RA</th>
+                <th scope="col" className="data-table__number">Dec</th>
+                {showRotationColumn && <th scope="col" className="data-table__number">Rotation</th>}
               </tr>
             </thead>
             <tbody>
               {panels.map((panel) => (
                 <tr key={panel.panel_id}>
-                  <th scope="row">{panel.panel_id}</th>
-                  <td>{panel.ra_deg.toFixed(4)}</td>
-                  <td>{panel.dec_deg.toFixed(4)}</td>
-                  {showRotationColumn && <td>{(panel.rotation_deg ?? 0).toFixed(1)}</td>}
+                  <td>{panel.panel_id}</td>
+                  <td className="data-table__number">{panel.ra_deg.toFixed(4)}°</td>
+                  <td className="data-table__number">{panel.dec_deg.toFixed(4)}°</td>
+                  {showRotationColumn && <td className="data-table__number">{(panel.rotation_deg ?? 0).toFixed(1)}°</td>}
                 </tr>
               ))}
             </tbody>
@@ -202,15 +198,13 @@ export const FramingPanel: React.FC<FramingPanelProps> = ({ targetName, libraryI
       <div className="framing-panel__send">
         {observationEnabled && (
           <Button
-          variant="secondary"
-          size="small"
-          onClick={handleSend}
-          disabled={sendBlockedReason !== null || isWorking}
-          aria-disabled={sendBlockedReason !== null || isWorking}
-          aria-describedby={sendBlockedReason !== null ? reasonId : undefined}
-        >
-          Send framing to observation
-        </Button>
+            onClick={handleSend}
+            disabled={sendBlockedReason !== null || isWorking}
+            aria-disabled={sendBlockedReason !== null || isWorking}
+            aria-describedby={sendBlockedReason !== null ? reasonId : undefined}
+          >
+            Send framing to observation
+          </Button>
         )}
         {observationEnabled && sendBlockedReason !== null && <p id={reasonId} className="framing-panel__reason">{sendBlockedReason}</p>}
         {isWorking && <p aria-busy="true">Sending…</p>}
@@ -222,6 +216,5 @@ export const FramingPanel: React.FC<FramingPanelProps> = ({ targetName, libraryI
         )}
       </div>
     </section>
-    </Reveal>
   );
 };

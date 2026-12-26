@@ -21,7 +21,6 @@ interface ObservatoryFormProps {
 }
 
 const TELESCOPE_SECTION = 'Observatory.Telescope';
-const FILTERS_SECTION = 'Observatory.Filters';
 
 /** The fields of the observatory's location, in order. */
 const LOCATION_FIELDS: [SiteKey, string][] = [
@@ -92,17 +91,6 @@ export const ObservatoryForm: React.FC<ObservatoryFormProps> = ({
                     onFill={(key, value) => handleConfigChange(LOCATION_SECTION, key, value)}
                     disabled={loadingConfig || isSessionOn}
                 />
-            </div>
-
-            <div className="settings__divider">
-                <h4>Filters</h4>
-                <SettingsRow label="Available Filters" hint="Separated by commas" isInput>
-                    <TextInput
-                        value={String(configData[FILTERS_SECTION]?.['available'] ?? '')}
-                        onChange={(e) => handleConfigChange(FILTERS_SECTION, 'available', e.target.value)}
-                        disabled={loadingConfig}
-                    />
-                </SettingsRow>
             </div>
 
             <div className="settings__divider">

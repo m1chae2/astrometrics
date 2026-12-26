@@ -29,6 +29,8 @@ night's, when the guide signal was poor, or when the statement rests on a
 proxy.
 """
 
+import math
+
 from astrometricslib.parameters import resolve_parameter
 from astrometricslib.reports import QualityLimit
 from wayfindinglib.models.equipment_and_site.performance_envelope import PerformanceEnvelope
@@ -286,24 +288,26 @@ def _guiding_against_limit(
         the limit (no statement means within limits) or if the error or the
         limit is unknown.
     """
-    limit = _applicable_limit(envelope, "guiding_rms_limit", input_quality)
-    error = performance.rms_per_axis_arcsec
-    if error is None or limit is None:
+    limit = _applicable_limit(envelope, "imaging_plate_scale", input_quality)
+    per_axis = performance.rms_per_axis_arcsec
+    if per_axis is None or limit is None:
         return None
+    # Both axes together are the per-axis value times the square root of 2.
+    error = per_axis * math.sqrt(2.0)
     if error <= limit:
         return None
     widening = performance.expected_star_widening_fraction
     widening_text = f" That widens a star by about {widening:.0%}." if widening is not None else ""
     verdict = (
-        f"above the {limit:.2f} arcsec this equipment can absorb.{widening_text} Look at mount "
+        f"above the {limit:.2f} arcsec of one camera pixel.{widening_text} Look at mount "
         "balance, guide aggressiveness and seeing, and shorten exposures if stars are soft."
     )
     return session_statement(
         "guiding_above_limit",
-        message=f"Guiding error was {error:.2f} arcsec per axis, {verdict}",
-        values={"rms_per_axis_arcsec": error, "expected_star_widening_fraction": widening},
+        message=f"Guiding error was {error:.2f} arcsec for both axes together, {verdict}",
+        values={"rms_total_arcsec": error, "expected_star_widening_fraction": widening},
         plain_values={"error": error, "limit": limit},
-        limits=_limits(envelope, input_quality, "guiding_rms_limit"),
+        limits=_limits(envelope, input_quality, "imaging_plate_scale"),
         confidence=_confidence(input_quality, signal_problem),
     )
 

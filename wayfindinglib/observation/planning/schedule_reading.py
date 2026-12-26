@@ -31,7 +31,7 @@ from wayfindinglib.models.planning.observation_schedule import (
     ScheduleMoon,
 )
 from wayfindinglib.observation.planning import planning_context
-from wayfindinglib.observation.planning.night_window import resolve_night_window
+from wayfindinglib.observation.planning.night_window import resolve_night_window, sun_is_up
 from wayfindinglib.observation.planning.planning_context import (
     PlanningContext,
 )
@@ -50,6 +50,7 @@ from wayfindinglib.observation.planning.target_sky import TargetSky, night_sky
 from wayfindinglib.observation.planning.visibility_report import SIDEREAL_DAY_HOURS, SIDEREAL_RATE
 from wayfindinglib.shared.observation_reading import current_night, run_is_live
 from wayfindinglib.shared.run_progress import RunProgress
+from wayfindinglib.shared.sun_check import Visit, targets_near_sun
 
 __all__ = ["ScheduleMemory", "with_night_times"]
 
@@ -503,7 +504,15 @@ def with_night_times(context: PlanningContext, stored: ObservationSchedule) -> O
         progress = _progress(context, observations) if wanted == tonight else RunProgress()
         sky = _sky_of(context, memory, noon, [item.target_id for item in observations])
         floors = _floors(context, memory, observations, progress.is_running)
-    times = _times_of(context, observations, unfinished, progress, floors, sky, dark, now)
+    by_day = wanted == tonight and sun_is_up(site, now)
+    # A session that runs by day was started so: the dark is no part of it.
+    reckoned = {} if by_day and progress.is_running else dark
+    # From dawn to noon the night is over, and nothing is expected of it.
+    is_over = by_day and not progress.is_running and schedule.dark_end_at is not None
+    is_over = is_over and now >= schedule.dark_end_at
+    times = (
+        {} if is_over else _times_of(context, observations, unfinished, progress, floors, sky, reckoned, now)
+    )
     lit = 0.0 if moon_report is None else moon_report.illumination_fraction
     waiting = {item.id for item, _left_s in unfinished}
     for item in observations:
@@ -517,7 +526,7 @@ def with_night_times(context: PlanningContext, stored: ObservationSchedule) -> O
             entry.problem_target = expected.problem_target
             entry.wait_kind = expected.wait_kind
             entry.wait_until = expected.wait_until
-        elif item.id in waiting and item.target_id in sky.samples:
+        elif item.id in waiting and item.target_id in sky.samples and not is_over:
             # It cannot start tonight: the warning stays, with no time.
             entry.problem_kind, entry.problem_at = _never_starts(
                 sky.samples[item.target_id], floors[item.id], now, schedule
@@ -531,8 +540,36 @@ def with_night_times(context: PlanningContext, stored: ObservationSchedule) -> O
             if expected is not None:
                 entry.meridian_flip_at = seen.flip_between(entry.start_at, entry.end_at)
         item.expected = entry
+    if by_day:
+        _mark_near_sun(context, site, unfinished, now)
     schedule.events = _events(observations, unfinished, progress, times, schedule, now)
     return schedule
+
+
+def _mark_near_sun(
+    context: PlanningContext,
+    site: dict[str, float],
+    unfinished: list[tuple[Observation, float]],
+    now: datetime,
+) -> None:
+    """Say on each observation that a start now would need a solar filter.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+    site : `dict`
+        The telescope's place.
+    unfinished : `list`
+        The observations left to take, in order, with the seconds left.
+    now : `datetime`
+        The present moment.
+    """
+    visits = [Visit(item.target_id, left_s) for item, left_s in unfinished]
+    near = set(targets_near_sun(context.astrometrics, site, visits, now))
+    for item, _left_s in unfinished:
+        if item.target_id in near and item.expected is not None:
+            item.expected.problem_kind = "near_sun"
 
 
 def _never_starts(

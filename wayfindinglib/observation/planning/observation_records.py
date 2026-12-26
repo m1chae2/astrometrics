@@ -35,6 +35,7 @@ from wayfindinglib.astronomy.coordinate_transforms import earth_location
 from wayfindinglib.astronomy.solar_position import solar_altitude_deg
 from wayfindinglib.data_access import plan_store
 from wayfindinglib.data_access.site_profile_reader import require_observer_location
+from wayfindinglib.data_access.telescope_options import available_filters
 from wayfindinglib.drivers.butler import PlanRecords
 from wayfindinglib.models.planning.delete_result import DeleteResult
 from wayfindinglib.models.planning.framing import Framing
@@ -447,7 +448,7 @@ def _refuse_missing_filters(context: PlanningContext, exposures: Sequence[Exposu
         If a row names another filter, or a light frame names none. Nothing
         is refused where no filters are set up.
     """
-    there = context.config.get_available_filters()
+    there = available_filters(context.butler.library_path, context.config)
     if not there:
         return
     for row in exposures:

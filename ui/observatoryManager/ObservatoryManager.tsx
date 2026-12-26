@@ -2,6 +2,7 @@ import React from 'react';
 import { useTargetListLogic } from '../common/hooks/useTargetListLogic';
 import { ControlPanel } from './ControlPanel';
 import { targetOptions } from './panels/TargetSlewRow';
+import { useSlewableTargets } from './hooks/useSlewableTargets';
 import type { CapabilityGate, TelescopeCapabilityGates } from './panels/TelescopeControlPanel';
 import { ObservatoryCapability } from '../common/types/backendTypes';
 import { IndiStatusPanel } from './IndiStatusPanel';
@@ -93,7 +94,9 @@ export const ObservatoryManager: React.FC = () => {
         setSelectedTarget(targetId);
         setPendingTarget(targetId);
     }, [setSelectedTarget, setPendingTarget]);
-    const pickerOptions = React.useMemo(() => targetOptions(targets, selectedTarget || null), [targets, selectedTarget]);
+    const libraryOptions = React.useMemo(() => targetOptions(targets, selectedTarget || null), [targets, selectedTarget]);
+    // Only what the mount would take now is offered.
+    const pickerOptions = useSlewableTargets(libraryOptions);
 
     // Equipment commands also stay off while a past night is shown.
     // While a session runs or is paused, only Park and Stop command the equipment.

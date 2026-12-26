@@ -1,21 +1,21 @@
 /**
  * @file useTargetListFilter.ts
- * @description The Planetarium's target list filters: the shared target
+ * @description The filters of the star browser's target list: the shared target
  * filter (Image Processing's Filter Targets panel), the "Below" horizon
  * badge, and the "Only targets above the horizon" box. It turns the library's target list into the
  * rows the left column shows.
  */
 
 import React, { useCallback, useMemo } from 'react';
-import { normalizeTargetName, type HorizonCheck } from './useTargetsBelowHorizon';
-import { usePersistentFlag } from '../../common/hooks/usePersistentFlag';
-import type { SelectableItem } from '../../common/components/SelectableList';
-import type { TargetListFilterPanelProps } from '../../common/radioList/TargetListFilterPanel';
-import type { TargetCameraIndex } from '../../common/services/backendApi';
+import { normalizeTargetName, type HorizonCheck } from './horizonCheck';
+import { usePersistentFlag } from '../hooks/usePersistentFlag';
+import type { SelectableItem } from '../components/SelectableList';
+import type { TargetListFilterPanelProps } from '../radioList/TargetListFilterPanel';
+import type { TargetCameraIndex } from '../services/backendApi';
 import {
   CAMERA_ALL, CATALOG_ALL, SORT_ALPHABETICAL, countTargetChoices, targetListId,
   type TargetListEntry,
-} from '../../common/hooks/targetListFiltering';
+} from '../hooks/targetListFiltering';
 
 // Browser storage key for the "Only targets above the horizon" choice, and the key it was saved
 // under before keys took the `astrometrics:` form. It is a per-viewer convenience, so the list

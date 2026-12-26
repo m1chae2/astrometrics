@@ -197,6 +197,8 @@ def simulators(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Night]:
         patch.setenv("ASTROMETRICS_CONFIG", str(config_path))
         patch.setattr(AppConfiguration, "_find_config_file", lambda self: config_path)
         config = AppConfiguration()
+        # This telescope has no filter wheel, so its pictures name no filter.
+        config.update_config({"Observatory.Filters": {"available": ""}})
         wayfinder = Wayfinder(config, simulated=False, separate_process=True)
         listener = CameraListener()
         listener.setServer("127.0.0.1", port)
@@ -243,8 +245,8 @@ def simulators(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Night]:
                 wayfinder.astrometrics.targets.create(
                     name, sky=SkyCoord(position.ra_deg, position.dec_deg, unit="deg")
                 )
-            # The Moon moves, so the library gives it no position.
-            assert wayfinder.astrometrics.targets.create("Moon").sky is None
+            # Pluto moves, and the app cannot work out where it is.
+            assert wayfinder.astrometrics.targets.create("Pluto").sky is None
             night.slew(-3.0, support.NEAR_POLE_DEC)
             night.slew(-3.0, 40.0)
             yield night
@@ -293,7 +295,7 @@ def test_each_observation_gets_its_own_frames(night: Night) -> None:
         night.plan("Near", 1.0, 1.0),
         night.plan("Low", 1.0),
         night.plan("Next", 1.0),
-        night.plan("Moon", 1.0),
+        night.plan("Pluto", 1.0),
         night.plan("Near", 1.0),
     )
     result = night.wayfinder.observatory.start(package)
@@ -302,16 +304,16 @@ def test_each_observation_gets_its_own_frames(night: Night) -> None:
     assert _pointing(night) == [40, 40, 44, 40]
     assert all(exposure.is_whole for exposure in night.exposures)
     assert night.frames(package) == [2, 0, 1, 0, 1]
-    low, moon = result.schedule.observations[1], result.schedule.observations[3]
-    assert (low.status, moon.status) == ("incomplete", "incomplete")
+    low, pluto = result.schedule.observations[1], result.schedule.observations[3]
+    assert (low.status, pluto.status) == ("incomplete", "incomplete")
     assert "degrees" in low.reason
-    assert "no coordinates" in moon.reason
+    assert "no coordinates" in pluto.reason
     assert (result.job.job_type, result.job.status) == ("observation_run", "completed")
     assert result.schedule.job_id == result.job.id
 
     # Again: only the two that failed are tried, and nothing is photographed.
     again = night.wayfinder.observatory.start(result.schedule)
-    assert [item.target_id for item in again.observations] == ["Low", "Moon"]
+    assert [item.target_id for item in again.observations] == ["Low", "Pluto"]
     assert len(night.exposures) == 4
 
 

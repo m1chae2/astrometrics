@@ -93,7 +93,7 @@ For example, the schedule holds M 106 with 20 frames, then M 57, then M 106 agai
 | Control | Action |
 | --- | --- |
 | Image Planner: Type | Light, Dark, Flat or Bias |
-| Count, Filter and Delay | The number of frames, the filter and the pause between frames in seconds. The Filter list holds the filters listed under Available Filters in the Observatory tab of Settings |
+| Count, Filter and Delay | The number of frames, the filter and the pause between frames in seconds. The Filter list holds the filters of your filter wheel. The app reads them from the telescope and remembers them while it is off |
 | Exposure | The length of one frame in seconds. The arrows, and the Up and Down keys, go through common values, and any other value can be typed |
 | Add to List | Adds the row to the selected observation, named in the Image Planner's title. While a row is edited, the buttons read Cancel and Save |
 | Test Image | At the top of Last Image. Takes one frame with the current Type, Exposure and Filter, and Last Image shows it. It is grayed out while a session runs or is paused, and while another program controls the equipment |
@@ -131,15 +131,11 @@ The Image Quality panel stands beside Last Image and describes the picture shown
 
 ## Weather
 
-The Weather panel shows the forecast for cloud on the planned night. One strip runs from sunset to sunrise with a part for each hour. Dark blue means a clear sky and gray an overcast one, and a hatched part is an hour with no forecast. When you select a target, the time its pictures cover is outlined. The forecast data come from [Open-Meteo](https://open-meteo.com/), under the CC BY 4.0 license.
+The Weather panel shows the forecast for cloud on the planned night. One strip runs from sunset to sunrise with a part for each hour. Dark blue means a clear sky and gray an overcast one, and a hatched part is an hour with no forecast. A thin red line marks the present time while it is within those hours. When you select a target, the time its pictures cover is outlined. The forecast data come from [Open-Meteo](https://open-meteo.com/), under the CC BY 4.0 license.
 
 Under the strip, a thin bar shows when the Moon is up, with its lit part, such as Moon 93%, up from 7 PM. When moonlight is likely to spoil the selected target, the line gives the distance from it instead.
 
 The forecast comes from [Open-Meteo](https://open-meteo.com/). Astrometrics sends it the latitude and longitude of your observatory, rounded to about 1 km, and nothing about you or your plan. Without a forecast, for example with no internet connection, the panel reads No forecast. The forecast never changes or stops a session.
-
-## Related settings
-
-- [Available Filters](settings.md#observatory-tab)
 
 ## Summary
 

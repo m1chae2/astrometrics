@@ -16,6 +16,7 @@ import { SectionPanel } from '../../common/components/SectionPanel';
 import { TabPanel, Tabs, type TabDefinition } from '../../common/components/Tabs';
 import { CommandGate, WhyUnavailableButton } from '../CommandGate';
 import { TelescopeControl } from './TelescopeControl';
+import { useOptionalAstrometrics } from '../../common/context/AstrometricsContext';
 import { TargetSlewRow, type TargetSlewRowProps } from './TargetSlewRow';
 import { CoordinateSlew } from './CoordinateSlew';
 import { DirectionalControl, DEFAULT_SLEW_RATE } from './DirectionalControl';
@@ -94,7 +95,7 @@ export interface TelescopeControlPanelProps {
     onStartMove: (direction: string) => void;
     onStopMove: (direction: string) => void;
     onSetSlewRate: (rate: number) => void;
-    onStop: () => void;
+    onStop: () => unknown;
     /** Slews to a place on the sky, in hours and degrees. */
     onSlewToCoordinates?: (raHours: number, decDeg: number) => Promise<unknown> | void;
 
@@ -179,8 +180,12 @@ export const TelescopeControlPanel: React.FC<TelescopeControlPanelProps> = ({
     };
     // One form for both limit sections, so an unsaved edit survives a tab switch.
     const limitsForm = useSafetyLimitsForm(mountGate.disabled);
-    // The app cannot start or stop PHD2 yet: it only listens to it. Only the guider for trying things out runs in the app.
-    const canRunGuider = limitsForm.telescope?.guiding_protocol === APP_GUIDER;
+    // Why the backend says guiding cannot be started now: text, or null when it can. A backend that was not
+    // restarted yet sends nothing, and then only its own guider for trying things out runs in the app.
+    const status = useOptionalAstrometrics()?.telescope as { guidingStartRefusal?: string | null } | undefined;
+    const refusal = status?.guidingStartRefusal;
+    const isOldBackend = refusal === undefined;
+    const lacksGuider = isOldBackend && limitsForm.telescope?.guiding_protocol !== APP_GUIDER;
 
     /**
      * Draws the settings of one group inside a command gate.
@@ -233,31 +238,34 @@ export const TelescopeControlPanel: React.FC<TelescopeControlPanelProps> = ({
                 className="telescope-control-tabs"
             />
             <TabPanel idPrefix={TELESCOPE_CONTROL_TABS_ID_PREFIX} tabId="controls" selected={selectedTab === 'controls'}>
-                {targetSlew && <TargetSlewRow {...targetSlew} disabled={mountGate.disabled} disabledReason={mountGate.reason} />}
-                <CommandGate
-                    disabled={mountGate.disabled || alignmentGate.disabled || guidingGate.disabled || captureGate.disabled}
-                    reason={[mountGate, alignmentGate, guidingGate, captureGate].find((gate) => gate.disabled)?.reason ?? ''}
-                >
-                    <TelescopeControl
-                        disabled={mountGate.disabled}
-                        alignmentDisabled={alignmentGate.disabled}
-                        isTracking={isTracking}
-                        onSetTracking={onSetTracking}
-                        onStartAlignment={onStartAlignment}
-                        onStopAlignment={onStopAlignment}
-                        startAlignmentBlockedReason={startAlignmentBlockedReason}
-                        isAligningActive={isAligningActive}
-                        guidingDisabled={guidingGate.disabled || !canRunGuider}
-                        isGuiding={isGuiding}
-                        onStartGuiding={onStartGuiding}
-                        onStopGuiding={onStopGuiding}
-                        captureDisabled={captureGate.disabled}
-                        isCapturing={isCapturing}
-                        onStartCapture={onStartCapture}
-                        onStopCapture={onStopCapture}
-                        startCaptureBlockedReason={captureTargetName ? null : NO_CAPTURE_TARGET_REASON}
-                    />
-                </CommandGate>
+                <div className="mount-tab">
+                    {targetSlew && <TargetSlewRow {...targetSlew} disabled={mountGate.disabled} disabledReason={mountGate.reason} />}
+                    <CommandGate
+                        disabled={mountGate.disabled || alignmentGate.disabled || guidingGate.disabled || captureGate.disabled}
+                        reason={[mountGate, alignmentGate, guidingGate, captureGate].find((gate) => gate.disabled)?.reason ?? ''}
+                    >
+                        <TelescopeControl
+                            disabled={mountGate.disabled}
+                            alignmentDisabled={alignmentGate.disabled}
+                            isTracking={isTracking}
+                            onSetTracking={onSetTracking}
+                            onStartAlignment={onStartAlignment}
+                            onStopAlignment={onStopAlignment}
+                            startAlignmentBlockedReason={startAlignmentBlockedReason}
+                            isAligningActive={isAligningActive}
+                            guidingDisabled={guidingGate.disabled || lacksGuider}
+                            startGuidingBlockedReason={refusal}
+                            isGuiding={isGuiding}
+                            onStartGuiding={onStartGuiding}
+                            onStopGuiding={onStopGuiding}
+                            captureDisabled={captureGate.disabled}
+                            isCapturing={isCapturing}
+                            onStartCapture={onStartCapture}
+                            onStopCapture={onStopCapture}
+                            startCaptureBlockedReason={captureTargetName ? null : NO_CAPTURE_TARGET_REASON}
+                        />
+                    </CommandGate>
+                </div>
             </TabPanel>
             <TabPanel idPrefix={TELESCOPE_CONTROL_TABS_ID_PREFIX} tabId="manual" selected={selectedTab === 'manual'}>
                 <div className="manual-tab">

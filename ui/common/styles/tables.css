@@ -30,6 +30,22 @@
     cursor: pointer;
 }
 
+/* A column of numbers, header included: right-aligned, with digits of one width. */
+.data-table .data-table__number {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* A table that only lists things: its rows cannot be picked, and no cell wraps. */
+.data-table--plain :is(th, td) {
+    white-space: nowrap;
+    cursor: default;
+}
+
+.data-table.data-table--plain tr:hover:not(.selected) {
+    background-color: transparent;
+}
+
 /* Row States */
 .data-table tr.selected {
     background-color: var(--primary-blue, var(--slate-blue));

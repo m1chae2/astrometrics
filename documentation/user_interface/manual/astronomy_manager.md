@@ -12,13 +12,12 @@ The view has three columns. The left column selects a star. The center column sh
 
 | Control | Action |
 | --- | --- |
-| Browse tabs | The top of the left column has three tabs: *Targets*, *Classification* and *Features*. Each tab keeps its own pick, and the star list under them follows the tab that is shown |
-| Targets tab | Selects a target. It has a search box. The star list lists that target's stars |
-| Classification tab | Lists the classes from O (hottest) to M (coolest), then C (carbon stars) and WR (Wolf-Rayet stars), each with the number of stars in the whole library. Classes with no stars are left out. Click a class to list its stars, most likely first. Click it again to clear it |
-| Features tab | Lists emission-line stars and variable stars, then each spectral line that was found (hydrogen alpha, beta, gamma and delta, calcium H and K, magnesium b, sodium D and the G band), each with its star count in the whole library. The lines with the most stars come first, and rows with no stars are left out. Click a row to list the matching stars. Click it again to clear it |
-| Star list | Lists the stars for the selection, or the stars of the class or feature you picked, with the class and how likely it is right. S marks a star with a spectrum. P marks a star with photometry (brightness measurements). Prev and Next page through long lists |
+| Filter chips | The bar across the top is the [Planetarium](planetarium.md)'s: *Stars* (stars with a light curve or a spectrum), *Variable*, *Emission* and the classes from O (hottest) to M (coolest), then C (carbon stars) and WR (Wolf-Rayet stars), each with a count. Every chip that is on narrows the stars |
+| Lines | A menu at the right of the chips. It lists the spectral lines that were found, each with its number of stars, the most first. Picking one keeps the stars that show it |
+| Left column | The target list with its Filter Targets panel, as on the Planetarium. Picking a target slides to its stars, and the arrow goes back. With a chip or a line on, the list holds the matching stars of the whole library instead, or of the open target, the most likely first, in pages |
+| Targets and stars | The display picks the first star that has a spectrum or a light curve, and remembers the star you picked for each target |
 | Star summary card | Shows the star name and its type, RA / Dec, Mag (a smaller value is brighter) and the targets that contain the star. Catalog and measured values are labeled apart: a Catalog chip gives the type that the catalog lists, and a Spectrum chip gives the class measured from the star's own spectrum, with its likelihood when that was measured. Mag is the catalog magnitude. RA / Dec is the position that the app measured. A target name opens that target in Image Processing |
-| Locate in Planetarium | On the summary card. Centers the [Planetarium](planetarium.md) on the star |
+| Planetarium | On the summary card. Centers the [Planetarium](planetarium.md) on the star |
 
 ## Plots
 

@@ -9,24 +9,65 @@ A list of nights leaves out the measured points of each alignment, because a
 night can have ten thousand of them and a list only names the nights. The
 library's records are shared by every reader, so they are copied here and
 never changed.
+
+Each guiding run also says the error of both axes together, whether that is
+good, and which target it was guiding on. A run of a few seconds has no
+measured error and is left out.
 """
 
+import logging
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from datetime import datetime, timedelta
 from typing import Any
 
 from astrometricslib.arguments import check_limit
+from astrometricslib.exceptions import AstrometricsError
 from backend.services.observatory.guiding_judgment import judge
+
+logger = logging.getLogger(__name__)
 
 MAXIMUM_NIGHTS = 50
 """Most nights one list holds."""
+
+
+def _both_axes(per_axis: float | None) -> float | None:
+    """Give the error of both axes from the typical error of each.
+
+    Returns
+    -------
+    total : `float` or `None`
+        The per-axis value times the square root of 2.
+    """
+    return None if per_axis is None else per_axis * math.sqrt(2.0)
+
+
+def _target_during(
+    spans: list[tuple[str, datetime, datetime]], started: datetime, ended: datetime | None
+) -> str | None:
+    """Say which target had the most picture time during a run.
+
+    Returns
+    -------
+    target_id : `str` or `None`
+        `None` when no picture was taken during it.
+    """
+    seconds: dict[str, float] = {}
+    for target_id, begin, finish in spans:
+        shared = (min(finish, ended or finish) - max(begin, started)).total_seconds()
+        if shared > 0:
+            seconds[target_id] = seconds.get(target_id, 0.0) + shared
+    return max(seconds, key=seconds.__getitem__) if seconds else None
 
 
 class PerformanceService:
     """Read how the equipment did from the wayfinding library."""
 
     def __init__(
-        self, observatory_api: Any, guiding_limit: Callable[[], float | None] = lambda: None
+        self,
+        observatory_api: Any,
+        guiding_limit: Callable[[], float | None] = lambda: None,
+        observations: Callable[[str], Sequence[Any]] = lambda night: (),
     ) -> None:
         """Keep the part of the library that does the work.
 
@@ -36,9 +77,13 @@ class PerformanceService:
             The Wayfinder's `observatory`.
         guiding_limit : `~collections.abc.Callable`, optional
             Gives the largest good total guiding error in arcseconds.
+        observations : `~collections.abc.Callable`, optional
+            Gives a night's observations, which say what was photographed
+            when.
         """
         self._performance = observatory_api.performance
         self._guiding_limit = guiding_limit
+        self._observations = observations
 
     def _judged(self, night: Any) -> dict[str, Any]:
         """Add the night's total guiding error and its judgment.
@@ -48,11 +93,66 @@ class PerformanceService:
         night : `dict`
             The night's fields with those of `GuidingVerdict`.
         """
-        per_axis = night.guiding_rms_arcsec
-        # Both axes together are the per-axis value times the square root of 2.
-        total = None if per_axis is None else per_axis * math.sqrt(2.0)
-        verdict = judge(total, self._guiding_limit())
-        return {**night.model_dump(mode="json", by_alias=True), **verdict.model_dump(by_alias=True)}
+        limit = self._guiding_limit()
+        verdict = judge(_both_axes(night.guiding_rms_arcsec), limit)
+        return {
+            **night.model_dump(mode="json", by_alias=True),
+            **verdict.model_dump(by_alias=True),
+            "guiding_runs": self._judged_runs(night, limit),
+        }
+
+    def _judged_runs(self, night: Any, limit: float | None) -> list[dict[str, Any]]:
+        """Give the night's guiding runs that have a measured error.
+
+        Returns
+        -------
+        runs : `list` [`dict`]
+            Each run's fields with ``guidingRmsTotal``, ``guidingLevel`` and
+            ``target_id`` (`None` when unknown).
+        """
+        measured = [
+            run for run in night.guiding_runs if round(_both_axes(run.guiding_rms_arcsec) or 0.0, 2) > 0
+        ]
+        if not measured:
+            return []
+        spans = self._target_spans(night.night)
+        starts = sorted(run.started_at for run in night.guiding_runs)
+        judged = []
+        for run in measured:
+            # A log that stops early says no end: the next run is one.
+            end = run.ended_at or next((start for start in starts if start > run.started_at), None)
+            verdict = judge(_both_axes(run.guiding_rms_arcsec), limit)
+            judged.append({
+                **run.model_dump(mode="json", by_alias=True),
+                "guidingRmsTotal": verdict.guiding_rms_total,
+                "guidingLevel": verdict.guiding_level,
+                "target_id": _target_during(spans, run.started_at, end),
+            })
+        return judged
+
+    def _target_spans(self, night: str) -> list[tuple[str, datetime, datetime]]:
+        """List when each target was photographed in a night.
+
+        Returns
+        -------
+        spans : `list` [`tuple`]
+            Target, start and end of each of its pictures.
+        """
+        try:
+            observations = self._observations(night)
+        except (AstrometricsError, OSError) as error:
+            logger.debug("The night's observations could not be read: %s", error)
+            return []
+        return [
+            (
+                observation.target_id,
+                frame.capture.started_at,
+                frame.capture.started_at + timedelta(seconds=frame.capture.exposure_s or 0.0),
+            )
+            for observation in observations
+            for frame in observation.frames
+            if frame.capture.started_at is not None
+        ]
 
     def query(self, limit: int = 10) -> Any:
         """List the newest nights, without the points of their alignments.

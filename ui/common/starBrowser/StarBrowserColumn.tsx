@@ -1,23 +1,24 @@
 /**
- * @module PlanetariumBrowserColumn
- * @fileoverview The Planetarium's left column: the target list on level 1 and the picked target's star list on
+ * @module StarBrowserColumn
+ * @fileoverview The left column of the Planetarium and the Astronomy Manager: the target list on level 1 and the picked target's star list on
  * level 2. With a star filter chip on, the lists hold the filtered stars instead: library-wide on level 1, and
  * inside the picked target on level 2. The column folds to a thin strip, and the choice is remembered for this viewer.
  */
 
 import React, { useCallback } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
-import { RadioListManager } from '../../common/radioList/RadioListManager';
-import { CollapsibleColumn } from '../../common/components/CollapsibleColumn';
-import { Checkbox } from '../../common/components/Checkbox';
-import { Button } from '../../common/components/Button';
-import type { SelectableItem } from '../../common/components/SelectableList';
-import { TargetListFilterPanel, type TargetListFilterPanelProps } from '../../common/radioList/TargetListFilterPanel';
-import { usePersistentFlag } from '../../common/hooks/usePersistentFlag';
-import { prefetchAstronomyList } from '../../common/queries/useAstronomyListQuery';
-import type { TargetListFilter } from '../hooks/useTargetListFilter';
-import type { DrillInColumn } from '../hooks/useDrillInColumn';
-import '../../common/styles/segmentedToggle.css';
+import { RadioListManager } from '../radioList/RadioListManager';
+import { CollapsibleColumn } from '../components/CollapsibleColumn';
+import { Checkbox } from '../components/Checkbox';
+import { Button } from '../components/Button';
+import type { SelectableItem } from '../components/SelectableList';
+import { TargetListFilterPanel, type TargetListFilterPanelProps } from '../radioList/TargetListFilterPanel';
+import { usePersistentFlag } from '../hooks/usePersistentFlag';
+import { prefetchAstronomyList } from '../queries/useAstronomyListQuery';
+import type { TargetListFilter } from './useTargetListFilter';
+import type { DrillInColumn } from './useDrillInColumn';
+import '../styles/segmentedToggle.css';
+import './starBrowser.css';
 
 // Page size of a target's star list; the same as useSpectrumList's, so a
 // prefetch fills the page the list will ask for.
@@ -33,7 +34,7 @@ interface BrowsableList {
   retry: () => void;
 }
 
-/** The paging of a target's star list (`useSpectrumList`). */
+/** The paging of a star list. */
 interface StarListPaging {
   page: number;
   setPage: (page: number) => void;
@@ -41,7 +42,7 @@ interface StarListPaging {
   totalPages?: number;
 }
 
-/** Props for PlanetariumBrowserColumn. */
+/** Props for StarBrowserColumn. */
 interface Props {
   /** The two levels' state and handlers (`useDrillInColumn`). */
   drill: DrillInColumn;
@@ -55,10 +56,12 @@ interface Props {
   targetEmptyMessage: string;
   /** The shared target filter, or undefined while it loads. */
   filterPanel: TargetListFilterPanelProps | undefined;
-  /** True once the site is known, so the horizon box can be used. */
-  canFilterByHorizon: boolean;
+  /** True once the site is known, so the horizon box can be used. Leave it out to show no horizon box. */
+  canFilterByHorizon?: boolean;
+  /** Where the folded state is remembered for this viewer. */
+  collapsedStorageKey: string;
   /** Target ids to highlight (targets the observatory computer has frames for). */
-  highlightedIds: Set<string> | undefined;
+  highlightedIds?: Set<string>;
   /** The target picked on level 1. */
   scopedTarget: string;
   /** Picks a target on level 1. */
@@ -69,8 +72,10 @@ interface Props {
   filteredStarList: BrowsableList;
   /** The star list on level 2 when no star filter is on. */
   starList: BrowsableList;
-  /** The paging of a target's star list; a filtered list has no pages. */
+  /** The paging of a target's star list. */
   starListPaging: StarListPaging;
+  /** The paging of the filtered list. Leave it out when that list comes whole. */
+  filteredPaging?: StarListPaging;
   /** The object selected on the sky map. */
   selectedId: string | undefined;
   /** Picks a star in a star list. */
@@ -78,23 +83,23 @@ interface Props {
 }
 
 /**
- * The left column of the Planetarium.
+ * The left column.
  *
- * @func PlanetariumBrowserColumn
+ * @func StarBrowserColumn
  * @param {Props} props - Component props.
  * @returns {React.ReactElement} The rendered column.
  */
-export const PlanetariumBrowserColumn: React.FC<Props> = ({
+export const StarBrowserColumn: React.FC<Props> = ({
   drill: {
     isDrilledIn, levelOnePaneRef, levelTwoPaneRef, backButtonRef,
     handleBackToLevelOne, handleLevelOneKeyDown, handleLevelTwoKeyDown,
   },
   targetBrowser, targetFilter, targetItems, targetEmptyMessage, filterPanel,
-  canFilterByHorizon, highlightedIds, scopedTarget, onSelectTarget,
-  isStarFilterActive, filteredStarList, starList, starListPaging, selectedId, onSelectStar,
+  canFilterByHorizon, collapsedStorageKey, highlightedIds, scopedTarget, onSelectTarget,
+  isStarFilterActive, filteredStarList, starList, starListPaging, filteredPaging, selectedId, onSelectStar,
 }) => {
-  // The whole left column folds to a thin strip, like the Astronomy Manager's; the choice is remembered for this viewer.
-  const [browserCollapsed, setBrowserCollapsed] = usePersistentFlag('astrometrics:planetarium:targetListCollapsed', false);
+  // The whole left column folds to a thin strip; the choice is remembered for this viewer.
+  const [browserCollapsed, setBrowserCollapsed] = usePersistentFlag(collapsedStorageKey, false);
   const browserStripTitle = isStarFilterActive && !isDrilledIn ? 'Stars' : 'Targets';
   const browserSelectedLabel = targetBrowser.items.find((item) => item.id === scopedTarget)?.label;
   // The star picked in the star list, shown on the strip after the target.
@@ -121,8 +126,8 @@ export const PlanetariumBrowserColumn: React.FC<Props> = ({
 
   // The Filter Targets panel on level 1 is the one Image Processing shows (catalogs, cameras, A-Z or Newest).
   // Its title row holds the horizon box, and its title folds the column, as it does there.
-  const levelOneHeaderContent = (
-    <span className="planetarium-display__horizon-filter">
+  const levelOneHeaderContent = canFilterByHorizon === undefined ? undefined : (
+    <span className="star-browser__horizon-filter">
       <Checkbox
         size="compact"
         label="Above horizon"
@@ -146,15 +151,15 @@ export const PlanetariumBrowserColumn: React.FC<Props> = ({
    * @param {BrowsableList} list The rows and their state.
    * @param {string} title The list's title.
    * @param {React.ReactNode} headerStart The Back button, on level 2 only.
-   * @param {boolean} hasPages Whether the list has pages.
+   * @param {StarListPaging | undefined} paging The list's pages, or undefined when it comes whole.
    * @returns {React.ReactElement} The list.
    */
   // Only the picked star shows the selected style. A star list gets no `pendingId`: the Planetarium picks
   // at once, and the default star that a target's list asks for must not look picked as well.
-  const renderStarList = (list: BrowsableList, title: string, headerStart: React.ReactNode, hasPages: boolean) => (
+  const renderStarList = (list: BrowsableList, title: string, headerStart: React.ReactNode, paging: StarListPaging | undefined) => (
     <RadioListManager
       title={title}
-      className="planetarium-display__level-list"
+      className="star-browser__level-list"
       onCollapsedChange={setBrowserCollapsed}
       headerStart={headerStart}
       items={list.items}
@@ -176,19 +181,19 @@ export const PlanetariumBrowserColumn: React.FC<Props> = ({
       isError={list.isError}
       errorMessage="Could not load the stars."
       onRetry={list.retry}
-      page={hasPages ? starListPaging.page : undefined}
-      onPageChange={hasPages ? starListPaging.setPage : undefined}
-      hasMore={hasPages ? starListPaging.hasMore : false}
-      totalPages={hasPages ? starListPaging.totalPages : undefined}
+      page={paging?.page}
+      onPageChange={paging?.setPage}
+      hasMore={paging?.hasMore ?? false}
+      totalPages={paging?.totalPages}
     />
   );
 
   const levelOneList = isStarFilterActive ? (
-    renderStarList(filteredStarList, 'Stars', undefined, false)
+    renderStarList(filteredStarList, 'Stars', undefined, filteredPaging)
   ) : (
     <RadioListManager
       title="Targets"
-      className="planetarium-display__level-list"
+      className="star-browser__level-list"
       onCollapsedChange={setBrowserCollapsed}
       items={targetItems}
       selectedId={scopedTarget}
@@ -224,7 +229,9 @@ export const PlanetariumBrowserColumn: React.FC<Props> = ({
       {isStarFilterActive ? '‹' : `‹ ${backLabel}`}
     </Button>
   );
-  const levelTwoList = renderStarList(isStarFilterActive ? filteredStarList : starList, levelTwoTitle, backButton, !isStarFilterActive);
+  const levelTwoList = renderStarList(
+    isStarFilterActive ? filteredStarList : starList, levelTwoTitle, backButton, isStarFilterActive ? filteredPaging : starListPaging,
+  );
 
   return (
     <CollapsibleColumn
@@ -238,15 +245,15 @@ export const PlanetariumBrowserColumn: React.FC<Props> = ({
         {/* The two levels are stacked in one clipped box; showing level 2
             slides level 1 out to the left and level 2 in from the right. The
             level that is off screen is inert, so Tab and screen readers skip it. */}
-        <div className="planetarium-display__drill">
+        <div className="star-browser__drill">
           <div
-            className={`planetarium-display__drill-track${isDrilledIn ? ' planetarium-display__drill-track--level-two' : ''}`}
-            data-testid="planetarium-drill-track"
+            className={`star-browser__drill-track${isDrilledIn ? ' star-browser__drill-track--level-two' : ''}`}
+            data-testid="star-browser-track"
             data-level={isDrilledIn ? 'stars' : 'list'}
           >
             <div
               ref={levelOnePaneRef}
-              className="planetarium-display__drill-pane planetarium-display__drill-pane--level-one"
+              className="star-browser__drill-pane star-browser__drill-pane--level-one"
               inert={isDrilledIn}
               onKeyDownCapture={isStarFilterActive ? undefined : handleLevelOneKeyDown}
               onPointerOver={handleLevelOnePrefetch}
@@ -258,7 +265,7 @@ export const PlanetariumBrowserColumn: React.FC<Props> = ({
               ref={levelTwoPaneRef}
               tabIndex={-1}
               aria-label={`Stars of ${levelTwoTitle}`}
-              className="planetarium-display__drill-pane planetarium-display__drill-pane--level-two"
+              className="star-browser__drill-pane star-browser__drill-pane--level-two"
               inert={!isDrilledIn}
               onKeyDown={handleLevelTwoKeyDown}
             >

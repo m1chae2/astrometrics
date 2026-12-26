@@ -3,9 +3,9 @@
  * @description The Weather panel beside the Image Planner: the cloud of the planned
  * night as one strip from sunset to sunrise (dark blue for a clear hour through to grey for an overcast
  * one), times under it, and the Moon when it is known. The hours the picked target's pictures cover have
- * one outline. The backend gets the forecast; a phone can show the same.
+ * one outline. A thin line marks the present time. The backend gets the forecast; a phone can show the same.
  */
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { callBackend } from '../common/services/backendApi';
 import { useIsDisplayActive } from '../common/context/DisplayActiveContext';
@@ -21,6 +21,8 @@ const REFRESH_MS = 30 * 60 * 1000;
 /** How soon it asks again while it has no hours to show. */
 const RETRY_MS = 5 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
+/** How often the line of the present time moves on. */
+const NOW_MS = 60 * 1000;
 /** The number of color steps, `--cloud-1` to `--cloud-5` in the theme. */
 const STEPS = 5;
 
@@ -69,6 +71,18 @@ export const WeatherPanel: React.FC<Props> = ({ tonight, selectedId }) => {
         refetchInterval: (query) => (query.state.data?.hours?.length ? REFRESH_MS : RETRY_MS),
         retry: false,
     });
+    // The present time, read again each minute while the panel is shown, so its line moves.
+    const [now, setNow] = useState(() => Date.now());
+    useEffect(() => {
+        if (!isDisplayActive) return undefined;
+        // Once right away too: a panel shown again must not wait a minute.
+        const first = window.setTimeout(() => setNow(Date.now()), 0);
+        const timer = window.setInterval(() => setNow(Date.now()), NOW_MS);
+        return () => {
+            window.clearTimeout(first);
+            window.clearInterval(timer);
+        };
+    }, [isDisplayActive]);
     const hours = data?.hours ?? [];
     const axis = hours.length > 0
         ? { start: Date.parse(hours[0].start_utc), end: Date.parse(hours[hours.length - 1].start_utc) + HOUR_MS }
@@ -119,6 +133,14 @@ export const WeatherPanel: React.FC<Props> = ({ tonight, selectedId }) => {
                 {hours.length > 0
                     ? <ul className="weather-strip__hours" aria-label="Cloud by hour">{hours.map(renderHour)}</ul>
                     : <div className="weather-strip__hours weather-strip__hour--none" />}
+                {axis && now >= axis.start && now <= axis.end && (
+                    <span
+                        className="weather-strip__now"
+                        data-testid="present-time"
+                        aria-hidden="true"
+                        style={{ left: `${place(now)}%` }}
+                    />
+                )}
                 {picked && (
                     <span
                         className="weather-strip__picked"

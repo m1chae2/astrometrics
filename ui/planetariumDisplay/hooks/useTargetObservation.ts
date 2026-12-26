@@ -29,7 +29,7 @@ interface TargetObservationOptions {
    * place of the shown name, which may be a common name such as "Hercules Globular Cluster".
    */
   libraryId?: string;
-  /** Whether to read the target's open observation, to tell if it is added already. */
+  /** Whether to read the target's open observation, to tell if it is planned already. */
   watchesList?: boolean;
 }
 
@@ -52,7 +52,7 @@ function readOpen(target: string) {
  * @param targetName The chosen target's name, or null when none is chosen.
  * @param isLibraryTarget Whether the target is already in the library (only changes the toast words).
  * @param options The library id, and whether to watch for an open observation.
- * @returns The two actions, whether the target is added, the working flag, and the refusal text with
+ * @returns The two actions, whether an observation of the target is planned, the working flag, and the refusal text with
  *   its dismiss function.
  */
 export function useTargetObservation(
@@ -73,7 +73,8 @@ export function useTargetObservation(
     queryFn: () => readOpen(backendName as string),
     enabled: watchesList && backendName !== null,
   });
-  const isAdded = (open?.length ?? 0) > 0;
+  // A suggestion is the app's idea, not the user's plan.
+  const isPlanned = (open ?? []).some((observation) => observation.status !== 'suggested');
 
   /** Finds the target's open observation, or plans it. Throws what the backend refuses with. */
   const ensureObservation = useCallback(async (target: string): Promise<EnsuredObservation> => {
@@ -86,15 +87,23 @@ export function useTargetObservation(
     return { observation: created, wasCreated: true };
   }, [queryClient]);
 
-  /** Puts the target in the Observations list. One that has an open observation is left alone. */
+  /** Plans the target. A suggested observation becomes the planned one; a planned one is left alone. */
   const addObservation = useCallback(async (): Promise<void> => {
     if (targetName === null || backendName === null || isWorking || isAddingRef.current) return;
     isAddingRef.current = true;
     setIsWorking(true);
     setRefusal(null);
     try {
-      const { wasCreated } = await ensureObservation(backendName);
-      if (!wasCreated) {
+      const { observation, wasCreated } = await ensureObservation(backendName);
+      if (observation.status === 'suggested') {
+        await callBackend(
+          'plan:edit_observation',
+          { observation_id: observation.id, status: 'planned', expected_revision: observation.revision },
+          { silent: true },
+        );
+        void queryClient.invalidateQueries({ queryKey: OBSERVATIONS_QUERY_KEY });
+        toast.show(`Added ${targetName}`, 'success');
+      } else if (!wasCreated) {
         void queryClient.invalidateQueries({ queryKey: OBSERVATIONS_QUERY_KEY });
       } else if (isLibraryTarget) {
         toast.show(`Added ${targetName}`, 'success');
@@ -140,5 +149,5 @@ export function useTargetObservation(
 
   const dismissRefusal = useCallback(() => setRefusal(null), []);
 
-  return { isWorking, refusal, isAdded, addObservation, sendFraming, dismissRefusal };
+  return { isWorking, refusal, isPlanned, addObservation, sendFraming, dismissRefusal };
 }

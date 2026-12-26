@@ -27,6 +27,7 @@ import time
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
@@ -100,6 +101,7 @@ from wayfindinglib.observatory.control import hardware_operations, observing_run
 from wayfindinglib.observatory.performance.nights import performance_records
 from wayfindinglib.shared.frame_sharing import TargetFrameReader
 from wayfindinglib.shared.observation_reading import current_night
+from wayfindinglib.shared.sun_check import Visit, body_direction, targets_near_sun
 
 if TYPE_CHECKING:
     from wayfindinglib.models.planning.observation_schedule import ObservationSchedule
@@ -375,7 +377,7 @@ def _targets(
             left_out[target_id] = unusable[target_id]
             continue
         try:
-            position = hardware_operations.resolve_destination(context, target_id)
+            position = _position(context, target_id)
         except AstrometricsError as error:
             logger.info("%s has no position to send: %s", target_id, error.message)
             left_out[target_id] = "has no position"
@@ -417,6 +419,40 @@ def _targets(
             )
         )
     return targets, observation_ids, left_out, dark_files.merge_darks(darks)
+
+
+def _position(context: ControlContext, target_id: str) -> Any:
+    """Give where to send the telescope for a target.
+
+    Returns
+    -------
+    position : `SkyPosition`
+        The Sun, the Moon or a planet as it stands now, else the target's
+        stored position.
+    """
+    site = context.observer_location()
+    found = None if site is None else body_direction(site, target_id, datetime.now(UTC))
+    if found is None:
+        return hardware_operations.resolve_destination(context, target_id)
+    return SimpleNamespace(ra_deg=found[0], dec_deg=found[1])
+
+
+def _mount_at(context: ControlContext) -> tuple[float, float] | None:
+    """Give where the mount points, for the way to the first target.
+
+    Returns
+    -------
+    position : `tuple` [`float`, `float`] or `None`
+        ICRS degrees; `None` when the mount does not say.
+    """
+    try:
+        status = hardware_operations.mount_status(context)
+    except (AstrometricsError, OSError, RuntimeError, AttributeError) as error:
+        logger.debug("The mount's position could not be read: %s", error)
+        return None
+    if status.ra_deg is None or status.dec_deg is None:
+        return None
+    return status.ra_deg, status.dec_deg
 
 
 def _window(
@@ -634,6 +670,9 @@ def start(
             )
         if darks:
             ekos_shutter.say_covered(context, transport)
+        # A night of the Sun or the Moon alone keeps their pace.
+        if any(target.target_id.casefold() not in ("sun", "moon") for target in targets):
+            hardware_operations.follow_the_stars(context)
         _load_and_start(transport, list(files)[-1], len(targets))
         context.night_session.active = True
         if enabled is not None:
@@ -997,7 +1036,13 @@ def _clear_last_night(context: ControlContext, transport: DBusTransport, night: 
     memory.dropped = {}
 
 
-def start_night(context: ControlContext, plan: ObservationSchedule | Observation) -> ObservationRunResult:
+def start_night(
+    context: ControlContext,
+    plan: ObservationSchedule | Observation,
+    *,
+    in_daylight: bool = False,
+    solar_filter_attached: bool = False,
+) -> ObservationRunResult:
     """Start tonight's schedule; an observation given alone goes on it first.
 
     Parameters
@@ -1013,11 +1058,15 @@ def start_night(context: ControlContext, plan: ObservationSchedule | Observation
         As `run_night`.
     """
     if isinstance(plan, Observation):
-        plan = _put_on_tonight(context, plan)
-    return run_night(context, plan)
+        plan = _put_on_tonight(
+            context, plan, in_daylight=in_daylight, solar_filter_attached=solar_filter_attached
+        )
+    return run_night(context, plan, in_daylight=in_daylight, solar_filter_attached=solar_filter_attached)
 
 
-def _put_on_tonight(context: ControlContext, observation: Observation) -> ObservationSchedule:
+def _put_on_tonight(
+    context: ControlContext, observation: Observation, *, in_daylight: bool, solar_filter_attached: bool
+) -> ObservationSchedule:
     """Check that the night can start, then put an observation on it.
 
     Every check comes before anything is stored.
@@ -1046,6 +1095,21 @@ def _put_on_tonight(context: ControlContext, observation: Observation) -> Observ
         if context.observer_location() is None:
             require_observer_location(context.config)
         takes_light = any(row.frame_type == "LIGHT" for row in observation.plan.exposures)
+        length_s = sum(row.count * row.exposure_s for row in observation.plan.exposures)
+        near_sun = (
+            []
+            if solar_filter_attached or not takes_light
+            else targets_near_sun(
+                context.astrometrics,
+                context.observer_location(),
+                [Visit(observation.target_id, length_s)],
+                datetime.now(UTC),
+                _mount_at(context),
+            )
+        )
+        schedule_run.refuse_unconfirmed(
+            context.observer_location(), near_sun, in_daylight=in_daylight, takes_light=takes_light
+        )
         if takes_light and not hardware_operations.refresh_safety_assessment(context).permits_observing():
             raise ConflictError("The weather is not safe for observing.")
     if context.add_to_tonight is None:
@@ -1053,7 +1117,13 @@ def _put_on_tonight(context: ControlContext, observation: Observation) -> Observ
     return context.add_to_tonight(observation, is_going=is_going)
 
 
-def run_night(context: ControlContext, plan: ObservationSchedule | Observation) -> ObservationRunResult:
+def run_night(
+    context: ControlContext,
+    plan: ObservationSchedule | Observation,
+    *,
+    in_daylight: bool = False,
+    solar_filter_attached: bool = False,
+) -> ObservationRunResult:
     """Hand tonight's plan to the telescope, or take it with this app.
 
     Parameters
@@ -1088,9 +1158,37 @@ def run_night(context: ControlContext, plan: ObservationSchedule | Observation) 
         raise ConflictError("The telescope is taking pictures. Stop them, then press Start again.")
     reached = None if context.observing_run.is_going else _reach(context)
     if reached is None:
-        return schedule_run.run_observations(context, plan)
+        return schedule_run.run_observations(
+            context, plan, in_daylight=in_daylight, solar_filter_attached=solar_filter_attached
+        )
     transport, night = reached
     if night.is_active or darks_of(context, transport, night) is not None:
+        memory = context.night_session
+        # Only a pause that took place moves the mount again. Taking back a
+        # planned one moves nothing.
+        is_paused = night.capture_status != CAPTURE_PAUSE_PLANNED and (
+            night.capture_status == CAPTURE_PAUSED or night.status == SCHEDULER_PAUSED
+        )
+        # Only by day can a leave be missing, and at night nothing is read,
+        # because you wait for this answer.
+        if is_paused and schedule_run.sun_is_up(context.observer_location(), datetime.now(UTC)):
+            if transport.run([read_property(MOUNT, "parkStatus")])[0].value == _PARKED:
+                # A parked mount may have been uncovered since.
+                memory.solar_confirmed = memory.daylight_confirmed = False
+            run = schedule_run.ScheduleRun(
+                context.butler, context.astrometrics, plan, context.observer_location()
+            )
+            near_sun = (
+                [] if solar_filter_attached or memory.solar_confirmed else run.near_sun(_mount_at(context))
+            )
+            schedule_run.refuse_unconfirmed(
+                context.observer_location(),
+                near_sun,
+                in_daylight=in_daylight or memory.daylight_confirmed,
+                takes_light=run.takes_light(),
+            )
+        memory.solar_confirmed |= solar_filter_attached
+        memory.daylight_confirmed |= in_daylight
         return _go_on(context, transport, night, plan)
     run = schedule_run.ScheduleRun(
         context.butler,
@@ -1099,8 +1197,16 @@ def run_night(context: ControlContext, plan: ObservationSchedule | Observation) 
         context.observer_location(),
         context.active_telescope(),
         context.planned_night,
+        in_daylight=in_daylight,
     )
     run.check()
+    takes_light = run.takes_light()
+    near_sun = [] if solar_filter_attached or not takes_light else run.near_sun(_mount_at(context))
+    schedule_run.refuse_unconfirmed(
+        context.observer_location(), near_sun, in_daylight=in_daylight, takes_light=takes_light
+    )
+    context.night_session.solar_confirmed = solar_filter_attached
+    context.night_session.daylight_confirmed = in_daylight
     if run.too_late:
         # Refused before anything is cleared, connected or opened.
         state = run.state()
@@ -1125,6 +1231,8 @@ def run_night(context: ControlContext, plan: ObservationSchedule | Observation) 
             )
             return result.model_copy(update={"outcome": "skipped", "reason": _STOPPED_START})
         targets, run.started, left_out, darks = _targets(context, state)
+        if run.by_day:
+            targets = [plan_files.unaided(target) for target in targets]
         # Darks move nothing and need no sky.
         safe = not targets or hardware_operations.refresh_safety_assessment(context).permits_observing()
         if not safe:
@@ -1264,6 +1372,8 @@ def stop_night(context: ControlContext, park: bool = False) -> None:
     )
     context.night_session.ends += 1
     context.night_session.focus_message = None
+    # A confirmation is for the night it was given for.
+    context.night_session.solar_confirmed = context.night_session.daylight_confirmed = False
     close_watch(context)
     failure: AstrometricsError | None = None
     reached = None
@@ -1400,6 +1510,17 @@ def skip_target(context: ControlContext) -> None:
         if place != index and job.get("state") not in JOB_ENDED
     }
     skipped = str(plan_files.target_id_of(sequence))
+    if not context.night_session.solar_confirmed:
+        # The way to the next target is a new one.
+        visits = [Visit(str(plan_files.target_id_of(name)), 0.0) for name in sorted(keep)]
+        near_sun = targets_near_sun(
+            context.astrometrics, context.observer_location(), visits, datetime.now(UTC), _mount_at(context)
+        )
+        if near_sun:
+            raise ConflictError(
+                "The next target is at or near the Sun. Stop, then start again with the solar filter.",
+                details={"solarFilter": True, "nearSun": near_sun},
+            )
     keep_counts(context, night)
     if not keep:
         _store_skip(context, skipped, night.current or {})

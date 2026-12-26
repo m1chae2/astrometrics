@@ -26,7 +26,7 @@ import { GuidingSample } from '../../common/types/backendTypes';
 import { TimeSeriesPlot } from '../../common/components/plotting/TimeSeriesPlot';
 import { readThemeToken } from '../../common/utils/themeToken';
 import { ScatterPlot } from '../../common/components/plotting/ScatterPlot';
-import { GuidingNightSummaryView } from './GuidingNightSummaryView';
+import { GuidingNightFigures, GuidingNightSummaryView, nightTitle } from './GuidingNightSummaryView';
 import { useObservatoryNight } from '../ObservatoryNightContext';
 import { useOptionalAstrometrics } from '../../common/context/AstrometricsContext';
 // Styles handled by panels.css
@@ -216,6 +216,9 @@ export const GuidingTrendsPlot: React.FC<GuidingStatusProps> = ({ history }) => 
         return [-padded, padded];
     }, [slicedHistory]);
 
+    // The night drawn as a chart in place of the live plot, if any.
+    const shownNight = !isLive ? nightId : showLastNight ? lastGuidedNight.night : null;
+
     const headerControls = (
         <span className="guiding-trends__controls">
             {isLive && stateWord !== null && (
@@ -270,14 +273,17 @@ export const GuidingTrendsPlot: React.FC<GuidingStatusProps> = ({ history }) => 
 
     return (
         <SectionPanel
-            title={showLastNight ? `Last night with guiding: ${lastGuidedNight.night}` : 'Guiding Trends'}
+            title={shownNight === null ? 'Guiding Trends' : nightTitle(shownNight)}
             className="observatory-guiding-trends"
-            headerContent={headerControls}
+            headerContent={shownNight === null ? headerControls : (
+                <>
+                    {headerControls}
+                    <GuidingNightFigures nightId={shownNight} />
+                </>
+            )}
         >
-            {!isLive && nightId !== null ? (
-                <GuidingNightSummaryView nightId={nightId} />
-            ) : showLastNight ? (
-                <GuidingNightSummaryView nightId={lastGuidedNight.night} />
+            {shownNight !== null ? (
+                <GuidingNightSummaryView nightId={shownNight} />
             ) : (
             <div id="guiding-trends-plot" className="guiding-status__plot guiding-status__plot--trends">
                 {slicedHistory.length === 0 ? (

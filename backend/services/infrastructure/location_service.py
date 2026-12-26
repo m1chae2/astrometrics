@@ -76,16 +76,25 @@ class LocationService:
         self._ask_computer = ask_computer
         self._is_offline = is_offline
 
-    def is_available(self) -> bool:
-        """Say whether a position can be asked for at all. It asks for none.
+    def is_available(self) -> dict[str, Any]:
+        """Say whether a position can be asked for, and if not, why.
+
+        It asks for no position. It only looks whether the computer has the
+        service at all, which sends nothing off the computer.
 
         Returns
         -------
-        is_available : `bool`
-            `True` with a location service on this computer, in a launch
-            that may send something off it.
+        result : `dict`
+            ``available``, and ``reason``: `None` when available,
+            ``"no_service"`` when the computer has no location service, or
+            ``"offline"`` when it has one that this launch (the simulator)
+            does not ask.
         """
-        return not self._is_offline() and bool(self._ask_computer("check").get("available"))
+        if not self._ask_computer("check").get("available"):
+            return {"available": False, "reason": "no_service"}
+        if self._is_offline():
+            return {"available": False, "reason": "offline"}
+        return {"available": True, "reason": None}
 
     def locate(self) -> dict[str, Any]:
         """Find the position now.

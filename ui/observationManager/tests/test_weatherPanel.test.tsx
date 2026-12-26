@@ -4,7 +4,7 @@
  */
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { WeatherPanel } from '../WeatherPanel';
 import { moonWords } from '../MoonLine';
@@ -61,6 +61,25 @@ describe('WeatherPanel', () => {
         const outline = screen.getByTestId('picked-hours');
         expect(outline.style.left).toBe('15.625%');
         expect(outline.style.width).toBe('9.375%');
+    });
+
+    it('marks the present time, moves it each minute, and only within the hours shown', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        try {
+            vi.setSystemTime(new Date(2026, 0, 1, 18, 0));
+            show(night(4, 16));
+            await screen.findByRole('list', { name: 'Cloud by hour' });
+            const line = screen.getByTestId('present-time');
+            expect(line.style.left).toBe('12.5%');
+            expect(line).toHaveAttribute('aria-hidden', 'true');
+            await act(async () => { await vi.advanceTimersByTimeAsync(60 * 60 * 1000); });
+            expect(parseFloat(screen.getByTestId('present-time').style.left)).toBeCloseTo(18.75, 1);
+            vi.setSystemTime(new Date(2026, 0, 2, 9, 0));
+            await act(async () => { await vi.advanceTimersByTimeAsync(60 * 1000); });
+            expect(screen.queryByTestId('present-time')).toBeNull();
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('says only that there is no forecast', async () => {

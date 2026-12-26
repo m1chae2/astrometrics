@@ -2,9 +2,10 @@
  * @file TargetSlewRow.tsx
  * @description The row at the top of the Mount tab: pick a target from the library, then slew to it.
  * The picked target is the app's shared target, so Start Alignment and the other displays use it too.
+ * The choices are what the mount would take now; they hold still while the list is open.
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { Button } from '../../common/components/Button';
 import { PopoverSelect, type PopoverSelectOption } from '../../common/components/PopoverSelect';
 import { targetListId, type TargetListEntry } from '../../common/hooks/targetListFiltering';
@@ -52,27 +53,36 @@ export function targetOptions(targets: readonly (TargetListEntry | string)[], se
  */
 export const TargetSlewRow: React.FC<TargetSlewRowProps> = ({
     options, selectedId, onSelect, onSlew, disabled, disabledReason,
-}) => (
-    <div className="target-slew-row">
-        <PopoverSelect
-            label="Target"
-            options={options}
-            selectedId={selectedId}
-            onSelect={(id) => { if (id) onSelect(id); }}
-            placeholder="Choose a target"
-            size="compact"
-            searchable
-            fill
-        />
-        <CommandGate disabled={disabled} reason={disabledReason} className="command-gate--inline">
-            <Button
-                variant="primary"
-                size="small"
-                disabled={disabled || !selectedId}
-                onClick={() => { if (selectedId) void onSlew(selectedId); }}
-            >
-                Slew to Target
-            </Button>
-        </CommandGate>
-    </div>
-);
+}) => {
+    // A list that changes under the pointer would make the wrong target easy to hit.
+    const [isOpen, setIsOpen] = useState(false);
+    const [shown, setShown] = useState(options);
+    if (!isOpen && shown !== options) setShown(options);
+    // A picked target that is not offered is not slewed to.
+    const offeredId = shown.some((option) => option.id === selectedId) ? selectedId : null;
+    return (
+        <div className="target-slew-row">
+            <PopoverSelect
+                label="Target"
+                options={shown}
+                onOpenChange={setIsOpen}
+                selectedId={offeredId}
+                onSelect={(id) => { if (id) onSelect(id); }}
+                placeholder="Choose a target"
+                size="compact"
+                searchable
+                fill
+            />
+            <CommandGate disabled={disabled} reason={disabledReason} className="command-gate--inline">
+                <Button
+                    variant="primary"
+                    size="small"
+                    disabled={disabled || !offeredId}
+                    onClick={() => (offeredId ? onSlew(offeredId) : false)}
+                >
+                    Slew to Target
+                </Button>
+            </CommandGate>
+        </div>
+    );
+};

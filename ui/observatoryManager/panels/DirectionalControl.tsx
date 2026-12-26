@@ -9,7 +9,8 @@ export const SLEW_RATES = ['Slowest', 'Slow', 'Fast', 'Fastest'] as const;
 export const DEFAULT_SLEW_RATE = 2;
 
 export interface DirectionalControlProps {
-    onStop: () => void;
+    /** Stops the mount. Give back the command's promise, so STOP shows that it is under way. */
+    onStop: () => unknown;
     onStartMove: (direction: string) => void;
     onStopMove: (direction: string) => void;
     onSetSlewRate: (rate: number) => void;
@@ -159,13 +160,14 @@ export const DirectionalControl: React.FC<DirectionalControlProps> = ({
                     variant="ghost"
                     id="btn-manual-stop"
                     className="navigator__stop"
+                    repeatable
                     disabled={stopDisabled}
                     aria-disabled={stopDisabled}
                     onClick={() => {
-                        if (stopDisabled) return;
+                        if (stopDisabled) return false;
                         activeDirectionRef.current = null;
                         setActiveDirection(null);
-                        onStop();
+                        return onStop();
                     }}
                 >
                     STOP

@@ -108,7 +108,9 @@ class IndiMountDriver(MountDriver):
         """
         return await asyncio.to_thread(self._session.is_mount_slewing)
 
-    async def slew(self, ra: float, dec: float) -> bool:
+    async def slew(
+        self, ra: float, dec: float, *, solar_filter: bool = False, track_mode: str = "SIDEREAL"
+    ) -> bool:
         """Slew the mount, per `MountDriver.slew`.
 
         Returns
@@ -116,7 +118,9 @@ class IndiMountDriver(MountDriver):
         success : `bool`
             Whether the slew command was issued successfully.
         """
-        return await asyncio.to_thread(self._session.slew, ra, dec)
+        return await asyncio.to_thread(
+            self._session.slew, ra, dec, solar_filter=solar_filter, track_mode=track_mode
+        )
 
     async def sync(self, ra: float, dec: float) -> bool:
         """Sync the mount, per `MountDriver.sync`.
@@ -169,6 +173,16 @@ class IndiMountDriver(MountDriver):
             Whether the tracking command was issued successfully.
         """
         return await asyncio.to_thread(self._session.set_tracking, enabled)
+
+    async def follow_the_stars(self) -> bool:
+        """Follow the stars, per `MountDriver.follow_the_stars`.
+
+        Returns
+        -------
+        success : `bool`
+            `False` when the mount kept another pace.
+        """
+        return await asyncio.to_thread(self._session.follow_the_stars)
 
     async def abort_motion(self) -> bool:
         """Abort mount motion, per `MountDriver.abort_motion`.

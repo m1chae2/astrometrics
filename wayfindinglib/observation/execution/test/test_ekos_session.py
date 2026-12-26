@@ -55,7 +55,7 @@ from wayfindinglib.observation.execution import (
     night_reading,
     schedule_run,
 )
-from wayfindinglib.observation.planning import observation_records
+from wayfindinglib.observation.planning import observation_records, planning_context
 from wayfindinglib.observation.planning.schedule_records import add_to_tonight
 from wayfindinglib.observatory.control import (
     hardware_operations,
@@ -64,6 +64,7 @@ from wayfindinglib.observatory.control import (
     remote_transfer_tasks,
 )
 from wayfindinglib.observatory.performance.nights import performance_records
+from wayfindinglib.shared import sun_check
 from wayfindinglib.shared.observation_reading import current_night
 from wayfindinglib.shared.remaining_time import TelescopeNight, with_telescope
 from wayfindinglib.shared.test.frame_library_helpers import FakeLibrary, make_frame
@@ -397,6 +398,12 @@ class Rig:
         self.wheel: list[str] | None = list(SIMULATOR_WHEEL)
         monkeypatch.setattr(hardware_operations, "filter_names", self._names)
         self.parks: list[bool] = []
+        self.paces: list[str] = []
+        monkeypatch.setattr(
+            hardware_operations,
+            "follow_the_stars",
+            lambda context: self.paces.append("Scheduler.start" in self.ekos.log),
+        )
         self.low: set[str] = set()
         self.dusk: datetime | None = None
         monkeypatch.setattr(schedule_run, "_darkness", lambda *_: (self.dusk, ""))
@@ -2819,21 +2826,151 @@ def test_darks_are_still_taken_when_no_picture_is_in_time(rig: Rig, monkeypatch:
     assert rig.ekos.jobs == []
 
 
-def test_the_dark_of_a_start_is_that_of_the_plans_night() -> None:
-    """After dawn the night has not changed, so its dark has not either."""
-    site = {"latitude": 40.0, "longitude": -105.0, "elevation": 1600.0}
+@pytest.mark.parametrize("hour", [2, 9, 14, 21])
+@pytest.mark.parametrize("zone", ["UTC", "America/Denver", "Pacific/Auckland"])
+def test_the_cards_and_a_start_have_the_same_dark(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, zone: str, hour: int
+) -> None:
+    """Also on a computer in another zone than the telescope, at any hour."""
+    monkeypatch.setenv("TZ", zone)
+    time.tzset()
+    now = datetime(2026, 12, 26, hour, 54, tzinfo=UTC)
+    monkeypatch.setattr(planning_context, "utc_now", lambda: now)
+    try:
+        cards = rig.planner.schedules.get(current_night(now))
+        dusk, _note = _REAL_DARKNESS(None, cards)
+    finally:
+        monkeypatch.delenv("TZ")
+        time.tzset()
 
-    dusk, _note = _REAL_DARKNESS(site, "2026-12-25")
-
-    assert dusk is not None and dusk.date().isoformat() == "2026-12-26" and dusk.hour == 1
+    assert dusk == cards.dark_start_at is not None
 
 
-def test_the_cards_and_a_start_have_the_same_dark_for_the_coming_evening(rig: Rig) -> None:
-    """From noon on both speak of the night that begins that evening."""
-    night = current_night(datetime(2026, 12, 26, 21, 0, tzinfo=UTC))
-    cards = rig.planner.schedules.get(night)
+def _day(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Put the Sun above the horizon for the start."""
+    monkeypatch.setattr(schedule_run, "sun_is_up", lambda *_: True)
 
-    dusk, _note = _REAL_DARKNESS({"latitude": 39.7392, "longitude": -104.9903, "elevation": 1600.0}, night)
 
-    assert night == "2026-12-26"
-    assert abs((cards.dark_start_at - dusk).total_seconds()) < 600
+@pytest.mark.parametrize("alone", [False, True], ids=["a schedule", "one observation"])
+def test_a_start_by_day_is_refused_and_told_apart(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, alone: bool
+) -> None:
+    """Nothing is stored or sent, and nothing waits for the evening."""
+    plan = rig.tonight()
+    if alone:
+        plan = rig.planner.observations.create(
+            rig.library.targets.get("M 106"),
+            [ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=60.0, count=5)],
+        )
+    _day(monkeypatch)
+    rig.ekos.log.clear()
+
+    with pytest.raises(ConflictError) as refusal:
+        rig.observatory.start(plan)
+
+    assert (str(refusal.value), refusal.value.details) == (schedule_run.SUN_IS_UP, {"daylight": True})
+    assert rig.ekos.files == {}
+    assert not [call for call in rig.ekos.log if call.startswith(("Scheduler.", "Ekos.", "INDI."))]
+    if alone:
+        assert rig.planner.observations.get(plan.id).night is None
+
+
+def test_a_start_in_daylight_only_tracks_and_waits_for_no_dark(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every target goes now, with nothing that needs stars."""
+    later = datetime.now(UTC) + timedelta(hours=6)
+    rig.dusk = later
+    tonight = rig.tonight()
+    _day(monkeypatch)
+    _forecast(rig, -0.1, {})
+    monkeypatch.setattr(schedule_run, "_darkness", lambda *_: (later, ""))
+
+    result = rig.observatory.start(tonight, in_daylight=True)
+
+    assert result.outcome == "ran"
+    assert [job["name"] for job in rig.ekos.jobs] == ["M 106", "M 57"]
+    schedule = next(text for path, text in rig.ekos.files.items() if path.endswith(".esl"))
+    assert schedule.count("<Steps><Step>Track</Step></Steps>") == 2
+    assert "Guide" not in schedule and "Focus" not in schedule and ">At</Condition>" not in schedule
+    assert not [path for path in rig.ekos.files if path.endswith("-wait.sh")]
+
+
+def test_in_daylight_changes_nothing_after_dark(rig: Rig) -> None:
+    """The leave counts only while the Sun is up."""
+    rig.observatory.start(rig.tonight(), in_daylight=True)
+
+    schedule = next(text for path, text in rig.ekos.files.items() if path.endswith(".esl"))
+    assert "Guide" in schedule
+
+
+def _near(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Put every target near the Sun, as the astronomy layer would say."""
+    monkeypatch.setattr(sun_check, "too_near_sun", lambda *_: True)
+    # The stand-in library's targets hold no position.
+    monkeypatch.setattr(sun_check, "body_direction", lambda *_: (10.0, 20.0))
+
+
+def test_a_start_near_the_sun_asks_once_for_both_leaves(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nothing is sent, and no target is left out without a word."""
+    tonight = rig.tonight()
+    _day(monkeypatch)
+    _near(monkeypatch)
+
+    with pytest.raises(ConflictError) as refusal:
+        rig.observatory.start(tonight)
+
+    assert str(refusal.value) == schedule_run.NEAR_THE_SUN
+    assert refusal.value.details == {"daylight": True, "solarFilter": True, "nearSun": ["M 106", "M 57"]}
+    assert rig.ekos.files == {}
+
+
+def test_with_a_solar_filter_everything_is_sent(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The check is the filter's place, so nothing is left out."""
+    tonight = rig.tonight()
+    _day(monkeypatch)
+    _near(monkeypatch)
+
+    result = rig.observatory.start(tonight, in_daylight=True, solar_filter_attached=True)
+
+    assert result.outcome == "ran"
+    assert [job["name"] for job in rig.ekos.jobs] == ["M 106", "M 57"]
+    rig.observatory.skip()
+    assert [job["name"] for job in rig.ekos.jobs] == ["M 57"]
+
+
+def test_the_moon_is_sent_where_it_stands(rig: Rig) -> None:
+    """A body of the solar system has no stored position."""
+    position = ekos_session._position(rig.observatory._context, "Moon")
+
+    assert 0.0 <= position.ra_deg < 360.0 and -30.0 < position.dec_deg < 30.0
+
+
+@pytest.mark.parametrize("is_planned", [True, False], ids=["a planned pause", "paused"])
+def test_going_on_by_day_asks_only_when_the_mount_will_move(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, is_planned: bool
+) -> None:
+    """A pause that took place is gone on with only when confirmed."""
+    tonight = rig.tonight()
+    rig.observatory.start(tonight)
+    rig.observatory.pause()
+    if not is_planned:
+        rig.ekos.capture = 4
+    _day(monkeypatch)
+
+    if is_planned:
+        rig.observatory.start(tonight)
+    else:
+        with pytest.raises(ConflictError) as refusal:
+            rig.observatory.start(tonight)
+        assert refusal.value.details == {"daylight": True}
+        rig.observatory.start(tonight, in_daylight=True)
+
+    assert rig.state().state == "running"
+
+
+def test_the_mount_follows_the_stars_again_before_ekos_takes_over(rig: Rig) -> None:
+    """After a look at the Sun or the Moon it would keep their pace."""
+    rig.observatory.start(rig.tonight())
+
+    assert rig.paces == [False]

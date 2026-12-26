@@ -213,7 +213,7 @@ export interface ActionRegistry {
     // Equipment Configuration
     "observatory:list_cameras": { payload: Record<string, never>; response: EquipmentCameraProfile[] };
     "observatory:get_equipment_configuration": { payload: Record<string, never>; response: EquipmentConfigurationResult | null };
-    "telescope:slew_target": { payload: { target_name: string }; response: boolean };
+    "telescope:slew_target": { payload: { target_name: string; solar_filter_attached?: boolean }; response: boolean };
     "observatory:list_configurations": { payload: Record<string, never>; response: ObservatoryConfigurationChoices };
     "observatory:set_default_configuration": { payload: { configuration_id: string }; response: boolean };
     "observatory:set_active_camera": { payload: { camera_name: string }; response: boolean };
@@ -238,7 +238,7 @@ export interface ActionRegistry {
     "system:catalog_status": { payload: Record<string, never>; response: OfflineCatalogReport };
     "system:health": { payload: Record<string, never>; response: SystemHealth };
     "system:static_mounts": { payload: Record<string, never>; response: StaticMount[] };
-    "system:can_locate": { payload: Record<string, never>; response: boolean };
+    "system:can_locate": { payload: Record<string, never>; response: { available: boolean; reason: 'offline' | 'no_service' | null } };
     "system:locate": { payload: Record<string, never>; response: { found: boolean; latitude?: number; longitude?: number; elevation?: number } };
     "system:get_config": { payload: Record<string, never>; response: Record<string, Record<string, any>> };
     "system:save_config": { payload: { config: Record<string, Record<string, any>> }; response: boolean };
@@ -250,7 +250,7 @@ export interface ActionRegistry {
 
     // Telescope
     "telescope:status": { payload: Record<string, never>; response: TelescopeStatus };
-    "telescope:slew_coordinates": { payload: { ra: number; dec: number }; response: boolean };
+    "telescope:slew_coordinates": { payload: { ra: number; dec: number; solar_filter_attached?: boolean }; response: boolean };
     "telescope:park": { payload: Record<string, never>; response: boolean };
     "telescope:unpark": { payload: Record<string, never>; response: boolean };
     "telescope:set_tracking": { payload: { enabled: boolean }; response: boolean };
@@ -376,7 +376,7 @@ export interface ActionRegistry {
     "mosaic:preview": { payload: { center_ra: number; center_dec: number; grid: any; rotation_deg?: number }; response: MosaicPanel[] };
 
     // The observing session, the run of tonight's package
-    "sequencer:begin": { payload: Record<string, never>; response: SessionState };
+    "sequencer:begin": { payload: { in_daylight?: boolean; solar_filter_attached?: boolean }; response: SessionState };
     "sequencer:pause": { payload: Record<string, never>; response: SessionState };
     "sequencer:skip": { payload: { target_id?: string }; response: SessionState };
     "sequencer:stop": { payload: { park: boolean }; response: SessionState };
@@ -640,6 +640,8 @@ export interface CallBackendOptions {
      * When true, does not emit a toast notification on timeout or error (useful for background polling).
      */
     silent?: boolean;
+    /** Says which refusals the caller handles itself, by asking the user: they get no toast. */
+    silentWhen?: (error: BackendError) => boolean;
     /**
      * Maximum number of automatic retries on transient network/timeout failure.
      * Defaults to 1 for idempotent read actions, 0 for mutating commands.
@@ -895,7 +897,7 @@ async function callBackendInternal<A extends keyof ActionRegistry>(
                 // So is any error the backend marks as a status (`report: 'status'`).
                 const isUnavailableRead = isIdempotent && error.code === 'external_service';
                 const isStatus = error.report === 'status';
-                if (!quiet && !isUnavailableRead && !isStatus) {
+                if (!quiet && !isUnavailableRead && !isStatus && !options?.silentWhen?.(error)) {
                     const presentation = presentBackendError(error);
                     emitToast(presentation.text, presentation.kind, `API:${action}`);
                 }

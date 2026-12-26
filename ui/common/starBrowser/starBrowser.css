@@ -1,0 +1,76 @@
+/* The star browser column (StarBrowserColumn), on the Planetarium and the Astronomy Manager. */
+
+/* The "Above horizon" box in the Filter Targets title row. The
+   title row is bold and white; the box's label uses the plain small dim text
+   of other header controls (as in the Observatory Manager's guiding panel). */
+.star-browser__horizon-filter {
+  display: inline-flex;
+  align-items: center;
+  font-weight: normal;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+/* Drill-in left column: level 1 (targets or classes) and level 2 (the picked
+   entry's stars) are stacked in one clipped box, each exactly the box's size.
+   Showing level 2 slides level 1 out to the left (-100%) and level 2 in from
+   the right (from 100% to 0), with the same timing as the Framing panel's
+   fold. The panes are placed absolutely, so they never widen the column. */
+.star-browser__drill {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  /* clip (where supported) also stops focus or find-in-page from scrolling the box sideways. */
+  overflow: clip;
+}
+
+.star-browser__drill-track {
+  position: absolute;
+  inset: 0;
+}
+
+.star-browser__drill-pane {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  transform: translateX(0);
+  transition: transform var(--motion-duration-panel) var(--motion-ease-panel);
+}
+
+.star-browser__drill-pane--level-two {
+  transform: translateX(100%);
+}
+
+/* Level 2's box takes the focus after a mouse pick only so Escape works; it is not a control, so it shows no ring. */
+.star-browser__drill-pane--level-two:focus {
+  outline: none;
+}
+
+.star-browser__drill-track--level-two > .star-browser__drill-pane--level-one {
+  transform: translateX(-100%);
+}
+
+.star-browser__drill-track--level-two > .star-browser__drill-pane--level-two {
+  transform: translateX(0);
+}
+
+/* Each level's list fills the whole pane: the column's full width and height. */
+.manager.star-browser__level-list {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .star-browser__drill-pane {
+    transition: none;
+  }
+}

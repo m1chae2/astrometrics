@@ -1,29 +1,26 @@
 /**
  * @module cardFacts
- * @fileoverview Writes the short plain lines of the Planetarium's information card: when an object is up,
- * how much picture time the library keeps of a target, and when it was last taken.
+ * @fileoverview Works out what the Planetarium's information card shows: when an object is up, and the
+ * pictures the library keeps of a target, by filter and exposure time.
  */
 
-/** The fields of a kept frame these lines read. */
+/** The fields of a kept frame the card reads. */
 export interface KeptFrame {
   /** Short filter name such as "L" or "SPEC", or "None" for no filter. */
   filter?: string;
   /** How long the frame was exposed, in seconds. */
   exposureS?: number;
-  /** When it was taken, as local "YYYY-MM-DD HH:MM:SS", or empty when not known. */
-  date?: string;
 }
 
-/** The exposure time the library keeps through one filter. */
-export interface FilterTime {
+/** The kept pictures of one filter and one exposure time: a row of the card's table. */
+export interface PictureRow {
   /** The filter's name as shown. */
   filter: string;
-  /** Total seconds. */
-  seconds: number;
+  /** How long each picture was exposed, in seconds. */
+  exposureS: number;
+  /** How many pictures there are. */
+  count: number;
 }
-
-/** More filters than this are shown as one total on the card; Details lists them all. */
-export const MAX_FILTERS_ON_LINE = 3;
 
 /**
  * Writes a length of exposure time, such as "25 min" or "1 h 10 min".
@@ -42,54 +39,24 @@ export function exposureText(seconds: number): string {
 }
 
 /**
- * Adds up the exposure time of each filter, in the order the filters first appear.
+ * Counts the pictures of each filter and exposure time. The filters are in the order they first
+ * appear, the longest exposure first within one.
  *
  * @param frames The kept frames.
- * @returns One entry per filter. A frame with no filter is counted under "No filter".
+ * @returns The rows. A frame with no filter is counted under "No filter".
  */
-export function timePerFilter(frames: KeptFrame[]): FilterTime[] {
-  const totals = new Map<string, number>();
+export function pictureRows(frames: KeptFrame[]): PictureRow[] {
+  const byFilter = new Map<string, Map<number, number>>();
   for (const frame of frames) {
     const filter = !frame.filter || frame.filter === 'None' ? 'No filter' : frame.filter;
-    totals.set(filter, (totals.get(filter) ?? 0) + (frame.exposureS || 0));
+    const exposureS = Number((frame.exposureS || 0).toFixed(2));
+    const counts = byFilter.get(filter) ?? new Map<number, number>();
+    counts.set(exposureS, (counts.get(exposureS) ?? 0) + 1);
+    byFilter.set(filter, counts);
   }
-  return Array.from(totals, ([filter, seconds]) => ({ filter, seconds }));
-}
-
-/**
- * Writes the month of the newest frame, such as "Oct 2026".
- *
- * @param frames The kept frames.
- * @returns The month and year, or null when no frame has a date.
- */
-export function lastImagedText(frames: KeptFrame[]): string | null {
-  const newest = frames.reduce((latest, frame) => ((frame.date ?? '') > latest ? frame.date ?? '' : latest), '');
-  const parts = /^(\d{4})-(\d{2})/.exec(newest);
-  if (!parts) return null;
-  return new Date(Number(parts[1]), Number(parts[2]) - 1, 1)
-    .toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
-}
-
-/**
- * Writes the card's pictures line: the time per filter and the month of the last picture.
- *
- * @param frames The kept frames of the target.
- * @returns Text such as "L 25 min, Ha 1 h 10 min · Oct 2026", or "No pictures yet".
- */
-export function picturesText(frames: KeptFrame[]): string {
-  if (frames.length === 0) return 'No pictures yet';
-  const times = timePerFilter(frames);
-  const total = times.reduce((sum, time) => sum + time.seconds, 0);
-  let amount: string;
-  if (times.length > MAX_FILTERS_ON_LINE) {
-    amount = `${times.length} filters, ${exposureText(total)}`;
-  } else if (times.length === 1 && times[0]?.filter === 'No filter') {
-    amount = exposureText(total);
-  } else {
-    amount = times.map((time) => `${time.filter} ${exposureText(time.seconds)}`).join(', ');
-  }
-  const month = lastImagedText(frames);
-  return month ? `${amount} · ${month}` : amount;
+  return Array.from(byFilter).flatMap(([filter, counts]) => (
+    Array.from(counts, ([exposureS, count]) => ({ filter, exposureS, count })).sort((a, b) => b.exposureS - a.exposureS)
+  ));
 }
 
 /**

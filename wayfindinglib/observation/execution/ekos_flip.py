@@ -2,8 +2,9 @@
 
 Description: Two options of KStars say whether the mount changes sides, and
 how many degrees past the meridian. The plan, the cards and the phone show
-the flip, so they must use the telescope's own numbers. This module only
-reads them; it never changes them.
+the flip, so they must use the telescope's own numbers. The filter wheel's
+names are read at the same time, for planning with the telescope off. This
+module only reads; it never changes anything at the telescope.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from wayfindinglib.data_access.telescope_options import FlipOption, read_flip_option, write_flip_option
 from wayfindinglib.drivers.ekos.dbus_client import Call, DBusTransport
+from wayfindinglib.observatory.control import hardware_operations
 
 if TYPE_CHECKING:
     from wayfindinglib.observatory.control.context import ControlContext
@@ -53,6 +55,7 @@ def note_flip_option(context: ControlContext, transport: DBusTransport) -> None:
         Call("org.kde.kstars", "/KStars", "org.kde.kstars", "getOption", "s", (name,)) for name in _OPTIONS
     ])
     memory.flip_read_at = now
+    hardware_operations.read_filter_names(context)
     number = offset.value
     if not isinstance(is_on.value, bool) or isinstance(number, bool) or not isinstance(number, int | float):
         logger.debug("KStars did not say when it flips the mount: %s %s", is_on.error, offset.error)

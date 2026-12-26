@@ -25,6 +25,11 @@
   -webkit-app-region: drag;
 }
 
+/* While a menu is open, a click here closes it instead of moving the window (useDismissOnOutsidePress). */
+[data-menu-open] .header {
+  -webkit-app-region: no-drag;
+}
+
 /* Ensure interactive controls inside the header remain clickable */
 .header button,
 .header input,
@@ -999,4 +1004,17 @@
 
 .settings__row-control [aria-invalid="true"] {
   border-color: var(--danger-red);
+}
+
+/* The button that fills in the location, and the note beside it when it is off. */
+.settings__locate {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.settings__locate-note {
+  font-size: var(--small-font-size);
+  color: var(--text-muted);
 }

@@ -76,7 +76,9 @@ class MountDriver(ProtocolDriver):
         return False
 
     @abc.abstractmethod
-    async def slew(self, ra: float, dec: float) -> bool:
+    async def slew(
+        self, ra: float, dec: float, *, solar_filter: bool = False, track_mode: str = "SIDEREAL"
+    ) -> bool:
         """Command the mount to slew to coordinates.
 
         Parameters
@@ -85,6 +87,13 @@ class MountDriver(ProtocolDriver):
             Right Ascension in hours, in the current-epoch frame (JNow).
         dec : `float`
             Declination in degrees, in the current-epoch frame (JNow).
+        solar_filter : `bool`, optional
+            Whether the person confirmed, for this slew, that a solar filter
+            is attached. Without it a slew near the Sun is refused.
+        track_mode : `str`, optional
+            How to follow the target: ``"SIDEREAL"`` for the stars,
+            ``"SOLAR"`` or ``"LUNAR"``. A mount without that mode keeps the
+            one it has.
 
         Returns
         -------
@@ -150,6 +159,17 @@ class MountDriver(ProtocolDriver):
         -------
         success : `bool`
             Whether the tracking command was issued successfully.
+        """
+
+    @abc.abstractmethod
+    async def follow_the_stars(self) -> bool:
+        """Set the pace of tracking to that of the stars, if it is another.
+
+        Returns
+        -------
+        success : `bool`
+            `True` also for a mount that knows only one pace. `False` when
+            the mount kept the pace of the Sun or the Moon.
         """
 
     @abc.abstractmethod

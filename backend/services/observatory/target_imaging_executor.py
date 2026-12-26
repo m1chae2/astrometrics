@@ -110,6 +110,59 @@ def _is_left_out(observation: Any) -> bool:
     )
 
 
+def _is_day(schedule: Any) -> bool:
+    """Say whether the Sun is up, by the times of the night shown.
+
+    Parameters
+    ----------
+    schedule : `ObservationSchedule` or `None`
+        Tonight's schedule, with its sunset and sunrise.
+
+    Returns
+    -------
+    is_day : `bool`
+        `True` before that night's sunset and after its sunrise; `False`
+        when the times are not known.
+    """
+    sunset = getattr(schedule, "sunset_utc", None)
+    sunrise = getattr(schedule, "sunrise_utc", None)
+    now = datetime.now(UTC)
+    return (sunset is not None and now < sunset) or (sunrise is not None and now >= sunrise)
+
+
+def _start_leaves(
+    observations: list[Any], schedule: Any, is_offered: bool, given: frozenset[str] = frozenset()
+) -> dict[str, Any]:
+    """Say which confirmations a Start needs, so that apps ask before sending.
+
+    Parameters
+    ----------
+    observations : `list` [`Observation`]
+        Tonight's observations.
+    schedule : `ObservationSchedule` or `None`
+        Tonight's schedule.
+    is_offered : `bool`
+        Whether a Start that moves the mount is offered.
+    given : `frozenset` [`str`], optional
+        The confirmations already given for the paused night.
+
+    Returns
+    -------
+    leaves : `dict`
+        The ``start_*`` fields of `SessionState`.
+    """
+    # Darks alone move nothing, so they need no confirmation.
+    lights = [item for item in observations if is_offered and _frames_left(item) and not _is_darks_only(item)]
+    near = [item.target_id for item in lights if getattr(item, "problem_kind", None) == "near_sun"]
+    if "solar_filter_attached" in given:
+        near = []
+    return {
+        "start_needs_daylight": bool(lights) and "in_daylight" not in given and _is_day(schedule),
+        "start_needs_solar_filter": bool(near),
+        "start_near_sun": list(dict.fromkeys(near)),
+    }
+
+
 def _has_work_in_time(observations: list[Any], schedule: Any) -> bool:
     """Say whether a start would find something it can still take.
 
@@ -128,7 +181,8 @@ def _has_work_in_time(observations: list[Any], schedule: Any) -> bool:
     """
     if any(row.count > row.frames_taken for row in getattr(schedule, "night_darks", None) or []):
         return True
-    end = getattr(schedule, "dark_ends_utc", None)
+    # By day a start takes everything now, whatever the dark.
+    end = None if _is_day(schedule) else getattr(schedule, "dark_ends_utc", None)
     is_past = end is not None and datetime.now(UTC) >= end
 
     def is_in_time(item: Any) -> bool:
@@ -588,7 +642,7 @@ class _LibraryRun:
         }
         return all(states.get(name) == "AUTHORITATIVE" for name in _RUN_CAPABILITIES)
 
-    def start(self, schedule: Any) -> None:
+    def start(self, schedule: Any, **leaves: bool) -> None:
         """Send a schedule to be run, on a background thread.
 
         Parameters
@@ -616,7 +670,7 @@ class _LibraryRun:
             """Run the schedule; the top of a background thread."""
             try:
                 with report_started_jobs(lambda job: answered.set()):
-                    result = self._wayfinder.observatory.start(schedule)
+                    result = self._wayfinder.observatory.start(schedule, **leaves)
                 logger.info("The run call ended: %s %s", result.outcome, result.reason)
                 # A pause or a stop you asked for needs no word.
                 if result.outcome == "stopped" and not (self.is_pausing or self.stop_requested):
@@ -743,6 +797,8 @@ class TargetImagingExecutor:
         self._read_at: float | None = None
         self._has_read = False
         self._message = ""
+        # The confirmations given for the night that goes on.
+        self._confirmed: frozenset[str] = frozenset()
         self._phase = ""
         self._since = ""
 
@@ -927,6 +983,15 @@ class TargetImagingExecutor:
                     can_pause=self._library.can_pause and not self._is_parking_at(state),
                 ),
                 "failed": self._library.failed,
+                **_start_leaves(
+                    observations,
+                    self._schedule,
+                    state.state in ("idle", "done", "paused")
+                    and _has_work_in_time(observations, self._schedule),
+                    # A pause keeps what was confirmed; a planned one asks
+                    # nothing, since taking it back moves nothing.
+                    self._confirmed if state.state == "paused" else frozenset(),
+                ),
                 "controls_locked": self.is_locked(),
                 **self._night_totals(state, observations),
                 "aligned_targets": _aligned_targets(state, observations),
@@ -1098,8 +1163,15 @@ class TargetImagingExecutor:
         self._is_session_read = True
         return self._publish()
 
-    def begin_imaging(self) -> dict[str, Any]:
+    def begin_imaging(self, in_daylight: bool = False, solar_filter_attached: bool = False) -> dict[str, Any]:
         """Start tonight's schedule, or go on with it after a pause.
+
+        Parameters
+        ----------
+        in_daylight : `bool`, optional
+            The user confirmed a start while the Sun is up.
+        solar_filter_attached : `bool`, optional
+            The user confirmed that a solar filter is on.
 
         Returns
         -------
@@ -1138,7 +1210,10 @@ class TargetImagingExecutor:
                 schedule = schedule or self._session_schedule()
                 if schedule is None or not schedule.observations:
                     raise ConflictError("Nothing is planned for tonight.")
-                self._library.start(schedule)
+                asked = {"in_daylight": in_daylight, "solar_filter_attached": solar_filter_attached}
+                leaves = {name: True for name, is_given in asked.items() if is_given}
+                self._library.start(schedule, **leaves)
+                self._confirmed = frozenset(leaves) | (self._confirmed if is_resume else frozenset())
             finally:
                 self._library.is_starting = False
         except Exception as error:
@@ -1234,6 +1309,7 @@ class TargetImagingExecutor:
         if not self.is_locked():
             return
         self._library.stop_requested = True
+        self._confirmed = frozenset()
         try:
             self._library.stop(park=False)
         except (AstrometricsError, OSError, RuntimeError) as error:
@@ -1264,6 +1340,7 @@ class TargetImagingExecutor:
             The state after the request. What was not taken stays planned.
         """
         self._library.stop_requested = True
+        self._confirmed = frozenset()
         self._message = ""
         try:
             if park:
@@ -1324,6 +1401,7 @@ class TargetImagingExecutor:
             `True` once the telescope took the park command.
         """
         failure = ""
+        self._confirmed = frozenset()
         if self.is_locked():
             self._library.stop_requested = True
             failure = self._end_before_park()

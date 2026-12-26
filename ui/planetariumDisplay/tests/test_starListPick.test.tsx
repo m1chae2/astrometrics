@@ -100,7 +100,7 @@ vi.mock('../../common/context/RemoteStatusContext', () => ({ useRemoteStatusCont
 vi.mock('../../common/hooks/useTelescopeStatus', () => ({
   useTelescopeStatus: () => ({ telescopeConnection: null, telemetry: null }),
 }));
-vi.mock('../../astronomyManager/hooks/useTargetBrowserItems', () => ({
+vi.mock('../../common/starBrowser/useTargetBrowserItems', () => ({
   useTargetBrowserItems: () => ({ items: [], isLoading: false, filterText: '', setFilterText: vi.fn() }),
 }));
 const albireoRow = {
@@ -110,7 +110,7 @@ const albireoRow = {
 };
 const starList = { items: [albireoRow], isLoading: false, filterText: '', setFilterText: vi.fn(), page: 1, setPage: vi.fn(), hasMore: false, totalPages: 1 };
 const emptyStarList = { items: [], isLoading: false, filterText: '', setFilterText: vi.fn(), page: 0, setPage: vi.fn(), hasMore: false, totalPages: 0 };
-vi.mock('../../astronomyManager/hooks/useSpectrumList', () => ({ useSpectrumList: () => starList }));
+vi.mock('../../common/starBrowser/useSpectrumList', () => ({ useSpectrumList: () => starList }));
 vi.mock('../../common/utils/appBootReadiness', () => ({ useReportModeReady: vi.fn() }));
 
 

@@ -8,7 +8,7 @@
 
 import React, { useRef, useEffect, useState, useMemo, useCallback } from 'react';
 import { PlanetariumSource, PlanetariumTarget, ObserverLocation, ConstellationLineSegment } from '../../common/types/planetariumTypes';
-import { getAltAz, getRaDec, createAltAzProjector, pixelsPerDegree } from '../utils/projectionMath';
+import { getAltAz, getRaDec, createAltAzProjector, pixelsPerDegree, unprojectAltAz } from '../utils/projectionMath';
 import { AltAzCache } from '../utils/altAzCache';
 import { UnitVectorCache, unitVectorFromRaDec, viewCullCosine } from '../utils/viewCull';
 import { PopoverSelect } from '../../common/components/PopoverSelect';
@@ -905,58 +905,50 @@ export const CelestialSkyMap: React.FC<Props> = ({
     trackingMode, observerLat, observerLon, hasSite, overlays, getOffsetMinutesAt, isDisplayActive, isTimePlaying
   ]);
 
+  /** Finds the star or object nearest to a point of the map, or null when none is close. */
+  const nearestTo = (x: number, y: number, rect: DOMRect): PlanetariumSource | null => findNearestSource({
+    clickX: x,
+    clickY: y,
+    sources, targets, showStars, showMyStars, showEnvironment: hasSite && showEnvironment,
+    showAlignment, alignmentTargets,
+    canvasWidth: rect.width, canvasHeight: rect.height,
+    fov: localFOVRef.current,
+    centerAlt: centerAltRef.current,
+    centerAz: centerAzRef.current,
+    lst: skyLstRef.current ?? currentLSTRef.current,
+    observerLat,
+  });
+
   // Click handler to select sources.
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const point = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     // A click on a target's name label selects that target, like a click on its marker.
     const targetOverlay = overlays.find((overlay) => overlay instanceof TargetOverlay) as TargetOverlay | undefined;
-    const labeledId = targetOverlay?.findLabelAt(e.clientX - rect.left, e.clientY - rect.top);
+    const labeledId = targetOverlay?.findLabelAt(point.x, point.y);
     const labeledTarget = labeledId ? targets.find((target) => target.id === labeledId) : undefined;
-    if (labeledTarget) {
-      onSelectSource(labeledTarget as unknown as PlanetariumSource);
-      return;
-    }
-    const nearest = findNearestSource({
-      clickX: e.clientX - rect.left,
-      clickY: e.clientY - rect.top,
-      sources, targets, showStars, showMyStars, showEnvironment: hasSite && showEnvironment,
-      showAlignment, alignmentTargets,
-      canvasWidth: rect.width, canvasHeight: rect.height,
-      fov: localFOVRef.current,
-      centerAlt: centerAltRef.current,
-      centerAz: centerAzRef.current,
-      lst: skyLstRef.current ?? currentLSTRef.current,
-      observerLat,
-    });
-    if (nearest) {
-      onSelectSource(nearest);
-    }
+    const source = (labeledTarget as unknown as PlanetariumSource | undefined) ?? nearestTo(point.x, point.y, rect);
+    if (source) onSelectSource(source);
   };
 
-  // Context menu handler.
+  // Right-click: the menu of the nearest star or object, or of that place in the empty sky.
   const handleCanvasContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
     e.preventDefault();
     e.stopPropagation();
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const nearest = findNearestSource({
-      clickX: e.clientX - rect.left,
-      clickY: e.clientY - rect.top,
-      sources, targets, showStars, showMyStars, showEnvironment: hasSite && showEnvironment,
-      showAlignment, alignmentTargets,
-      canvasWidth: rect.width, canvasHeight: rect.height,
-      fov: localFOVRef.current,
-      centerAlt: centerAltRef.current,
-      centerAz: centerAzRef.current,
-      lst: skyLstRef.current ?? currentLSTRef.current,
-      observerLat,
-    });
-    if (nearest) {
-      onRightClickSource(nearest, { x: e.clientX - rect.left, y: e.clientY - rect.top });
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const point = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    const source = nearestTo(point.x, point.y, rect);
+    if (source) {
+      onRightClickSource(source, point);
+      return;
     }
+    const { alt, az } = unprojectAltAz(
+      point, centerAltRef.current, centerAzRef.current, localFOVRef.current, rect.width, rect.height,
+    );
+    const { ra, dec } = getRaDec(alt, az, skyLstRef.current ?? currentLSTRef.current, observerLat);
+    onRightClickSource({ id: '', name: '', ra, dec, hasSpectra: false, hasPhotometry: false }, point);
   };
 
   return (

@@ -67,6 +67,9 @@ LIBRARY_DATABASES = (
 )
 #: The one database in the real wayfinding library folder.
 WAYFINDING_DATABASE = "wayfinding.db"
+#: What the app last read from the telescope, such as the filter wheel's slot
+#: names, which the simulated wheel takes over.
+TELESCOPE_OPTIONS = "telescope_options.json"
 #: Small plain files the app reads from the library folder.
 PLAIN_FILES = ("calibration_frames.json",)
 #: Sections of the real settings that the simulator replaces with its own.
@@ -576,6 +579,9 @@ def copy_databases(
         for name, size, count in pool.map(copy_one, present):
             sizes[name] = size
             rewritten += count
+    if (wayfinding / TELESCOPE_OPTIONS).is_file():
+        (root / "wayfinding").mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(wayfinding / TELESCOPE_OPTIONS, root / "wayfinding" / TELESCOPE_OPTIONS)
     for name in PLAIN_FILES:
         if (library / name).is_file():
             # These files hold absolute paths too; read them as text and
@@ -895,7 +901,8 @@ def prepare_library_copy(
     key = None
     if reuse:
         sources = [real.library / name for name in (*LIBRARY_DATABASES, *PLAIN_FILES)]
-        key = kept_key([*sources, real.wayfinding / WAYFINDING_DATABASE], replacements)
+        sources += [real.wayfinding / WAYFINDING_DATABASE, real.wayfinding / TELESCOPE_OPTIONS]
+        key = kept_key(sources, replacements)
     kept = restore_files(root, key) if key else None
     try:
         if kept is not None:
@@ -906,7 +913,8 @@ def prepare_library_copy(
             report["paths_mirrored"] = make_paths_safe(root)
             if key:
                 names = [f"library/{name}" for name in (*LIBRARY_DATABASES, *PLAIN_FILES)]
-                keep_files(root, key, [*names, f"wayfinding/{WAYFINDING_DATABASE}"], report)
+                names += [f"wayfinding/{WAYFINDING_DATABASE}", f"wayfinding/{TELESCOPE_OPTIONS}"]
+                keep_files(root, key, names, report)
     except SimulationUnavailableError:
         teardown(root)
         raise

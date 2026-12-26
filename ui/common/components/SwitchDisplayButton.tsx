@@ -20,6 +20,26 @@ interface SwitchDisplayButtonProps {
 }
 
 /**
+ * Opens a target in one of the image displays, with its frames.
+ *
+ * @param targetDisplay The display to open.
+ * @param targetId The target.
+ */
+export function openTargetIn(targetDisplay: SwitchDisplayButtonProps['targetDisplay'], targetId: string): void {
+  try {
+    window.localStorage.setItem('selectedTarget', targetId);
+  } catch {
+    // Ignore localStorage access failures (e.g. in private browsing)
+  }
+  void navigateToElement({
+    targetDisplay,
+    targetElement: 'fitsViewer',
+    action: 'targetSelected',
+    payload: { targetId },
+  });
+}
+
+/**
  * Button that switches between the Image Viewer and Image Processing
  * displays for the current target.
  *
@@ -28,27 +48,13 @@ interface SwitchDisplayButtonProps {
  */
 export const SwitchDisplayButton: React.FC<SwitchDisplayButtonProps> = ({ targetDisplay, selectedTarget }) => {
   const enabled = useDisplayEnabled(targetDisplay);
-  const handleClick = (): void => {
-    if (!selectedTarget) return;
-    try {
-      window.localStorage.setItem('selectedTarget', selectedTarget);
-    } catch {
-      // Ignore localStorage access failures (e.g. in private browsing)
-    }
-    void navigateToElement({
-      targetDisplay,
-      targetElement: 'fitsViewer',
-      action: 'targetSelected',
-      payload: { targetId: selectedTarget },
-    });
-  };
 
   if (!enabled) return null;
 
   return (
     <Button
       size="small"
-      onClick={handleClick}
+      onClick={() => { if (selectedTarget) openTargetIn(targetDisplay, selectedTarget); }}
       disabled={!selectedTarget}
     >
       {targetDisplay}

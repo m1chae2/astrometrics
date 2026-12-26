@@ -4,11 +4,13 @@
  * and what those settings say about a device: whether it is connected or has a fault, and its cooling.
  */
 
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery, type QueryClient } from '@tanstack/react-query';
 import type { StatusChipStatus } from '../../common/components/StatusChip';
 import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import { useWindowVisible } from '../../common/hooks/useWindowVisible';
-import { fetchIndiDevices, fetchIndiProperties } from '../../common/services/telescope/deviceService';
+import { fetchIndiDevices, fetchIndiProperties, setIndiProperty } from '../../common/services/telescope/deviceService';
+import { PENDING_ACTION_TIMEOUT_MS } from '../../common/components/Button';
+import { emitToast } from '../../common/utils/emitToast';
 import type { IndiPropertyData } from '../../common/types/indiTypes';
 
 /** The query key of the devices. The settings of each are under it, so one invalidation reads them all again. */
@@ -131,4 +133,57 @@ export function findCooledCamera(devices: IndiDevice[]): IndiDevice | undefined 
  */
 export function focuserTemperature(devices: IndiDevice[]): number | null {
     return devices.map((device) => deviceNumber(device, 'FOCUS_TEMPERATURE', 'TEMPERATURE')).find((value) => value !== null) ?? null;
+}
+
+/** How often a device is read while a setting sent to it has not arrived, in milliseconds. */
+const APPLY_POLL_INTERVAL_MS = 1000;
+
+/** One setting to send: its name, the value's name in it, and what to set. */
+export type IndiSetting = [property: string, element: string | undefined, value: string];
+
+/**
+ * Tells whether a device has a setting: the value reads as sent, or the device says it is working on it,
+ * as a camera that is still cooling does.
+ * @param properties The device's settings as just read.
+ * @param setting What was sent.
+ * @return True if it arrived.
+ */
+export function hasArrived(properties: Record<string, IndiPropertyData>, [property, element, value]: IndiSetting): boolean {
+    const read = properties[property];
+    const elements = read?.elements;
+    if (!elements) return false;
+    const found = element === undefined ? Object.values(elements)[0] : elements[element];
+    const isNumber = value.trim() !== '' && Number.isFinite(Number(value)) && Number.isFinite(Number(found));
+    if (isNumber) return Math.abs(Number(found) - Number(value)) < 0.01 || read['state'] === 'Busy';
+    return String(found) === value;
+}
+
+/**
+ * Sends settings to a device, then reads that device about each second until they have arrived or the
+ * time a button waits is over.
+ * @param client The app's query client.
+ * @param device The device.
+ * @param settings The settings, sent in order.
+ * @param refusal What to say when the device does not take one.
+ * @return False when one was not taken.
+ */
+export async function applyIndiSettings(
+    client: QueryClient, device: string, settings: IndiSetting[], refusal: string
+): Promise<boolean> {
+    let isTaken = true;
+    for (const [property, element, value] of settings) {
+        if (!await setIndiProperty(device, property, value, element)) {
+            emitToast(refusal, 'error');
+            isTaken = false;
+            break;
+        }
+    }
+    const query = indiPropertiesQuery(device);
+    const until = Date.now() + PENDING_ACTION_TIMEOUT_MS;
+    let properties = await client.fetchQuery({ ...query, staleTime: 0 });
+    while (isTaken && Date.now() < until && !settings.every((setting) => hasArrived(properties, setting))) {
+        await new Promise((resolve) => setTimeout(resolve, APPLY_POLL_INTERVAL_MS));
+        properties = await client.fetchQuery({ ...query, staleTime: 0 });
+    }
+    return isTaken;
 }

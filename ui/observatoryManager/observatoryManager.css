@@ -171,9 +171,16 @@
 .tracking-settings { --parameter-label-width: 88px; display: flex; flex-direction: column; gap: var(--space-2); }
 
 /* The Mount tab's first row: the target picker takes the width that Slew to Target leaves. */
-.target-slew-row { display: flex; align-items: center; gap: var(--space-2); padding: 0 10px; margin-bottom: var(--space-1); }
-/* The button rows sit a little closer, so that they and the picker fit the panel. */
-.telescope-control-panel .telescope-control { gap: var(--space-1); }
+.target-slew-row { display: flex; align-items: center; gap: var(--space-2); padding: 0 10px; }
+/*
+ * The Mount tab fills the panel: clear room under the target picker, and the button rows spread apart. In a
+ * short window the room goes first; only in the shortest do the buttons get a little lower.
+ */
+.mount-tab { --button-height: clamp(30px, calc(10vh - 37px), 36px); display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.mount-tab > .target-slew-row { flex: none; margin-bottom: clamp(var(--space-1), calc(10vh - 70px), var(--space-5)); }
+.mount-tab > .command-gate { flex: 1 1 0; min-height: 0; }
+.mount-tab .telescope-control { height: 100%; max-height: calc(4 * var(--button-height) + 3 * var(--space-4)); justify-content: space-between; gap: var(--space-1); }
+.mount-tab .telescope-control__row { gap: var(--space-4); }
 
 /* The buttons in the headers of Telescope Control and Camera. */
 .telescope-control-panel__header, .park-buttons, .camera-panel__header { display: flex; align-items: center; gap: var(--space-2); }
@@ -270,11 +277,17 @@
 /* The banner of a past night, above the Performance numbers. */
 .observatory-night-banner { font-size: var(--compact-font-size); color: var(--status-cyan); }
 .observatory-night-banner:empty { display: none; }
-.guiding-night { flex: 1 1 0; min-height: 0; overflow: auto; font-size: var(--compact-font-size); }
-.guiding-night__numbers { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-2); }
-.guiding-night__numbers dt { color: var(--text-muted); font-size: var(--small-font-size); }
-.guiding-night__numbers dd { margin: 0; font-variant-numeric: tabular-nums; }
-.guiding-night__statements { margin: 0 0 var(--space-2); padding-left: var(--space-4); }
-.guiding-night__runs { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.guiding-night__runs th, .guiding-night__runs td { text-align: left; padding: 2px 6px; }
-.guiding-night__caption { text-align: left; color: var(--text-muted); font-size: var(--small-font-size); }
+.guiding-night { --guiding-run-min-width: 12px; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--compact-font-size); font-variant-numeric: tabular-nums; }
+.guiding-night__figures { font-size: var(--compact-font-size); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.guiding-night__chart { position: relative; flex: 1 1 0; min-height: 60px; border-bottom: 1px solid var(--plot-grid); }
+.guiding-night__limit { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--plot-font); pointer-events: none; z-index: 1; }
+.guiding-night__limit span { position: absolute; right: 0; bottom: 0; font-size: var(--small-font-size); color: var(--text-muted); }
+/* A run's button is the whole height of the chart, so that a short or low bar can still be hit. */
+.guiding-night__run { position: absolute; top: 0; bottom: 0; min-width: var(--guiding-run-min-width); display: flex; align-items: flex-end; }
+.guiding-night__bar { width: 100%; min-height: 3px; background: var(--plot-blue); }
+.guiding-night__bar--high { background: var(--status-yellow); }
+.guiding-night__times { display: flex; justify-content: space-between; color: var(--text-muted); font-size: var(--small-font-size); }
+.guiding-night__picked { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); margin: 0; }
+.guiding-night__picked div { display: flex; gap: var(--space-1); }
+.guiding-night__picked dt { color: var(--text-muted); }
+.guiding-night__picked dd { margin: 0; }

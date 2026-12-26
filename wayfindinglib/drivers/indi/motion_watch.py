@@ -16,6 +16,11 @@ itself. Nothing above the client has to stay alive for that.
   that it stands still.
 - **Parking:** the floor rule waits while the mount reports that it parks,
   because a park may end level with the horizon.
+- **The Sun:** without a confirmed solar filter, a hand move ends at the edge
+  of the zone around the Sun, in the same way as at the horizon, and so does
+  a slew that left its path. One that begins inside may lead out. Tracking is
+  not stopped there: a telescope that follows a star keeps its distance from
+  the Sun, and one that stands still lets the Sun come closer.
 
 It stops a mount only for the horizon, never at the meridian: a meridian flip
 is for the code that runs the night. It follows only motion that this client
@@ -57,7 +62,8 @@ _RISING_SILENCE_SECONDS = 2.0
 
 _LOWER_THAN_START_DEG = 0.5
 """A move that starts at or below the floor ends when it sinks this far below
-its start. Once it is this far above the floor, the usual rule holds."""
+its start. Once it is this far above the floor, the usual rule holds. The same
+goes for a move that starts near the Sun and comes closer."""
 
 
 class MountStopper(Protocol):
@@ -113,6 +119,9 @@ class _Followed:
         When each axis of a hand move started.
     low_start_deg : `float` or `None`
         The altitude at the start, for a motion that started too low.
+    near_start_deg : `float` or `None`
+        The distance from the zone around the Sun at the start, for a motion
+        that started in it or at its edge.
     park_sent_at : `float` or `None`
         When a park went out, until the mount answered it.
     stop_sent_at : `float` or `None`
@@ -126,6 +135,7 @@ class _Followed:
     moving_since: float
     jog_started: dict[str, float] = field(default_factory=dict)
     low_start_deg: float | None = None
+    near_start_deg: float | None = None
     park_sent_at: float | None = None
     stop_sent_at: float | None = None
     resumed: bool = False
@@ -190,6 +200,11 @@ class MotionWatch:
             too_low = self._gate.seconds_to_floor(position.altitude_deg, axes=2) < SHORTEST_JOG_SECONDS
         elif position is not None:
             too_low = position.altitude_deg < self._gate.limits().floor_deg + _LOWER_THAN_START_DEG
+        distance = self._gate.degrees_from_sun_zone(name)
+        if distance is not None and kind is WriteKind.JOG:
+            is_near = self._gate.seconds_to_sun(distance, axes=2) < SHORTEST_JOG_SECONDS
+        else:
+            is_near = distance is not None and distance < 0.0
         with self._lock:
             now = time.monotonic()
             before = self._followed.get(name)
@@ -200,6 +215,8 @@ class MotionWatch:
                 state.jog_started[write.property_name] = now
             if position is not None and too_low:
                 state.low_start_deg = position.altitude_deg
+            if is_near:
+                state.near_start_deg = distance
             self._followed[name] = state
         self._start()
 
@@ -500,9 +517,65 @@ class MotionWatch:
             if self._gate.seconds_to_floor(altitude, axes=2) > _RISING_SILENCE_SECONDS:
                 # High enough now: from here the usual rule holds.
                 state.low_start_deg = None
+        if self._jog_nears_sun(name, state, len(starts), unseen):
+            must_end = True
         if must_end and not self._stop(name, state, "hand move", altitude, self._stopper.stop_hand_move):
             return None
         return _JOG_TICK_SECONDS
+
+    def _jog_nears_sun(self, name: str, state: _Followed, axes: int, unseen: float) -> bool:
+        """Say whether a hand move has to end because of the Sun.
+
+        Parameters
+        ----------
+        name : `str`
+            The mount.
+        state : `_Followed`
+            Its motion.
+        axes : `int`
+            How many axes turn.
+        unseen : `float`
+            Seconds of motion since the last report.
+
+        Returns
+        -------
+        must_end : `bool`
+            `False` with a confirmed solar filter.
+        """
+        distance = self._gate.degrees_from_sun_zone(name)
+        if distance is None or self._gate.solar_filter_is_confirmed(name):
+            return False
+        near_start = state.near_start_deg
+        if near_start is None:
+            return self._gate.seconds_to_sun(distance, axes=axes) <= unseen
+        if self._gate.seconds_to_sun(distance, axes=2) > _RISING_SILENCE_SECONDS:
+            # Far enough now: from here the usual rule holds.
+            state.near_start_deg = None
+        return distance < near_start - _LOWER_THAN_START_DEG or unseen > _RISING_SILENCE_SECONDS
+
+    def _slew_nears_sun(self, name: str, state: _Followed) -> bool:
+        """Say whether a slew has to end because it came close to the Sun.
+
+        Its path was checked before, so this is a mount that left it.
+
+        Parameters
+        ----------
+        name : `str`
+            The mount.
+        state : `_Followed`
+            Its motion.
+
+        Returns
+        -------
+        must_end : `bool`
+            `False` with a confirmed solar filter, and while the slew leads
+            away from the Sun.
+        """
+        distance = self._gate.degrees_from_sun_zone(name)
+        if distance is None or distance >= 0.0:
+            return False
+        nearest = 0.0 if state.near_start_deg is None else state.near_start_deg - _LOWER_THAN_START_DEG
+        return distance < nearest and not self._gate.solar_filter_is_confirmed(name)
 
     def _look_at_tracking(
         self, name: str, state: _Followed, altitude: float | None, settled: bool
@@ -540,7 +613,7 @@ class MotionWatch:
         just_sent = time.monotonic() - state.moving_since <= _SETTLE_SECONDS
         if state.low_start_deg is not None and (slewing or just_sent):
             lowest = min(floor, state.low_start_deg - _LOWER_THAN_START_DEG)
-        if altitude < lowest:
+        if altitude < lowest or (slewing and self._slew_nears_sun(name, state)):
             if not self._stop(name, state, "tracking or slew", altitude, self._stopper.stop_all_motion):
                 return None
             return _REPEAT_STOP_SECONDS
@@ -581,26 +654,31 @@ class MotionWatch:
         """
         floor = self._gate.limits().floor_deg
         height = "unknown" if altitude is None else f"{altitude:.1f}"
+        distance, near_sun = self._gate.degrees_from_sun_zone(name), ""
+        if distance is not None and distance < 90.0:
+            near_sun = f" It is {distance:.1f} degrees from the zone around the Sun."
         with self._stop_lock:
             if state.released:
                 logger.warning(
-                    "%s is close to the horizon in a %s: altitude %s degrees, lowest allowed %.1f. The app "
+                    "%s is close to a limit in a %s: altitude %s degrees, lowest allowed %.1f.%s The app "
                     "does not stop it, because monitor mode was switched on.",
                     name,
                     motion,
                     height,
                     floor,
+                    near_sun,
                 )
                 self._forget(name, state)
                 return False
             if state.stop_sent_at is None or motion == "hand move":
                 self.last_stop = SafetyStop(name, motion, altitude, floor, time.time())
                 logger.warning(
-                    "Stopped the %s of %s: altitude %s degrees, lowest allowed %.1f.",
+                    "Stopped the %s of %s: altitude %s degrees, lowest allowed %.1f.%s",
                     motion,
                     name,
                     height,
                     floor,
+                    near_sun,
                 )
             state.stop_sent_at = time.monotonic()
             send(name)

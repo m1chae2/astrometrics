@@ -7,7 +7,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { prefersReducedMotion } from '../../common/utils/reducedMotion';
+import { prefersReducedMotion } from '../utils/reducedMotion';
 
 /** The ways to browse the left column. There is one: by target (the star filters change what the lists hold). */
 export type BrowseMode = 'target';

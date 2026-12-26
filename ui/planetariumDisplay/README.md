@@ -21,7 +21,7 @@ The app pauses the map while another display is on screen. The view and the time
 | Path | What it holds |
 | --- | --- |
 | `PlanetariumDisplay.tsx` | The display, the selected object and requests from other displays |
-| `components/` | The sky map, the left column, the information card, the toolbar and the framing panel |
+| `components/` | The sky map, the information card, the toolbar and the framing panel |
 | `hooks/` | Reading and filtering the objects, the time, the mouse and keyboard, and the planning actions |
 | `layers/` | One file for each thing drawn on the map, such as the stars, the grid, the target markers and the images |
 | `webgl/` | The fast star drawing on the graphics card |

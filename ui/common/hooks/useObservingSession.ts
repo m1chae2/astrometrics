@@ -27,6 +27,10 @@ export interface ObservingSession extends SessionState {
     exposure?: SessionExposure | null;
     can: Required<SessionActions>;
     controlsLocked: boolean;
+    /** What a Start would need confirmed, from a backend that says. */
+    startNeedsDaylight?: boolean;
+    startNeedsSolarFilter?: boolean;
+    startNearSun?: string[];
 }
 
 /** How long a failure waits before it is told. */

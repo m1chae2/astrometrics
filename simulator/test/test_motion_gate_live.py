@@ -31,8 +31,10 @@ from astrometricslib.exceptions import AstrometricsError, PermissionDeniedError
 from simulator.errors import GuardError
 from simulator.observatory_guard import FORBIDDEN_PORTS
 from simulator.test import indi_server_support as support
+from simulator.test import sun_support
 from wayfindinglib import Wayfinder
 from wayfindinglib.astronomy.coordinate_transforms import current_epoch_to_icrs
+from wayfindinglib.astronomy.pointing_limits import angle_between_deg
 from wayfindinglib.drivers.indi.pyindi_compatibility import PyIndi
 from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError
 from wayfindinglib.observatory.control import hardware_operations
@@ -274,6 +276,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
             # The worker process reads its settings from this variable.
             patch.setenv("ASTROMETRICS_CONFIG_PATH", str(config_path))
             patch.setenv("ASTROMETRICS_CONFIG", str(config_path))
+            patch.setenv(sun_support.SUN_FILE_VARIABLE, str(root / "sun.txt"))
             patch.setattr(AppConfiguration, "_find_config_file", lambda self: config_path)
             config = AppConfiguration()
             wayfinder = Wayfinder(config, simulated=False, separate_process=True)
@@ -527,6 +530,78 @@ def test_a_hand_move_that_is_never_stopped_ends_above_the_floor(ready: World) ->
     assert reason_of(lambda: mount.move("north")) == "below_altitude_limit"
     ready.slew(-0.1, 20.0)
     assert ready.altitude() > 50.0
+
+
+def from_the_sun(world: World, sun: tuple[float, float], start: int) -> list[float]:
+    """Return how far from the Sun the mount was, as the listener saw it.
+
+    Parameters
+    ----------
+    world : `World`
+        The simulators.
+    sun : `tuple` [`float`, `float`]
+        The Sun's right ascension in hours and declination, of the date.
+    start : `int`
+        The first of the listener's reports to use.
+
+    Returns
+    -------
+    angles_deg : `list` [`float`]
+        One for each report.
+    """
+    # The angle does not depend on where right ascension begins.
+    return [angle_between_deg((ra, dec), sun) for _when, ra, dec in world.listener.positions[start:]]
+
+
+def test_the_sun_is_kept_out_until_a_filter_is_confirmed(ready: World) -> None:
+    """Refused without the word, slewed with it, and an arrow stops short.
+
+    The Sun is made up: 30 degrees south of where the mount stands, at any
+    hour of the day.
+    """
+    mount = ready.wayfinder.observatory.mount
+    sun_file = ready.config_path.parent / "sun.txt"
+    sun = (hours_to_right_ascension(-3.0), 10.0)
+    target = sky_position(-3.0, 13.0)
+    sun_support.place_sun(sun_file, *sun)
+    try:
+        # A mount that follows a star reports nothing new: keep the last one.
+        start = len(ready.listener.positions) - 1
+        with pytest.raises(UnsafeMotionError) as refused:
+            mount.slew(target)
+        assert refused.value.details["confirm"] == "solar_filter"
+        assert refused.value.details["value"] == pytest.approx(3.0, abs=0.2)
+        time.sleep(1.0)
+        assert min(from_the_sun(ready, sun, start)) > 29.0
+
+        # An arrow that nobody lets go ends before the zone of 10 degrees.
+        ready.raw("TELESCOPE_SLEW_RATE", "4x")
+        time.sleep(0.3)
+        mount.move("south")
+        time.sleep(1.0)
+        wait_until(lambda: not ready.switch("TELESCOPE_MOTION_NS")["MOTION_SOUTH"], 20.0)
+        time.sleep(1.0)
+        ready.raw("TELESCOPE_SLEW_RATE", "3x")
+        assert 10.0 <= min(from_the_sun(ready, sun, start)) < 25.0
+
+        mount.slew(target, solar_filter_attached=True)
+        time.sleep(0.6)
+        wait_until(lambda: not ready.is_busy(), 90.0)
+        time.sleep(1.2)
+        assert from_the_sun(ready, sun, -1)[0] == pytest.approx(3.0, abs=0.3)
+
+        # Inside, the arrows are free. The way out ends the confirmation.
+        before = ready.listener.positions[-1][2]
+        mount.move("south")
+        time.sleep(1.0)
+        mount.move("south", start=False)
+        time.sleep(1.0)
+        assert ready.listener.positions[-1][2] != pytest.approx(before, abs=0.2)
+        ready.slew(-3.0, 40.0)
+        with pytest.raises(UnsafeMotionError):
+            mount.slew(target)
+    finally:
+        sun_file.unlink()
 
 
 @pytest.mark.parametrize("worker_dies", [False, True])

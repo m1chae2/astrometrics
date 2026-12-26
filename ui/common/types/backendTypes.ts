@@ -809,6 +809,9 @@ export interface SessionState {
   stepLabel?: string | null;
   since?: string;
   can?: SessionActions;
+  startNeedsDaylight?: boolean;
+  startNeedsSolarFilter?: boolean;
+  startNearSun?: string[];
   controlsLocked?: boolean;
   nightExposureS?: number | null;
   nightLeftS?: number | null;
@@ -984,7 +987,7 @@ export interface TrackingRiskMap {
  * What the default equipment normally manages.
  */
 export interface EquipmentLimits {
-  /** The guiding error for each axis from which stars look wider than they should. */
+  /** The largest good guiding error for each axis: together the two axes make one pixel of the main camera. */
   guiding_rms_arcsec?: number | null;
   /** How far a star may move during one exposure before it looks wider than it should. */
   trailing_arcsec?: number | null;

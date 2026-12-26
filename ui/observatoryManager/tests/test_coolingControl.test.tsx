@@ -39,7 +39,12 @@ beforeEach(() => {
         'Main Camera': cooledCamera(3008, -10, { CCD_COOLER_POWER: { elements: { CCD_COOLER_VALUE: 42.4 } } }),
     };
     callBackendMock.mockReset();
-    callBackendMock.mockImplementation(async (method: string, params: { device_name: string }) => {
+    callBackendMock.mockImplementation(async (method: string, params: Record<string, string>) => {
+        // The camera takes a setting at once, so the next read shows it.
+        if (method === 'telescope:set_indi_property') {
+            const camera = devices[params.device_name] as Record<string, { elements: Record<string, unknown> }>;
+            camera[params.property_name].elements[params.element] = params.value;
+        }
         if (method === 'telescope:indi_devices') return Object.keys(devices);
         return method === 'telescope:indi_properties' ? devices[params.device_name] : true;
     });

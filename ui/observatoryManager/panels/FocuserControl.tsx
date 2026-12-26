@@ -42,6 +42,7 @@ export interface FocuserControlProps {
  */
 export const FocuserControl: React.FC<FocuserControlProps> = ({ disabled = false, refocusDisabled = disabled }) => {
     const [step, setStep] = useState<number>(DEFAULT_FOCUSER_STEP);
+    /** While one move runs, the other direction is off. */
     const [moving, setMoving] = useState(false);
     const [refocusing, setRefocusing] = useState(false);
     const telescope = useOptionalAstrometrics()?.telescope;
@@ -97,7 +98,7 @@ export const FocuserControl: React.FC<FocuserControlProps> = ({ disabled = false
     const { data: devices = [] } = useIndiDevices();
     const temperature = focuserTemperature(devices);
     const noFocuser = position === null;
-    const buttonsOff = disabled || noFocuser || refocusing;
+    const buttonsOff = disabled || noFocuser || moving || refocusing;
 
     return (
         <div className="camera-control">
@@ -114,9 +115,8 @@ export const FocuserControl: React.FC<FocuserControlProps> = ({ disabled = false
                     id="btn-focus-in"
                     size="small"
                     aria-label="Focus in"
-                    pending={moving}
                     disabled={buttonsOff}
-                    onClick={() => { void move(-step); }}
+                    onClick={() => move(-step)}
                 >
                     In
                 </Button>
@@ -133,9 +133,8 @@ export const FocuserControl: React.FC<FocuserControlProps> = ({ disabled = false
                     id="btn-focus-out"
                     size="small"
                     aria-label="Focus out"
-                    pending={moving}
                     disabled={buttonsOff}
-                    onClick={() => { void move(step); }}
+                    onClick={() => move(step)}
                 >
                     Out
                 </Button>
@@ -143,9 +142,8 @@ export const FocuserControl: React.FC<FocuserControlProps> = ({ disabled = false
                     id="btn-refocus"
                     size="small"
                     variant="secondary"
-                    pending={refocusing}
                     disabled={refocusDisabled || noFocuser || refocusing}
-                    onClick={() => { void refocus(); }}
+                    onClick={refocus}
                 >
                     {refocusing ? 'Refocusing' : 'Refocus'}
                 </Button>

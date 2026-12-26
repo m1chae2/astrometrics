@@ -49,6 +49,7 @@ writes ``GAIN``), so `simulator.exposure_driver` adds it from
 `DeviceSetting.header_value`.
 """
 
+import json
 import logging
 import math
 import tomllib
@@ -464,7 +465,9 @@ def _filter_settings(settings: Mapping[str, Any]) -> list[DeviceSetting]:
         The camera's link to the wheel, then the slot names. Empty when the
         settings list no filters. A list longer than the wheel is cut.
     """
-    names = wheel_names(real_filter_names(settings))[:FILTER_WHEEL_SLOTS]
+    # The real wheel's own names, once the app has read them; until then the
+    # typed list.
+    names = (_read_wheel_names(settings) or wheel_names(real_filter_names(settings)))[:FILTER_WHEEL_SLOTS]
     if not names:
         return []
     # The driver's own names for the other slots would offer filters that the
@@ -475,6 +478,24 @@ def _filter_settings(settings: Mapping[str, Any]) -> list[DeviceSetting]:
         DeviceSetting(MAIN_CAMERA, "ACTIVE_DEVICES", (("ACTIVE_FILTER", FILTER_WHEEL),)),
         DeviceSetting(FILTER_WHEEL, "FILTER_NAME", elements),
     ]
+
+
+def _read_wheel_names(settings: Mapping[str, Any]) -> list[str]:
+    """Read the slot names the app last read from the real filter wheel.
+
+    Returns
+    -------
+    names : `list` [`str`]
+        Empty when the world has no copy of them.
+    """
+    folder = settings.get("Wayfinding Library", {}).get("path")
+    if not folder:
+        return []
+    try:
+        kept = json.loads((Path(folder) / "telescope_options.json").read_text(encoding="utf-8"))
+        return [str(name) for name in kept["filter_wheel"]]
+    except OSError, ValueError, KeyError, TypeError:
+        return []
 
 
 def camera_setpoint(profile: Mapping[str, Any]) -> float | None:

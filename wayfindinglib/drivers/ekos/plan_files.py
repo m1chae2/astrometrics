@@ -24,7 +24,7 @@ pictures of an earlier night would be counted against this plan.
 import re
 import shlex
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from xml.sax.saxutils import escape, quoteattr, unescape
@@ -100,10 +100,16 @@ class PlanTarget:
     job takes."""
     dither_pixels: float | None = None
     """The size of the dither in main camera pixels, if the target dithers."""
+    unaided: bool = False
+    """Whether the job only tracks, with no focus, plate solve or guiding
+    (`unaided`)."""
     refocus_degc: float | None = None
     """Focus again after the focuser temperature changed this much, in
     degrees Celsius. `None` never focuses again."""
 
+
+_UNAIDED_STEPS = "<Steps><Step>Track</Step></Steps>"
+"""What a job does by day: focusing, plate solving and guiding need stars."""
 
 _STEPS = "<Steps><Step>Track</Step><Step>Align</Step><Step>Guide</Step></Steps>"
 """What a job does before its pictures."""
@@ -143,6 +149,23 @@ def _text(value: str) -> str:
         The value without control characters, with XML signs escaped.
     """
     return escape("".join(character for character in value if character.isprintable()))
+
+
+def unaided(target: PlanTarget) -> PlanTarget:
+    """Give a target as it is taken with no stars to work with.
+
+    Parameters
+    ----------
+    target : `PlanTarget`
+        The target.
+
+    Returns
+    -------
+    target : `PlanTarget`
+        The same, only tracked: no dither and no refocus either.
+    """
+    rows = [replace(row, dither_every=-1) for row in target.exposures]
+    return replace(target, unaided=True, exposures=rows, dither_pixels=None, refocus_degc=None)
 
 
 def _job_name(name: str) -> str:
@@ -443,7 +466,7 @@ def write_plan(
             f"<StartupCondition>{_condition(target.start_at, 'ASAP')}</StartupCondition>\n"
             f"<Constraints>{limit}</Constraints>\n"
             f"<CompletionCondition>{_condition(target.end_at, 'Sequence')}</CompletionCondition>\n"
-            f"{_FOCUS_STEPS if order == first else _STEPS}\n</Job>\n"
+            f"{_UNAIDED_STEPS if target.unaided else _FOCUS_STEPS if order == first else _STEPS}\n</Job>\n"
         )
     files[str(folder / SCHEDULE_NAME)] = (
         "<?xml version='1.0' encoding='UTF-8'?>\n<SchedulerList version='1.6'>\n"

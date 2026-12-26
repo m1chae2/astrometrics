@@ -18,8 +18,8 @@ from typing import Any
 
 import pytest
 
-from astrometricslib import SkyPosition
-from astrometricslib.exceptions import PlateSolveFailedError
+from astrometricslib import SkyPosition, Target
+from astrometricslib.exceptions import InvalidArgumentError, PlateSolveFailedError
 from wayfindinglib.models.session.centering_exposure import CenteringExposure
 from wayfindinglib.models.session.correction_config import CorrectionConfig
 from wayfindinglib.observatory.control import centering, hardware_operations
@@ -48,7 +48,9 @@ def mount_calls(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[SkyPosition]]
         The positions each of ``slew`` and ``sync`` was called with.
     """
     calls: dict[str, list[SkyPosition]] = {"slew": [], "sync": []}
-    monkeypatch.setattr(hardware_operations, "slew", lambda context, position: calls["slew"].append(position))
+    monkeypatch.setattr(
+        hardware_operations, "slew", lambda context, position, **_options: calls["slew"].append(position)
+    )
     monkeypatch.setattr(
         hardware_operations, "sync_mount", lambda context, position: calls["sync"].append(position)
     )
@@ -542,3 +544,29 @@ def test_wait_for_slew_end_times_out_as_a_status_not_an_error(monkeypatch: pytes
     context = SimpleNamespace(mount_driver=_Mount(), motion_stop=MotionStop())
 
     assert hardware_operations.wait_for_slew_end(context, timeout_s=0.05) is False
+
+
+@pytest.mark.parametrize(
+    ("name", "track_mode"), [("Sun", "SOLAR"), ("Moon", "LUNAR"), ("Mars", "SIDEREAL"), ("M 13", "SIDEREAL")]
+)
+def test_the_sun_and_the_moon_are_followed_at_their_own_pace(
+    monkeypatch: pytest.MonkeyPatch, name: str, track_mode: str
+) -> None:
+    """The confirmed filter goes along with the slew."""
+    sent: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        hardware_operations, "slew", lambda context, position, **options: sent.append(options)
+    )
+    monkeypatch.setattr(
+        hardware_operations, "resolve_destination", lambda *_: SkyPosition(ra_deg=1.0, dec_deg=2.0)
+    )
+    centering.slew_to(_context(), Target(id=name), solar_filter=True)
+    assert sent == [{"solar_filter": True, "track_mode": track_mode}]
+
+
+@pytest.mark.parametrize("name", ["Sun", "Moon"])
+def test_the_sun_and_the_moon_are_not_centered_by_plate_solving(mount_calls: dict, name: str) -> None:
+    """No stars show beside them, so the rounds could only fail."""
+    with pytest.raises(InvalidArgumentError, match="by hand"):
+        centering.slew_to(_context(), Target(id=name), center=True)
+    assert mount_calls["slew"] == []

@@ -42,8 +42,8 @@ export interface StarFilterBarProps {
   scopeLabel: string | undefined;
   /** Whether the counts are still loading. */
   isLoading: boolean;
-  /** Keeps the bar on one line: the chips shrink and scroll sideways instead of wrapping. */
-  singleRow?: boolean;
+  /** Leaves out the Galaxies chip, on a screen that lists stars only. */
+  hideGalaxies?: boolean;
   /** Controls to place at the right end of the bar (the bar wraps to a second line when they do not fit). */
   children?: React.ReactNode;
 }
@@ -65,10 +65,10 @@ function countText(value: number | undefined): string {
  * @param {StarFilterBarProps} props The chips, their counts and the controls at the right end.
  * @returns {React.ReactElement} The bar.
  */
-export const StarFilterBar: React.FC<StarFilterBarProps> = ({ filters, onChange, counts, scopeLabel, isLoading, singleRow = false, children }) => {
+export const StarFilterBar: React.FC<StarFilterBarProps> = ({ filters, onChange, counts, scopeLabel, isLoading, hideGalaxies = false, children }) => {
   const scope = scopeLabel ? `in ${scopeLabel}` : 'in the library';
   return (
-    <div className={`star-filter-bar${singleRow ? ' star-filter-bar--single-row' : ''}`} data-testid="star-filter-bar">
+    <div className="star-filter-bar" data-testid="star-filter-bar">
       <div
         className="star-filter-bar__chips"
         role="group"
@@ -88,16 +88,18 @@ export const StarFilterBar: React.FC<StarFilterBarProps> = ({ filters, onChange,
             {chip.label}
           </Badge>
         ))}
-        <Badge
-          appearance="plain"
-          data-chip="galaxies"
-          pressed={filters.galaxies}
-          onClick={() => onChange({ ...filters, galaxies: !filters.galaxies })}
-          value={countText(counts?.galaxies)}
-          icon={<span className="star-filter-bar__dot star-filter-bar__dot--galaxies" aria-hidden="true" />}
-        >
-          Galaxies
-        </Badge>
+        {!hideGalaxies && (
+          <Badge
+            appearance="plain"
+            data-chip="galaxies"
+            pressed={filters.galaxies}
+            onClick={() => onChange({ ...filters, galaxies: !filters.galaxies })}
+            value={countText(counts?.galaxies)}
+            icon={<span className="star-filter-bar__dot star-filter-bar__dot--galaxies" aria-hidden="true" />}
+          >
+            Galaxies
+          </Badge>
+        )}
         <ToolbarDivider />
         {STAR_FILTER_CLASSES.map(({ letter, label }) => (
           <Badge

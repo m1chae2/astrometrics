@@ -10,7 +10,7 @@ import { PlotlyTrace, buildLayout } from '../../common/utils/plotTools';
 import '../styles/astronomyViewer.css';
 
 import { Spectrum } from '../../common/types/backendTypes';
-import { formatPeriod, isSignificantVerdict, selectLightCurveSeries } from '../../common/utils/starDisplayFormat';
+import { formatPeriod, isSignificantVerdict, plottedLightCurve } from '../../common/utils/starDisplayFormat';
 import { Tabs } from '../../common/components/Tabs';
 
 import { Skeleton } from '../../common/components/Skeleton';
@@ -60,21 +60,12 @@ export const PhotometryViewer: React.FC<Props> = ({
 
     // Which series is plotted (and how its axis is titled) comes from what
     // the star actually has, not from a fixed choice.
-    const lightCurveSeries = useMemo(() => selectLightCurveSeries(lc), [lc]);
+    const lightCurveSeries = useMemo(() => plottedLightCurve(lc), [lc]);
 
     const plotData: PlotlyTrace[] = useMemo(() => {
         if (!astronomyData?.photometry) return [];
 
-        const allX = lc?.timestamps || [];
-        const { values: allValues, axisTitle: yLabel } = lightCurveSeries;
-
-        const rawX: string[] = [];
-        const y: number[] = [];
-
-        allX.forEach((timestamp, i) => {
-            rawX.push(timestamp);
-            y.push(allValues[i]);
-        });
+        const { timestamps: rawX, values: y, axisTitle: yLabel } = lightCurveSeries;
 
         if (rawX.length === 0) return [];
 
@@ -102,7 +93,7 @@ export const PhotometryViewer: React.FC<Props> = ({
                 name: yLabel,
             },
         ];
-    }, [astronomyData, isPhaseFolded, bestPeriodDays, lc, lightCurveSeries]);
+    }, [astronomyData, isPhaseFolded, bestPeriodDays, lightCurveSeries]);
 
     const layout = useMemo(() => {
         const hasMagnitudes = lightCurveSeries.isMagnitude;

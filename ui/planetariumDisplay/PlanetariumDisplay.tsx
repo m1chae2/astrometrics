@@ -3,7 +3,7 @@
  * @fileoverview Root container component for the Planetarium display panel.
  *
  * Coordinates the CelestialSkyMap canvas renderer, the left browser column
- * (`PlanetariumBrowserColumn`), the floating PlanetariumInfoCard, and the
+ * (`StarBrowserColumn`), the floating PlanetariumInfoCard, and the
  * framing panel. Keeps the selected object, takes the hand-offs from other
  * displays, and runs the three-priority source lookup used by
  * handleSelectObject. The left column's filters, its two levels, the selected
@@ -20,7 +20,7 @@ import { StarFilterBar } from '../common/components/StarFilterBar';
 import { PlanetariumToolbar } from './components/PlanetariumToolbar';
 import { PlanetariumContextMenu } from './components/PlanetariumContextMenu';
 import { PlanetariumDateTimeModal } from './components/PlanetariumDateTimeModal';
-import { PlanetariumBrowserColumn } from './components/PlanetariumBrowserColumn';
+import { StarBrowserColumn } from '../common/starBrowser/StarBrowserColumn';
 import { FramingPanel } from './components/FramingPanel';
 import type { FramingPanelCorners } from './layers/FramingOverlay';
 import { usePlanningTime } from '../common/context/PlanningTimeContext';
@@ -32,11 +32,11 @@ import { useEquipmentConfiguration } from '../common/hooks/useEquipmentConfigura
 import { useAlignmentSessionData } from './hooks/useAlignmentSessionData';
 import { useTrackingRiskMap } from './hooks/useTrackingRiskMap';
 import { useSourceMerging } from './hooks/useSourceMerging';
-import { useTargetListFilter } from './hooks/useTargetListFilter';
-import { useDrillInColumn } from './hooks/useDrillInColumn';
+import { useTargetListFilter } from '../common/starBrowser/useTargetListFilter';
+import { useDrillInColumn } from '../common/starBrowser/useDrillInColumn';
 import { useSelectedSourceVisibility } from './hooks/useSelectedSourceVisibility';
 import { useSkyVisibleObjects } from './hooks/useSkyVisibleObjects';
-import type { PlanetariumSource } from '../common/types/planetariumTypes';
+import type { PlanetariumSource, PlanetariumTarget } from '../common/types/planetariumTypes';
 import type { AlignmentAttempt } from '../common/types/backendTypes';
 import type { PlacedAlignment } from '../common/types/planetariumTypes';
 import { NO_STAR_FILTERS, type StarFilters } from '../common/types/starFilterTypes';
@@ -55,8 +55,8 @@ import { usePlanetariumCountsQuery } from '../common/queries/usePlanetariumCount
 import { useStackPictures } from './hooks/useStackPictures';
 import { completeStarFromLibrary, readMeasuredSpectralType } from './utils/libraryStarCard';
 import { consumeHandoff, usePendingHandoff, useHandoffConsumer } from '../common/utils/displayHandoffStore';
-import { useTargetBrowserItems } from '../astronomyManager/hooks/useTargetBrowserItems';
-import { useSpectrumList } from '../astronomyManager/hooks/useSpectrumList';
+import { useTargetBrowserItems } from '../common/starBrowser/useTargetBrowserItems';
+import { useSpectrumList } from '../common/starBrowser/useSpectrumList';
 import { useReportModeReady } from '../common/utils/appBootReadiness';
 import './styles/planetariumDisplay.css';
 
@@ -64,6 +64,22 @@ import './styles/planetariumDisplay.css';
 // the star list or handed over from the Astronomy Manager. Wide enough to
 // show the star's neighbours, tight enough that the star is easy to find.
 const STAR_PICK_FOV_DEG = 1.0;
+
+/**
+ * Gives a library target as the selected object its card shows.
+ *
+ * @param target The target.
+ * @returns The object.
+ */
+const sourceOfTarget = (target: PlanetariumTarget): PlanetariumSource => ({
+  id: target.id,
+  ra: target.ra,
+  dec: target.dec,
+  name: target.commonName || target.id,
+  hasSpectra: false,
+  hasPhotometry: false,
+  type: 'target',
+});
 
 /**
  * Root panel component for the Planetarium Display.
@@ -268,10 +284,19 @@ export const PlanetariumDisplay: React.FC = () => {
   // first pick is a target that is up. A target already picked stays
   // picked when the filter later hides it.
   useEffect(() => {
-    if (!scopedTarget && targetListItems.length > 0) {
+    if (!scopedTarget && !selectedTarget && targetListItems.length > 0) {
       setScopedTarget(targetListItems[0].id);
     }
-  }, [scopedTarget, targetListItems]);
+  }, [scopedTarget, selectedTarget, targetListItems]);
+
+  // The map marks the target chosen anywhere in the app. Its card and its row in the list follow, so
+  // the three never show different targets.
+  const pickedId = selectedSource?.id;
+  useEffect(() => {
+    if (!selectedTarget || pickedId === selectedTarget.id) return;
+    setSelectedSource(sourceOfTarget(selectedTarget));
+    setScopedTarget(selectedTarget.id);
+  }, [selectedTarget, pickedId]);
 
   const starsInScopedTarget = useSpectrumList(
     scopedTarget || undefined,
@@ -344,15 +369,7 @@ export const PlanetariumDisplay: React.FC = () => {
     const matchedTarget = libraryTargets.find(target => target.id === id);
     if (matchedTarget) {
       setViewerCenter({ ra: matchedTarget.ra, dec: matchedTarget.dec });
-      setSelectedSource({
-        id: matchedTarget.id,
-        ra: matchedTarget.ra,
-        dec: matchedTarget.dec,
-        name: matchedTarget.commonName || matchedTarget.id,
-        hasSpectra: false,
-        hasPhotometry: false,
-        type: 'target'
-      });
+      setSelectedSource(sourceOfTarget(matchedTarget));
       return;
     }
 
@@ -636,7 +653,7 @@ export const PlanetariumDisplay: React.FC = () => {
   }
 
   const leftPanel = (
-    <PlanetariumBrowserColumn
+    <StarBrowserColumn
       drill={drill}
       targetBrowser={targetBrowser}
       targetFilter={targetFilter}
@@ -644,6 +661,7 @@ export const PlanetariumDisplay: React.FC = () => {
       targetEmptyMessage={targetEmptyMessage}
       filterPanel={targetFilter.countedFilterPanel}
       canFilterByHorizon={!!horizonCheck}
+      collapsedStorageKey="astrometrics:planetarium:targetListCollapsed"
       highlightedIds={targetList.highlightedIds}
       scopedTarget={scopedTarget}
       onSelectTarget={handleSelectScopedTarget}
@@ -659,7 +677,6 @@ export const PlanetariumDisplay: React.FC = () => {
   const centerPanel = (
     <div className="planetarium-center">
     <StarFilterBar
-      singleRow
       filters={starFilters}
       onChange={setStarFilters}
       counts={countsQuery.data}
@@ -752,16 +769,14 @@ export const PlanetariumDisplay: React.FC = () => {
       />
 
       {/*
-        The selected object's card and its framing panel share one column in the
-        top-right corner of the sky. The framing panel extends down from the card's
-        bottom edge as one joined unit, so the two never cover each other;
-        the column scrolls as a whole when the window is too short.
+        The selected object's card is in the top-right corner of the sky. The framing panel takes
+        its place while it is open. The column scrolls when the window is too short.
       */}
       <div
         className="planetarium-side-stack"
         data-testid="planetarium-side-stack"
       >
-        {cardSource && (
+        {cardSource && !isFramingOpen && (
           <PlanetariumInfoCard
             source={cardSource}
             observerLocation={location}
@@ -775,7 +790,7 @@ export const PlanetariumDisplay: React.FC = () => {
             alignment={cardAlignment}
           />
         )}
-        {alignmentOnlySource && (
+        {alignmentOnlySource && !isFramingOpen && (
           <AlignmentPointCard
             source={alignmentOnlySource}
             observerLocation={location}
@@ -797,6 +812,7 @@ export const PlanetariumDisplay: React.FC = () => {
           source={contextSource}
           x={contextPos.x}
           y={contextPos.y}
+          observerLocation={location}
           telescopeConnected={!!telescopeConnection}
           onClose={() => {
             setContextSource(null);

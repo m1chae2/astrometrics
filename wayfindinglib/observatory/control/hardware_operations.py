@@ -26,6 +26,7 @@ import time
 from collections.abc import Coroutine
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from astropy.coordinates import SkyCoord
@@ -42,9 +43,18 @@ from astrometricslib.exceptions import (
     NotFoundError,
     PermissionDeniedError,
 )
-from wayfindinglib.astronomy.coordinate_transforms import current_epoch_to_icrs, icrs_to_current_epoch
+from wayfindinglib.astronomy.coordinate_transforms import (
+    current_epoch_to_icrs,
+    earth_location,
+    icrs_to_current_epoch,
+)
+from wayfindinglib.astronomy.solar_system import body_position, is_body, is_lost_body
 from wayfindinglib.data_access.safety_policy_reader import get_safety_rule_set
-from wayfindinglib.data_access.site_profile_reader import configured_observer_location
+from wayfindinglib.data_access.site_profile_reader import (
+    configured_observer_location,
+    require_observer_location,
+)
+from wayfindinglib.data_access.telescope_options import typed_filter_names, write_wheel_names
 from wayfindinglib.drivers.indi.pyindi_compatibility import INDI_ERRORS
 from wayfindinglib.drivers.request_time import keeps_request_time
 from wayfindinglib.drivers.unsafe_motion import MONITOR_MODE_REFUSAL
@@ -338,11 +348,34 @@ def sky_position_from(value: SkyPosition | dict[str, Any]) -> SkyPosition:
         ) from error
 
 
+def solar_system_body(destination: object) -> str | None:
+    """Say which body of the solar system a destination names, if any.
+
+    Parameters
+    ----------
+    destination : `object`
+        As for `resolve_destination`.
+
+    Returns
+    -------
+    name : `str` or `None`
+        The id of a target, or the text itself, when it is the Sun, the Moon
+        or a planet.
+    """
+    from astrometricslib import Target
+
+    name = destination.id if isinstance(destination, Target) else destination
+    return name if isinstance(name, str) and is_body(name) else None
+
+
 def resolve_destination(
     context: ControlContext,
     destination: str | Target | StellarObject | SkyCoord | SkyPosition | dict[str, Any],
 ) -> SkyPosition:
     """Turn a slew destination into a sky position.
+
+    The Sun, the Moon and the planets move, so their position is worked out
+    for this moment. One that a library target has stored is not used.
 
     Parameters
     ----------
@@ -362,10 +395,22 @@ def resolve_destination(
     NotFoundError
         If a target id names no library target.
     InvalidArgumentError
-        If the target or star has no coordinates yet.
+        If the target or star has no coordinates yet, or it is a moving body
+        that `body_position` does not know, such as Pluto or a comet.
+
+    Notes
+    -----
+    Raises `ConfigurationError` for a body of the solar system when the
+    observatory's site is not set.
     """
     from astrometricslib import StellarObject
 
+    body = solar_system_body(destination)
+    if body is not None:
+        site = require_observer_location(context.config)
+        location = earth_location(site["latitude"], site["longitude"], site["elevation"])
+        place = body_position(body, location, Time.now())
+        return SkyPosition(ra_deg=place.ra_deg % 360.0, dec_deg=place.dec_deg)
     if isinstance(destination, SkyPosition):
         return destination
     if isinstance(destination, SkyCoord):
@@ -384,6 +429,10 @@ def resolve_destination(
         if target is None:
             raise NotFoundError(f"Target '{destination}' not found in library")
 
+    if is_lost_body(target.id):
+        raise InvalidArgumentError(
+            f"Target '{target.id}' has no coordinates: it moves, and the app cannot work out where it is now."
+        )
     if target.sky is None:
         raise InvalidArgumentError(
             f"Target '{target.id}' has no coordinates yet — it hasn't been plate-solved."
@@ -393,7 +442,13 @@ def resolve_destination(
 
 
 @keeps_request_time
-def slew(context: ControlContext, position: SkyPosition) -> None:
+def slew(
+    context: ControlContext,
+    position: SkyPosition,
+    *,
+    solar_filter: bool = False,
+    track_mode: str = "SIDEREAL",
+) -> None:
     """Slew the mount to a sky position.
 
     Requires `MOUNT_CONTROL` to be `AUTHORITATIVE`. If this app has a
@@ -407,15 +462,27 @@ def slew(context: ControlContext, position: SkyPosition) -> None:
     position : `SkyPosition`
         Where to point, in ICRS (J2000). It is converted to the mount's
         current-epoch frame (JNow) before it is sent.
+    solar_filter : `bool`, optional
+        Whether the person confirmed that a solar filter is attached.
+    track_mode : `str`, optional
+        How to follow the target, as for `MountDriver.slew`.
 
     Notes
     -----
-    Raises `HardwareError` if the mount does not accept the slew.
+    Raises `HardwareError` if the mount does not accept the slew, and
+    `UnsafeMotionError` if it is not known to be safe.
     """
     require_authoritative(context, ObservatoryCapability.MOUNT_CONTROL)
     stop_own_capture(context)
     context.mount_commands += 1
-    _require_accepted(_run_sync(context.mount_driver.slew(*_mount_frame_position(position))), "slew")
+    _require_accepted(
+        _run_sync(
+            context.mount_driver.slew(
+                *_mount_frame_position(position), solar_filter=solar_filter, track_mode=track_mode
+            )
+        ),
+        "slew",
+    )
 
 
 SLEW_WAIT_TIMEOUT_SECONDS = 300.0
@@ -565,6 +632,30 @@ def set_tracking(context: ControlContext, on: bool) -> None:
     require_authoritative(context, ObservatoryCapability.MOUNT_CONTROL)
     context.mount_commands += 1
     _require_accepted(_run_sync(context.mount_driver.set_tracking(on)), "tracking")
+
+
+@keeps_request_time
+def follow_the_stars(context: ControlContext) -> None:
+    """Set the mount back to the pace of the stars, before Ekos takes over.
+
+    After a look at the Sun or the Moon the mount keeps their pace, and Ekos
+    does not change it. The app's own slews set the pace themselves. Nothing
+    is sent to a mount that has the right pace or knows only one.
+
+    Requires `MOUNT_CONTROL` to be `AUTHORITATIVE`.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the mount driver and the policy.
+
+    Notes
+    -----
+    Raises `HardwareError` if the mount keeps the other pace, because every
+    long exposure of the night would show trails.
+    """
+    require_authoritative(context, ObservatoryCapability.MOUNT_CONTROL)
+    _require_accepted(_run_sync(context.mount_driver.follow_the_stars()), "sidereal tracking")
 
 
 @keeps_request_time
@@ -725,14 +816,16 @@ def wheel_slot(context: ControlContext, filter_type: FilterType, names: list[str
     setup = setups.setup_named(setups.active_setup_name or "")
     preferred = list(setup.filter_names) if setup is not None else []
     if not preferred:
-        listed = context.config.app_config.get("Observatory.Filters", "available", fallback="")
-        preferred = [name.strip() for name in listed.split(",")]
+        preferred = typed_filter_names(context.config)
     folded = [name.casefold() for name in preferred]
     return next((name for name in found if name.casefold() in folded), found[0])
 
 
 def read_filter_names(context: ControlContext) -> list[str] | None:
-    """Read the wheel's slot names, without failing.
+    """Read the wheel's slot names, without failing, and keep them.
+
+    The kept names serve while the telescope is off (`telescope_options`).
+    Names of the built-in test telescope are not kept.
 
     Returns
     -------
@@ -740,10 +833,14 @@ def read_filter_names(context: ControlContext) -> list[str] | None:
         `None` when they cannot be read.
     """
     try:
-        return filter_names(context) or None
+        names = filter_names(context) or None
     except (AstrometricsError, OSError, *INDI_ERRORS) as error:
         logger.info("The filter wheel's names could not be read: %s", error)
         return None
+    library = getattr(getattr(context, "butler", None), "library_path", None)
+    if names and isinstance(library, Path) and not context.is_simulated:
+        write_wheel_names(library, names)
+    return names
 
 
 def move_focuser(context: ControlContext, steps: int) -> None:

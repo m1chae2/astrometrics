@@ -5,10 +5,10 @@
  */
 
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
-import { render, screen, within } from '@testing-library/react';
+import { waitFor, render, screen, within } from '@testing-library/react';
 
 const { slewToTargetMock, startAlignmentMock, fetchTargetObjectMock, targetState } = vi.hoisted(() => ({
     slewToTargetMock: vi.fn(async (_id: string) => true),
@@ -17,12 +17,17 @@ const { slewToTargetMock, startAlignmentMock, fetchTargetObjectMock, targetState
     targetState: {
         selected: 'Alnath' as string | undefined, pending: 'Alnath' as string | undefined,
         sharedSelected: undefined as string | undefined, sharedPending: undefined as string | undefined,
+        // Where the targets are and where the observatory is; with neither, every target is offered.
+        positions: [] as { id: string; ra: number; dec: number }[],
+        site: null as { latitude: number; longitude: number; elevation: number } | null,
     },
 }));
 
 vi.mock('../../common/services/backendApi', () => ({
     callBackend: async (method: string) => {
         if (method === 'performance:query') return [];
+        if (method === 'planetarium:get_targets') return targetState.positions;
+        if (method === 'planetarium:get_observer_location') return targetState.site;
         if (method === 'calibration:query') return { detail: 'counts', darks: [], biases: [], flats: [], camera_totals: [] };
         if (method === 'observatory:get_active_telescope') return { id: 't1', name: 'Scope', focal_length_mm: 500 };
         if (method === 'observatory:safety_status') return { delegation_policy: { id: 'p', capability_delegations: [] } };
@@ -148,5 +153,37 @@ describe('Observatory Manager target picker', () => {
     /** A picked target that the library does not list is still named, so Slew to Target is never a guess. */
     it('names a target that the library does not list', () => {
         expect(targetOptions(['M_13'], 'Comet_X').map((option) => option.label)).toEqual(['Comet X', 'M 13']);
+    });
+});
+
+describe('targets the mount would refuse', () => {
+    /** At the pole the altitude is the declination, whatever the time. */
+    const pole = { latitude: 90, longitude: 0, elevation: 0 };
+    const low = [{ id: 'M_13', ra: 250, dec: 36 }, { id: 'M_9', ra: 259, dec: -18 }, { id: 'Alnath', ra: 81, dec: -30 }];
+
+    afterEach(() => {
+        targetState.positions = [];
+        targetState.site = null;
+    });
+
+    /** They are not offered; one with no known position stays; a picked one empties the field. */
+    it('leaves them out of the list', async () => {
+        targetState.positions = low;
+        targetState.site = pole;
+        const user = userEvent.setup();
+        renderDisplay();
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Target: Choose a target' })).toBeTruthy());
+        expect(screen.getByRole('button', { name: 'Slew to Target' })).toBeDisabled();
+        const menu = await openPicker(user);
+        expect(menu.getAllByRole('button').map((entry) => entry.textContent)).toEqual(['M 13', 'NGC 7331']);
+    });
+
+    /** With no site nothing is known to be too low. */
+    it('hides nothing without a site', async () => {
+        targetState.positions = low;
+        const user = userEvent.setup();
+        renderDisplay();
+        const menu = await openPicker(user);
+        expect(menu.getAllByRole('button')).toHaveLength(4);
     });
 });

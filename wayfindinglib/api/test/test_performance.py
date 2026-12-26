@@ -248,7 +248,8 @@ def test_the_limits_are_those_of_the_envelope(observatory: Observatory, library:
     envelope = get_performance_envelope(observatory._context)
 
     assert limits is not None
-    assert limits.guiding_rms_arcsec == envelope.value("guiding_rms_limit")
+    # One camera pixel for both axes together, so this much for each.
+    assert limits.guiding_rms_arcsec == pytest.approx(envelope.value("imaging_plate_scale") / 2**0.5)
     assert limits.trailing_arcsec == envelope.value("trailing_limit")
     assert limits.guide_excursion_arcsec == envelope.value("guide_excursion_limit")
     assert limits.guiding_lost_fraction == envelope.value("guide_lost_fraction_high_limit")

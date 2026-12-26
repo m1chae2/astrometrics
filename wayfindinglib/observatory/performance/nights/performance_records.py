@@ -49,6 +49,7 @@ from astrometricslib.parameters import (
     resolve_parameter,
 )
 from wayfindinglib.data_access.site_profile_reader import note_missing_site
+from wayfindinglib.data_access.telescope_options import available_filters
 from wayfindinglib.drivers.control_record_store import RECORD_VERSION_TABLES
 from wayfindinglib.models.equipment_and_site.equipment_limits import EquipmentLimits
 from wayfindinglib.models.quality.statements import StatementKind, TargetStatement
@@ -79,6 +80,7 @@ from wayfindinglib.shared.frame_observations import target_direction
 from wayfindinglib.shared.library_inputs import LibraryInputs
 from wayfindinglib.shared.night_index import NightIndex, build_night_index
 from wayfindinglib.shared.observation_reading import fold_target_id
+from wayfindinglib.shared.performance_envelope import guiding_limit_total_arcsec
 from wayfindinglib.shared.star_definitions import STAR_WIDTH_PIXELS_METRIC
 
 logger = logging.getLogger(__name__)
@@ -459,7 +461,13 @@ def _focus_drift(
     if not any(run.succeeded for record in contexts for run in record.autofocus_runs):
         return None, []
 
-    filters = tuple(dict.fromkeys([FOCUS_FILTER, filter_type, *context.config.get_available_filters()]))
+    filters = tuple(
+        dict.fromkeys([
+            FOCUS_FILTER,
+            filter_type,
+            *available_filters(context.butler.library_path, context.config),
+        ])
+    )
 
     def build() -> dict[FilterType, tuple[FocusDriftResult, list[TargetStatement]]]:
         """Fit the drift of every filter from one reading of the night.
@@ -817,7 +825,8 @@ def _refocus_limits(context: ControlContext) -> tuple[dict[str, float], list[str
     optics = _equipment_refocus_degc(context)
     limits: dict[str, float] = {}
     notes: list[str] = []
-    for filter_type in context.config.get_available_filters() or [FilterType.NONE]:
+    there = available_filters(context.butler.library_path, context.config)
+    for filter_type in there or [FilterType.NONE]:
         name = filter_type.value
         if filter_type == FilterType.SPEC:
             limits[name] = float(resolve_parameter(SPECTRUM_REFOCUS_DEGC).value)
@@ -878,9 +887,12 @@ def get_limits(context: ControlContext) -> EquipmentLimits | None:
         return None
     notes = [
         f"{label}: {limit.derivation}"
-        for label, name in LIMIT_NAMES.values()
-        if (limit := envelope.limit(name)) is not None
+        for field, (label, name) in LIMIT_NAMES.items()
+        if field != "guiding_rms_arcsec" and (limit := envelope.limit(name)) is not None
     ]
+    total_limit = guiding_limit_total_arcsec(envelope)
+    if total_limit is not None:
+        notes.insert(0, f"Guiding error: one camera pixel, {total_limit:.2f} arcsec for both axes together.")
     refocus, refocus_notes = _refocus_limits(context)
     notes += refocus_notes
     slope = measure_focus_temperature_coefficient(context, None, "both")
@@ -890,7 +902,9 @@ def get_limits(context: ControlContext) -> EquipmentLimits | None:
             f"({len(slope.nights_used)} nights)."
         )
     return EquipmentLimits(
-        **{name: envelope.value(limit_name) for name, (_, limit_name) in LIMIT_NAMES.items()},
+        **{name: envelope.value(limit_name) for name, (_, limit_name) in LIMIT_NAMES.items()}
+        # The field is for one axis: the same limit, shared over two axes.
+        | {"guiding_rms_arcsec": None if total_limit is None else total_limit / math.sqrt(2.0)},
         refocus_interval_c=refocus,
         tracking_risk=envelope.tracking_risk,
         notes=notes,
@@ -906,14 +920,14 @@ class _GuidingRecord:
     times, ra_errors, dec_errors : `numpy.ndarray`
         The guide samples without the jumps: when, and the error on each axis
         in arcseconds.
-    rms_limit_arcsec : `float` or `None`
-        The guiding error the equipment can absorb.
+    total_limit_arcsec : `float` or `None`
+        The largest good guiding error for both axes together.
     """
 
     times: np.ndarray
     ra_errors: np.ndarray
     dec_errors: np.ndarray
-    rms_limit_arcsec: float | None
+    total_limit_arcsec: float | None
 
 
 def _guiding_record(context: ControlContext, nights: _Nights, night: str) -> _GuidingRecord:
@@ -946,7 +960,7 @@ def _guiding_record(context: ControlContext, nights: _Nights, night: str) -> _Gu
             times=columns[:, 0],
             ra_errors=columns[:, 1],
             dec_errors=columns[:, 2],
-            rms_limit_arcsec=None if envelope is None else envelope.value("guiding_rms_limit"),
+            total_limit_arcsec=guiding_limit_total_arcsec(envelope),
         )
 
     return context.performance_cache.get_or_build(
@@ -1180,10 +1194,9 @@ def measure_observation(
     notes = []
     if rms is None:
         notes.append("The guide logs hold too little for its exposures to measure the guiding.")
-    elif guiding.rms_limit_arcsec is not None and rms > guiding.rms_limit_arcsec:
+    elif guiding.total_limit_arcsec is not None and rms * math.sqrt(2.0) > guiding.total_limit_arcsec:
         notes.append(
-            f"The guiding error was above the {guiding.rms_limit_arcsec:.2f} arcsec that this equipment "
-            "can absorb."
+            f"The guiding error was above the {guiding.total_limit_arcsec:.2f} arcsec of one camera pixel."
         )
     return ObservationPerformance(
         guiding_rms_arcsec=rms,

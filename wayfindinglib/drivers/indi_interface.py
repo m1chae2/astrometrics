@@ -8,11 +8,12 @@ wheels, and weather/environmental telemetry.
 # https://github.com/indilib/pyindi-client/tree/master
 #   sudo apt-add-repository ppa:mutlaqja/ppa
 #   sudo apt-get -y install python3-indi-client
+import contextlib
 import logging
 import math
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
 from datetime import datetime
 from typing import Any
 
@@ -593,6 +594,7 @@ class IndiClient(PyIndi.BaseClient):
             readings.record(property)
             if self.motion_watch is not None and property.getName() == "EQUATORIAL_EOD_COORD":
                 self.motion_watch.notice_position(property.getDeviceName())
+                self.motion_gate.notice_position(property.getDeviceName())
         property_type = property.getType()
         if property_type == getattr(PyIndi, "INDI_BLOB", None):
             self._count_image_arrival()
@@ -2019,8 +2021,60 @@ class IndiInterface(IndiClient):
             self.status["FILTER"] = filter_name
         return success
 
-    def slew(self, ra: float, dec: float, asked: int | None = None) -> bool:
+    @contextlib.contextmanager
+    def _solar_filter(self, telescope: PyIndi.BaseDevice | None, is_attached: bool) -> Generator[None]:
+        """Let one command go near the Sun, when the person said so.
+
+        A confirmation holds after the command only when the command was
+        taken, so a refused one never lets a later one through.
+
+        Parameters
+        ----------
+        telescope : `PyIndi.BaseDevice` or `None`
+            The mount.
+        is_attached : `bool`
+            Whether the person confirmed a solar filter with this command.
+
+        Yields
+        ------
+        nothing : `None`
+            While the command is sent.
+        """
+        if not is_attached or telescope is None:
+            yield
+            return
+        name = telescope.getDeviceName()
+        was_confirmed = self.motion_gate.solar_filter_is_confirmed(name)
+        self.motion_gate.confirm_solar_filter(name)
+        try:
+            yield
+        except Exception:
+            if not was_confirmed:
+                self.motion_gate.withdraw_solar_filter(name)
+            raise
+
+    def slew(
+        self,
+        ra: float,
+        dec: float,
+        asked: int | None = None,
+        *,
+        solar_filter: bool = False,
+        track_mode: str = "SIDEREAL",
+    ) -> bool:
         """Slew the telescope to the given RA/Dec coordinates.
+
+        Parameters
+        ----------
+        ra, dec : `float`
+            Right ascension in hours and declination in degrees, of the date.
+        asked : `int`, optional
+            When it was asked for. Now when omitted.
+        solar_filter : `bool`, optional
+            Whether the person confirmed, for this slew, that a solar filter
+            is attached (`MotionGate.confirm_solar_filter`).
+        track_mode : `str`, optional
+            As for `MountDriver.slew`.
 
         Returns
         -------
@@ -2028,7 +2082,9 @@ class IndiInterface(IndiClient):
             `True` if the slew command was accepted.
         """
         asked = asked or asked_at()
-        return self.mount_controller.slew(self.connect_to_telescope(), ra, dec, asked)
+        telescope = self.connect_to_telescope()
+        with self._solar_filter(telescope, solar_filter):
+            return self.mount_controller.slew(telescope, ra, dec, asked, track_mode=track_mode)
 
     def park(self, asked: int | None = None) -> bool:
         """Park the telescope mount.
@@ -2686,6 +2742,20 @@ class IndiInterface(IndiClient):
         if not telescope or self.status.get("CONNECTION_STATUS") != "Connected":
             return False
         return self.mount_controller.set_tracking(telescope, enabled, asked=asked)
+
+    def follow_the_stars(self, asked: int | None = None) -> bool:
+        """Set the pace of tracking to that of the stars.
+
+        Returns
+        -------
+        success : `bool`
+            As for `MountDriver.follow_the_stars`.
+        """
+        asked = asked or asked_at()
+        telescope = self.connect_to_telescope()
+        if not telescope or self.status.get("CONNECTION_STATUS") != "Connected":
+            return False
+        return self.mount_controller.set_track_mode(telescope, "SIDEREAL", asked)
 
     def set_slew_rate(self, rate_index: int) -> bool:
         """Set the manual-slew rate.

@@ -167,7 +167,7 @@ export const StarSummaryCard: React.FC<StarSummaryCardProps> = ({
                             }
                         }}
                     >
-                        Back to image
+                        Image Processing
                     </Button>
                 )}
                 <span className="star-summary-card__title">{formatStarDisplayName(String(name))}</span>
@@ -192,7 +192,7 @@ export const StarSummaryCard: React.FC<StarSummaryCardProps> = ({
                             }
                         )}
                     >
-                        Locate in Planetarium
+                        Planetarium
                     </Button>
                 )}
             </div>

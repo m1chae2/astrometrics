@@ -66,8 +66,9 @@ path = ""
 # frames_mount_point = "/mnt/nas"
 
 ["Observatory.Filters"]
-# Filters this observatory's filter wheel is actually loaded with, as
-# FilterType member names (see astrometricslib/utilities/enums.py).
+# The app reads the filter wheel's names from the telescope. This list is used
+# only until the wheel has been read for the first time. The names are
+# FilterType member names (see astrometricslib/foundation/enums.py).
 available = "NONE, L, SPEC"
 
 ["Observatory.Telescope"]

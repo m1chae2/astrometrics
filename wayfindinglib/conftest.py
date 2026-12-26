@@ -29,6 +29,28 @@ sys.modules.setdefault("astroquery.exceptions", mock_astroquery.exceptions)
 
 
 @pytest.fixture(autouse=True)
+def night_at_any_hour(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hold the Sun down, so that no test depends on the hour it runs.
+
+    A test about a start by day says for itself that the Sun is up.
+    """
+    # Named as text: only the API may import execution.
+    for module in ("execution.schedule_run", "planning.schedule_reading"):
+        monkeypatch.setattr(f"wayfindinglib.observation.{module}.sun_is_up", lambda *_: False)
+
+
+@pytest.fixture(autouse=True)
+def no_sun_near_the_mount(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hold the Sun down for the check of the mount's motions too.
+
+    A test about the Sun puts it back, with a clock of its own.
+    """
+    from wayfindinglib.drivers.indi import motion_gate
+
+    monkeypatch.setattr(motion_gate, "sun_direction", lambda *_: None)
+
+
+@pytest.fixture(autouse=True)
 def forget_camera_caches() -> None:
     """Empty the per-camera caches before each test.
 

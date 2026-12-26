@@ -1128,3 +1128,67 @@ def test_start_is_offered_only_while_something_can_be_taken(
     executor._plan_service = SimpleNamespace(current_schedule=lambda: schedule)
 
     assert executor.get_status()["can"]["start"] is offered
+
+
+def _day_schedule(problem: str | None) -> Any:
+    """Make tonight's schedule as read while the Sun is up.
+
+    Returns
+    -------
+    schedule : `SimpleNamespace`
+        One observation left, the dark hours ahead.
+    """
+    now = datetime.now(UTC)
+    schedule = _schedule()
+    schedule.sunset_utc = now + timedelta(hours=3)
+    schedule.sunrise_utc = now + timedelta(hours=15)
+    schedule.dark_ends_utc = now + timedelta(hours=14)
+    schedule.observations[0].problem_kind = problem
+    return schedule
+
+
+@pytest.mark.parametrize(("problem", "near"), [(None, []), ("near_sun", ["M 81"])], ids=["day", "near sun"])
+def test_the_session_says_what_a_start_has_to_confirm(problem: str | None, near: list[str]) -> None:
+    """Both apps ask once, before they send."""
+    executor = _executor(_Observatory("idle"))
+    executor._plan_service = SimpleNamespace(current_schedule=lambda: _day_schedule(problem))
+
+    state = executor.get_status()
+
+    assert state["can"]["start"]
+    assert (state["startNeedsDaylight"], state["startNeedsSolarFilter"], state["startNearSun"]) == (
+        True,
+        bool(near),
+        near,
+    )
+
+
+def test_the_confirmations_reach_the_library() -> None:
+    """Only those given are passed on."""
+    observatory = _Observatory("idle")
+    given: list[dict[str, bool]] = []
+    observatory.start = lambda schedule, **leaves: (
+        given.append(leaves) or SimpleNamespace(outcome="ran", reason="")
+    )
+    executor = _executor(observatory)
+    executor.begin_imaging(in_daylight=True)
+    executor._library._thread.join(timeout=5.0)
+
+    assert given == [{"in_daylight": True}]
+
+
+@pytest.mark.parametrize(
+    ("state", "confirmed", "asks"),
+    [("pausing", set(), False), ("paused", set(), True), ("paused", {"in_daylight"}, False)],
+    ids=["a planned pause", "paused", "confirmed before"],
+)
+def test_resume_asks_only_when_the_mount_will_move(state: str, confirmed: set[str], asks: bool) -> None:
+    """Taking back a planned pause moves nothing."""
+    executor = _executor(_Observatory(state))
+    executor._plan_service = SimpleNamespace(current_schedule=lambda: _day_schedule("near_sun"))
+    executor._confirmed = frozenset(confirmed)
+
+    answer = executor.get_status()
+
+    assert answer["startNeedsDaylight"] is asks
+    assert answer["startNeedsSolarFilter"] is (state == "paused")

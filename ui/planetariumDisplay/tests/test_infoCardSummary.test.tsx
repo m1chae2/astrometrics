@@ -1,6 +1,6 @@
 /**
  * @fileoverview Tests of what the Planetarium's information card leads with: when the object is up, the
- * library's pictures, data and suggestion, and the closed "Details" part, with `callBackend` mocked.
+ * library's pictures, a star's chips and drawings, and the closed "Details" part, with `callBackend` mocked.
  */
 
 import React from 'react';
@@ -16,7 +16,9 @@ vi.mock('../../common/services/backendApi', () => ({
 }));
 
 import { PlanetariumInfoCard } from '../components/PlanetariumInfoCard';
-import { exposureText, lastImagedText, picturesText, upText } from '../utils/cardFacts';
+import { exposureText, pictureRows, upText } from '../utils/cardFacts';
+import { nightSlots } from '../utils/starCardFacts';
+import { observeHandoffs } from '../../common/utils/displayHandoffStore';
 import type { PlanetariumSource } from '../../common/types/planetariumTypes';
 
 const target = { id: 'M 31', name: 'M 31', type: 'target', ra: 10.68, dec: 41.27 } as unknown as PlanetariumSource;
@@ -25,35 +27,24 @@ const target = { id: 'M 31', name: 'M 31', type: 'target', ra: 10.68, dec: 41.27
  * Makes one kept frame.
  * @param filter The short filter name.
  * @param exposureS The exposure in seconds.
- * @param date When it was taken.
  * @returns The frame.
  */
-const frame = (filter: string, exposureS: number, date = '2026-10-03 22:00:00') => ({ filter, exposureS, date });
-
-/**
- * Makes a suggestion answer.
- * @param confidence How much it rests on measurements.
- * @returns The observations list the backend gives.
- */
-const suggested = (confidence: string) => [{
-  status: 'suggested',
-  suggestion: { confidence, exposure_s: 7200, noise_reduction_per_hour: 0.0566, reason: 'Long words.' },
-}];
+const frame = (filter: string, exposureS: number) => ({ filter, exposureS });
 
 /**
  * Sets what the fake backend answers.
- * @param options The frames, the data flags and the suggestions. `failFrames` makes the frame read fail.
+ * @param options The frames. `failFrames` makes their read fail.
  */
 function setBackend(
-  options: { frames?: unknown[]; data?: object; suggestions?: unknown[]; failFrames?: boolean } = {},
+  options: { frames?: unknown[]; failFrames?: boolean; star?: unknown } = {},
 ): void {
   callBackendMock.mockImplementation(async (method: string) => {
     if (method === 'target:get_files') {
       if (options.failFrames) throw new Error('offline');
       return { files: options.frames ?? [] };
     }
-    if (method === 'plan:list_observations') return options.suggestions ?? [];
-    if (method === 'astronomy:target_data_availability') return { 'M 31': options.data ?? {} };
+    if (method === 'plan:list_observations') return [];
+    if (method === 'astronomy:get') return options.star ?? null;
     return null;
   });
 }
@@ -76,83 +67,169 @@ function renderCard(card: PlanetariumSource = target, isLibraryTarget = true) {
   return userEvent.setup();
 }
 
-/**
- * Waits for the library's lines and gives their text, one entry per line.
- * @returns The lines.
- */
-async function summaryLines(): Promise<string[]> {
-  const block = await screen.findByTestId('planetarium-info-card-lines');
-  return Array.from(block.querySelectorAll('p'), (line) => line.textContent ?? '');
-}
-
 beforeEach(() => callBackendMock.mockReset());
 
+/**
+ * Waits for the images table and gives its text, one entry per row.
+ * @returns The rows, the heading first.
+ */
+async function imageRows(): Promise<string[]> {
+  const table = await screen.findByRole('table', { name: 'Images of M 31' });
+  return Array.from(table.querySelectorAll('tr'), (row) => (
+    Array.from(row.children, (cell) => cell.textContent).join(' | ')
+  ));
+}
+
 describe('a library target', () => {
-  /** Pictures per filter with the month, the data it has and the suggestion, in that order. */
-  it('shows pictures per filter, its data and the suggestion', async () => {
-    setBackend({
-      frames: [frame('L', 1500, '2026-09-01 21:00:00'), frame('Ha', 4200)],
-      data: { hasPhotometry: true, hasSpectra: true },
-      suggestions: suggested('partly_measured'),
-    });
-    renderCard();
-    expect(await summaryLines()).toEqual([
-      'L 25 min, Ha 1 h 10 min · Oct 2026',
-      'Photometry · Spectrum',
-      'One more hour removes about 6% of the noise.',
-    ]);
+  /** The id is the title with the common name under it; a target with no common name shows its id once. */
+  it('is titled by its id, with the common name under it', () => {
+    setBackend();
+    renderCard({ ...target, name: 'Andromeda Galaxy' } as PlanetariumSource);
+    expect(screen.getByRole('heading', { name: 'M 31' })).toBeTruthy();
+    expect(screen.getByText('Andromeda Galaxy')).toBeTruthy();
   });
 
-  /** With no pictures and no data there is one line and no empty rows. */
-  it('says there are no pictures yet', async () => {
+  /** The jump to its frames is for a target of the library only. */
+  it('opens the target in Image Processing', async () => {
+    setBackend();
+    const user = renderCard({ ...target, name: 'Andromeda Galaxy' } as PlanetariumSource);
+    const post = vi.fn();
+    const stop = observeHandoffs('targetSelected', post);
+    await user.click(screen.getByRole('button', { name: 'Image Processing' }));
+    stop();
+    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.objectContaining({
+      display: 'Image Processing', payload: { targetId: 'M 31' },
+    })));
+  });
+
+  it('shows the id once without a common name', () => {
     setBackend();
     renderCard();
-    expect(await summaryLines()).toEqual(['No pictures yet']);
+    expect(screen.getAllByText('M 31')).toHaveLength(1);
   });
 
-  /** A best-case estimate is not shown. */
-  it('hides a suggestion that is only an estimate', async () => {
-    setBackend({ frames: [frame('L', 60)], suggestions: suggested('estimate') });
+  /** One row for each filter and exposure time, and no other words. */
+  it('lists its images by filter and exposure', async () => {
+    setBackend({ frames: [frame('L', 60), frame('SPEC', 10), frame('L', 300), frame('L', 60), frame('None', 30)] });
     renderCard();
-    expect(await summaryLines()).toEqual(['L 1 min · Oct 2026']);
+    expect(await imageRows()).toEqual([
+      'Filter | Count | Exposure | Total',
+      'L | 1 | 300 s | 5 min',
+      'L | 2 | 60 s | 2 min',
+      'SPEC | 1 | 10 s | 10 s',
+      'No filter | 1 | 30 s | 30 s',
+    ]);
+    expect(callBackendMock.mock.calls.map((call) => call[1])).not.toContainEqual(expect.objectContaining({ status: ['suggested'] }));
   });
 
-  /** A failed read leaves its line out, with no error box. */
-  it('leaves the pictures line out when the frames cannot be read', async () => {
-    setBackend({ failFrames: true, data: { hasPhotometry: true } });
+  /** With no pictures, or when they cannot be read, there is no empty table and no error box. */
+  it.each([['no images', {}], ['a failed read', { failFrames: true }]])('shows no table with %s', async (_, options) => {
+    setBackend(options);
     renderCard();
-    expect(await summaryLines()).toEqual(['Photometry']);
+    await waitFor(() => expect(screen.queryByLabelText('Reading your library')).toBeNull());
+    expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  /** More than three filters show as a total, with each filter in Details. */
-  it('totals many filters and lists them in Details', async () => {
-    setBackend({ frames: [frame('L', 3600), frame('R', 600), frame('G', 600), frame('B', 600)] });
-    const user = renderCard();
-    expect(await summaryLines()).toEqual(['4 filters, 1 h 30 min · Oct 2026']);
-    await user.click(screen.getByRole('button', { name: 'Details' }));
-    expect(screen.getByText('R').closest('tr')?.textContent).toBe('R10 min');
   });
 });
 
-describe('a star outside the library', () => {
-  const star = {
-    id: 'HD 1', name: 'HD 1', type: 'star', ra: 1, dec: 2, magnitude: 5.2, hasCatalogMagnitude: true, spectralType: 'G2V',
-  } as unknown as PlanetariumSource;
+/**
+ * Gives the text of each row of the star's facts table.
+ * @returns The rows.
+ */
+async function starRows(): Promise<string[]> {
+  const table = await screen.findByRole('table', { name: /^About / });
+  return Array.from(table.querySelectorAll('tr'), (row) => (
+    Array.from(row.children, (cell) => cell.textContent).join(' | ')
+  ));
+}
 
-  /** It shows its magnitude and type, and reads nothing from the library. */
+const star = {
+  id: 'HD 1', name: 'HD 1', type: 'star', ra: 1, dec: 2, magnitude: 5.2, hasCatalogMagnitude: true, spectralType: 'G2V',
+} as unknown as PlanetariumSource;
+
+describe('a star outside the library', () => {
+  /** It shows its magnitude, its catalog type as a chip, and no drawing. */
   it('shows magnitude and type only', async () => {
     setBackend();
     renderCard(star, false);
-    expect(await summaryLines()).toEqual(['Magnitude 5.20 · Type G2V']);
+    expect(await starRows()).toEqual(['Magnitude | 5.20']);
+    expect(screen.getByText('Catalog: G2V')).toBeTruthy();
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Astronomy Manager' })).toBeNull();
     expect(callBackendMock.mock.calls.map((call) => call[0])).not.toContain('target:get_files');
   });
 
-  /** A star with its own spectrum says so, with the type measured from it. */
-  it('shows the measured type of a star with a spectrum', async () => {
+  /** No chip for a type nobody knows. */
+  it('has no "unknown type" chip', async () => {
     setBackend();
-    renderCard({ ...star, hasSpectra: true, measuredSpectralType: 'Be' } as PlanetariumSource, false);
-    expect(await summaryLines()).toEqual(['Spectrum · type Be']);
+    renderCard({ ...star, spectralType: undefined } as PlanetariumSource, false);
+    await starRows();
+    expect(screen.queryByText('Type: unknown')).toBeNull();
+  });
+});
+
+describe('a library star', () => {
+  const at = (day: number, hour: number) => `2026-01-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:00:00Z`;
+  const record = {
+    id: 'HD 1', spectralType: 'M5', hasCatalogMagnitude: true, magnitude: 11.9, hasSpectra: true, hasPhotometry: true,
+    vsxVariabilityType: 'SR', vsxBrightMagnitude: 11.73, vsxFaintMagnitude: 12.06, vsxPeriodDays: 56.2,
+    plotData: { wavelengths: [3900, 4861, 5500, 6563, 7200], intensities: [1, 0.5, 1.2, 2, 0.9] },
+    spectroscopy: {
+      features: [
+        { name: 'Hydrogen Balmer series (H-beta)', verdict: 'detected', lineType: 'absorption', measuredWavelength: 4861 },
+        { name: 'Sodium D doublet', verdict: 'not_seen', lineType: 'absorption', restWavelength: 5893 },
+        { name: 'Titanium oxide band (7054)', verdict: 'possible', lineType: 'band', restWavelength: 8000 },
+      ],
+    },
+    photometry: {
+      timestamps: [at(10, 2), at(10, 3), at(10, 4), at(23, 2)],
+      magnitudes: [11.8, 11.9, 9, 12],
+      isSaturated: [false, false, true, false],
+    },
+  };
+  const listed = { ...star, hasSpectra: true, hasPhotometry: true } as PlanetariumSource;
+
+  /** Chips, both drawings with only the lines inside the measured range, and the variable star's numbers. */
+  it('shows its chips, drawings, magnitude range and period', async () => {
+    setBackend({ star: record });
+    renderCard(listed, false);
+    expect(await screen.findByRole('img', { name: 'Spectrum' })).toBeTruthy();
+    expect(screen.getByText('Variable')).toBeTruthy();
+    expect(await starRows()).toEqual(['Magnitude | 11.73 to 12.06', 'Period | 56 days']);
+    const spectrum = screen.getByRole('img', { name: 'Spectrum' });
+    expect(Array.from(spectrum.querySelectorAll('line'))).toHaveLength(1);
+    expect(spectrum.textContent).toContain('Hβ');
+    const brightness = screen.getByRole('img', { name: 'Brightness' });
+    // The saturated point is left out, and each night has its date.
+    expect(brightness.querySelectorAll('circle')).toHaveLength(3);
+    expect(Array.from(brightness.querySelectorAll('text'), (text) => text.textContent)).toHaveLength(2);
+  });
+
+  /** Each drawing and the button open the star. */
+  it('opens the Astronomy Manager from a drawing', async () => {
+    setBackend({ star: record });
+    const user = renderCard(listed, false);
+    const post = vi.fn();
+    const stop = observeHandoffs('astronomySelectStar', post);
+    await user.click(await screen.findByRole('button', { name: 'Spectrum, open in Astronomy Manager' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    stop();
+    expect(screen.getByRole('button', { name: 'Astronomy Manager' })).toBeTruthy();
+  });
+});
+
+describe('the nights of the brightness drawing', () => {
+  const night = (label: string, hours: number[]) => ({ label, points: hours.map((hour) => ({ at: hour * 3600000, value: 1 })) });
+
+  /** One time scale for every night, a fixed gap, and only the dates that fit. */
+  it('gives a long night more room than a short one', () => {
+    const [short, long] = nightSlots([night('Jan 10', [0, 0.5]), night('May 23', [100, 103])], 288, 10, 5.4);
+    expect(long.width).toBeGreaterThan(4 * short.width);
+    expect(long.left).toBeCloseTo(short.width + 10);
+    expect(long.left + long.width).toBeCloseTo(288);
+    const many = nightSlots(Array.from({ length: 40 }, (_, index) => night('Jan 10', [index * 24, index * 24 + 1])), 288, 10, 5.4);
+    expect(many.filter((slot) => slot.label).length).toBeLessThan(9);
+    expect(many.every((slot) => slot.width > 0 && slot.left + slot.width <= 288.01)).toBe(true);
   });
 });
 
@@ -163,24 +240,23 @@ describe('Details', () => {
     const user = renderCard();
     const button = screen.getByRole('button', { name: 'Details' });
     expect(button.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByText('RA/Dec (Sexa)')).toBeNull();
+    expect(screen.queryByText('Azimuth')).toBeNull();
     button.focus();
     await user.keyboard('{Enter}');
     expect(button.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByText('RA/Dec (Sexa)')).toBeTruthy();
+    expect(screen.getByText('Azimuth')).toBeTruthy();
     await user.keyboard(' ');
     expect(button.getAttribute('aria-expanded')).toBe('false');
-    await waitFor(() => expect(screen.queryByText('RA/Dec (Sexa)')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Azimuth')).toBeNull());
   });
 });
 
 describe('the words', () => {
-  /** Exposure times read as minutes and hours, and the month comes from the newest frame. */
-  it('writes exposure times and months', () => {
+  /** Exposure times read as minutes and hours, and a frame that does not say its exposure still counts. */
+  it('writes exposure times', () => {
     expect(exposureText(45)).toBe('45 s');
     expect(exposureText(7200)).toBe('2 h');
-    expect(lastImagedText([frame('L', 1, '')])).toBeNull();
-    expect(picturesText([frame('None', 3600, '2024-01-31 19:00:00')])).toBe('1 h · Jan 2024');
+    expect(pictureRows([{ filter: 'L' }])).toEqual([{ filter: 'L', exposureS: 0, count: 1 }]);
   });
 
   /** An object that is up says when it sets; one that is down says when it rises. */

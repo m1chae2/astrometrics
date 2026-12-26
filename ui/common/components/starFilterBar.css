@@ -17,7 +17,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-2);
+  gap: var(--space-1) 0;
   min-width: 0;
 }
 
@@ -51,24 +51,3 @@
 .star-filter-bar__dot--class-m { border-color: var(--star-color-m); background: var(--star-color-m); }
 .star-filter-bar__dot--class-c { border-color: var(--star-color-c); background: var(--star-color-c); }
 .star-filter-bar__dot--class-w { border-color: var(--star-color-w); background: var(--star-color-w); }
-
-/* One line: the chips take what the right-hand controls leave and scroll sideways when they do not fit. */
-.star-filter-bar--single-row {
-  flex-wrap: nowrap;
-  gap: var(--space-2);
-}
-
-.star-filter-bar--single-row .star-filter-bar__chips {
-  flex: 1 1 0;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.star-filter-bar--single-row .star-filter-bar__chips > * {
-  flex-shrink: 0;
-}
-
-.star-filter-bar--single-row .star-filter-bar__trailing {
-  flex-shrink: 0;
-}

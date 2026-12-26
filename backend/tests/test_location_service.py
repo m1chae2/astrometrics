@@ -52,20 +52,30 @@ def test_no_answer_or_a_rough_one_is_not_found(computer: dict) -> None:
 
 
 def test_a_launch_that_sends_nothing_does_not_ask_the_computer() -> None:
-    """The simulator offers no button."""
+    """The simulator never asks for a position."""
     service, ask = _service(computer=COMPUTER, offline=True)
 
     assert service.locate() == {"found": False}
-    assert service.is_available() is False
     ask.assert_not_called()
 
 
-def test_asking_whether_there_is_a_service_asks_for_no_position() -> None:
-    """Only the check runs."""
-    service, ask = _service(computer={"available": True})
-    assert service.is_available() is True
+@pytest.mark.parametrize(
+    ("computer", "offline", "expected"),
+    [
+        ({"available": True}, False, {"available": True, "reason": None}),
+        ({"available": True}, True, {"available": False, "reason": "offline"}),
+        ({}, False, {"available": False, "reason": "no_service"}),
+        ({}, True, {"available": False, "reason": "no_service"}),
+    ],
+)
+def test_asking_whether_it_can_locate_gives_the_reason_and_asks_for_no_position(
+    computer: dict, offline: bool, expected: dict
+) -> None:
+    """Only the look for the service runs, also in the simulator."""
+    service, ask = _service(computer=computer, offline=offline)
+
+    assert service.is_available() == expected
     ask.assert_called_once_with("check")
-    assert _service()[0].is_available() is False
 
 
 FAKE_GEOCLUE = textwrap.dedent(

@@ -86,6 +86,12 @@ class SessionState(BaseModel):
     since: str = ""
     """When `state` last changed, as an ISO 8601 time in UTC."""
     can: SessionActions = Field(default_factory=SessionActions)
+    start_needs_daylight: bool = Field(default=False, alias="startNeedsDaylight")
+    """Whether Start must be confirmed because the Sun is up."""
+    start_needs_solar_filter: bool = Field(default=False, alias="startNeedsSolarFilter")
+    """Whether Start must be confirmed with a solar filter."""
+    start_near_sun: list[str] = Field(default_factory=list, alias="startNearSun")
+    """The targets that need the solar filter."""
     controls_locked: bool = Field(default=False, alias="controlsLocked")
     """Whether every telescope and camera control but Park and Stop is off,
     which is so while a session runs or is paused."""

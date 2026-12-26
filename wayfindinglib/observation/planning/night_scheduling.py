@@ -15,9 +15,11 @@ from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from astrometricslib.exceptions import AstrometricsError, ConflictError
+from wayfindinglib.astronomy.solar_system import is_lost_body
 from wayfindinglib.data_access.site_profile_reader import require_observer_location
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
 from wayfindinglib.models.planning.observation import FrameType, Observation
+from wayfindinglib.models.planning.observation_schedule import ObservationSchedule
 from wayfindinglib.observation.planning import planning_context, sky_answers
 from wayfindinglib.observation.planning.night_schedule import Candidate, Night, best_order
 from wayfindinglib.observation.planning.night_window import resolve_night_window
@@ -34,7 +36,6 @@ from wayfindinglib.observation.planning.schedule_records import create_schedule,
 from wayfindinglib.observation.planning.start_time import measured_setup_s
 
 if TYPE_CHECKING:
-    from wayfindinglib.models.planning.observation_schedule import ObservationSchedule
     from wayfindinglib.observation.planning.planning_context import PlanningContext
 
 __all__ = ["arrange"]
@@ -70,6 +71,13 @@ def _night_of(context: PlanningContext, night: str) -> Night:
         From now, or from the noon before it when that is still ahead.
     """
     now = planning_context.utc_now()
+    if night == current_night(now):
+        # Tonight's hours are the ones the cards show.
+        cards = with_night_times(
+            context, ObservationSchedule(id="", night=night, configuration_id="", status="planned")
+        )
+        if cards.dark_end_at is not None and cards.dark_end_at > now:
+            return Night(max(now, cards.sunset_at or now), cards.dark_start_at, cards.dark_end_at)
     # The noon of the Sun at the telescope, 12 hours before the middle of the
     # night. The clock of this computer may be in another time zone.
     location = require_observer_location(context.config)
@@ -139,6 +147,10 @@ def _candidates(
     targets = {}
     for observation in observations:
         if _lights_s(observation) <= 0 or observation.status not in ("planned", "suggested", "incomplete"):
+            continue
+        # A moving body with no position we can work out: an old stored one
+        # would be wrong.
+        if is_lost_body(observation.target_id):
             continue
         try:
             target = library_target(context.astrometrics, observation.target_id)

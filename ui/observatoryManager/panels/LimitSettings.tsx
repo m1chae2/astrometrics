@@ -235,7 +235,7 @@ export const LimitSettings: React.FC<LimitSettingsProps> = ({ form, group, disab
         return (
             <div role="alert">
                 <p>Could not load the safety limits.</p>
-                <Button onClick={() => void telescopeQuery.refetch()}>Try again</Button>
+                <Button onClick={() => telescopeQuery.refetch()}>Try again</Button>
             </div>
         );
     }

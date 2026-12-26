@@ -78,7 +78,10 @@ class ImagingStatus(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    filter_names: list[str] | None = Field(default=None, description="Filter wheel slot names, in order.")
+    filter_names: list[str] | None = Field(
+        default=None,
+        description="Filter wheel slot names, in order; those last read when the wheel cannot be read.",
+    )
     current_filter: str | None = Field(default=None, description="The filter in the beam now.")
     focuser_position: int | None = Field(default=None, description="Focuser position in steps.")
     temperature_change_since_focus_c: float | None = Field(

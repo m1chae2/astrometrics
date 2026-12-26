@@ -6,6 +6,8 @@ without changing the library's own records, that the newest alignment of each
 target is chosen, and that every method is served.
 """
 
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -109,3 +111,45 @@ def test_a_night_is_judged_by_its_total(observatory: MagicMock, per_axis: float,
     assert night["guidingRmsTotal"] == pytest.approx(per_axis * 2**0.5)
     assert night["guidingLimitArcsec"] == pytest.approx(1.9)
     assert night["guidingLevel"] == level
+
+
+def _run(minute: int, per_axis: float | None, ends: bool = True) -> SimpleNamespace:
+    """Make a guiding run of five minutes.
+
+    Returns
+    -------
+    run : `~types.SimpleNamespace`
+        With the fields the service reads.
+    """
+    started = datetime(2026, 10, 3, 3, 0, tzinfo=UTC) + timedelta(minutes=minute)
+    fields = {"id": f"log#{minute}", "guiding_rms_arcsec": per_axis}
+    return SimpleNamespace(
+        **fields,
+        started_at=started,
+        ended_at=started + timedelta(minutes=5) if ends else None,
+        model_dump=lambda **_: dict(fields),
+    )
+
+
+def test_each_run_says_its_total_and_its_target(observatory: MagicMock) -> None:
+    """A run of a few seconds is left out; a target is named by time."""
+    runs = [_run(0, 1.0), _run(10, None), _run(20, 0.0), _run(30, 2.0, ends=False)]
+    night = MagicMock(night="2026-10-03", guiding_rms_arcsec=1.0, guiding_runs=runs)
+    night.model_dump.return_value = {"night": "2026-10-03"}
+    observatory.performance.get.return_value = night
+    picture = SimpleNamespace(
+        capture=SimpleNamespace(started_at=datetime(2026, 10, 3, 3, 1, tzinfo=UTC), exposure_s=120.0)
+    )
+    service = PerformanceService(
+        observatory,
+        guiding_limit=lambda: 1.9,
+        observations=lambda _night: [SimpleNamespace(target_id="M 31", frames=[picture])],
+    )
+
+    found = service.get("2026-10-03")["guiding_runs"]
+
+    assert [(run["id"], run["target_id"], run["guidingLevel"]) for run in found] == [
+        ("log#0", "M 31", "good"),
+        ("log#30", None, "high"),
+    ]
+    assert found[0]["guidingRmsTotal"] == pytest.approx(2**0.5)

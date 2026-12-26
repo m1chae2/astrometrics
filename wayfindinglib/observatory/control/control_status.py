@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib.exceptions import (
@@ -19,6 +20,8 @@ from astrometricslib.exceptions import (
     InvalidArgumentError,
     NotFoundError,
 )
+from wayfindinglib.data_access.telescope_options import read_wheel_names
+from wayfindinglib.drivers.indi.pyindi_compatibility import INDI_ERRORS
 from wayfindinglib.models.control_status import (
     EquipmentStatus,
     GuidingStatus,
@@ -87,6 +90,25 @@ def _read_mount(context: ControlContext) -> MountControlStatus:
     )
 
 
+def _known_filter_names(context: ControlContext) -> list[str] | None:
+    """Read the wheel's slot names, or give those last read.
+
+    Returns
+    -------
+    names : `list` [`str`] or `None`
+        `None` when the wheel cannot be read and never was. Nothing is stored.
+    """
+    try:
+        names = hardware_operations.filter_names(context)
+    except (AstrometricsError, OSError, *INDI_ERRORS) as error:
+        logger.debug("The filter wheel's names could not be read: %s", error)
+        names = []
+    if names:
+        return names
+    library = getattr(getattr(context, "butler", None), "library_path", None)
+    return read_wheel_names(library) if isinstance(library, Path) else None
+
+
 def _read_imaging(context: ControlContext) -> ImagingStatus:
     """Read the filter wheel, the focuser, the camera and the focus model.
 
@@ -97,7 +119,7 @@ def _read_imaging(context: ControlContext) -> ImagingStatus:
     """
     temperature, camera_status = hardware_operations.camera_reading(context)
     return ImagingStatus(
-        filter_names=hardware_operations.filter_names(context),
+        filter_names=_known_filter_names(context),
         current_filter=hardware_operations.current_filter(context),
         focuser_position=hardware_operations.focuser_position(context),
         temperature_change_since_focus_c=(

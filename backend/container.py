@@ -48,6 +48,7 @@ class Container:
         """Start with every service unset; `init_resources` builds them."""
         # Core Infrastructure
         self.config_service = None
+        self.filter_service = None
         self.library_claim = None
         self.calibration = None
         self.calibration_service = None
@@ -312,7 +313,10 @@ class Container:
 
         from backend.services.observatory.guiding_service import GuidingService
 
-        self.guiding_service = GuidingService(observatory_api=self.wayfinder.observatory)
+        self.guiding_service = GuidingService(
+            observatory_api=self.wayfinder.observatory,
+            is_aligning=lambda: self.alignment_service is not None and self.alignment_service.is_active(),
+        )
 
         # 5. Initialize Domain Services with proper DI
         from backend.services.observatory.alignment_service import AlignmentService
@@ -427,13 +431,15 @@ class Container:
 
         self.mosaic_service = MosaicService(wayfinder=self.wayfinder)
 
+        from backend.services.observatory.filter_service import FilterService
         from backend.services.observatory.plan_service import PlanService
 
+        self.filter_service = FilterService(self.wayfinder.observatory, self.config_service)
         self.plan_service = PlanService(
             wayfinder=self.wayfinder,
             socket_manager=self.socket_manager,
             refresh_worker=self.suggestion_refresh_worker,
-            available_filters=self.config_service.get_available_filters,
+            available_filters=self.filter_service.get_available_filters,
         )
 
         from backend.services.observatory.cloud_forecast import CloudForecastService
@@ -450,6 +456,7 @@ class Container:
         self.performance_service = PerformanceService(
             observatory_api=self.wayfinder.observatory,
             guiding_limit=lambda: main_pixel_limit_arcsec(self.wayfinder.astrometrics),
+            observations=lambda night: list(self.wayfinder.planner.observations.query(night=night)),
         )
         self.target_imaging_executor = TargetImagingExecutor(
             wayfinder=self.wayfinder,

@@ -59,12 +59,15 @@ from wayfindinglib.astronomy.pointing_limits import (
     altitude_after_axis_turn,
     altitude_at,
     altitude_rate_sign,
+    angle_between_deg,
+    closest_approach_on_slew,
     direction_from_steps,
     hours_until_below_altitude,
     lowest_altitude_on_slew,
     normalize_hour_angle,
     past_meridian_hours,
 )
+from wayfindinglib.astronomy.sun_zone import SUN_ZONE_DEG, sun_direction
 from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
 from wayfindinglib.data_access.site_profile_reader import configured_observer_location
 from wayfindinglib.data_access.telescope_options import read_flip_option
@@ -249,6 +252,19 @@ _SHORTEST_TRACKING_SECONDS = 60.0
 _SLEW_REPORT_SECONDS = 1.5
 """Time a mount gets to report that it slews, after it was told to."""
 
+SOLAR_FILTER = "solar_filter"
+"""The value of ``details["confirm"]`` in a refusal that a confirmed solar
+filter would lift. The app cannot see the filter, so its ``reason`` is
+``cannot_be_checked``. No other refusal has ``confirm``."""
+
+_FILTER_WAIT_SECONDS = 60.0
+"""How long a confirmed solar filter waits for the mount to come near the Sun.
+A slew under way extends it."""
+
+_SUN_CACHE_SECONDS = 60.0
+"""How long the Sun's direction is kept. It moves among the stars by a
+thousandth of a degree meanwhile; its hour angle is brought up to date."""
+
 _SIDEREAL_DEG_PER_SECOND = 15.041067 / 3600.0
 _LIMITS_CACHE_SECONDS = 1.0
 
@@ -294,6 +310,17 @@ class MountPosition:
     hour_angle_hours: float
     dec_deg: float
     altitude_deg: float
+
+
+def _utc_now() -> datetime:
+    """Give the time. A test replaces it, so that it does not need the clock.
+
+    Returns
+    -------
+    now : `datetime`
+        In UTC.
+    """
+    return datetime.now(UTC)
 
 
 def _parse_utc(text: object) -> datetime | None:
@@ -343,6 +370,22 @@ class _SentToMount:
     expected_lowest_deg: float | None = None
 
 
+@dataclass
+class _ConfirmedFilter:
+    """A solar filter that the person said is attached.
+
+    Attributes
+    ----------
+    given_at : `float`
+        When, on the clock that only counts forward.
+    was_near : `bool`
+        Whether the mount has been near the Sun since.
+    """
+
+    given_at: float
+    was_near: bool = False
+
+
 class MotionGate:
     """Decide for each write whether it may be sent."""
 
@@ -360,6 +403,8 @@ class MotionGate:
         self.readings = readings
         self._sent: dict[str, _SentToMount] = {}
         self._clock_noted = False
+        self._filters: dict[str, _ConfirmedFilter] = {}
+        self._sun: tuple[float, dict[str, float], tuple[float, float] | None] | None = None
         self._limits: PointingLimits | None = None
         self._limits_read_at = 0.0
         self._checks: dict[WriteKind, Callable[[PendingWrite], None]] = {
@@ -559,6 +604,7 @@ class MotionGate:
     def forget_connection(self) -> None:
         """Start afresh, when the connection to the server was lost."""
         self.readings.clear()
+        self._filters.clear()
         self._clock_noted = False
         self._sent.clear()
 
@@ -923,7 +969,7 @@ class MotionGate:
             The direction.
         """
         location = earth_location(site["latitude"], site["longitude"], site["elevation"])
-        hour_angle = hour_angle_deg(ra_hours * 15.0, location, Time(when or datetime.now(UTC))) / 15.0
+        hour_angle = hour_angle_deg(ra_hours * 15.0, location, Time(when or _utc_now())) / 15.0
         return MountPosition(hour_angle, dec_deg, altitude_at(hour_angle, dec_deg, site["latitude"]))
 
     def _current_position(self, device_name: str) -> MountPosition:
@@ -972,6 +1018,216 @@ class MotionGate:
                 ),
             )
         return position
+
+    # ------------------------------------------------------------------
+    # The Sun
+    # ------------------------------------------------------------------
+
+    def confirm_solar_filter(self, device_name: str) -> None:
+        """Let the mount go near the Sun, because its filter is attached.
+
+        It holds while the mount stays near the Sun. It ends when the mount
+        leaves, is told to park or is disconnected, and when the mount does
+        not get there within `_FILTER_WAIT_SECONDS`. It is never stored.
+
+        Parameters
+        ----------
+        device_name : `str`
+            The mount.
+        """
+        self._filters[device_name] = _ConfirmedFilter(time.monotonic())
+        logger.info("A solar filter was confirmed for %s.", device_name)
+        self.notice_position(device_name)
+
+    def withdraw_solar_filter(self, device_name: str) -> None:
+        """End what `confirm_solar_filter` allowed.
+
+        Parameters
+        ----------
+        device_name : `str`
+            The mount.
+        """
+        if self._filters.pop(device_name, None) is not None:
+            logger.info("The solar filter of %s has to be confirmed again.", device_name)
+
+    def notice_position(self, device_name: str) -> None:
+        """Follow the mount while a solar filter is confirmed.
+
+        The client calls it for each position the mount reports. Without a
+        confirmation it costs nothing.
+
+        Parameters
+        ----------
+        device_name : `str`
+            The mount.
+        """
+        if device_name in self._filters:
+            self.solar_filter_is_confirmed(device_name)
+
+    def solar_filter_is_confirmed(self, device_name: str) -> bool:
+        """Say whether the mount may be near the Sun now.
+
+        Parameters
+        ----------
+        device_name : `str`
+            The mount.
+
+        Returns
+        -------
+        is_confirmed : `bool`
+            `False` also while the mount does not say where it points.
+        """
+        confirmed = self._filters.get(device_name)
+        if confirmed is None:
+            return False
+        silent_for = self.readings.seconds_since_message(device_name)
+        is_gone = (
+            self.readings.get(device_name, "EQUATORIAL_EOD_COORD") is None
+            or silent_for is None
+            or silent_for > float(resolve_parameter(STALE_AFTER_SECONDS).value)
+        )
+        if is_gone:
+            self.withdraw_solar_filter(device_name)
+            return False
+        distance = self.degrees_from_sun_zone(device_name)
+        if distance is None:
+            return False
+        if distance < 0.0:
+            confirmed.was_near = True
+        elif confirmed.was_near:
+            self.withdraw_solar_filter(device_name)
+        elif (
+            time.monotonic() - confirmed.given_at > _FILTER_WAIT_SECONDS
+            and not self.is_slewing(device_name)
+            and not self.hand_moves_reported(device_name)
+        ):
+            self.withdraw_solar_filter(device_name)
+        return device_name in self._filters
+
+    def _sun_now(self) -> tuple[float, float] | None:
+        """Give the direction of the Sun, while it is above the horizon.
+
+        Returns
+        -------
+        direction : `tuple` [`float`, `float`] or `None`
+            Hour angle in hours and declination in degrees. `None` while the
+            Sun is down, and without a site, where nothing may move anyway.
+        """
+        site = configured_observer_location(self._config)
+        if site is None:
+            return None
+        now = time.monotonic()
+        kept = self._sun
+        if kept is None or kept[1] != site or not 0.0 <= now - kept[0] < _SUN_CACHE_SECONDS:
+            kept = self._sun = (now, site, sun_direction(site, _utc_now()))
+        if kept[2] is None:
+            return None
+        return kept[2][0] + (now - kept[0]) / 3600.0, kept[2][1]
+
+    def degrees_from_sun_zone(self, device_name: str) -> float | None:
+        """Return how far the telescope is from the zone around the Sun.
+
+        Parameters
+        ----------
+        device_name : `str`
+            The mount.
+
+        Returns
+        -------
+        distance_deg : `float` or `None`
+            Negative inside the zone, and 180 while the Sun is down. `None`
+            when the position is not known.
+        """
+        position = self.last_known_position(device_name)
+        if position is None:
+            return None
+        sun = self._sun_now()
+        if sun is None:
+            return 180.0
+        zone = float(resolve_parameter(SUN_ZONE_DEG).value)
+        return angle_between_deg((position.hour_angle_hours, position.dec_deg), sun) - zone
+
+    def seconds_to_sun(self, distance_deg: float, axes: int) -> float:
+        """Return how long a hand move may run before it could be too close.
+
+        Parameters
+        ----------
+        distance_deg : `float`
+            The distance from the zone now.
+        axes : `int`
+            How many axes turn.
+
+        Returns
+        -------
+        seconds : `float`
+            As from `seconds_to_floor`.
+        """
+        speed = float(resolve_parameter(FASTEST_AXIS_DEG_PER_SECOND).value) * axes**0.5
+        return distance_deg / speed - float(resolve_parameter(STOP_DELAY_SECONDS).value)
+
+    def _jog_leaves_sun(self, device_name: str, directions: str) -> bool:
+        """Say whether a hand move surely leads away from the Sun.
+
+        Parameters
+        ----------
+        device_name : `str`
+            The mount.
+        directions : `str`
+            The letters of the directions that move.
+
+        Returns
+        -------
+        is_leaving : `bool`
+            `True` only for east or west, as in `jog_is_rising`.
+        """
+        position, sun = self.last_known_position(device_name), self._sun_now()
+        if position is None or sun is None or len(directions) != 1 or directions not in "EW":
+            return False
+        if self._is_on(device_name, "TELESCOPE_REVERSE_MOTION", "REVERSE_WE"):
+            directions = {"E": "W", "W": "E"}[directions]
+        here = (position.hour_angle_hours, position.dec_deg)
+        # A turn of one degree, west positive.
+        turned = (here[0] + (1.0 if directions == "W" else -1.0) / 15.0, here[1])
+        return angle_between_deg(turned, sun) - angle_between_deg(here, sun) > 0.1
+
+    @staticmethod
+    def _refuse_near_sun(cause: str, distance_deg: float) -> NoReturn:
+        """Refuse a motion near the Sun.
+
+        Parameters
+        ----------
+        cause : `str`
+            What comes too close, as the first sentence.
+        distance_deg : `float`
+            How close to the Sun it comes, in degrees.
+
+        Raises
+        ------
+        UnsafeMotionError
+            Always, with ``confirm`` in its details.
+        """
+        zone = float(resolve_parameter(SUN_ZONE_DEG).value)
+        raise UnsafeMotionError(
+            f"{cause} Sunlight through a telescope without a solar filter destroys the camera and blinds "
+            f"an eye. Without a confirmed filter the app keeps {zone:.0f} degrees away from the Sun.",
+            details=refusal_details(
+                UnsafeMotionReason.CANNOT_BE_CHECKED, limit=zone, value=distance_deg, confirm=SOLAR_FILTER
+            ),
+        )
+
+    def _require_away_from_sun(self, device_name: str) -> None:
+        """Refuse a motion that begins to follow the sky near the Sun.
+
+        Parameters
+        ----------
+        device_name : `str`
+            The mount, whose position is known.
+        """
+        distance = self.degrees_from_sun_zone(device_name)
+        if distance is None or distance >= 0.0 or self.solar_filter_is_confirmed(device_name):
+            return
+        zone = float(resolve_parameter(SUN_ZONE_DEG).value)
+        self._refuse_near_sun("The telescope points close to the Sun.", distance + zone)
 
     def _pier_side(self, device_name: str) -> str:
         """Return the side of the pier the telescope is on, or refuse.
@@ -1058,6 +1314,8 @@ class MotionGate:
             sent.may_keep_side = True
         if kind is WriteKind.STOP and "ABORT" in write.property_name:
             sent.slew_sent_at = None
+        if kind is WriteKind.PARK:
+            self.withdraw_solar_filter(write.device_name)
         if kind in (WriteKind.UNPARK, WriteKind.PARK, WriteKind.STOP):
             # One checked slew allows one unpark, and nothing in between.
             sent.slew_approved_until = 0.0
@@ -1164,26 +1422,33 @@ class MotionGate:
         self._check_slew_target(device_name, float(ra_hours), float(dec_deg))
         self._sent_to(device_name).slew_approved_until = time.monotonic() + _SLEW_APPROVAL_SECONDS
 
-    def check_target_altitude(self, ra_hours: float, dec_deg: float) -> None:
-        """Refuse a target below the limit, for a stand-in with no mount.
+    def check_target_altitude(self, ra_hours: float, dec_deg: float, *, solar_filter: bool = False) -> None:
+        """Refuse a target outside the limits, for a stand-in with no mount.
 
         The in-memory simulator moves nothing, so it has no position, pier
-        side or roof to check. The horizon rule holds for it too.
+        side or roof to check. The horizon and the Sun count for it too.
 
         Parameters
         ----------
         ra_hours, dec_deg : `float`
             The target, in the frame of the date.
+        solar_filter : `bool`, optional
+            Whether the person confirmed a solar filter for this slew.
 
         Notes
         -----
         Raises `UnsafeMotionError` if a site is configured and the target is
-        too low there.
+        too low there, or close to the Sun without a filter.
         """
         site = configured_observer_location(self._config)
         if site is not None:
-            altitude = self._position(float(ra_hours), float(dec_deg), site).altitude_deg
-            self._require_above_floor(altitude, self.limits().floor_deg, "The target")
+            target = self._position(float(ra_hours), float(dec_deg), site)
+            self._require_above_floor(target.altitude_deg, self.limits().floor_deg, "The target")
+            sun = None if solar_filter else self._sun_now()
+            if sun is not None:
+                distance = angle_between_deg((target.hour_angle_hours, target.dec_deg), sun)
+                if distance < float(resolve_parameter(SUN_ZONE_DEG).value):
+                    self._refuse_near_sun("The target is close to the Sun.", distance)
 
     def _check_coordinates(self, write: PendingWrite) -> None:
         """Check coordinates about to be sent, as a sync or as a slew.
@@ -1337,7 +1602,7 @@ class MotionGate:
     def _check_slew_path(
         self, device_name: str, here: MountPosition, target: MountPosition, pier_side: str
     ) -> None:
-        """Refuse a slew that may dip below the horizon on its way.
+        """Refuse a slew that may dip below the horizon or pass the Sun.
 
         Parameters
         ----------
@@ -1351,7 +1616,9 @@ class MotionGate:
         Raises
         ------
         UnsafeMotionError
-            If the path may go below the horizon limit.
+            If the path may go below the horizon limit, or close to the Sun
+            without a confirmed solar filter. A slew that starts close to the
+            Sun and leads away is allowed.
         """
         latitude = self._site(device_name)["latitude"]
         limits = self.limits()
@@ -1376,6 +1643,24 @@ class MotionGate:
                     UnsafeMotionReason.PATH_BELOW_HORIZON, limit=limits.horizon_floor_deg, value=lowest
                 ),
             )
+        sun = self._sun_now()
+        if sun is None or self.solar_filter_is_confirmed(device_name):
+            return
+        zone = float(resolve_parameter(SUN_ZONE_DEG).value)
+        at_the_end = angle_between_deg((target.hour_angle_hours, target.dec_deg), sun)
+        if at_the_end < zone:
+            self._refuse_near_sun("The target is close to the Sun.", at_the_end)
+        closest = min(
+            closest_approach_on_slew(
+                (here.hour_angle_hours, here.dec_deg, pier_side),
+                (target.hour_angle_hours, target.dec_deg, side),
+                sun,
+                leaving_within_deg=zone,
+            )
+            for side in sides
+        )
+        if closest < zone:
+            self._refuse_near_sun("The telescope may pass close to the Sun on its way there.", closest)
 
     def check_sync(self, device_name: str, ra_hours: float, dec_deg: float) -> None:
         """Check a sync: telling the mount where it points.
@@ -1483,6 +1768,7 @@ class MotionGate:
                     value=here.altitude_deg,
                 ),
             )
+        self._require_away_from_sun(write.device_name)
         self._require_before_meridian_limit(here.hour_angle_hours, self._pier_side(write.device_name))
         self._require_enclosure_open()
 
@@ -1573,13 +1859,24 @@ class MotionGate:
         ------
         UnsafeMotionError
             If the mount is so low that the move could pass the floor before
-            it can be stopped, unless the move raises the telescope.
+            it can be stopped, unless the move raises the telescope. The same
+            holds near the Sun without a confirmed solar filter, unless the
+            move leads away from it.
         """
         here = self._current_position(write.device_name)
         self._require_not_slewing(write.device_name, "it cannot be moved by hand")
         self._require_before_meridian_limit(here.hour_angle_hours, self._pier_side(write.device_name))
         self._require_enclosure_open()
         directions = "".join(name.removeprefix("MOTION_")[:1] for name in write.turned_on())
+        distance = self.degrees_from_sun_zone(write.device_name)
+        if (
+            distance is not None
+            and self.seconds_to_sun(distance, axes=2) < SHORTEST_JOG_SECONDS
+            and not self._jog_leaves_sun(write.device_name, directions)
+            and not self.solar_filter_is_confirmed(write.device_name)
+        ):
+            zone = float(resolve_parameter(SUN_ZONE_DEG).value)
+            self._refuse_near_sun("The telescope is close to the Sun.", distance + zone)
         # Two axes: a second one may already be turning, or follow at once.
         if self.seconds_to_floor(here.altitude_deg, axes=2) >= SHORTEST_JOG_SECONDS:
             return

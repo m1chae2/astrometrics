@@ -450,11 +450,6 @@
     white-space: nowrap;
 }
 
-.exposure-table .exposure-table__number {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-}
-
 .exposure-table .exposure-table__actions {
     width: 1%;
     text-align: right;

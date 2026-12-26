@@ -1,7 +1,7 @@
 /**
  * @file MountPanel.tsx
- * @description Where the mount points right now: the side of the pier, the altitude, the room left above the
- * telescope's lowest altitude and the time until the meridian flip. Only live values are shown, so the panel
+ * @description Where the mount points right now: the side of the pier, the altitude (marked when it is near or
+ * under the telescope's lowest one) and the time until the meridian flip. Only live values are shown, so the panel
  * is left out while a past night is shown.
  */
 
@@ -95,10 +95,10 @@ const LiveMountPanel: React.FC = () => {
 
     const lines: { label: string; value: string; chip?: React.ReactNode }[] = [
         { label: 'Pier side', value: pierSide(devices) ?? UNKNOWN },
-        { label: 'Altitude', value: altitude == null ? UNKNOWN : `${altitude.toFixed(1)}°` },
         {
-            label: 'Room above lowest altitude',
-            value: room == null ? UNKNOWN : `${room.toFixed(1)}°`,
+            label: 'Altitude',
+            value: altitude == null ? UNKNOWN : `${altitude.toFixed(1)}°`,
+            // Marked by the room left above the telescope's lowest altitude.
             chip: room != null && room <= LOW_ROOM_DEG && (
                 <StatusChip status={room < 0 ? 'error' : 'warning'} label={room < 0 ? 'Below limit' : 'Low'} />
             ),

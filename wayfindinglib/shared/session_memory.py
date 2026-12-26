@@ -50,6 +50,8 @@ class SessionMemory:
     """Whether the last answer from the telescope showed a night going on."""
     ends: int = 0
     """Stops and skips asked for, so that a waiting pause gives up."""
+    guide_stops: int = 0
+    """Stops of the guiding asked for, so that a waiting start gives up."""
     open_guider: Callable[[], Any] | None = None
     """Opens a guider session that a test puts in place of PHD2's."""
     watch: Any = None
@@ -66,6 +68,10 @@ class SessionMemory:
     """The last stage seen of each job that does work, by its sequence path."""
     dropped: dict[str, str] = field(default_factory=dict)
     """Targets this app left out of the send, by id, with why."""
+    solar_confirmed: bool = False
+    """Whether the night was started with a solar filter confirmed."""
+    daylight_confirmed: bool = False
+    """Whether the night was started, or gone on with, by day on purpose."""
     wait_checked: set[str] = field(default_factory=set)
     """Sequence files whose first picture was looked at for its asked time."""
     done: str | None = None

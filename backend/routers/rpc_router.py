@@ -53,7 +53,7 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "system:locate": ("location_service", "locate"),
     "system:save_config": ("settings_service", "save_config"),
     "system:cameras": ("config_service", "get_available_cameras"),
-    "system:filters": ("config_service", "get_available_filters"),
+    "system:filters": ("filter_service", "get_available_filters"),
     "system:notifications": ("notification_service", "get_notifications"),
     "system:save": ("target_service", "save_targets"),
     # A script's call of a public library method, run on the backend's own

@@ -107,7 +107,6 @@ export const ExecutionQueue: React.FC<Props> = ({
 
     const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
     const [localQueue, setLocalQueue] = useState<Observation[]>(observations);
-    const [isStarting, setIsStarting] = useState(false);
     /** The button whose question is open, or null. */
     const [asking, setAsking] = useState<'skip' | 'stop' | null>(null);
     const { session = null } = useAstrometrics();
@@ -261,9 +260,7 @@ export const ExecutionQueue: React.FC<Props> = ({
 
     /** Starts the session, or goes on with it after a pause. */
     const handleStart = async () => {
-        setIsStarting(true);
-        await send(beginImagingSession, 'Could not start');
-        setIsStarting(false);
+        await send(() => beginImagingSession(session), 'Could not start');
     };
 
     const hasTargets = observations.length > 0;
@@ -271,8 +268,7 @@ export const ExecutionQueue: React.FC<Props> = ({
     if (scheduleState === 'busy') scheduleLabel = hasTargets ? 'Sorting' : 'Scheduling';
     if (scheduleState === 'failed') scheduleLabel = 'Try again';
 
-    let startLabel = session?.state === 'paused' || session?.state === 'pausing' ? 'Resume' : 'Start';
-    if (isStarting) startLabel = 'Starting...';
+    const startLabel = session?.state === 'paused' || session?.state === 'pausing' ? 'Resume' : 'Start';
 
     return (
         <SectionPanel
@@ -302,7 +298,7 @@ export const ExecutionQueue: React.FC<Props> = ({
                     {onUndoSchedule && !isLocked && (
                         <Button size="small" onClick={onUndoSchedule} disabled={isSaving}>Undo</Button>
                     )}
-                    <Button variant="primary" size="small" onClick={handleStart} disabled={!can.start || isStarting}>
+                    <Button variant="primary" size="small" onClick={handleStart} disabled={!can.start}>
                         {startLabel}
                     </Button>
                     <Button
@@ -321,6 +317,7 @@ export const ExecutionQueue: React.FC<Props> = ({
                     <Button
                         variant="danger"
                         size="small"
+                        repeatable
                         onClick={() => send(() => stopImagingSession(true), 'Could not park the telescope')}
                         disabled={!can.park}
                     >

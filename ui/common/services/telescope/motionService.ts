@@ -4,7 +4,8 @@
  * Aligns with the Google TypeScript Style Guide.
  */
 
-import { callBackend } from '../backendApi';
+import { callBackend, type ActionRegistry } from '../backendApi';
+import { askAboutSun, slewNeedsSolarFilter } from '../../utils/sunQuestion';
 import { reportError } from '../../utils/reportError';
 import { emitToast } from '../../utils/emitToast';
 
@@ -38,6 +39,24 @@ export async function isSyncing(objectId: string): Promise<boolean> {
 }
 
 /**
+ * Sends a slew. One refused near the Sun asks about the solar filter and, on a yes, is sent again.
+ * @param method The slew to call.
+ * @param params What to slew to.
+ * @return Whether the mount accepted it, or null when the user said no.
+ */
+async function slewAsking<M extends 'telescope:slew_coordinates' | 'telescope:slew_target'>(
+    method: M, params: ActionRegistry[M]['payload']
+): Promise<boolean | null> {
+    try {
+        return await callBackend(method, params, { silentWhen: slewNeedsSolarFilter }) as boolean;
+    } catch (error) {
+        if (!slewNeedsSolarFilter(error)) throw error;
+        if (!await askAboutSun({ solarFilter: true })) return null;
+        return await callBackend(method, { ...params, solar_filter_attached: true }) as boolean;
+    }
+}
+
+/**
  * Commands the telescope mount to slew to the specified celestial coordinates.
  * @param ra Right Ascension coordinate in decimal hours.
  * @param dec Declination coordinate in decimal degrees.
@@ -45,7 +64,8 @@ export async function isSyncing(objectId: string): Promise<boolean> {
  */
 export async function slewTelescope(ra: number, dec: number): Promise<boolean> {
     try {
-        const accepted = await callBackend("telescope:slew_coordinates", { ra, dec });
+        const accepted = await slewAsking('telescope:slew_coordinates', { ra, dec });
+        if (accepted === null) return false;
         // A refusal that raised an error was already shown with its own reason. This is the one message for a
         // slew the mount simply did not accept.
         if (!accepted) emitToast('The mount did not accept the slew. Check the hardware connection.', 'error', 'API:telescope:slew_coordinates');
@@ -64,7 +84,8 @@ export async function slewTelescope(ra: number, dec: number): Promise<boolean> {
  */
 export async function slewToTarget(targetName: string): Promise<boolean> {
     try {
-        const accepted = await callBackend("telescope:slew_target", { target_name: targetName });
+        const accepted = await slewAsking('telescope:slew_target', { target_name: targetName });
+        if (accepted === null) return false;
         if (!accepted) emitToast('The mount did not accept the slew. Check the hardware connection.', 'error', 'API:telescope:slew_target');
         return accepted;
     } catch {

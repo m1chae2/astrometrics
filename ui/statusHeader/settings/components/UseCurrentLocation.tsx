@@ -1,7 +1,8 @@
 /**
  * @file UseCurrentLocation.tsx
  * @description The button that fills the location fields from the computer's location service. Nothing is
- * stored until Save. It is not shown where there is no such service.
+ * stored until Save. It is not shown where there is no such service. In the simulator it is shown turned
+ * off, with a short note.
  */
 import React, { useEffect, useState } from 'react';
 import { Button } from '../../../common/components/Button';
@@ -14,6 +15,22 @@ const LOCATE_TIMEOUT_MS = 40000;
 
 /** How many decimals each value is filled in with. */
 const DECIMALS: Record<SiteKey, number> = { latitude: 6, longitude: 6, elevation: 0 };
+
+/** What the button does here: nothing to ask, it works, or it is the simulator. */
+type Offer = 'hidden' | 'ready' | 'simulator';
+
+/**
+ * Reads the backend's answer to `system:can_locate`. A backend that was not restarted yet answers with
+ * a plain true or false, which cannot tell the simulator apart.
+ * @param answer The answer.
+ * @return What to show.
+ */
+function offerOf(answer: unknown): Offer {
+    if (answer === true) return 'ready';
+    const { available, reason } = (answer || {}) as { available?: boolean; reason?: string | null };
+    if (available) return 'ready';
+    return reason === 'offline' ? 'simulator' : 'hidden';
+}
 
 export interface UseCurrentLocationProps {
     /** Puts one value into its field. */
@@ -28,20 +45,18 @@ export interface UseCurrentLocationProps {
  * @return The button, or null.
  */
 export const UseCurrentLocation: React.FC<UseCurrentLocationProps> = ({ onFill, disabled = false }) => {
-    const [isAvailable, setIsAvailable] = useState(false);
-    const [isLooking, setIsLooking] = useState(false);
+    const [offer, setOffer] = useState<Offer>('hidden');
 
     useEffect(() => {
         let isShown = true;
         callBackend('system:can_locate', {}, { silent: true })
-            .then((answer) => { if (isShown) setIsAvailable(answer === true); })
+            .then((answer) => { if (isShown) setOffer(offerOf(answer)); })
             .catch(() => { /* A backend that cannot be asked offers no button. */ });
         return () => { isShown = false; };
     }, []);
 
     /** Looks for the position and fills the fields with it. */
     const locate = async () => {
-        setIsLooking(true);
         try {
             const answer = await callBackend('system:locate', {}, { silent: true, timeoutMs: LOCATE_TIMEOUT_MS });
             if (!answer?.found) {
@@ -54,18 +69,23 @@ export const UseCurrentLocation: React.FC<UseCurrentLocationProps> = ({ onFill, 
             }
         } catch {
             emitToast('Location not found', 'error');
-        } finally {
-            setIsLooking(false);
         }
     };
 
-    if (!isAvailable) return null;
+    if (offer === 'hidden') return null;
+    const isSimulator = offer === 'simulator';
     return (
-        // The box keeps the button as wide as its words.
-        <div>
-            <Button variant="secondary" fit pending={isLooking} disabled={disabled} onClick={() => { void locate(); }}>
+        // The row keeps the button as wide as its words.
+        <div className="settings__locate">
+            <Button
+                variant="secondary"
+                fit
+                disabled={disabled || isSimulator}
+                onClick={locate}
+            >
                 Use current location
             </Button>
+            {isSimulator && <span className="settings__locate-note">Not available in the simulator</span>}
         </div>
     );
 };

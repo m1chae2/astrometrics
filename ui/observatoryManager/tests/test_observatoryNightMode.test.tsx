@@ -123,7 +123,8 @@ beforeEach(() => {
             if (params?.night !== '2026-11-04') return { night: params?.night };
             return {
                 night: '2026-11-04',
-                guiding_rms_arcsec: 0.85,
+                guidingRmsTotal: 0.85,
+                guiding_runs: [{ id: 'a', started_at: '2026-11-05T02:00:00Z', guidingRmsTotal: 0.85 }],
                 alignments: [{ attempts: [{ status: 'aligned', targetName: 'Night Target', timestamp: 1_762_200_000, deltaRaArcsec: 3, deltaDecArcsec: 4 }] }],
             };
         }
@@ -196,8 +197,8 @@ describe('Observatory Manager night mode', () => {
         expect((screen.getByRole('button', { name: 'Slew to Target' }) as HTMLButtonElement).disabled).toBe(true);
         expect((screen.getByRole('button', { name: 'Target: M 13' }) as HTMLButtonElement).disabled).toBe(false);
 
-        // Guiding Trends shows the night's summary.
-        expect(await screen.findByText('0.85 arcsec')).toBeTruthy();
+        // Guiding Trends shows the night's chart.
+        expect(await screen.findByRole('button', { name: /0\.85″$/ })).toBeTruthy();
         expect(screen.queryByText('live plot')).toBeNull();
 
         // Alignment shows only that night's attempts.
@@ -250,7 +251,7 @@ describe('Observatory Manager night mode', () => {
         await user.click(screen.getByRole('button', { name: /^Night:/ }));
         await screen.findByText('2026-11-04');
         await user.click(screen.getByText('2026-11-04').closest('button') as HTMLButtonElement);
-        await screen.findByText('0.85 arcsec');
+        await screen.findByRole('button', { name: /0\.85″$/ });
         const listCalls = countCalls('performance:query');
         const nightCalls = countCalls('performance:get');
         const send = (action: string): void =>

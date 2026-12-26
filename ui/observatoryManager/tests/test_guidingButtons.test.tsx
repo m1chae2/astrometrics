@@ -17,7 +17,7 @@ vi.mock('../../common/services/backendApi', () => ({
 
 vi.mock('../../common/context/AstrometricsContext', async (importActual) => ({
     ...await importActual<Record<string, unknown>>(),
-    useOptionalAstrometrics: () => ({ telescope: { guidingState: guiding ? 'guiding' : null } }),
+    useOptionalAstrometrics: () => ({ telescope: { guidingState: guiding ? 'guiding' : null, guidingStartRefusal: refusal } }),
 }));
 
 import { useIsGuiding } from '../hooks/useIsGuiding';
@@ -51,6 +51,8 @@ const WiredPanel: React.FC<{ gates?: TelescopeCapabilityGates }> = ({ gates }) =
     );
 };
 
+/** What the status says stops guiding from starting; an older backend leaves it out. */
+let refusal: string | null | undefined;
 /** Whether the guider says it guides. */
 let guiding = false;
 /** The guider in the settings. */
@@ -76,6 +78,7 @@ const button = (name: 'Start Guiding' | 'Stop Guiding') => screen.getByRole('but
 const isPending = (element: HTMLElement) => element.className.includes('pending') || element.getAttribute('aria-busy') === 'true';
 
 beforeEach(() => {
+    refusal = undefined;
     guiding = false;
     guider = 'simulator';
     startAccepted = true;
@@ -109,7 +112,8 @@ describe('Start Guiding and Stop Guiding', () => {
         fireEvent.click(screen.getByRole('tab', { name: 'Mount' }));
         await waitFor(() => expect(button('Start Guiding').disabled).toBe(false));
         await act(async () => { fireEvent.click(button('Start Guiding')); });
-        expect(callBackendMock).toHaveBeenCalledWith('guiding:start', { exposure: 2.5, gain: 55 });
+        // Calibrating takes minutes, so the call is given longer than usual.
+        expect(callBackendMock).toHaveBeenCalledWith('guiding:start', { exposure: 2.5, gain: 55 }, { timeoutMs: 600_000 });
     });
 
     /** Only one of the two can be pressed at a time. */
@@ -157,5 +161,25 @@ describe('Start Guiding and Stop Guiding', () => {
         expect(button('Stop Guiding').disabled).toBe(true);
         fireEvent.click(button('Stop Guiding'));
         expect(callBackendMock).not.toHaveBeenCalledWith('guiding:stop', {});
+    });
+});
+
+describe('when the status says whether guiding can start', () => {
+    /** With no refusal any guider can be started, PHD2 too; with one, Start is off. */
+    it.each([[null, false], ['PHD2 is not connected.', true]])('follows the refusal %s', async (reason, isOff) => {
+        refusal = reason;
+        guider = 'phd2';
+        renderPanel();
+        await waitFor(() => expect(button('Start Guiding').disabled).toBe(isOff));
+        expect(screen.queryByText('PHD2 is not connected.')).toBeNull();
+    });
+
+    /** Guiding that runs can always be stopped. */
+    it('keeps Stop on while the mount guides', async () => {
+        refusal = 'Guiding is already running.';
+        guider = 'phd2';
+        guiding = true;
+        renderPanel();
+        await waitFor(() => expect(button('Stop Guiding').disabled).toBe(false));
     });
 });

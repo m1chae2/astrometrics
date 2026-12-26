@@ -12,6 +12,7 @@ altitude calculation itself is Foundation-level, pure calculation in
 `wayfindinglib.astronomy.solar_position`.
 """
 
+from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 
@@ -28,6 +29,32 @@ _TWILIGHT_FALLBACK_DEG = -12.0
 
 _KEPT_NIGHTS = 64
 """Night windows kept in memory."""
+
+
+SUNSET_ALTITUDE_DEG = -0.833
+"""The Sun's altitude at sunrise and sunset: its upper edge on the horizon."""
+
+
+def sun_is_up(site: Mapping[str, float] | None, moment: datetime) -> bool:
+    """Say whether it is day at a site.
+
+    Parameters
+    ----------
+    site : `~collections.abc.Mapping` or `None`
+        ``latitude``, ``longitude`` and ``elevation``.
+    moment : `datetime`
+        An aware time.
+
+    Returns
+    -------
+    is_up : `bool`
+        `True` between sunrise and sunset; `False` with no site.
+    """
+    if site is None:
+        return False
+    location = earth_location(site["latitude"], site["longitude"], site.get("elevation", 0.0))
+    utc = moment.astimezone(UTC).replace(tzinfo=None)
+    return solar_altitude_deg(location, Time(utc)) > SUNSET_ALTITUDE_DEG
 
 
 def night_dark(

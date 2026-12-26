@@ -196,7 +196,7 @@ export const MeasureNoiseModal: React.FC<MeasureNoiseModalProps> = ({ cameraName
                     <Button type="submit" fit variant={canSave ? 'secondary' : 'primary'} disabled={!canMeasure}>
                         {busy ? 'Measuring…' : 'Measure'}
                     </Button>
-                    {canSave && <Button fit variant="primary" onClick={() => void measure(true)}>Save</Button>}
+                    {canSave && <Button fit variant="primary" onClick={() => measure(true)}>Save</Button>}
                 </div>
             </form>
         </BaseModal>

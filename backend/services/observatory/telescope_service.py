@@ -19,7 +19,7 @@ from typing import Any
 import astropy.units as u
 from astropy.coordinates import SkyCoord
 
-from astrometricslib import FrameRecord
+from astrometricslib import FrameRecord, Target
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
 from backend.services.coordinate_text import (
     format_angle,
@@ -29,6 +29,7 @@ from backend.services.coordinate_text import (
 )
 from backend.services.observatory.guiding_judgment import judge_live, main_pixel_limit_arcsec
 from backend.services.observatory.guiding_loss_watch import GuidingLossWatch
+from backend.services.observatory.guiding_service import guiding_start_refusal
 from backend.services.observatory.mount_stop_watch import MountStopWatch, mount_command_in_request
 
 logger = logging.getLogger(__name__)
@@ -433,9 +434,11 @@ class TelescopeService:
         import logging
 
         logger = logging.getLogger(__name__)
+        is_capturing = False
         try:
             status = self.wayfinder.observatory.get_status(parts=["mount", "imaging"])
             mount, imaging = status.mount, status.imaging
+            is_capturing = bool(getattr(imaging, "capture_running", False))
             data = mount.model_dump(
                 by_alias=True,
                 exclude={"ra_deg", "dec_deg", "altitude_deg", "azimuth_deg", "last_alignment_at"},
@@ -508,6 +511,7 @@ class TelescopeService:
         if self._alignment_service:
             data.update(self._alignment_service.get_attempts())
             data["alignmentActive"] = self._alignment_service.is_active()
+        data["guidingStartRefusal"] = guiding_start_refusal(data, is_capturing)
 
         # Resolve active celestial target: prioritize target name reported
         # by driver (e.g. from camera FITS_HEADER / OBJECT or mount metadata),
@@ -606,7 +610,7 @@ class TelescopeService:
             return None
         return nearest[0].id if len(nearest) else None
 
-    def slew_coordinates(self, ra: float, dec: float) -> bool:
+    def slew_coordinates(self, ra: float, dec: float, solar_filter_attached: bool = False) -> bool:
         """Command the telescope to slew to the specified coordinates.
 
         Parameters
@@ -615,6 +619,10 @@ class TelescopeService:
             Right ascension in hours, as the UI sends it.
         dec : `float`
             Declination in degrees.
+        solar_filter_attached : `bool`, optional
+            Whether the user confirmed the solar filter for this slew. Near
+            the Sun a slew without it is refused, and the error's details say
+            ``confirm: solar_filter``.
 
         Returns
         -------
@@ -630,11 +638,20 @@ class TelescopeService:
             position = SkyCoord(float(ra) * u.hourangle, float(dec) * u.deg)
         except ValueError as e:
             raise InvalidArgumentError(str(e)) from e
-        self.wayfinder.observatory.mount.slew(position)
+        self.wayfinder.observatory.mount.slew(position, solar_filter_attached=solar_filter_attached)
         return True
 
-    def slew_target(self, target_name: str) -> bool:
+    def slew_target(self, target_name: str, solar_filter_attached: bool = False) -> bool:
         """Resolve a target name from the library and slew to it.
+
+        The Sun, the Moon and the planets need not be in the library.
+
+        Parameters
+        ----------
+        target_name : `str`
+            The target's name.
+        solar_filter_attached : `bool`, optional
+            As for `slew_coordinates`.
 
         Returns
         -------
@@ -646,16 +663,23 @@ class TelescopeService:
         InvalidArgumentError
             If ``target_name`` is empty.
         NotFoundError
-            If no library target has that name.
+            If no library target has that name, and it is no body of the
+            solar system.
         """
         if not target_name or not target_name.strip():
             raise InvalidArgumentError("target_name must not be empty")
+        mount = self.wayfinder.observatory.mount
         target = self.wayfinder.astrometrics.targets.get(target_name)
-        if target is None:
+        if target is not None:
+            mount.slew(target, solar_filter_attached=solar_filter_attached)
+            return True
+        try:
+            # The library works out where the Sun, the Moon or a planet is.
+            mount.slew(Target(id=target_name), solar_filter_attached=solar_filter_attached)
+        except InvalidArgumentError as error:
             raise NotFoundError(
                 f"Target '{target_name}' not found in library", details={"target": target_name}
-            )
-        self.wayfinder.observatory.mount.slew(target)
+            ) from error
         return True
 
     def park_telescope(self) -> bool:

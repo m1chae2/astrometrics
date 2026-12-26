@@ -127,7 +127,7 @@ vi.mock('../../common/context/RemoteStatusContext', () => ({ useRemoteStatusCont
 vi.mock('../../common/hooks/useTelescopeStatus', () => ({
   useTelescopeStatus: () => ({ telescopeConnection: null, telemetry: null }),
 }));
-vi.mock('../../astronomyManager/hooks/useTargetBrowserItems', () => ({
+vi.mock('../../common/starBrowser/useTargetBrowserItems', () => ({
   useTargetBrowserItems: () => ({
     items: [{ id: 'M 31', value: 'M 31', label: 'M 31' }, { id: 'M 13', value: 'M 13', label: 'M 13' }],
     isLoading: false, isError: false, retry: vi.fn(), filterText: '', setFilterText: vi.fn(),
@@ -137,7 +137,7 @@ const emptyStarList = {
   items: [], isLoading: false, isError: false, retry: vi.fn(), filterText: '', setFilterText: vi.fn(),
   page: 0, setPage: vi.fn(), hasMore: false, totalPages: 0,
 };
-vi.mock('../../astronomyManager/hooks/useSpectrumList', () => ({ useSpectrumList: () => emptyStarList }));
+vi.mock('../../common/starBrowser/useSpectrumList', () => ({ useSpectrumList: () => emptyStarList }));
 vi.mock('../../common/utils/appBootReadiness', () => ({ useReportModeReady: vi.fn() }));
 
 import { PlanetariumDisplay } from '../PlanetariumDisplay';

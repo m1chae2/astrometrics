@@ -15,7 +15,7 @@ job, and says what came of it. The pause and the stop are in
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -35,7 +35,7 @@ from wayfindinglib.models.session.schedule_run_state import (
 from wayfindinglib.observation.execution.imaging_queue import imaging_dependencies
 from wayfindinglib.observation.execution.queue_runner import has_pending, run_queue
 from wayfindinglib.observation.execution.queue_step import advance_run
-from wayfindinglib.observation.planning.night_window import night_dark
+from wayfindinglib.observation.planning.night_window import night_dark, sun_is_up
 from wayfindinglib.observation.planning.start_time import measured_setup_s, planned_start
 from wayfindinglib.observation.planning.target_rise import first_time_within, lowest_altitude_deg
 from wayfindinglib.observatory.control.hardware_operations import require_authoritative
@@ -43,6 +43,7 @@ from wayfindinglib.observatory.control.observing_run import RUN_CAPABILITIES
 from wayfindinglib.shared.frame_sharing import TargetFrameReader
 from wayfindinglib.shared.observation_reading import ObservationReader, current_night
 from wayfindinglib.shared.remaining_time import OverheadLookup
+from wayfindinglib.shared.sun_check import Visit, targets_near_sun
 
 if TYPE_CHECKING:
     from astrometricslib import Astrometrics
@@ -72,25 +73,81 @@ PAST_DAWN = "It is past dawn. Nothing can be taken tonight."
 NOTHING_BEFORE_DAWN = "Nothing on the schedule can be taken before dawn."
 """Why a start is refused when the dark leaves no time."""
 
+SUN_IS_UP = "The Sun is up, so nothing was started."
+"""Why a start by day is refused unless it is asked for."""
 
-def _darkness(site: Mapping[str, float] | None, night: str) -> tuple[datetime | None, str]:
-    """Say when the sky is next dark enough to start.
+NEAR_THE_SUN = "A target is at or near the Sun, so nothing was started."
+"""Why a start is refused until a solar filter is confirmed."""
+
+
+def refuse_unconfirmed(
+    site: Mapping[str, float] | None, near_sun: list[str], *, in_daylight: bool, takes_light: bool = True
+) -> None:
+    """Refuse a start that needs a leave it was not given.
+
+    One refusal names every leave that is missing, so an app asks once.
+
+    Parameters
+    ----------
+    site : `~collections.abc.Mapping` or `None`
+        The telescope's place.
+    near_sun : `list` [`str`]
+        The targets near the Sun with no solar filter confirmed.
+    in_daylight : `bool`
+        Whether a start by day is asked for.
+    takes_light : `bool`, optional
+        Whether pictures of the sky are to be taken. Darks move nothing and
+        need no leave.
+
+    Raises
+    ------
+    ConflictError
+        With ``daylight``, or ``solarFilter`` and ``nearSun``, in its details.
+    """
+    if not takes_light:
+        return
+    missing: dict[str, Any] = {}
+    if not in_daylight and sun_is_up(site, datetime.now(UTC)):
+        missing["daylight"] = True
+    if near_sun:
+        missing["solarFilter"] = True
+        missing["nearSun"] = near_sun
+    if missing:
+        raise ConflictError(NEAR_THE_SUN if near_sun else SUN_IS_UP, details=missing)
+
+
+def _darkness(site: Mapping[str, float] | None, cards: Any) -> tuple[datetime | None, str]:
+    """Find when the night of the plan gets fully dark, as the cards have it.
+
+    The schedule the apps show is the one source, so a start and its cards
+    speak of the same night also on a computer in another time zone than the
+    telescope.
+
+    Parameters
+    ----------
+    site : `~collections.abc.Mapping` or `None`
+        The telescope's place.
+    cards : `ObservationSchedule` or `None`
+        The night's schedule with its times; `None` without a planner.
 
     Returns
     -------
     dusk : `datetime` or `None`
-        `None` without a site.
+        When the night is fully dark, or at its darkest where it never is.
+        `None` when it is not known.
     note : `str`
-        What to tell of a night that never gets fully dark, or an empty
-        string.
+        A remark for a night that never gets fully dark, else empty.
     """
-    if site is None:
-        return None, ""
-    dusk, _dawn, is_fully_dark = night_dark(
-        site["latitude"], site["longitude"], site.get("elevation", 0.0), date.fromisoformat(night)
+    dusk = getattr(cards, "dark_start_at", None)
+    sunset = getattr(cards, "sunset_at", None)
+    if dusk is not None or sunset is None or site is None:
+        return dusk, ""
+    # No full dark: the darkest span of the night that begins at that sunset.
+    night = (sunset + timedelta(hours=site["longitude"] / 15.0)).date()
+    dusk, _dawn, _is_fully_dark = night_dark(
+        site["latitude"], site["longitude"], site.get("elevation", 0.0), night
     )
-    note = "" if is_fully_dark else "It does not get fully dark tonight, so the darkest hours are used."
-    return dusk, note
+    return dusk, "It does not get fully dark tonight, so the darkest hours are used."
 
 
 class ScheduleRun:
@@ -121,16 +178,20 @@ class ScheduleRun:
         site: Mapping[str, float] | None = None,
         telescope: Any = None,
         planned_night: Callable[[str], Any] | None = None,
+        *,
+        in_daylight: bool = False,
     ) -> None:
         self._butler = butler
         self._site = site
         self._telescope = telescope
         self._astrometrics = astrometrics
         self._night = current_night(datetime.now(UTC))
-        # The night of the plan, not the coming one: after dawn they differ,
-        # and the cards speak of the plan's.
-        self._dusk, self.night_note = _darkness(site, self._night)
         self._planned_night = planned_night
+        self._cards: Any = None
+        self.by_day = in_daylight and sun_is_up(site, datetime.now(UTC))
+        """Whether this is a start by day: it waits for no dark, and nothing
+        that needs stars is done."""
+        self._dusk, self.night_note = (None, "") if self.by_day else _darkness(site, self._night_cards())
         self._too_late: dict[str, str] | None = None
         self._frames = TargetFrameReader(astrometrics)
         self._overheads = OverheadLookup(partial(butler.get_all, "ekos_session_context"))
@@ -144,6 +205,18 @@ class ScheduleRun:
         """The handle of the job that the run is recorded as."""
         self.started: list[str] = []
         """The observations the run worked on, by id, in order."""
+
+    def _night_cards(self) -> Any:
+        """Give the night's schedule as the apps show it, read once.
+
+        Returns
+        -------
+        cards : `ObservationSchedule` or `None`
+            `None` without a planner.
+        """
+        if self._cards is None and self._planned_night is not None:
+            self._cards = self._planned_night(self._night)
+        return self._cards
 
     def _reader(self) -> ObservationReader:
         """Read the plan as it is stored now.
@@ -242,7 +315,7 @@ class ScheduleRun:
         """
         if self._too_late is None:
             self._too_late = {}
-            schedule = None if self._planned_night is None else self._planned_night(self._night)
+            schedule = None if self.by_day else self._night_cards()
             end = None if schedule is None else schedule.dark_end_at
             if end is not None:
                 is_past = datetime.now(UTC) >= end
@@ -263,9 +336,53 @@ class ScheduleRun:
         reason : `str`
             `PAST_DAWN` once dawn has passed, else `NOTHING_BEFORE_DAWN`.
         """
-        schedule = None if self._planned_night is None else self._planned_night(self._night)
-        end = None if schedule is None else schedule.dark_end_at
+        end = getattr(self._night_cards(), "dark_end_at", None)
         return PAST_DAWN if end is not None and datetime.now(UTC) >= end else NOTHING_BEFORE_DAWN
+
+    def near_sun(self, mount_at: tuple[float, float] | None = None) -> list[str]:
+        """List the targets left to take that come too close to the Sun.
+
+        Parameters
+        ----------
+        mount_at : `tuple` [`float`, `float`], optional
+            Where the mount points, in ICRS degrees.
+
+        Returns
+        -------
+        target_ids : `list` [`str`]
+            The targets.
+        """
+        reader = self._reader()
+        visits = []
+        for observation in self._planned(reader):
+            missing = reader.missing(observation)
+            if observation.skipped_at is not None or not missing:
+                continue
+            rows = observation.plan.exposures
+            length_s = sum(
+                count * rows[row].exposure_s
+                for row, count in missing.items()
+                if rows[row].frame_type == "LIGHT"
+            )
+            if length_s:
+                is_set = observation.plan.timing == ObservationTiming.START_AT
+                start_at = observation.plan.timing_at if is_set else None
+                visits.append(Visit(observation.target_id, length_s, start_at))
+        return targets_near_sun(self._astrometrics, self._site, visits, datetime.now(UTC), mount_at)
+
+    def takes_light(self) -> bool:
+        """Say whether pictures of the sky are left to take.
+
+        Returns
+        -------
+        takes_light : `bool`
+            `False` when at most darks are left.
+        """
+        return any(
+            request.frame_type == "LIGHT"
+            for entry in self.state().queue
+            for request in entry.exposure_requests
+        )
 
     def state(self) -> ScheduleRunState:
         """List what is left to take, from the plan as stored now.
@@ -516,7 +633,11 @@ def _summary(astrometrics: Astrometrics, job_id: str | None, subject: str) -> Jo
 
 
 def run_observations(
-    context: ControlContext, plan: ObservationSchedule | Observation
+    context: ControlContext,
+    plan: ObservationSchedule | Observation,
+    *,
+    in_daylight: bool = False,
+    solar_filter_attached: bool = False,
 ) -> ObservationRunResult:
     """Take what is missing of tonight's plan, one observation after another.
 
@@ -556,8 +677,15 @@ def run_observations(
             context.observer_location(),
             context.active_telescope(),
             context.planned_night,
+            in_daylight=in_daylight,
         )
         run.check()
+        refuse_unconfirmed(
+            context.observer_location(),
+            [] if solar_filter_attached else run.near_sun(),
+            in_daylight=in_daylight,
+            takes_light=run.takes_light(),
+        )
         if not run.state().queue and run.too_late:
             raise ConflictError(run.nothing_in_time())
         dependencies = imaging_dependencies(context, run)

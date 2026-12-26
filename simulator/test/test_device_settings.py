@@ -345,3 +345,13 @@ def test_the_guide_star_width_is_left_alone_when_the_optics_are_unknown() -> Non
     assert guide_pixel_scale({}) is None
     assert guide_star_seeing_floor(None) is None
     assert guide_star_seeing_floor(100.0) == pytest.approx(20.0)
+
+
+def test_the_wheel_takes_the_names_read_from_the_real_one(tmp_path: Path) -> None:
+    """The typed list is only for a wheel never read."""
+    (tmp_path / "telescope_options.json").write_text('{"filter_wheel": ["Luminance", "Empty", "SPEC"]}')
+    world = {"Wayfinding Library": {"path": str(tmp_path)}, "Observatory.Filters": {"available": "R"}}
+
+    (wheel,) = [item for item in device_settings_from_world(world) if item.property_name == "FILTER_NAME"]
+
+    assert [name for _, name in wheel.elements][:3] == ["Luminance", "Empty", "SPEC"]

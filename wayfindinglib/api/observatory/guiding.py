@@ -32,55 +32,56 @@ class GuidingControl(ControlChild):
     """Operate the guide camera and the guider's saved models."""
 
     def start(self, *, exposure_s: float | None = None, gain: float | None = None) -> None:
-        """Start this app's guide loop, which runs until `stop`.
+        """Start guiding.
 
-        The loop runs on a thread of its own. Each cycle takes a guide
-        exposure, measures the guide error and sends the correction pulses,
-        through the guiding driver the active telescope's
-        ``guiding_protocol`` names. Only the ``simulator`` driver runs a
-        loop today: PHD2 runs its own, and the ``internal`` driver cannot
-        measure the guide star yet.
-        ``observatory.get_status(parts=["guiding"])`` shows the progress. The
-        loop ends by itself if the mount stops tracking.
+        A telescope with Ekos guides through Ekos: it picks a star, calibrates
+        when it must, and the call returns once the guider guides. The
+        ``simulator`` guiding driver and the built-in test telescope run the
+        app's own loop on a thread instead, which ends by itself if the mount
+        stops tracking. ``observatory.get_status(parts=["guiding"])`` shows
+        the progress.
 
         Owner:
-            wayfindinglib.observatory.control.live_guiding.start_loop
+            wayfindinglib.observation.execution.ekos_guide.start
 
         Parameters
         ----------
         exposure_s : `float`, optional
-            Guide exposure length in seconds. The last one used when
-            omitted (1 s at first).
+            Guide exposure length in seconds. The guider's last one when
+            omitted.
         gain : `float`, optional
-            Guide camera gain. The last one used when omitted.
+            Guide camera gain, for the app's own loop only.
 
         Notes
         -----
         Raises `PermissionDeniedError` unless `AUTOGUIDING` is
-        `AUTHORITATIVE`, and `ConflictError` if the loop already runs or
-        the mount does not track.
+        `AUTHORITATIVE`; `ConflictError` if a night or a capture owns the
+        telescope, the mount is parked, moving or not tracking, an alignment
+        runs, the software on the telescope is closed, or the app's loop runs
+        already; and `HardwareError` if the guider does not come to guide.
         """
-        from wayfindinglib.observatory.control import live_guiding
+        from wayfindinglib.observation.execution import ekos_guide
 
-        live_guiding.start_loop(self._context, exposure_s, gain)
+        ekos_guide.start(self._context, exposure_s, gain)
 
     def stop(self) -> None:
-        """Stop this app's guide loop and wait for it to end.
+        """Stop guiding.
 
-        Stopping when no loop runs does nothing. Monitor mode refuses this
-        too.
+        Stopping when nothing guides does nothing. During a night it raises
+        `ConflictError`: Ekos guides by itself then. Monitor mode refuses a
+        stop.
 
         Owner:
-            wayfindinglib.observatory.control.live_guiding.stop_loop
+            wayfindinglib.observation.execution.ekos_guide.stop
 
         Notes
         -----
         Raises `PermissionDeniedError` unless `AUTOGUIDING` is
         `AUTHORITATIVE`.
         """
-        from wayfindinglib.observatory.control import live_guiding
+        from wayfindinglib.observation.execution import ekos_guide
 
-        live_guiding.stop_loop(self._context)
+        ekos_guide.stop(self._context)
 
     def capture(self, exposure_s: float, *, gain: float | None = None) -> None:
         """Take one exposure with the guide camera.

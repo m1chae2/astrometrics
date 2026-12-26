@@ -108,10 +108,9 @@
   gap: 8px;
 }
 
-/* The column in the top-right corner of the sky that holds the selected object's
-   card and, under it, the framing panel. It stops above the time bar and scrolls when
-   the two do not fit, so neither is cut off or covers the other. Clicks in its empty
-   space go through to the sky. */
+/* The column in the top-right corner of the sky that holds the selected object's card, or
+   the framing panel in its place. It stops above the time bar and scrolls when its content
+   does not fit. Clicks in its empty space go through to the sky. */
 .planetarium-side-stack {
   position: absolute;
   /* The same inset from the top and right as the other overlays; the bottom clears the time bar. */
@@ -132,7 +131,7 @@
   pointer-events: auto;
 }
 
-/* In the column the card and the framing panel follow one another instead of floating. */
+/* In the column a card follows the one before it instead of floating. */
 .planetarium-side-stack > .planetarium-info-card {
   position: static;
   width: auto;
@@ -142,49 +141,6 @@
 /* Two cards for different objects sit one above the other with a small gap. */
 .planetarium-side-stack > .planetarium-info-card + .planetarium-info-card {
   margin-top: var(--space-2);
-}
-
-/* While framing is on screen the card and the framing section are one joined unit:
-   one outer border, square corners where they meet, and the framing section one step
-   lighter with a thin divider, so it reads as a child. The card's corners follow the
-   framing section's fold, so nothing snaps. */
-.planetarium-side-stack > .planetarium-info-card {
-  transition:
-    border-bottom-left-radius var(--motion-duration-panel) var(--motion-ease-panel),
-    border-bottom-right-radius var(--motion-duration-panel) var(--motion-ease-panel);
-}
-
-.planetarium-side-stack:has(> .reveal--open) > .planetarium-info-card {
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
-}
-
-/* While the framing section folds back, the card's corners round again on the same reversed curve. */
-.planetarium-side-stack:has(> .reveal--closing) > .planetarium-info-card {
-  transition-timing-function: var(--motion-ease-panel-reverse), var(--motion-ease-panel-reverse);
-}
-
-.planetarium-side-stack > .reveal .framing-panel {
-  position: static;
-  width: auto;
-  max-height: none;
-  overflow: visible;
-  border: 1px solid color-mix(in srgb, var(--white) 8%, transparent);
-  border-top: 1px solid color-mix(in srgb, var(--white) 10%, transparent);
-  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
-  background: var(--surface-subcard);
-  backdrop-filter: blur(16px);
-}
-
-/* With no card above it (the card was closed), the framing section has all its corners round. */
-.planetarium-side-stack > .reveal:first-child .framing-panel {
-  border-radius: var(--radius-xl);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .planetarium-side-stack > .planetarium-info-card {
-    transition: none;
-  }
 }
 
 /* Glassmorphic Floating Info Card */
@@ -221,6 +177,12 @@
   letter-spacing: -0.2px;
 }
 
+/* The target's common name, under its id. */
+.planetarium-info-card__common-name {
+  font-size: var(--compact-font-size);
+  color: var(--text-light);
+}
+
 .planetarium-info-card__subtitle {
   font-size: var(--section-label-size);
   color: var(--text-muted, var(--text-muted));
@@ -230,45 +192,84 @@
   padding: 16px;
 }
 
-/* The card's few plain lines about the object, above its buttons. */
-.planetarium-info-card__lines {
+/* The star's chips, drawings and tables, one under the other. */
+.planetarium-info-card__chips {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   gap: var(--space-1);
-  font-size: var(--compact-font-size);
-  color: var(--text-light);
+  margin-bottom: var(--space-2);
 }
 
-.planetarium-info-card__lines p {
-  margin: 0;
+.planetarium-info-card__chips:empty {
+  display: none;
 }
 
-/* Details is a drawer: its button and table share a shade a step from the card's, over the full width. */
+/* The name above each drawing. */
+.planetarium-info-card__plot-name {
+  font-size: var(--section-label-size);
+  color: var(--text-muted);
+}
+
+/* A drawing is a button over the whole width; only the drawing shows. */
+.planetarium-info-card__plot {
+  display: block;
+  width: 100%;
+  margin-bottom: var(--space-2);
+}
+
+.planetarium-info-card__plot svg {
+  display: block;
+  width: 100%;
+  fill: var(--text-light);
+  font-size: var(--tiny-font-size);
+}
+
+.planetarium-info-card__plot .planetarium-info-card__plot-curve {
+  fill: none;
+  stroke: var(--plot-blue);
+  stroke-width: 1.2;
+}
+
+.planetarium-info-card__plot-line {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.planetarium-info-card__plot-axis {
+  stroke: color-mix(in srgb, var(--white) 20%, transparent);
+  stroke-width: 1;
+}
+
+.planetarium-info-card__plot circle {
+  fill: var(--plot-blue);
+}
+
+/* The room a drawing takes, held while it is read. */
+.planetarium-info-card__waiting-spectrum {
+  min-height: 113px;
+}
+
+.planetarium-info-card__waiting-brightness {
+  min-height: 89px;
+}
+
+/* Details: its heading line and rows share a shade a step from the card's, over the full width. */
 .planetarium-info-card__drawer {
   margin: var(--space-3) -16px -16px;
-  padding: var(--space-1) 16px var(--space-2);
+  padding: 0 16px;
   background-color: var(--surface-hover);
+  border-top: 1px solid color-mix(in srgb, var(--white) 8%, transparent);
+}
+
+/* The card's bottom corners stay round when nothing follows. */
+.planetarium-info-card__content:last-child .planetarium-info-card__drawer {
   border-radius: 0 0 var(--radius-xl) var(--radius-xl);
 }
 
-.planetarium-info-card__table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.planetarium-info-card__table td {
-  padding: 6px 0;
-  font-size: var(--compact-font-size);
-}
-
-.planetarium-info-card__table td:first-child {
-  color: var(--text-dim, var(--text-dim));
-}
-
-.planetarium-info-card__table td:last-child {
-  text-align: right;
-  font-family: var(--font-family-mono);
-  color: var(--text-light, var(--text-light));
+/* Room between the heading and the first row, and under the last one; both fold with the rows. */
+.planetarium-info-card__drawer table {
+  margin: var(--space-1) 0 var(--space-2);
 }
 
 .planetarium-info-card__badge {
@@ -472,54 +473,38 @@
 .planetarium-context-menu {
   position: absolute;
   z-index: 1001;
-  width: 180px;
+  min-width: 180px;
   background: var(--surface-menu);
   border: 1px solid color-mix(in srgb, var(--white) 8%, transparent);
   border-radius: var(--radius-lg);
   box-shadow: 0 4px 24px color-mix(in srgb, var(--black) 70%, transparent);
-  padding: 8px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  animation: fadeIn 0.1s ease-out;
-}
-
-.planetarium-context-menu__section {
+  padding: 6px;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  border-bottom: 1px solid color-mix(in srgb, var(--white) 5%, transparent);
-  padding-bottom: 5px;
+  animation: fadeIn 0.1s ease-out;
 }
 
-.planetarium-context-menu__section:last-of-type {
-  border-bottom: none;
-  padding-bottom: 0;
+.planetarium-context-menu__head {
+  padding: 2px var(--space-2) var(--space-2);
+  border-bottom: 1px solid color-mix(in srgb, var(--white) 8%, transparent);
+  margin-bottom: 2px;
 }
 
-.planetarium-context-menu__label {
-  font-size: var(--small-font-size);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-dim, var(--text-dim));
-}
-
-.planetarium-context-menu__value {
+.planetarium-context-menu__title {
   font-size: var(--control-font-size);
   font-weight: 600;
   color: var(--white);
 }
 
-.planetarium-context-menu__coords {
-  font-family: var(--font-family-mono);
+.planetarium-context-menu__altitude {
   font-size: var(--small-font-size);
-  color: var(--text-light);
-  line-height: 1.3;
+  color: var(--text-muted);
 }
 
-/* Only the spacing; the look comes from Button. */
-.planetarium-context-menu__action {
-  margin-top: var(--space-1);
+.planetarium-context-menu__row {
+  display: flex;
+  align-items: center;
 }
 
 @keyframes fadeIn {
@@ -764,7 +749,7 @@
 }
 
 /* Only the spacing; the look comes from Button. */
-/* The card's actions: one column, one gap between every pair, every button full width. */
+/* The card's actions: Add Observation across the card, the others side by side under it. */
 .planetarium-info-card__actions {
   display: flex;
   flex-direction: column;
@@ -772,85 +757,20 @@
   margin-top: var(--space-3);
 }
 
+.planetarium-info-card__actions-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.planetarium-info-card__actions-row > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 
 .planetarium-info-card__refusal {
   margin-top: var(--space-2);
   color: var(--status-red);
-}
-
-/* The "Above horizon" box in the Filter Targets title row. The
-   title row is bold and white; the box's label uses the plain small dim text
-   of other header controls (as in the Observatory Manager's guiding panel). */
-.planetarium-display__horizon-filter {
-  display: inline-flex;
-  align-items: center;
-  font-weight: normal;
-  color: var(--text-dim);
-  white-space: nowrap;
-}
-
-/* Drill-in left column: level 1 (targets or classes) and level 2 (the picked
-   entry's stars) are stacked in one clipped box, each exactly the box's size.
-   Showing level 2 slides level 1 out to the left (-100%) and level 2 in from
-   the right (from 100% to 0), with the same timing as the Framing panel's
-   fold. The panes are placed absolutely, so they never widen the column. */
-.planetarium-display__drill {
-  position: relative;
-  flex: 1 1 auto;
-  width: 100%;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  /* clip (where supported) also stops focus or find-in-page from scrolling the box sideways. */
-  overflow: clip;
-}
-
-.planetarium-display__drill-track {
-  position: absolute;
-  inset: 0;
-}
-
-.planetarium-display__drill-pane {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  transform: translateX(0);
-  transition: transform var(--motion-duration-panel) var(--motion-ease-panel);
-}
-
-.planetarium-display__drill-pane--level-two {
-  transform: translateX(100%);
-}
-
-/* Level 2's box takes the focus after a mouse pick only so Escape works; it is not a control, so it shows no ring. */
-.planetarium-display__drill-pane--level-two:focus {
-  outline: none;
-}
-
-.planetarium-display__drill-track--level-two > .planetarium-display__drill-pane--level-one {
-  transform: translateX(-100%);
-}
-
-.planetarium-display__drill-track--level-two > .planetarium-display__drill-pane--level-two {
-  transform: translateX(0);
-}
-
-/* Each level's list fills the whole pane: the column's full width and height. */
-.manager.planetarium-display__level-list {
-  flex: 1 1 auto;
-  width: 100%;
-  max-width: 100%;
-  height: 100%;
-  min-height: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .planetarium-display__drill-pane {
-    transition: none;
-  }
 }
 
 /* The chip that says the library stars could not be updated (StarSourcesStatus). */

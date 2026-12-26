@@ -228,7 +228,12 @@ class Observatory:
         return read_observatory_status(self._context, parts)
 
     @background_job("observation_run", grace_period_seconds=5.0)
-    def start(self, plan: ObservationSchedule | Observation) -> ObservationRunResult:
+    def start(
+        self,
+        plan: ObservationSchedule | Observation,
+        in_daylight: bool = False,
+        solar_filter_attached: bool = False,
+    ) -> ObservationRunResult:
         """Start tonight's observations, as the app's Start button does.
 
         Given one observation, it is put at the end of tonight's schedule
@@ -266,6 +271,14 @@ class Observatory:
         ----------
         plan : `ObservationSchedule` or `Observation`
             Tonight's schedule, or one observation to add to it.
+        in_daylight : `bool`, optional
+            Start although the Sun is up. Everything unfinished is taken now,
+            with no wait for dark and no focusing, plate solving or guiding,
+            which need stars; the altitude limits and a set start time still
+            hold. Without it a start while the Sun is up is refused.
+        solar_filter_attached : `bool`, optional
+            A solar filter covers the telescope. Without it a start is refused
+            when a target, or the way to it, is at or near the Sun.
 
         Returns
         -------
@@ -276,17 +289,22 @@ class Observatory:
         Notes
         -----
         Raises, before anything is sent, `PermissionDeniedError` in monitor
-        mode; `ConflictError` if a night or a run already goes on or the
-        weather is not safe; `InvalidArgumentError` if the plan is for another
-        night or holds nothing that can be taken, or an observation is
-        dismissed or complete; `ConfigurationError` for an observation when no
-        site is set; `NotFoundError` if it is not stored; and
-        `ExternalServiceError`, with nothing sent, if it cannot
-        be told whether the telescope is running a night.
+        mode; `ConflictError` if a night or a run already goes on, the
+        weather is not safe, the Sun is up and `in_daylight` is not given
+        (its details then hold ``daylight``), or a target is near the Sun and
+        `solar_filter_attached` is not given (``solarFilter``, ``nearSun``);
+        `InvalidArgumentError` if the plan is for another night or holds
+        nothing that can be taken, or an observation is dismissed or
+        complete; `ConfigurationError` for an observation when no site is set;
+        `NotFoundError` if it is not stored; and `ExternalServiceError`, with
+        nothing sent, if it cannot be told whether the telescope is running a
+        night.
         """
         from wayfindinglib.observation.execution.ekos_session import start_night
 
-        return start_night(self._context, plan)
+        return start_night(
+            self._context, plan, in_daylight=in_daylight, solar_filter_attached=solar_filter_attached
+        )
 
     def pause(self) -> None:
         """Hold the night after what is being taken now.

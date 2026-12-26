@@ -18,7 +18,7 @@ export interface ControlPanelProps {
     onStartMove: (direction: string) => void;
     onStopMove: (direction: string) => void;
     onSetSlewRate: (rate: number) => void;
-    onStop: () => void;
+    onStop: () => unknown;
     onSetTracking: (enabled: boolean) => Promise<unknown> | void;
     onPark: () => Promise<unknown> | void;
     onUnpark: () => Promise<unknown> | void;

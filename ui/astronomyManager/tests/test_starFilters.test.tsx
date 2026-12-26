@@ -1,32 +1,30 @@
 /**
  * @file test_starFilters.test.tsx
- * @description Checks the Astronomy Manager's browse tabs: Targets, Classification and Features. The class
- * and feature lists show library-wide counts without zeros, and picking one lists the matching stars
- * with their class probability.
+ * @description Checks how the Astronomy Manager finds a star: the filter chips and the Lines menu across the
+ * top, and the target list that slides to the picked target's stars. What the list, the title and the plots
+ * show stays in step.
  */
 
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const filteredQuery = vi.hoisted(() => vi.fn());
 vi.mock('../../common/queries/useFilteredStarsQuery', () => ({ useFilteredStarsQuery: filteredQuery }));
-const countsRequests = vi.hoisted(() => [] as Array<string | undefined>);
 vi.mock('../../common/queries/usePlanetariumCountsQuery', () => ({
-  usePlanetariumCountsQuery: (target?: string) => {
-    countsRequests.push(target);
-    return {
-      data: {
-        measured: 0, detectedStars: 0, variable: 4, emission: 0, galaxies: 0,
-        classes: { O: 0, B: 3, K: 67, C: 0 },
-        lines: { 'H-alpha': 7, 'Ca H&K': 12, 'Mg b': 0 },
-      },
-      isLoading: false,
-    };
-  },
+  usePlanetariumCountsQuery: () => ({
+    data: {
+      measured: 2, detectedStars: 2, variable: 4, emission: 1, galaxies: 3,
+      classes: { O: 0, B: 3, K: 67, C: 0 },
+      lines: { 'H-alpha': 7, 'Ca H&K': 12, 'Mg b': 0 },
+    },
+    isLoading: false,
+  }),
 }));
-vi.mock('../hooks/useTargetBrowserItems', () => ({
+const noTargetFilter = { items: [], targets: [], filterPanel: undefined, cameraIndex: undefined };
+vi.mock('../../common/hooks/useTargetListLogic', () => ({ useTargetListLogic: () => noTargetFilter }));
+vi.mock('../../common/starBrowser/useTargetBrowserItems', () => ({
   useTargetBrowserItems: () => ({
     items: [
       { id: 'M 27', value: 'M 27', label: 'M 27' },
@@ -35,10 +33,11 @@ vi.mock('../hooks/useTargetBrowserItems', () => ({
     filterText: '', setFilterText: () => undefined, isLoading: false, isError: false, retry: () => undefined,
   }),
 }));
+const ownStars = [{ id: 'own-star', name: 'Own Star', hasSpectra: true }];
 vi.mock('../../common/queries/useAstronomyListQuery', () => ({
-  useAstronomyListQuery: () => ({ data: [], isLoading: false, isError: false, error: null, refetch: () => undefined }),
+  useAstronomyListQuery: () => ({ data: ownStars, isLoading: false, isError: false, error: null, refetch: () => undefined }),
 }));
-vi.mock('../../common/queries/useAstronomyCountQuery', () => ({ useAstronomyCountQuery: () => ({ data: 0 }) }));
+vi.mock('../../common/queries/useAstronomyCountQuery', () => ({ useAstronomyCountQuery: () => ({ data: 1 }) }));
 vi.mock('../hooks/useSpectrumData', () => ({
   useSpectrumData: () => ({ astronomyData: null, loading: false, error: null, replaceAstronomyData: () => undefined }),
 }));
@@ -51,71 +50,56 @@ const rows = [
 
 /** Reads the filters and scope of the latest star list request. */
 const lastRequest = () => filteredQuery.mock.calls.slice(-1)[0];
+const level = () => screen.getByTestId('star-browser-track').getAttribute('data-level');
+const chip = (name: RegExp) => within(screen.getByTestId('star-filter-bar')).getByRole('button', { name });
 
-describe('Astronomy Manager browse tabs', () => {
+describe('Astronomy Manager star browser', () => {
   beforeEach(() => {
     localStorage.clear();
-    countsRequests.length = 0;
     filteredQuery.mockReset();
     filteredQuery.mockReturnValue({ data: { stars: rows, total: 1 }, isLoading: false, isError: false, refetch: vi.fn() });
   });
 
-  /** The chip row is gone; three tabs sit on the Targets panel. */
-  it('has the three tabs and no chip row', async () => {
+  /** The chips replace the tabs; this screen has no Galaxies chip. */
+  it('has the filter chips and no tabs', async () => {
     render(<AstronomyManager />);
-    expect(screen.queryByTestId('star-filter-bar')).toBeNull();
-    expect((await screen.findAllByRole('tab')).map((tab) => tab.textContent)).toEqual(['Targets', 'Classification', 'Features']);
-    expect(screen.queryByRole('radio', { name: /All targets/ })).toBeNull();
-    expect(countsRequests.every((target) => target === undefined)).toBe(true);
+    expect(screen.getByTestId('star-filter-bar')).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Classification' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Galaxies/ })).toBeNull();
+    expect(level()).toBe('list');
   });
 
-  /** Classes show their counts, zeros are hidden, and a pick lists the class library-wide. */
-  it('lists classes with counts and picks one', async () => {
+  /** A picked target slides to its stars. */
+  it('slides to the picked target\'s stars', async () => {
     const user = userEvent.setup();
     render(<AstronomyManager />);
-    await user.click(await screen.findByRole('tab', { name: 'Classification' }));
-    expect(screen.getByText('67 stars')).toBeTruthy();
-    expect(screen.getByRole('radio', { name: /^B/ })).toBeTruthy();
-    expect(screen.queryByRole('radio', { name: /^O/ })).toBeNull();
-    expect(screen.queryByRole('radio', { name: /carbon/ })).toBeNull();
-    await user.click(screen.getByRole('radio', { name: /^K/ }));
-    expect(await screen.findByText('Gamma Cas')).toBeTruthy();
-    expect(screen.getByText(/B · 80% likely/)).toBeTruthy();
-    expect(screen.getByText('Stars of class K — Orange dwarfs')).toBeTruthy();
+    await user.click(screen.getByRole('radio', { name: /M 31/ }));
+    expect(level()).toBe('stars');
+    await user.click(screen.getByRole('button', { name: 'Back to Targets' }));
+    expect(level()).toBe('list');
+  });
+
+  /** A class chip lists the library's stars of that class, with how likely each is. */
+  it('lists a class library-wide', async () => {
+    const user = userEvent.setup();
+    render(<AstronomyManager />);
+    await user.click(chip(/^K/));
+    expect((await screen.findAllByText('Gamma Cas')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/B · 80% likely/).length).toBeGreaterThan(0);
     const [filters, scope, enabled] = lastRequest();
     expect(filters.spectralClass).toBe('K');
-    expect(scope.target).toBeUndefined();
+    expect(scope).toMatchObject({ target: undefined, limit: 100, offset: 0 });
     expect(enabled).toBe(true);
-    // The same row again clears the pick.
-    await user.click(screen.getByRole('radio', { name: /^K/ }));
-    expect(lastRequest()[2]).toBe(false);
   });
 
-  /** Features lists emission and variable stars, then the lines, most stars first, without zeros. */
-  it('lists features and picks emission, variable and a line', async () => {
+  /** The Lines menu lists the lines found, most stars first. */
+  it('picks a line from the menu', async () => {
     const user = userEvent.setup();
     render(<AstronomyManager />);
-    await user.click(await screen.findByRole('tab', { name: 'Features' }));
-    const names = screen.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).value);
-    expect(names.slice(0, 3)).toEqual(['variable', 'line:Ca H&K', 'line:H-alpha']);
-    expect(screen.queryByRole('radio', { name: /Mg b/ })).toBeNull();
-    expect(screen.queryByRole('radio', { name: /Emission-line/ })).toBeNull();
-    await user.click(screen.getByRole('radio', { name: /Variable stars/ }));
-    expect(lastRequest()[0].variable).toBe(true);
-    await user.click(screen.getByRole('radio', { name: /H-alpha/ }));
-    expect(lastRequest()[0]).toMatchObject({ line: 'H-alpha', variable: false });
-    expect(lastRequest()[1].target).toBeUndefined();
-  });
-
-  /** Each tab keeps its own pick, and the Targets tab lists the open target's stars. */
-  it('keeps each tab\'s pick when switching tabs', async () => {
-    const user = userEvent.setup();
-    render(<AstronomyManager />);
-    await user.click(await screen.findByRole('tab', { name: 'Classification' }));
-    await user.click(screen.getByRole('radio', { name: /^K/ }));
-    await user.click(screen.getByRole('tab', { name: 'Targets' }));
-    expect(screen.getByText('Stars in M 27')).toBeTruthy();
-    await user.click(screen.getByRole('tab', { name: 'Classification' }));
-    await waitFor(() => expect(screen.getByText('Stars of class K — Orange dwarfs')).toBeTruthy());
+    await user.click(screen.getByRole('button', { name: /^Lines/ }));
+    const menu = within(screen.getByRole('group', { name: 'Lines' }));
+    expect(menu.getAllByRole('button').map((entry) => entry.textContent)).toEqual(['All lines', 'Ca H&K · 12', 'H-alpha · 7']);
+    await user.click(menu.getByRole('button', { name: 'H-alpha · 7' }));
+    expect(lastRequest()[0].line).toBe('H-alpha');
   });
 });

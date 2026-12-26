@@ -144,9 +144,9 @@
   --framing-label: rgba(234, 234, 234, 0.95);
   --framing-label-font: 12px sans-serif;
   /* Interactive Button Colors (Pending vs Active) - Red & Green kept purposeful */
-  --btn-blue-pending: #3584e4;
+  --btn-pending-bg: var(--white); /* a button whose command is under way */
+  --btn-pending-text: var(--black);
   --btn-blue-active: #244a70;
-  --btn-green-pending: #4ade80;
   --btn-green-active: #1b5e20;
   --btn-red-pending: #ff5252;
   --btn-red-active: #b71c1c;

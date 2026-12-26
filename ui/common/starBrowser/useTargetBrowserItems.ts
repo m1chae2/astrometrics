@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { useTargetListQuery } from '../../common/queries/useTargetListQuery';
-import { useTargetDataAvailabilityQuery } from '../../common/queries/useTargetDataAvailabilityQuery';
-import { SelectableItem } from '../../common/components/SelectableList';
+import { useTargetListQuery } from '../queries/useTargetListQuery';
+import { useTargetDataAvailabilityQuery } from '../queries/useTargetDataAvailabilityQuery';
+import { SelectableItem } from '../components/SelectableList';
 
 /**
  * Builds the "browse by target" primary list: every target, each showing

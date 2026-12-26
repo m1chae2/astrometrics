@@ -109,7 +109,15 @@ class MountController:
         self.client = client
         self.config = client.config
 
-    def slew(self, telescope: PyIndi.BaseDevice, ra: float, dec: float, asked: int | None = None) -> bool:
+    def slew(
+        self,
+        telescope: PyIndi.BaseDevice,
+        ra: float,
+        dec: float,
+        asked: int | None = None,
+        *,
+        track_mode: str = "SIDEREAL",
+    ) -> bool:
         """Slews the telescope to the specified coordinates.
 
         Parameters
@@ -122,6 +130,9 @@ class MountController:
             Target declination, in degrees.
         asked : `int`, optional
             When it was asked for. A later stop ends it. Now when omitted.
+        track_mode : `str`, optional
+            How to follow the target: ``"SIDEREAL"``, ``"SOLAR"`` or
+            ``"LUNAR"``.
 
         Returns
         -------
@@ -151,6 +162,7 @@ class MountController:
         if has_park and not self.unpark(telescope, asked=asked):
             raise HardwareError("The mount did not say that it is unparked, so the slew was not sent.")
         self._set_coord_mode(telescope, "TRACK")
+        self.set_track_mode(telescope, track_mode, asked)
 
         sent_at = time.monotonic()
         self.client.send_values(name, "EQUATORIAL_EOD_COORD", {"RA": ra, "DEC": dec}, asked)
@@ -353,6 +365,50 @@ class MountController:
         if "UNPARK" not in states:
             return False
         return self._switch_and_confirm(telescope.getDeviceName(), park_switch, "UNPARK", timeout, asked)
+
+    def set_track_mode(self, telescope: PyIndi.BaseDevice, mode: str, asked: int) -> bool:
+        """Choose how the mount follows the sky after a slew.
+
+        It is set before the slew, because the mount starts to track by itself
+        when it arrives. A star needs it too: the mount would otherwise keep
+        following at the Moon's pace after a look at the Moon.
+
+        Parameters
+        ----------
+        telescope : `PyIndi.BaseDevice`
+            The mount.
+        mode : `str`
+            ``"SIDEREAL"``, ``"SOLAR"`` or ``"LUNAR"``.
+        asked : `int`
+            When it was asked for.
+
+        Returns
+        -------
+        is_right : `bool`
+            `False` only when the mount offers this pace and kept another.
+
+        Raises
+        ------
+        StoppedBeforeSendError
+            If the mount was stopped since then.
+        """
+        switch = telescope.getSwitch("TELESCOPE_TRACK_MODE")
+        elements = read_elements(switch) if switch else {}
+        element = f"TRACK_{mode}"
+        if element not in elements or elements[element] is True:
+            return True
+        name = telescope.getDeviceName()
+        try:
+            is_set = self._switch_and_confirm(name, switch, element, _ANSWER_SECONDS, asked)
+        except StoppedBeforeSendError:
+            raise
+        except HardwareError as error:
+            logger.debug("The mount refused the %s track mode: %s", mode.lower(), error)
+            is_set = False
+        if not is_set:
+            # A slow drift, and no reason to give up the slew.
+            logger.warning("%s did not take the %s track mode; its target will drift.", name, mode.lower())
+        return is_set
 
     def _switch_and_confirm(
         self,

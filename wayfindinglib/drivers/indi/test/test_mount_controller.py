@@ -468,3 +468,51 @@ def test_the_end_of_a_hand_move_is_always_sent(mount: FakeMount, direction: str,
     """The stop goes out even when the axis is believed to stand still."""
     assert MountController(mount).move(mount, direction, start=False) is True
     assert [values for _name, values in mount.sent] == [[]] * writes
+
+
+def report_track_mode(mount: FakeMount, mode: str) -> None:
+    """Let the mount offer the three track modes, with one on."""
+    modes = ("TRACK_SIDEREAL", "TRACK_SOLAR", "TRACK_LUNAR")
+    mount.made_up.report("TELESCOPE_TRACK_MODE", {name: name == f"TRACK_{mode}" for name in modes})
+
+
+def test_a_slew_to_the_sun_sets_its_track_mode_first(mount: FakeMount) -> None:
+    """The mount tracks by itself when it arrives, so the mode goes before."""
+    report_track_mode(mount, "SIDEREAL")
+    MountController(mount).slew(mount, *target(), track_mode="SOLAR")
+    assert [name for name, _values in mount.sent][-2:] == ["TELESCOPE_TRACK_MODE", "EQUATORIAL_EOD_COORD"]
+    assert ("TELESCOPE_TRACK_MODE", ["TRACK_SOLAR"]) in mount.sent
+
+
+def test_the_next_star_is_followed_at_the_stars_pace(mount: FakeMount) -> None:
+    """The mount would otherwise go on at the Moon's."""
+    report_track_mode(mount, "LUNAR")
+    MountController(mount).slew(mount, *target())
+    assert ("TELESCOPE_TRACK_MODE", ["TRACK_SIDEREAL"]) in mount.sent
+
+
+def test_a_mount_that_keeps_its_track_mode_still_slews(
+    mount: FakeMount, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A slow drift is no reason to give up the slew."""
+    report_track_mode(mount, "SIDEREAL")
+    mount.answers["TELESCOPE_TRACK_MODE"] = "alert"
+    assert MountController(mount).slew(mount, *target(), track_mode="LUNAR") is True
+    assert "lunar track mode" in caplog.text
+
+
+def test_the_pace_is_reported_right_when_nothing_has_to_change(mount: FakeMount) -> None:
+    """A mount with one pace, and one that follows the stars already."""
+    controller = MountController(mount)
+    assert controller.set_track_mode(mount, "SIDEREAL", mount_controller.asked_at()) is True
+    report_track_mode(mount, "SIDEREAL")
+    assert controller.set_track_mode(mount, "SIDEREAL", mount_controller.asked_at()) is True
+    assert mount.sent == []
+
+
+@pytest.mark.parametrize(("answer", "is_right"), [("ok", True), ("alert", False)])
+def test_the_pace_goes_back_to_the_stars(mount: FakeMount, answer: str, is_right: bool) -> None:
+    """After the Moon, and before Ekos takes over."""
+    report_track_mode(mount, "LUNAR")
+    mount.answers["TELESCOPE_TRACK_MODE"] = answer
+    assert MountController(mount).set_track_mode(mount, "SIDEREAL", mount_controller.asked_at()) is is_right

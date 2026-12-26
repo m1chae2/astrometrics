@@ -62,7 +62,7 @@ describe('combined card for the same target', () => {
   it('does not repeat the position rows', async () => {
     wrap(<PlanetariumInfoCard source={object as any} observerLocation={null} onClose={vi.fn()} alignment={{ session }} />);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Details' }));
-    expect(screen.getAllByText('Alt/Az')).toHaveLength(1);
+    expect(screen.getAllByText('Altitude')).toHaveLength(1);
     expect(screen.queryByText('Altitude / Azimuth')).toBeNull();
     expect(screen.queryByText('Target Coordinates')).toBeNull();
     expect(screen.getByText('Meridian Side')).toBeTruthy();

@@ -33,6 +33,7 @@ class MountControl(ControlChild):
         center: bool = False,
         tolerance_arcsec: float | None = None,
         max_iterations: int | None = None,
+        solar_filter_attached: bool = False,
     ) -> None:
         """Slew the mount to a target, a star or a sky position.
 
@@ -42,6 +43,14 @@ class MountControl(ControlChild):
         above `tolerance_arcsec`, sync the mount to the solved position and
         slew again. Each round is recorded as an alignment attempt. `stop`
         ends the rounds.
+
+        The Sun, the Moon and the planets move, so a target named after one
+        (``Target(id="Sun")``) means its position at this moment. A mount that
+        can follows the Sun and the Moon at their own pace.
+
+        Without a solar filter, sunlight through the telescope destroys the
+        camera. So a slew that ends or passes within 10 degrees of the Sun,
+        while it is up, is refused until you confirm the filter.
 
         Owner:
             wayfindinglib.observatory.control.centering.slew_to
@@ -61,14 +70,20 @@ class MountControl(ControlChild):
         max_iterations : `int`, optional
             Most solve-and-correct rounds. Used only with ``center=True``.
             3 by default.
+        solar_filter_attached : `bool`, optional
+            Say `True` only when a solar filter is attached to the telescope
+            and to the guide telescope. It holds until the telescope leaves
+            the Sun, is parked or loses its connection.
 
         Notes
         -----
         Raises `InvalidArgumentError` if `tolerance_arcsec` or
-        `max_iterations` is given without ``center=True``, or the
-        destination has no coordinates; `PermissionDeniedError` in monitor
+        `max_iterations` is given without ``center=True``, the destination
+        has no coordinates, or the Sun or the Moon is to be centered by plate
+        solving; `PermissionDeniedError` in monitor
         mode; `UnsafeMotionError`, with the reason in ``details``, if the slew
-        is not known to be safe, such as a target below the horizon; and
+        is not known to be safe, such as a target below the horizon. Near the
+        Sun, ``details["confirm"]`` is ``"solar_filter"``; and
         `HardwareError` if the mount refuses the slew or centering does not
         reach the tolerance.
         """
@@ -80,6 +95,7 @@ class MountControl(ControlChild):
             center=center,
             tolerance_arcsec=tolerance_arcsec,
             max_iterations=max_iterations,
+            solar_filter=solar_filter_attached,
         )
 
     def stop(self) -> None:

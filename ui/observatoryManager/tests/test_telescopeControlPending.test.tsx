@@ -6,7 +6,8 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { TelescopeControl, PENDING_ACTION_TIMEOUT_MS } from '../panels/TelescopeControl';
+import { TelescopeControl } from '../panels/TelescopeControl';
+import { PENDING_ACTION_TIMEOUT_MS } from '../../common/components/Button';
 
 /**
  * Renders the panel with the given alignment callback.

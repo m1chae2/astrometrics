@@ -148,7 +148,7 @@ export const AddTargetBox: React.FC<AddTargetBoxProps> = ({ onPick, onCreate, on
                                     variant="ghost"
                                     className="observation-search__result"
                                     disabled={state === 'looking'}
-                                    onClick={() => { void addName(); }}
+                                    onClick={addName}
                                 >
                                     {name} <span className="observation-search__new">{newWord}</span>
                                 </Button>

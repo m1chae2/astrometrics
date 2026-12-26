@@ -70,6 +70,16 @@
     border-radius: var(--radius-sm);
 }
 
+/* The present time: a thin line over the hours, soft enough not to hide the cloud under it. */
+.weather-strip__now {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    width: 1px;
+    background: var(--plot-red);
+    opacity: 0.8;
+}
+
 /* Each time stands at its place on the strip's axis; the first and last stay inside its ends. */
 .weather-panel__times {
     position: relative;

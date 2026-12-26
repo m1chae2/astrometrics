@@ -10,9 +10,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '../../common/components/Button';
 import { NumberInput } from '../../common/components/NumberInput';
 import { StatusChip, type StatusChipStatus } from '../../common/components/StatusChip';
-import { setIndiProperty } from '../../common/services/telescope/deviceService';
-import { emitToast } from '../../common/utils/emitToast';
-import { deviceNumber, findCooledCamera, INDI_DEVICES_QUERY_KEY, useIndiDevices } from '../hooks/useIndiDevices';
+import { applyIndiSettings, deviceNumber, findCooledCamera, useIndiDevices } from '../hooks/useIndiDevices';
 
 /** The coldest and warmest temperature that can be set, in degrees Celsius. */
 const COLDEST_C = -30;
@@ -54,20 +52,18 @@ export const CoolingControl: React.FC<CoolingControlProps> = ({ disabled = false
     const canSet = !isOff && isTargetValid;
 
     /**
-     * Sends settings to the camera, one after the other, and reads the devices again.
+     * Sends settings to the camera, one after the other, and follows them until the camera has them.
      * @param settings Each setting's name, the value in it and what to set.
+     * @return False when the camera did not take one.
      */
-    const send = async (...settings: [property: string, element: string, value: string][]): Promise<void> => {
-        if (!camera) return;
+    const send = async (...settings: [property: string, element: string, value: string][]): Promise<boolean> => {
+        if (!camera) return false;
         setBusy(true);
-        for (const [property, element, value] of settings) {
-            if (!await setIndiProperty(camera.name, property, value, element)) {
-                emitToast('The camera did not take the setting', 'error');
-                break;
-            }
+        try {
+            return await applyIndiSettings(queryClient, camera.name, settings, 'The camera did not take the setting');
+        } finally {
+            setBusy(false);
         }
-        await queryClient.invalidateQueries({ queryKey: INDI_DEVICES_QUERY_KEY });
-        setBusy(false);
     };
     const temperatureSetting: [string, string, string] = ['CCD_TEMPERATURE', 'CCD_TEMPERATURE_VALUE', String(targetC)];
 
@@ -106,14 +102,14 @@ export const CoolingControl: React.FC<CoolingControlProps> = ({ disabled = false
                         onChange={(event) => setTarget(event.target.value)}
                         disabled={isOff}
                     />
-                    <Button type="submit" size="small" fit disabled={!canSet}>Set</Button>
+                    <Button type="submit" size="small" fit pending={busy} disabled={!canSet}>Set</Button>
                 </span>
             </form>
             <div className="camera-control__buttons">
-                <Button size="small" pressed={Boolean(camera) && isOn} variant={isOn ? undefined : 'secondary'} disabled={isOff} onClick={() => { if (!isOn) void turnOn(); }}>
+                <Button size="small" pressed={Boolean(camera) && isOn} variant={isOn ? undefined : 'secondary'} disabled={isOff} onClick={() => (isOn ? undefined : turnOn())}>
                     Cooler On
                 </Button>
-                <Button size="small" pressed={Boolean(camera) && !isOn} variant={isOn ? 'secondary' : undefined} disabled={isOff} onClick={() => { if (isOn) void send(['CCD_COOLER', 'COOLER_OFF', 'On']); }}>
+                <Button size="small" pressed={Boolean(camera) && !isOn} variant={isOn ? 'secondary' : undefined} disabled={isOff} onClick={() => (isOn ? send(['CCD_COOLER', 'COOLER_OFF', 'On']) : undefined)}>
                     Cooler Off
                 </Button>
             </div>

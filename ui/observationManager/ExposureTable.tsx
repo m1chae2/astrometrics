@@ -33,9 +33,9 @@ export const ExposureTable: React.FC<Props> = ({ rows, target, onEdit, onRemove,
             <tr>
                 <th>Type</th>
                 <th>Filter</th>
-                <th className="exposure-table__number">Count</th>
-                <th className="exposure-table__number">Exposure</th>
-                <th className="exposure-table__number">Delay</th>
+                <th className="data-table__number">Count</th>
+                <th className="data-table__number">Exposure</th>
+                <th className="data-table__number">Delay</th>
                 {(onEdit || onRemove) && <th className="exposure-table__actions" aria-label="Actions" />}
             </tr>
         </thead>
@@ -49,9 +49,9 @@ export const ExposureTable: React.FC<Props> = ({ rows, target, onEdit, onRemove,
                 >
                     <td>{labelFromFrameType((row.frameType ?? 'LIGHT') as FrameType)}</td>
                     <td>{filterLabel(String(row.filter ?? ''))}</td>
-                    <td className="exposure-table__number">{row.count}</td>
-                    <td className="exposure-table__number">{row.exposureS} s</td>
-                    <td className="exposure-table__number">{row.delayS ?? 0} s</td>
+                    <td className="data-table__number">{row.count}</td>
+                    <td className="data-table__number">{row.exposureS} s</td>
+                    <td className="data-table__number">{row.delayS ?? 0} s</td>
                     {(onEdit || onRemove) && (
                         <td className="exposure-table__actions">
                             {onEdit && (

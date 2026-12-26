@@ -102,11 +102,21 @@ describe('Add Observation', () => {
     expect(callsTo('plan:add_to_tonight')).toHaveLength(0);
   });
 
-  /** An open observation, planned or suggested, is shown as added and not made twice. */
-  it.each(['planned', 'suggested', 'running'])('reads "Added" for a %s observation', async (status) => {
+  /** A suggestion is not a plan yet: the button is on, and it plans the suggested observation. */
+  it('plans a suggested observation', async () => {
+    setBackend({ waiting: [{ id: 'p2', status: 'suggested', revision: 4 }] });
+    const user = renderCard();
+    await user.click(screen.getByRole('button', { name: 'Add Observation' }));
+    await waitFor(() => expect(toastShow).toHaveBeenCalledWith('Added M 31', 'success'));
+    expect(callsTo('plan:edit_observation')[0][1]).toEqual({ observation_id: 'p2', status: 'planned', expected_revision: 4 });
+    expect(callsTo('plan:create_observation')).toHaveLength(0);
+  });
+
+  /** A planned or running observation is not made twice. */
+  it.each(['planned', 'running'])('reads "Observation Planned" for a %s observation', async (status) => {
     setBackend({ waiting: [{ id: 'p2', status }] });
     const user = renderCard();
-    const button = await screen.findByRole('button', { name: 'Added' });
+    const button = await screen.findByRole('button', { name: 'Observation Planned' });
     expect((button as HTMLButtonElement).disabled).toBe(true);
     await user.click(button);
     expect(callsTo('plan:create_observation')).toHaveLength(0);
@@ -209,8 +219,8 @@ describe('Framing on the info card', () => {
     expect(onToggleFraming).toHaveBeenCalledTimes(1);
   });
 
-  /** All of a star's actions are in one container, in order, the same size, with no own margins. */
-  it('keeps every action in one evenly spaced container', () => {
+  /** Add Observation is the main button across the card; the others share the row under it. */
+  it('keeps every action in one container, Add Observation first', () => {
     setBackend();
     const star = { ...source, type: 'star', hasSpectra: true, hasPhotometry: false } as unknown as PlanetariumSource;
     renderWithProviders(
@@ -219,12 +229,11 @@ describe('Framing on the info card', () => {
     const actions = screen.getByTestId('planetarium-info-card-actions');
     const buttons = Array.from(actions.querySelectorAll('button'));
     expect(buttons.map((button) => button.textContent)).toEqual([
-      'Add Observation', 'Framing', 'View in Astronomy Manager',
+      'Add Observation', 'Framing', 'Astronomy Manager',
     ]);
-    for (const button of buttons) {
-      expect(button.className).toContain('btn--full-width');
-      expect(button.className).not.toMatch(/planetarium-info-card__/);
-    }
+    expect(buttons[0].className).toContain('btn--full-width');
+    expect(buttons[1].parentElement).toBe(buttons[2].parentElement);
+    for (const button of buttons) expect(button.className).not.toMatch(/planetarium-info-card__/);
   });
 
   /** With framing open the card keeps its details and actions; framing extends below it. */
@@ -234,11 +243,11 @@ describe('Framing on the info card', () => {
       <PlanetariumInfoCard source={source} observerLocation={null} onClose={vi.fn()} onToggleFraming={vi.fn()} isFramingOpen />,
     );
     await user.click(screen.getByRole('button', { name: 'Details' }));
-    expect(screen.getByText('RA/Dec (Dec)')).toBeTruthy();
+    expect(screen.getByText('Azimuth')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Framing' }).getAttribute('aria-expanded')).toBe('true');
   });
 
-  /** Before the backend answers, Alt/Az and hour angle are worked out at once; rise and set show a loading bar. */
+  /** Before the backend answers, altitude and azimuth are worked out at once; rise and set show a loading bar. */
   it('shows the sky position at once and a loading bar for rise and set', async () => {
     setBackend();
     const star = { id: 'Schedar', name: 'Schedar', type: 'star', ra: 10.13, dec: 56.54, hasSpectra: false, hasPhotometry: false } as unknown as PlanetariumSource;
@@ -253,11 +262,11 @@ describe('Framing on the info card', () => {
     );
     expect(screen.getByText('Working out when it is up')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Details' }));
-    const altAzRow = screen.getByText('Alt/Az').closest('tr') as HTMLElement;
-    expect(altAzRow.textContent).not.toContain('--');
-    const hourAngleRow = screen.getByText('Hour Angle').closest('tr') as HTMLElement;
-    expect(hourAngleRow.textContent).not.toContain('--');
-    expect(screen.getByText('Working out rise and set')).toBeTruthy();
+    for (const label of ['Altitude', 'Azimuth']) {
+      expect((screen.getByText(label).closest('tr') as HTMLElement).textContent).not.toContain('--');
+    }
+    expect(screen.getByText('Working out the rise')).toBeTruthy();
+    expect(screen.getByText('Working out the set')).toBeTruthy();
   });
 
   /** Without a framing handler the card shows no Framing button. */

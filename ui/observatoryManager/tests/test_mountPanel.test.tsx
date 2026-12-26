@@ -1,6 +1,6 @@
 /**
  * @fileoverview Tests of the Mount panel: the time until the meridian flip, the pier side, the altitude and
- * its room above the lowest altitude, dashes for what is not known, and nothing for a past night.
+ * its mark near the lowest altitude, dashes for what is not known, and nothing for a past night.
  */
 
 import React from 'react';
@@ -78,19 +78,18 @@ describe('MountPanel', () => {
         answer(30);
         draw();
         await screen.findByText('East');
-        await screen.findByText('12.3°');
+        await screen.findByText('42.3°');
         expect(lines()).toEqual([
-            'Pier sideEast', 'Altitude42.3°', 'Room above lowest altitude12.3°', 'Meridian flip1 h 20 min',
+            'Pier sideEast', 'Altitude42.3°', 'Meridian flip1 h 20 min',
         ]);
     });
 
-    /** Little room is marked Low, and none is marked Below limit. */
-    it.each([[40, 'Low2.3°'], [50, 'Below limit-7.7°']])('marks the room above a lowest altitude of %s', async (lowest, text) => {
+    /** Little room above the lowest altitude is marked Low, and none is marked Below limit. */
+    it.each([[40, 'Low'], [50, 'Below limit']])('marks the altitude over a lowest altitude of %s', async (lowest, mark) => {
         answer(lowest);
         draw();
-        await screen.findByText('East');
-        await screen.findByText(text.replace(/^\D*?(?=-?\d)/, ''));
-        expect(lines()[2]).toBe(`Room above lowest altitude${text}`);
+        await screen.findByText(mark);
+        expect(lines()[1]).toBe(`Altitude${mark}42.3°`);
     });
 
     /** A negative altitude as the backend writes it is read. */
@@ -106,7 +105,7 @@ describe('MountPanel', () => {
         telescope = { connectionStatus: 'Disconnected', altitude: '0.0', ra: '00 00 00' };
         callBackendMock.mockResolvedValue([]);
         draw();
-        expect(lines()).toEqual(['Pier side—', 'Altitude—', 'Room above lowest altitude—', 'Meridian flip—']);
+        expect(lines()).toEqual(['Pier side—', 'Altitude—', 'Meridian flip—']);
     });
 
     /** A past night has no live values. */

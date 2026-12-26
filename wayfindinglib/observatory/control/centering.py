@@ -225,6 +225,10 @@ def _stops_before(context: ControlContext, position: SkyPosition) -> int:
     return context.motion_stop.count
 
 
+_TRACK_MODES = {"sun": "SOLAR", "moon": "LUNAR"}
+"""The bodies that mounts have a speed of their own for."""
+
+
 def center_on(
     context: ControlContext,
     position: SkyPosition,
@@ -233,6 +237,9 @@ def center_on(
     target_name: str | None = None,
     exposure_s: float | None = None,
     stops_before: int | None = None,
+    *,
+    solar_filter: bool = False,
+    track_mode: str = "SIDEREAL",
 ) -> bool:
     """Slew to `position` and refine the pointing until it is centered.
 
@@ -262,6 +269,8 @@ def center_on(
     stops_before : `int`, optional
         The count of stops to start from. A stop after it ends the loop. The
         count now when omitted.
+    solar_filter, track_mode : `bool`, `str`, optional
+        For each slew, as for `hardware_operations.slew`.
 
     Returns
     -------
@@ -286,7 +295,7 @@ def center_on(
         logger.info("Centering stopped before its first slew")
         return False
     if not _continues_plain_slew(context, position):
-        hardware_operations.slew(context, position)
+        hardware_operations.slew(context, position, solar_filter=solar_filter, track_mode=track_mode)
     for iteration in range(1, iterations + 1):
         hardware_operations.wait_for_slew_end(context, stops_before=stops_before)
         time.sleep(SETTLE_SECONDS)
@@ -327,7 +336,7 @@ def center_on(
         hardware_operations.sync_mount(context, SkyPosition(ra_deg=solved_ra_deg, dec_deg=solved_dec_deg))
         if context.motion_stop.is_set(stops_before):
             return False
-        hardware_operations.slew(context, position)
+        hardware_operations.slew(context, position, solar_filter=solar_filter, track_mode=track_mode)
     logger.warning("Centering did not converge in %s iterations", iterations)
     return False
 
@@ -339,6 +348,7 @@ def slew_to(
     center: bool = False,
     tolerance_arcsec: float | None = None,
     max_iterations: int | None = None,
+    solar_filter: bool = False,
 ) -> None:
     """Slew the mount to a destination, and center it by plate solving.
 
@@ -349,7 +359,8 @@ def slew_to(
     context : `ControlContext`
         Supplies the drivers, the policy and the target catalog.
     destination : `Target`, `StellarObject` or `SkyPosition`
-        Where to point, in ICRS (J2000).
+        Where to point, in ICRS (J2000). A target named after the Sun, the
+        Moon or a planet means its position now.
     center : `bool`, optional
         Refine the pointing by plate solving after the slew (`center_on`).
     tolerance_arcsec : `float`, optional
@@ -357,12 +368,14 @@ def slew_to(
         ``center=True``.
     max_iterations : `int`, optional
         Most solve-and-correct rounds. Only with ``center=True``.
+    solar_filter : `bool`, optional
+        Whether the person confirmed that a solar filter is attached.
 
     Raises
     ------
     InvalidArgumentError
         If `tolerance_arcsec` or `max_iterations` is given without
-        ``center=True``.
+        ``center=True``, or ``center=True`` for the Sun or the Moon.
     HardwareError
         If centering did not reach the tolerance in its rounds. A centering
         run stopped by ``observatory.mount.stop`` ends without an error.
@@ -372,12 +385,19 @@ def slew_to(
     The slew itself raises `PermissionDeniedError` in monitor mode and
     `HardwareError` if the mount refuses it.
     """
+    body = (hardware_operations.solar_system_body(destination) or "").strip().lower()
+    track_mode = _TRACK_MODES.get(body, "SIDEREAL")
+    if center and body in _TRACK_MODES:
+        raise InvalidArgumentError(
+            f"The {body.capitalize()} cannot be centered by plate solving, because no stars show beside it. "
+            "Slew without centering, then center it by hand."
+        )
     position = hardware_operations.resolve_destination(context, destination)
     if not center:
         if tolerance_arcsec is not None or max_iterations is not None:
             raise InvalidArgumentError("tolerance_arcsec and max_iterations are used only with center=True.")
         stops, commands = context.motion_stop.count, context.mount_commands
-        hardware_operations.slew(context, position)
+        hardware_operations.slew(context, position, solar_filter=solar_filter, track_mode=track_mode)
         context.last_plain_slew = (position, commands + 1, time.monotonic(), stops)
         return
     target_name = destination if isinstance(destination, str) else getattr(destination, "id", None)
@@ -389,6 +409,8 @@ def slew_to(
         max_iterations=max_iterations,
         target_name=target_name,
         stops_before=stops_before,
+        solar_filter=solar_filter,
+        track_mode=track_mode,
     )
     if not centered and not context.motion_stop.is_set(stops_before):
         raise HardwareError("Centering did not reach the pointing tolerance.")

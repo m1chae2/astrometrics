@@ -2,24 +2,22 @@
  * @module PlanetariumInfoCard
  * @fileoverview Floating details card for a selected celestial object.
  *
- * Leads with what helps decide what to do next: when the object is up and, for a library target, how
- * much picture time it has, what data it has and at most one suggestion. Coordinates, altitude and
- * azimuth, hour angle, rise and set, and meridian flip sit behind a closed "Details" button.
- * Also renders a button that hands a star off to the Astronomy Manager for
- * its spectroscopy/photometry plots, rather than rendering them inline here.
- * When the object is also the chosen session's alignment target, the alignment content
- * shows below the rows as a "Alignment" section of the same card.
+ * Leads with when the object is up. A library target then has a table of its pictures; a star has its
+ * chips, a small spectrum and brightness plot, and its magnitude and period. The buttons follow, and a
+ * closed "Details" section with coordinates, altitude and azimuth, rise, transit, set and meridian flip.
+ * When the object is also the chosen session's alignment target, the alignment content shows below as an
+ * "Alignment" section of the same card.
  */
 
 import React, { useId, useState } from 'react';
 import { PlanetariumSource, ObserverLocation } from '../../common/types/planetariumTypes';
 import { safeParse, formatRA, formatDec, formatNumber } from '../utils/coordinateUtils';
-import { formatCatalogMagnitude } from '../layers/StarOverlay';
 import { navigateToElement } from '../../common/utils/displayCoordinator';
 import { useDisplayEnabled } from '../../common/hooks/useDisplayEnabled';
 import { useLoadingLimit } from '../hooks/useLoadingLimit';
 import { useTargetObservation } from '../hooks/useTargetObservation';
 import { Skeleton } from '../../common/components/Skeleton';
+import { openTargetIn } from '../../common/components/SwitchDisplayButton';
 import { calculateLST } from '../utils/siderealTime';
 import { getAltAz } from '../utils/projectionMath';
 import { Button } from '../../common/components/Button';
@@ -28,8 +26,13 @@ import type { PlacedAlignment } from '../../common/types/planetariumTypes';
 import { AlignmentSection } from './AlignmentPointCard';
 import { Reveal } from '../../common/components/Reveal';
 import { useCardLibraryFacts } from '../hooks/useCardLibraryFacts';
-import { exposureText, picturesText, timePerFilter, upText, MAX_FILTERS_ON_LINE, nextLocalTime } from '../utils/cardFacts';
+import { useCardStar } from '../hooks/useCardStar';
+import { StarBadges } from '../../common/components/StarBadges';
+import { StarBrightnessPlot, StarSpectrumPlot } from './StarCardPlots';
+import { magnitudeText, periodText } from '../utils/starCardFacts';
+import { exposureText, pictureRows, upText, nextLocalTime } from '../utils/cardFacts';
 import { observableText } from '../../common/utils/observableText';
+import '../../common/styles/tables.css';
 
 /**
  * Props for PlanetariumInfoCard.
@@ -120,7 +123,7 @@ const spectralColors: Record<string, string> = {
 };
 
 /**
- * One label and value row of the Details table.
+ * One label and value row of a table on the card.
  *
  * @param {{ label: string; children: React.ReactNode }} props The label and the value.
  * @returns {React.ReactElement} The row.
@@ -128,7 +131,7 @@ const spectralColors: Record<string, string> = {
 const DetailRow: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
   <tr>
     <td>{label}</td>
-    <td>{children}</td>
+    <td className="data-table__number">{children}</td>
   </tr>
 );
 
@@ -159,14 +162,14 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
   const local = observerLocation ? localSkyPosition(source, observerLocation, atTime ?? new Date()) : null;
   const altitude = source.altitude ?? local?.altitude;
   const azimuth = source.azimuth ?? local?.azimuth;
-  const hourAngle = source.hourAngle ?? local?.hourAngle;
   const observationEnabled = useDisplayEnabled('Observation Manager');
-  const { isWorking, refusal, isAdded, addObservation, dismissRefusal } = useTargetObservation(
+  const { isWorking, refusal, isPlanned, addObservation, dismissRefusal } = useTargetObservation(
     source.name,
     isLibraryTarget,
     { libraryId: isLibraryTarget ? source.id : undefined, watchesList: observationEnabled },
   );
   const astronomyEnabled = useDisplayEnabled('Astronomy Manager');
+  const imageProcessingEnabled = useDisplayEnabled('Image Processing');
   const spectralClass = (source.spectralType || 'A').charAt(0).toUpperCase();
   const starGlowColor = spectralColors[spectralClass] || '#ffffff';
 
@@ -189,42 +192,33 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
   /** A rise, set or transit time (UTC) as local clock time; words such as "Circumpolar" stay. */
   const localClock = (text: string | undefined) => (text ? nextLocalTime(text, moment) ?? text : '--');
 
-  const measuredType = source.measuredSpectralType;
-  const hasSpectrum = isTarget ? facts.hasSpectra : !!source.hasSpectra;
-  const hasPhotometry = isTarget ? facts.hasPhotometry : !!source.hasPhotometry;
-  const dataWords = [
-    hasPhotometry ? 'Photometry' : '',
-    hasSpectrum ? 'Spectrum' : '',
-    !isTarget && hasSpectrum && measuredType ? `type ${measuredType}` : '',
-  ].filter(Boolean);
-  // An object with no data of its own says what it is: its magnitude and type.
-  const hasOwnData = isLibraryTarget || dataWords.length > 0;
-  const magnitude = formatCatalogMagnitude(source, 2);
-  const shownType = measuredType || source.spectralType;
-  const skyWords = isTarget ? [] : [
-    magnitude === '--' ? '' : `Magnitude ${magnitude}`,
-    shownType ? `Type ${shownType}` : '',
-  ].filter(Boolean);
-  const times = facts.frames ? timePerFilter(facts.frames) : [];
+  // A star's own record, when the library holds it.
+  const { star, isLoading: isReadingStar } = useCardStar(isTarget ? null : source.id);
+  const magnitude = isTarget ? null : magnitudeText(star, source);
+  const period = isTarget ? null : periodText(star);
+  const chips = isTarget ? null : star ?? { spectralType: source.spectralType };
+  const hasStarData = !isTarget && Boolean(source.hasSpectra || source.hasPhotometry || star?.hasSpectra || star?.hasPhotometry);
+  const openStar = astronomyEnabled && hasStarData ? () => viewInAstronomyManager(source) : undefined;
+  const opensImages = imageProcessingEnabled && isTarget && isLibraryTarget;
+  const showsFraming = observationEnabled && Boolean(onToggleFraming);
+  const pictures = pictureRows(facts.frames ?? []);
 
   // Details starts closed for every object.
   const detailsId = useId();
   const [openDetailsFor, setOpenDetailsFor] = useState<string | null>(null);
   const isDetailsOpen = openDetailsFor === source.id;
 
-  // Meridian flip status from the server's flip timing fields, or null when it gave none.
+  // The time to the meridian flip from the server's fields, or null when it gave none.
   let flipMessage: string | null = null;
-  if (source.flipRequired) {
-    flipMessage = 'Flip Required!';
-  } else if (source.timeToFlipS !== undefined && source.timeToFlipS !== null) {
-    const minutesUntilFlip = source.timeToFlipS / 60.0;
-    if (minutesUntilFlip < 0) {
-      // Past meridian but within flip delay window
-      flipMessage = `Post-meridian (Flip in ${Math.abs(minutesUntilFlip).toFixed(1)}m)`;
-    } else {
-      flipMessage = `Transit in ${minutesUntilFlip.toFixed(1)}m`;
-    }
+  if (source.flipRequired || (source.timeToFlipS != null && source.timeToFlipS <= 0)) {
+    flipMessage = 'due now';
+  } else if (source.timeToFlipS != null) {
+    flipMessage = `in ${exposureText(source.timeToFlipS)}`;
   }
+  /** A rise or set time, with a loading bar while the backend still works it out. */
+  const riseOrSet = (time: string | undefined, label: string) => (
+    isWaitingForTimes ? <Skeleton variant="line" count={1} label={label} /> : localClock(time)
+  );
 
   return (
     <div className="planetarium-info-card" role="dialog" aria-label={`Information for ${source.id}`}>
@@ -240,7 +234,11 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
             <div className="planetarium-info-card__star-dot" style={{ backgroundColor: starGlowColor }} />
           </div>
           <div className="planetarium-info-card__title-group">
-            <h3 className="planetarium-info-card__title">{source.name}</h3>
+            {/* A target is titled by its id, as in every list, with its common name under it. */}
+            <h3 className="planetarium-info-card__title">{isTarget ? source.id : source.name}</h3>
+            {isTarget && source.id !== source.name && (
+              <div className="planetarium-info-card__common-name">{source.name}</div>
+            )}
             {isWaitingForTimes
               ? <Skeleton variant="line" count={1} label="Working out when it is up" />
               : whenUp && <div className="planetarium-info-card__subtitle">{whenUp}</div>}
@@ -252,48 +250,95 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
       </div>
 
       <div className="planetarium-info-card__content">
+        {chips && (
+          <div className="planetarium-info-card__chips">
+            <StarBadges star={chips} hideUnknownType />
+          </div>
+        )}
+        {/* Room for the drawings while the record is read, so the card grows once. */}
+        {isReadingStar && isPatient && (
+          <>
+            {source.hasSpectra && <div className="planetarium-info-card__waiting-spectrum"><Skeleton variant="line" count={2} label="Reading the spectrum" /></div>}
+            {source.hasPhotometry && <div className="planetarium-info-card__waiting-brightness"><Skeleton variant="line" count={2} label="Reading the brightness" /></div>}
+          </>
+        )}
+        {star && (
+          <>
+            <StarSpectrumPlot star={star} onOpen={openStar} />
+            <StarBrightnessPlot star={star} onOpen={openStar} />
+          </>
+        )}
+        {(magnitude || period) && (
+          <table className="data-table data-table--plain" aria-label={`About ${source.name}`}>
+            <tbody>
+              {magnitude && <DetailRow label="Magnitude">{magnitude}</DetailRow>}
+              {period && <DetailRow label="Period">{period}</DetailRow>}
+            </tbody>
+          </table>
+        )}
         {facts.isLoading && isPatient ? (
           <Skeleton variant="line" count={2} label="Reading your library" />
         ) : (
-          <div className="planetarium-info-card__lines" data-testid="planetarium-info-card-lines">
-            {facts.frames && <p>{picturesText(facts.frames)}</p>}
-            {dataWords.length > 0 && <p>{dataWords.join(' · ')}</p>}
-            {!hasOwnData && skyWords.length > 0 && <p>{skyWords.join(' · ')}</p>}
-            {facts.suggestion && <p>{facts.suggestion}</p>}
-          </div>
+          pictures.length > 0 && (
+            <table className="data-table data-table--plain" aria-label={`Images of ${source.name}`}>
+              <thead>
+                <tr>
+                  <th>Filter</th>
+                  <th className="data-table__number">Count</th>
+                  <th className="data-table__number">Exposure</th>
+                  <th className="data-table__number">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pictures.map(({ filter, exposureS, count }) => (
+                  <tr key={`${filter} ${exposureS}`}>
+                    <td>{filter}</td>
+                    <td className="data-table__number">{count}</td>
+                    <td className="data-table__number">{exposureS} s</td>
+                    <td className="data-table__number">{exposureText(count * exposureS)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )
         )}
 
-        {/* One column with one gap. */}
+        {/* Add Observation, then the ways to go on side by side. */}
         <div className="planetarium-info-card__actions" data-testid="planetarium-info-card-actions">
           {observationEnabled && (
             <Button
               fullWidth
-              onClick={() => void addObservation()}
-              disabled={isWorking || isAdded}
-              aria-disabled={isWorking || isAdded}
+              onClick={addObservation}
+              disabled={isWorking || isPlanned}
+              aria-disabled={isWorking || isPlanned}
             >
-              {isAdded ? 'Added' : 'Add Observation'}
+              {isPlanned ? 'Observation Planned' : 'Add Observation'}
             </Button>
           )}
-          {observationEnabled && onToggleFraming && (
-            <Button
-              variant="secondary"
-              fullWidth
-              ref={framingButtonRef}
-              aria-expanded={isFramingOpen}
-              onClick={onToggleFraming}
-            >
-              Framing
-            </Button>
-          )}
-          {astronomyEnabled && !isTarget && (source.hasSpectra || source.hasPhotometry) && (
-            <Button
-              variant="secondary"
-              fullWidth
-              onClick={() => viewInAstronomyManager(source)}
-            >
-              View in Astronomy Manager
-            </Button>
+          {(showsFraming || opensImages || openStar) && (
+            <div className="planetarium-info-card__actions-row">
+              {showsFraming && (
+                <Button
+                  variant="secondary"
+                  size="compact"
+                  ref={framingButtonRef}
+                  aria-expanded={isFramingOpen}
+                  onClick={onToggleFraming}
+                >
+                  Framing
+                </Button>
+              )}
+              {opensImages && (
+                <Button variant="secondary" size="compact" onClick={() => openTargetIn('Image Processing', source.id)}>
+                  Image Processing
+                </Button>
+              )}
+              {openStar && (
+                <Button variant="secondary" size="compact" onClick={openStar}>
+                  Astronomy Manager
+                </Button>
+              )}
+            </div>
           )}
         </div>
         {refusal !== null && (
@@ -303,43 +348,26 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
           </div>
         )}
 
-        {/* The button and what it opens share one shade, over the full width of the card. */}
         <div className="planetarium-info-card__drawer">
           <Button
-            variant="ghost"
-            size="small"
-            fullWidth
-            className="planetarium-info-card__details-button"
+            variant="heading"
             aria-expanded={isDetailsOpen}
             aria-controls={detailsId}
             onClick={() => setOpenDetailsFor(isDetailsOpen ? null : source.id)}
           >
             Details
-            <span aria-hidden="true">{isDetailsOpen ? ' \u25B4' : ' \u25BE'}</span>
+            <span aria-hidden="true">{isDetailsOpen ? '\u25B4' : '\u25BE'}</span>
           </Button>
           <Reveal isOpen={isDetailsOpen} id={detailsId}>
-            <table className="planetarium-info-card__table">
+            <table className="data-table data-table--plain">
               <tbody>
-                <DetailRow label="Object">{isTarget ? 'Target' : 'Star'}</DetailRow>
-                {!isTarget && (
-                  <>
-                    <DetailRow label="Magnitude">{magnitude}</DetailRow>
-                    <DetailRow label="Spectral Type">{shownType || 'N/A'}</DetailRow>
-                  </>
-                )}
-                {times.length > MAX_FILTERS_ON_LINE && times.map((time) => (
-                  <DetailRow key={time.filter} label={time.filter}>{exposureText(time.seconds)}</DetailRow>
-                ))}
-                <DetailRow label="RA/Dec (Dec)">{formatNumber(source.ra, 4)}° / {formatNumber(source.dec, 4)}°</DetailRow>
-                <DetailRow label="RA/Dec (Sexa)">{formatRA(source.ra)} / {formatDec(source.dec)}</DetailRow>
-                <DetailRow label="Alt/Az">{formatNumber(altitude, 2)}° / {formatNumber(azimuth, 2)}°</DetailRow>
-                <DetailRow label="Hour Angle">{formatNumber(hourAngle, 4)} h</DetailRow>
-                <DetailRow label="Rise/Set">
-                  {isWaitingForTimes
-                    ? <Skeleton variant="line" count={1} label="Working out rise and set" />
-                    : `${localClock(source.riseTime)} / ${localClock(source.setTime)}`}
-                </DetailRow>
+                <DetailRow label="RA">{formatRA(source.ra)}</DetailRow>
+                <DetailRow label="Dec">{formatDec(source.dec)}</DetailRow>
+                <DetailRow label="Altitude">{formatNumber(altitude, 1)}°</DetailRow>
+                <DetailRow label="Azimuth">{formatNumber(azimuth, 1)}°</DetailRow>
+                <DetailRow label="Rises">{riseOrSet(source.riseTime, 'Working out the rise')}</DetailRow>
                 {source.transitTime && <DetailRow label="Transit">{localClock(source.transitTime)}</DetailRow>}
+                <DetailRow label="Sets">{riseOrSet(source.setTime, 'Working out the set')}</DetailRow>
                 {flipMessage && <DetailRow label="Meridian flip">{flipMessage}</DetailRow>}
               </tbody>
             </table>

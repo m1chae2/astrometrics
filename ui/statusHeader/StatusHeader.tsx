@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { guidingStateWord } from '../common/utils/guidingState';
 import { createPortal } from 'react-dom';
+import { useDismissOnOutsidePress } from '../common/hooks/useDismissOnOutsidePress';
 import { useStatusData } from './hooks/useStatusData';
 import { useSettingsModal } from './hooks/useSettingsModal';
 import { describeFrameCopy } from './hooks/useFrameCopyNotice';
@@ -133,18 +134,7 @@ export const StatusHeader: React.FC = () => {
   }, [modeOpen]);
 
   // Mode Dropdown Logic
-  useEffect(() => {
-    if (!modeOpen) return;
-    const onDocClick = (e: MouseEvent): void => {
-      const target = e.target as Node | null;
-      if (!target) return;
-      if (modeMenuRef.current?.contains(target)) return;
-      if (modeButtonRef.current?.contains(target)) return;
-      setModeOpen(false);
-    };
-    document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
-  }, [modeOpen]);
+  useDismissOnOutsidePress(modeOpen, [modeMenuRef, modeButtonRef], () => setModeOpen(false));
 
   const handleModeSelect = (mode: string) => {
     chooseMode(mode);

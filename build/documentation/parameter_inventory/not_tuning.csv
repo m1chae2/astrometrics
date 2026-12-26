@@ -637,6 +637,14 @@ astrometricslib/visualization/layers/dispersion_overlay.py,DispersionOverlay.ren
 astrometricslib/visualization/layers/image_overlay.py,ImageOverlay.render.percentile,Display stretch percentile; not used in results
 astrometricslib/visualization/layers/star_overlay.py,StarOverlay.render.active_index,Index of the highlighted star; 0 means the first
 astrometricslib/visualization/sky_placement.py,GRID_POINTS_PER_SIDE,Grid points for drawing a stack picture on a sky chart; display only
+wayfindinglib/observation/execution/ekos_guide.py,_CONNECTED,"a number of Ekos, fixed by KStars"
+wayfindinglib/observation/execution/ekos_guide.py,_ABORTED,"a number of Ekos, fixed by KStars"
+wayfindinglib/observation/execution/ekos_guide.py,_DISCONNECTED,"a number of Ekos, fixed by KStars"
+wayfindinglib/observation/execution/ekos_guide.py,_CALIBRATION_ERROR,"a number of Ekos, fixed by KStars"
+wayfindinglib/observation/execution/ekos_guide.py,_POLL_SECONDS,"time between two looks; no effect on a result"
+wayfindinglib/observation/execution/ekos_guide.py,_BEGIN_SECONDS,"how long to wait for an answer; affects only failure handling"
+wayfindinglib/observation/execution/ekos_guide.py,_GUIDING_SECONDS,"how long to wait for an answer; affects only failure handling"
+wayfindinglib/observation/planning/night_window.py,SUNSET_ALTITUDE_DEG,"the definition of sunrise and sunset, a physical angle"
 wayfindinglib/shared/calibration_matching.py,_UNKNOWN_FLAT_EXPOSURE_S,"Placeholder in a suggested row, which the user sets"
 wayfindinglib/observatory/performance/nights/envelope_assembly.py,_SAMPLE_READ_LIMIT,Read limit never cuts a night; plumbing
 wayfindinglib/observatory/performance/guiding/guider_calibration_check.py,_SAME_CALIBRATION_SHARE,Rounding of the logged speeds; decides which runs share a calibration
@@ -700,6 +708,8 @@ wayfindinglib/astronomy/pointing_limits.py,SIDEREAL_RATE_DEG_PER_HOUR,Physical c
 wayfindinglib/astronomy/pointing_limits.py,_LEAVING_SINK_DEG,Rounding allowance at the start of a slew path
 wayfindinglib/astronomy/pointing_limits.py,_PATH_STEP_DEG,Step size of a numeric search
 wayfindinglib/astronomy/pointing_limits.py,STEP_ORIGIN,Where the mount's driver begins to count motor steps
+wayfindinglib/astronomy/sun_zone.py,SUN_IS_DOWN_DEG,Altitude at which the last edge of the Sun sets; physical constant
+wayfindinglib/astronomy/sun_zone.py,_KEPT_SIDE_HOURS,Longest time past the meridian on the old pier side; only adds a second path to check
 wayfindinglib/data_access/telescope_options.py,_SIDEREAL_DEGREES_PER_MINUTE,Physical rate of the sky
 wayfindinglib/drivers/catalog/deep_star_catalog_builder.py,DEFAULT_HEALPIX_LEVEL,Download chunking choice; no result change
 wayfindinglib/drivers/catalog/deep_star_catalog_builder.py,DEFAULT_MAX_ATTEMPTS,Network retry count
@@ -757,6 +767,8 @@ wayfindinglib/drivers/indi/motion_gate.py,FLIP_MARGIN_DEG,Allowance on top of th
 wayfindinglib/drivers/indi/motion_gate.py,MADE_UP_STEPS_BELOW,Recognizes step counts the driver shows before it has read the motors
 wayfindinglib/drivers/indi/motion_gate.py,PARKED_WITHIN_DEG,Recognizes a mount at its park position
 wayfindinglib/drivers/indi/motion_gate.py,LARGEST_STEP_COUNT,Largest count of the driver (24 bits)
+wayfindinglib/drivers/indi/motion_gate.py,_FILTER_WAIT_SECONDS,Lifetime of a confirmation that is not used; plumbing
+wayfindinglib/drivers/indi/motion_gate.py,_SUN_CACHE_SECONDS,Cache lifetime
 wayfindinglib/drivers/indi/motion_watch.py,_JOG_TICK_SECONDS,Polling interval of a wait; plumbing
 wayfindinglib/drivers/indi/motion_watch.py,_LONGEST_TICK_SECONDS,Polling interval of a wait; plumbing
 wayfindinglib/drivers/indi/motion_watch.py,_LOWER_THAN_START_DEG,Allowance for noise in the reported position

@@ -5,9 +5,8 @@ import { IndiPropertyInspector } from './panels/IndiPropertyInspector';
 import { MountPanel } from './panels/MountPanel';
 import { PerformancePanel } from './panels/PerformancePanel';
 import type { ObservatoryNightPicker } from './hooks/useObservatoryNightPicker';
-import { indiPropertiesQuery, useIndiDevices, useIndiProperties } from './hooks/useIndiDevices';
+import { applyIndiSettings, useIndiDevices, useIndiProperties } from './hooks/useIndiDevices';
 import { Button } from '../common/components/Button';
-import { setIndiProperty } from '../common/services/telescope/deviceService';
 import { CommandGate, WhyUnavailableButton } from './CommandGate';
 import { SectionPanel } from '../common/components/SectionPanel';
 import '../common/styles/manager.css';
@@ -41,8 +40,7 @@ export const IndiStatusPanel: React.FC<IndiStatusPanelProps> = ({ commandsDisabl
     const queryClient = useQueryClient();
 
     const handleApply = async (device: string, prop: string, val: string, element?: string) => {
-        await setIndiProperty(device, prop, val, element);
-        await queryClient.invalidateQueries({ queryKey: indiPropertiesQuery(device).queryKey });
+        await applyIndiSettings(queryClient, device, [[prop, element, val]], 'The device did not take the setting');
     };
 
     return (

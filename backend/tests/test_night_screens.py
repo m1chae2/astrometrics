@@ -71,6 +71,34 @@ class _Clock:
         return START + timedelta(seconds=self.seconds)
 
 
+def _loaded_modules() -> list[ModuleType]:
+    """Give our modules, with all that they import lazily (PEP 810) loaded.
+
+    One loaded later would still have the real clock.
+
+    Returns
+    -------
+    modules : `list` [`~types.ModuleType`]
+        The modules of the libraries and the backend.
+    """
+    seen: dict[str, ModuleType] = {}
+    while True:
+        new = {
+            name: module
+            for name, module in list(sys.modules.items())
+            if name.split(".")[0] in ("astrometricslib", "wayfindinglib", "backend")
+            and ".test" not in name
+            and name not in seen
+        }
+        if not new:
+            return list(seen.values())
+        seen.update(new)
+        for module in new.values():
+            for name in list(vars(module)):
+                # Asking for a lazy name loads it.
+                getattr(module, name, None)
+
+
 def _freeze(monkeypatch: pytest.MonkeyPatch, clock: _Clock) -> None:
     """Make the libraries and the backend read the played night's clock."""
     real = datetime
@@ -97,12 +125,10 @@ def _freeze(monkeypatch: pytest.MonkeyPatch, clock: _Clock) -> None:
     played_time.monotonic = lambda: 1000.0 + clock.seconds
     played_time.time = lambda: clock.now().timestamp()
     played_time.sleep = lambda seconds: None
-    for name, module in list(sys.modules.items()):
-        if name.split(".")[0] not in ("astrometricslib", "wayfindinglib", "backend") or ".test" in name:
-            continue
-        if module.__dict__.get("datetime") is real:
+    for module in _loaded_modules():
+        if getattr(module, "datetime", None) is real:
             monkeypatch.setattr(module, "datetime", _Played)
-        if module.__dict__.get("time") is time:
+        if getattr(module, "time", None) is time:
             monkeypatch.setattr(module, "time", played_time)
 
 

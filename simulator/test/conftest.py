@@ -31,7 +31,8 @@ if isinstance(sys.modules.get("astroquery"), MagicMock):
     sys.modules.setdefault("astroquery.exceptions", stand_in.exceptions)
 
 
-@pytest.fixture(scope="session", autouse=True)
+# Not for the whole session: a run with other folders goes on to their tests.
+@pytest.fixture(scope="module", autouse=True)
 def sun_is_where_a_test_puts_it() -> Iterator[None]:
     """Hold the Sun down in this process and in the INDI worker.
 

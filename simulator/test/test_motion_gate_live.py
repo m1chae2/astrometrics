@@ -788,14 +788,16 @@ def test_no_sequence_of_allowed_calls_goes_below_the_horizon(ready: World) -> No
     """Sixty random commands, most of them aimed low, some left running.
 
     Commands that are refused are part of the test. The listener's lowest
-    altitude over the whole run is what counts.
+    altitude over the whole run is what counts. Only a park may end level.
     """
     mount = ready.wayfinder.observatory.mount
     chance = random.Random(185)
     start = len(ready.listener.positions)
-    refused, done = 0, 0
+    refused = 0
+    commands: list[tuple[float, str]] = []
     for _ in range(60):
         action = chance.choice(["slew", "slew", "jog", "jog", "track", "stop", "raw", "sync", "park"])
+        sent_at = time.time()
         try:
             if action == "slew":
                 ready.slew(chance.uniform(-8.0, 8.0), chance.uniform(-50.0, 85.0), wait=chance.random() < 0.7)
@@ -822,13 +824,24 @@ def test_no_sequence_of_allowed_calls_goes_below_the_horizon(ready: World) -> No
                 ra_hours = (ra_hours + chance.uniform(-0.7, 0.7)) % 24.0
                 ra_deg, icrs_dec_deg = current_epoch_to_icrs(ra_hours * 15.0, dec_deg, Time.now())
                 mount._sync(SkyPosition(ra_deg=ra_deg, dec_deg=icrs_dec_deg))
-            done += 1
+            commands.append((sent_at, action))
         except AstrometricsError:
             refused += 1
     time.sleep(5.0)
     mount.stop()
-    lowest = min(altitudes(ready.listener.positions[start:]))
-    print(f"allowed {done}, refused {refused}, lowest altitude {lowest:.2f} degrees")
-    assert done >= 10
+    readings = ready.listener.positions[start:]
+    heights = altitudes(readings)
+    lowest = min(heights)
+    print(f"allowed {len(commands)}, refused {refused}, lowest altitude {lowest:.4f} degrees")
+    assert len(commands) >= 10
     assert refused >= 5
-    assert lowest >= 0.0
+    # A park ends level, at 0. The simulator's clock and the moment a reading
+    # arrives differ from Astropy's by up to a second or two, and a second is
+    # 0.003 degrees of altitude. No other command may come near the horizon.
+    for (when, _, _), height in zip(readings, heights, strict=True):
+        if height < 0.0:
+            # A stop or a tracking command leaves a parked mount where it is.
+            sent = [name for sent_at, name in commands if sent_at <= when and name not in ("stop", "track")]
+            last = sent[-1] if sent else None
+            assert last == "park", f"{height:.4f} degrees after {last}"
+    assert lowest >= -0.01

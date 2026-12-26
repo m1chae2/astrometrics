@@ -95,7 +95,10 @@ def test_centering_syncs_the_mount_with_the_correct_units(
             )
             assert slew.call_count == 2
             slew.assert_called_with(
-                pytest.approx(target_ra_deg / 15.0, abs=1e-4), pytest.approx(target_dec_deg, abs=1e-3)
+                pytest.approx(target_ra_deg / 15.0, abs=1e-4),
+                pytest.approx(target_dec_deg, abs=1e-3),
+                solar_filter=False,
+                track_mode="SIDEREAL",
             )
             time.sleep(1.0)
             while session.is_mount_slewing():

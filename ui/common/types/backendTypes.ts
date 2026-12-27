@@ -2609,7 +2609,7 @@ export interface Observation {
   problem_kind?: string | null;
   /** When that happens. */
   problem_at_utc?: string | null;
-  /** The target not done at a fixed start, for ``"overlaps"``. */
+  /** The one it interrupts, or that interrupts it, for ``"overlaps"``. */
   problem_target?: string | null;
   /** ``"start_time"``, ``"altitude"`` or ``"darkness"`` when the telescope waits for it. */
   wait_kind?: string | null;

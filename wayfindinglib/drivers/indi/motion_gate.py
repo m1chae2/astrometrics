@@ -855,6 +855,47 @@ class MotionGate:
         reading = self.readings.get(device_name, "EQUATORIAL_EOD_COORD")
         return reading is not None and reading.state == PyIndi.IPS_BUSY
 
+    def reported_place(self, device_name: str, newest_after: float) -> tuple[float, float, float] | None:
+        """Return the reported position on the sky and above the ground.
+
+        Parameters
+        ----------
+        device_name : `str`
+            The mount.
+        newest_after : `float`
+            The oldest report that counts, on the forward-only clock.
+
+        Returns
+        -------
+        ra_deg, sky_turn_deg, dec_deg : `tuple` or `None`
+            The right ascension, the same less the turn of the sky, and the
+            declination. The second stays the same for motors that stand
+            still. `None` without a recent report.
+        """
+        reading = self.readings.get(device_name, "EQUATORIAL_EOD_COORD")
+        if reading is None or reading.monotonic < newest_after:
+            return None
+        ra_hours, dec_deg = reading.values.get("RA"), reading.values.get("DEC")
+        if not isinstance(ra_hours, float) or not isinstance(dec_deg, float):
+            return None
+        turned = reading.monotonic * _SIDEREAL_DEG_PER_SECOND
+        return ra_hours * 15.0, ra_hours * 15.0 - turned, dec_deg
+
+    def tracks_after_slew(self, device_name: str) -> bool:
+        """Say whether the mount follows the sky once a slew has ended.
+
+        Parameters
+        ----------
+        device_name : `str`
+            The mount.
+
+        Returns
+        -------
+        tracks : `bool`
+            `True` when its slews are of the kind that ends in tracking.
+        """
+        return self._is_on(device_name, "ON_COORD_SET", "TRACK") is True
+
     def is_on_its_way(self, device_name: str) -> bool:
         """Say whether the mount may be moving to a target or to park.
 

@@ -36,6 +36,8 @@ interface Props extends React.HTMLAttributes<HTMLDivElement> {
     mark?: EventMark;
     /** When the mount changes sides during its pictures, or null. */
     flipAt?: string | null;
+    /** Tonight's observations, for the words of a card that runs into another one. */
+    queue?: Observation[];
     onRemove: (id: string) => void;
     /** Shows the observation in the editor. */
     onEdit: () => void;
@@ -180,6 +182,8 @@ const QueueCard: React.FC<FrameProps> = ({
                 {chip && <StatusChip
                     status={chip.status}
                     label={chip.word}
+                    // A long target name must not push the card's name away.
+                    truncate
                     // On the cyan bar of the event under way, a blue chip is hard to read.
                     plain={mark === 'running' && chip.status === 'info'}
                 />}
@@ -274,7 +278,7 @@ export const DarksCard: React.FC<DarksProps> = ({
  */
 export const ImagingCard: React.FC<Props> = ({
     observation, isSelected = false, isLocked = false, hasFailedRemoval = false, isAdding = false, mark = null, flipAt = null, onRemove, onEdit, onMove, onEditRow, editingIndex = null,
-    live = null, isCurrent, ...divProps
+    live = null, isCurrent, queue, ...divProps
 }) => {
     const [showConfirm, setShowConfirm] = useState(false);
 
@@ -313,7 +317,7 @@ export const ImagingCard: React.FC<Props> = ({
     // One chip, the most important first: why it was left behind, what happens now, a warning, done.
     const shownStatus = statusDisplay(observation);
     const step = live?.controlsLocked ? live.stepLabel : null;
-    const problem = observation.problem_kind === 'overlaps' ? 'Overlaps' : problemText(observation);
+    const problem = problemText(observation, queue);
     let chip: CardChip | null = null;
     if (isAdding) chip = { status: 'neutral', word: 'Adding' };
     else if (observation.left_out_label || observation.status === 'incomplete') chip = shownStatus;

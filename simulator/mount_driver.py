@@ -4,7 +4,7 @@ Description: The driver of the real mount (EQMod) comes with the Flatpak
 KStars. It runs here as it does on the telescope computer, but its serial port
 leads to `simulator.motor_controller`, which plays the motors. So the app,
 Ekos and PHD2 see the real mount's properties, its park position in motor
-steps, its sides of the pier and its slews.
+steps, its sides of the pier and its slews. It is used whenever it can run.
 
 `prepare` writes a small program into the world that starts the driver
 with the Flatpak's own libraries. Without the Flatpak, or when a library is
@@ -34,8 +34,8 @@ __all__ = [
 #: The device name of the real mount, and the driver's program.
 REAL_MOUNT = "Star Adventurer GTi"
 REAL_MOUNT_DRIVER = "indi_staradventurergti_telescope"
-#: Set to ``real`` to use the real mount's driver. Otherwise INDI's telescope
-#: simulator plays the mount.
+#: Set to ``simulator`` to let INDI's telescope simulator play the mount.
+#: Otherwise the real mount's driver does, when it can run.
 MOUNT_VARIABLE = "ASTROMETRICS_SIMULATOR_MOUNT"
 #: Milliseconds between two reports of the simulated mount. The real one
 #: reports once a second. The simulated guide camera draws the sky from the
@@ -58,10 +58,10 @@ def is_wanted(environ: Mapping[str, str] | None = None) -> bool:
     Returns
     -------
     is_wanted : `bool`
-        `True` when `MOUNT_VARIABLE` is ``real``.
+        `False` when `MOUNT_VARIABLE` is ``simulator``.
     """
     value = (os.environ if environ is None else environ).get(MOUNT_VARIABLE, "")
-    return value.strip().lower() == "real"
+    return value.strip().lower() != "simulator"
 
 
 def motor_port(root: Path) -> Path:

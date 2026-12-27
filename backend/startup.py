@@ -179,6 +179,7 @@ async def periodic_telemetry_loop(on_library_claimed: Callable[[], None] | None 
     """
     last_telescope_poll = float("-inf")
     session_read: asyncio.Task | None = None
+    poll_failed = False
     while True:
         try:
             with background_log_context("library-claim"):
@@ -203,7 +204,15 @@ async def periodic_telemetry_loop(on_library_claimed: Callable[[], None] | None 
                 # it also keeps a slow hardware query from blocking every
                 # other request.
                 with background_log_context("telemetry"):
-                    await asyncio.to_thread(telescope_service.poll)
+                    try:
+                        await asyncio.to_thread(telescope_service.poll)
+                        poll_failed = False
+                    except Exception:
+                        # The night is followed all the same. Told once, not
+                        # at every turn.
+                        if not poll_failed:
+                            logger.exception("The telescope could not be read")
+                        poll_failed = True
                     # After the poll, whose answer the session state uses. The
                     # read can be slow over the network, so nothing waits for
                     # it, and the next one starts only when it is done.

@@ -24,7 +24,11 @@ from wayfindinglib.models.session.schedule_run_state import (
     ScheduleRunState,
 )
 from wayfindinglib.observation.planning.night_window import night_dark, sun_is_up
-from wayfindinglib.observation.planning.start_time import measured_setup_s, planned_start
+from wayfindinglib.observation.planning.start_time import (
+    SET_START_RESERVE_S,
+    measured_setup_s,
+    planned_start,
+)
 from wayfindinglib.observation.planning.target_rise import first_time_within, lowest_altitude_deg
 from wayfindinglib.shared.frame_sharing import TargetFrameReader
 from wayfindinglib.shared.observation_reading import ObservationReader, current_night
@@ -434,12 +438,23 @@ class ScheduleRun:
         logs = getattr(config, "get_logs_db_path", None)
         # The first one taken tonight also has the guider to calibrate. A new
         # run after a pause has finished nothing, so the night's pictures say.
+        is_set = plan.timing == ObservationTiming.START_AT
+        # One with a set start waits while the others are taken, so it is the
+        # night's first only with nothing else to take.
+        planned = self._planned(reader)
+        place = next((index for index, other in enumerate(planned) if other.id == observation.id), 0)
         is_first = not any(
             any(run.capture_started_at for run in other.runs) or reader.read(other).captured
             for other in list(reader.records.observations.values())
             if other.night == observation.night and other.id != observation.id
+        ) and not any(
+            other.plan.timing != ObservationTiming.START_AT and reader.missing(other)
+            for other in (planned if is_set else planned[:place])
+            if other.id != observation.id
         )
         setup_s = 0.0 if logs is None else measured_setup_s(logs(), is_first=is_first)
+        if is_set and setup_s:
+            setup_s += SET_START_RESERVE_S
         # What is left is only needed to count back from a finish time.
         is_counted = plan.timing == ObservationTiming.FINISH_BY
         remaining = reader.read(observation).remaining if is_counted else None

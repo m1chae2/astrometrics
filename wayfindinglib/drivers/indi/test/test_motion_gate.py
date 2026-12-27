@@ -967,6 +967,8 @@ def test_the_roof_closes_only_on_a_parked_mount(mount: support.MadeUpMount, writ
         support.switch("ON_COORD_SET", "FLIP", "TRACK", "SLEW", "SYNC"),
         support.switch("TELESCOPE_TRACK_MODE", "TRACK_CUSTOM", "TRACK_SIDEREAL"),
         support.switch("A_DRIVERS_OWN_GOTO", "Preset 1"),
+        support.switch("ALIGNLIST", "ALIGNLOADFILE", "ALIGNLISTCLEAR"),
+        support.switch("ALIGNLIST", "ALIGNLISTADD", "ALIGNLISTCLEAR"),
     ],
     ids=lambda write: write.property_name,
 )
@@ -981,6 +983,8 @@ def test_what_the_app_cannot_check_is_refused(mount: support.MadeUpMount, write:
         support.switch("CONNECTION", "CONNECT", "DISCONNECT"),
         support.switch("TELESCOPE_SLEW_RATE", "4x", "1x"),
         support.switch("TELESCOPE_TRACK_MODE", "TRACK_LUNAR", "TRACK_SIDEREAL"),
+        support.switch("ALIGNSYNCMODE", "ALIGNSTANDARDSYNC", "ALIGNAPPENDSYNC"),
+        support.switch("ALIGNLIST", "ALIGNLISTCLEAR", "ALIGNLISTADD", "ALIGNLOADFILE"),
     ],
     ids=lambda write: write.property_name,
 )

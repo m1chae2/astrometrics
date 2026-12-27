@@ -110,7 +110,7 @@ class Observation(LibraryObservation):
     )
     problem_at_utc: datetime | None = Field(default=None, description="When that happens.")
     problem_target: str | None = Field(
-        default=None, description='The target not done at a fixed start, for ``"overlaps"``.'
+        default=None, description='The one it interrupts, or that interrupts it, for ``"overlaps"``.'
     )
     wait_kind: str | None = Field(
         default=None,

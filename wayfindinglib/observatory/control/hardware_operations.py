@@ -54,6 +54,7 @@ from wayfindinglib.data_access.site_profile_reader import (
     require_observer_location,
 )
 from wayfindinglib.data_access.telescope_options import typed_filter_names, write_wheel_names
+from wayfindinglib.drivers.indi.coordinate_utils import equatorial_place
 from wayfindinglib.drivers.indi.pyindi_compatibility import INDI_ERRORS
 from wayfindinglib.drivers.request_time import keeps_request_time
 from wayfindinglib.drivers.unsafe_motion import MONITOR_MODE_REFUSAL
@@ -277,6 +278,11 @@ def mount_position_to_icrs(ra_text: str, dec_text: str, obstime: Time) -> tuple[
     dec_deg = _parse_mount_coordinate(dec_text)
     if ra_hours is None or dec_deg is None:
         return None, None
+    # One bad field must not fail the whole status of the telescope.
+    place = equatorial_place(ra_hours, dec_deg)
+    if place is None:
+        return None, None
+    ra_hours, dec_deg = place
     icrs_ra_deg, icrs_dec_deg = current_epoch_to_icrs((ra_hours * 15.0) % 360.0, dec_deg, obstime)
     return float(icrs_ra_deg) % 360.0, float(icrs_dec_deg)
 

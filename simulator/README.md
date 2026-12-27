@@ -44,10 +44,10 @@ Ekos needs star index files to center a target. Copy them to `~/.var/app/org.kde
 
 ## The mount
 
-INDI's telescope simulator plays the mount. Set `ASTROMETRICS_SIMULATOR_MOUNT=real` before the start to use the real mount's driver (Star Adventurer GTi) instead, which comes with the Flatpak KStars. A small program plays the mount's two motors on a serial port that exists only in software. The driver cannot tell the difference. So parking, the side of the pier, the slew times and the limits behave as at the telescope.
+The real mount's driver (Star Adventurer GTi) plays the mount. It comes with the Flatpak KStars. A small program plays the mount's two motors on a serial port that exists only in software. The driver cannot tell the difference. So parking, the side of the pier, the slew times and the limits behave as at the telescope.
 
 - **Pointing errors.** The motors turn perfectly, so the picture of the main camera is shifted instead. Each new target gets a new error, as large as in the recorded nights.
-- **Without the driver.** If it cannot run, INDI's telescope simulator plays the mount, and the settings page says so.
+- **Without the driver.** If it cannot run, INDI's telescope simulator plays the mount, and the settings page says so. Set `ASTROMETRICS_SIMULATOR_MOUNT=simulator` before the start to choose that yourself.
 
 ## Faults of the real telescope
 

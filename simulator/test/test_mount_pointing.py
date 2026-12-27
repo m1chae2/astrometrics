@@ -17,6 +17,8 @@ class Mount:
     def __init__(self) -> None:
         """Point at 3 hours east, declination 40, with nothing learned."""
         self.learned = (0.0, 0.0)
+        self.target = (0.0, 0.0)
+        """What was asked for, in hours and degrees."""
         self.state = "Ok"
         self.shift: tuple[float, float] | None = None
         self.point(-3.0, 40.0)
@@ -43,6 +45,8 @@ class Mount:
             "EQUATORIAL_EOD_COORD.RA": raw_ra + self.learned[0] / 15.0,
             "EQUATORIAL_EOD_COORD.DEC": dec + self.learned[1],
             "EQUATORIAL_EOD_COORD._STATE": self.state,
+            "TARGET_EOD_COORD.RA": self.target[0],
+            "TARGET_EOD_COORD.DEC": self.target[1],
             "ALIGNTELESCOPECOORDS.ALIGNTELESCOPE_RA": raw_ra,
             "ALIGNTELESCOPECOORDS.ALIGNTELESCOPE_DE": dec,
             "CURRENTSTEPPERS.RAStepsCurrent": self.ra_steps,
@@ -120,6 +124,7 @@ def test_each_new_destination_has_its_own_error_and_a_sync_ends_it(mount: Mount)
 
     def slew(hour_angle: float) -> None:
         """Go somewhere and arrive."""
+        mount.target = ((LST - hour_angle) % 24.0, 40.0)
         mount.state = "Busy"
         pointing.check()
         mount.point(hour_angle, 40.0)
@@ -132,6 +137,10 @@ def test_each_new_destination_has_its_own_error_and_a_sync_ends_it(mount: Mount)
     mount.learned = first
     pointing.check()
     assert mount.shift == pytest.approx((0.0, 0.0), abs=1e-3)
+    slew(-2.0)
+    assert len(pointing.draws) == 1
+    # The driver uses another sync, so its report jumps. The sky does not.
+    mount.learned = (first[0] + 3.0, first[1] - 1.0)
     slew(-2.0)
     assert len(pointing.draws) == 1
     slew(-4.0)

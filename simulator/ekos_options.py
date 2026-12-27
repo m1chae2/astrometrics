@@ -75,7 +75,11 @@ OWN_SETTINGS: dict[str, dict[str, Any]] = {
         "AstrometryAutoUpdateImageScale": True,
         "AstrometryUseImageScale": True,
     },
-    "Scheduler": {"ResetGuideCalibration": True, "RememberJobProgress": True},
+    "Scheduler": {
+        "ResetGuideCalibration": False,
+        "ReuseGuideCalibration": True,
+        "RememberJobProgress": True,
+    },
     # PHD2's first calibration takes longer than the 300 s Ekos allows: 314 s
     # were measured on 24 December 2026.
     "Capture": {"CaptureOperationsTimeout": 900},

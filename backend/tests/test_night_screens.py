@@ -292,18 +292,6 @@ class Night:
         self.ekos.stage, self.ekos.completed = stage, taken
         self.ekos.mount = 1 if stage in (1, 2) else 3
 
-    def planned(self, **jobs: tuple[float, float]) -> None:
-        """Have Ekos give its start and end of the jobs it has planned."""
-        given: set[str] = set()
-        for job in self.ekos.jobs:
-            times = jobs.get(job["name"].replace(" ", "_"))
-            # An ended job has no times, and a copy gets its own later.
-            if times and job["state"] not in (5, 7) and job["name"] not in given:
-                given.add(job["name"])
-                job["startupTime"], job["stopTime"] = (
-                    (START + timedelta(seconds=seconds)).isoformat() for seconds in times
-                )
-
     def ends(self, target: str, state: int = 7) -> None:
         """Have Ekos finish a target, or break it off.
 
@@ -335,7 +323,6 @@ def _play(night: Night) -> None:
     night.plan()
     night.look("before the start", 0)
     night.start()
-    night.planned(NGC_1023=(10, 70), NGC_1499=(190, 930))
     night.look("start", 10)
     for at_s, stage, step in ((30, 1, "slewing"), (60, 5, "aligning"), (80, 11, "guiding")):
         night.on("NGC 1023", stage, at_s=30)
@@ -349,7 +336,6 @@ def _play(night: Night) -> None:
     night.arrive("NGC 1023", 3)
     night.look("first target done", 180)
     night.on("NGC 1499", 1, at_s=190)
-    night.planned(M_1=(840, 960))
     night.look("to the next", 200)
     night.on("NGC 1499", 13, taken=1, at_s=190)
     night.look("second target imaging", 320)
@@ -365,14 +351,11 @@ def _play(night: Night) -> None:
     night.look("five pictures", 560)
     night.ends("NGC 1499", state=5)
     night.on("M 1", 9, at_s=840)
-    # The copy of the job broken off goes on after the one that cut in.
-    night.planned(NGC_1499=(960, 1500))
     night.look("the set start cuts in", 850)
     night.app.stop_imaging()
     night.look("stop", 960)
     night.look("after the stop", 1000)
     night.start()
-    night.planned(NGC_1499=(1030, 1600), M_1=(1600, 1700))
     night.look("second start", 1020)
     night.on("NGC 1499", 5, at_s=1030)
     night.look("aligning again", 1050)

@@ -405,8 +405,9 @@ def test_a_running_job_is_broken_off_by_a_timed_one_that_is_nearly_due() -> None
     )
     assert _minutes(times["b"].end) == pytest.approx(14 + 5 + 6)
     assert times["b"].own_s == pytest.approx(12 * 60)
-    # The timed one starts as set, with nothing in its way.
-    assert times["a"].problem_kind is None
+    # The timed one starts as set, and both say that it cuts into the other.
+    assert (times["a"].problem_kind, times["a"].problem_target) == ("overlaps", "b")
+    assert (times["b"].problem_kind, times["b"].problem_target) == ("overlaps", "a")
     events = night_events(["b", "a"], times, running_id="b", step="imaging", is_running=True, now=NOW)
     shown = [
         (event.observation_id, _minutes(event.start), _minutes(event.end))

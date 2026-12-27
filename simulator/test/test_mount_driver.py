@@ -69,11 +69,13 @@ def test_the_launch_notes_say_that_indi_plays_the_mount(
     assert "need the real driver" in observatory.notes[1]
 
 
-def test_indi_plays_the_mount_unless_the_driver_is_asked_for(
+def test_the_driver_plays_the_mount_unless_the_simulator_is_asked_for(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Then there is nothing to tell."""
-    monkeypatch.delenv(mount_driver.MOUNT_VARIABLE, raising=False)
+    assert mount_driver.is_wanted({})
+    assert mount_driver.is_wanted({mount_driver.MOUNT_VARIABLE: "real"})
+    monkeypatch.setenv(mount_driver.MOUNT_VARIABLE, "simulator")
     observatory = SimulatedObservatory(tmp_path, SimulationKind.SIMULATED_SKY, 1, 2)
 
     observatory._start_mount()

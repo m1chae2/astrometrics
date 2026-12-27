@@ -646,6 +646,7 @@ wayfindinglib/observation/execution/ekos_guide.py,_POLL_SECONDS,"time between tw
 wayfindinglib/observation/execution/ekos_guide.py,_BEGIN_SECONDS,"how long to wait for an answer; affects only failure handling"
 wayfindinglib/observation/execution/ekos_guide.py,_GUIDING_SECONDS,"how long to wait for an answer; affects only failure handling"
 wayfindinglib/observation/planning/night_window.py,SUNSET_ALTITUDE_DEG,"the definition of sunrise and sunset, a physical angle"
+wayfindinglib/observation/planning/start_time.py,SET_START_RESERVE_S,Small reserve before a set start; design choice
 wayfindinglib/shared/calibration_matching.py,_UNKNOWN_FLAT_EXPOSURE_S,"Placeholder in a suggested row, which the user sets"
 wayfindinglib/observatory/performance/nights/envelope_assembly.py,_SAMPLE_READ_LIMIT,Read limit never cuts a night; plumbing
 wayfindinglib/observatory/performance/guiding/guider_calibration_check.py,_SAME_CALIBRATION_SHARE,Rounding of the logged speeds; decides which runs share a calibration
@@ -776,6 +777,9 @@ wayfindinglib/drivers/indi/motion_watch.py,_REPEAT_STOP_SECONDS,Retry interval o
 wayfindinglib/drivers/indi/motion_watch.py,_RISING_SILENCE_SECONDS,Timeout of a hand move without reports
 wayfindinglib/drivers/indi/motion_watch.py,_SETTLE_SECONDS,Wait for the first report after a command; plumbing
 wayfindinglib/drivers/indi/motion_watch.py,_SLEW_TICK_SECONDS,Polling interval of a wait; plumbing
+wayfindinglib/drivers/indi/motion_watch.py,_STUCK_SECONDS,"Wait timeout for a slew that never ends; affects only failure handling"
+wayfindinglib/drivers/indi/motion_watch.py,_STUCK_LOOK_SECONDS,"Poll interval; plumbing"
+wayfindinglib/drivers/indi/motion_watch.py,_MOVED_DEG,"Tells motion from none; affects only failure handling"
 wayfindinglib/drivers/indi/mount_controller.py,MountController.park.timeout,Timeout or wait; affects only failure handling
 wayfindinglib/drivers/indi/mount_controller.py,MountController.set_slew_rate.timeout,Timeout or wait; affects only failure handling
 wayfindinglib/drivers/indi/mount_controller.py,MountController.set_tracking.timeout,Timeout or wait; affects only failure handling
@@ -973,6 +977,8 @@ wayfindinglib/observation/execution/ekos_align.py,_COMPLETE,Number of a state in
 wayfindinglib/observation/execution/ekos_align.py,_ABORTED,Number of a state in KStars
 wayfindinglib/observation/execution/ekos_align.py,_SLEW_TO_TARGET,Number of an action in KStars
 wayfindinglib/observation/execution/ekos_align.py,_USUAL_ACCURACY_ARCSEC,KStars's own default; only used when its setting cannot be read
+wayfindinglib/observation/execution/mount_syncs.py,_LOOKS,"Number of looks for a device; plumbing"
+wayfindinglib/observation/execution/mount_syncs.py,_LOOK_SECONDS,"Poll interval; plumbing"
 wayfindinglib/observatory/control/park_watch.py,_POLL_SECONDS,Time between two looks
 wayfindinglib/observatory/control/park_watch.py,_LONGEST_PARK_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observatory/control/park_watch.py,_TRIES,"Network retry, timeout or physical ratio; affects only failure handling"

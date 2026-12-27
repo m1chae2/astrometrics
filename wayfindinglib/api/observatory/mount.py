@@ -115,6 +115,9 @@ class MountControl(ControlChild):
         """
         from wayfindinglib.observatory.control import hardware_operations
 
+        # A Start that is under way gives up.
+        self._context.night_session.stops += 1
+        self._context.night_session.stop_parks = False
         hardware_operations.stop_mount(self._context)
 
     def move(self, direction: str, *, start: bool = True) -> None:
@@ -155,6 +158,9 @@ class MountControl(ControlChild):
         """
         from wayfindinglib.observatory.control import hardware_operations
 
+        # A Start that is under way gives up, and parks again.
+        self._context.night_session.stops += 1
+        self._context.night_session.stop_parks = True
         hardware_operations.park(self._context)
 
     def unpark(self) -> None:

@@ -22,6 +22,13 @@ itself. Nothing above the client has to stay alive for that.
   not stopped there: a telescope that follows a star keeps its distance from
   the Sun, and one that stands still lets the Sun come closer.
 
+One more fault it ends: a slew that never does. A guide pulse that ends in the
+middle of a very short slew makes an EQMod driver track again, and it then
+waits for a motor that never stops. No program notices, and the night stands
+still. So a mount that says for a minute that it slews, and does not move, is
+stopped and set to track again. This holds for the slews of every program,
+because Ekos sends most of them.
+
 It stops a mount only for the horizon, never at the meridian: a meridian flip
 is for the code that runs the night. It follows only motion that this client
 started, each mount on its own. When the connection is lost it asks for a new
@@ -36,11 +43,14 @@ back when the mode is switched off again.
 """
 
 import logging
+import math
 import threading
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from typing import Protocol
+
+from wayfindinglib.drivers.request_time import asked_at
 
 from .motion_gate import SHORTEST_JOG_SECONDS, MotionGate
 from .mount_writes import MOTION_PROPERTIES, PendingWrite, WriteKind
@@ -60,6 +70,18 @@ _SETTLE_SECONDS = 3.0
 _RISING_SILENCE_SECONDS = 2.0
 """A rising hand move ends when the mount is silent this long."""
 
+# TODO(#357): remove when the mount driver no longer hangs after a guide pulse
+# inside a tiny slew.
+_STUCK_SECONDS = 60.0
+"""How long a mount may say that it slews without moving."""
+
+_STUCK_LOOK_SECONDS = 1.0
+"""Time between two looks at a slew."""
+
+_MOVED_DEG = 0.02
+"""A smaller change of the position in that time is no motion. The slowest
+hand move covers ten times as much."""
+
 _LOWER_THAN_START_DEG = 0.5
 """A move that starts at or below the floor ends when it sinks this far below
 its start. Once it is this far above the floor, the usual rule holds. The same
@@ -74,6 +96,9 @@ class MountStopper(Protocol):
 
     def stop_all_motion(self, device_name: str) -> None:
         """End every motion, and turn tracking off."""
+
+    def turn_tracking_on(self, device_name: str, asked: int) -> None:
+        """Let the mount follow the sky, if safe and not stopped since."""
 
     def reconnect_for_watch(self) -> bool:
         """Say whether the server is connected, and try to connect if not."""
@@ -142,6 +167,26 @@ class _Followed:
     released: bool = False
 
 
+@dataclass
+class _Slew:
+    """A slew as the mount reports it, whoever sent it.
+
+    Attributes
+    ----------
+    since : `float`
+        When the mount last moved, on the clock that only counts forward.
+    place : `tuple` [`float`, `float`, `float`]
+        Where it was then, as `MotionGate.reported_place` gives it.
+    track_asked : `int` or `None`
+        When the watch ended it, by `request_time.asked_at`, if the mount is
+        to track again. A stop that a person asks for later wins.
+    """
+
+    since: float
+    place: tuple[float, float, float]
+    track_asked: int | None = None
+
+
 class MotionWatch:
     """Follow the motion this client started and stop it at the floor."""
 
@@ -164,6 +209,8 @@ class MotionWatch:
         self._closed = False
         self._commands_allowed = True
         self._followed: dict[str, _Followed] = {}
+        self._slewing: set[str] = set()
+        self._slews: dict[str, _Slew] = {}
         self._reported_names: tuple[str, ...] = ()
         self.on_followed_change: Callable[[tuple[str, ...]], None] | None = None
         """Called with the names of the mounts the watch may stop, when they
@@ -286,7 +333,10 @@ class MotionWatch:
         device_name : `str`
             The mount.
         """
-        if device_name in self._followed:
+        if device_name not in self._slewing and self._gate.is_slewing(device_name):
+            self._slewing.add(device_name)
+            self._start()
+        elif device_name in self._followed:
             self._wake.set()
 
     def followed(self) -> tuple[str, ...]:
@@ -412,8 +462,62 @@ class MotionWatch:
         if any(not state.released for state in states.values()) and not self._stopper.reconnect_for_watch():
             return _REPEAT_STOP_SECONDS
         waits = [self._look_at(name, state) for name, state in states.items()]
+        waits += [self._look_at_slew(name) for name in tuple(self._slewing)]
         self._report_change()
         return min((wait for wait in waits if wait is not None), default=None)
+
+    def _look_at_slew(self, name: str) -> float | None:
+        """End a slew that says it goes on while nothing moves.
+
+        Parameters
+        ----------
+        name : `str`
+            The mount.
+
+        Returns
+        -------
+        wait_seconds : `float` or `None`
+            Time until the next look, `None` when no slew goes on.
+        """
+        now = time.monotonic()
+        slew = self._slews.get(name)
+        with self._lock:
+            followed = self._followed.get(name)
+            by_hand = followed is not None and bool(followed.jog_started)
+        if not self._gate.is_slewing(name):
+            self._slewing.discard(name)
+            self._slews.pop(name, None)
+            with self._stop_lock:
+                if slew is not None and slew.track_asked is not None and self._commands_allowed:
+                    self._stopper.turn_tracking_on(name, slew.track_asked)
+            return None
+        # A park moves little near its end, and a hand move may be as slow
+        # as the sky.
+        place = self._gate.reported_place(name, now - _STUCK_SECONDS / 2.0)
+        if (
+            place is None
+            or by_hand
+            or not self._commands_allowed
+            or self._gate.hand_moves_reported(name)
+            or self._gate.is_parking(name)
+            or self._gate.is_parked(name)
+        ):
+            self._slews.pop(name, None)
+        elif slew is None or _has_moved(slew.place, place):
+            self._slews[name] = _Slew(now, place)
+        elif now - slew.since >= _STUCK_SECONDS:
+            logger.warning(
+                "%s says that it slews, but it has not moved for %.0f s. Stopping it, so that it can go on.",
+                name,
+                _STUCK_SECONDS,
+            )
+            tracks = self._gate.tracks_after_slew(name)
+            self._slews[name] = _Slew(now, place)
+            with self._stop_lock:
+                if self._commands_allowed:
+                    self._stopper.stop_all_motion(name)
+                    self._slews[name].track_asked = asked_at() if tracks else None
+        return _STUCK_LOOK_SECONDS
 
     def _look_at(self, name: str, state: _Followed) -> float | None:
         """Look at one mount.
@@ -683,3 +787,21 @@ class MotionWatch:
             state.stop_sent_at = time.monotonic()
             send(name)
         return True
+
+
+def _has_moved(before: tuple[float, float, float], now: tuple[float, float, float]) -> bool:
+    """Say whether a mount went from one place to another.
+
+    Parameters
+    ----------
+    before, now : `tuple` [`float`, `float`, `float`]
+        Two places, as `MotionGate.reported_place` gives them.
+
+    Returns
+    -------
+    has_moved : `bool`
+        `False` when it only followed the sky, or only stood still.
+    """
+    turns = [abs((new - old + 180.0) % 360.0 - 180.0) for old, new in zip(before[:2], now[:2], strict=True)]
+    across = min(turns) * math.cos(math.radians(min(abs(now[2]), 90.0)))
+    return max(across, abs(now[2] - before[2])) > _MOVED_DEG

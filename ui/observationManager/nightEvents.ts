@@ -33,12 +33,19 @@ export function beforeTargets(
         }
         return found;
     }
+    // A target that another one interrupts runs in parts, each with its own gap and setup. Its card stands
+    // for the whole, so it shows what comes before the first part that is not done.
     let waiting: BeforeTarget = {};
-    for (const event of events ?? []) {
+    const settled = new Set<string>();
+    for (const event of events) {
         if (event.kind === 'gap' && event.state !== 'done') waiting.gap = event;
         if (event.kind === 'setup' && event.state !== 'done') waiting.setup = event;
         if (event.kind === 'target' && event.observation_id) {
-            found.set(event.observation_id, waiting);
+            const id = event.observation_id;
+            if (!settled.has(id)) {
+                if (event.state !== 'done') settled.add(id);
+                found.set(id, event.state === 'done' ? {} : waiting);
+            }
             waiting = {};
         }
     }

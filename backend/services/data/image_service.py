@@ -676,13 +676,23 @@ class ImageService:
             the newest one cannot be drawn.
         """
         path = newest_capture_path(self._astrometrics.config)
-        if path is None:
-            return None
-        try:
-            picture = self._astrometrics.visualization.render(path, stretch=stretch)
-        except ProcessingError:
-            # The camera may still be writing the file.
-            logger.exception("Failed to load the last image %s", path)
+        for _attempt in range(2):
+            if path is None:
+                return None
+            try:
+                picture = self._astrometrics.visualization.render(path, stretch=stretch)
+                break
+            except NotFoundError:
+                # A download moves a picture from the folder it was copied to
+                # into its place, which can happen between the look and the
+                # read. It is then found there.
+                path = newest_capture_path(self._astrometrics.config)
+            except ProcessingError:
+                # The camera may still be writing the file.
+                logger.exception("Failed to load the last image %s", path)
+                return None
+        else:
+            logger.debug("The last image moved while it was being read: %s", path)
             return None
         # The panel names the picture after the folder the frame is in.
         folder = os.path.basename(os.path.dirname(path))

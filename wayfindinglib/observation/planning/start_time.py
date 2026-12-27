@@ -26,7 +26,11 @@ from wayfindinglib.models.planning.observation import (
 )
 from wayfindinglib.shared.run_progress import measured_setup_s
 
-__all__ = ["measured_setup_s", "planned_start"]
+__all__ = ["SET_START_RESERVE_S", "measured_setup_s", "planned_start"]
+
+SET_START_RESERVE_S = 60.0
+"""Added to the setup expected before a set start, so that one that takes a
+little longer does not make the first picture late."""
 
 
 def planned_start(

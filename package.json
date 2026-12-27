@@ -27,7 +27,7 @@
     "package:devflow": "cd .vscode/devflow && npx -y vsce package -o astrometrics-devflow.vsix && echo 'packaged at .vscode/devflow/astrometrics-devflow.vsix'",
     "install-playwright": "npx playwright install chromium",
     "tpm": "bash build/tpm/run_tpm.sh",
-    "docs:screenshots": "playwright test build/documentation/generate_screenshots.spec.ts",
+    "docs:screenshots": "electron build/documentation/take_screenshots.cjs",
     "prepare": "command -v pre-commit >/dev/null 2>&1 && pre-commit install || true"
   },
   "repository": {

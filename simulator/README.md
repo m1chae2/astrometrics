@@ -67,6 +67,12 @@ Some settings of the real telescope are not in the app's records: the names of t
 
 The options of Ekos go into KStars at every start.
 
+## The site
+
+The simulator stands at the site in your settings. To put it somewhere else, set `ASTROMETRICS_SIMULATOR_SITE` before the start to a latitude, a longitude and an elevation in meters, for example `19.82,-155.47,4205` for Mauna Kea. Your settings stay as they are.
+
+Use this for pictures of the app that others will see. The directions and the sunset times on the screen show where the observer is. `npm run docs:screenshots` takes the pictures of the manual, and saves none that show another place than Mauna Kea.
+
 ## Star brightness
 
 The main camera draws a star as bright as in the real frames; without a fit it uses the measured brightness of the 75 mm telescope. A short frame then shows about as many stars as a real one. The guide camera keeps its own values, because guiding works with them. The simulators draw no photon noise, so the noise of a 3 second sky is added to the read noise; longer frames are cleaner than real ones.

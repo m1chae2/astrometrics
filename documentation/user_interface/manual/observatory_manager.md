@@ -2,95 +2,131 @@
 
 ![Observatory Manager](../user_guides/assets/observatory_manager.png)
 
-The Observatory Manager sets up and monitors the equipment: mount, safety limits, guiding, calibration library and connected INDI devices. [Monitoring, control and planning](../../observatory/planning_control_review.md#equipment-connection) explains INDI and Ekos, and [Telescope command permission](../../observatory/planning_control_review.md#telescope-command-permission) explains Safe Mode. This page describes the layout of the Observatory Manager, the past night view, the telescope controls, the camera, the guiding panels, the calibration library, the devices, the performance, the mount and the related settings.
+The Observatory Manager shows how the telescope equipment is doing and controls it by hand. To plan and run a night, use the [Observation Manager](observation_manager.md). [Monitoring, control and planning](../../observatory/planning_control_review.md#equipment-connection) explains INDI, the connection to the equipment, and Ekos, the program that runs a night. This page describes the layout of the Observatory Manager, the past night view, the telescope controls, the camera, the guiding panels, the calibration library, the performance, the devices, the mount and the related settings.
 
 ## Layout
 
-The view has two columns. The wide left column has three rows: Telescope Control and Camera, then Guiding Trends and Alignment and Guiding, then the Calibration Library. The narrow right column holds the Performance, Devices and Mount panels.
+The wide left column has three rows: Telescope Control and Camera, then Guiding Trends and Alignment and Guiding, then the Calibration Library. The narrow right column holds the Performance, Devices and Mount panels.
 
-While Ekos is in control, controls that send a command to a device are grayed out, and a Why unavailable? button in the panel title gives the reason.
+Controls are grayed out when the app may not use them, for example in [Safe Mode](../../observatory/planning_control_review.md#telescope-command-permission) or while another program runs the telescope. The Why unavailable? button in the panel title gives the reason. While a session of the Observation Manager runs or is paused, only Park, STOP and Refocus work.
 
 ## Past night view
 
-The menu in the title bar of the Performance panel starts on Live. It also lists each night that has data. Selecting a night shows that night in the whole view, and selecting Live restores the live view. In a past night, the Performance panel says which night is shown, controls that command equipment or change the library are grayed out, Guiding Trends shows that night's guiding as a chart, and Alignment and Guiding lists only the alignment attempts of that night.
+The menu in the title bar of the Performance panel starts on Live. Pick a night there to see its data in the whole view. The controls are then grayed out. Pick Live to come back.
 
 ## Telescope controls
 
-Telescope Control has three tabs: Mount, Manual and Limits.
+Park and Unpark are in the title bar of Telescope Control. Park sends the mount to its rest position. Unpark releases it, and so does a slew, which is a move to a target. If the app cannot tell that the rest position is above the horizon, it stops the mount instead and says what to do.
+
+### Mount tab
+
+The Target menu lists the targets that the telescope can point at now. Type part of a name to shorten the list. The Sun, the Moon, the planets and targets with no known position are always listed. To add a target, use Add Target in the [Observation Manager](observation_manager.md#1-plan-the-targets).
 
 | Control | Action |
 | --- | --- |
-| Mount tab: Target menu | The first control on the tab. Lists the targets the mount would accept now: those above the lowest altitude of the telescope's safety limits, or above the horizon when there are no limits. The list does not change while it is open. A target with no known position, and the Sun, Moon and planets, are always listed. A star picked on another screen is named here too, and Slew to Target moves the mount to its position. Type part of a name to shorten the list, and press Enter to take the first one. Spaces and capital letters do not matter. The pick is the same selected target as in Image Processing and the Image Viewer. To add a target to the library, use Add Target in the [Observation Manager](observation_manager.md) |
-| Mount tab: Slew to Target | Moves the mount to the coordinates of the picked target. A target that is too low, or that the mount could only reach by dipping below the horizon, is refused with a message |
-| Mount tab: Start Alignment and Stop Alignment | Start and stop centering on the picked target by plate solving. Plate solving matches the stars in an image to a star catalog. Ekos on the telescope computer does it with its own accuracy, exposure, gain and filter, so KStars must be open there. The app has KStars keep the pictures that it could not solve, and never deletes them |
-| Mount tab: Tracking ON and Tracking OFF | Turn star tracking on or off |
-| Park and Unpark | In the title bar, on every tab. Send the mount to its parked position, or release it. A parked mount takes no other command. Park works only when the app can tell that the parked position is above the horizon. If it cannot, it stops the mount and says what to do instead |
-| Mount tab: Start Guiding and Stop Guiding | Start and stop guiding, which holds the mount on a guide star. Start Guiding asks Ekos on the telescope computer to pick a star, calibrate if needed and guide, with the exposure on the Limits tab. PHD2 keeps its own gain. Start Guiding is off when it cannot work now, and says why, for example when the mount is not tracking or the telescope is aligning. During a night both are off, because Ekos guides by itself; STOP ends the night. A start can take minutes while the guider calibrates |
-| Mount tab: Start Capture and Stop Capture | Start Capture takes light frames of the target the telescope points at until Stop Capture is pressed. Ekos takes them, so it must be open on the telescope computer with the equipment connected. Frames already taken are kept. A capture started in Ekos is never stopped from here |
-| Manual tab | Eight arrow buttons move the mount while held. The move also ends when Safe Mode is turned on. STOP halts all mount motion. Slew speed is set with the Slowest, Slow, Fast and Fastest buttons. Under them, type a right ascension and a declination in RA and Dec, for example 16h 41m 41s and +36° 27′ 41″, and press Slew to Coordinates. A place the mount may not point at is refused with a message |
-| Limits tab: Guiding | Exposure (s) and Gain for the guide camera |
-| Limits tab: Altitude and Hour angle | The safety limits of the active telescope: Minimum altitude and Maximum altitude, Maximum hour angle and Meridian flip after transit. The altitude is the height above the horizon in degrees. The hour angle is the time since an object crossed the north-south line of the sky. The meridian flip is set in Ekos; the app shows the value it last read there. Leave an altitude or hour angle limit empty for no limit. Whatever the limits say, the app keeps a telescope that it moves at least 2 degrees above the horizon. In Safe Mode it sends no commands, not even a stop. Apply safety limits saves them. The tab reads No active telescope until a telescope is chosen in the Equipment tab of Settings |
+| Slew to Target | Moves the telescope to the picked target. A move that is too low, or that would pass below the horizon, is refused with a message |
+| Start Alignment, Stop Alignment | Centers the picked target. Ekos takes a frame, compares its stars with a star catalog (*plate solving*) and corrects the pointing. KStars, the program that holds Ekos, must be open on the telescope computer |
+| Tracking ON, Tracking OFF | Follows the stars as the sky turns, or stops following them |
+| Start Guiding, Stop Guiding | *Guiding* watches one star and corrects small tracking errors. Ekos starts it, and the guider, normally the program PHD2, does the work. The mount must be tracking. A start can take minutes while the guider calibrates, which means that it learns how the mount moves |
+| Start Capture, Stop Capture | Takes frames of the target the telescope points at until you stop it. The frames are kept |
+
+### Manual tab
+
+| Control | Action |
+| --- | --- |
+| Arrow buttons | Move the mount while you hold them |
+| STOP | Halts the mount at once. It also ends a running session |
+| Slew speed | Slowest, Slow, Fast or Fastest, for the arrows |
+| RA, Dec and Slew to Coordinates | Move the telescope to a place on the sky, for example 16h 41m 41s and +36° 27′ 41″ |
+
+### Limits tab
+
+The limits keep the telescope away from places it must not point at. An empty altitude or hour angle field means no limit. Apply safety limits saves the changes.
+
+| Field | Meaning |
+| --- | --- |
+| Exposure (s) and Gain | The settings of the guide camera. PHD2 and Ekos keep their own gain |
+| Minimum altitude, Maximum altitude | The lowest and highest the telescope may point, in degrees above the horizon |
+| Maximum hour angle | How far past the north-south line of the sky the telescope may follow a target, in hours |
+| Meridian flip after transit | When the mount swings the telescope to its other side, after the target crosses that line. It is set in Ekos and only shown here |
+
+:::{warning}
+Whatever the limits say, the app never points the telescope lower than 2 degrees above the horizon. In Safe Mode the app sends no commands, not even a stop.
+:::
 
 ## Camera
 
 | Control | Action |
 | --- | --- |
-| Cooling | The sensor temperature of the main camera, with Changing, Steady or Off, and the cooler power when the camera reports it. Set sends the temperature to hold, from -30 to 30 °C. The camera itself decides how fast it cools. Cooler On and Cooler Off switch the cooler. Warm Up, in the title bar, is not available yet |
-| Filter | The filter in place. Pick another one to turn the filter wheel. A dash means that there is no filter wheel |
-| Focus | The focuser position and temperature. In and Out move the focuser by the number of steps chosen in Step size. Refocus has the telescope focus itself. During a session it waits for the picture being taken, and the session then goes on |
-| Temperature graph | The temperatures of the camera and the focuser since the app was opened. A straight line for the camera means that it holds its temperature. A line ends when its device stops reporting. After 3 minutes with no temperature at all, the graph is hidden |
+| Cooling | A cold sensor makes less noise. The panel shows its temperature, the cooler power, and Changing, Steady, Off or Fault. Set to (°C) and Set choose the temperature to hold. Cooler On and Cooler Off switch the cooler |
+| Filter | The filter in place. Pick another one to turn the filter wheel |
+| Focus | In and Out move the focuser by the chosen number of steps. Refocus lets the telescope find the best focus by itself. During a session it waits for the current frame, and then the session goes on |
+| Temperature graph | The temperatures of the camera and the focuser since the app was opened |
+
+Warm Up is not available yet.
 
 ## Guiding panels
 
-| Control | Action |
+### Guiding Trends
+
+This panel plots the guiding error over time, in arcseconds. An arcsecond is 1/3600 of a degree. Flat lines near zero mean good guiding, and a gap is a pause. Check boxes choose the lines:
+
+| Line | Meaning |
 | --- | --- |
-| Alignment tab | A table of recorded centering rounds with Time, Target, Status, dRA and dDEC, the pointing error along right ascension and declination in arcseconds. The status symbols are ⟳ solving, ✓ aligned, ⚠ outside tolerance, ✗ failed and — idle. A large first error that was then corrected shows ✓. A plate solve by another program, such as Ekos, appears when it syncs the mount. If the mount does not report the new position before it moves again, the row shows — and no error values |
-| Guiding target tab | A target-style chart of the guiding error, with dRA across and dDEC up, drawn as Ekos draws it: east (E) left, west (W) right, north (N) up. The green ring is the guiding limit, one pixel of the main camera on the sky; yellow is 1.5 and red is 2 times it |
-| Guiding Trends | Plots guiding error over time. The check boxes dRA, dDEC, SNR, RMS and Pulses select the lines: the two error components, the signal-to-noise ratio of the guide star, the root mean square (typical size) of the error, and the number of correction pulses sent to the mount. As in Ekos, the right ascension error and its pulses are drawn with west (W) up and east (E) down, and the declination with north (N) up and south (S) down. Times are your local time. A pause in guiding, such as while the telescope moves, shows as a gap. The SNR scale starts at 0. The root mean square covers the recent readings of the present guiding run only, so it starts again after a pause. While the guider calibrates, settles or has been without its star for more than 10 seconds, the panel and the header say Calibrating, Settling or Lost. PHD2 is the source, also when another program started the guiding. While the mount is not guiding, the panel shows the chart of the most recent night with guiding data. In that chart each guiding run is a bar from its start to its end, as tall as its total error, and the dashed line is the guiding limit. A bar in the warning color is above the limit. The title bar gives the night's total error and the share of guide frames lost. Select a bar to read its time, target, error, altitude and pier side; the worst run is selected first. A sample counts as live for 60 seconds, and not at all while the telescope is disconnected. The Guiding target tab follows the same rule. The panel opens on that tab while the telescope guides and on Alignment otherwise, until you pick a tab |
+| dRA, dDEC | The error along the two directions of the sky, east-west and north-south |
+| SNR | How clearly the guide star stands out from the noise |
+| RMS | The typical size of the recent error |
+| Pulses | The corrections sent to the mount |
+
+History sets how many readings are shown. The panel reads Calibrating, Settling or Lost when the guider is not guiding steadily. Lost means that it cannot see its star.
+
+With no guiding now, the panel shows the last night that had some. Each bar is one stretch of guiding, and a taller bar means a larger error. The dashed line is the guiding limit. Click a bar to read its details.
+
+### Alignment and Guiding
+
+The Alignment tab lists each round of centering, with the error that was left. The symbols are ⟳ solving, ✓ aligned, ⚠ not near enough, ✗ failed and — not known.
+
+The Guiding target tab shows the guiding errors as dots on a target. Dots near the center mean good guiding. The green ring is the guiding limit, one pixel of the main camera on the sky.
 
 ## Calibration Library
 
-The library shows the picked camera's darks, biases, flats and noise at the same time. Each table has its name over it, and Darks, Biases and Flats also show how many frames there are. A kind with no frames reads None yet. In a narrow window the tables are one under the other.
+*Calibration frames* record the camera's own faults so that they can be removed from your images. [Calibration frames](../../basics/images_and_calibration.md#calibration-frames) explains darks, biases and flats. The panel lists those of one camera in tables, with the number of frames in each set.
 
-| Control | Action |
+| Item | Function |
 | --- | --- |
-| Camera picker and refresh button | In the panel header. The picker selects the camera whose calibration sets are listed. The refresh button reads the library again |
-| Darks, Biases and Flats tables | Darks show Exposure, Gain, Offset, Temp, Count and Health. Biases show Gain, Offset, Count and Health. Flats show Telescope, Filter, Gain, Offset, Count and Health. A column that is empty for the camera is left out |
-| Noise table | Under the Flats table. The noise of the picked camera, one row for each setting: Gain, Offset, Temp, e⁻/ADU, Read noise (e⁻) and Status. e⁻/ADU is the number of electrons per step of the stored pixel value. Read noise is in electrons. Status is Measured, Partly measured or Tentative (a datasheet or assumed value) |
-| Measure Noise | In the panel header. Opens a window with Gain, Offset and Measure. The flats and biases in the library are read. Nothing is saved until you press Save |
-| Health | Reads OK, Warning or Not checked. Not checked means nothing could be judged, and does not indicate a good set. New sets read Not checked until a background measurement finishes |
-| Download Frames | In the panel header. Opens the [Download Frames dialog](window.md#download-frames-dialog) |
-
-## Devices
-
-The Devices panel lists each INDI device with Connected, Disconnected or Fault. Fault means that one of its settings is in alarm. Click a device to see its settings under the list, and to edit them when telescope commands are allowed. The main settings are listed first, and the rest are under Advanced. Click the device again, or the close button, to go back to Mount.
+| Camera menu | Selects the camera |
+| ↻ | Reads the library again |
+| Health | OK, Warning or Not checked. Not checked means that the set has not been judged, not that it is good |
+| Noise table | The noise of the camera at each setting. e⁻/ADU is the number of electrons in one step of the pixel value, and Read noise is the noise that reading the sensor adds. A Tentative value was not measured |
+| Measure Noise | Works out the camera's noise from the flats and biases in the library. Nothing is stored until you click Save |
+| Download Frames | Opens the [Download Frames dialog](window.md#download-frames-dialog) |
 
 ## Performance
 
-How well the equipment did over the whole night: tonight so far while the menu in the panel title is on Live, or the night you picked there. While tonight has no numbers yet, the panel shows the last recorded night, with its date.
+This panel says how well the equipment did tonight, or in the night you picked. While tonight has no numbers, it shows the last recorded night and its date. A dash means that a value was not measured.
 
 | Line | Meaning |
 | --- | --- |
-| Guiding error | The guiding error of both axes together: the guiding now, or else the night's. High means more than one pixel of the main camera on the sky |
-| Guiding frames lost | The share of guide frames with no usable star. High means more than on 9 of 10 of your earlier nights |
+| Guiding error | The error of both directions together. High means more than one pixel of the main camera on the sky |
+| Guiding frames lost | The share of guide frames with no usable star. High means more than is usual for your equipment |
 | Tracking drift | How fast the target moved while it was tracked |
 | Polar alignment error | How far the mount's axis is from the pole of the sky |
-| Temperature change since focus | The largest change of temperature after an autofocus run. A large change moves the focus |
-| Time not imaging | The time between the first and the last picture that did not go into a picture that was kept, breaks included |
+| Temperature change since focus | The largest change after the telescope was focused. A large change spoils the focus |
+| Time not imaging | The time between the first and last frame that did not go into a frame that was kept |
 
-A dash means that the value was not measured.
+## Devices
+
+The Devices panel lists each piece of equipment as Connected, Disconnected or Fault. Fault means that the device reports a problem with one of its settings. Click a device to see its settings. Click it again to close them.
 
 ## Mount
 
-Where the mount points right now. The panel is left out in a past night.
+This panel shows where the telescope points now. A dash means that a value is not known.
 
 | Line | Meaning |
 | --- | --- |
-| Pier side | Whether the telescope is on the east or west side of the mount |
-| Altitude | How high the telescope points above the horizon. Low means 5 degrees or less above the lowest altitude in its safety limits, and Below limit means under it |
-| Meridian flip | The time until the mount swings the telescope to the other side, as it passes the north-south line of the sky |
-
-A dash means that the value is not known.
+| Pier side | The side of the mount the telescope is on, east or west |
+| Altitude | The height above the horizon. Low means close to the Minimum altitude, and Below limit means under it |
+| Meridian flip | The time until the mount swings the telescope to its other side |
 
 ## Related settings
 
@@ -99,10 +135,10 @@ A dash means that the value is not known.
 
 ## Summary
 
-- The Observatory Manager sets up and monitors the mount, guiding, calibration library and INDI devices.
-- Controls that send a command to a device are grayed out while Ekos is in control.
-- The menu in the Performance panel shows the data of a past night in the whole view.
-- The Devices panel shows how each device is doing, Performance how the equipment did over the night, and Mount where the telescope points.
+- The Observatory Manager shows how the equipment is doing and controls it by hand.
+- Controls are grayed out when the app may not use them, and Why unavailable? gives the reason.
+- The menu in the Performance panel shows a past night in the whole view.
+- The Limits tab keeps the telescope away from places it must not point at.
 
 ## Sections
 

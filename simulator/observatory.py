@@ -87,6 +87,10 @@ from simulator.settings import (
 
 logger = logging.getLogger(__name__)
 
+#: Latitude, longitude and elevation in meters, with commas, of a site to use
+#: in place of the one in the settings.
+SITE_VARIABLE = "ASTROMETRICS_SIMULATOR_SITE"
+
 #: The guide telescope's aperture when the settings do not name one.
 DEFAULT_GUIDE_APERTURE_MM = 32.0
 #: The programs the INDI side needs.
@@ -606,6 +610,45 @@ def with_stand_in_endpoints(text: str, indi_port: int, phd2_port: int, pictures:
     return text
 
 
+def with_chosen_site(text: str, environ: Mapping[str, str] | None = None) -> str:
+    """Move settings text to the site named in `SITE_VARIABLE`.
+
+    Pictures of the app show where the telescope points and when the Sun
+    sets, which gives the observer's place away. So they are taken at a
+    public observatory.
+
+    Parameters
+    ----------
+    text : `str`
+        The world's settings in TOML.
+    environ : `~collections.abc.Mapping`, optional
+        The environment. This process's own when omitted.
+
+    Returns
+    -------
+    changed : `str`
+        The settings with that latitude, longitude and elevation, or as they
+        were without the variable.
+
+    Raises
+    ------
+    SimulationUnavailableError
+        If the variable is not three numbers.
+    """
+    chosen = (os.environ if environ is None else environ).get(SITE_VARIABLE, "")
+    if not chosen:
+        return text
+    try:
+        latitude, longitude, elevation = (float(part) for part in chosen.split(","))
+    except ValueError as error:
+        raise SimulationUnavailableError(
+            f"{SITE_VARIABLE} must be a latitude, a longitude and an elevation in meters, with commas."
+        ) from error
+    for key, value in (("latitude", latitude), ("longitude", longitude), ("elevation", elevation)):
+        text = _set_key(text, "Observatory.Location", key, json.dumps(str(value)))
+    return text
+
+
 class SimulatedObservatory:
     """The stand-in observatory: processes, folders and settings.
 
@@ -834,7 +877,7 @@ class SimulatedObservatory:
             tomllib.loads(real_text)
         except OSError, tomllib.TOMLDecodeError:
             return simulator_config_text(self.root, self.indi_port, self.phd2_port)
-        text = library_copy.world_settings_text(real_text, mine)
+        text = with_chosen_site(library_copy.world_settings_text(real_text, mine))
         text = with_stand_in_endpoints(text, self.indi_port, self.phd2_port, self.standin_home / "Pictures")
         return with_camera_alias(text, SIMULATOR_INSTRUMENT_NAME)
 

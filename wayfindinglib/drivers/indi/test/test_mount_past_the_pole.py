@@ -2,7 +2,9 @@
 
 Description: A parked mount does once a sync has moved its zero: a
 declination of 90.47 is 89.53 on the other side, 12 hours of right
-ascension on. A value that is not a number gives no position at all.
+ascension on. The screens show that place. The motion checks keep the reported
+one, which says how the axes stand. A value that is not a number gives no
+position at all.
 """
 
 import math
@@ -52,7 +54,7 @@ def _element(name: str, value: float) -> SimpleNamespace:
 def test_a_report_is_read_as_a_place_on_the_sky(
     reported: tuple[float, float], place: tuple[float, float] | None
 ) -> None:
-    """The gate, the watch and the status all get this place."""
+    """The motion checks get what the mount reported."""
     found = equatorial_place(*reported)
     values = _read_property(_Coordinates(*reported)).values
 
@@ -60,7 +62,7 @@ def test_a_report_is_read_as_a_place_on_the_sky(
         assert found is None and "RA" not in values and "DEC" not in values
     else:
         assert found == pytest.approx(place)
-        assert (values["RA"], values["DEC"]) == pytest.approx(place)
+        assert (values["RA"], values["DEC"]) == reported
 
 
 @pytest.mark.parametrize(("reported", "place"), PLACES)
@@ -85,7 +87,7 @@ def test_the_gate_places_the_mount_or_says_it_cannot(
     if place is None:
         assert position is None
     else:
-        assert position.dec_deg == pytest.approx(place[1])
+        assert position.dec_deg == pytest.approx(reported[1])
         mount.readings.store(support.MOUNT, "EQUATORIAL_EOD_COORD", _read_property(_Coordinates(*place)))
         assert position.altitude_deg == pytest.approx(
             mount.gate.last_known_position(support.MOUNT).altitude_deg, abs=0.1
@@ -106,3 +108,19 @@ def test_the_status_reads_the_same_place(reported: tuple, place: tuple | None) -
         assert found == pytest.approx(
             hardware_operations.mount_position_to_icrs(str(place[0]), str(place[1]), obstime)
         )
+
+
+def test_a_mount_parked_past_the_pole_can_leave_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """As its place on the sky it would look turned far past the meridian."""
+    monkeypatch.setattr(AppConfiguration, "_find_config_file", lambda self: tmp_path / "config.toml")
+    config = AppConfiguration()
+    config.update_config(support.SITE_SETTINGS)
+    mount = support.MadeUpMount(config)
+    mount.track(False)
+    mount.report("TELESCOPE_PARK", {"PARK": True, "UNPARK": False})
+    parked = _read_property(_Coordinates(support.right_ascension(-5.4), 91.3))
+    mount.report("EQUATORIAL_EOD_COORD", dict(parked.values))
+
+    mount.gate.check(support.UNPARK)
+    for hour_angle, dec_deg in ((-1.0, 39.0), (-2.0, 24.0), (2.3, 62.0)):
+        mount.gate.check(support.slew(hour_angle, dec_deg))

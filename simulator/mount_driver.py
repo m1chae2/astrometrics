@@ -15,6 +15,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import xml.etree.ElementTree as ElementTree
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -29,6 +30,7 @@ __all__ = [
     "motor_command",
     "motor_port",
     "prepare",
+    "tell_cameras",
 ]
 
 #: The device name of the real mount, and the driver's program.
@@ -143,6 +145,40 @@ def prepare(root: Path, program: Path, environ: Mapping[str, str] | None = None)
     )
     program.chmod(0o755)
     return None
+
+
+def tell_cameras(folder: Path, mount: str, cameras: tuple[str, ...]) -> None:
+    """Name the mount in the saved settings of the camera simulators.
+
+    A mount that changes the side of the pier turns the picture upside down.
+    The camera simulators draw that, but they ask for the side only of the
+    mount they know when they start (INDI 2.2.6, ``indiccd.cpp``). One that is
+    named later moves the picture and never turns it. So this comes before
+    the INDI server.
+
+    Parameters
+    ----------
+    folder : `pathlib.Path`
+        Where the drivers save their settings.
+    mount : `str`
+        The device name of the mount.
+    cameras : `tuple` [`str`, ...]
+        The device names of the cameras.
+    """
+    for camera in cameras:
+        path = folder / f"{camera}_config.xml"
+        try:
+            settings = ElementTree.parse(path).getroot()
+        except OSError, ElementTree.ParseError:
+            settings = ElementTree.Element("INDIDriver")
+        devices = settings.find("newTextVector[@name='ACTIVE_DEVICES']")
+        if devices is None:
+            devices = ElementTree.SubElement(settings, "newTextVector", device=camera, name="ACTIVE_DEVICES")
+        telescope = devices.find("oneText[@name='ACTIVE_TELESCOPE']")
+        if telescope is None:
+            telescope = ElementTree.SubElement(devices, "oneText", name="ACTIVE_TELESCOPE")
+        telescope.text = mount
+        ElementTree.ElementTree(settings).write(path, encoding="unicode")
 
 
 def connection_settings(root: Path) -> list[str]:

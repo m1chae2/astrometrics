@@ -120,3 +120,21 @@ def test_a_calibration_is_given_back_only_on_its_side_of_the_pier(tmp_path: Path
 def test_the_side_of_the_pier_follows_the_hour_angle(ra_hours: float, side: int) -> None:
     """West of the meridian the mount is on the east side of the pier."""
     assert pier_side_at(ra_hours, 3.0) == side
+
+
+def test_a_calibration_from_before_the_picture_turned_is_dropped(tmp_path: Path) -> None:
+    """PHD2 got it at the last start, so its profile holds it too."""
+    home = tmp_path / "home"
+    home.mkdir()
+    _write_profile(home, tmp_path, CALIBRATION_LINES)
+    keep_finished_calibration(home, tmp_path)
+    kept = tmp_path / KEPT_FILE_NAME
+    kept.write_text(kept.read_text(encoding="utf-8").replace('"picture_turns": true,', ""), encoding="utf-8")
+
+    keep_finished_calibration(home, tmp_path)
+    assert restorable_calibration_lines(tmp_path, **EQUIPMENT) is None
+
+    new = ["timestamp=Sun 27 Dec 2026 06:31:22 PM MST", *CALIBRATION_LINES[1:]]
+    _write_profile(home, tmp_path, new)
+    keep_finished_calibration(home, tmp_path)
+    assert restorable_calibration_lines(tmp_path, **EQUIPMENT) == new

@@ -147,13 +147,14 @@ def _read_property(typed: Any) -> PropertyReading:
         if hasattr(element, "getMax")
     }
     values = read_elements(typed)
-    if typed.getName() in _MOUNT_PLACES and "RA" in values and "DEC" in values:
-        place = equatorial_place(values["RA"], values["DEC"])
-        if place is None:
-            # Not a number: where the mount points is not known.
-            del values["RA"], values["DEC"]
-        else:
-            values["RA"], values["DEC"] = place
+    if (
+        typed.getName() in _MOUNT_PLACES
+        and equatorial_place(values.get("RA", 0.0), values.get("DEC", 0.0)) is None
+    ):
+        # Not a number: where the mount points is not known. A declination
+        # past 90 stays: with the side of the pier it tells the motion checks
+        # how the axes stand, which the place on the sky does not.
+        values = {name: value for name, value in values.items() if name not in ("RA", "DEC")}
     return PropertyReading(values, typed.getState(), maximums=maximums)
 
 

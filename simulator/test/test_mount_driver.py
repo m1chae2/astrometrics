@@ -81,3 +81,25 @@ def test_the_driver_plays_the_mount_unless_the_simulator_is_asked_for(
     observatory._start_mount()
 
     assert (observatory.mount_program, observatory.notes) == (None, [])
+
+
+def test_the_cameras_know_the_mount_before_they_start(tmp_path: Path) -> None:
+    """Their other settings stay, also when INDI's mount comes back."""
+    path = tmp_path / "Guide Simulator_config.xml"
+    path.write_text(
+        "<INDIDriver><newNumberVector device='Guide Simulator' name='POLLING_PERIOD'/>"
+        "<newTextVector device='Guide Simulator' name='ACTIVE_DEVICES'>"
+        "<oneText name='ACTIVE_TELESCOPE'>\nTelescope Simulator\n</oneText>"
+        "<oneText name='ACTIVE_FILTER'>Wheel</oneText></newTextVector></INDIDriver>",
+        encoding="utf-8",
+    )
+    cameras = ("CCD Simulator", "Guide Simulator")
+
+    for mount in (mount_driver.REAL_MOUNT, "Telescope Simulator"):
+        mount_driver.tell_cameras(tmp_path, mount, cameras)
+        for camera in cameras:
+            text = (tmp_path / f"{camera}_config.xml").read_text(encoding="utf-8")
+            assert text.count("ACTIVE_TELESCOPE") == 1
+            assert f'<oneText name="ACTIVE_TELESCOPE">{mount}</oneText>' in text
+    assert "POLLING_PERIOD" in path.read_text(encoding="utf-8")
+    assert ">Wheel<" in path.read_text(encoding="utf-8")

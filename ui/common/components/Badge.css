@@ -90,6 +90,18 @@
 }
 
 /* A chip with a short label shows the short word in narrow windows. The full text stays in the accessible name. */
+/* A chip that may be cut short: its word ends in an ellipsis. */
+.status-chip--truncate {
+    min-width: 0;
+}
+
+.status-chip--truncate .status-chip__word {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .status-chip__word--short {
     display: none;
 }

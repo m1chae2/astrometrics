@@ -604,10 +604,13 @@ def describe_darks(
     """
     memory = context.night_session
     status = transport.run([ask(CAPTURE, "getSequenceQueueStatus")])[0].value
-    if held.here and status == "Complete":
+    # The camera's queue can still say "Complete" about the pictures it took
+    # before the darks, so only the saved darks show that they are taken.
+    is_taken = status == "Complete" and are_saved(transport, held)
+    if held.here and is_taken:
         finish_darks_here(context, transport)
         return state_of(context, "done")
-    if status == "Complete" and are_saved(transport, held):
+    if is_taken:
         # The script ends by itself, and the other closing tasks follow.
         return state_of(context, "stopping", step="parking")
     running = night.capture_status != CAPTURE_PAUSED and status == "Running"

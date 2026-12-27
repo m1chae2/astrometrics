@@ -77,3 +77,14 @@ def test_the_measured_setup_time(tmp_path: Path, is_first: bool, usual: float, e
     )
 
     assert measured_setup_s(logs, is_first=is_first) == pytest.approx(expected)
+
+
+def test_a_first_setup_is_never_taken_for_a_later_one(tmp_path: Path) -> None:
+    """The first also calibrates the guider, so each keeps its own."""
+    logs = str(tmp_path / "logs.db")
+    file = tmp_path / "session_setup_times.json"
+    file.write_text(json.dumps({"first": [436.0], "later": []}))
+    assert measured_setup_s(logs, is_first=False) == pytest.approx(300.0)
+
+    file.write_text(json.dumps({"first": [], "later": [120.0]}))
+    assert measured_setup_s(logs, is_first=True) == pytest.approx(540.0)

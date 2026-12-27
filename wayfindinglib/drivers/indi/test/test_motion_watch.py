@@ -60,6 +60,10 @@ class RecordingStopper:
         """Note a full stop."""
         self.stops.append("all")
 
+    def turn_tracking_on(self, device_name: str, asked: int) -> None:
+        """Note that the mount is to track again."""
+        self.stops.append("track")
+
     def reconnect_for_watch(self) -> bool:
         """Note that the watch asked for the connection.
 
@@ -300,6 +304,96 @@ def test_a_slew_of_ekos_after_the_apps_own_is_watched_too(rig: Rig) -> None:
     rig.mount.point(-6.2, 0.0, slewing=True)
     rig.watch.look()
     assert rig.stopper.stops == ["all"]
+
+
+class SlewOfEkos:
+    """A slew that another program sent, on a clock that the test moves."""
+
+    def __init__(self, rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Set out, with a mount that tracks after a slew."""
+        self.rig = rig
+        self.seconds = 0.0
+        self.place = [-3.0, 40.0]
+        real = time.monotonic
+        monkeypatch.setattr(time, "monotonic", lambda: real() + self.seconds)
+        rig.mount.report("ON_COORD_SET", {"TRACK": True, "SLEW": False, "SYNC": False})
+
+    def report(self, hour_angle: float, dec_deg: float, *, slewing: bool = True) -> None:
+        """Let the mount say where it is, and the watch look."""
+        turned = self.seconds / 3590.17
+        self.rig.mount.report(
+            "EQUATORIAL_EOD_COORD",
+            {"RA": (support.right_ascension(hour_angle) + turned) % 24.0, "DEC": dec_deg},
+            state=PyIndi.IPS_BUSY if slewing else PyIndi.IPS_OK,
+        )
+        self.rig.watch.notice_position(support.MOUNT)
+        self.rig.watch.look()
+
+    def go_on(self, turn: float, seconds: int = 70, dec_per_second: float = 0.0) -> None:
+        """Let time pass, with a report every second.
+
+        Parameters
+        ----------
+        turn : `float`
+            How much of the turn of the sky the mount follows: 1 when it
+            tracks, 0 when it stands still.
+        seconds : `int`, optional
+            How long.
+        dec_per_second : `float`, optional
+            How fast the declination changes, in degrees.
+        """
+        for _ in range(seconds):
+            self.seconds += 1.0
+            self.place[0] += turn / 3590.17
+            self.place[1] += dec_per_second
+            self.report(*self.place)
+
+
+@pytest.mark.parametrize("turn", [1.0, 0.0], ids=["tracking", "standing"])
+def test_a_slew_that_never_ends_is_ended(rig: Rig, monkeypatch: pytest.MonkeyPatch, turn: float) -> None:
+    """The mount tracks again after it has stopped, and only then."""
+    ekos = SlewOfEkos(rig, monkeypatch)
+    ekos.go_on(turn, seconds=55)
+    assert rig.stopper.stops == []
+    ekos.go_on(turn, seconds=10)
+    assert rig.stopper.stops == ["all"]
+
+    ekos.report(*ekos.place, slewing=False)
+
+    assert rig.stopper.stops == ["all", "track"]
+    assert rig.watch.last_stop is None
+
+
+def test_a_slew_that_only_goes_to_a_place_does_not_track_after(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As it would have done by itself."""
+    ekos = SlewOfEkos(rig, monkeypatch)
+    rig.mount.report("ON_COORD_SET", {"TRACK": False, "SLEW": True, "SYNC": False})
+    ekos.go_on(0.0)
+    ekos.report(-3.0, 40.0, slewing=False)
+    assert rig.stopper.stops == ["all"]
+
+
+@pytest.mark.parametrize("case", ["slow", "park", "hand", "monitor", "silent"])
+def test_what_is_no_stuck_slew_goes_on(rig: Rig, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    """A slow move, the end of a park, a hand move and monitor mode."""
+    ekos = SlewOfEkos(rig, monkeypatch)
+    if case == "park":
+        rig.mount.track(False)
+        rig.mount.report("TELESCOPE_PARK", {"PARK": True, "UNPARK": False}, state=PyIndi.IPS_BUSY)
+    if case == "hand":
+        rig.mount.report("TELESCOPE_MOTION_WE", {"MOTION_WEST": True, "MOTION_EAST": False})
+    if case == "monitor":
+        rig.watch.set_commands_allowed(False)
+    if case == "silent":
+        ekos.report(-3.0, 40.0)
+        for _ in range(200):
+            ekos.seconds += 1.0
+            rig.watch.look()
+    else:
+        ekos.go_on(1.0, seconds=200, dec_per_second=0.001 if case == "slow" else 0.0)
+    assert rig.stopper.stops == []
 
 
 def test_a_slew_that_starts_below_the_floor_may_rise(rig: Rig) -> None:

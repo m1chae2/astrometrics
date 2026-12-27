@@ -14,11 +14,15 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
+from .coordinate_utils import equatorial_place
 from .pyindi_compatibility import INDI_ERRORS, PyIndi
 
 __all__ = ["PropertyReading", "PropertyReadings", "private_copy", "read_elements", "typed_property"]
 
 ElementValue = float | bool | str
+
+# The properties that say where a mount points, as reported by it.
+_MOUNT_PLACES = ("EQUATORIAL_EOD_COORD", "EQUATORIAL_COORD")
 
 _TYPED_WRAPPERS = {
     getattr(PyIndi, type_name): getattr(PyIndi, wrapper_name)
@@ -142,7 +146,16 @@ def _read_property(typed: Any) -> PropertyReading:
         for element in _elements(typed)
         if hasattr(element, "getMax")
     }
-    return PropertyReading(read_elements(typed), typed.getState(), maximums=maximums)
+    values = read_elements(typed)
+    if (
+        typed.getName() in _MOUNT_PLACES
+        and equatorial_place(values.get("RA", 0.0), values.get("DEC", 0.0)) is None
+    ):
+        # Not a number: where the mount points is not known. A declination
+        # past 90 stays: with the side of the pier it tells the motion checks
+        # how the axes stand, which the place on the sky does not.
+        values = {name: value for name, value in values.items() if name not in ("RA", "DEC")}
+    return PropertyReading(values, typed.getState(), maximums=maximums)
 
 
 def private_copy(vector: Any, values: Mapping[str, ElementValue]) -> Any:

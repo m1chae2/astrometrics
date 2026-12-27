@@ -30,6 +30,8 @@ export interface StatusChipProps {
     hideIcon?: boolean;
     /** True for a white icon and word with no background or border, for a tinted bar. */
     plain?: boolean;
+    /** Lets a long word be cut short with an ellipsis where the row is narrow. */
+    truncate?: boolean;
     details?: React.ReactNode;
 }
 
@@ -53,13 +55,13 @@ const STATUS_ICON_PATHS: Record<StatusChipStatus, React.ReactNode> = {
  * @return The chip element.
  */
 export const StatusChip: React.FC<StatusChipProps> = ({
-    status, label, shortLabel, compact = false, details, hideIcon = false, plain = false,
+    status, label, shortLabel, compact = false, details, hideIcon = false, plain = false, truncate = false,
 }) => {
     const chip = (
     <Badge
         {...(shortLabel ? { role: 'img', 'aria-label': label } : {})}
         tone={status}
-        className={`status-chip status-chip--${status}${compact ? ' status-chip--compact' : ''}${plain ? ' status-chip--plain' : ''}`}
+        className={`status-chip status-chip--${status}${compact ? ' status-chip--compact' : ''}${plain ? ' status-chip--plain' : ''}${truncate ? ' status-chip--truncate' : ''}`}
         data-status={status}
         icon={hideIcon ? undefined : (
             <svg className="badge__icon status-chip__icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false">

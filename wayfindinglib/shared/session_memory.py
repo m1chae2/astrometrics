@@ -50,6 +50,11 @@ class SessionMemory:
     """Whether the last answer from the telescope showed a night going on."""
     ends: int = 0
     """Stops and skips asked for, so that a waiting pause gives up."""
+    stops: int = 0
+    """Stops and parks asked for, which a Start under way gives way to. A skip
+    is none."""
+    stop_parks: bool = False
+    """Whether the newest of those stops also parked."""
     guide_stops: int = 0
     """Stops of the guiding asked for, so that a waiting start gives up."""
     open_guider: Callable[[], Any] | None = None

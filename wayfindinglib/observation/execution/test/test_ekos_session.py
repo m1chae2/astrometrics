@@ -447,6 +447,8 @@ class Rig:
             lambda context: SafetyAssessment(verdict=SafetyVerdict.SAFE),
         )
         context = self.observatory._context
+        # No INDI mount; `test_mount_syncs.py` puts one here.
+        monkeypatch.setattr(type(context), "indi_diagnostics", None)
         monkeypatch.setattr(
             type(context), "observer_location", lambda self: {"latitude": 48.0, "longitude": 11.0}
         )
@@ -1461,6 +1463,13 @@ def _hold(rig: Rig) -> str:
     return send_id
 
 
+def _save_darks(rig: Rig) -> None:
+    """Put the log lines of every dark asked for on the telescope computer."""
+    send_id = rig.ekos.files[f"{DARKS}/waiting"]
+    count = sum(row["count"] for row in json.loads(rig.ekos.files[f"{DARKS}/darks.json"]))
+    rig.ekos.captures = [f"Captured /Dark/{send_id}/dark_{place}.fits" for place in range(count)]
+
+
 def test_the_darks_are_taken_once_after_the_last_target(rig: Rig) -> None:
     """Equal darks of two targets, the larger count; no target holds one."""
     send_id = _hold(rig)
@@ -1632,10 +1641,87 @@ def test_darks_alone_park_and_wait_without_a_slew(rig: Rig, monkeypatch: pytest.
 
     rig.observatory.start(schedule)
     assert rig.state().state == "running"
+    _save_darks(rig)
     rig.ekos.queue_status = "Complete"
 
     assert (rig.state().state, rig.state().message) == ("done", None)
     assert "Ekos.stop" in rig.ekos.log
+
+
+@pytest.mark.parametrize("stale", ["Complete", "Aborted"])
+def test_darks_held_after_a_skip_are_not_taken_until_they_are_saved(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, stale: str
+) -> None:
+    """The camera's queue can still say the lights before them are done."""
+    monkeypatch.setattr(hardware_operations, "park", lambda context: setattr(rig.ekos, "park_status", 1))
+    rig.observatory.start(_with_darks(rig, ("M 106",)))
+    rig.ekos.queue_status = stale
+
+    rig.observatory.skip()
+
+    for _look in range(2):
+        state = rig.state()
+        assert (state.state, state.target_name) == ("paused", "Darks")
+    assert not rig.ekos.files[f"{DARKS}/waiting"].startswith("taken")
+
+
+@pytest.mark.parametrize("app_restarted", [False, True])
+def test_darks_the_app_never_saw_taken_are_not_taken_again(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, app_restarted: bool
+) -> None:
+    """They are on the telescope computer, and Start copies them first."""
+    schedule = _with_darks(rig, ("M 106",))
+    rig.observatory.start(schedule)
+    rig.observatory.stop()
+    rig.ekos.status, rig.ekos.current, rig.ekos.jobs = 0, None, []
+    # Every picture was taken while the app read nothing of the night.
+    now = datetime.now(UTC)
+    rig.library.frames_by_target["M 106"].extend(
+        make_frame(place, target_id="M 106", exposure_s=60.0, taken=now) for place in range(5)
+    )
+    on_telescope = [
+        SimpleNamespace(
+            capture=SimpleNamespace(exposure_s=60.0, gain=None, offset=None, binning=1, started_at=now)
+        )
+        for _ in range(10)
+    ]
+    here: list[object] = []
+    rig.library.calibration = SimpleNamespace(frames=SimpleNamespace(query=lambda **_kind: list(here)))
+    copied: list[str] = []
+
+    def download(_context: object, kind: str) -> None:
+        """Copy the darks into the library."""
+        copied.append(kind)
+        here[:] = on_telescope
+
+    monkeypatch.setattr(ekos_session.remote_sync, "download_frames", download)
+    if app_restarted:
+        rig.observatory = rig.restart()
+    sent_before = dict(rig.ekos.files)
+
+    result = rig.observatory.start(schedule)
+
+    assert copied == ["dark"]
+    assert result.outcome == "skipped"
+    assert rig.ekos.files == sent_before
+
+
+def test_darks_of_a_finished_observation_go_with_the_next_send(rig: Rig) -> None:
+    """Stop and Start leaves them the night's to take."""
+    schedule = _with_darks(rig)
+    rig.observatory.start(schedule)
+    first = rig.ekos.files[f"{DARKS}/darks.json"]
+    rig.observatory.stop()
+    rig.ekos.status, rig.ekos.current, rig.ekos.jobs = 0, None, []
+    done = schedule.observations[0]
+    rig.library.frames_by_target[done.target_id].extend(
+        make_frame(place, target_id=done.target_id, exposure_s=60.0, taken=datetime.now(UTC))
+        for place in range(5)
+    )
+
+    rig.observatory.start(schedule)
+
+    assert json.loads(rig.ekos.files[f"{DARKS}/darks.json"]) == json.loads(first)
 
 
 def test_next_target_on_the_last_target_goes_on_to_the_darks(
@@ -2188,7 +2274,7 @@ def test_darks_alone_are_named_darks_at_once_and_stop_is_honored(
     rig.observatory.start(_darks_only(rig))
 
     assert seen == [("running", "Darks")]
-    assert rig.ekos.files[f"{DARKS}/waiting"].startswith("skipped:")
+    assert not night_darks.is_waiting(rig.ekos, night_darks.darks_folder(rig.observatory._context))
     assert rig.state().state != "paused"
 
 
@@ -3311,3 +3397,222 @@ def test_skip_takes_a_target_and_its_copy_out(rig: Rig, monkeypatch: pytest.Monk
     rig.observatory.skip()
 
     assert len(rig.ekos.jobs) == 1
+
+
+_LIGHT_STEPS = (
+    "copy darks",
+    "Ekos.start",
+    "write darks.esq",
+    "write 000-",
+    "write sent.json",
+    "set DitherEnabled",
+    "set shutter",
+    "Scheduler.loadScheduler",
+    "Scheduler.start",
+)
+_DARK_STEPS = ("copy darks", "Ekos.start", "write darks.esq", "PARK", "write waiting")
+
+
+class _Pressed(list):
+    """Ekos's log, which has a button pressed once a step is reached."""
+
+    def __init__(self, step: str, press: Callable[[], object]) -> None:
+        super().__init__()
+        self.step, self.press, self.was_pressed = step, press, False
+
+    def append(self, entry: str) -> None:
+        """Note a step, and press the button after the one waited for."""
+        super().append(entry)
+        if not self.was_pressed and entry.startswith(self.step):
+            self.was_pressed = True
+            self.press()
+
+
+@pytest.mark.parametrize("button", ["stop", "stop and park", "park"])
+@pytest.mark.parametrize(
+    ("darks_alone", "step"),
+    [(False, step) for step in _LIGHT_STEPS] + [(True, step) for step in _DARK_STEPS],
+)
+def test_a_stop_during_a_start_wins(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, darks_alone: bool, step: str, button: str
+) -> None:
+    """At whatever step it comes, nothing is left going or waiting."""
+    schedule = _with_darks(rig, ("M 106",))
+    if darks_alone:
+        rig.library.frames_by_target["M 106"].extend(
+            make_frame(place, target_id="M 106", exposure_s=60.0, taken=datetime.now(UTC))
+            for place in range(5)
+        )
+
+    def press() -> None:
+        """Press the button, as the app does while the Start is going."""
+        if button == "park":
+            rig.observatory.mount.park()
+        else:
+            rig.observatory.stop(park=button == "stop and park")
+
+    def park(_context: object) -> None:
+        """Park the mount at once."""
+        rig.ekos.park_status = 1
+        rig.ekos.log.append("PARK")
+
+    write = rig.ekos.write_files
+
+    def write_and_note(files: dict[str, str]) -> None:
+        """Write, and note which files."""
+        write(files)
+        rig.ekos.log.append("write " + ",".join(path.rsplit("/", 1)[1] for path in files))
+
+    monkeypatch.setattr(hardware_operations, "park", park)
+    monkeypatch.setattr(rig.ekos, "write_files", write_and_note)
+    monkeypatch.setattr(
+        ekos_session.remote_sync,
+        "download_frames",
+        lambda _context, kind: rig.ekos.log.append("copy darks"),
+    )
+    rig.ekos.status, rig.ekos.indi_status = 0, 0
+    rig.ekos.log = _Pressed(step, press)
+    yours = dict(rig.ekos.options)
+
+    result = rig.observatory.start(schedule)
+
+    assert rig.ekos.log.was_pressed, rig.ekos.log
+    assert result.outcome == "skipped"
+    state = rig.state()
+    assert (state.state, state.message) == ("idle", None)
+    assert rig.ekos.status == 0
+    assert not night_darks.is_waiting(rig.ekos, night_darks.darks_folder(rig.observatory._context))
+    assert rig.ekos.options == yours
+
+
+def _parks_at_once(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have the mount park when it is told to, and note it."""
+
+    def park(_context: object) -> None:
+        """Park the mount at once."""
+        rig.ekos.park_status = 1
+        rig.ekos.log.append("PARK")
+
+    monkeypatch.setattr(hardware_operations, "park", park)
+
+
+def test_a_skip_while_a_resume_is_under_way_does_not_end_the_night(rig: Rig) -> None:
+    """Only a Stop or a Park does."""
+    schedule = _with_darks(rig)
+    rig.observatory.start(schedule)
+    rig.ekos.current, rig.ekos.capture = 0, 4
+    rig.ekos.log = _Pressed("Capture.toggleSequence", rig.observatory.skip)
+
+    result = rig.observatory.start(schedule)
+
+    assert rig.ekos.log.was_pressed, rig.ekos.log
+    assert result.outcome == "ran"
+    assert rig.parks == []
+    assert rig.ekos.status != 0
+
+
+@pytest.mark.parametrize("button", ["stop", "park"])
+@pytest.mark.parametrize("step", ["Scheduler.stop", "Scheduler.loadScheduler", "Scheduler.start"])
+def test_a_stop_during_a_skip_wins(rig: Rig, monkeypatch: pytest.MonkeyPatch, step: str, button: str) -> None:
+    """The night is not started again behind your back."""
+    _parks_at_once(rig, monkeypatch)
+    rig.observatory.start(_with_darks(rig))
+    rig.ekos.current = 0
+    press = rig.observatory.mount.park if button == "park" else rig.observatory.stop
+    rig.ekos.log = _Pressed(step, press)
+
+    rig.observatory.skip()
+
+    assert rig.ekos.log.was_pressed, rig.ekos.log
+    assert rig.ekos.status == 0
+    assert rig.state().state == "idle"
+    assert not night_darks.is_waiting(rig.ekos, night_darks.darks_folder(rig.observatory._context))
+
+
+def test_a_stop_while_a_skip_goes_to_the_darks_wins(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No darks wait for a night you stopped."""
+    _parks_at_once(rig, monkeypatch)
+    rig.observatory.start(_with_darks(rig, ("M 106",)))
+    rig.ekos.log = _Pressed("PARK", rig.observatory.stop)
+
+    rig.observatory.skip()
+
+    assert rig.ekos.log.was_pressed, rig.ekos.log
+    state = rig.state()
+    assert (state.state, state.message) == ("idle", None)
+    assert not night_darks.is_waiting(rig.ekos, night_darks.darks_folder(rig.observatory._context))
+
+
+def test_a_step_that_fails_after_a_stop_is_no_error(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stop is why it failed."""
+    _parks_at_once(rig, monkeypatch)
+    rig.ekos.status, rig.ekos.indi_status = 0, 0
+
+    def stop_and_fail(*_args: object, **_kwargs: object) -> None:
+        """Press Stop, then fail as the step under way would.
+
+        Raises
+        ------
+        HardwareError
+            Always.
+        """
+        rig.observatory.stop()
+        raise HardwareError("The telescope took the plan but did not start it.")
+
+    monkeypatch.setattr(ekos_session, "_load_and_start", stop_and_fail)
+
+    result = rig.observatory.start(rig.tonight())
+
+    assert result.outcome == "skipped"
+    assert rig.state().state == "idle"
+
+
+def test_a_step_that_fails_by_itself_is_still_an_error(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nothing was pressed."""
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        """Fail as a step would.
+
+        Raises
+        ------
+        HardwareError
+            Always.
+        """
+        raise HardwareError("The telescope took the plan but did not start it.")
+
+    monkeypatch.setattr(ekos_session, "_load_and_start", fail)
+
+    with pytest.raises(HardwareError, match="did not start"):
+        rig.observatory.start(rig.tonight())
+
+
+def test_a_stop_that_fails_still_releases_the_darks_mark(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No closing script may wait for a night that was stopped."""
+    _parks_at_once(rig, monkeypatch)
+    schedule = _with_darks(rig, ("M 106",))
+    rig.ekos.status, rig.ekos.indi_status = 0, 0
+    stop_night = ekos_session.stop_night
+    calls: list[bool] = []
+
+    def fails_the_second_time(context: object, park: bool = False) -> None:
+        """Stop as pressed; fail when the Start stops again.
+
+        Raises
+        ------
+        HardwareError
+            The second time.
+        """
+        calls.append(park)
+        if len(calls) > 1:
+            raise HardwareError("The night's plan could not be ended.")
+        stop_night(context, park=park)
+
+    monkeypatch.setattr(ekos_session, "stop_night", fails_the_second_time)
+    press = partial(fails_the_second_time, rig.observatory._context, park=True)
+    rig.ekos.log = _Pressed("Scheduler.start", press)
+
+    with pytest.raises(HardwareError, match="could not be ended"):
+        rig.observatory.start(schedule)
+
+    assert calls == [True, True]
+    assert not night_darks.is_waiting(rig.ekos, night_darks.darks_folder(rig.observatory._context))

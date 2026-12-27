@@ -3,7 +3,9 @@
 Description: Starts the stand-ins in a temporary world, as the launcher does:
 the driver on simulated motors, the simulated cameras and the real PHD2. The
 fault ``dec-home`` is on, so the picture of the main camera must be shifted.
-PHD2 then calibrates by pulsing the real driver, and guides.
+PHD2 then calibrates by pulsing the real driver, and guides. It does so with
+the same calibration on the other side of the pier, where the picture is
+upside down.
 """
 
 import math
@@ -47,6 +49,28 @@ sensor_width_px = "1280"
 sensor_height_px = "960"
 """
 """The guide scope and camera of the real telescope."""
+
+
+def guiding_error(client: PHD2Client, seconds: float) -> tuple[float, float]:
+    """Follow the guiding for a while.
+
+    Returns
+    -------
+    ra, dec : `tuple` [`float`, `float`]
+        The root mean square error of each axis in arcseconds.
+    """
+    errors = []
+    end = time.time() + seconds
+    for event in client.events():
+        sample = parse_guide_step_event(event, 6.39)
+        if sample is not None:
+            errors.append((sample.dra, sample.ddec))
+        if time.time() > end:
+            break
+    assert len(errors) >= 5
+    ra, dec = (math.sqrt(sum(error[axis] ** 2 for error in errors) / len(errors)) for axis in (0, 1))
+    print(f"{len(errors)} guide steps, RMS RA {ra:.2f}, Dec {dec:.2f} arcsec")
+    return ra, dec
 
 
 def test_phd2_guides_the_real_driver_and_the_picture_is_shifted(
@@ -99,18 +123,33 @@ def test_phd2_guides_the_real_driver_and_the_picture_is_shifted(
             support.read_property(world.indi_port, "CCD Simulator.SIM_POINTING_OFFSET.SIM_OFFSET_DE")
         )
         assert abs(shift) == pytest.approx(2.0, abs=0.01)
-        errors = []
-        end = time.time() + 40.0
-        for event in PHD2Client(host="127.0.0.1", port=world.phd2.event_port).events():
-            sample = parse_guide_step_event(event, 6.39)
-            if sample is not None:
-                errors.append((sample.dra, sample.ddec))
-            if time.time() > end:
-                break
-        rms = [math.sqrt(sum(error[axis] ** 2 for error in errors) / len(errors)) for axis in (0, 1)]
-        print(f"{len(errors)} guide steps, RMS RA {rms[0]:.2f}, Dec {rms[1]:.2f} arcsec")
-        assert len(errors) >= 5
+        client = PHD2Client(host="127.0.0.1", port=world.phd2.event_port)
         # It was 10 while PHD2 corrected twice; see `phd2_launch.FRAME_GAP_MS`.
-        assert max(rms) < 3.0
+        assert max(guiding_error(client, 40.0)) < 3.0
+
+        with client.open_session() as session:
+            session.stop_capture()
+            before = session.call("get_calibration_data", ["Mount"])
+        west = f"{mount_driver.REAL_MOUNT}.TELESCOPE_PIER_SIDE.PIER_WEST"
+        assert support.read_property(world.indi_port, west) == "On"
+        place = f"{mount_driver.REAL_MOUNT}.EQUATORIAL_EOD_COORD.RA;DEC"
+        hours = (meridian_ra_degrees(time.time(), -105.0) / 15.0 - 2.0) % 24.0
+        support.set_property(world.indi_port, f"{place}={hours};{world.start_dec_degrees}")
+        time.sleep(5.0)
+        tracks = f"{mount_driver.REAL_MOUNT}.TELESCOPE_TRACK_STATE.TRACK_ON"
+        end = time.time() + 90.0
+        while support.read_property(world.indi_port, tracks) != "On" and time.time() < end:
+            time.sleep(1.0)
+        assert support.read_property(world.indi_port, west) == "Off"
+        time.sleep(3.0)
+
+        outcome = run_guiding_step(world.phd2)
+
+        assert outcome.status == GUIDING, outcome.detail
+        with client.open_session() as session:
+            after = session.call("get_calibration_data", ["Mount"])
+        print("calibration", before, "->", after)
+        assert (after["xAngle"] - before["xAngle"]) % 360.0 == pytest.approx(180.0, abs=0.2), "not kept"
+        assert max(guiding_error(client, 60.0)) < 3.0
     finally:
         world.stop()

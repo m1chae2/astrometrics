@@ -27,6 +27,8 @@ __all__ = ["bus", "telescope"]
 # No test opens the KStars of this computer, also not from a program it runs.
 # The test of KStars itself allows it, for a home folder of its own.
 os.environ["ASTROMETRICS_SIMULATOR_KSTARS"] = "off"
+# The same mount on every computer. The tests of the real driver ask for it.
+os.environ["ASTROMETRICS_SIMULATOR_MOUNT"] = "simulator"
 
 if isinstance(sys.modules.get("astroquery"), MagicMock):
     stand_in = sys.modules["astroquery"]

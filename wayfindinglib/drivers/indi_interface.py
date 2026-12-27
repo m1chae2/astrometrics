@@ -494,6 +494,21 @@ class IndiClient(PyIndi.BaseClient):
             device_name, (("TELESCOPE_ABORT_MOTION", "ABORT"), ("TELESCOPE_TRACK_STATE", "TRACK_OFF"))
         )
 
+    def turn_tracking_on(self, device_name: str, asked: int) -> None:
+        """Let a mount follow the sky, if the motion gate allows it.
+
+        Parameters
+        ----------
+        device_name : `str`
+            The mount.
+        asked : `int`
+            When it was asked for. A later stop cancels it.
+        """
+        try:
+            self.send_values(device_name, "TELESCOPE_TRACK_STATE", {"TRACK_ON": True}, asked)
+        except (AstrometricsError, *INDI_ERRORS) as error:
+            logger.warning("%s could not be set to track again: %s", device_name, error)
+
     def _readings(self) -> PropertyReadings | None:
         """Return where device reports are kept.
 
@@ -1831,15 +1846,24 @@ class IndiInterface(IndiClient):
             telescope_coordinates = telescope.getNumber("EQUATORIAL_EOD_COORD")
             horizontal_coordinates = telescope.getNumber("HORIZONTAL_COORD")
 
+            place = None
             if telescope_coordinates:
-                if telescope_coordinates.getState() != PyIndi.IPS_BUSY:
-                    self._drop_target_left_behind(
-                        telescope_coordinates[0].value, telescope_coordinates[1].value
-                    )
-                self.status["RA"] = self.coordinate_decimal_to_dms(telescope_coordinates[0].value)
-                self.status["DEC"] = self.coordinate_decimal_to_dms(telescope_coordinates[1].value)
+                place = coordinate_utils.equatorial_place(
+                    telescope_coordinates[0].value, telescope_coordinates[1].value
+                )
+                if place is None:
+                    self.status["RA"] = self.status["DEC"] = "Unknown"
+                else:
+                    if telescope_coordinates.getState() != PyIndi.IPS_BUSY:
+                        self._drop_target_left_behind(*place)
+                    self.status["RA"] = self.coordinate_decimal_to_dms(place[0])
+                    self.status["DEC"] = self.coordinate_decimal_to_dms(place[1])
 
-            if horizontal_coordinates:
+            if horizontal_coordinates and not all(
+                math.isfinite(horizontal_coordinates[index].value) for index in (0, 1)
+            ):
+                self.status["ALTITUDE"] = self.status["AZIMUTH"] = "Unknown"
+            elif horizontal_coordinates:
                 self.status["ALTITUDE"] = self.coordinate_decimal_to_dms(horizontal_coordinates[0].value)
                 self.status["AZIMUTH"] = self.coordinate_decimal_to_dms(horizontal_coordinates[1].value)
             else:
@@ -1893,8 +1917,11 @@ class IndiInterface(IndiClient):
 
         # 3. Calculate
         location = EarthLocation(lat=latitude * u.deg, lon=longitude * u.deg, height=elevation * u.m)
-        ra = equatorial_coords[0].value  # Hours
-        dec = equatorial_coords[1].value  # Degrees
+        place = coordinate_utils.equatorial_place(equatorial_coords[0].value, equatorial_coords[1].value)
+        if place is None:
+            self.status["ALTITUDE"] = self.status["AZIMUTH"] = "Unknown"
+            return
+        ra, dec = place  # Hours and degrees
 
         from wayfindinglib.astronomy.coordinate_transforms import compute_altaz, current_epoch_to_icrs
 
@@ -2353,7 +2380,11 @@ class IndiInterface(IndiClient):
                     elif coord_name == "DEC":
                         dec_val = coord_element.getValue()
 
+                place = None
                 if ra_val is not None and dec_val is not None:
+                    place = coordinate_utils.equatorial_place(ra_val, dec_val)
+                if place is not None:
+                    ra_val, dec_val = place
                     # Expire stale sync mode if no plate-solve sync arrived
                     # within 15 seconds
                     if (

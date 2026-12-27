@@ -395,8 +395,10 @@ export const ExecutionQueue: React.FC<Props> = ({
                                 || item.id !== liveId || !(isLocked || item.status === 'running')
                                 ? null
                                 : session?.state === 'paused' ? 'paused' : 'running'}
+                            // An interrupted target runs in parts; the first flip among them is shown.
                             flipAt={tonight?.night_events?.find((event) => event.kind === 'target'
-                                && event.observation_id === item.id)?.meridian_flip_utc}
+                                && event.observation_id === item.id && event.meridian_flip_utc)?.meridian_flip_utc}
+                            queue={observations}
                             isAdding={addStates?.get(item.id) === 'adding'}
                             draggable={!isLocked}
                             onDragStart={(e) => handleDragStart(e, idx)}

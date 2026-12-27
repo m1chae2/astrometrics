@@ -153,7 +153,6 @@ def _take(
     time, after = place(
         job,
         cursor,
-        previous,
         is_first=not previous,
         is_running=False,
         dark_starts=night.dark_starts,
@@ -161,6 +160,10 @@ def _take(
     )
     if time is None:
         return None
+    # Behind another target, a set start has to be in time for its setup.
+    if previous and job.timing == "START_AT" and job.timing_at is not None:
+        if cursor > job.timing_at - timedelta(seconds=job.setup_s):
+            return None
     # A start the user set may be in twilight; nothing else may go wrong.
     is_early_by_choice = time.problem_kind == "before_dark" and job.timing == "START_AT"
     if time.problem_kind is not None and not is_early_by_choice:

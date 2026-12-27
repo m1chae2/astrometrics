@@ -69,7 +69,7 @@ from simulator import (
     telescope_ssh,
     trouble,
 )
-from simulator.device_settings import load_world_settings
+from simulator.device_settings import GUIDE_CAMERA, MAIN_CAMERA, load_world_settings
 from simulator.errors import SimulationUnavailableError, SimulatorStartStoppedError
 from simulator.exposure_driver import site_from_world
 from simulator.fit.measurements import meridian_ra_degrees
@@ -1030,6 +1030,11 @@ class SimulatedObservatory:
         self._start_ssh_server()
         if self.kind is SimulationKind.SIMULATED_SKY:
             self._start_mount()
+            mount_driver.tell_cameras(
+                indi_home(self.root) / ".indi",
+                self.mount_device,
+                (MAIN_CAMERA, GUIDE_CAMERA),
+            )
         self._launch(
             "indiserver",
             indiserver_command(self.root, self.indi_port, self.mount_program),

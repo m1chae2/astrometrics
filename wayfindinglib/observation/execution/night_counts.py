@@ -13,7 +13,7 @@ import logging
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from urllib.parse import unquote
 
 from astrometricslib.arguments import observing_night_id
@@ -22,7 +22,6 @@ from wayfindinglib.data_access import plan_store
 from wayfindinglib.drivers.ekos import plan_files
 from wayfindinglib.observation.execution.night_reading import (
     FOCUS_BUSY,
-    JOB_ENDED,
     JOB_FAILED,
     STAGE_CAPTURING,
     STAGE_FOCUSING,
@@ -159,43 +158,7 @@ def remember(context: ControlContext, night: NightReading) -> None:
         sent_ids=sent_ids,
         sent_targets=frozenset(target_id for target_id, _, _ in memory.job_counts.values()),
         current_ids=current_ids,
-        job_starts=_job_starts(ours) if night.is_active else {},
     )
-
-
-def _job_starts(jobs: list[dict[str, Any]]) -> dict[str, datetime]:
-    """Read when Ekos says each target starts.
-
-    Its end is not read: it does not foresee a job with a set start breaking
-    in, so the forecast works the ends out itself.
-
-    Parameters
-    ----------
-    jobs : `list` [`dict`]
-        The jobs of this app's night, as Ekos reports them.
-
-    Returns
-    -------
-    starts : `dict`
-        By target id, the start of its first job that has not ended. A start
-        Ekos does not give (``--``), or gives without its zone, is left out.
-    """
-    starts: dict[str, datetime] = {}
-    seen: set[str] = set()
-    for job in jobs:
-        if job.get("state") in JOB_ENDED:
-            continue
-        target_id = str(plan_files.target_id_of(sequence_of(job)))
-        if target_id in seen:
-            continue
-        seen.add(target_id)
-        try:
-            start = datetime.fromisoformat(str(job.get("startupTime")))
-        except ValueError:
-            continue
-        if start.tzinfo is not None:
-            starts[target_id] = start
-    return starts
 
 
 def _sent(context: ControlContext, sequence: str) -> dict[str, list]:

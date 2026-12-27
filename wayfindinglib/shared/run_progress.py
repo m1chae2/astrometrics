@@ -87,7 +87,8 @@ def measured_setup_s(logs_db_path: str, *, is_first: bool) -> float:
         later = [float(value) for value in stored["later"]]
     except OSError, ValueError, KeyError, TypeError:
         return usual_s
-    samples = (first or later) if is_first else (later or first)
+    # Never one for the other: the first also calibrates the guider.
+    samples = first if is_first else later
     return float(median(samples)) if samples else usual_s
 
 

@@ -7,7 +7,7 @@ gets the night's first setup. Starting a night is tested with a stand-in for
 Ekos in ``test_ekos_session.py``.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -20,6 +20,7 @@ from astrometricslib import AppConfiguration
 from wayfindinglib import ExposureRequest, Observation, ObservationSchedule
 from wayfindinglib.api.planner import Planner
 from wayfindinglib.drivers.butler import DiskButler
+from wayfindinglib.models.planning.observation import ObservationTiming
 from wayfindinglib.observation.execution import schedule_run
 from wayfindinglib.observation.execution.schedule_run import ScheduleRun
 from wayfindinglib.observation.planning.target_rise import first_time_within
@@ -130,4 +131,30 @@ def test_only_the_first_target_of_the_night_gets_the_first_setup(
 
     ScheduleRun(rig.butler, rig.library, schedule, None, None).state()
 
-    assert asked and all(value is not has_run_before for value in asked)
+    # Only the one taken first calibrates the guider.
+    assert asked == ([False] if has_run_before else [True, False])
+
+
+def test_a_set_start_listed_first_is_not_given_the_first_setup(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The others are taken while it waits, so it starts little before."""
+    monkeypatch.setattr(
+        schedule_run, "measured_setup_s", lambda _logs, *, is_first: 540.0 if is_first else 300.0
+    )
+    monkeypatch.setattr(rig.library.config, "get_logs_db_path", lambda: "logs.db", raising=False)
+    monkeypatch.setattr(schedule_run, "_darkness", lambda *_: (None, ""))
+    at = datetime.now(UTC) + timedelta(hours=2)
+    timed = rig.planner.observations.create(
+        rig.library.targets.get("M 106"),
+        [ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=60.0, count=2)],
+        timing=ObservationTiming.START_AT,
+        timing_at=at,
+    )
+    schedule = rig.tonight(timed, rig.plan("M 57", 2))
+
+    queue = ScheduleRun(rig.butler, rig.library, schedule, None, None).state().queue
+
+    starts = {entry.target_id: entry.computed_start_time for entry in queue}
+    # A later setup and the reserve of a minute.
+    assert at - starts["M 106"] == timedelta(seconds=360)

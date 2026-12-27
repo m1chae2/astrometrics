@@ -8,10 +8,12 @@ start, so this module first copies the finished calibration out of the old
 profile into ``phd2_calibration.json`` in the simulator's folder.
 
 One calibration is kept for each side of the pier, and only the one made on
-the side where the session starts is written back. PHD2 is meant to turn a
-calibration over for the other side, but with the simulated mount this does
-not work: on 2026-12-24 a calibration made with the pier west, given back with
-it east, drove the Dec error to 113 arcsec at once. It is also written back
+the side where the session starts is written back. PHD2 turns a calibration
+over for the other side. With the real mount's driver that is right. With
+INDI's telescope simulator it is not: on 2026-12-24 a calibration made with
+the pier west, given back with it east, drove the Dec error to 113 arcsec at
+once. One made before the picture turned with the side of the pier
+(`simulator.mount_driver.tell_cameras`) is dropped. It is also written back
 only while it still describes the simulated equipment: the same guide focal
 length, pixel size, binning, mount guide speeds, camera angle and camera and
 mount names. PHD2 itself corrects it for the declination. Its lines are copied
@@ -106,6 +108,7 @@ def _record(text: str) -> dict[str, Any] | None:
             "ra_guide_rate_arcsec_per_s": float(calibration["ra_guide_rate"]) * ARCSEC_PER_DEGREE,
             "dec_guide_rate_arcsec_per_s": float(calibration["dec_guide_rate"]) * ARCSEC_PER_DEGREE,
             "camera_angle_deg": SIMULATED_CAMERA_ANGLE_DEG,
+            "picture_turns": True,
             "camera": indi["INDIcam"],
             "mount": indi["INDImount"],
             "lines": sections[CALIBRATION_SECTION],
@@ -171,6 +174,10 @@ def keep_finished_calibration(home: Path, root: Path) -> None:
         record["profile_modified"] = path.stat().st_mtime
         sides = _read_kept(root)
         side = str(record["pier_side"])
+        before = sides.get(side, {})
+        if not before.get("picture_turns") and before.get("lines", [])[:1] == record["lines"][:1]:
+            # PHD2 was given this one, from before the picture turned.
+            return
         if record["profile_modified"] >= sides.get(side, {}).get("profile_modified", 0.0):
             sides[side] = record
             temporary = root / f".{KEPT_FILE_NAME}.writing"
@@ -220,6 +227,7 @@ def restorable_calibration_lines(
             # The simulator's profile never bins the guide camera.
             and kept["binning"] == 1
             and kept["camera_angle_deg"] == SIMULATED_CAMERA_ANGLE_DEG
+            and kept.get("picture_turns") is True
             and (kept["camera"], kept["mount"]) == (camera, mount)
             and all(
                 math.isclose(kept[f"{axis}_guide_rate_arcsec_per_s"], rate, rel_tol=GUIDE_RATE_TOLERANCE)

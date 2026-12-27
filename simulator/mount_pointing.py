@@ -14,7 +14,9 @@ and not the picture.
 Two kinds of error are possible:
 
 - Random: a new offset for each new destination, from the recorded first
-  attempts (`simulator.goto_scatter`). This is the usual one.
+  attempts (`simulator.goto_scatter`). This is the usual one. A destination
+  is what a program asked for. The place that the driver reports does not
+  count, because it jumps when the driver uses another of its syncs.
 - The faults of `simulator.trouble`: a wrong home position in declination, and
   play in right ascension.
 
@@ -44,6 +46,8 @@ SMALLEST_CHANGE_DEGREES = 1.0 / 3600.0
 _ELEMENTS = {
     "ra": "EQUATORIAL_EOD_COORD.RA",
     "dec": "EQUATORIAL_EOD_COORD.DEC",
+    "target_ra": "TARGET_EOD_COORD.RA",
+    "target_dec": "TARGET_EOD_COORD.DEC",
     "state": "EQUATORIAL_EOD_COORD._STATE",
     "raw_ra": "ALIGNTELESCOPECOORDS.ALIGNTELESCOPE_RA",
     "raw_dec": "ALIGNTELESCOPECOORDS.ALIGNTELESCOPE_DE",
@@ -166,7 +170,7 @@ class MountPointing:
         is_busy = found.get(names["state"]) == "Busy"
         landed, self._was_busy = self._was_busy and not is_busy, is_busy
         if landed and self._scatter is not None:
-            self._draw((now["ra"], now["dec"]), learned)
+            self._draw((now["target_ra"], now["target_dec"]), learned)
         offset = (
             _wrap_degrees((hour_angle - true_hour_angle) * 15.0 + self._bias[0] - learned[0]),
             true_dec - dec + self._bias[1] - learned[1],

@@ -84,3 +84,36 @@ def test_the_newest_frame_is_named_after_its_folder(tmp_path: Path) -> None:
     # A frame the camera is still writing is a status, not a failed request.
     frame.write_bytes(b"SIMPLE")
     assert service.get_last_image() is None
+
+
+def test_a_frame_moved_while_it_is_read_is_found_in_its_new_place(tmp_path: Path) -> None:
+    """A download files the newest picture between the look and the read."""
+    real = Astrometrics()
+    copied = tmp_path / "copied" / "light_001.fits"
+    filed = tmp_path / "M_81" / "light_001.fits"
+    copied.parent.mkdir()
+    filed.parent.mkdir()
+    fits.PrimaryHDU(np.ones((20, 30), dtype=np.float32) * np.arange(30)).writeto(copied)
+
+    def render(path: str, **options: object) -> object:
+        """Move the frame to its place before the first read of it.
+
+        Returns
+        -------
+        picture : `object`
+            What the library draws.
+        """
+        if copied.exists():
+            copied.rename(filed)
+        return real.visualization.render(path, **options)
+
+    astrometrics = SimpleNamespace(
+        config=SimpleNamespace(
+            get_frames_path=lambda: str(tmp_path), get_stacks_path=lambda: tmp_path / "stacks"
+        ),
+        visualization=SimpleNamespace(render=render),
+        targets=real.targets,
+    )
+    service = ImageService(SimpleNamespace(astrometrics=astrometrics, config=MagicMock()))
+
+    assert service.get_last_image()["id"] == "M_81"

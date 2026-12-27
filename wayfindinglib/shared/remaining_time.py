@@ -107,9 +107,6 @@ class TelescopeNight:
     """The targets that have a job in the send."""
     current_ids: frozenset[str] | None = None
     """The observations of the job being taken, or `None` when not known."""
-    job_starts: Mapping[str, datetime] = field(default_factory=dict)
-    """By target id, when Ekos says the job still to come or under way starts.
-    A target it gives no start for is not there."""
 
 
 def with_telescope(

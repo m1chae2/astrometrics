@@ -7,7 +7,7 @@
  */
 import { BackendError } from '../common/services/backendError';
 import { SuggestionRefreshCounts } from '../common/queries/observationQueryKeys';
-import { CapturedFrames, DarkRow, DitherConfig, ExposureRequest, FrameType, ObjectVisibility, Observation } from '../common/types/backendTypes';
+import { CapturedFrames, DarkRow, DitherConfig, ExposureRequest, FrameType, ObjectVisibility, Observation, ObservationTiming } from '../common/types/backendTypes';
 import { ObservableFields, observableText } from '../common/utils/observableText';
 import type { StatusChipStatus } from '../common/components/StatusChip';
 
@@ -244,26 +244,46 @@ export function timeRangeText(startIso: string, endIso: string): string {
 /**
  * Writes the problem the backend names for a target, such as "Sets at 9:20 PM".
  * @param observation The observation.
+ * @param observations Tonight's observations, to tell which of two that run into each other interrupts.
  * @return The label, or null when there is no problem.
  */
-export function problemText(observation: Observation): string | null {
+export function problemText(observation: Observation, observations: Observation[] = []): string | null {
     const { problem_kind: kind, problem_at_utc: at, problem_target: other } = observation;
+    if (kind === 'overlaps') {
+        const name = other ?? 'another target';
+        return isInterrupting(observation, observations) ? `Interrupts ${name}` : `Interrupted by ${name}`;
+    }
     if (!kind || !at) return null;
     if (kind === 'before_dark') return 'Before dark';
     if (kind === 'after_dawn') return 'After dawn';
-    if (kind === 'overlaps') return `Overlaps ${other ?? 'the one before'}`;
     if (kind === 'not_up') return 'Not up yet';
     if (kind === 'late') return `Ends ${clockTime(at)}`;
     return `Sets at ${clockTime(at)}`;
 }
 
-/** The problems that spoil the pictures, shown in red. */
-const RED_PROBLEMS = ['before_dark', 'after_dawn'];
+/**
+ * Tells which of two observations that run into each other is the one that interrupts: the one with a set
+ * start; with a set start on neither or on both, the one that starts later.
+ * @param observation The observation.
+ * @param observations Tonight's observations, the other one among them.
+ * @return True if this one interrupts.
+ */
+function isInterrupting(observation: Observation, observations: Observation[]): boolean {
+    const hasSetStart = (item: Observation) => item.plan?.timing === ObservationTiming.START_AT;
+    const named = observations.filter((item) => item.id !== observation.id && item.target_id === observation.problem_target);
+    const other = named.find((item) => item.problem_kind === 'overlaps') ?? named[0];
+    if (!other) return hasSetStart(observation);
+    if (hasSetStart(observation) !== hasSetStart(other)) return hasSetStart(observation);
+    return Date.parse(observation.expected_start_utc ?? '') > Date.parse(other.expected_start_utc ?? '');
+}
+
+/** The problems that spoil the pictures or cut another target off, shown in red. */
+const RED_PROBLEMS = ['before_dark', 'after_dawn', 'overlaps'];
 
 /**
  * Says how a problem's chip looks.
  * @param observation The observation.
- * @return "error" for a run outside full darkness, else "warning".
+ * @return "error" for a run outside full darkness or one that runs into another, else "warning".
  */
 export function problemStatus(observation: Observation): 'error' | 'warning' {
     return RED_PROBLEMS.includes(observation.problem_kind ?? '') ? 'error' : 'warning';

@@ -1,5 +1,39 @@
 """Utility functions for celestial coordinate conversions in INDI drivers."""
 
+import math
+
+
+def equatorial_place(ra_hours: float, dec_deg: float) -> tuple[float, float] | None:
+    """Give a reported mount position as a place on the sky.
+
+    A mount that stands past the pole reports a declination above 90 degrees,
+    or below -90: a parked mount does once a sync has moved its zero. The
+    place it looks at is 12 hours of right ascension on, at 180 degrees less
+    that declination.
+
+    Parameters
+    ----------
+    ra_hours : `float`
+        The right ascension as reported, in hours.
+    dec_deg : `float`
+        The declination as reported, in degrees.
+
+    Returns
+    -------
+    place : `tuple` [`float`, `float`] or `None`
+        Right ascension in hours and declination within 90 degrees; `None`
+        when either is not a number.
+    """
+    if not (math.isfinite(ra_hours) and math.isfinite(dec_deg)):
+        return None
+    if -90.0 <= dec_deg <= 90.0:
+        return ra_hours, dec_deg
+    dec_deg = (dec_deg + 180.0) % 360.0 - 180.0
+    if abs(dec_deg) > 90.0:
+        dec_deg = math.copysign(180.0, dec_deg) - dec_deg
+        ra_hours += 12.0
+    return ra_hours % 24.0, dec_deg
+
 
 def coordinate_dms_to_decimal(coordinate: str) -> float:
     """Convert a degrees-minutes-seconds string (D-M-S) to decimal degrees.

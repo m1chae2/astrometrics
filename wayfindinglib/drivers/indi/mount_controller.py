@@ -14,6 +14,7 @@ mount is stopped, so that it never goes on after a park was asked for.
 """
 
 import logging
+import math
 import time
 from typing import TYPE_CHECKING
 
@@ -84,8 +85,8 @@ def _points_at(reading: PropertyReading, ra_hours: float, dec_deg: float) -> boo
     is_there : `bool`
         `True` within `_AGREEMENT_DEG` on both axes.
     """
-    ra_error = (float(reading.values.get("RA", 0.0)) - ra_hours + 12.0) % 24.0 - 12.0
-    dec_error = float(reading.values.get("DEC", 0.0)) - dec_deg
+    ra_error = (float(reading.values.get("RA", math.nan)) - ra_hours + 12.0) % 24.0 - 12.0
+    dec_error = float(reading.values.get("DEC", math.nan)) - dec_deg
     return abs(ra_error) * 15.0 < _AGREEMENT_DEG and abs(dec_error) < _AGREEMENT_DEG
 
 
@@ -98,8 +99,10 @@ def _moved_deg(before: PropertyReading, after: PropertyReading) -> float:
         The larger turn of the two coordinates, in degrees.
     """
     first, second = before.values, after.values
-    ra_turn = (float(second.get("RA", 0.0)) - float(first.get("RA", 0.0)) + 12.0) % 24.0 - 12.0
-    return max(abs(ra_turn) * 15.0, abs(float(second.get("DEC", 0.0)) - float(first.get("DEC", 0.0))))
+    ra_turn = (float(second.get("RA", math.nan)) - float(first.get("RA", math.nan)) + 12.0) % 24.0 - 12.0
+    return max(
+        abs(ra_turn) * 15.0, abs(float(second.get("DEC", math.nan)) - float(first.get("DEC", math.nan)))
+    )
 
 
 class MountController:

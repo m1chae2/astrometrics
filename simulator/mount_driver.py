@@ -4,7 +4,7 @@ Description: The driver of the real mount (EQMod) comes with the Flatpak
 KStars. It runs here as it does on the telescope computer, but its serial port
 leads to `simulator.motor_controller`, which plays the motors. So the app,
 Ekos and PHD2 see the real mount's properties, its park position in motor
-steps, its sides of the pier and its slews.
+steps, its sides of the pier and its slews. It is used whenever it can run.
 
 `prepare` writes a small program into the world that starts the driver
 with the Flatpak's own libraries. Without the Flatpak, or when a library is
@@ -15,6 +15,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import xml.etree.ElementTree as ElementTree
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -29,13 +30,14 @@ __all__ = [
     "motor_command",
     "motor_port",
     "prepare",
+    "tell_cameras",
 ]
 
 #: The device name of the real mount, and the driver's program.
 REAL_MOUNT = "Star Adventurer GTi"
 REAL_MOUNT_DRIVER = "indi_staradventurergti_telescope"
-#: Set to ``real`` to use the real mount's driver. Otherwise INDI's telescope
-#: simulator plays the mount.
+#: Set to ``simulator`` to let INDI's telescope simulator play the mount.
+#: Otherwise the real mount's driver does, when it can run.
 MOUNT_VARIABLE = "ASTROMETRICS_SIMULATOR_MOUNT"
 #: Milliseconds between two reports of the simulated mount. The real one
 #: reports once a second. The simulated guide camera draws the sky from the
@@ -58,10 +60,10 @@ def is_wanted(environ: Mapping[str, str] | None = None) -> bool:
     Returns
     -------
     is_wanted : `bool`
-        `True` when `MOUNT_VARIABLE` is ``real``.
+        `False` when `MOUNT_VARIABLE` is ``simulator``.
     """
     value = (os.environ if environ is None else environ).get(MOUNT_VARIABLE, "")
-    return value.strip().lower() == "real"
+    return value.strip().lower() != "simulator"
 
 
 def motor_port(root: Path) -> Path:
@@ -143,6 +145,40 @@ def prepare(root: Path, program: Path, environ: Mapping[str, str] | None = None)
     )
     program.chmod(0o755)
     return None
+
+
+def tell_cameras(folder: Path, mount: str, cameras: tuple[str, ...]) -> None:
+    """Name the mount in the saved settings of the camera simulators.
+
+    A mount that changes the side of the pier turns the picture upside down.
+    The camera simulators draw that, but they ask for the side only of the
+    mount they know when they start (INDI 2.2.6, ``indiccd.cpp``). One that is
+    named later moves the picture and never turns it. So this comes before
+    the INDI server.
+
+    Parameters
+    ----------
+    folder : `pathlib.Path`
+        Where the drivers save their settings.
+    mount : `str`
+        The device name of the mount.
+    cameras : `tuple` [`str`, ...]
+        The device names of the cameras.
+    """
+    for camera in cameras:
+        path = folder / f"{camera}_config.xml"
+        try:
+            settings = ElementTree.parse(path).getroot()
+        except OSError, ElementTree.ParseError:
+            settings = ElementTree.Element("INDIDriver")
+        devices = settings.find("newTextVector[@name='ACTIVE_DEVICES']")
+        if devices is None:
+            devices = ElementTree.SubElement(settings, "newTextVector", device=camera, name="ACTIVE_DEVICES")
+        telescope = devices.find("oneText[@name='ACTIVE_TELESCOPE']")
+        if telescope is None:
+            telescope = ElementTree.SubElement(devices, "oneText", name="ACTIVE_TELESCOPE")
+        telescope.text = mount
+        ElementTree.ElementTree(settings).write(path, encoding="unicode")
 
 
 def connection_settings(root: Path) -> list[str]:

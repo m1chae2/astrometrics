@@ -104,7 +104,12 @@ def test_the_status_call_polls_when_nothing_was_polled_yet() -> None:
     assert service.wayfinder.observatory.get_status.call_count == 1
 
 
-def _run_loop(monkeypatch: pytest.MonkeyPatch, telescope_service: MagicMock, iterations: int) -> None:
+def _run_loop(
+    monkeypatch: pytest.MonkeyPatch,
+    telescope_service: MagicMock,
+    iterations: int,
+    executor: MagicMock | None = None,
+) -> None:
     """Run the telemetry loop for a number of wake-ups on a fake clock.
 
     Parameters
@@ -115,6 +120,8 @@ def _run_loop(monkeypatch: pytest.MonkeyPatch, telescope_service: MagicMock, ite
         The service the loop polls.
     iterations : `int`
         Wake-ups to run before the loop is cancelled.
+    executor : `MagicMock`, optional
+        Reads the observing session.
     """
     now = [0.0]
     sleeps = []
@@ -143,7 +150,11 @@ def _run_loop(monkeypatch: pytest.MonkeyPatch, telescope_service: MagicMock, ite
     monkeypatch.setattr(startup.asyncio, "sleep", fake_sleep)
     monkeypatch.setattr(startup, "publish_running_jobs", MagicMock())
     monkeypatch.setattr(
-        startup, "container", SimpleNamespace(initialized=True, telescope_service=telescope_service)
+        startup,
+        "container",
+        SimpleNamespace(
+            initialized=True, telescope_service=telescope_service, target_imaging_executor=executor
+        ),
     )
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(startup.periodic_telemetry_loop())
@@ -164,3 +175,20 @@ def test_the_loop_polls_the_telescope_less_often_while_offline(monkeypatch: pyte
     _run_loop(monkeypatch, telescope_service, iterations=11)
     assert startup.publish_running_jobs.call_count == 11
     assert telescope_service.poll.call_count == 3
+
+
+def test_the_night_is_followed_while_the_telescope_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A failing telescope poll does not stop the reads of the session.
+
+    On 2026-12-26 a parked mount reported a declination past the pole. Every
+    poll failed, so the end of the night's darks was never seen.
+    """
+    telescope_service = MagicMock(poll_interval_seconds=ONLINE_POLL_SECONDS)
+    telescope_service.poll.side_effect = ValueError("Latitude angle must be within -90 and 90")
+    executor = MagicMock()
+    _run_loop(monkeypatch, telescope_service, iterations=6, executor=executor)
+    assert telescope_service.poll.call_count == 6
+    assert executor.get_status.call_count >= 3
+    assert caplog.text.count("The telescope could not be read") == 1

@@ -144,6 +144,8 @@ _HARMLESS_MOUNT_PROPERTIES = frozenset({
     "TELESCOPE_INFO",
     "TELESCOPE_SLEW_RATE",
     "GUIDE_RATE",
+    # Which syncs an EQMod driver keeps. Its handler only stores the choice.
+    "ALIGNSYNCMODE",
 })
 _CHECKED_TRACK_MODES = frozenset({"TRACK_SIDEREAL", "TRACK_SOLAR", "TRACK_LUNAR"})
 _CHECKED_COORDINATE_MODES = frozenset({"TRACK", "SLEW", "SYNC"})
@@ -247,6 +249,10 @@ def classify_write(write: PendingWrite, *, is_mount: bool) -> WriteKind:
     if name == "TELESCOPE_TRACK_MODE":
         checked = set(write.turned_on()) <= _CHECKED_TRACK_MODES
         return WriteKind.HARMLESS if checked else WriteKind.CANNOT_BE_CHECKED
+    if name == "ALIGNLIST" and write.turned_on() == ["ALIGNLISTCLEAR"]:
+        # An EQMod driver forgets its syncs, and turns no motor. The other
+        # switches of the list load or add syncs, so they stay refused.
+        return WriteKind.HARMLESS
     if name.startswith("DOME_"):
         return _classify_enclosure(write)
     if name in _UNCHECKABLE_ANYWHERE:

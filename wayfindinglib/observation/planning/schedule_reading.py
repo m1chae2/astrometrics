@@ -44,7 +44,7 @@ from wayfindinglib.observation.planning.run_times import (
     run_times,
 )
 from wayfindinglib.observation.planning.sky_answers import get_visibility
-from wayfindinglib.observation.planning.start_time import measured_setup_s
+from wayfindinglib.observation.planning.start_time import SET_START_RESERVE_S, measured_setup_s
 from wayfindinglib.observation.planning.target_rise import lowest_altitude_deg
 from wayfindinglib.observation.planning.target_sky import TargetSky, night_sky
 from wayfindinglib.observation.planning.visibility_report import SIDEREAL_DAY_HOURS, SIDEREAL_RATE
@@ -408,14 +408,6 @@ def _times_of(
         # One that ended before this start was of an earlier send.
         if ended is not None and ended > began and all(item.id != earlier.id for item, _ in unfinished):
             began, done_s = ended, 0.0
-    # Ekos' start belongs to the first observation of its job. A start you set
-    # stands as set: Ekos counts it only when its time comes.
-    night = context.telescope_night() if progress.is_running else None
-    starts = {} if night is None else dict(night.job_starts)
-    told = [
-        None if item.plan.timing == ObservationTiming.START_AT else starts.pop(item.target_id, None)
-        for item, _left_s in unfinished
-    ]
     jobs = [
         Job(
             observation_id=item.id,
@@ -429,7 +421,17 @@ def _times_of(
             timing_at=item.plan.timing_at,
             setup_done_s=done_s,
             awaits_first=not item.light_frames_taken,
-            ekos_start=None if index == on and began is not None else told[index],
+            reserve_s=SET_START_RESERVE_S
+            if setups[index] and item.plan.timing == ObservationTiming.START_AT
+            else 0.0,
+            is_current=index == on,
+            was_cut=(
+                index != on
+                and item.captured is not None
+                and item.captured.started_at is not None
+                and began is not None
+                and item.captured.started_at < began
+            ),
         )
         for index, (item, left_s) in enumerate(unfinished)
     ]

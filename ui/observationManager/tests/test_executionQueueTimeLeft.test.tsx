@@ -122,7 +122,7 @@ describe('Execution Queue time left', () => {
     );
 
     it.each([
-        ['overlaps', 'Overlaps'], ['not_up', 'Not up yet'], ['late', /^Ends 9:20\sPM$/],
+        ['not_up', 'Not up yet'], ['late', /^Ends 9:20\sPM$/],
     ])('warns when a fixed time cannot be kept (%s)', (kind, text) => {
         const at = new Date(2026, 11, 24, 21, 20).toISOString();
         renderQueue(packageOf({
@@ -130,6 +130,34 @@ describe('Execution Queue time left', () => {
             problem_kind: kind, problem_at_utc: at, problem_target: 'M 81',
         }));
         expect(within(cardOf('M 13')).getByText(text)).toBeInTheDocument();
+    });
+
+    /** Both cards say it, from the plan's timing: the one with the set start interrupts. */
+    it('says which of two targets interrupts the other', () => {
+        const early = new Date(2026, 11, 24, 21, 0).toISOString();
+        const late = new Date(2026, 11, 24, 23, 0).toISOString();
+        const one = (target: string, other: string, start: string, timing: string) => {
+            const base = observation(target, 'planned', [row(60, 0, 60, 3600)]);
+            return {
+                ...base, plan: { ...base.plan, timing }, problem_kind: 'overlaps', problem_target: other, expected_start_utc: start,
+            } as typeof base;
+        };
+        renderQueue(packageOf(one('M 81', 'M 1', early, 'SOONEST'), one('M 1', 'M 81', late, 'START_AT')));
+        expect(within(cardOf('M 1')).getByText('Interrupts M 81')).toBeInTheDocument();
+        const interrupted = within(cardOf('M 81')).getByText('Interrupted by M 1');
+        expect(interrupted.closest('[data-status]')?.getAttribute('data-status')).toBe('error');
+    });
+
+    it('lets the later start interrupt when neither has a set start', () => {
+        const early = new Date(2026, 11, 24, 21, 0).toISOString();
+        const late = new Date(2026, 11, 24, 23, 0).toISOString();
+        const one = (target: string, other: string, start: string) => ({
+            ...observation(target, 'planned', [row(60, 0, 60, 3600)]),
+            problem_kind: 'overlaps', problem_target: other, expected_start_utc: start,
+        });
+        renderQueue(packageOf(one('M 81', 'M 1', late), one('M 1', 'M 81', early)));
+        expect(within(cardOf('M 81')).getByText('Interrupts M 1')).toBeInTheDocument();
+        expect(within(cardOf('M 1')).getByText('Interrupted by M 81')).toBeInTheDocument();
     });
 
     it('draws the gap and the setup before their target from the night\'s events', () => {

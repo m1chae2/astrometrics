@@ -21,15 +21,19 @@ from wayfindinglib.api.planner.sky import PlannerSky
 
 
 def test_list_cameras_reads_the_camera_profiles_section_and_keeps_the_noise() -> None:
-    """The camera list reads `camera_profiles` and keeps the noise."""
+    """The camera list keeps the noise and adds the camera's other names."""
     noise_entry = {"gain": 0, "gainEPerAdu": {"value": 0.78, "status": "measured"}}
     profiles = [{"name": "ASI533", "pixelSizeUm": 3.76, "sensorNoise": [noise_entry]}]
     observatory = create_autospec(Observatory, instance=True)
     observatory.get_status.return_value = ObservatoryStatus(
         equipment=EquipmentStatus(camera_profiles=profiles)
     )
-    service = EquipmentService(observatory, configurations=None)
-    assert service.list_camera_profiles() == profiles
+    camera = SimpleNamespace(
+        name="ASI533", aliases=(), profile=SimpleNamespace(name_aliases=("ZWO CCD ASI533",))
+    )
+    stored = [SimpleNamespace(camera=camera)]
+    service = EquipmentService(observatory, configurations=SimpleNamespace(query=lambda: stored))
+    assert service.list_camera_profiles() == [{**profiles[0], "aliases": ["ZWO CCD ASI533"]}]
     observatory.get_status.assert_called_once_with(parts=["equipment"])
 
 

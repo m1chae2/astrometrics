@@ -132,6 +132,8 @@ PROCESSING_CAMERA="ZWO ASI 533MM Pro"
 PROCESSING_STEPS="photometry,stack_comparison"
 PROCESSING_DRY_RUN=0
 ORIGINAL_ARGUMENTS=("$@")
+# The sealed network knows only this name for the computer; the simulated telescope then goes by it too.
+export ASTROMETRICS_SIMULATOR_HOST=localhost
 while [ $# -gt 0 ]; do
   case "$1" in
     --laps) LAPS="$2"; shift 2 ;;
@@ -552,7 +554,6 @@ for port in "$BACKEND_PORT" "$UI_PORT" "$INDI_PORT" "$PHD2_PORT"; do
     "$REAL_BACKEND_PORT"|4400|7624) echo "ERROR: refusing to use port $port (a real service's port)." >&2; exit 1 ;;
   esac
 done
-STANDIN_HOME="$SANDBOX/standin/home"
 
 # These steps read your real files (read only) and so run before the script points XDG folders at the throwaway folder.
 if [ "$LIBRARY" = "simulation" ]; then
@@ -697,16 +698,16 @@ if [ "$LIVE" = "1" ]; then
     sleep 0.5
   done
   [ -f "$OBSERVATORY_PORTS_FILE" ] || { echo "ERROR: the observatory did not start listening." >&2; exit 1; }
-  # The observatory program put the ssh stand-in in $SANDBOX/standin/bin; the app's transfer code reaches it by PATH.
-  BACKEND_COMMAND=(env "PATH=$SANDBOX/standin/bin:$PATH" "ASTROMETRICS_STANDIN_HOME=$STANDIN_HOME" "${BACKEND_COMMAND[@]}")
+  # The observatory program put the world's ssh in $SANDBOX/standin/bin; the app reaches the simulated telescope with it.
+  BACKEND_COMMAND=(env "PATH=$SANDBOX/standin/bin:$PATH" "${BACKEND_COMMAND[@]}")
 fi
 
 if [ "$OBSERVATORY_PROFILE" = "offline" ]; then
   # The offline telescope host never answers. A refusing ssh stand-in comes first on the backend's PATH, so the
   # run never starts the real ssh (which fails inside the sealed network on the system's ssh configuration).
   mkdir -p "$SANDBOX/standin/bin"
-  ln -sf "$ROOT_DIR/simulator/standin_ssh.sh" "$SANDBOX/standin/bin/ssh"
-  BACKEND_COMMAND=(env "PATH=$SANDBOX/standin/bin:$PATH" "ASTROMETRICS_STANDIN_SSH_MODE=refuse" "${BACKEND_COMMAND[@]}")
+  ln -sf "$ROOT_DIR/simulator/refusing_ssh.sh" "$SANDBOX/standin/bin/ssh"
+  BACKEND_COMMAND=(env "PATH=$SANDBOX/standin/bin:$PATH" "${BACKEND_COMMAND[@]}")
 fi
 
 echo "== Starting the throwaway backend on port $BACKEND_PORT (mode: $MODE, observatory profile: $OBSERVATORY_PROFILE)"

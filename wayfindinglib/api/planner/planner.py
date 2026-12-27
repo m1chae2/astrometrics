@@ -1,9 +1,10 @@
 """Purpose: `Planner`, the entry point for deciding what to observe.
 
 Description: `Wayfinder.planner` is a `Planner`. It holds four groups, each in
-a module of its own:
+a file of its own:
 
-* ``packages`` (`PlannerPackages`, ``packages.py``): the observations of each
+* ``schedules`` (`PlannerSchedules`, ``schedules.py``): the observations of
+each
   night, in order.
 * ``observations`` (`PlannerObservations`, ``observations.py``): one target,
   planned and captured.
@@ -15,7 +16,7 @@ a module of its own:
 `Planner.suggest` writes what the library suggests to observe.
 
 The planner never talks to hardware. Each method is a thin wrapper of one owner
-function under `wayfindinglib.tasks.planning_tasks`, which its docstring names.
+function under `wayfindinglib.observation.planning`, which its docstring names.
 """
 
 from collections.abc import Sequence
@@ -23,20 +24,20 @@ from datetime import date
 
 from astrometricslib import AppConfiguration, Astrometrics, Target
 from astrometricslib.jobs import background_job
-from wayfindinglib.analytics.observation_reading import PerformanceMeasure
 from wayfindinglib.api.planner.catalogs import PlannerCatalogs
 from wayfindinglib.api.planner.observations import PlannerObservations
-from wayfindinglib.api.planner.packages import PlannerPackages
+from wayfindinglib.api.planner.schedules import PlannerSchedules
 from wayfindinglib.api.planner.sky import PlannerSky
 from wayfindinglib.drivers.butler import DiskButler
-from wayfindinglib.models.session.observation_run_result import ObservationRunResult
-from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
+from wayfindinglib.models.planning.observation import Observation
+from wayfindinglib.observation.planning.planning_context import PlanningContext
+from wayfindinglib.shared.observation_reading import PerformanceMeasure
 
 __all__ = ["Planner"]
 
 
 class Planner:
-    """Decide what to observe: packages, observations, the sky and catalogs.
+    """Decide what to observe: schedules, observations, the sky and catalogs.
 
     Parameters
     ----------
@@ -44,7 +45,7 @@ class Planner:
         The application configuration. Taken from ``butler``, or loaded,
         when omitted.
     butler : `DiskButler`, optional
-        Stores packages and observations. Built over ``config`` when omitted.
+        Stores schedules and observations. Built over ``config`` when omitted.
     astrometrics : `Astrometrics`, optional
         The science library handle shared with the rest of the `Wayfinder`.
         Built over ``config`` on first use when omitted.
@@ -55,8 +56,8 @@ class Planner:
 
     Attributes
     ----------
-    packages : `PlannerPackages`
-        The packages of observations, one for each night.
+    schedules : `PlannerSchedules`
+        The schedules of observations, one for each night.
     observations : `PlannerObservations`
         The planned, suggested and captured observations.
     sky : `PlannerSky`
@@ -65,7 +66,7 @@ class Planner:
         The sky catalogs.
     """
 
-    packages: PlannerPackages
+    schedules: PlannerSchedules
     observations: PlannerObservations
     sky: PlannerSky
     catalogs: PlannerCatalogs
@@ -88,7 +89,7 @@ class Planner:
         self._context = PlanningContext(
             config, butler or DiskButler(app_config=config), astrometrics, measure_performance
         )
-        self.packages = PlannerPackages(self._context)
+        self.schedules = PlannerSchedules(self._context)
         self.observations = PlannerObservations(self._context)
         self.sky = PlannerSky(self._context)
         self.catalogs = PlannerCatalogs(self._context)
@@ -96,8 +97,8 @@ class Planner:
     @background_job("planning", grace_period_seconds=20.0)
     def suggest(
         self, night: str | date | None = None, *, targets: Sequence[Target] | None = None
-    ) -> ObservationRunResult:
-        """Suggest what to observe, and for a night also a package.
+    ) -> list[Observation]:
+        """Suggest what to observe, and for a night also a schedule.
 
         Each target gets at most one suggested observation: the exposures to
         take, the reason, and how much of the noise one more hour removes.
@@ -108,16 +109,17 @@ class Planner:
 
         With a night, only targets that are clear for an hour in its dark
         time are suggested, and the ones that fit after each other become a
-        suggested package, unless you planned the night already. Accept it
-        with ``packages.create(night, package.observations)``.
+        suggested schedule, unless you planned the night already. Read it with
+        ``schedules.query(night=night, status="suggested")`` and accept it with
+        ``schedules.create(night, schedule.observations)``.
 
         Missing data never removes a suggestion, and a dismissed one stays
         hidden until its stack changes. New frames are looked at too: a night
-        that Ekos ran gets its observations. The run is a job, and its log
-        says what changed and why.
+        that Ekos ran gets its observations. The run is a job; its log says
+        what changed and why, and names the targets that lack data.
 
         Owner:
-            wayfindinglib.tasks.planning_tasks.suggestion_refresh.suggest
+            wayfindinglib.observation.planning.suggestion_refresh.suggest
 
         Parameters
         ----------
@@ -130,14 +132,14 @@ class Planner:
 
         Returns
         -------
-        result : `ObservationRunResult`
-            The ``job``, the night's ``package``, the ``observations`` that
-            were added or changed, and ``notes`` on targets that lack data.
+        observations : `list` [`Observation`]
+            The suggested observations, those of ``targets`` only when given,
+            the most an hour gains first.
 
         Notes
         -----
         Raises `InvalidArgumentError` if the night is over.
         """
-        from wayfindinglib.tasks.planning_tasks.suggestion_refresh import suggest
+        from wayfindinglib.observation.planning.suggestion_refresh import suggest
 
         return suggest(self._context, night, targets)

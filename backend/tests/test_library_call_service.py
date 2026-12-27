@@ -394,3 +394,21 @@ def test_closing_the_backends_devices_is_refused_through_rpc(
     monkeypatch.setattr(type(initialized_container.wayfinder), "close", lambda self: closed.append(True))
     assert _rpc_error(client, "wayfinder", "close")["data"]["code"] == "permission_denied"
     assert closed == []
+
+
+def test_a_scripts_write_of_the_plan_is_told_to_the_apps() -> None:
+    """Planner writes and a start; a read, and other calls, are not."""
+    told: list[str] = []
+    service = LibraryCallService(object(), object(), on_plan_write=lambda: told.append("plan"))
+
+    for library, path in (
+        ("wayfinder", "planner.schedules.update"),
+        ("wayfinder", "planner.observations.create"),
+        ("wayfinder", "observatory.start"),
+        ("wayfinder", "planner.schedules.get"),
+        ("wayfinder", "observatory.stop"),
+        ("astrometrics", "targets.create"),
+    ):
+        service._announce_if_changed(library, path)
+
+    assert told == ["plan"] * 3

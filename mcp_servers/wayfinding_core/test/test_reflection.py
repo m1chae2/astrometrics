@@ -21,7 +21,7 @@ def test_the_wayfinder_sub_apis_are_reflected(registry: ToolRegistry) -> None:
     assert not any("internal" in name for name in names)
     assert "planner_sky_get_visibility" in names
     assert "planner_sky_get_panels" in names
-    assert "planner_packages_get" in names
+    assert "planner_schedules_get" in names
 
 
 def test_a_night_read_takes_the_night(registry: ToolRegistry) -> None:

@@ -1,0 +1,173 @@
+{
+ "planned": [
+  {
+   "name": "First",
+   "sequence": "file:///plans/000-t4669727374.esq",
+   "state": 2,
+   "stage": 0,
+   "sequenceCount": 12,
+   "completedCount": 0,
+   "startupTime": "2026-12-26T11:39:25-07:00",
+   "stopTime": "2026-12-26T11:41:55-07:00",
+   "completionTime": "--"
+  },
+  {
+   "name": "Fixed",
+   "sequence": "file:///plans/001-t4669786564.esq",
+   "state": 2,
+   "stage": 0,
+   "sequenceCount": 13,
+   "completedCount": 0,
+   "startupTime": "2026-12-26T11:42:55-07:00",
+   "stopTime": "2026-12-26T11:45:35-07:00",
+   "completionTime": "--"
+  },
+  {
+   "name": "First",
+   "sequence": "file:///plans/000-t4669727374.esq",
+   "state": 2,
+   "stage": 0,
+   "sequenceCount": 12,
+   "completedCount": 0,
+   "startupTime": "2026-12-26T11:46:35-07:00",
+   "stopTime": "2026-12-26T11:49:05-07:00",
+   "completionTime": "--"
+  },
+  {
+   "name": "Third",
+   "sequence": "file:///plans/002-t5468697264.esq",
+   "state": 2,
+   "stage": 0,
+   "sequenceCount": 2,
+   "completedCount": 0,
+   "startupTime": "2026-12-26T11:50:05-07:00",
+   "stopTime": "2026-12-26T11:50:45-07:00",
+   "completionTime": "--"
+  },
+  {
+   "name": "Third",
+   "sequence": "file:///plans/002-t5468697264.esq",
+   "state": 2,
+   "stage": 0,
+   "sequenceCount": 2,
+   "completedCount": 0,
+   "startupTime": "2026-12-26T11:51:45-07:00",
+   "stopTime": "2026-12-26T11:52:25-07:00",
+   "completionTime": "--"
+  }
+ ],
+ "running": [
+  {
+   "name": "First",
+   "sequence": "file:///plans/000-t4669727374.esq",
+   "state": 3,
+   "stage": 13,
+   "sequenceCount": 12,
+   "completedCount": 0,
+   "startupTime": "2026-12-26T11:39:25-07:00",
+   "stopTime": "2026-12-26T11:42:06-07:00",
+   "completionTime": "--"
+  },
+  {
+   "name": "Fixed",
+   "sequence": "file:///plans/001-t4669786564.esq",
+   "state": 2,
+   "stage": 0,
+   "sequenceCount": 13,
+   "completedCount": 0,
+   "startupTime": "2026-12-26T11:43:06-07:00",
+   "stopTime": "2026-12-26T11:45:46-07:00",
+   "completionTime": "--"
+  },
+  {
+   "name": "First",
+   "sequence": "file:///plans/000-t4669727374.esq",
+   "state": 2,
+   "stage": 0,
+   "sequenceCount": 12,
+   "completedCount": 0,
+   "startupTime": "2026-12-26T11:46:46-07:00",
+   "stopTime": "2026-12-26T11:49:16-07:00",
+   "completionTime": "--"
+  },
+  {
+   "name": "Third",
+   "sequence": "file:///plans/002-t5468697264.esq",
+   "state": 2,
+   "stage": 0,
+   "sequenceCount": 2,
+   "completedCount": 0,
+   "startupTime": "2026-12-26T11:50:16-07:00",
+   "stopTime": "2026-12-26T11:50:56-07:00",
+   "completionTime": "--"
+  },
+  {
+   "name": "Third",
+   "sequence": "file:///plans/002-t5468697264.esq",
+   "state": 2,
+   "stage": 0,
+   "sequenceCount": 2,
+   "completedCount": 0,
+   "startupTime": "2026-12-26T11:51:56-07:00",
+   "stopTime": "2026-12-26T11:52:36-07:00",
+   "completionTime": "--"
+  }
+ ],
+ "cut_in": [
+  {
+   "name": "First",
+   "sequence": "file:///plans/000-t4669727374.esq",
+   "state": 5,
+   "stage": 0,
+   "sequenceCount": 12,
+   "completedCount": 4,
+   "startupTime": "--",
+   "stopTime": "--",
+   "completionTime": "--"
+  },
+  {
+   "name": "Fixed",
+   "sequence": "file:///plans/001-t4669786564.esq",
+   "state": 3,
+   "stage": 13,
+   "sequenceCount": 13,
+   "completedCount": 0,
+   "startupTime": "2026-12-26T11:40:35-07:00",
+   "stopTime": "2026-12-26T11:43:21-07:00",
+   "completionTime": "--"
+  },
+  {
+   "name": "First",
+   "sequence": "file:///plans/000-t4669727374.esq",
+   "state": 2,
+   "stage": 0,
+   "sequenceCount": 12,
+   "completedCount": 4,
+   "startupTime": "2026-12-26T11:44:21-07:00",
+   "stopTime": "2026-12-26T11:46:11-07:00",
+   "completionTime": "--"
+  },
+  {
+   "name": "Third",
+   "sequence": "file:///plans/002-t5468697264.esq",
+   "state": 2,
+   "stage": 0,
+   "sequenceCount": 2,
+   "completedCount": 0,
+   "startupTime": "2026-12-26T11:47:11-07:00",
+   "stopTime": "2026-12-26T11:47:51-07:00",
+   "completionTime": "--"
+  },
+  {
+   "name": "Third",
+   "sequence": "file:///plans/002-t5468697264.esq",
+   "state": 2,
+   "stage": 0,
+   "sequenceCount": 2,
+   "completedCount": 0,
+   "startupTime": "2026-12-26T11:48:51-07:00",
+   "stopTime": "2026-12-26T11:49:31-07:00",
+   "completionTime": "--"
+  }
+ ]
+}

@@ -9,3 +9,8 @@
 .external-link:hover {
     color: var(--white);
 }
+
+.external-link--quiet {
+    color: var(--text-dim);
+    font-size: var(--small-font-size);
+}

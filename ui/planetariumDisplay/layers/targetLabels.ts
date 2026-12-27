@@ -38,8 +38,10 @@ export interface LabelCandidate {
   id: string;
   /** The name the badge shows. */
   name: string;
-  /** The target's marker; only a ring or an ellipse is labeled. */
+  /** The target's marker. */
   marker: TargetMarker;
+  /** True for the selected target: it is named before all others. */
+  isSelected?: boolean;
 }
 
 /** A label that was placed. */
@@ -48,6 +50,8 @@ export interface PlacedTargetLabel extends ObjectLabelPlacement {
   id: string;
   /** The name the badge shows. */
   name: string;
+  /** True for the selected target. */
+  isSelected: boolean;
   /** The side of the marker the badge is on; pass it back as `previousSides` on the next frame. */
   side: ObjectLabelSide;
 }
@@ -73,6 +77,13 @@ function markerEllipse(marker: TargetMarker): ObjectScreenEllipse | null {
     return {
       x, y, radiusX: semiMajorPx, radiusY: semiMinorPx, rotationRad, ring: false,
       box: { left: x - reachX, right: x + reachX, top: y - reachY, bottom: y + reachY },
+    };
+  }
+  if (marker.kind === 'brackets') {
+    const { x, y, halfSizePx } = marker;
+    return {
+      x, y, radiusX: halfSizePx, radiusY: halfSizePx, rotationRad: 0, ring: true,
+      box: { left: x - halfSizePx, right: x + halfSizePx, top: y - halfSizePx, bottom: y + halfSizePx },
     };
   }
   return null;
@@ -105,7 +116,7 @@ function snapBadge(badge: ObjectBadgeRect): ObjectBadgeRect {
  * Panning must not make labels flicker, so the choice keeps the last frame's result while it still
  * holds: a target that had a label is placed first (so a newcomer cannot take its place under the
  * cap), and it tries its old side first. It changes side only when that side is blocked, and loses
- * its label only when every side is blocked. Ties in size are broken by id, and badges sit on whole pixels.
+ * its label only when every side is blocked. The selected target comes before all of them. Ties in size are broken by id, and badges sit on whole pixels.
  * The caller starts over (passes no `previousSides`) when the zoom changes.
  *
  * @param {LabelCandidate[]} candidates The targets in view with their markers.
@@ -131,8 +142,10 @@ export function chooseTargetLabels(
     .filter(({ ellipse }) => ellipse.box.right >= 0 && ellipse.box.bottom >= 0 && ellipse.box.left <= width && ellipse.box.top <= height)
     .sort((a, b) => b.ellipse.radiusX - a.ellipse.radiusX
       || (a.candidate.id < b.candidate.id ? -1 : a.candidate.id > b.candidate.id ? 1 : 0));
-  const kept = ranked.filter(({ candidate }) => previousSides.has(candidate.id));
-  const fresh = ranked.filter(({ candidate }) => !previousSides.has(candidate.id));
+  const selected = ranked.filter(({ candidate }) => candidate.isSelected);
+  const others = ranked.filter(({ candidate }) => !candidate.isSelected);
+  const kept = others.filter(({ candidate }) => previousSides.has(candidate.id));
+  const fresh = others.filter(({ candidate }) => !previousSides.has(candidate.id));
 
   const placed: PlacedTargetLabel[] = [];
   const taken: ScreenBox[] = [];
@@ -140,7 +153,7 @@ export function chooseTargetLabels(
   const badgeWidth = (name: string): number => (
     measureText ? badgeWidthForText(measureText(name)) : estimateObjectBadgeWidthForName(name)
   );
-  for (const { candidate, ellipse } of [...kept, ...fresh]) {
+  for (const { candidate, ellipse } of [...selected, ...kept, ...fresh]) {
     if (placed.length >= budget) break;
     const wanted = previousSides.get(candidate.id);
     const sides = wanted ? [wanted, ...OBJECT_LABEL_SIDES.filter((side) => side !== wanted)] : OBJECT_LABEL_SIDES;
@@ -152,7 +165,10 @@ export function chooseTargetLabels(
       };
       if (taken.some((other) => boxesOverlap(box, other))) continue;
       taken.push(box);
-      placed.push({ id: candidate.id, name: candidate.name, side, badge, leader: objectLeaderLine(ellipse, badge) });
+      placed.push({
+        id: candidate.id, name: candidate.name, isSelected: candidate.isSelected === true,
+        side, badge, leader: objectLeaderLine(ellipse, badge),
+      });
       break;
     }
   }

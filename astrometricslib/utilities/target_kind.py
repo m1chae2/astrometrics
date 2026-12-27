@@ -8,13 +8,16 @@ SIMBAD's main type is a star cluster or a star for some objects that most
 people know as a nebula, such as NGC 7000 (the North America Nebula), M 16 and
 NGC 6888 (the Crescent Nebula, where SIMBAD names the star that lights it).
 When the offline OpenNGC catalog calls such an object a nebula, its name is
-used. An object that OpenNGC lists as a cluster with its nebula is named so. A
-target with no SIMBAD type yet is named by OpenNGC too.
+used. An object that OpenNGC lists as a cluster with its nebula is named so,
+and so is a cluster with an OpenNGC nebula inside it, such as M 45. A target
+with no SIMBAD type yet is named by OpenNGC too.
 Only the name changes: the category, which chooses how a picture is stretched,
 stays with SIMBAD.
 """
 
 from typing import Any
+
+from astropy import units as u
 
 from astrometricslib.utilities.target_object_category import (
     NEBULA_CODES,
@@ -26,6 +29,11 @@ __all__ = ["KIND_NAMES", "target_kind"]
 
 CLUSTER_WITH_NEBULA_TYPE = "Cl+N"
 """How OpenNGC marks a star cluster with its nebula."""
+
+NEBULA_IN_CLUSTER_TYPES = frozenset({"HII", "Neb", "EmN", "RfN", CLUSTER_WITH_NEBULA_TYPE})
+"""The OpenNGC types that make the cluster around them one with a nebula.
+Planetary nebulae and supernova remnants are left out: one can lie in front of
+or behind a cluster by chance."""
 
 KIND_NAMES = {
     # Galaxies.
@@ -204,6 +212,28 @@ def _kind_name(code: str) -> str | None:
     return None
 
 
+def _holds_nebula(target: Any, openngc: Any) -> bool:
+    """Say whether a nebula lies inside a cluster.
+
+    Parameters
+    ----------
+    target : `Target`
+        The cluster. Without a position or a size the answer is `False`.
+    openngc : `OpenNgcCatalog`
+        The offline catalog.
+
+    Returns
+    -------
+    holds : `bool`
+        `True` when a nebula's center is within half the cluster's size.
+    """
+    size = target.catalog.major_axis if target.catalog is not None else None
+    if target.sky is None or size is None:
+        return False
+    near = openngc.cone(target.sky.ra.deg, target.sky.dec.deg, float(size.to_value(u.deg)) / 2)
+    return any(found.catalog_type in NEBULA_IN_CLUSTER_TYPES for found in near)
+
+
 def target_kind(target: Any) -> str | None:
     """Name what a target is in plain words.
 
@@ -231,4 +261,10 @@ def target_kind(target: Any) -> str | None:
             code = listed.object_type
         elif listed is not None and code is None:
             code = listed.object_type
+        if (
+            openngc is not None
+            and target_object_category(code) == "cluster"
+            and _holds_nebula(target, openngc)
+        ):
+            code = CLUSTER_WITH_NEBULA_TYPE
     return None if code is None else _kind_name(code)

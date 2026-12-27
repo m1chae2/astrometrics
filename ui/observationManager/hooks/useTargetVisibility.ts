@@ -1,9 +1,9 @@
 /**
  * @file useTargetVisibility.ts
- * @description Hook to fetch and poll for currently visible targets from the backend.
- * Provides real-time tracking of altitude, azimuth, and set times for the library.
+ * @description Hook to fetch and poll where the library's targets are, from the backend. It gives
+ * each target's altitude, set time and when in the night it can be observed. An older backend lists
+ * only the targets above the horizon.
  */
-import { useCallback, useState } from 'react';
 import { useBackendFetch } from '../../common/hooks/useBackendFetch';
 import { usePollTick } from '../../common/hooks/usePollTick';
 import { callBackend } from '../../common/services/backendApi';
@@ -13,19 +13,21 @@ import { ObjectVisibility } from '../../common/types/backendTypes';
 const VISIBILITY_POLL_INTERVAL_MS = 30000;
 
 /**
- * Hook to fetch and poll for currently visible targets.
- * @return The targets, whether a fetch is running, the error text of the last fetch (or null) and `retry`.
+ * Hook to fetch and poll where the targets are.
+ * @param enabled False to ask the backend nothing, when no one reads the answer.
+ * @return The targets, whether they were read at least once, and the error text of the last fetch
+ * (or null).
  */
-export const useTargetVisibility = () => {
+export const useTargetVisibility = (enabled = true) => {
     const pollTick = usePollTick(VISIBILITY_POLL_INTERVAL_MS);
-    const [retryCount, setRetryCount] = useState(0);
-    const retry = useCallback(() => setRetryCount((count) => count + 1), []);
-
-    const { data, loading, error } = useBackendFetch<ObjectVisibility[]>(
-        async (signal) => (await callBackend('astronomy:visible', {}, { timeoutMs: 30000, signal })) ?? [],
-        [pollTick, retryCount],
+    const { data, error } = useBackendFetch<ObjectVisibility[]>(
+        async (signal) => {
+            if (!enabled) return [];
+            return (await callBackend('astronomy:visible', { all_targets: true }, { timeoutMs: 30000, signal })) ?? [];
+        },
+        [pollTick, enabled],
         { errorMessage: 'Failed to load visible targets' }
     );
 
-    return { visibleTargets: data ?? [], loading, error, retry };
+    return { visibleTargets: data ?? [], loaded: data !== null, error };
 };

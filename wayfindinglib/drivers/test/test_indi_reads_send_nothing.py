@@ -258,3 +258,16 @@ def test_a_command_being_prepared_is_not_sent_after_the_switch(
     with pytest.raises(PermissionDeniedError):
         client.sendNewNumber(number_property("POLLING_PERIOD", "PERIOD_MS"))
     assert client.sent == []
+
+
+def test_a_filter_that_cannot_be_read_is_unknown(
+    client: IndiInterface, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no wheel, or a silent one, no filter is claimed."""
+    client.status["CONNECTION_STATUS"] = "Connected"
+    client.status["FILTER"] = "Luminance"
+    monkeypatch.setattr(client, "_find_filterwheel_device", lambda: None)
+
+    client._refresh_filter_status()
+
+    assert client.status["FILTER"] == "Unknown"

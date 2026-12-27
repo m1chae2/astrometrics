@@ -60,11 +60,12 @@ def load_observatory_site(app_config: Any) -> ObservatorySite | None:
     -------
     site : `ObservatorySite` or `None`
         The site, or `None` when latitude or longitude is missing, or when
-        a value is not a number in range. A bad value logs a warning.
+        a value is not a number in range. A bad value logs a warning, without
+        the value.
     """
     latitude = app_config.get_value(LOCATION_SECTION, "latitude", None)
     longitude = app_config.get_value(LOCATION_SECTION, "longitude", None)
-    if latitude is None or longitude is None:
+    if latitude in (None, "") or longitude in (None, ""):
         return None
     elevation = app_config.get_value(LOCATION_SECTION, "elevation", None)
     try:
@@ -72,10 +73,9 @@ def load_observatory_site(app_config: Any) -> ObservatorySite | None:
         return ObservatorySite(
             latitude_deg=float(latitude),
             longitude_deg=float(longitude),
-            elevation_m=float(elevation) if elevation is not None else 0.0,
+            elevation_m=float(elevation) if elevation not in (None, "") else 0.0,
         )
-    except ValueError as error:
-        logger.warning(
-            "The [%s] section is not a valid site, so no site is used: %s", LOCATION_SECTION, error
-        )
+    except ValueError:
+        # The values are not logged: they say where the observatory is.
+        logger.warning("The [%s] section is not a valid site, so no site is used.", LOCATION_SECTION)
         return None

@@ -31,6 +31,7 @@ from backend.services.data.image_paths import (
     PROCESSED_PICTURE_ENDING,
     resolve_allowed_image,
 )
+from backend.services.data.image_quality import ImageQuality, image_quality
 from backend.services.data.newest_capture import newest_capture_path
 from backend.services.data.stack_kinds import default_configuration_id, known_configurations, stack_setup
 
@@ -686,6 +687,17 @@ class ImageService:
         # The panel names the picture after the folder the frame is in.
         folder = os.path.basename(os.path.dirname(path))
         return _viewer_payload(picture, folder)
+
+    def get_last_image_quality(self) -> ImageQuality | None:
+        """Say how good the newest picture is, the one `get_last_image` draws.
+
+        Returns
+        -------
+        quality : `ImageQuality` or `None`
+            `None` if no FITS file exists.
+        """
+        path = newest_capture_path(self._astrometrics.config)
+        return None if path is None else image_quality(self._astrometrics, path)
 
     def convert_fits(self, path: str, maxdim: int = 2000, stretch: bool = True) -> dict[str, Any] | None:
         """Draw a FITS file, named by its path, for the viewer.

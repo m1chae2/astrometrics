@@ -100,3 +100,27 @@ def test_the_sky_glow_is_saved_with_the_stamp_and_the_sensitivity_stays() -> Non
     merged = merge_quality_stamps(Target(id="M 99", frames=[stored]), Target(id="M 99", frames=[measured]))
 
     assert (merged.frames[0].quality.sky_glow, merged.frames[0].quality.sensitivity_mag) == (1.5, 21.0)
+
+
+def test_a_star_width_keeps_its_method_when_the_frame_has_no_word() -> None:
+    """The method is saved with the width, judged frame or not."""
+    stored, measured = _frame("/a.fits"), _frame("/a.fits", 1, 2)
+    measured.quality.star_width_px = 2.5
+    measured.quality._star_width_method = 3
+
+    merged = merge_quality_stamps(Target(id="M 99", frames=[stored]), Target(id="M 99", frames=[measured]))
+
+    quality = merged.frames[0].quality
+    assert (quality.star_width_px, quality._star_width_method, quality.verdict) == (2.5, 3, None)
+
+
+def test_a_word_is_saved_and_a_copy_without_one_does_not_remove_it() -> None:
+    """The word and the drift reach the stored frame and stay there."""
+    stored, judged = _frame("/a.fits"), _frame("/a.fits", 1, 2)
+    judged.quality.verdict, judged.quality.drift_px = "clouded", 4.5
+    stored_target = Target(id="M 99", frames=[stored])
+
+    merge_quality_stamps(stored_target, Target(id="M 99", frames=[judged]))
+    merged = merge_quality_stamps(stored_target, Target(id="M 99", frames=[_frame("/a.fits", 1, 2)]))
+
+    assert (merged.frames[0].quality.verdict, merged.frames[0].quality.drift_px) == ("clouded", 4.5)

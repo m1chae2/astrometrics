@@ -73,7 +73,7 @@ _make_tool(
             "type": "array",
             "items": {
                 "type": "string",
-                "enum": ["run", "mount", "imaging", "guiding", "safety", "equipment", "remote"],
+                "enum": ["run", "mount", "imaging", "guiding", "safety", "equipment", "remote", "session"],
             },
             "description": (
                 "run: the night in progress, from the newest log: the guiding of the last minutes, the "
@@ -83,7 +83,8 @@ _make_tool(
                 "newest samples, and the saved guider calibration. safety: who may command, the weather "
                 "verdict and the enclosure. "
                 "equipment: the telescope and cameras in use with their limits, the site and the connected "
-                "devices. remote: whether the observatory computer answers. All of them when omitted. "
+                "devices. remote: whether the observatory computer answers. session: the night the telescope "
+                "computer runs by itself. All of them when omitted. "
                 "For the raw values of one device use app_status."
             ),
         },

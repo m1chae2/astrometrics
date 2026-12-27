@@ -16,7 +16,16 @@ export interface AlignmentStatusProps {
     alignmentAttempts?: AlignmentAttempt[];
     /** The text shown when there are no attempts. Defaults to "No alignment attempts". */
     emptyMessage?: string;
+    /** Targets whose alignment is known to have worked, from the session. */
+    alignedTargets?: string[];
 }
+
+/**
+ * Reduces a target name for comparing: spaces, underscores and capital letters do not count.
+ * @param name The name, or nothing.
+ * @return The key.
+ */
+const nameKey = (name: string | null | undefined): string => (name ?? '').toLowerCase().replace(/[ _]/g, '');
 
 /**
  * AlignmentStatus Component
@@ -27,8 +36,23 @@ export interface AlignmentStatusProps {
  */
 export const AlignmentStatus: React.FC<AlignmentStatusProps> = ({
     alignmentAttempts = [],
-    emptyMessage = 'No alignment attempts',
+    emptyMessage = 'No alignment attempts', alignedTargets = [],
 }) => {
+    const aligned = new Set(alignedTargets.map(nameKey));
+    /**
+     * A first solve far off that was then corrected is no fault: the target was aligned later, or
+     * pictures of it are being taken.
+     * @param attempt One row.
+     * @param index Its place, oldest first.
+     * @return True for a warning that the alignment got over.
+     */
+    const wasCorrected = (attempt: AlignmentAttempt, index: number): boolean => {
+        const key = nameKey(attempt.targetName);
+        if (attempt.status !== 'warning' || !key) return false;
+        return aligned.has(key)
+            || alignmentAttempts.slice(index + 1).some((later) => later.status === 'aligned' && nameKey(later.targetName) === key);
+    };
+
     const getStatusSymbol = (status: AlignmentAttempt['status']) => {
         switch (status) {
             case 'solving':
@@ -95,19 +119,27 @@ export const AlignmentStatus: React.FC<AlignmentStatusProps> = ({
                             </td>
                         </tr>
                     ) : (
-                        alignmentAttempts.map((attempt, index) => (
+                        alignmentAttempts.map((attempt, index) => {
+                            // Another program synced the mount and its error was never read.
+                            const unmeasured = attempt.status === 'idle' && attempt.deltaRaArcsec == null;
+                            const isCorrected = wasCorrected(attempt, index);
+                            const status = isCorrected ? 'aligned' : attempt.status;
+                            let word = unmeasured ? 'Synced, error not known' : STATUS_WORDS[status] ?? status;
+                            if (isCorrected) word = 'Aligned after a correction';
+                            return (
                             <tr key={index}>
                                 <td className="alignment__cell alignment__cell--time">{formatTime(attempt.timestamp)}</td>
                                 <td className="alignment__cell alignment__cell--target">{attempt.targetName || '—'}</td>
-                                <td className={`alignment__cell alignment__symbol ${getStatusClass(attempt.status)}`}>
-                                    <span role="img" aria-label={STATUS_WORDS[attempt.status] ?? attempt.status}>
-                                        {getStatusSymbol(attempt.status)}
+                                <td className={`alignment__cell alignment__symbol ${getStatusClass(status)}`}>
+                                    <span role="img" aria-label={word}>
+                                        {getStatusSymbol(status)}
                                     </span>
                                 </td>
                                 <td className="alignment__cell alignment__cell--number">{formatCoordinate(attempt.deltaRaArcsec)}</td>
                                 <td className="alignment__cell alignment__cell--number">{formatCoordinate(attempt.deltaDecArcsec)}</td>
                             </tr>
-                        ))
+                            );
+                        })
                     )}
                 </tbody>
             </table>

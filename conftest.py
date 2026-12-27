@@ -28,6 +28,8 @@ import pytest
 
 # 1. Set testing flag immediately so any module loading later sees it
 os.environ["ASTROMETRICS_TESTING"] = "1"
+# A test must never reach a KStars that is open on this desktop.
+os.environ.pop("DBUS_SESSION_BUS_ADDRESS", None)
 
 # 2. Configure Matplotlib to use the headless Agg backend.
 # Keep Matplotlib's font list in one lasting folder. Step 3 moves

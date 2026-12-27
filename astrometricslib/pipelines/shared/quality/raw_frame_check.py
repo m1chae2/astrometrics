@@ -873,6 +873,42 @@ def measure_field_offset(
     return -float(shift_y), -float(shift_x), votes, False
 
 
+RAW_FRAME_METHOD = 1
+"""Raise this by one when a change to `measure_raw_frame` would give other
+numbers from the same file, so kept results are measured again."""
+
+_MEASUREMENT_PARAMETERS = (
+    DETECTION_SIGMA,
+    BACKGROUND_BLOCK_PIXELS,
+    SKY_GRID_CELLS_PER_SIDE,
+    SKY_GRID_CLIP_SIGMAS,
+    MAXIMUM_STARS_MEASURED,
+    CENTROID_HALF_BOX_PIXELS,
+    TRAIL_MIN_DIAGONAL_FRACTION,
+    TRAIL_BLOCK_PIXELS,
+    TRAIL_THRESHOLD_SIGMA,
+    TRAIL_STAR_SIGMA,
+    TRAIL_STAR_MARGIN_BLOCKS,
+    TRAIL_STRIP_HALF_WIDTH_BLOCKS,
+    TRAIL_MAXIMUM_GAP_BLOCKS,
+    TRAIL_MINIMUM_HIT_FRACTION,
+    TRAIL_MAXIMUM_BRIGHT_FRACTION,
+)
+
+
+def raw_frame_method() -> str:
+    """Name how `measure_raw_frame` measures now.
+
+    Returns
+    -------
+    method : `str`
+        `RAW_FRAME_METHOD` and the value of every parameter the measurement
+        reads.
+    """
+    values = ",".join(f"{resolve(parameter).value!r}" for parameter in _MEASUREMENT_PARAMETERS)
+    return f"{RAW_FRAME_METHOD}:{values}"
+
+
 def measure_raw_frame(path: str, trail_min_diagonal_fraction: float | None = None) -> dict[str, Any]:
     """Measure one raw frame's stars, sky, saturation and straight trails.
 

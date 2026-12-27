@@ -29,14 +29,21 @@ describe('chooseTargetLabels', () => {
     expect(label.badge.top + label.badge.height).toBeLessThanOrEqual(196);
   });
 
-  /** An ellipse gets a label too; a selected target's brackets and no marker do not. */
-  it('labels rings and ellipses only', () => {
+  /** Every shape gets a label; a target with no marker does not. */
+  it('labels an ellipse and brackets, and nothing without a marker', () => {
     const labels = chooseTargetLabels([
       { id: 'a', name: 'a', marker: { kind: 'ellipse', x: 300, y: 300, semiMajorPx: 40, semiMinorPx: 20, rotationRad: 0.5 } },
       { id: 'b', name: 'b', marker: { kind: 'brackets', x: 100, y: 100, halfSizePx: 16, armPx: 4 } },
       { id: 'd', name: 'd', marker: { kind: 'none' } },
     ], 800, 600);
-    expect(labels.map((label) => label.id)).toEqual(['a']);
+    expect(labels.map((label) => label.id)).toEqual(['a', 'b']);
+  });
+
+  /** The selected target keeps its name where only one fits, before larger ones and those named already. */
+  it('names the selected target first', () => {
+    const crowd = [ring('NGC 1', 200, 200, 9), { ...ring('Vega', 201, 200), isSelected: true }];
+    const labels = chooseTargetLabels(crowd, 800, 600, new Map([['NGC 1', 'above' as const]]));
+    expect(labels[0]).toMatchObject({ id: 'Vega', isSelected: true });
   });
 
   /** Two targets on top of each other do not get overlapping badges. */
@@ -151,13 +158,13 @@ describe('TargetOverlay labels', () => {
       targets: [{ id: 'M 27', commonName: 'Dumbbell Nebula', ra: 10, dec: 20 }],
     } as unknown as ProjectionContext;
     new TargetOverlay().draw(context as unknown as CanvasRenderingContext2D, projectionContext);
-    expect(context.fillText).toHaveBeenCalledWith('Dumbbell Nebula', expect.any(Number), expect.any(Number));
+    expect(context.fillText).toHaveBeenCalledWith('M 27', expect.any(Number), expect.any(Number));
     expect(edges).toContain('#8ae234');
     expect(context.font).toContain('600');
   });
 
-  /** The selected target gets no label, because its panel is open. */
-  it('does not label the selected target', () => {
+  /** The selected target has its label like the others. */
+  it('labels the selected target too', () => {
     const context = {
       save: vi.fn(), restore: vi.fn(), setLineDash: vi.fn(), beginPath: vi.fn(), arc: vi.fn(),
       moveTo: vi.fn(), lineTo: vi.fn(), ellipse: vi.fn(), rect: vi.fn(), fill: vi.fn(), fillText: vi.fn(), measureText: (text: string) => ({ width: text.length * 6 }),
@@ -169,7 +176,7 @@ describe('TargetOverlay labels', () => {
       targets: [{ id: 'M 27', ra: 10, dec: 20 }],
     } as unknown as ProjectionContext;
     new TargetOverlay().draw(context as unknown as CanvasRenderingContext2D, projectionContext);
-    expect(context.fillText).not.toHaveBeenCalled();
+    expect(context.fillText).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -201,6 +208,6 @@ describe('label width', () => {
     expect(placed).toBeDefined();
     expect(overlay.findLabelAt(placed.badge.left + 2, placed.badge.top + 2)).toBe('M 27');
     expect(overlay.findLabelAt(placed.badge.left + placed.badge.width + 20, placed.badge.top)).toBeNull();
-    expect(placed.badge.width).toBe(Math.round('Dumbbell Nebula'.length * 6 + 2 * LABEL_TEXT_INSET_PX));
+    expect(placed.badge.width).toBe(Math.round('M 27'.length * 6 + 2 * LABEL_TEXT_INSET_PX));
   });
 });

@@ -1,11 +1,11 @@
 /**
  * @fileoverview Tests for the manual-slew direction pad: spoken names, keyboard control, a move that never
- * outlives the pad or the pointer press, and a slew-rate slider that keeps the value it is given.
+ * outlives the pad or the pointer press, and slew-speed buttons that show the rate they are given.
  */
 
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { DirectionalControl } from '../panels/DirectionalControl';
 
 /** Renders the pad with spies. */
@@ -84,10 +84,21 @@ describe('DirectionalControl', () => {
     expect(onStopMove).not.toHaveBeenCalled();
   });
 
-  /** The slider shows the rate it is given and is tied to its label. */
-  it('shows the given slew rate and is labelled', () => {
+  /** The four speeds are buttons, and only the one for the given rate is pressed. */
+  it('shows the given slew rate as the pressed button of a named group', () => {
     renderPad({ slewRate: 3 });
-    const slider = screen.getByRole('slider', { name: /Slew speed/ }) as HTMLInputElement;
-    expect(slider.value).toBe('3');
+    const group = screen.getByRole('group', { name: 'Slew speed' });
+    const speeds = within(group).getAllByRole('button');
+    expect(speeds.map((button) => button.textContent)).toEqual(['Slowest', 'Slow', 'Fast', 'Fastest']);
+    expect(speeds.map((button) => button.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false', 'true']);
+  });
+
+  /** Each speed button gives the mount its rate, 0 (slowest) to 3. */
+  it('sends the rate of the chosen button', () => {
+    const { onSetSlewRate } = renderPad();
+    for (const name of ['Slowest', 'Slow', 'Fast', 'Fastest']) {
+      fireEvent.click(screen.getByRole('button', { name }));
+    }
+    expect(onSetSlewRate.mock.calls.map(([rate]) => rate)).toEqual([0, 1, 2, 3]);
   });
 });

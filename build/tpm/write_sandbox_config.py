@@ -10,8 +10,8 @@ The settings come in two observatory profiles. ``offline`` (the default)
 names this computer as the telescope host with a port nothing listens on.
 ``simulated`` points at stand-ins the harness starts on random local ports: an
 INDI server with simulators, a stand-in PHD2, and a folder that plays the
-telescope computer (reached through the app's own transfer code and a local
-stand-in for ssh; see `standin_ssh.sh`). ``replay`` writes the same settings;
+telescope computer (reached over SSH, as the real one; see
+`simulator/telescope_ssh.py`). ``replay`` writes the same settings;
 only what the stand-ins play differs (a real night, see `night_replay.py`).
 
 Usage::
@@ -30,6 +30,7 @@ from simulator.settings import (
     library_settings_text,
     standin_home,
 )
+from simulator.telescope_ssh import host_name
 
 #: The observatory profile the offline settings give. The simulated profile (a
 #: telescope "on" with local simulators) has another name, so results are
@@ -83,7 +84,7 @@ def write_sandbox_config(
         pictures = standin_home(sandbox) / "Pictures"
         pictures.mkdir(parents=True, exist_ok=True)
         telescope_settings = SIMULATED_TELESCOPE_SETTINGS.format(
-            indi_port=indi_port, phd2_port=phd2_port, pictures=pictures
+            hostname=host_name(), indi_port=indi_port, phd2_port=phd2_port, pictures=pictures
         )
     else:
         raise ValueError(f"Unknown observatory profile '{profile}'.")

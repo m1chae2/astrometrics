@@ -6,7 +6,7 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MeasurementStatus } from '../../common/types/backendTypes';
 
@@ -24,7 +24,7 @@ vi.mock('../../common/hooks/useTelescopeStatus', () => ({
 vi.mock('../../common/context/AstrometricsContext', () => ({ useAstrometrics: () => ({ connected: true, activeJobs: [] }) }));
 vi.mock('../../common/utils/appBootReadiness', () => ({ useReportModeReady: () => undefined }));
 
-import { CameraProfilesPanel } from '../equipment/CameraProfilesPanel';
+import { findCamera } from '../calibration/CameraNoise';
 import { CalibrationLibraryPanel, formatExposure } from '../calibration/CalibrationLibraryPanel';
 
 const cameras = [{ name: 'ZWO ASI533MM Pro', pixelSizeUm: 3.76, sensorWidthPx: 3008, sensorHeightPx: 3008 }];
@@ -75,126 +75,92 @@ beforeEach(() => {
     callBackendMock.mockImplementation((method: string) => answer(method));
 });
 
-describe('CameraProfilesPanel', () => {
-    /** The noise table shows the recorded values with their evidence words and no example badge. */
-    it('shows the recorded gain and read noise with their evidence words', () => {
-        const withNoise = [{
-            ...cameras[0],
-            sensorNoise: [{
-                cameraName: 'ZWO ASI533MM Pro',
-                gain: 0,
-                offset: 10,
-                binning: '1x1',
-                temperatureC: -10,
-                gainEPerAdu: { value: 0.783, status: 'measured', kind: 'measured', source: 'flat pairs' },
-                readNoise: { value: 3.8, status: 'design_estimate', kind: 'datasheet', source: 'datasheet' },
-                status: 'partly_measured',
-            }],
-        }] as unknown as typeof cameras;
-        render(<CameraProfilesPanel cameras={withNoise} loading={false} error={null} onRetry={() => undefined} />);
-        const table = screen.getByRole('table', { name: 'Recorded camera noise' });
-        expect(table.textContent).toContain('0.783');
-        expect(table.textContent).toContain('3.80');
-        expect(table.textContent).toContain('Gain 0 · Offset 10 · 1x1 · −10 °C');
-        expect(table.textContent).toContain('Measured');
-        expect(table.textContent).toContain('Tentative');
-        expect(table.textContent).not.toContain('MEASURED');
-        expect(screen.queryByText('Recorded noise')).toBeNull();
-        expect(table.querySelectorAll('.status-chip').length).toBe(2);
-        expect(screen.queryByTestId('example-data-badge')).toBeNull();
-        expect(screen.queryByText('Example data')).toBeNull();
-        expect(screen.queryByTestId('camera-noise-not-measured')).toBeNull();
-        expect(document.querySelector('[data-example="true"]')).toBeNull();
-    });
-
-    /** A camera with no entry says it is not measured. */
-    it('says "Not measured" for a camera with no recorded noise', () => {
-        render(<CameraProfilesPanel cameras={cameras} loading={false} error={null} onRetry={() => undefined} />);
-        expect(screen.getByTestId('camera-noise-not-measured').textContent).toMatch(/^Not measured: /);
-        expect(screen.queryByRole('table', { name: 'Recorded camera noise' })).toBeNull();
-    });
-
-    /** Loading, error and empty states of the profile list. */
-    it('shows loading, error and empty states', async () => {
-        const retry = vi.fn();
-        const { rerender } = render(<CameraProfilesPanel cameras={[]} loading error={null} onRetry={retry} />);
-        expect(screen.getByText('Loading the camera profiles').closest('[role="status"]')).not.toBeNull();
-        rerender(<CameraProfilesPanel cameras={[]} loading={false} error="boom" onRetry={retry} />);
-        await userEvent.click(screen.getByText('Try again'));
-        expect(retry).toHaveBeenCalled();
-        rerender(<CameraProfilesPanel cameras={[]} loading={false} error={null} onRetry={retry} />);
-        expect(screen.getByText(/No camera profiles/)).toBeTruthy();
-    });
-
-    /** Measuring never saves; saving asks first and passes save=true only after yes. */
-    it('asks before saving a measurement', async () => {
-        const user = userEvent.setup();
-        callBackendMock.mockImplementation(async (_method: string, params: { save: boolean }) => ({
-            status: MeasurementStatus.MEASURED,
-            cameraId: 'ZWO ASI533MM Pro',
-            gain: 100,
+describe('the Noise table', () => {
+    // The library names the camera as its image headers do; the settings know that name as an alias.
+    const measured = [{
+        ...cameras[0],
+        name: 'ZWO ASI533',
+        aliases: ['ZWO ASI533MM Pro'],
+        sensorNoise: [{
+            cameraName: 'ZWO ASI533',
+            gain: 0,
             offset: 10,
-            binning: '1',
-            gainEPerAdu: 0.9,
-            readNoiseE: 1.6,
-            saved: params.save,
+            binning: '1x1',
+            temperatureC: -10,
+            gainEPerAdu: { value: 0.783, status: 'measured', kind: 'measured', source: 'flat pairs' },
+            readNoise: { value: 3.8, status: 'design_estimate', kind: 'datasheet', source: 'datasheet' },
+            status: 'partly_measured',
+        }],
+    }] as unknown as React.ComponentProps<typeof CalibrationLibraryPanel>['cameras'];
+
+    /** Renders the panel and waits for the library, so the Noise table is on screen. */
+    async function openNoise(props: React.ComponentProps<typeof CalibrationLibraryPanel>) {
+        const user = userEvent.setup();
+        renderWithQuery(<CalibrationLibraryPanel {...props} />);
+        await screen.findByRole('heading', { name: 'Noise' });
+        return user;
+    }
+
+    /** The table shows the values of the picked camera with one word for how well they are known. */
+    it('shows the recorded noise of the picked camera', async () => {
+        await openNoise({ cameras: measured });
+        const table = screen.getByRole('table', { name: 'Noise' });
+        expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Gain', 'Offset', 'Temp', 'e⁻/ADU', 'Read noise (e⁻)', 'Status']);
+        const row = within(table).getAllByRole('row')[1];
+        expect(within(row).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['0', '10', '-10 °C', '0.783', '3.80', 'Partly measured']);
+        // Measure Noise and Download Frames are both in the panel header.
+        const header = within(document.querySelector('#calibrationLibrary .panel__header') as HTMLElement);
+        expect(header.getByRole('button', { name: 'Measure Noise' })).toBeTruthy();
+        expect(header.getByRole('button', { name: 'Download Frames' })).toBeTruthy();
+    });
+
+    /** A camera with no recorded noise, one the settings do not have, and a failed read. */
+    it('says when there is nothing to show', async () => {
+        await openNoise({ cameras });
+        expect(screen.getByText('Not measured yet')).toBeTruthy();
+        cleanup();
+        await openNoise({ cameras: [] });
+        expect((screen.getByRole('button', { name: 'Measure Noise' }) as HTMLButtonElement).disabled).toBe(true);
+        cleanup();
+        const retry = vi.fn();
+        const user = await openNoise({ cameras: [], camerasError: 'boom', onReloadCameras: retry });
+        await user.click(screen.getByText('Try again'));
+        expect(retry).toHaveBeenCalled();
+    });
+
+    /** Measuring never saves. Save writes the result, reads the cameras again and closes the window. */
+    it('measures first and saves only on Save', async () => {
+        callBackendMock.mockImplementation(async (method: string, params: { save: boolean }) => (method === 'calibration:query' ? libraryReply : {
+            status: MeasurementStatus.MEASURED, cameraId: 'ZWO ASI533', gain: 100, offset: 10, binning: '1', gainEPerAdu: 0.9, readNoiseE: 1.6, saved: params.save,
         }));
-        render(<CameraProfilesPanel cameras={cameras} loading={false} error={null} onRetry={() => undefined} />);
-        await user.click(screen.getByRole('button', { name: 'Measure noise' }));
-        const measureButton = screen.getByRole('button', { name: 'Measure' }) as HTMLButtonElement;
-        expect(measureButton.disabled).toBe(true);
-        await user.type(screen.getByLabelText('Gain'), '100');
-        await user.type(screen.getByLabelText('Offset'), '10');
-        await user.click(measureButton);
-        await screen.findByTestId('noise-measurement');
-        expect(callBackendMock).toHaveBeenCalledTimes(1);
-        expect(callBackendMock.mock.calls[0][1].save).toBe(false);
+        const measureCalls = () => callBackendMock.mock.calls.filter(([method]) => method === 'calibration:measure_sensor_noise').map(([, params]) => params);
+        const reload = vi.fn();
+        const user = await openNoise({ cameras: measured, onReloadCameras: reload });
+        await user.click(screen.getByRole('button', { name: 'Measure Noise' }));
+        const dialog = within(screen.getByRole('dialog'));
+        expect(document.activeElement).toBe(dialog.getByLabelText('Gain'));
+        expect((dialog.getByRole('button', { name: 'Measure' }) as HTMLButtonElement).disabled).toBe(true);
+        await user.type(dialog.getByLabelText('Gain'), '100');
+        await user.type(dialog.getByLabelText('Offset'), '10');
+        await user.click(dialog.getByRole('button', { name: 'Measure' }));
+        expect((await dialog.findByTestId('noise-measurement')).textContent).toBe('0.900 e⁻/ADU, read noise 1.60 e⁻');
+        expect(measureCalls()).toEqual([{ camera_id: 'ZWO ASI533', gain: 100, offset: 10, save: false }]);
 
-        await user.click(screen.getByRole('button', { name: 'Save measurement' }));
-        expect(callBackendMock).toHaveBeenCalledTimes(1);
-        await user.click(screen.getByRole('button', { name: 'Cancel' }));
-        expect(callBackendMock).toHaveBeenCalledTimes(1);
-        // Focus returns to the button that opened the confirm step.
-        await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Save measurement' })));
-
-        await user.click(screen.getByRole('button', { name: 'Save measurement' }));
-        await user.click(screen.getByRole('button', { name: 'Yes, save' }));
-        await waitFor(() => expect(callBackendMock).toHaveBeenCalledTimes(2));
-        expect(callBackendMock.mock.calls[1][1].save).toBe(true);
-        const savedText = await screen.findByText('Saved to the calibration library.');
-        expect(savedText.getAttribute('role')).toBeNull();
-        expect(document.activeElement).toBe(screen.getByTestId('noise-measurement'));
+        // A result belongs to its setting: changing the setting takes Save away.
+        await user.type(dialog.getByLabelText('Offset'), '0');
+        expect(dialog.queryByRole('button', { name: 'Save' })).toBeNull();
+        await user.click(dialog.getByRole('button', { name: 'Measure' }));
+        await user.click(await dialog.findByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        expect(measureCalls().map((params) => [params.offset, params.save])).toEqual([[10, false], [100, false], [100, true]]);
+        expect(reload).toHaveBeenCalledTimes(1);
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Measure Noise' }));
     });
 
-    /** The measurement form is closed until the header button opens it, and closing returns focus. */
-    it('opens the measurement form on demand and returns focus to the button on close', async () => {
-        const user = userEvent.setup();
-        render(<CameraProfilesPanel cameras={cameras} loading={false} error={null} onRetry={() => undefined} />);
-        const opener = screen.getByRole('button', { name: 'Measure noise' });
-        expect(opener.getAttribute('aria-expanded')).toBe('false');
-        expect(screen.queryByLabelText('Gain')).toBeNull();
-        await user.click(opener);
-        expect(opener.getAttribute('aria-expanded')).toBe('true');
-        expect(document.activeElement).toBe(screen.getByLabelText(/^Camera/));
-        await user.click(screen.getByRole('button', { name: 'Close' }));
-        expect(opener.getAttribute('aria-expanded')).toBe('false');
-        expect(screen.queryByLabelText('Gain')).toBeNull();
-        expect(document.activeElement).toBe(opener);
-        // Escape closes it too, and focus returns again.
-        await user.click(opener);
-        await user.keyboard('{Escape}');
-        expect(screen.queryByLabelText('Gain')).toBeNull();
-        expect(document.activeElement).toBe(opener);
-    });
-
-    /** The opener is reachable with the keyboard alone. */
-    it('opens the measurement form from the keyboard', async () => {
-        const user = userEvent.setup();
-        render(<CameraProfilesPanel cameras={cameras} loading={false} error={null} onRetry={() => undefined} />);
-        await user.tab();
-        expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Measure noise' }));
-        await user.keyboard('{Enter}');
-        expect(screen.getByLabelText('Gain')).toBeTruthy();
+    /** Two spellings of one camera are the same camera; another camera is not. */
+    it('finds a camera by any of its names', () => {
+        expect(findCamera(measured ?? [], 'zwo asi-533mm pro')?.name).toBe('ZWO ASI533');
+        expect(findCamera(measured ?? [], 'Nikon D5300')).toBeUndefined();
     });
 });
 
@@ -209,22 +175,30 @@ describe('formatExposure', () => {
 });
 
 describe('CalibrationLibraryPanel', () => {
-    /** The old calibration panel look: camera picker, Darks table, totals. */
-    it('shows the camera picker, the Darks table and the totals', async () => {
+    /** The text of the heading over each table, such as "Darks 25". */
+    const headings = () => screen.getAllByRole('heading', { level: 4 }).map((heading) => heading.textContent);
+
+    /** The camera picker, and the four tables at once, each under a heading with its count. */
+    it('shows the camera picker, the four tables and their counts', async () => {
         callBackendMock.mockResolvedValue(libraryReply);
         renderWithQuery(<CalibrationLibraryPanel />);
-        await screen.findByRole('tab', { name: /^Darks/ });
+        await screen.findByRole('table', { name: 'Darks' });
         expect(screen.getByRole('button', { name: 'Camera: ZWO ASI533MM Pro' })).toBeTruthy();
         // The Darks table is always shown; there is no Show darks toggle.
         expect(screen.queryByRole('button', { name: 'Show darks' })).toBeNull();
         const table = screen.getByRole('table', { name: 'Darks' });
         const headers = within(table).getAllByRole('columnheader').map((header) => header.textContent);
-        expect(headers).toEqual(['Exposure', 'Offset', 'Temp', 'Count', 'Health']);
-        expect(within(table).getAllByRole('row')).toHaveLength(3);
+        expect(headers).toEqual(['Exposure', 'Gain', 'Offset', 'Count', 'Health']);
+        // In order: the same exposure is told apart by its gain. No row has a temperature, so there is no column for it.
+        expect(within(table).getAllByRole('row').slice(1).map((row) => row.children[1].textContent)).toEqual(['0', '100']);
         expect(within(table).getAllByText('60 s')).toHaveLength(2);
-        // The three kinds are underline tabs that carry their counts, such as "Darks (25)".
-        expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Darks (25)', 'Biases (30)', 'Flats (0)']);
-        expect(screen.getByRole('tab', { name: 'Darks (25)' }).getAttribute('aria-selected')).toBe('true');
+        // There are no tabs: every kind is shown, each heading with its count. A kind with no frames says so.
+        expect(screen.queryByRole('tab')).toBeNull();
+        expect(headings()).toEqual(['Darks 25', 'Biases 30', 'Flats 0', 'Noise']);
+        expect(screen.getByRole('table', { name: 'Biases' })).toBeTruthy();
+        expect(screen.queryByRole('table', { name: 'Flats' })).toBeNull();
+        expect(screen.getByText('None yet')).toBeTruthy();
+        expect(screen.getByText('Not measured yet')).toBeTruthy();
     });
 
     /** Choosing another camera shows only that camera's rows. */
@@ -239,20 +213,20 @@ describe('CalibrationLibraryPanel', () => {
             ],
         });
         renderWithQuery(<CalibrationLibraryPanel />);
-        await screen.findByRole('tab', { name: /^Darks/ });
+        await screen.findByRole('table', { name: 'Darks' });
         await userEvent.click(screen.getByRole('button', { name: 'Camera: ZWO ASI533MM Pro' }));
         await userEvent.click(screen.getByRole('button', { name: 'Nikon D5300' }));
         const table = screen.getByRole('table', { name: 'Darks' });
         expect(within(table).getAllByRole('row')).toHaveLength(2);
         expect(within(table).getByText('30 s')).toBeTruthy();
-        expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Darks (7)', 'Biases (0)', 'Flats (4)']);
+        expect(headings()).toEqual(['Darks 7', 'Biases 0', 'Flats 4', 'Noise']);
     });
 
     /** Refresh reads the library again. */
     it('refreshes the library from the refresh button', async () => {
         callBackendMock.mockResolvedValue(libraryReply);
         renderWithQuery(<CalibrationLibraryPanel />);
-        await screen.findByRole('tab', { name: /^Darks/ });
+        await screen.findByRole('table', { name: 'Darks' });
         const before = callBackendMock.mock.calls.length;
         await userEvent.click(screen.getByRole('button', { name: 'Refresh calibration library' }));
         await waitFor(() => expect(callBackendMock.mock.calls.length).toBeGreaterThan(before));
@@ -269,7 +243,7 @@ describe('CalibrationLibraryPanel', () => {
             ],
         });
         renderWithQuery(<CalibrationLibraryPanel />);
-        await screen.findByRole('tab', { name: /^Darks/ });
+        await screen.findByRole('table', { name: 'Darks' });
         const keyWarnings = errorSpy.mock.calls.filter((call) => String(call[0]).includes('same key'));
         errorSpy.mockRestore();
         expect(keyWarnings).toHaveLength(0);
@@ -290,7 +264,7 @@ describe('CalibrationLibraryPanel', () => {
                 throw new Error(`unexpected ${method}`);
             });
             renderWithQuery(<CalibrationLibraryPanel />);
-            await screen.findByRole('tab', { name: /^Darks/ });
+            await screen.findByRole('table', { name: 'Darks' });
             await act(async () => { await vi.advanceTimersByTimeAsync(10500); });
             expect(reads).toBeGreaterThan(1);
             expect(screen.queryByRole('progressbar', { name: /./ })).toBeNull();

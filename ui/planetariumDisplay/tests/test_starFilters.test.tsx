@@ -87,9 +87,11 @@ vi.mock('../hooks/useSourceMerging', () => ({
 vi.mock('../../common/services/backendApi', () => ({
   callBackend: (...args: unknown[]) => callBackendMock(...args),
 }));
+/** The target chosen anywhere in the app. */
+const sharedTarget = vi.hoisted(() => ({ current: '' }));
 vi.mock('../../common/context/TargetContext', () => ({
   useTargetContext: () => ({
-    selectedTarget: '', setSelectedTarget: vi.fn(), pendingTarget: '', setPendingTarget: vi.fn(), reloadKey: 0,
+    selectedTarget: sharedTarget.current, setSelectedTarget: vi.fn(), pendingTarget: '', setPendingTarget: vi.fn(), reloadKey: 0,
   }),
 }));
 vi.mock('../../common/hooks/useTargetListLogic', () => ({
@@ -99,7 +101,7 @@ vi.mock('../../common/context/RemoteStatusContext', () => ({ useRemoteStatusCont
 vi.mock('../../common/hooks/useTelescopeStatus', () => ({
   useTelescopeStatus: () => ({ telescopeConnection: null, telemetry: null }),
 }));
-vi.mock('../../astronomyManager/hooks/useTargetBrowserItems', () => ({
+vi.mock('../../common/starBrowser/useTargetBrowserItems', () => ({
   useTargetBrowserItems: () => ({
     items: [{ id: 'M 31', value: 'M 31', label: 'M 31' }],
     isLoading: false, isError: false, retry: vi.fn(), filterText: '', setFilterText: vi.fn(),
@@ -109,7 +111,7 @@ const emptyStarList = {
   items: [], isLoading: false, isError: false, retry: vi.fn(), filterText: '', setFilterText: vi.fn(),
   page: 0, setPage: vi.fn(), hasMore: false, totalPages: 0,
 };
-vi.mock('../../astronomyManager/hooks/useSpectrumList', () => ({ useSpectrumList: () => emptyStarList }));
+vi.mock('../../common/starBrowser/useSpectrumList', () => ({ useSpectrumList: () => emptyStarList }));
 vi.mock('../../common/utils/appBootReadiness', () => ({ useReportModeReady: vi.fn() }));
 
 import { PlanetariumDisplay } from '../PlanetariumDisplay';
@@ -290,12 +292,12 @@ describe('Planetarium star filters', () => {
   it('filters the open target\'s star list when a chip is pressed', async () => {
     const { user } = renderPlanetarium();
     await user.click(await screen.findByRole('radio', { name: /M 31/ }));
-    await waitFor(() => expect(screen.getByTestId('planetarium-drill-track').getAttribute('data-level')).toBe('stars'));
+    await waitFor(() => expect(screen.getByTestId('star-browser-track').getAttribute('data-level')).toBe('stars'));
     await user.click(chip('variable'));
     await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
       'stars:query_filtered', { target: 'M 31', variable: true }, { silent: true },
     ));
-    const levelTwo = screen.getByTestId('planetarium-drill-track').querySelector('.planetarium-display__drill-pane--level-two') as HTMLElement;
+    const levelTwo = screen.getByTestId('star-browser-track').querySelector('.star-browser__drill-pane--level-two') as HTMLElement;
     expect(await within(levelTwo).findByText('Gamma Cas')).toBeTruthy();
     expect(within(levelTwo).getByText('Stars in M 31')).toBeTruthy();
     // One header: the back button is a bare arrow and the title is not repeated.
@@ -393,18 +395,29 @@ describe('star drawing rule', () => {
 });
 
 describe('Planetarium card and framing column', () => {
-  /** The card and the framing panel are in one column, card first, so they never cover each other. */
-  it('opens framing under the card in the same column', async () => {
+  /** Framing takes the card's place, so there is one card on the sky and nothing to scroll. */
+  it('shows framing in place of the card', async () => {
     renderPlanetarium();
     await waitFor(() => expect(mapProps.current.onSelectSource).toBeDefined());
     act(() => mapProps.current.onSelectSource({ id: 'Vega', name: 'Vega', ra: 279.2, dec: 38.8, type: 'star', hasSpectra: true, hasPhotometry: false }));
-    const card = await screen.findByTestId('info-card');
-    fireEvent.click(card);
+    fireEvent.click(await screen.findByTestId('info-card'));
     const framing = await screen.findByTestId('framing');
-    const column = screen.getByTestId('planetarium-side-stack');
-    expect(Array.from(column.children)).toEqual([card, framing]);
-    // The card keeps its details while framing extends below it in the same column.
-    expect(card.getAttribute('data-framing-open')).toBe('true');
+    expect(Array.from(screen.getByTestId('planetarium-side-stack').children)).toEqual([framing]);
+  });
+
+  /** A target chosen on another screen has its card here, and its row in the list is the picked one. */
+  it('opens the card of a target chosen elsewhere', async () => {
+    libraryTargetsFake.splice(0, libraryTargetsFake.length, { id: 'M 31', ra: 10.7, dec: 41.3 }, { id: 'M 13', ra: 250.4, dec: 36.5 });
+    sharedTarget.current = 'M 13';
+    try {
+      renderPlanetarium();
+      expect(await screen.findByTestId('info-card')).toBeTruthy();
+      expect(mapProps.current.selectedTargetId).toBe('M 13');
+      expect(mapProps.current.center).toEqual({ ra: 250.4, dec: 36.5 });
+    } finally {
+      sharedTarget.current = '';
+      libraryTargetsFake.length = 0;
+    }
   });
 });
 
@@ -449,9 +462,9 @@ describe('Planetarium sky pick of a library target', () => {
     libraryTargetsFake.splice(0, libraryTargetsFake.length, { id: 'M 31', ra: 10.7, dec: 41.3 });
     renderPlanetarium();
     await waitFor(() => expect(mapProps.current.onSelectSource).toBeDefined());
-    expect(screen.getByTestId('planetarium-drill-track').getAttribute('data-level')).toBe('list');
+    expect(screen.getByTestId('star-browser-track').getAttribute('data-level')).toBe('list');
     act(() => mapProps.current.onSelectSource(pick));
-    await waitFor(() => expect(screen.getByTestId('planetarium-drill-track').getAttribute('data-level')).toBe('stars'));
+    await waitFor(() => expect(screen.getByTestId('star-browser-track').getAttribute('data-level')).toBe('stars'));
     libraryTargetsFake.length = 0;
   });
 
@@ -460,6 +473,6 @@ describe('Planetarium sky pick of a library target', () => {
     renderPlanetarium();
     await waitFor(() => expect(mapProps.current.onSelectSource).toBeDefined());
     act(() => mapProps.current.onSelectSource(pick));
-    expect(screen.getByTestId('planetarium-drill-track').getAttribute('data-level')).toBe('list');
+    expect(screen.getByTestId('star-browser-track').getAttribute('data-level')).toBe('list');
   });
 });

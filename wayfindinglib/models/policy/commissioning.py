@@ -14,7 +14,7 @@ subsystem, a `CommissioningRun` is written once at drill completion and
 never revised. A drill re-run produces a new record, so a superseded
 result remains visible rather than being overwritten. Carries no
 reference to
-an observation or a package: a commissioning run may occur on a night
+an observation or a schedule: a commissioning run may occur on a night
 with neither.
 
 `criterion` on each `CommissioningObservation` names the gate criterion

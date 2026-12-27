@@ -12,7 +12,7 @@ let appReady = true;
 let currentTelescope: Record<string, unknown> = {};
 
 vi.mock('../../common/utils/emitToast', () => ({ emitToast: (...args: unknown[]) => toastMock(...args) }));
-vi.mock('../../common/utils/appBootReadiness', () => ({ isAppReady: () => appReady }));
+vi.mock('../../common/utils/appBootReadiness', () => ({ isAppReady: () => appReady, useIsAppReady: () => appReady }));
 vi.mock('../../common/context/AstrometricsContext', () => ({
     useAstrometrics: () => ({ telescope: currentTelescope, connected: true }),
 }));

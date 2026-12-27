@@ -26,7 +26,7 @@ import math
 import os
 import threading
 from collections import OrderedDict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -35,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from astrometricslib._internal.drivers.camera_profile_store import camera_identity, record_name_for_camera
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read_header
+from astrometricslib._internal.drivers.image import timestamp_from_header
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.storage import library_files
 from astrometricslib.models.tuned_parameter import (
@@ -868,6 +869,11 @@ class CalibrationLibrary(BaseModel):
     # ``frames`` (each file's size and last-change time when it was read).
     flat_measurements: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
+    # When each frame was taken, in seconds since 1970, by file path; `None`
+    # for a frame whose header gives no time. It is read with the header when
+    # a frame is filed, so a listing opens no file.
+    frame_times: dict[str, float | None] = Field(default_factory=dict)
+
     # Internal config state, excluded from serialization
     app_config: Any = Field(default=None, exclude=True)
     _lock: threading.RLock = PrivateAttr(default_factory=threading.RLock)
@@ -907,9 +913,15 @@ class CalibrationLibrary(BaseModel):
             logger.exception("Could not load calibration_frames.json")
 
     def save_library(self) -> None:
-        """Save calibration library."""
+        """Save calibration library.
+
+        Frames filed before their times were kept get them first, so the old
+        headers are read once, by the first run that changes the library.
+        """
         if not self.app_config:
             return
+        for path in self._listed_paths():
+            self.frame_time(path)
 
         try:
             with self._lock:
@@ -919,6 +931,32 @@ class CalibrationLibrary(BaseModel):
                     json.dump(self.serialize(), file_obj, indent=4)
         except OSError, ValueError, TypeError:
             logger.exception("Could not save calibration_frames.json")
+
+    def _listed_paths(self) -> list[str]:
+        """List every frame the library files.
+
+        Returns
+        -------
+        paths : `list` [`str`]
+            Darks, biases and flats.
+        """
+
+        def walk(node: Any) -> Iterator[str]:
+            """Give the paths under one level of an index.
+
+            Yields
+            ------
+            path : `str`
+                One frame.
+            """
+            if isinstance(node, dict):
+                for child in node.values():
+                    yield from walk(child)
+            elif isinstance(node, list):
+                yield from node
+
+        with self._lock:
+            return [*walk(self.dark_frames), *walk(self.bias_frames), *walk(self.flat_frames)]
 
     def serialize(self) -> dict[str, Any]:
         """Serialize this calibration library to a plain dict.
@@ -1025,6 +1063,7 @@ class CalibrationLibrary(BaseModel):
                 exposure_time = str(header_info.get("EXPTIME", "30.0"))
 
                 with self._lock:
+                    self.frame_times[image_file] = timestamp_from_header(header_info)
                     camera_slots = self.dark_frames.setdefault(camera, {})
                     frames = camera_slots.setdefault(iso_speed, {}).setdefault(exposure_time, [])
                     if image_file not in frames:
@@ -1064,6 +1103,7 @@ class CalibrationLibrary(BaseModel):
                 )
 
                 with self._lock:
+                    self.frame_times[image_file] = timestamp_from_header(header_info)
                     camera_slots = self.bias_frames.setdefault(camera, {})
                     frames = camera_slots.setdefault(iso_speed, [])
                     if image_file not in frames:
@@ -1109,6 +1149,7 @@ class CalibrationLibrary(BaseModel):
                 )
 
                 with self._lock:
+                    self.frame_times[image_file] = timestamp_from_header(header_info)
                     filter_slots = (
                         self.flat_frames
                         .setdefault(telescope, {})
@@ -1864,8 +1905,38 @@ class CalibrationLibrary(BaseModel):
             self.darks_kept_by_hand = [path for path in self.darks_kept_by_hand if path not in gone]
             for path in gone:
                 self.dark_defect_verdicts.pop(path, None)
+                self.frame_times.pop(path, None)
             for subject_id in subject_ids:
                 self.measurement_stamps.pop(subject_id, None)
+
+    def frame_time(self, path: str) -> float | None:
+        """Say when a filed frame was taken.
+
+        A frame filed before times were kept has its header read here, once.
+        The answer is stored with the next save of the library.
+
+        Parameters
+        ----------
+        path : `str`
+            A frame the library lists.
+
+        Returns
+        -------
+        taken : `float` or `None`
+            Seconds since 1970, or `None` when the header gives no time or
+            the file cannot be read.
+        """
+        with self._lock:
+            if path in self.frame_times:
+                return self.frame_times[path]
+        try:
+            taken = timestamp_from_header(fits.getheader(path, memmap=False))
+        except FITS_READ_ERRORS:
+            # A file that cannot be read now is tried again next time.
+            return None
+        with self._lock:
+            self.frame_times[path] = taken
+        return taken
 
     def without_omitted_darks(self, paths: Iterable[str]) -> list[str]:
         """Drop the darks the defect job marked ``omit``.
@@ -2075,15 +2146,17 @@ class CalibrationLibrary(BaseModel):
 
 # Names a flat's filter may be filed under. Flat folders and FITS headers use
 # older and newer names for the same filter, so a lookup for one name must
-# also find the others. A frame with no filter counts as luminance.
+# also find the others. No filter and Luminance are different things: a
+# Luminance filter blocks infrared and ultraviolet light, so its flat does
+# not fit a picture taken with none.
 FLAT_FILTER_ALIASES: dict[str, list[str]] = {
-    "L": ["Luminance", "L", "None", "NONE", ""],
-    "Luminance": ["Luminance", "L", "None", "NONE", ""],
+    "L": ["Luminance", "L"],
+    "Luminance": ["Luminance", "L"],
     "SPEC": ["Star Analyzer 200", "SPEC", "SA200"],
     "Star Analyzer 200": ["Star Analyzer 200", "SPEC", "SA200"],
-    "None": ["None", "NONE", "", "Luminance", "L"],
-    "NONE": ["None", "NONE", "", "Luminance", "L"],
-    "": ["None", "NONE", "", "Luminance", "L"],
+    "None": ["None", "NONE", ""],
+    "NONE": ["None", "NONE", ""],
+    "": ["None", "NONE", ""],
 }
 
 

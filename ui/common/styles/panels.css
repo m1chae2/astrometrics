@@ -175,6 +175,25 @@
     overflow: visible;
 }
 
+.parameter__unit {
+    color: var(--text-muted);
+    font-size: var(--compact-font-size);
+}
+
+/* A field with its label above it, as wide as its control. */
+.parameter--stacked {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    width: auto;
+}
+
+.parameter--stacked .parameter__label {
+    width: auto;
+    padding-right: 0;
+    text-align: left;
+}
+
 .vertical-divider {
     width: 1px;
     background-color: var(--grey-light);
@@ -534,11 +553,6 @@
     color: var(--white);
     min-width: 20px;
     text-align: right;
-}
-
-.dither-settings__container {
-    display: flex;
-    flex-direction: column;
 }
 
 .target-details__container {

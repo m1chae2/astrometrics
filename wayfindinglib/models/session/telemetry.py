@@ -194,7 +194,7 @@ class LiveGuidingStatus(BaseModel):
     stats: GuidingStats = Field(default_factory=GuidingStats, alias="stats")
     history: list[GuidingSample] = Field(default_factory=list, alias="history")
     exposure_s: float = Field(default=1.0, alias="exposure_s")
-    gain: float = Field(default=0.0, alias="gain")
+    gain: float | None = Field(default=None, alias="gain")
 
 
 class PointingModel(BaseModel):

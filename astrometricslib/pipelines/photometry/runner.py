@@ -27,7 +27,6 @@ import numpy as np
 
 from astrometricslib._internal.drivers.fits_access import read_header
 from astrometricslib.foundation.config import get_configuration
-from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_abandonment import RunAbandonedError
@@ -91,6 +90,7 @@ from astrometricslib.pipelines.pipeline_base import (
     run_pipeline,
 )
 from astrometricslib.pipelines.shared.frame_orientation import read_stack_orientation
+from astrometricslib.pipelines.shared.quality.frame_selection import filter_matches
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.stack_entries import newest_stack_path, stack_entry_for_path
 from astrometricslib.pipelines.shared.star_recording import (
@@ -351,10 +351,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
             if not filter_type:
                 image_paths.append(frame.path)
                 photometry_frames.append(frame)
-            elif frame.capture.filter.name == filter_type.upper() or (
-                filter_type.upper() in ["L", "LUMINANCE"]
-                and frame.capture.filter in (FilterType.L, FilterType.NONE)
-            ):
+            elif filter_matches(frame.capture.filter, filter_type):
                 image_paths.append(frame.path)
                 photometry_frames.append(frame)
 

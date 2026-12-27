@@ -9,7 +9,7 @@ Gaia stars the Planetarium draws faint stars from: the ``deep_catalog`` of an
 answer says how much is installed, `predict_deep_catalog` guesses its finished
 size from a sample and `record_deep_catalog` downloads it. Each method is a
 thin wrapper of one owner function in
-`wayfindinglib.tasks.planning_tasks.catalog_answers`.
+`wayfindinglib.observation.planning.catalog_answers`.
 """
 
 from astrometricslib.arguments import Page
@@ -20,7 +20,7 @@ from wayfindinglib.models.planning.deep_catalog import (
 )
 from wayfindinglib.models.planning.sky_catalogs import CatalogDriverInfo
 from wayfindinglib.models.planning.sky_source import SourceQueryResult
-from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
+from wayfindinglib.observation.planning.planning_context import PlanningContext
 
 __all__ = ["PlannerCatalogs"]
 
@@ -41,7 +41,7 @@ class PlannerCatalogs:
         """List the registered online catalog drivers.
 
         Owner:
-            wayfindinglib.tasks.planning_tasks.catalog_answers.query_catalogs
+            wayfindinglib.observation.planning.catalog_answers.query_catalogs
 
         Parameters
         ----------
@@ -55,7 +55,7 @@ class PlannerCatalogs:
         drivers : `Page` [`CatalogDriverInfo`]
             One entry for every registered online catalog driver.
         """
-        from wayfindinglib.tasks.planning_tasks.catalog_answers import query_catalogs
+        from wayfindinglib.observation.planning.catalog_answers import query_catalogs
 
         return query_catalogs(self._context, limit, offset)
 
@@ -80,7 +80,7 @@ class PlannerCatalogs:
         detections are never listed.
 
         Owner:
-            wayfindinglib.tasks.planning_tasks.catalog_answers.query_sources
+            wayfindinglib.observation.planning.catalog_answers.query_sources
 
         Parameters
         ----------
@@ -125,7 +125,7 @@ class PlannerCatalogs:
         ``"catalogs"`` and ``catalog_drivers`` do not come together, or a
         star limit is given with no stars asked for.
         """
-        from wayfindinglib.tasks.planning_tasks.catalog_answers import query_sources
+        from wayfindinglib.observation.planning.catalog_answers import query_sources
 
         return query_sources(
             self._context,
@@ -157,7 +157,7 @@ class PlannerCatalogs:
         a job.
 
         Owner:
-            wayfindinglib.tasks.planning_tasks.catalog_answers.predict_deep_catalog
+            wayfindinglib.observation.planning.catalog_answers.predict_deep_catalog
 
         Parameters
         ----------
@@ -177,7 +177,7 @@ class PlannerCatalogs:
         estimate : `DeepCatalogEstimate`
             The guessed star count and size, with the spread of the sample.
         """
-        from wayfindinglib.tasks.planning_tasks.catalog_answers import predict_deep_catalog
+        from wayfindinglib.observation.planning.catalog_answers import predict_deep_catalog
 
         return predict_deep_catalog(
             healpix_level, magnitude_max, sample_count, query_timeout_s, request_delay_s
@@ -202,7 +202,7 @@ class PlannerCatalogs:
         run is recorded as a job.
 
         Owner:
-            wayfindinglib.tasks.planning_tasks.catalog_answers.record_deep_catalog
+            wayfindinglib.observation.planning.catalog_answers.record_deep_catalog
 
         Parameters
         ----------
@@ -227,7 +227,7 @@ class PlannerCatalogs:
             The chunks asked for, downloaded and failed, the stars added, the
             time taken and whether it stopped early.
         """
-        from wayfindinglib.tasks.planning_tasks.catalog_answers import record_deep_catalog
+        from wayfindinglib.observation.planning.catalog_answers import record_deep_catalog
 
         return record_deep_catalog(
             self._context,

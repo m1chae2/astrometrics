@@ -4,8 +4,8 @@ import math
 
 import pytest
 
-from wayfindinglib.analytics.guiding_spectrum import analyze_guiding_telemetry
-from wayfindinglib.analytics.pointing_model import fit_pointing_model
+from wayfindinglib.observatory.performance.guiding.guiding_spectrum import analyze_guiding_telemetry
+from wayfindinglib.observatory.performance.pointing.pointing_model import fit_pointing_model
 
 
 def test_fit_pointing_model_insufficient_points() -> None:
@@ -26,7 +26,7 @@ def test_fit_pointing_model_insufficient_points() -> None:
             "delta_dec_arcsec": -2.0,
         },
     ]
-    model = fit_pointing_model(attempts, latitude_deg=45.0, longitude_deg=-111.0)
+    model = fit_pointing_model(attempts, latitude_deg=40.0, longitude_deg=-105.0)
     assert model.confidence == "insufficient_data"
     assert model.sample_count == 2
     assert model.improvement_pct == pytest.approx(0.0)

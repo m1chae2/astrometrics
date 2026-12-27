@@ -97,19 +97,24 @@ from astrometricslib.models.wavelength_scale import (
 )
 from backend.public_interface import DISPLAYS, ROUTES, RPC_METHODS, UI_EVENTS
 from backend.services.data.delete_answer import DeleteAnswer, DeleteCount, DeleteFailure
+from backend.services.data.image_quality import ImageQuality
 from backend.services.data.image_service import TargetPicture, ViewerImage
 from backend.services.data.offline_catalog_status import OfflineCatalogEntry, OfflineCatalogReport
 from backend.services.data.star_transfer import StarTransfer
-from backend.services.data.target_service import ListedFile, ListedStack, TargetFileList
+from backend.services.data.target_service import ListedFile, ListedStack, TargetFileList, TargetLookup
 from backend.services.data.target_transfer import SetAsideFrameTransfer, TargetTransfer
 from backend.services.infrastructure.system_status_service import (
     FrameCopyPulse,
     IndiStatus,
     ProcessingJobPulse,
+    SystemAlert,
     SystemHealth,
-    SystemPulse,
     TelescopePulse,
 )
+from backend.services.observatory.cloud_forecast import CloudForecast
+from backend.services.observatory.guiding_judgment import GuidingVerdict
+from backend.services.observatory.plan_views import Observation, ObservationSchedule
+from backend.services.observatory.session_rules import SessionActions, SessionExposure, SessionState
 from backend.services.processing.calibration_service import CalibrationQueryResult
 from backend.services.processing.job_history_service import JobQueryResult
 from backend.services.processing.stack_review_service import PreviewRemakeResult, StackReviewStart
@@ -119,8 +124,7 @@ from wayfindinglib.models.equipment_and_site.camera_noise import CameraNoiseSett
 from wayfindinglib.models.equipment_and_site.equipment_limits import EquipmentLimits
 from wayfindinglib.models.equipment_and_site.performance_envelope import TrackingRiskMap
 from wayfindinglib.models.planning.framing import MosaicPanel, SkyCorner
-from wayfindinglib.models.planning.observation import ExposureRequest, Observation
-from wayfindinglib.models.planning.observation_package import ObservationPackage
+from wayfindinglib.models.planning.observation import ExposureRequest
 from wayfindinglib.models.planning.sky_source import SkySource
 from wayfindinglib.models.planning.visibility import (
     MeridianCrossing,
@@ -600,8 +604,12 @@ def render_types() -> str:
         generate_interface(FrameStatus, "FrameStatus"),
         generate_interface(FrameStatusReport, "FrameStatusReport"),
         generate_interface(TelescopePulse, "TelescopePulse"),
+        generate_interface(GuidingVerdict, "GuidingVerdict"),
         generate_interface(ProcessingJobPulse, "ProcessingJobPulse"),
-        generate_interface(SystemPulse, "SystemPulse"),
+        generate_interface(SystemAlert, "SystemAlert"),
+        generate_interface(SessionExposure, "SessionExposure"),
+        generate_interface(SessionActions, "SessionActions"),
+        generate_interface(SessionState, "SessionState"),
         generate_interface(GuidingSample, "GuidingSample"),
         generate_interface(AlignmentAttempt, "AlignmentAttempt"),
         generate_interface(PolarAlignmentStatus, "PolarAlignmentStatus"),
@@ -669,7 +677,10 @@ def render_types() -> str:
     interfaces.extend(
         generate_closure(
             [
-                ObservationPackage,
+                ObservationSchedule,
+                CloudForecast,
+                ImageQuality,
+                TargetLookup,
                 Observation,
                 Telescope,
                 ExposureRequest,

@@ -3,7 +3,7 @@
  * Orchestrates application lifecycle, window management, and backend services.
  */
 import { createLastFocusedWindowTracker } from './last_focused_window.js';
-import { app, ipcMain, protocol, BrowserWindow, Notification, Tray, Menu, nativeImage, session, nativeTheme, screen, dialog, powerMonitor, shell } from 'electron';
+import { app, ipcMain, protocol, BrowserWindow, Notification, Tray, Menu, nativeImage, session, nativeTheme, screen, powerMonitor, shell } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import process from 'process';
@@ -17,7 +17,8 @@ import { BackendManager } from './backend_manager.js';
 import { createTrayMenu } from './tray_menu.js';
 import { getPlatform } from './platforms/index.js';
 import { loadWindowState, trackWindowState } from './window_state.js';
-import { backendBaseUrl, backendPort } from './backend_client.js';
+import { backendPort } from './backend_client.js';
+import { askOnSplash, startMessage } from './start_message.js';
 import { startPerfMetrics } from './perf_metrics.js';
 import { checkGpuAtStartup } from './gpu_startup_check.js';
 import { APP_SCHEME_PRIVILEGES, chooseUiSource, createAppProtocolHandler } from './app_protocol.js';
@@ -212,9 +213,6 @@ protocol.registerSchemesAsPrivileged([APP_SCHEME_PRIVILEGES]);
 // ui/common/utils/appBootReadiness.ts); this is just a floor under that.
 const SPLASH_MIN_DURATION_MS = 500;
 
-/** After this long the splash says that the start goes on, so that it does not look stuck. */
-const SPLASH_LONG_START_MS = 15000;
-
 /**
  * Creates and shows the splash window immediately on app launch.
  *
@@ -239,19 +237,6 @@ function createSplashWindow() {
   });
   splashWindow.loadFile(getAppPath('electron', 'splash.html'));
   splashShownAt = Date.now();
-  setTimeout(() => setSplashStatus('The backend is still starting…'), SPLASH_LONG_START_MS);
-}
-
-/**
- * Changes the line of text on the splash window, if it is still open.
- *
- * @param {string} text
- */
-function setSplashStatus(text) {
-  if (!splashWindow || splashWindow.isDestroyed()) return;
-  splashWindow.webContents
-    .executeJavaScript(`document.getElementById('status').textContent = ${JSON.stringify(text)};`)
-    .catch((err) => log.debug('Could not change the splash text:', err));
 }
 
 /**
@@ -311,30 +296,23 @@ async function openMainWindowWhenBackendIsWarm() {
   isOpeningMainWindow = true;
   let isWarm = await backendManager.waitUntilWarm();
   // A backend that is missing or dead cannot be fixed by opening the window
-  // anyway, so say so and offer a retry instead of showing an empty app. One that
-  // is only slow to start is not an error: offer to keep waiting.
-  while (!isWarm && ['unreachable', 'exited', 'starting'].includes(backendManager.warmUpFailureReason)) {
-    const isStarting = backendManager.warmUpFailureReason === 'starting';
-    if (splashWindow && !splashWindow.isDestroyed()) splashWindow.hide();
-    const { response } = await dialog.showMessageBox({
-      type: isStarting ? 'info' : 'error',
-      title: isStarting ? 'Astrometrics backend still starting' : 'Astrometrics backend not running',
-      message: isStarting
-        ? 'The Astrometrics backend is still starting.'
-        : 'The Astrometrics backend is not running.',
-      detail: isStarting
-        ? 'This is much longer than usual. You can keep waiting, or quit and start again.'
-        : `Nothing answered on ${backendBaseUrl()}. ${platform.backendStartAdvice(app.isPackaged)}`,
-      buttons: [isStarting ? 'Keep waiting' : 'Retry', 'Quit'],
-      defaultId: 0,
-      cancelId: 1,
-    });
-    if (response !== 0) {
+  // anyway, so say so instead of showing an empty app. One that is only slow to
+  // start is not an error: offer to keep waiting.
+  let message = isWarm ? null : startMessage(backendManager.warmUpFailureReason);
+  while (message) {
+    if (!splashWindow || splashWindow.isDestroyed()) createSplashWindow();
+    const choice = await askOnSplash(splashWindow, message);
+    if (choice === 'quit') {
       app.quit();
       return;
     }
-    if (splashWindow && !splashWindow.isDestroyed()) splashWindow.show();
+    if (choice === 'logs') {
+      // The folder of this program's own log also holds the backend's, in "run".
+      await shell.openPath(path.dirname(log.transports.file.getFile().path));
+      continue;
+    }
     isWarm = await backendManager.waitUntilWarm();
+    message = isWarm ? null : startMessage(backendManager.warmUpFailureReason);
   }
   createMainWindow();
 }

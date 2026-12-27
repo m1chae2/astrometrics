@@ -276,8 +276,10 @@ describe('marker colors', () => {
 
     new TargetOverlay().draw(context as unknown as CanvasRenderingContext2D, projectionContext);
 
-    // The first two strokes are the two markers; the third is the unselected target's label edge.
+    // The first two strokes are the two markers; the names' edges follow, the selected target's in its color.
     expect(strokes.slice(0, 2)).toEqual(['rgb(4, 5, 6)', 'rgb(1, 2, 3)']);
+    expect(strokes.slice(2)).toContain('rgb(4, 5, 6)');
+    expect(context.fillText.mock.calls.map(([name]) => name)).toEqual(['M 81', 'M 82']);
     expect(context.arc).toHaveBeenCalledTimes(1);
   });
 });

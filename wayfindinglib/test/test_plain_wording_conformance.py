@@ -16,9 +16,9 @@ import re
 
 import pytest
 
-from wayfindinglib.analytics.result_quality.session_rules import SESSION_RULES
 from wayfindinglib.models.quality.rule import QualityRule
 from wayfindinglib.models.quality.statements import Confidence, StatementKind
+from wayfindinglib.observatory.performance.nights.session_rules import SESSION_RULES
 from wayfindinglib.test.plain_wording_support import (
     FORECAST_WORDS,
     MAXIMUM_SENTENCES,

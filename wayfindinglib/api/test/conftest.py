@@ -10,11 +10,11 @@ from pathlib import Path
 import pytest
 
 from astrometricslib import AppConfiguration
-from wayfindinglib.analytics import capture_history, night_index
 from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.test.capture_night_helpers import Library
 from wayfindinglib.drivers.butler import DiskButler
-from wayfindinglib.tasks.control_tasks import night_analysis
+from wayfindinglib.observatory.performance.nights import night_analysis
+from wayfindinglib.shared import capture_history, night_index
 
 
 @pytest.fixture
@@ -33,6 +33,7 @@ def observatory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Observatory:
     config.update_config({
         "Wayfinding Library": {"path": str(tmp_path / "wayfinding_library")},
         "Image Library": {"path": str(tmp_path / "science_library")},
+        "Observatory.Location": {"latitude": "39.7392", "longitude": "-104.9903", "elevation": "1600"},
         "Observatory.Telescope": {"models": "Short", "active_telescope": "Short"},
         "Observatory.Telescope.Short": {"focal_length_mm": "400.0", "focal_ratio": "5.0"},
         "Observatory.GuideScope": {"models": "Guide 120", "active_guide_scope": "Guide 120"},

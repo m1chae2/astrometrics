@@ -9,6 +9,8 @@ import os
 import sqlite3
 from typing import Any
 
+from astropy import units as u
+from astropy.coordinates import SkyCoord
 from astropy.io import fits
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -43,7 +45,7 @@ from backend.services.data.target_transfer import (
 )
 from backend.services.error_logging import log_failure
 from backend.services.infrastructure.phone_share import send_file_to_phone
-from backend.services.processing.calibration_service import CalibrationService, light_frame_counts
+from backend.services.processing.calibration_service import CalibrationService
 from backend.services.subject_resolver import SubjectResolver
 
 logger = logging.getLogger(__name__)
@@ -173,6 +175,24 @@ def _check_belongs(path: str, target: Target) -> None:
         )
 
 
+SAME_OBJECT_RADIUS = 1.0 * u.arcmin
+"""A target this close to where a name points is that object under another
+name. Catalogs agree far better than this, and neighbors such as M 42 and M 43
+are several times farther apart."""
+
+
+class TargetLookup(BaseModel):
+    """What a typed name means, before a target is made of it."""
+
+    target_id: str | None = Field(
+        default=None, description="The library target the name means. `None` when there is none."
+    )
+    found: bool = Field(
+        default=False,
+        description="Whether a target can be made from the name alone: its position is known or it moves.",
+    )
+
+
 class TargetService:
     """Thin service layer orchestrating Target CRUD and catalog queries.
 
@@ -290,6 +310,50 @@ class TargetService:
             list(self.astrometrics.config.get_available_cameras()),
             camera_identity,
         )
+
+    def lookup_target(self, name: str) -> TargetLookup:
+        """Say which library target a name means, or whether it is known.
+
+        It writes nothing. A name the library does not have may be looked up
+        in SIMBAD.
+
+        Parameters
+        ----------
+        name : `str`
+            The typed name.
+
+        Returns
+        -------
+        answer : `TargetLookup`
+            The target of that name, common name or position, if any.
+
+        Raises
+        ------
+        InvalidArgumentError
+            If the name is empty.
+        """
+        wanted = (name or "").strip()
+        if not wanted:
+            raise InvalidArgumentError("Required parameter 'name' is missing")
+        targets = self.astrometrics.targets
+        known = targets.get(wanted)
+        if known is not None:
+            return TargetLookup(target_id=known.id, found=True)
+        # A planet or a comet has no fixed position, and needs none.
+        if str(Target(id=wanted)._designation) in ("solar_system", "comet"):
+            return TargetLookup(found=True)
+        place = targets.resolve(wanted)
+        if place is None:
+            return TargetLookup()
+        if place.source == "target":
+            return TargetLookup(target_id=place.target.id, found=True)
+        near = targets.query(
+            near=SkyCoord(place.ra_deg, place.dec_deg, unit="deg"),
+            radius=SAME_OBJECT_RADIUS,
+            order_by="separation",
+            limit=1,
+        )
+        return TargetLookup(target_id=near[0].id if len(near) else None, found=True)
 
     def create_target(
         self, target_id: str | None = None, ra: str | None = None, dec: str | None = None
@@ -535,22 +599,6 @@ class TargetService:
         if token is None and result.outcome == "deleted":
             archive_record_before_delete(library_path, "target", target.id, record)
         return delete_answer(result)
-
-    def get_frame_stats(self, target_id: str) -> dict[str, list[dict[str, Any]]]:
-        """Provide aggregated exposure statistics.
-
-        Totals and counts are grouped by lens/filter specs.
-
-        Returns
-        -------
-        result : `dict`
-            Mapping of grouping keys to lists of statistics dicts;
-            ``{"lights": []}`` if the target is not found.
-        """
-        target = self.astrometrics.targets.get(target_id)
-        if not target:
-            return {"lights": []}
-        return {"lights": light_frame_counts(target, known_configurations(self.astrometrics))}
 
     def get_file_list(self, target_id: str) -> dict:
         """Return a formatted catalog file list with all frame details.

@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { StatusHeader } from '../StatusHeader';
 
@@ -34,59 +34,62 @@ vi.mock('../../common/context/AstrometricsContext', () => ({
 }));
 
 import { useAstrometrics } from '../../common/context/AstrometricsContext';
+import { useStatusData } from '../hooks/useStatusData';
 
 /** Fixed "now" used by every test, as a Unix timestamp in seconds. */
 const NOW_SECONDS = 1_800_000_000;
 
 /**
- * Makes the mocked context return a telescope with the given guiding history.
+ * Makes the mocked context return the telescope status the backend sent.
  *
- * @param guidingHistory - Samples to put in `telescope.guidingHistory`.
+ * @param status - The guiding fields of the status.
  */
-function setGuidingHistory(guidingHistory: Record<string, unknown>[]): void {
-  vi.mocked(useAstrometrics).mockReturnValue({ config: {}, telescope: { guidingHistory } } as any);
+function setGuiding(status: Record<string, unknown>): void {
+  vi.mocked(useAstrometrics).mockReturnValue({ config: {}, telescope: status } as any);
 }
 
+/** The newest sample, which gives the RA and Dec split. */
+const guidingHistory = [{ time: 1, rmsRa: 0.3, rmsDec: 0.4 }];
+
 describe('StatusHeader guiding RMS', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(NOW_SECONDS * 1000);
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  /** The total comes from the newest sample, not an older one. */
-  it('shows the total RMS from the newest sample', () => {
-    setGuidingHistory([
-      { time: NOW_SECONDS - 10, rmsRa: 1.0, rmsDec: 1.0 },
-      { time: NOW_SECONDS - 1, rmsRa: 0.3, rmsDec: 0.4 },
-    ]);
+  /** The number is the backend's total, plain when good. */
+  it('shows the total the backend sent', () => {
+    setGuiding({ guidingHistory, guidingRmsTotal: 0.5, guidingLevel: 'good' });
     render(<StatusHeader />);
-    expect(screen.getByText('GUIDE')).toBeTruthy();
-    expect(screen.getByTestId('guiding-rms-value').textContent).toBe('0.50″');
+    const value = screen.getByTestId('guiding-rms-value');
+    expect(value.textContent).toBe('0.50″');
+    expect(value.className).not.toContain('--high');
+    expect((value.parentElement as HTMLElement).getAttribute('aria-label')).toContain('RA 0.30″ · Dec 0.40″');
   });
 
-  /** No samples means a dash. */
-  it('shows a dash when there are no samples', () => {
-    setGuidingHistory([]);
+  /** Yellow only when the backend says high. */
+  it('marks a high error', () => {
+    setGuiding({ guidingHistory, guidingRmsTotal: 2.5, guidingLevel: 'high' });
+    render(<StatusHeader />);
+    expect(screen.getByTestId('guiding-rms-value').className).toContain('header__telemetry-value--high');
+  });
+
+  /** No total means a dash, whatever old samples are still there. */
+  it('shows a dash when the backend sends no total', () => {
+    setGuiding({ guidingHistory, guidingRmsTotal: null, guidingLevel: null });
     render(<StatusHeader />);
     expect(screen.getByTestId('guiding-rms-value').textContent).toBe('—');
   });
 
-  /** A sample older than 60 seconds is treated as a stopped guider. */
-  it('shows a dash when the newest sample is older than 60 seconds', () => {
-    setGuidingHistory([{ time: NOW_SECONDS - 61, rmsRa: 0.3, rmsDec: 0.4 }]);
+  /** After the devices disconnect, the number goes and the header says why. */
+  it('drops the number and says Not connected once the telescope disconnects', () => {
+    vi.mocked(useStatusData).mockReturnValueOnce({
+      telemetry: { altitude: '-', azimuth: '-', temperature: '-', humidity: '-', ra: '-', dec: '-' },
+      connected: true,
+      trackingStatus: 'Unknown',
+      telescopeConnection: false,
+      selectedMode: 'Image Viewer',
+      chooseMode: vi.fn(),
+    });
+    setGuiding({ guidingHistory, guidingRmsTotal: 0.5 });
     render(<StatusHeader />);
     expect(screen.getByTestId('guiding-rms-value').textContent).toBe('—');
-  });
-
-  /** The accessible name splits the total into its RA and Dec parts. */
-  it('shows the RA and Dec split in the accessible name', () => {
-    setGuidingHistory([{ time: NOW_SECONDS - 1, rmsRa: 0.32, rmsDec: 0.21 }]);
-    render(<StatusHeader />);
-    const item = screen.getByTestId('guiding-rms-value').parentElement as HTMLElement;
-    expect(item.getAttribute('aria-label')).toContain('RA 0.32″ · Dec 0.21″');
+    expect(screen.getByText('Not connected')).toBeTruthy();
+    expect(screen.queryByText('Unknown')).toBeNull();
   });
 });

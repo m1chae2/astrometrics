@@ -159,7 +159,7 @@
 .info-button__text {
     /* Drawn on the page body and placed by InfoButton, so no panel clips it. */
     position: fixed;
-    z-index: 1000;
+    z-index: var(--z-popover);
     width: max-content;
     max-width: 260px;
     padding: var(--space-2) var(--space-3);

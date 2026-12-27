@@ -165,3 +165,41 @@ export function projectAltAz(
 ): ScreenProjection {
   return createAltAzProjector(centerAlt, centerAz, fov, width, height)(alt, az);
 }
+
+/**
+ * Finds the place in the sky under a point of the map: the reverse of {@link projectAltAz}.
+ *
+ * @param {{ x: number; y: number }} point - The point on the canvas, in pixels.
+ * @param {number} centerAlt - Viewport center altitude in degrees.
+ * @param {number} centerAz - Viewport center azimuth in degrees.
+ * @param {number} fov - Field of view in degrees.
+ * @param {number} width - Viewport canvas width in pixels.
+ * @param {number} height - Viewport canvas height in pixels.
+ * @returns {{ alt: number; az: number }} Altitude and azimuth (0 to 360) in degrees.
+ */
+export function unprojectAltAz(
+  point: { x: number; y: number },
+  centerAlt: number,
+  centerAz: number,
+  fov: number,
+  width: number,
+  height: number,
+): { alt: number; az: number } {
+  const radToDeg = 180.0 / Math.PI;
+  const unit = pixelsPerDegree(width, height, fov) * radToDeg;
+  const x = (point.x - width / 2) / unit;
+  const y = (height / 2 - point.y) / unit;
+  const radius = Math.hypot(x, y);
+  if (radius === 0) return { alt: centerAlt, az: ((centerAz % 360) + 360) % 360 };
+  const alt0Rad = centerAlt / radToDeg;
+  const angle = 2 * Math.atan(radius / 2);
+  const sinAlt = Math.cos(angle) * Math.sin(alt0Rad) + (y * Math.sin(angle) * Math.cos(alt0Rad)) / radius;
+  const deltaAzimuth = Math.atan2(
+    x * Math.sin(angle),
+    radius * Math.cos(alt0Rad) * Math.cos(angle) - y * Math.sin(alt0Rad) * Math.sin(angle),
+  );
+  return {
+    alt: Math.asin(Math.max(-1, Math.min(1, sinAlt))) * radToDeg,
+    az: (((centerAz + deltaAzimuth * radToDeg) % 360) + 360) % 360,
+  };
+}

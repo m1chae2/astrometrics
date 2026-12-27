@@ -10,16 +10,13 @@ GuideStep then), and those are not guiding. Only when PHD2 cannot be reached
 (it is not running, or KStars/Ekos guides with its own guider) does the
 driver read the mount's guide pulses instead, through the ``internal``
 driver.
-
-PHD2 runs its own guiding loop, so this driver refuses `run_cycle`.
 """
 
 import logging
 
-from astrometricslib.exceptions import ConflictError
-from wayfindinglib.drivers.interfaces.guiding_driver import GuideCommands, GuidingDriver, GuidingReading
+from wayfindinglib.drivers.interfaces.guiding_driver import GuidingDriver, GuidingReading
 from wayfindinglib.drivers.phd2.phd2_guiding_service import PHD2GuidingService
-from wayfindinglib.models.session.telemetry import GuidingSample, GuidingSampleSource
+from wayfindinglib.models.session.telemetry import GuidingSampleSource
 
 __all__ = ["Phd2GuidingDriver"]
 
@@ -65,6 +62,20 @@ class Phd2GuidingDriver(GuidingDriver):
         Raises `ExternalServiceError` if PHD2 refuses or does not answer.
         """
         return self._phd2.stop_guiding()
+
+    def guiding_state(self) -> str | None:
+        """Say what the guider is doing.
+
+        Returns
+        -------
+        state : `str` or `None`
+            PHD2's state (`GuideStateTracker.state`), ``""`` when PHD2 is
+            reachable and does not guide, or `None` when it cannot be reached,
+            so nothing is known.
+        """
+        if not self._phd2.is_reachable():
+            return None
+        return self._phd2.guiding_state() or ""
 
     async def connect(self) -> bool:
         """Start reading PHD2's events in the background.
@@ -130,15 +141,3 @@ class Phd2GuidingDriver(GuidingDriver):
         if self._phd2.is_reachable():
             return GuidingReading(samples=[], source=None)
         return fallback_reading
-
-    async def run_cycle(
-        self, exposure_s: float, gain: float | None, commands: GuideCommands
-    ) -> GuidingSample | None:
-        """Refuse: PHD2 runs its own guiding loop.
-
-        Raises
-        ------
-        ConflictError
-            Always.
-        """
-        raise ConflictError("PHD2 runs its own guiding loop. Start guiding in PHD2.")

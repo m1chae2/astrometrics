@@ -421,6 +421,14 @@ LIBRARY_CLAIM_RESOURCE = "library_writer"
 _library_claims: dict[str, filelock.FileLock] = {}
 _library_claims_guard = threading.Lock()
 
+_temporary_claims: set[str] = set()
+"""Claims a job took, to be given back when the last job ends."""
+
+_claim_scopes: dict[str, int] = {}
+"""The jobs running now, by claim file."""
+
+_IN_CLAIM_SCOPE: contextvars.ContextVar[bool] = contextvars.ContextVar("library_claim_scope", default=False)
+
 
 def _library_claim_path() -> str:
     """Give the path of the lock file that stands for the library claim.
@@ -530,12 +538,46 @@ def _release_library_claims() -> None:
 atexit.register(_release_library_claims)
 
 
+@contextlib.contextmanager
+def claim_scope() -> Generator[None]:
+    """Give back a claim taken inside, once the last such scope ends.
+
+    A job's writes need the claim, but a program that stays open after a job,
+    such as an AI session's server, must not keep the library from the app. A
+    claim that was held before, or that is asked for again from outside a
+    scope, is kept until the process ends.
+
+    Yields
+    ------
+    nothing : `None`
+        While the job runs.
+    """
+    lock_path = _library_claim_path()
+    token = _IN_CLAIM_SCOPE.set(True)
+    with _library_claims_guard:
+        _claim_scopes[lock_path] = _claim_scopes.get(lock_path, 0) + 1
+    try:
+        yield
+    finally:
+        _IN_CLAIM_SCOPE.reset(token)
+        with _library_claims_guard:
+            _claim_scopes[lock_path] -= 1
+            if not _claim_scopes[lock_path] and lock_path in _temporary_claims:
+                _temporary_claims.discard(lock_path)
+                lock = _library_claims.pop(lock_path, None)
+                if lock is not None:
+                    _remove_holder_file(_holder_file_path(lock_path))
+                    with contextlib.suppress(Exception):
+                        lock.release()
+
+
 def claim_library() -> None:
     """Claim the right to write the library, or refuse if it is taken.
 
     The first call in a process takes the claim and later calls return at
-    once. The process keeps the claim until it exits. A process whose parent
-    holds the claim may write without claiming.
+    once. The process keeps the claim until it exits, except one a job took
+    (`claim_scope`). A process whose parent holds the claim may write without
+    claiming.
 
     Raises
     ------
@@ -546,6 +588,8 @@ def claim_library() -> None:
     lock_path = _library_claim_path()
     with _library_claims_guard:
         if lock_path in _library_claims:
+            if not _IN_CLAIM_SCOPE.get():
+                _temporary_claims.discard(lock_path)
             return
         lock = filelock.FileLock(lock_path, timeout=0, is_singleton=False, thread_local=False)
         try:
@@ -563,4 +607,6 @@ def claim_library() -> None:
                 details={"holder_process_id": holder["process_id"], "holder_command": holder["command"]},
             ) from claim_held
         _library_claims[lock_path] = lock
+        if _IN_CLAIM_SCOPE.get():
+            _temporary_claims.add(lock_path)
     _write_holder_file(lock_path, _command_line_of_this_process())

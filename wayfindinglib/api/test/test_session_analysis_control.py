@@ -18,8 +18,8 @@ from wayfindinglib.api.test.guiding_night_helpers import (
     record_guiding_night,
 )
 from wayfindinglib.models.quality.statements import StatementKind
-from wayfindinglib.tasks.control_tasks import night_analysis
-from wayfindinglib.tasks.control_tasks.performance_envelope_tasks import get_performance_envelope
+from wayfindinglib.observatory.performance.nights import night_analysis
+from wayfindinglib.observatory.performance.nights.performance_envelope_tasks import get_performance_envelope
 
 
 def test_an_unknown_night_gives_none(observatory: Observatory) -> None:

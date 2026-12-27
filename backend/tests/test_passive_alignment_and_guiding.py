@@ -1,6 +1,8 @@
 """Tests for passive INDI alignment sync logging and PHD2 guiding ingestion."""
 
+import time
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -344,3 +346,120 @@ def test_indi_interface_polar_alignment_and_paa_points() -> None:
     assert drained["status"] == "aligned"
     assert drained["alt_error_arcsec"] == pytest.approx(45.0)
     assert drained["az_error_arcsec"] == pytest.approx(-30.0)
+
+
+def _interface() -> Any:
+    """Build an interface that is connected to nothing.
+
+    Returns
+    -------
+    interface : `IndiInterface`
+        The interface.
+    """
+    from wayfindinglib.drivers.indi_interface import IndiInterface
+
+    config = MagicMock()
+    config.get_telescope_hostname.return_value = "localhost"
+    config.get_indi_host.return_value = "localhost"
+    config.get_indi_port.return_value = 7624
+    return IndiInterface(config)
+
+
+def _switch(chosen: str) -> MagicMock:
+    """Build an ``ON_COORD_SET`` update with one mode on.
+
+    Returns
+    -------
+    vector : `MagicMock`
+        The switch property.
+    """
+    item = MagicMock(getName=MagicMock(return_value=chosen), getState=MagicMock(return_value=1))
+    vector = MagicMock(getName=MagicMock(return_value="ON_COORD_SET"))
+    vector.__iter__.return_value = [item]
+    return vector
+
+
+def _text(**elements: str) -> list[SimpleNamespace]:
+    """Build a text property as a list of named elements.
+
+    Returns
+    -------
+    vector : `list`
+        The elements.
+    """
+    return [SimpleNamespace(name=name, text=text) for name, text in elements.items()]
+
+
+def test_a_sync_followed_at_once_by_a_slew_is_still_recorded() -> None:
+    """Ekos slews 30 ms after its sync, before any reading of the position."""
+    interface = _interface()
+    interface._last_mount_ra, interface._last_mount_dec = 3.0, 24.0
+    interface.on_external_record = MagicMock()
+
+    interface.newSwitch(_switch("SYNC"))
+    interface.newSwitch(_switch("SLEW"))
+    interface.newSwitch(_switch("TRACK"))
+
+    (record,) = interface.drain_external_syncs()
+    assert record["status"] == "idle"
+    assert record["pointing_error_arcsec"] is None
+    assert record["delta_ra_arcsec"] is None
+    interface.on_external_record.assert_called_once()
+
+
+def test_this_apps_own_sync_is_not_recorded_again() -> None:
+    """A sync this app sent gets no second, unmeasured record."""
+    interface = _interface()
+    interface._own_sync_at = time.monotonic()
+
+    interface.newSwitch(_switch("SYNC"))
+    interface.newSwitch(_switch("SLEW"))
+
+    assert interface.drain_external_syncs() == []
+
+
+def test_the_target_name_comes_from_a_single_header_keyword() -> None:
+    """Current INDI sends one keyword at a time; only OBJECT is the name."""
+    interface = _interface()
+
+    interface._extract_target_from_text_property(
+        _text(KEYWORD_NAME="OBJECT", KEYWORD_VALUE="M 15", KEYWORD_COMMENT="")
+    )
+    interface._extract_target_from_text_property(
+        _text(KEYWORD_NAME="OBSERVER", KEYWORD_VALUE="Somebody", KEYWORD_COMMENT="")
+    )
+
+    assert interface.status["TARGET_NAME"] == "M 15"
+
+
+def test_a_target_name_is_dropped_once_the_mount_has_moved_away() -> None:
+    """A poll of the same old header must not bring the name back."""
+    interface = _interface()
+    header = _text(KEYWORD_NAME="OBJECT", KEYWORD_VALUE="M 15")
+    interface._extract_target_from_text_property(header)
+
+    interface._drop_target_left_behind(21.5, 12.17)
+    interface._drop_target_left_behind(21.51, 12.2)
+    assert interface.status["TARGET_NAME"] == "M 15"
+    interface._drop_target_left_behind(3.79, 24.1)
+    interface._extract_target_from_text_property(header, fresh=False)
+    assert interface.status["TARGET_NAME"] is None
+    interface._extract_target_from_text_property(header)
+    assert interface.status["TARGET_NAME"] == "M 15"
+
+
+def test_the_position_decides_over_a_name_far_from_it() -> None:
+    """A library name far from the mount is replaced by what is there."""
+    from astropy.coordinates import SkyCoord
+
+    from backend.services.observatory.telescope_service import TelescopeService
+
+    service = TelescopeService(MagicMock())
+    targets = MagicMock()
+    targets.get.return_value = SimpleNamespace(sky=SkyCoord(250.4, 36.46, unit="deg"))
+    service._target_service = SimpleNamespace(astrometrics=SimpleNamespace(targets=targets))
+
+    assert service._position_disagrees("M 13", "03h 47m 00s", "+24° 07′ 00″") is True
+    assert service._position_disagrees("M 13", "16h 41m 40s", "+36° 27′ 00″") is False
+    targets.get.return_value = None
+    assert service._position_disagrees("Comet", "03h 47m 00s", "+24° 07′ 00″") is False

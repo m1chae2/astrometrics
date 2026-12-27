@@ -49,7 +49,7 @@ The panel has two tabs, Analysis and Data.
 | Analysis tab, Recent Jobs | Lists earlier jobs for the target. Click a job to read its log. × dismisses the job after confirmation |
 | Data tab, Stack | Appears when the target has more than one stack. A choice shows that stack and sets the File Browser filters to match |
 | Data tab, Final Stack and Spectral Stack | One row for each stack that exists. Header Info opens its header. View shows it in the FITS Viewer. Below each row, a summary gives how many frames were stacked, the frames set aside or left out and why, and any warnings. For an older stack that has no list of the frames left out, the summary says so, and stacking the target again adds the list. Compare with the previous stack measures the new stack against the one before |
-| Data tab, Suggestion | Appears when the library suggests more exposure for the target. It says how much to add, how much less noisy the image would be, and how much of the noise one more hour removes. The [Observation Manager](observation_manager.md#observations-panel) lists the suggestions for all targets |
+| Data tab, Suggestion | Appears when the library suggests more exposure for the target. It says how much of the noise one more hour removes. "At best" marks a best case: it is not known whether the noise still falls with more exposure. The [Observation Manager](observation_manager.md#observations-panel) lists the suggestions for all targets |
 | Data tab, Frame status timeline | Shows when each frame was taken and whether it was included, flagged or set aside |
 | Data tab, Calibration | Complete when every group of light frames has matching darks, flats and bias. Otherwise Frames missing. Hovering over the chip shows a table of the groups |
 

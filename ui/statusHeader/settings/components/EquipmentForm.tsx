@@ -56,14 +56,6 @@ export const EquipmentForm: React.FC<EquipmentFormProps> = ({
     return (
         <div className="settings__form">
             <h3>Equipment</h3>
-            <div className="settings__help" style={{ marginLeft: 0, marginBottom: '8px' }}>
-                Add and edit the optics, camera/optic pairings, and cameras your
-                observatory uses. Calibration-derived camera fields are shown
-                read-only — they come from running calibration, not hand-editing.
-            </div>
-
-            <h4>Default configuration</h4>
-            <DefaultConfigurationControl />
 
             <div className="settings__divider">
                 <h4>Optics</h4>
@@ -81,6 +73,7 @@ export const EquipmentForm: React.FC<EquipmentFormProps> = ({
 
             <div className="settings__divider">
                 <h4>Setups</h4>
+                <DefaultConfigurationControl />
                 <SettingsCollectionEditor
                     availableSection="Observatory.Setups"
                     availableKey="available"
@@ -111,11 +104,11 @@ export const EquipmentForm: React.FC<EquipmentFormProps> = ({
                         if (rows.length === 0) return null;
                         return (
                             <div className="settings__collection-row__calibration">
-                                <div className="settings__label">Calibration Data (read-only, set by running calibration)</div>
+                                <div className="settings__label">Calibration Data</div>
                                 {rows.map(({ label, parsed }) => (
                                     <div key={label} className="settings__collection-row__calibration-item">
                                         <span>{label}: {String(parsed!.value)}</span>
-                                        <span className="settings__help" style={{ marginLeft: 0 }}>
+                                        <span className="settings__help">
                                             {parsed!.kind}{parsed!.source ? ` — ${parsed!.source}` : ''}
                                         </span>
                                     </div>

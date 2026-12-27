@@ -23,8 +23,10 @@ frames it would get from a script.
 
 import types
 import typing
+from collections.abc import Sequence
 from typing import Any, Union
 
+from astrometricslib import CaptureSetting
 from astrometricslib.arguments import FrameChoice
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from mcp_servers.common.resolvers import SUBJECT_KINDS, SubjectParameter, resolve_subject
@@ -65,12 +67,15 @@ def is_frame_choice(hint: Any) -> bool:
     Returns
     -------
     frame_choice : `bool`
-        `True` when the hint allows exactly the forms of `FrameChoice`.
+        `True` when the hint allows the forms of `FrameChoice`, and nothing
+        else but capture settings. A client of this server sends frames, not
+        settings: `calibration_match` offers its frame filter only.
     """
     if typing.get_origin(hint) not in (Union, types.UnionType):
         return False
     members = {member for member in typing.get_args(hint) if member is not type(None)}
-    return members == set(typing.get_args(FrameChoice))
+    forms = set(typing.get_args(FrameChoice))
+    return forms <= members and members - forms <= {Sequence[CaptureSetting]}
 
 
 def frame_filter_schema(description: str) -> dict[str, Any]:

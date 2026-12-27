@@ -18,10 +18,6 @@ from astrometricslib import FrameRecord
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.models.test.frame_support import make_frame
-from wayfindinglib.analytics import capture_history
-from wayfindinglib.analytics.capture_history import normalize_name
-from wayfindinglib.analytics.test.unguided_error_helpers import RATE, synthetic_run
-from wayfindinglib.analytics.unguided_mount_error import GuideRunSeries
 from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.observatory.internal_calls import InternalCalls
 from wayfindinglib.api.test.guiding_night_helpers import (
@@ -36,8 +32,13 @@ from wayfindinglib.models.session.ekos_session import (
     SessionEquipmentAttribution,
 )
 from wayfindinglib.models.session.guiding_run import GuidingRunSummary
-from wayfindinglib.tasks.control_tasks import focus_model_tasks, sky_rate_tasks
-from wayfindinglib.tasks.control_tasks.performance_envelope_tasks import get_performance_envelope
+from wayfindinglib.observatory.performance.capture import sky_rate_tasks
+from wayfindinglib.observatory.performance.focus import focus_model_tasks
+from wayfindinglib.observatory.performance.guiding.unguided_mount_error import GuideRunSeries
+from wayfindinglib.observatory.performance.nights.performance_envelope_tasks import get_performance_envelope
+from wayfindinglib.shared import capture_history
+from wayfindinglib.shared.capture_history import normalize_name
+from wayfindinglib.shared.test.unguided_error_helpers import RATE, synthetic_run
 
 _TIME = datetime.fromtimestamp(1.79e9, UTC)
 """The moment the sky rate tests predict for."""
@@ -416,7 +417,7 @@ def test_the_sky_rate_prediction_reports_both_units_and_the_excluded_nights(
     observatory: Observatory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The rate comes in electrons and ADU; exclusions reach the fit."""
-    from wayfindinglib.analytics.result_quality.sky_model import SkyPrediction
+    from wayfindinglib.shared.sky_model import SkyPrediction
 
     prediction = SkyPrediction(
         sky_rate_e_per_s_per_px=2.0,

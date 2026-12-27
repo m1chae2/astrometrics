@@ -117,3 +117,66 @@ def test_target_frames_add_indexes_a_sorted_frame_where_it_is(tmp_path: Path) ->
 
     assert [frame.path for frame in added] == [light]
     assert Path(light).exists()
+
+
+def test_adding_a_targets_folder_never_moves_the_filed_frames(tmp_path: Path) -> None:
+    """Old frames of another telescope stay; a newly copied one is filed."""
+    config = _library_config(tmp_path / "library")
+    library = Path(config.get_frames_path())
+    folder = library / "lights" / "NGC 1499"
+    old = folder / "Nikkor 300mm" / "Nikon D5300" / "old.fits"
+    copied = folder / "Light" / "Luminance" / "new.fits"
+    for path in (old, copied):
+        path.parent.mkdir(parents=True)
+        _write_frame(path, "Light")
+    before = old.read_bytes()
+    storage = MagicMock()
+    target = Target(id="NGC 1499")
+    storage.get.return_value = [target]
+    del storage.merge_and_record
+    catalog = TargetCatalog(config, storage)
+
+    added = catalog.frames.add(target, [folder])
+
+    assert old.read_bytes() == before
+    assert not copied.exists()
+    paths = {Path(frame.path) for frame in added}
+    assert old in paths and len(paths) == 2
+
+
+def test_a_frame_is_not_filed_under_a_telescope_of_another_focal_length(tmp_path: Path) -> None:
+    """The header's focal length decides against the default telescope."""
+    incoming = tmp_path / "incoming"
+    incoming.mkdir()
+    light = _write_frame(incoming / "light.fits", "Light")
+    fits.setval(light, "FOCALLEN", value=1234.0)
+    storage = MagicMock()
+    target = Target(id="M31")
+    storage.get.return_value = [target]
+    del storage.merge_and_record
+    catalog = TargetCatalog(_library_config(tmp_path / "library"), storage)
+
+    added = catalog.frames.add(target, [light])
+
+    assert "1234 mm" in Path(added[0].path).parts
+
+
+def test_a_light_frame_never_overwrites_another_of_the_same_name(tmp_path: Path) -> None:
+    """The second stays where it was."""
+    storage = MagicMock()
+    target = Target(id="M31")
+    storage.get.return_value = [target]
+    del storage.merge_and_record
+    catalog = TargetCatalog(_library_config(tmp_path / "library"), storage)
+    lights = []
+    for folder, exposure in (("first", 30.0), ("second", 60.0)):
+        (tmp_path / folder).mkdir()
+        lights.append(_write_frame(tmp_path / folder / "light.fits", "Light"))
+        fits.setval(lights[-1], "EXPTIME", value=exposure)
+    filed = Path(catalog.frames.add(target, [lights[0]])[0].path)
+    before = filed.read_bytes()
+
+    catalog.frames.add(target, [lights[1]])
+
+    assert filed.read_bytes() == before
+    assert Path(lights[1]).exists()

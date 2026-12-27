@@ -125,6 +125,16 @@ _CREATE_LATEST_VIEW_STATEMENT = """
     WHERE recency_rank = 1
 """
 
+_NO_NEWER_ROW = """NOT EXISTS (
+    SELECT 1 FROM quality_measurements AS n
+    WHERE n.subject_id = m.subject_id AND +n.subject_level = m.subject_level
+        AND +n.metric = m.metric AND n.channel IS m.channel
+        AND (n.measured_at, n.row_id) > (m.measured_at, m.row_id)
+)"""
+"""Keeps the rows the view ``quality_measurements_latest`` keeps. The view
+ranks every row of the table before it can narrow to a target; this looks up
+only the rows of each match, by the subject index."""
+
 _CREATE_SCHEMA_STATEMENTS = (
     """
     CREATE TABLE IF NOT EXISTS quality_capture_setting (
@@ -1217,6 +1227,8 @@ class QualityStore:
         measurements : `list` of `QualityMeasurement`
             The matching measurements, ordered by time, then row number.
         """
+        if source == "quality_measurements_latest" and "m.target_id = ?" in where:
+            source, where = "quality_measurements", f"{where} AND {_NO_NEWER_ROW}"
         # `source` and the conditions are fixed strings chosen by the caller;
         # every caller value travels as a bound parameter.
         sql = (
@@ -1275,18 +1287,15 @@ class QualityStore:
         connection.execute("BEGIN")
         try:
             schema_version = self._read_schema_version(connection)
-            top = connection.execute(
-                "SELECT MAX(row_id), COUNT(*), SUM(row_id) FROM quality_measurements"
-            ).fetchone()
-            top_row, row_count, row_id_sum = (
-                (int(top[0]), int(top[1]), int(top[2])) if top[0] is not None else (0, 0, 0)
-            )
             with _LATEST_READS_LOCK:
                 kept = _LATEST_READS.get(question)
                 if kept is not None:
                     _LATEST_READS.move_to_end(question)
             rows = None
-            if kept is not None and kept.schema_version == schema_version and kept.mark <= top_row:
+            # The totals read the whole table, so they are read only for an
+            # answer that is kept or about to be.
+            totals = None if kept is None else self._read_totals(connection)
+            if totals is not None and kept.schema_version == schema_version and kept.mark <= totals[0]:
                 changed = self._changed_subjects(connection, kept)
                 if changed is not None:
                     rows = dict(kept.rows)
@@ -1317,6 +1326,7 @@ class QualityStore:
                     for measurement in fresh
                 }
             if len(rows) >= LATEST_READ_MINIMUM_ROWS:
+                top_row, row_count, row_id_sum = totals or self._read_totals(connection)
                 entry = _LatestRead(
                     schema_version=schema_version,
                     mark=top_row,
@@ -1337,6 +1347,21 @@ class QualityStore:
             connection.rollback()
         ordered = sorted(rows.values(), key=lambda item: (item[0], item[1]))
         return [item[2].model_copy() for item in ordered]
+
+    @staticmethod
+    def _read_totals(connection: sqlite3.Connection) -> tuple[int, int, int]:
+        """Give what tells whether the rows of an earlier read are unchanged.
+
+        Returns
+        -------
+        totals : `tuple` [`int`, `int`, `int`]
+            The highest row id, the number of rows and the sum of the ids; all
+            0 for an empty table.
+        """
+        top = connection.execute(
+            "SELECT MAX(row_id), COUNT(*), SUM(row_id) FROM quality_measurements"
+        ).fetchone()
+        return (int(top[0]), int(top[1]), int(top[2])) if top[0] is not None else (0, 0, 0)
 
     @staticmethod
     def _fingerprint(connection: sqlite3.Connection, row_id: int) -> tuple[Any, ...] | None:

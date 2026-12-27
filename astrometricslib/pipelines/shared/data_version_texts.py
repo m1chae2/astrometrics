@@ -17,11 +17,13 @@ __all__ = ["get_target_record_versions"]
 
 
 def get_target_record_versions(config: AppConfiguration) -> TargetRecordVersions:
-    """Give a text for each target that changes when its stored record does.
+    """Give a text for each target that changes when what is stored of it does.
 
-    It reads every stored record once and decodes none, so a result built
-    from every target's frame records can read again only the targets whose
-    record changed. The texts hold no storage details.
+    That is its record, and its quality measurements, gained or lost. A
+    measurement with no target (a calibration frame's) changes every text,
+    because any target may be judged against it. No record is decoded, so a
+    result built from every target's frames can read again only the targets
+    whose text changed. The texts hold no storage details.
 
     Parameters
     ----------
@@ -39,11 +41,14 @@ def get_target_record_versions(config: AppConfiguration) -> TargetRecordVersions
         If the library cannot be read.
     """
     signs = data_versions.get_target_document_signs(config)
-    if signs is None:
+    quality = data_versions.get_quality_totals(config)
+    if signs is None or quality is None:
         raise StorageError("The versions of the target records could not be read from the library.")
     return TargetRecordVersions(
         versions={
-            target_id: hashlib.sha256(repr(sign).encode("utf-8")).hexdigest()[:32]
+            target_id: hashlib.sha256(
+                repr((sign, quality.get(target_id), quality.get(None))).encode("utf-8")
+            ).hexdigest()[:32]
             for target_id, sign in signs.items()
         }
     )

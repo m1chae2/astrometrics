@@ -18,7 +18,10 @@ class EquipmentLimits(BaseModel):
 
     guiding_rms_arcsec: float | None = Field(
         default=None,
-        description="The guiding error for each axis from which stars look wider than they should.",
+        description=(
+            "The largest good guiding error for each axis: together the two axes make one pixel of the "
+            "main camera."
+        ),
     )
     trailing_arcsec: float | None = Field(
         default=None,
@@ -30,8 +33,12 @@ class EquipmentLimits(BaseModel):
     guiding_lost_fraction: float | None = Field(
         default=None, description="Losing a larger share of the guide frames than this is unusual."
     )
-    refocus_interval_c: float | None = Field(
-        default=None, description="Focus again after the focuser temperature changed this much."
+    refocus_interval_c: dict[str, float] = Field(
+        default_factory=dict,
+        description=(
+            "By filter name: focus again after the focuser temperature changed this many degrees C. Empty "
+            "when nothing can be worked out."
+        ),
     )
     tracking_risk: TrackingRiskMap | None = Field(
         default=None, description="How risky each part of the sky is for tracking."

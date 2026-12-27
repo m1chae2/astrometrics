@@ -11,12 +11,12 @@ import numpy as np
 import pytest
 
 from astrometricslib.exceptions import ExternalServiceError
-from wayfindinglib.analytics.guide_exposure_ladder import FRAMES_PER_EXPOSURE_TEST
-from wayfindinglib.analytics.performance_envelope import SensorLimits
 from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.test.capture_night_helpers import Library, add_frames
 from wayfindinglib.api.test.guiding_night_helpers import record_guiding_night
-from wayfindinglib.tasks.control_tasks import hardware_operations, remote_transfer_tasks
+from wayfindinglib.observatory.control import hardware_operations, remote_transfer_tasks
+from wayfindinglib.observatory.performance.guiding.guide_exposure_ladder import FRAMES_PER_EXPOSURE_TEST
+from wayfindinglib.shared.performance_envelope import SensorLimits
 
 _SIZE = 64
 """Width and height of the simulated guide frame, in pixels."""
@@ -82,11 +82,11 @@ def camera(observatory: Observatory, monkeypatch: pytest.MonkeyPatch) -> _Simula
     )
     monkeypatch.setattr(hardware_operations, "guide_image", lambda context: simulated.image())
     monkeypatch.setattr(
-        "wayfindinglib.analytics.envelope_assembly.sensor_limits_for_camera",
+        "wayfindinglib.observatory.performance.nights.envelope_assembly.sensor_limits_for_camera",
         lambda name, config=None: SensorLimits("Guider", 65532.0, "test", 65000.0, "test", False),
     )
     monkeypatch.setattr(
-        "wayfindinglib.tasks.control_tasks.guide_exposure_ladder_tasks.time.sleep", lambda _: None
+        "wayfindinglib.observatory.performance.guiding.guide_exposure_ladder_tasks.time.sleep", lambda _: None
     )
     return simulated
 

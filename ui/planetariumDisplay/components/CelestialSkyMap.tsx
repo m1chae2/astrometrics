@@ -8,7 +8,7 @@
 
 import React, { useRef, useEffect, useState, useMemo, useCallback } from 'react';
 import { PlanetariumSource, PlanetariumTarget, ObserverLocation, ConstellationLineSegment } from '../../common/types/planetariumTypes';
-import { getAltAz, getRaDec, createAltAzProjector, pixelsPerDegree } from '../utils/projectionMath';
+import { getAltAz, getRaDec, createAltAzProjector, pixelsPerDegree, unprojectAltAz } from '../utils/projectionMath';
 import { AltAzCache } from '../utils/altAzCache';
 import { UnitVectorCache, unitVectorFromRaDec, viewCullCosine } from '../utils/viewCull';
 import { PopoverSelect } from '../../common/components/PopoverSelect';
@@ -45,6 +45,10 @@ import { FovNotifyGate, easeFovTowardTarget } from '../utils/zoomEasing';
 import { Button } from '../../common/components/Button';
 import { Slider } from '../../common/components/Slider';
 import { StatusChip } from '../../common/components/StatusChip';
+
+/** With no site the sky is drawn as from the north pole at sidereal time zero, in degrees. */
+const NO_SITE_LATITUDE = 90;
+const NO_SITE_SIDEREAL_TIME = 0;
 
 /**
  * Props for CelestialSkyMap.
@@ -113,6 +117,8 @@ interface Props {
    * Read only when `slewRequestId` changes.
    */
   trackOnSlew?: boolean;
+  /** Counter bumped by "Find telescope"; a change moves the view to where the telescope points. */
+  telescopeCenterRequestId?: number;
   /** Callback invoked (throttled) when the viewport center changes during pan. */
   onCenterChange: (ra: number, dec: number) => void;
   /** Sensor FOV width in degrees from the active equipment configuration. */
@@ -203,6 +209,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
   selectedTargetId,
   slewRequestId,
   trackOnSlew = false,
+  telescopeCenterRequestId = 0,
   onCenterChange,
   sensorFovWidthDeg,
   sensorFovHeightDeg,
@@ -327,15 +334,20 @@ export const CelestialSkyMap: React.FC<Props> = ({
   const telescopeDecRef = useRef<number | null>(null);
   const telescopeConnectedRef = useRef<boolean>(false);
 
+  // A status redraws the sky only when the marker moved, so an idle telescope costs nothing.
   useEffect(() => {
+    const isKnown = !!telescopeConnection && telemetry.ra !== '-' && telemetry.dec !== '-';
+    const ra = isKnown ? safeParse(telemetry.ra, true) : null;
+    const dec = isKnown ? safeParse(telemetry.dec, false) : null;
+    if (
+      telescopeConnectedRef.current === !!telescopeConnection &&
+      telescopeRaRef.current === ra && telescopeDecRef.current === dec
+    ) return;
     telescopeConnectedRef.current = !!telescopeConnection;
-    if (telescopeConnection && telemetry.ra !== '-' && telemetry.dec !== '-') {
-      telescopeRaRef.current = safeParse(telemetry.ra, true);
-      telescopeDecRef.current = safeParse(telemetry.dec, false);
-    } else {
-      telescopeRaRef.current = null;
-      telescopeDecRef.current = null;
-    }
+    telescopeRaRef.current = ra;
+    telescopeDecRef.current = dec;
+    overlayInputsChangedRef.current = true;
+    wakeLoopRef.current?.();
   }, [telemetry.ra, telemetry.dec, telescopeConnection]);
 
   // Time & LST state
@@ -354,12 +366,18 @@ export const CelestialSkyMap: React.FC<Props> = ({
       trackedCoords.current = { ra: safeParse(center.ra), dec: safeParse(center.dec) };
       wakeLoopRef.current?.();
     }
-  }, [center]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the object is new on each render
+  }, [center?.ra, center?.dec]);
 
-  const observerLat = safeParse(location?.latitude ?? 39.7392);
-  const observerLon = safeParse(location?.longitude ?? -104.9903);
+  // With no site there is no horizon and no local sky. The map is then drawn as from the pole with the
+  // clock stopped, which shows the sky by its own coordinates: every layer that needs a site is left out.
+  const hasSite = !!location;
+  const observerLat = location ? safeParse(location.latitude) : NO_SITE_LATITUDE;
+  const observerLon = location ? safeParse(location.longitude) : 0;
 
-  const currentLST = calculateLST(simulationDate || new Date(), timeOffsetMinutes, observerLon);
+  const currentLST = hasSite
+    ? calculateLST(simulationDate || new Date(), timeOffsetMinutes, observerLon)
+    : NO_SITE_SIDEREAL_TIME;
 
   // Kept in sync so the 't' keydown handler (subscribed once) can read the
   // latest selection without recreating the window listener on every change.
@@ -429,7 +447,8 @@ export const CelestialSkyMap: React.FC<Props> = ({
     } else {
       trackedCoords.current = null;
     }
-  }, [selectedTargetId, center]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the object is new on each render
+  }, [selectedTargetId, center?.ra, center?.dec]);
 
   // Slews the viewport only when the caller bumps slewRequestId — i.e. an
   // explicit pick from the target list. A canvas click selects a source
@@ -459,6 +478,22 @@ export const CelestialSkyMap: React.FC<Props> = ({
     // in the same update, so the value seen here belongs to this request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slewRequestId, center, observerLat]);
+
+  // "Find telescope": moves to where the telescope points and holds that point of the sky.
+  const previousTelescopeRequestIdRef = useRef<number>(telescopeCenterRequestId);
+  useEffect(() => {
+    const isNewRequest = telescopeCenterRequestId !== previousTelescopeRequestIdRef.current;
+    previousTelescopeRequestIdRef.current = telescopeCenterRequestId;
+    const ra = telescopeRaRef.current;
+    const dec = telescopeDecRef.current;
+    if (!isNewRequest || ra === null || dec === null) return;
+    const altAz = getAltAz(ra, dec, currentLSTRef.current, observerLat);
+    trackedCoords.current = { ra, dec };
+    targetAzRef.current = altAz.az;
+    targetAltRef.current = altAz.alt;
+    setTrackingMode(true);
+    wakeLoopRef.current?.();
+  }, [telescopeCenterRequestId, observerLat]);
 
   // Throttled notification handler for coordinate changes
   const parentCenterNotifyTimeout = useRef<number | null>(null);
@@ -560,7 +595,9 @@ export const CelestialSkyMap: React.FC<Props> = ({
       if (trackingMode && trackedCoords.current !== null && !isLockedOn(trackedCoords.current, trackingStateRef.current)) return true;
       const scale = pixelsPerDegree(canvas.width, canvas.height, localFOVRef.current);
       if (holdsSkyTime(scale)) return false;
-      const clock = calculateLST(simulationDateRef.current ?? new Date(), getOffsetMinutesAt(performance.now()), observerLon);
+      const clock = hasSite
+        ? calculateLST(simulationDateRef.current ?? new Date(), getOffsetMinutesAt(performance.now()), observerLon)
+        : NO_SITE_SIDEREAL_TIME;
       return skyMovedEnoughToDraw(clock, skyLstRef.current, scale);
     };
 
@@ -605,11 +642,9 @@ export const CelestialSkyMap: React.FC<Props> = ({
       // 1. Advance tracking target position for current sidereal time
       // The clock is read on every frame, so the sky turns smoothly. Playback offsets are carried
       // forward between steps (useTimeController). Drawing is gated below by how far the sky moved.
-      const clockLST = calculateLST(
-        simulationDateRef.current ?? new Date(),
-        getOffsetMinutesAt(performance.now()),
-        observerLon,
-      );
+      const clockLST = hasSite
+        ? calculateLST(simulationDateRef.current ?? new Date(), getOffsetMinutesAt(performance.now()), observerLon)
+        : NO_SITE_SIDEREAL_TIME;
 
       // The sky is drawn at skyLST, which catches up with the clock only when the sky has turned
       // enough to show. While the camera is locked on a tracked point and the horizon is far
@@ -775,8 +810,8 @@ export const CelestialSkyMap: React.FC<Props> = ({
         detectedGalaxies,
         showStars,
         showFOV,
-        showEnvironment,
-        showGrid,
+        showEnvironment: hasSite && showEnvironment,
+        showGrid: hasSite && showGrid,
         showMyStars,
         showConstellations,
         constellationLines,
@@ -786,10 +821,10 @@ export const CelestialSkyMap: React.FC<Props> = ({
         telescopeRa: telescopeRaRef.current,
         telescopeDec: telescopeDecRef.current,
         showAlignment,
-        showTrackingRisk,
+        showTrackingRisk: hasSite && showTrackingRisk,
         alignmentTargets,
         trackingRisk,
-        polarAlignment,
+        polarAlignment: hasSite ? polarAlignment : null,
         selectedSessionId,
         framingPanels,
         stackPictures,
@@ -817,6 +852,8 @@ export const CelestialSkyMap: React.FC<Props> = ({
       // 5. Execute overlay draw stack sequentially
       const overlayDrawStartedAt = perfStart();
       overlays.forEach(overlay => {
+        // The compass letters and ticks stand on the horizon.
+        if (!hasSite && overlay instanceof CompassOverlay) return;
         try {
           overlay.draw(context, projectionContext);
         } catch (error) {
@@ -865,61 +902,53 @@ export const CelestialSkyMap: React.FC<Props> = ({
     framingPanels,
     stackPictures, stackPicturesVersion,
     simulationDate,
-    trackingMode, observerLat, observerLon, overlays, getOffsetMinutesAt, isDisplayActive, isTimePlaying
+    trackingMode, observerLat, observerLon, hasSite, overlays, getOffsetMinutesAt, isDisplayActive, isTimePlaying
   ]);
+
+  /** Finds the star or object nearest to a point of the map, or null when none is close. */
+  const nearestTo = (x: number, y: number, rect: DOMRect): PlanetariumSource | null => findNearestSource({
+    clickX: x,
+    clickY: y,
+    sources, targets, showStars, showMyStars, showEnvironment: hasSite && showEnvironment,
+    showAlignment, alignmentTargets,
+    canvasWidth: rect.width, canvasHeight: rect.height,
+    fov: localFOVRef.current,
+    centerAlt: centerAltRef.current,
+    centerAz: centerAzRef.current,
+    lst: skyLstRef.current ?? currentLSTRef.current,
+    observerLat,
+  });
 
   // Click handler to select sources.
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const point = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     // A click on a target's name label selects that target, like a click on its marker.
     const targetOverlay = overlays.find((overlay) => overlay instanceof TargetOverlay) as TargetOverlay | undefined;
-    const labeledId = targetOverlay?.findLabelAt(e.clientX - rect.left, e.clientY - rect.top);
+    const labeledId = targetOverlay?.findLabelAt(point.x, point.y);
     const labeledTarget = labeledId ? targets.find((target) => target.id === labeledId) : undefined;
-    if (labeledTarget) {
-      onSelectSource(labeledTarget as unknown as PlanetariumSource);
-      return;
-    }
-    const nearest = findNearestSource({
-      clickX: e.clientX - rect.left,
-      clickY: e.clientY - rect.top,
-      sources, targets, showStars, showMyStars, showEnvironment,
-      showAlignment, alignmentTargets,
-      canvasWidth: rect.width, canvasHeight: rect.height,
-      fov: localFOVRef.current,
-      centerAlt: centerAltRef.current,
-      centerAz: centerAzRef.current,
-      lst: skyLstRef.current ?? currentLSTRef.current,
-      observerLat,
-    });
-    if (nearest) {
-      onSelectSource(nearest);
-    }
+    const source = (labeledTarget as unknown as PlanetariumSource | undefined) ?? nearestTo(point.x, point.y, rect);
+    if (source) onSelectSource(source);
   };
 
-  // Context menu handler.
+  // Right-click: the menu of the nearest star or object, or of that place in the empty sky.
   const handleCanvasContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
     e.preventDefault();
     e.stopPropagation();
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const nearest = findNearestSource({
-      clickX: e.clientX - rect.left,
-      clickY: e.clientY - rect.top,
-      sources, targets, showStars, showMyStars, showEnvironment,
-      showAlignment, alignmentTargets,
-      canvasWidth: rect.width, canvasHeight: rect.height,
-      fov: localFOVRef.current,
-      centerAlt: centerAltRef.current,
-      centerAz: centerAzRef.current,
-      lst: skyLstRef.current ?? currentLSTRef.current,
-      observerLat,
-    });
-    if (nearest) {
-      onRightClickSource(nearest, { x: e.clientX - rect.left, y: e.clientY - rect.top });
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const point = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    const source = nearestTo(point.x, point.y, rect);
+    if (source) {
+      onRightClickSource(source, point);
+      return;
     }
+    const { alt, az } = unprojectAltAz(
+      point, centerAltRef.current, centerAzRef.current, localFOVRef.current, rect.width, rect.height,
+    );
+    const { ra, dec } = getRaDec(alt, az, skyLstRef.current ?? currentLSTRef.current, observerLat);
+    onRightClickSource({ id: '', name: '', ra, dec, hasSpectra: false, hasPhotometry: false }, point);
   };
 
   return (

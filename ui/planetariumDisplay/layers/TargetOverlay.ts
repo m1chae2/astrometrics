@@ -6,10 +6,9 @@
  * in `targetMarkers.ts`. A target whose stack picture is drawn gets the same marker and label,
  * drawn above the picture (this layer is after the Images layer in the map's draw order), and
  * the selected one also gets a thin outline of the picture's edge. The colors are the `--sky-target-marker`
- * (faint) and `--sky-target-marker-selected` (bright) theme tokens. A target that is not
- * selected and is drawn as a ring or an ellipse (with or without a picture) also gets a name label that looks like the
- * FITS viewer's Astrometry label for a galaxy or nebula (see `targetLabels.ts`). No label is
- * drawn for the selected target, because its panel is open beside the map.
+ * (faint) and `--sky-target-marker-selected` (bright) theme tokens. A target also gets a name
+ * label that looks like the FITS viewer's Astrometry label for a galaxy or nebula (see
+ * `targetLabels.ts`): its id, as in the list and on its card. The selected target's label comes first and has the color of its marker.
  *
  * When the Galaxies chip is on, the galaxies astrometry saw on the library's stacks are drawn the
  * same way (ellipse and label, in the FITS viewer's green) once the view is
@@ -155,13 +154,15 @@ const LABEL_FILL_OPACITY = 0.88;
 interface LabelStyle {
   fill: string;
   edge: string;
+  selectedEdge: string;
   text: string;
   font: string;
 }
 
 /**
  * Draws the name labels: a dark rounded badge with a green edge and a short green line to the
- * marker, as the FITS viewer draws a galaxy or nebula label.
+ * marker, as the FITS viewer draws a galaxy or nebula label. The selected target's edge and line
+ * have the color of its marker.
  *
  * @param {CanvasRenderingContext2D} context The canvas.
  * @param {PlacedTargetLabel[]} labels The labels to draw.
@@ -172,9 +173,10 @@ function drawTargetLabels(context: CanvasRenderingContext2D, labels: PlacedTarge
   context.lineWidth = 1;
   context.font = style.font;
   context.textBaseline = 'middle';
-  for (const { badge, leader, name } of labels) {
+  for (const { badge, leader, name, isSelected } of labels) {
+    const edge = isSelected ? style.selectedEdge : style.edge;
     if (leader) {
-      context.strokeStyle = style.edge;
+      context.strokeStyle = edge;
       context.beginPath();
       context.moveTo(leader.x1, leader.y1);
       context.lineTo(leader.x2, leader.y2);
@@ -194,7 +196,7 @@ function drawTargetLabels(context: CanvasRenderingContext2D, labels: PlacedTarge
     }
     context.fill();
     context.restore();
-    context.strokeStyle = style.edge;
+    context.strokeStyle = edge;
     context.stroke();
     context.fillStyle = style.text;
     context.fillText(name, badge.left + LABEL_TEXT_INSET_PX, badge.top + badge.height / 2);
@@ -282,7 +284,9 @@ export class TargetOverlay implements PlanetariumOverlay {
       context.strokeStyle = isSelected ? selectedColor : faintColor;
       context.lineWidth = isSelected ? SELECTED_MARKER_LINE_PX : MARKER_LINE_PX;
       strokeMarker(context, marker);
-      if (!isSelected) candidates.push({ id: target.id, name: target.commonName || target.id, marker });
+      // The framing panels have names of their own where the selected target's would be.
+      const isFramed = isSelected && (projectionContext.framingPanels?.length ?? 0) > 0;
+      if (!isFramed) candidates.push({ id: target.id, name: target.id, marker, isSelected });
     }
     // Each detected galaxy's outline, in the same green as its label (the FITS viewer's galaxy style).
     const galaxyColor = readThemeToken('--field-object-marker', MISSING_MARKER_COLOR);
@@ -323,6 +327,7 @@ export class TargetOverlay implements PlanetariumOverlay {
       drawTargetLabels(context, labels, {
         fill: readThemeToken('--term-bg-dark', '#181818'),
         edge: readThemeToken('--field-object-marker', '#8ae234'),
+        selectedEdge: selectedColor,
         text: readThemeToken('--text-primary', MISSING_MARKER_COLOR),
         font: `600 ${size}px ${family}`,
       });

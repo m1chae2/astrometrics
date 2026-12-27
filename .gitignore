@@ -24,6 +24,7 @@ coverage/
 # counterpart it does not mkdir what it resolves.
 astrometricslib/library/astrometrics.db
 astrometricslib/library/astrometrics_log.db
+astrometricslib/library/frame_checks.db
 wayfindinglib/library/*.db
 # Ekos and KStars logs downloaded from the telescope computer. They are a
 # personal observing record (targets, times, paths), like the databases.

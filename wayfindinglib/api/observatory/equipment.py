@@ -11,9 +11,9 @@ of `observatory.get_status`.
 from typing import Any
 
 from astrometricslib import ObservatoryConfiguration
-from wayfindinglib.api.observatory.context import ControlChild
 from wayfindinglib.models.equipment_and_site.equipment_settings import EquipmentSettings
 from wayfindinglib.models.policy.commissioning import CommissioningRun
+from wayfindinglib.observatory.control.context import ControlChild
 
 __all__ = ["EquipmentControl"]
 
@@ -28,9 +28,9 @@ class EquipmentControl(ControlChild):
         the telescope, so this only connects to the server and listens.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.hardware_operations.connect
+            wayfindinglib.observatory.control.hardware_operations.connect
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.connect(self._context)
 
@@ -38,7 +38,7 @@ class EquipmentControl(ControlChild):
         """Read how a set of equipment is operated.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.equipment_activation.get_settings
+            wayfindinglib.observatory.control.equipment_activation.get_settings
 
         Parameters
         ----------
@@ -56,7 +56,7 @@ class EquipmentControl(ControlChild):
         -----
         Raises `ConfigurationError` if no equipment is in use.
         """
-        from wayfindinglib.tasks.control_tasks.equipment_activation import get_settings
+        from wayfindinglib.observatory.control.equipment_activation import get_settings
 
         return get_settings(self._context, configuration)
 
@@ -68,7 +68,7 @@ class EquipmentControl(ControlChild):
         a device.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.equipment_activation.update_settings
+            wayfindinglib.observatory.control.equipment_activation.update_settings
 
         Parameters
         ----------
@@ -85,12 +85,13 @@ class EquipmentControl(ControlChild):
 
         Notes
         -----
+        The meridian flip is set in Ekos, so a changed value is refused.
         Raises `InvalidArgumentError`, and saves nothing, when a name is not
         a setting, a value is not valid (such as a lowest altitude above the
         highest), or the settings file does not describe the equipment, and
         `NotFoundError` when the configuration is not stored any more.
         """
-        from wayfindinglib.tasks.control_tasks.equipment_activation import update_settings
+        from wayfindinglib.observatory.control.equipment_activation import update_settings
 
         return update_settings(self._context, settings, **changes)
 
@@ -100,7 +101,7 @@ class EquipmentControl(ControlChild):
         """Set one raw INDI property element on a device, for diagnosis.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.hardware_operations.set_device_property
+            wayfindinglib.observatory.control.hardware_operations.set_device_property
 
         Parameters
         ----------
@@ -121,7 +122,7 @@ class EquipmentControl(ControlChild):
         element is not there, and `UnsafeMotionError`, with the reason in
         ``details``, when the write is not known to be safe for the telescope.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.set_device_property(self._context, device, name, value, element)
 

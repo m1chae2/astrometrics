@@ -1,10 +1,10 @@
 """Purpose: Keep the phone key, and keep other computers out.
 
-Description: A phone app uses some of the desktop's own calls and events, on
-the backend's own sockets (see `backend.routers.phone_socket`). It proves
-itself with the phone key. The key is its own secret: it is not the session
-token, and it opens nothing else. The backend listens on the network, so
-`OutsideCallerGate` refuses everything else that another computer asks for.
+Description: A phone app uses the desktop's own calls and events, all but
+a few, on the backend's own sockets (see `backend.routers.phone_socket`). It
+proves itself with the phone key. The key is its own secret: it is not the
+session token, and it opens nothing else. The backend listens on the network,
+so `OutsideCallerGate` refuses everything else that another computer asks for.
 The connection is not encrypted: it is for a network the user trusts.
 
 The key has 12 characters from an alphabet without look-alikes (no 0, O, 1, I

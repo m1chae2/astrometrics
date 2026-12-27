@@ -280,7 +280,9 @@ export async function deleteFiles(
 /**
  * Fetches the last captured image metadata and data.
  */
-export async function fetchLastImage(stretch: boolean = true): Promise<{ id: string; min: number; max: number; image_data: string; path: string } | null> {
+export async function fetchLastImage(stretch: boolean = true): Promise<{
+    id: string; min: number; max: number; image_data: string; path: string; headers?: { key: string; value: string }[];
+} | null> {
     try {
         const result = await callBackend("images:last", { stretch }, { timeoutMs: 30000 });
         return result;

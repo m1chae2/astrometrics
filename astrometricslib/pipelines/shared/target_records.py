@@ -11,7 +11,9 @@ import logging
 import os
 import sqlite3
 import threading
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from typing import Any
 
 from astropy.coordinates import SkyCoord
@@ -43,6 +45,38 @@ def is_finished_picture(path: str) -> bool:
         (upper or lower case).
     """
     return os.path.splitext(path)[1].lower() in FINISHED_PICTURE_EXTENSIONS
+
+
+@contextmanager
+def editing(api: Any, *target_ids: str) -> Generator[None]:
+    """Keep the held targets' own contents while they are edited and saved.
+
+    A reader on another thread takes the stored contents into a held target
+    that has no unsaved edit. An edit made between that test and the taking
+    would be lost. So the targets are named under the catalog lock before the
+    edit, and a reader leaves a named one as it is. The lock is not held
+    while the edit reads or moves files.
+
+    Parameters
+    ----------
+    api : `Any`
+        The system that manages the targets.
+    *target_ids : `str`
+        The targets to be edited.
+
+    Yields
+    ------
+    nothing : `None`
+        While they are edited; save them before leaving.
+    """
+    with _catalog_lock(api):
+        counts = api.__dict__.setdefault("_edited_targets", Counter())
+        counts.update(target_ids)
+    try:
+        yield
+    finally:
+        with _catalog_lock(api):
+            counts.subtract(target_ids)
 
 
 def mark_touched(api: Any, target_id: str) -> None:
@@ -346,7 +380,7 @@ def _merge_stored_into_held(api: Any, held: Any, stored: Any) -> bool:
         `True` when the held target now holds what is stored. `False` when it
         has unsaved edits and was left as it is.
     """
-    if _has_unsaved_changes(api, held):
+    if api.__dict__.get("_edited_targets", {}).get(held.id) or _has_unsaved_changes(api, held):
         return False
     # Same object, new contents: assigning fields one by one would check each
     # value again, so the stored values are moved over.
@@ -912,9 +946,15 @@ def create_target(
 
     # Scan filesystem for frames matching the new target ID
     reindex_frames(new_target)
-    api._targets.append(new_target)
-    mark_touched(api, new_target.id)
-    save_targets(api)
+    # Held until it is saved: a listing on another thread builds the targets
+    # again from storage, and would drop one that is not there yet.
+    with _catalog_lock(api):
+        existing = _find_target(api._targets, normalized_id)
+        if existing is not None:
+            return existing
+        api._targets.append(new_target)
+        mark_touched(api, new_target.id)
+        save_targets(api)
     api._download_star_tiles(new_target)
     return new_target
 
@@ -1058,7 +1098,8 @@ def merge_quality_stamps(existing_target: Target | None, updated_target: Target)
     change time its file had (``_quality_measured_file_size`` and
     ``_quality_measured_file_modified_ns``) and with the fingerprint of the
     frame metrics it covered (``_quality_measured_metric_set``), and gives it
-    the star width, roundness and sky glow it measured. Another
+    the star width, roundness and sky glow it measured. The live check adds
+    its word and the drift. Another
     program, or another part of this one, may have changed the stored target
     since the job loaded it: new frames, a new stack, edited settings. Saving
     the whole in-memory target would overwrite those changes. This merge
@@ -1095,7 +1136,12 @@ def merge_quality_stamps(existing_target: Target | None, updated_target: Target)
             if stamped.quality._star_width_method is not None:
                 frame.quality.star_width_px = stamped.quality.star_width_px
                 frame.quality.star_roundness = stamped.quality.star_roundness
+                frame.quality.saturated_star_fraction = stamped.quality.saturated_star_fraction
                 frame.quality._star_width_method = stamped.quality._star_width_method
+            # A judged frame stays judged: a stale copy with no word keeps it.
+            if stamped.quality.verdict is not None or stamped.quality.drift_px is not None:
+                frame.quality.verdict = stamped.quality.verdict
+                frame.quality.drift_px = stamped.quality.drift_px
     return existing_target
 
 

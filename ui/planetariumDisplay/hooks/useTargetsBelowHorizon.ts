@@ -10,40 +10,32 @@ import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import type { ObserverLocation, PlanetariumTarget } from '../../common/types/planetariumTypes';
 import { calculateLST } from '../utils/siderealTime';
 import { getAltAz } from '../utils/projectionMath';
+import { normalizeTargetName, type HorizonCheck } from '../../common/starBrowser/horizonCheck';
 
 /** How often, in milliseconds, the live (Now) check runs again. Targets move slowly, so once a minute is enough. */
 const LIVE_REFRESH_INTERVAL_MS = 60_000;
 
-/**
- * Turns a target name into a key for matching, so "M 31", "m 31" and "M  31 "
- * all match. The target list and the sky map's target list come from two
- * different requests, so their names may differ in case or spacing.
- *
- * @param {string} name - A target name.
- * @returns {string} The name in lower case with runs of spaces made single and the ends trimmed.
- */
-export const normalizeTargetName = (name: string): string => name.trim().replace(/\s+/g, ' ').toLowerCase();
+export { normalizeTargetName, type HorizonCheck };
 
-/**
- * The result of a horizon check: which targets are under the horizon, and
- * which ones could be checked at all (a target with no coordinates cannot).
- */
-export interface HorizonCheck {
-  /** Normalized names (see {@link normalizeTargetName}) of targets at or under the horizon. */
-  belowHorizon: Set<string>;
-  /** Normalized names of every target that had coordinates and was checked. */
-  checked: Set<string>;
+/** The altitudes a target must lie between, in degrees: above the lowest, and not above the highest. */
+export interface AltitudeRange {
+  lowest: number;
+  highest: number;
 }
+
+/** Above the horizon, however high. */
+const SKY: AltitudeRange = { lowest: 0, highest: 90 };
 
 /**
  * Finds the targets that are at or under the horizon (altitude of 0 degrees
- * or less) for an observer at one moment. This is a pure function, so it can
+ * or less), or outside another range of altitudes, for an observer at one moment. This is a pure function, so it can
  * be tested without React.
  *
  * @param {PlanetariumTarget[]} targets - Targets with Right Ascension and Declination in degrees.
  * @param {number} latitude - Observer latitude in degrees.
  * @param {number} longitude - Observer longitude in degrees (negative = west).
  * @param {Date} moment - The time to check.
+ * @param {AltitudeRange} [range] - The altitudes that count as up. Left out, the whole sky above the horizon.
  * @returns {HorizonCheck} The targets under the horizon and the targets that were checked.
  */
 export const findTargetsBelowHorizon = (
@@ -51,6 +43,7 @@ export const findTargetsBelowHorizon = (
   latitude: number,
   longitude: number,
   moment: Date,
+  range: AltitudeRange = SKY,
 ): HorizonCheck => {
   const localSiderealTime = calculateLST(moment, 0, longitude);
   const belowHorizon = new Set<string>();
@@ -60,7 +53,7 @@ export const findTargetsBelowHorizon = (
     const key = normalizeTargetName(target.id);
     checked.add(key);
     const { alt } = getAltAz(target.ra, target.dec, localSiderealTime, latitude);
-    if (alt <= 0) belowHorizon.add(key);
+    if (alt <= range.lowest || alt > range.highest) belowHorizon.add(key);
   }
   return { belowHorizon, checked };
 };
@@ -76,6 +69,8 @@ export const findTargetsBelowHorizon = (
  * @param {ObserverLocation | null | undefined} location - The observer's site. With no site the result is null.
  * @param {boolean} isLocationReady - False while the site is still loading. Then the result is null.
  * @param {string | null} planningTime - The planning time (a date string), or null for Now.
+ * @param {number} [lowest] - The altitude a target must be above, in degrees.
+ * @param {number} [highest] - The altitude a target must not be above, in degrees.
  * @returns {HorizonCheck | null} The check, or null when the site is not known yet.
  */
 export const useTargetsBelowHorizon = (
@@ -83,6 +78,8 @@ export const useTargetsBelowHorizon = (
   location: ObserverLocation | null | undefined,
   isLocationReady: boolean,
   planningTime: string | null,
+  lowest = SKY.lowest,
+  highest = SKY.highest,
 ): HorizonCheck | null => {
   // Bumped once a minute in live mode so the check runs again with the new clock time.
   const [liveTick, setLiveTick] = useState<number>(0);
@@ -108,8 +105,8 @@ export const useTargetsBelowHorizon = (
   return useMemo(() => {
     if (!isLocationReady || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
     const moment = planningTime === null ? new Date() : new Date(planningTime);
-    return findTargetsBelowHorizon(targets, latitude as number, longitude as number, moment);
+    return findTargetsBelowHorizon(targets, latitude as number, longitude as number, moment, { lowest, highest });
     // liveTick is in the list only so live mode checks again each minute.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targets, latitude, longitude, isLocationReady, planningTime, liveTick]);
+  }, [targets, latitude, longitude, isLocationReady, planningTime, liveTick, lowest, highest]);
 };

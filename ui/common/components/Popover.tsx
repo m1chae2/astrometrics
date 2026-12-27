@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useDismissOnOutsidePress } from '../hooks/useDismissOnOutsidePress';
 import './popover.css';
 
 export interface PopoverRenderProps {
@@ -26,16 +27,7 @@ export const Popover: React.FC<PopoverProps> = ({ trigger, children, className =
     const [isOpen, setIsOpen] = useState(false);
     const containerRef = useRef<HTMLDivElement>(null);
 
-    useEffect(() => {
-        if (!isOpen) return;
-        const handleClickOutside = (event: MouseEvent) => {
-            if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-                setIsOpen(false);
-            }
-        };
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [isOpen]);
+    useDismissOnOutsidePress(isOpen, [containerRef], () => setIsOpen(false));
 
     const renderProps: PopoverRenderProps = {
         isOpen,

@@ -778,10 +778,12 @@ def seed_from_library(
     """
     from astrometricslib.pipelines.shared import target_records
 
-    result = seed_configurations(store, config, catalog._look_at_every_target())
-    if result.changed_targets:
-        catalog._touched_target_ids.update(target.id for target in result.changed_targets)
-        target_records.save_targets(catalog)
+    targets = catalog._look_at_every_target()
+    with target_records.editing(catalog, *(target.id for target in targets)):
+        result = seed_configurations(store, config, targets)
+        if result.changed_targets:
+            catalog._touched_target_ids.update(target.id for target in result.changed_targets)
+            target_records.save_targets(catalog)
     return Page.of(result.created)
 
 

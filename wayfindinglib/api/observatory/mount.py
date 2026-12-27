@@ -3,22 +3,18 @@
 Description: Commands the mount: slew (and
 center by plate solving), stop, park, tracking, manual moves and the
 slew rate. Its position is the ``mount`` part of
-`observatory.get_status`. It also computes the pointing correction for one
-plate-solve iteration and fits tonight's polar alignment error. Each command
+`observatory.get_status`. Each command
 needs `MOUNT_CONTROL` (or, for a sync, `PLATE_SOLVE_ALIGNMENT`) to be
 `AUTHORITATIVE` in the delegation policy. A command returns `None` and
-raises when it fails. The work is done in `tasks.control_tasks`.
+raises when it fails. Ekos does the centering (`observation.execution`); the
+rest is done in `observatory.control`.
 """
-
-import time
-from typing import Any
 
 from astropy.coordinates import SkyCoord
 
 from astrometricslib import SkyPosition, StellarObject, Target
-from wayfindinglib.api.observatory.context import ControlChild
-from wayfindinglib.models.session.correction_result import PointingCorrection
-from wayfindinglib.models.session.telemetry import PointingModel
+from astrometricslib.exceptions import InvalidArgumentError
+from wayfindinglib.observatory.control.context import ControlChild
 
 __all__ = ["MountControl"]
 
@@ -31,20 +27,28 @@ class MountControl(ControlChild):
         destination: Target | StellarObject | SkyCoord,
         *,
         center: bool = False,
-        tolerance_arcsec: float | None = None,
         max_iterations: int | None = None,
+        solar_filter_attached: bool = False,
     ) -> None:
         """Slew the mount to a target, a star or a sky position.
 
-        With ``center=True`` the mount is then centered by plate solving:
-        take a short frame (long enough to show enough catalog stars there),
-        solve it, and if the pointing error is
-        above `tolerance_arcsec`, sync the mount to the solved position and
-        slew again. Each round is recorded as an alignment attempt. `stop`
-        ends the rounds.
+        With ``center=True`` Ekos then centers the target by plate solving:
+        it takes a short frame, solves it, and while the pointing error is too
+        large, syncs the mount to the solved position and slews again. How
+        large is too large, the exposure, the gain and the filter are its own
+        settings. Each round is recorded as an alignment attempt. `stop` and
+        `park` end the rounds.
+
+        The Sun, the Moon and the planets move, so a target named after one
+        (``Target(id="Sun")``) means its position at this moment. A mount that
+        can follows the Sun and the Moon at their own pace.
+
+        Without a solar filter, sunlight through the telescope destroys the
+        camera. So a slew that ends or passes within 10 degrees of the Sun,
+        while it is up, is refused until you confirm the filter.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.centering.slew_to
+            wayfindinglib.observation.execution.ekos_align.center
 
         Parameters
         ----------
@@ -55,32 +59,46 @@ class MountControl(ControlChild):
             Refine the pointing by plate solving after the slew. Needs
             `CAPTURE_ORCHESTRATION` and `PLATE_SOLVE_ALIGNMENT` as well as
             `MOUNT_CONTROL`.
-        tolerance_arcsec : `float`, optional
-            Largest pointing error that counts as centered. Used only with
-            ``center=True``. 30 arcseconds by default.
         max_iterations : `int`, optional
             Most solve-and-correct rounds. Used only with ``center=True``.
             3 by default.
+        solar_filter_attached : `bool`, optional
+            Say `True` only when a solar filter is attached to the telescope
+            and to the guide telescope. It holds until the telescope leaves
+            the Sun, is parked or loses its connection.
+
+        Raises
+        ------
+        InvalidArgumentError
+            If `max_iterations` is given without ``center=True``, the
+            destination has no coordinates, or the Sun or the Moon is to be
+            centered by plate solving.
 
         Notes
         -----
-        Raises `InvalidArgumentError` if `tolerance_arcsec` or
-        `max_iterations` is given without ``center=True``, or the
-        destination has no coordinates; `PermissionDeniedError` in monitor
-        mode; `UnsafeMotionError`, with the reason in ``details``, if the slew
-        is not known to be safe, such as a target below the horizon; and
-        `HardwareError` if the mount refuses the slew or centering does not
-        reach the tolerance.
+        Raises `PermissionDeniedError` in monitor mode; `UnsafeMotionError`,
+        with the reason in ``details``, if the slew is not known to be safe,
+        such as a target below the horizon. Near the Sun,
+        ``details["confirm"]`` is ``"solar_filter"``; and
+        `HardwareError` if the mount refuses the slew or Ekos could not
+        center the target. With ``center=True`` it also raises `ConflictError`
+        while a night runs or KStars is closed.
         """
-        from wayfindinglib.tasks.control_tasks.centering import slew_to
+        if center:
+            from wayfindinglib.observation.execution import ekos_align
 
-        slew_to(
-            self._context,
-            destination,
-            center=center,
-            tolerance_arcsec=tolerance_arcsec,
-            max_iterations=max_iterations,
-        )
+            ekos_align.center(
+                self._context,
+                destination,
+                max_iterations=max_iterations,
+                solar_filter=solar_filter_attached,
+            )
+            return
+        if max_iterations is not None:
+            raise InvalidArgumentError("max_iterations is used only with center=True.")
+        from wayfindinglib.observatory.control import hardware_operations
+
+        hardware_operations.slew_to(self._context, destination, solar_filter=solar_filter_attached)
 
     def stop(self) -> None:
         """Stop all mount motion now, and any centering run.
@@ -88,14 +106,14 @@ class MountControl(ControlChild):
         Monitor mode refuses a stop too, whether or not anything moves.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.hardware_operations.stop_mount
+            wayfindinglib.observatory.control.hardware_operations.stop_mount
 
         Notes
         -----
         Raises `PermissionDeniedError` unless `MOUNT_CONTROL` is
         `AUTHORITATIVE`, and `HardwareError` if the mount refuses the abort.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.stop_mount(self._context)
 
@@ -103,7 +121,7 @@ class MountControl(ControlChild):
         """Start or stop moving the mount in one direction.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.hardware_operations.manual_move
+            wayfindinglib.observatory.control.hardware_operations.manual_move
 
         Parameters
         ----------
@@ -119,7 +137,7 @@ class MountControl(ControlChild):
         is not known to be safe. A move that is not stopped ends by itself
         before the telescope can reach the horizon.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.manual_move(self._context, direction, start)
 
@@ -127,7 +145,7 @@ class MountControl(ControlChild):
         """Park the mount.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.hardware_operations.park
+            wayfindinglib.observatory.control.hardware_operations.park
 
         Notes
         -----
@@ -135,7 +153,7 @@ class MountControl(ControlChild):
         `UnsafeMotionError` if its park position is below the horizon or the
         app cannot work out where it is. The mount is then stopped where it is.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.park(self._context)
 
@@ -143,7 +161,7 @@ class MountControl(ControlChild):
         """Unpark the mount.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.hardware_operations.unpark
+            wayfindinglib.observatory.control.hardware_operations.unpark
 
         Notes
         -----
@@ -151,7 +169,7 @@ class MountControl(ControlChild):
         `UnsafeMotionError`, with the reason in ``details``, if the mount may
         not track where it is parked. A slew unparks it as well.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.unpark(self._context)
 
@@ -159,7 +177,7 @@ class MountControl(ControlChild):
         """Turn mount tracking on or off.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.hardware_operations.set_tracking
+            wayfindinglib.observatory.control.hardware_operations.set_tracking
 
         Parameters
         ----------
@@ -173,7 +191,7 @@ class MountControl(ControlChild):
         ``details``, if it is not known to be safe. Tracking ends by itself
         when the target reaches the lowest altitude.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.set_tracking(self._context, on)
 
@@ -181,7 +199,7 @@ class MountControl(ControlChild):
         """Choose the mount's slew rate.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.hardware_operations.set_slew_rate
+            wayfindinglib.observatory.control.hardware_operations.set_slew_rate
 
         Parameters
         ----------
@@ -192,7 +210,7 @@ class MountControl(ControlChild):
         -----
         Raises `HardwareError` if the mount refuses the rate.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.set_slew_rate(self._context, rate)
 
@@ -206,92 +224,6 @@ class MountControl(ControlChild):
             in ICRS (J2000). The mount is sent the current-epoch (JNow)
             equivalent.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.sync_mount(self._context, hardware_operations.sky_position_from(position))
-
-    def _compute_pointing_correction(
-        self,
-        comparison_input_id: str,
-        commanded_ra_deg: float,
-        commanded_dec_deg: float,
-        solved_ra_deg: float,
-        solved_dec_deg: float,
-        iteration: int,
-        pointing_model: PointingModel | None = None,
-    ) -> PointingCorrection:
-        """Compute one iteration's pointing error and the move that closes it.
-
-        Computes only; nothing is sent to the mount.
-
-        Parameters
-        ----------
-        comparison_input_id : `str`
-            Id of the plate solve this correction is for.
-        commanded_ra_deg, commanded_dec_deg : `float`
-            Where the mount was told to point, in degrees.
-        solved_ra_deg, solved_dec_deg : `float`
-            Where the plate solve says it points, in degrees.
-        iteration : `int`
-            Which centering iteration this is, from 1.
-        pointing_model : `PointingModel`, optional
-            Tonight's fitted model, fed forward into the correction.
-            Not looked up automatically: it belongs to one night.
-
-        Returns
-        -------
-        correction : `PointingCorrection`
-            The pointing error and the closing move.
-        """
-        from wayfindinglib.tasks.control_tasks.pointing_correction import compute_pointing_correction
-
-        return compute_pointing_correction(
-            comparison_input_id,
-            commanded_ra_deg,
-            commanded_dec_deg,
-            solved_ra_deg,
-            solved_dec_deg,
-            iteration,
-            self._context.correction_config,
-            pointing_model=pointing_model,
-            latitude_deg=self._context.observer_latitude_deg(),
-            longitude_deg=self._context.observer_longitude_deg(),
-            timestamp=time.time(),
-        )
-
-    def _run_polar_alignment_assist(
-        self,
-        attempts: list[dict[str, Any]],
-        latitude_deg: float | None = None,
-        longitude_deg: float | None = None,
-    ) -> PointingModel:
-        """Fit tonight's polar alignment error from this session's solves.
-
-        Never saved: polar alignment changes every time it is redone, so
-        this is a live adjust-and-check loop, not a standing model.
-
-        Parameters
-        ----------
-        attempts : `list` [`dict` [`str`, `Any`]]
-            This session's plate-solve records so far.
-        latitude_deg : `float`, optional
-            Observer latitude in degrees. Taken from the observer location
-            when omitted.
-        longitude_deg : `float`, optional
-            Observer longitude in degrees, east positive. Taken from the
-            observer location when omitted.
-
-        Returns
-        -------
-        model : `PointingModel`
-            The fitted model.
-        """
-        from wayfindinglib.tasks.control_tasks.calibration_routines import (
-            run_polar_alignment_assist as polar_alignment_assist,
-        )
-
-        if latitude_deg is None:
-            latitude_deg = self._context.observer_latitude_deg()
-        if longitude_deg is None:
-            longitude_deg = self._context.observer_longitude_deg()
-        return polar_alignment_assist(attempts, latitude_deg=latitude_deg, longitude_deg=longitude_deg)

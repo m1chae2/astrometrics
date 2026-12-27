@@ -47,6 +47,10 @@ interface Props {
     referenceLines?: PlotReferenceLine[];
     /** True to draw the time axis in the viewer's local time instead of UTC. */
     localTime?: boolean;
+    /** True to write seconds on a local time axis, for a span of a few minutes. */
+    showSeconds?: boolean;
+    /** The range of the secondary axis. Left out, the plot picks its own. */
+    y2Range?: [number, number];
 }
 
 /**
@@ -75,7 +79,9 @@ export const TimeSeriesPlot = React.memo(({
     yRange,
     bands,
     referenceLines,
-    localTime = false
+    localTime = false,
+    showSeconds = false,
+    y2Range
 }: Props) => {
 
     const hasSecondaryYAxis = useMemo(() => {
@@ -170,7 +176,7 @@ export const TimeSeriesPlot = React.memo(({
             showgrid: true,
             tickfont: { size: 9 },
             type: data[0]?.timestamps ? 'date' : undefined,
-            tickformat: data[0]?.timestamps ? (localTime ? '%H:%M' : '%H:%M:%S') : undefined,
+            tickformat: data[0]?.timestamps ? (localTime && !showSeconds ? '%H:%M' : '%H:%M:%S') : undefined,
             tickangle: 0,
             automargin: true
         },
@@ -189,10 +195,12 @@ export const TimeSeriesPlot = React.memo(({
             // its own evenly spaced ticks, as it did before.
             tickmode: 'auto',
             showgrid: false,
+            // Left out unless given: Plotly rejects a range set to undefined.
+            ...(y2Range ? { range: y2Range } : {}),
             tickfont: { size: 9 },
             visible: hasSecondaryYAxis
         } } : {})
-    }), [yLabel, showLegend, data, hasSecondaryYAxis, yRange, bands, referenceLines, localTime]);
+    }), [yLabel, showLegend, data, hasSecondaryYAxis, yRange, bands, referenceLines, localTime, showSeconds, y2Range]);
 
     const config = { displayModeBar: false, responsive: true };
 
@@ -205,6 +213,8 @@ export const TimeSeriesPlot = React.memo(({
         prevProps.yRange?.[0] === nextProps.yRange?.[0] &&
         prevProps.yRange?.[1] === nextProps.yRange?.[1] &&
         prevProps.localTime === nextProps.localTime &&
+        prevProps.showSeconds === nextProps.showSeconds &&
+        prevProps.y2Range?.[1] === nextProps.y2Range?.[1] &&
         JSON.stringify(prevProps.bands) === JSON.stringify(nextProps.bands) &&
         JSON.stringify(prevProps.referenceLines) === JSON.stringify(nextProps.referenceLines) &&
         prevProps.data.length === nextProps.data.length &&

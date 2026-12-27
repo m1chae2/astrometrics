@@ -9,6 +9,8 @@ OpenNGC file is a small one made for the test, so nothing is downloaded.
 from pathlib import Path
 
 import pytest
+from astropy import units as u
+from astropy.coordinates import SkyCoord
 
 from astrometricslib._internal.drivers.local_catalogs import openngc_objects
 from astrometricslib.models.target import Target
@@ -107,3 +109,37 @@ def test_without_the_openngc_file_simbads_name_is_used(
     """A missing file is not an error."""
     monkeypatch.setattr(openngc_objects, "catalog_cache_directory", lambda: tmp_path)
     assert _kind("NGC 7000", "Cl*") == "Star cluster"
+
+
+@pytest.mark.parametrize(
+    ("nebula_type", "kind"),
+    [("HII", "Star cluster with nebula"), ("RfN", "Star cluster with nebula"), ("PN", "Open cluster")],
+)
+def test_a_cluster_with_a_nebula_inside_is_named_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, nebula_type: str, kind: str
+) -> None:
+    """Its center within half the cluster's size; a planetary nebula not."""
+    (tmp_path / "openngc").mkdir()
+    header = OPENNGC_ROWS.splitlines()[0]
+    row = f"NGC1432;{nebula_type};03:45:49.60;+24:22:04.0;Tau;60.00;;;;"
+    (tmp_path / "openngc" / "NGC.csv").write_text(f"{header}\n{row}\n")
+    monkeypatch.setattr(openngc_objects, "catalog_cache_directory", lambda: tmp_path)
+
+    def cluster(size_arcmin: float | None) -> Target:
+        """Make M 45 with a size.
+
+        Returns
+        -------
+        target : `Target`
+            The target.
+        """
+        return Target(
+            id="M 45",
+            sky=SkyCoord(56.87, 24.11, unit="deg"),
+            catalog={"object_type": "OpC", "major_axis": size_arcmin and size_arcmin * u.arcmin},
+        )
+
+    assert cluster(76.0).kind == kind
+    assert cluster(76.0)._category == "cluster"
+    assert cluster(10.0).kind == "Open cluster"
+    assert cluster(None).kind == "Open cluster"

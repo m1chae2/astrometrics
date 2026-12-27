@@ -1,0 +1,133 @@
+"""Purpose: Test how the rows of tonight's schedule are worked out.
+
+Description: `ScheduleRun` reads a stored schedule into the queue that a
+night is sent from. These tests use a real butler on a temporary folder and
+ask it directly: when a target that is still low starts, and which target
+gets the night's first setup. Starting a night is tested with a stand-in for
+Ekos in ``test_ekos_session.py``.
+"""
+
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from astropy import units
+from astropy.coordinates import SkyCoord
+from astropy.time import Time
+
+from astrometricslib import AppConfiguration
+from wayfindinglib import ExposureRequest, Observation, ObservationSchedule
+from wayfindinglib.api.planner import Planner
+from wayfindinglib.drivers.butler import DiskButler
+from wayfindinglib.observation.execution import schedule_run
+from wayfindinglib.observation.execution.schedule_run import ScheduleRun
+from wayfindinglib.observation.planning.target_rise import first_time_within
+from wayfindinglib.shared.observation_reading import current_night
+from wayfindinglib.shared.test.frame_library_helpers import FakeLibrary, make_frame
+
+
+class Rig:
+    """A planner over a temporary storage, with a library of two targets."""
+
+    def __init__(self, butler: DiskButler) -> None:
+        """Set up the planner."""
+        self.library = FakeLibrary({"M 106": [], "M 57": []})
+        self.butler = butler
+        self.planner = Planner(butler=butler, astrometrics=self.library)
+        self.library.jobs = SimpleNamespace(get=lambda job_id: None)
+
+    def plan(self, name: str, count: int) -> Observation:
+        """Plan 60 s luminance exposures.
+
+        Returns
+        -------
+        observation : `Observation`
+            The observation.
+        """
+        rows = [ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=60.0, count=count)]
+        return self.planner.observations.create(self.library.targets.get(name), rows)
+
+    def tonight(self, *observations: Observation) -> ObservationSchedule:
+        """Make tonight's schedule.
+
+        Returns
+        -------
+        schedule : `ObservationSchedule`
+            The schedule.
+        """
+        return self.planner.schedules.create(current_night(datetime.now(UTC)), observations)
+
+
+@pytest.fixture
+def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
+    """Build the rig over a temporary database.
+
+    Returns
+    -------
+    rig : `Rig`
+        The rig.
+    """
+    monkeypatch.setattr(AppConfiguration, "_find_config_file", lambda self: tmp_path / "config.toml")
+    config = AppConfiguration()
+    config.update_config({"Wayfinding Library": {"path": str(tmp_path / "wayfinding_library")}})
+    return Rig(DiskButler(app_config=config))
+
+
+def test_a_target_below_the_limit_waits_and_a_later_one_goes_first(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The order stays; only the start of the one that is low is later."""
+    # The test runs at any hour, so only the altitude counts.
+    monkeypatch.setattr(schedule_run, "_darkness", lambda *_: (None, ""))
+    site = {"latitude": 40.0, "longitude": -105.0, "elevation": 0.0}
+    now = datetime.now(UTC)
+    # On the meridian is high; just past the eastern horizon rises later.
+    meridian_deg = float(Time(now).sidereal_time("mean", longitude=-105.0 * units.deg).deg)
+    skies = {"M 106": (meridian_deg + 120.0) % 360.0, "M 57": meridian_deg}
+    found = rig.library.targets.get
+    rig.library.targets.get = lambda name: found(name).model_copy(
+        update={"sky": SkyCoord(skies[name], 40.0, unit="deg")}
+    )
+    schedule = rig.tonight(rig.plan("M 106", 3), rig.plan("M 57", 2))
+    telescope = SimpleNamespace(altitude_limits_enabled=True, min_altitude_deg=30.0)
+
+    low, high = ScheduleRun(rig.butler, rig.library, schedule, site, telescope).state().queue
+
+    assert (low.target_id, high.target_id) == ("M 106", "M 57")
+    assert low.computed_start_time > high.computed_start_time
+    risen = first_time_within(skies["M 106"], 40.0, site, 30.0, now)
+    if risen > high.computed_start_time:
+        assert abs((low.computed_start_time - risen).total_seconds()) < 60.0
+
+
+@pytest.mark.parametrize("has_run_before", [False, True])
+def test_only_the_first_target_of_the_night_gets_the_first_setup(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, has_run_before: bool
+) -> None:
+    """A new run after a pause or a stop has finished nothing itself."""
+    asked: list[bool] = []
+
+    def measured(_logs: str, *, is_first: bool) -> float:
+        """Note which setup was asked for.
+
+        Returns
+        -------
+        seconds : `float`
+            No time.
+        """
+        asked.append(is_first)
+        return 0.0
+
+    monkeypatch.setattr(schedule_run, "measured_setup_s", measured)
+    first, second = rig.plan("M 106", 2), rig.plan("M 57", 2)
+    schedule = rig.tonight(first, second)
+    if has_run_before:
+        now = datetime.now(UTC)
+        rig.library.frames_by_target["M 106"] = [make_frame(index, taken=now) for index in range(2)]
+    monkeypatch.setattr(rig.library.config, "get_logs_db_path", lambda: "logs.db", raising=False)
+    asked.clear()
+
+    ScheduleRun(rig.butler, rig.library, schedule, None, None).state()
+
+    assert asked and all(value is not has_run_before for value in asked)

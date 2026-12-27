@@ -17,6 +17,7 @@ from astropy.io import fits
 from astrometricslib._internal.drivers.calibration_library import CalibrationLibrary
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.models.page import Page
+from astrometricslib.models.quality.capture_setting import CaptureSetting
 from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.stacking.calibration_catalog import match_calibration
 
@@ -176,3 +177,59 @@ def test_match_refuses_a_page_cut_short_and_paths(tmp_path: Path) -> None:
         match_calibration(_library(tmp_path), Page.of(frames, limit=1))
     with pytest.raises(InvalidArgumentError, match="target"):
         match_calibration(_library(tmp_path), ["a.fits"])
+
+
+def _planned(**values: object) -> CaptureSetting:
+    """Describe pictures not yet taken with the test's camera.
+
+    Returns
+    -------
+    setting : `CaptureSetting`
+        30 s through Luminance at gain 100 and offset 30, unless changed.
+    """
+    base = {"camera": "Cam", "filter_name": "L", "exposure_s": 30.0, "gain": 100, "offset": 30}
+    return CaptureSetting(**{**base, **values})
+
+
+def test_planned_settings_get_the_stackers_choice_one_each(tmp_path: Path) -> None:
+    """The answers come in the order asked, with no frames."""
+    library = _library(tmp_path)
+    library.add_dark_frame(_calibration_frame(tmp_path / "dark.fits", 30.0))
+    library.add_flat_frame(_calibration_frame(tmp_path / "flat.fits", 1.0, flat_filter="Luminance"))
+    asked = [_planned(exposure_s=10.0), _planned(), _planned(filter_name=None), _planned(exposure_s=10.0)]
+
+    answers = match_calibration(library, asked)
+
+    assert [answer.exposure_s for answer in answers] == [10.0, 30.0, 30.0, 10.0]
+    assert {answer.frame_count for answer in answers} == {0}
+    assert answers[0].dark.problem
+    assert (answers[1].dark.count, answers[1].dark.fallbacks, answers[1].flat.count) == (1, [], 1)
+    assert answers[2].filter_name == "None"
+    assert answers[2].flat.count == 0
+
+
+def test_another_gain_is_a_fallback_and_a_covered_offset_is_not(tmp_path: Path) -> None:
+    """A bias at the flats' offset removes it, so the flats serve."""
+    library = _library(tmp_path)
+    library.add_dark_frame(_calibration_frame(tmp_path / "dark.fits", 30.0))
+    library.add_flat_frame(_calibration_frame(tmp_path / "flat.fits", 1.0, flat_filter="Luminance"))
+
+    (other_offset,) = match_calibration(library, [_planned(offset=0)])
+    assert other_offset.flat.fallbacks
+    assert other_offset.dark.fallbacks
+
+    library.add_bias_frame(_calibration_frame(tmp_path / "bias.fits", 0.0))
+    (covered,) = match_calibration(library, [_planned(offset=0)])
+    assert covered.flat.fallbacks == []
+
+
+def test_a_mark_on_one_dark_is_not_a_fallback_for_planned_pictures(tmp_path: Path) -> None:
+    """A marked dark is left out or kept; it says nothing about coverage."""
+    library = _library(tmp_path)
+    path = _calibration_frame(tmp_path / "dark.fits", 30.0)
+    library.add_dark_frame(path)
+    library.dark_defect_verdicts[path] = {"verdict": "warn", "reason": "a particle hit"}
+
+    (answer,) = match_calibration(library, [_planned()])
+
+    assert (answer.dark.count, answer.dark.fallbacks) == (1, [])

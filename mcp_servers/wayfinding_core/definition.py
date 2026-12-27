@@ -4,9 +4,9 @@ Description: The server reflects the public methods of `Wayfinder`. The
 tools turn the client's ids into library objects (a target, a star) and its
 frame filters into a frame choice before the call.
 ``observatory`` has seven groups, so each group gets its own prefix, such as
-``observatory_performance_get``; its own methods are ``observatory_run`` and
+``observatory_performance_get``; its own methods are ``observatory_start`` and
 the like. ``planner`` has a method of its own, ``planner_suggest``, and four
-objects, each with a prefix of its own, such as ``planner_packages_get``. The
+objects, each with a prefix of its own, such as ``planner_schedules_get``. The
 server's manifest, ``tool_manifest.json`` in this folder, decides which tools a
 profile may use.
 """
@@ -27,7 +27,7 @@ MANIFEST_PATH = Path(__file__).resolve().parent / "tool_manifest.json"
 OBSERVATORY_GROUPS = ("mount", "imaging", "guiding", "remote", "safety", "equipment", "performance")
 """The groups of `Wayfinder.observatory`."""
 
-PLANNER_GROUPS = ("packages", "observations", "sky", "catalogs")
+PLANNER_GROUPS = ("schedules", "observations", "sky", "catalogs")
 """The groups of `Wayfinder.planner`."""
 
 BRANCH_PREFIXES = {

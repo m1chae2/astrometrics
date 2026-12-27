@@ -77,7 +77,15 @@ class _SimulatedMountController:
         """Initialize the stand-in with a reference to the owning simulator."""
         self._simulator = simulator
 
-    def slew(self, telescope: object, ra: float, dec: float) -> bool:
+    def slew(
+        self,
+        telescope: object,
+        ra: float,
+        dec: float,
+        asked: int | None = None,
+        *,
+        track_mode: str = "SIDEREAL",
+    ) -> bool:
         """Delegate to the simulator's own slew() implementation.
 
         Returns
@@ -268,26 +276,6 @@ class _SimulatedCameraController:
             Always `True`.
         """
         return True
-
-    def set_image_reception(self, device: object, enabled: bool) -> bool:
-        """Report success: the simulator sends no images to turn on or off.
-
-        Returns
-        -------
-        success : `bool`
-            Always `True`.
-        """
-        return True
-
-    def wait_for_new_image(self, device: object, timeout_seconds: float) -> None:
-        """Return None at once: the simulator has no real camera image data.
-
-        Returns
-        -------
-        image : `None`
-            Always `None`.
-        """
-        return None
 
     def get_last_image(self, device: object) -> None:
         """Return None: the simulator has no real camera image data.
@@ -560,10 +548,19 @@ class SimulatorIndiInterface(IndiInterface):
         """
         return False
 
-    def slew(self, ra: float, dec: float, asked: int | None = None) -> bool:
+    def slew(
+        self,
+        ra: float,
+        dec: float,
+        asked: int | None = None,
+        *,
+        solar_filter: bool = False,
+        track_mode: str = "SIDEREAL",
+    ) -> bool:
         """Simulate slewing to the given coordinates.
 
-        A target below the horizon limit is refused, as for a real mount.
+        A target below the horizon limit is refused, as for a real mount, and
+        so is one near the Sun without a confirmed solar filter.
         Without a configured site there is no horizon, and as nothing real
         moves here the slew goes ahead.
 
@@ -572,7 +569,7 @@ class SimulatorIndiInterface(IndiInterface):
         success : `bool`
             Always `True`.
         """
-        self.motion_gate.check_target_altitude(ra, dec)
+        self.motion_gate.check_target_altitude(ra, dec, solar_filter=solar_filter)
         self.telescope_coords["ra"] = str(
             # Stored as a string here to match self.status's string fields,
             # even though IndiInterface passes a float for the ra argument.
@@ -628,6 +625,16 @@ class SimulatorIndiInterface(IndiInterface):
             Always `True`.
         """
         self.status["TRACKING_STATUS"] = "Tracking" if enabled else "Idle"
+        return True
+
+    def follow_the_stars(self, asked: int | None = None) -> bool:
+        """Report success: the simulator knows only one pace.
+
+        Returns
+        -------
+        success : `bool`
+            Always `True`.
+        """
         return True
 
     def move(self, direction: str, start: bool = True, asked: int | None = None) -> bool:

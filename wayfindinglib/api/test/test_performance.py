@@ -8,6 +8,7 @@ that a finished night is worked out again only when its own data change.
 
 import math
 from datetime import UTC, date, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -26,9 +27,9 @@ from wayfindinglib.api.test.capture_night_helpers import (
 from wayfindinglib.api.test.guiding_night_helpers import FIRST_NIGHT, record_guiding_night
 from wayfindinglib.models.session.ekos_session import EkosAutofocusRun, EkosSessionContext
 from wayfindinglib.models.session.equipment_performance import NightPerformance, ObservationPerformance
-from wayfindinglib.tasks.control_tasks import night_analysis, performance_records
-from wayfindinglib.tasks.control_tasks.performance_envelope_tasks import get_performance_envelope
-from wayfindinglib.tasks.control_tasks.performance_records import measure_observation
+from wayfindinglib.observatory.performance.nights import night_analysis, performance_records
+from wayfindinglib.observatory.performance.nights.performance_envelope_tasks import get_performance_envelope
+from wayfindinglib.observatory.performance.nights.performance_records import measure_observation
 
 TONIGHT_DAY = 5
 """The day, counted from the first test night, that is tonight."""
@@ -247,18 +248,20 @@ def test_the_limits_are_those_of_the_envelope(observatory: Observatory, library:
     envelope = get_performance_envelope(observatory._context)
 
     assert limits is not None
-    assert limits.guiding_rms_arcsec == envelope.value("guiding_rms_limit")
+    # One camera pixel for both axes together, so this much for each.
+    assert limits.guiding_rms_arcsec == pytest.approx(envelope.value("imaging_plate_scale") / 2**0.5)
     assert limits.trailing_arcsec == envelope.value("trailing_limit")
     assert limits.guide_excursion_arcsec == envelope.value("guide_excursion_limit")
     assert limits.guiding_lost_fraction == envelope.value("guide_lost_fraction_high_limit")
     assert limits.tracking_risk == envelope.tracking_risk
-    assert limits.refocus_interval_c is None
+    # No night shows one yet, so it is worked out from the equipment.
+    assert set(limits.refocus_interval_c) == {"None"}
     assert [note.split(":")[0] for note in limits.notes[:5]] == [
         "Guiding error",
         "Trailing",
         "Guiding jumps",
         "Lost guide frames",
-        "Refocus",
+        "Refocus, None",
     ]
 
 
@@ -286,7 +289,7 @@ def test_an_observation_is_measured_during_its_own_exposures(
     frames = _frames(0, [2.0, 3.0, 4.0, 5.0])
     windows = [(FIRST_NIGHT + 60.0 * minute, FIRST_NIGHT + 60.0 * minute + 30.0) for minute in (2, 3, 4, 5)]
     own = [item for item in samples if any(first <= item["timestamp"] < last for first, last in windows)]
-    from wayfindinglib.analytics.performance_envelope import robust_median_and_spread
+    from wayfindinglib.shared.performance_envelope import robust_median_and_spread
 
     result = measure_observation(observatory._context, night, "M 81", frames, [])
 
@@ -380,3 +383,41 @@ def test_a_printed_performance_starts_with_the_guiding_error() -> None:
     assert "Pointing error       not measured" in text
     assert text.splitlines()[-1] == "  Windy night."
     assert str(NightPerformance(night="2026-09-24")).splitlines()[0] == "Night of 2026-09-24"
+
+
+def test_each_filter_has_its_own_refocus_limit(observatory: Observatory, library: Library) -> None:
+    """Spectra take the value set for them; pictures, one pixel of blur."""
+    observatory._context.config.update_config({"Observatory.Filters": {"available": "L, SPEC"}})
+
+    limits = observatory.performance.get_limits()
+
+    assert set(limits.refocus_interval_c) == {"Luminance", "Star Analyzer 200"}
+    assert limits.refocus_interval_c["Star Analyzer 200"] == pytest.approx(2.8)
+    assert sum(note.startswith("Refocus, ") for note in limits.notes) == 2
+
+
+@pytest.mark.parametrize(("nights", "expected"), [(2, "optics"), (3, "measured")])
+def test_a_measured_refocus_amount_needs_three_nights(
+    observatory: Observatory,
+    library: Library,
+    monkeypatch: pytest.MonkeyPatch,
+    nights: int,
+    expected: str,
+) -> None:
+    """One or two nights are too few to go by; the note says how many."""
+    observatory._context.config.update_config({"Observatory.Filters": {"available": "L"}})
+    names = [f"2026-10-{day:02d}" for day in range(1, nights + 1)]
+    monkeypatch.setattr(
+        performance_records, "_read_nights", lambda _context: SimpleNamespace(names=lambda: names)
+    )
+    monkeypatch.setattr(performance_records, "_equipment_refocus_degc", lambda _context: 1.6)
+    monkeypatch.setattr(
+        performance_records,
+        "_focus_drift",
+        lambda *_: (SimpleNamespace(refocus_interval_degc=0.7), []),
+    )
+
+    limits, notes = performance_records._refocus_limits(observatory._context)
+
+    assert limits == {"Luminance": pytest.approx(0.7 if expected == "measured" else 1.6)}
+    assert ("2 nights so far" in notes[0]) == (expected == "optics")

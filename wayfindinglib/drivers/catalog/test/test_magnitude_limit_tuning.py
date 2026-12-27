@@ -11,7 +11,7 @@ import pytest
 from astrometricslib._internal.parameters import collect_tuners
 from astrometricslib.parameters import TuningInputs, TuningSkippedError
 from wayfindinglib.drivers.catalog.deep_star_catalog_builder import DEFAULT_MAGNITUDE_LIMIT
-from wayfindinglib.drivers.catalog.magnitude_limit_tuning import (
+from wayfindinglib.observation.planning.magnitude_limit_tuning import (
     MAGNITUDE_LIMIT_TUNER,
     gaia_magnitudes_of,
     magnitude_limit_from_magnitudes,

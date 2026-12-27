@@ -6,13 +6,9 @@ instantiated once per role (main/guide), per
 """
 
 import asyncio
-import time
 from typing import Any
 
 from wayfindinglib.drivers.interfaces.camera_driver import CameraDriver, CameraRole
-
-_IMAGE_WAIT_SLICE_SECONDS = 0.5
-"""How long one call waits for an image before the next call has its turn."""
 
 
 class IndiCameraDriver(CameraDriver):
@@ -107,54 +103,6 @@ class IndiCameraDriver(CameraDriver):
         if self._role == "guide":
             return await asyncio.to_thread(self._session.abort_guide_exposure)
         return await asyncio.to_thread(self._session.abort_main_exposure)
-
-    async def set_image_reception(self, enabled: bool) -> bool:
-        """Turn the receiving of this camera's images on or off.
-
-        Only the main camera supports it
-        (`IndiInterface.set_main_image_reception`); the guide camera returns
-        `False`.
-
-        Parameters
-        ----------
-        enabled : `bool`
-            `True` to receive images, `False` to stop.
-
-        Returns
-        -------
-        success : `bool`
-            `True` if the request was sent.
-        """
-        if self._role == "guide":
-            return False
-        return await asyncio.to_thread(self._session.set_main_image_reception, enabled)
-
-    async def wait_for_new_image(self, timeout_seconds: float) -> Any:
-        """Wait for a frame that arrives after reception was turned on.
-
-        Parameters
-        ----------
-        timeout_seconds : `float`
-            How long to wait, in seconds.
-
-        Returns
-        -------
-        image : `bytes` or `None`
-            The new frame's raw data, or `None` if none arrived in time
-            (always `None` for the guide camera).
-        """
-        if self._role == "guide":
-            return None
-        # Many short calls, because a worker process serves one at a time: a
-        # single long one would hold up every other call to the devices.
-        deadline = time.monotonic() + timeout_seconds
-        while True:
-            remaining = deadline - time.monotonic()
-            image = await asyncio.to_thread(
-                self._session.wait_for_new_main_image, max(0.0, min(_IMAGE_WAIT_SLICE_SECONDS, remaining))
-            )
-            if image is not None or remaining <= _IMAGE_WAIT_SLICE_SECONDS:
-                return image
 
     async def get_last_image(self) -> Any:
         """Retrieve the last image this camera sent.

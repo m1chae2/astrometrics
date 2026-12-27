@@ -11,6 +11,8 @@ export interface ExternalLinkProps {
   href: string;
   /** The words of the link. They should say where it leads. */
   children: React.ReactNode;
+  /** True for a small, muted link, such as a credit of a data source. */
+  quiet?: boolean;
 }
 
 /**
@@ -18,6 +20,6 @@ export interface ExternalLinkProps {
  * @param props See {@link ExternalLinkProps}.
  * @return The link element.
  */
-export const ExternalLink: React.FC<ExternalLinkProps> = ({ href, children }) => (
-  <a className="external-link" href={href} target="_blank" rel="noopener noreferrer">{children}</a>
+export const ExternalLink: React.FC<ExternalLinkProps> = ({ href, children, quiet = false }) => (
+  <a className={`external-link${quiet ? ' external-link--quiet' : ''}`} href={href} target="_blank" rel="noopener noreferrer">{children}</a>
 );

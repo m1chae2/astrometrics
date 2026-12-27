@@ -76,6 +76,7 @@ from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_BACKGROUND_LEVEL,
     FRAME_METRICS,
     FRAME_SATURATED_PIXEL_FRACTION,
+    FRAME_SATURATED_STAR_FRACTION,
     FRAME_SENSOR_TEMPERATURE,
     FRAME_SKY_RATE_E_PER_S_PER_PX,
     FRAME_STAR_ELONGATION,
@@ -139,6 +140,12 @@ nothing, so they stay in `frame_metric_set_fingerprint`. Without them every
 frame would be read and measured again."""
 
 
+_ADDED_WITHOUT_MEASURING_AGAIN = frozenset({FRAME_SATURATED_STAR_FRACTION})
+"""Metrics that older frames are left without. They stay out of
+`frame_metric_set_fingerprint`, so that adding one does not read and measure
+every frame of the library again."""
+
+
 @cache
 def frame_metric_set_fingerprint() -> str:
     """Summarize which frame metrics a measurement covers, and how defined.
@@ -158,7 +165,8 @@ def frame_metric_set_fingerprint() -> str:
         `_DROPPED_METRICS`. It does
         not change when the order of the declarations changes.
     """
-    lines = sorted([*(f"{spec.name}:{spec.definition_version}" for spec in FRAME_METRICS), *_DROPPED_METRICS])
+    measured = (spec for spec in FRAME_METRICS if spec.name not in _ADDED_WITHOUT_MEASURING_AGAIN)
+    lines = sorted([*(f"{spec.name}:{spec.definition_version}" for spec in measured), *_DROPPED_METRICS])
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()[:12]
 
 
@@ -377,6 +385,7 @@ def _emit_star_shape_measurements(context: _Context, shapes: StarShapes) -> None
     shapes : `StarShapes`
         What Siril measured on the frame.
     """
+    _emit_saturated_star_fraction(context, shapes)
     if shapes.width_px is None:
         context.add_not_measured(STAR_SHAPE_METRICS, shapes.reason)
         return
@@ -411,6 +420,29 @@ def _emit_star_shape_measurements(context: _Context, shapes: StarShapes) -> None
         uncertainty=shapes.elongation_uncertainty,
         sample_count=shapes.stretched_star_count,
         reason=shapes.reason or note,
+    )
+
+
+def _emit_saturated_star_fraction(context: _Context, shapes: StarShapes) -> None:
+    """Keep the share of the listed stars that are saturated.
+
+    It is known also when too few stars are left to give a width.
+
+    Parameters
+    ----------
+    context : `_Context`
+        The measurement under way.
+    shapes : `StarShapes`
+        What Siril measured.
+    """
+    if not shapes.listed_star_count:
+        context.add(FRAME_SATURATED_STAR_FRACTION, reason=shapes.reason or "Siril listed no star")
+        return
+    context.add(
+        FRAME_SATURATED_STAR_FRACTION,
+        value=shapes.saturated_star_count / shapes.listed_star_count,
+        sample_count=shapes.listed_star_count,
+        reason=shapes.describe(),
     )
 
 
@@ -536,6 +568,7 @@ def measure_frame(
         FRAME_BACKGROUND_LEVEL,
         FRAME_SATURATED_PIXEL_FRACTION,
         *STAR_SHAPE_METRICS,
+        FRAME_SATURATED_STAR_FRACTION,
         FRAME_SKY_RATE_E_PER_S_PER_PX,
     )
     try:

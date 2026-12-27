@@ -41,7 +41,7 @@ _DECLARED_METHODS = frozenset(RPC_METHODS)
 
 #: The handler of each RPC method. A pair names a container service (a
 #: dotted name reaches a nested object, such as
-#: ``wayfinder.planner.packages``) and the method to call on it.
+#: ``wayfinder.planner.schedules``) and the method to call on it.
 _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # System, settings and notifications
     "system:health": ("maintenance_service", "check_health"),
@@ -49,10 +49,11 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "system:static_mounts": ("settings_service", "get_static_mounts"),
     "system:frontend_log": log_frontend_message,
     "system:get_config": ("config_service", "get_all_config"),
+    "system:can_locate": ("location_service", "is_available"),
+    "system:locate": ("location_service", "locate"),
     "system:save_config": ("settings_service", "save_config"),
     "system:cameras": ("config_service", "get_available_cameras"),
-    "system:filters": ("config_service", "get_available_filters"),
-    "system:pulse": ("system_status_service", "get_pulse"),
+    "system:filters": ("filter_service", "get_available_filters"),
     "system:notifications": ("notification_service", "get_notifications"),
     "system:save": ("target_service", "save_targets"),
     # A script's call of a public library method, run on the backend's own
@@ -61,8 +62,6 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # client. The AI's profile withholds it.
     "library:call": ("library_call_service", "call"),
     # Documentation topics, read by the AI's `docs_get` tool
-    "docs:list_topics": ("documentation_service", "list_doc_topics"),
-    "docs:search_topics": ("documentation_service", "search_doc_topics"),
     "docs:get_topic": ("documentation_service", "get_doc_topic"),
     # Remote control of the desktop app's screens
     "ui:show": ("handoff_service", "show"),
@@ -76,10 +75,6 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # Hand-off of the workspace to a paired phone
     "handoff:get_state": ("handoff_service", "get_state"),
     "handoff:update_state": ("handoff_service", "update_state"),
-    "handoff:beam": ("handoff_service", "beam_to_device"),
-    "handoff:list_devices": ("handoff_service", "list_paired_devices"),
-    "handoff:send_alert": ("handoff_service", "send_device_alert"),
-    "handoff:share_file": ("handoff_service", "share_file_to_device"),
     # A phone's access: its key and how to reach this computer
     "phone:get_access": ("phone_access_service", "get_access"),
     "phone:create_key": ("phone_access_service", "create_key"),
@@ -92,12 +87,12 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "guiding:capture_frame": ("guiding_service", "capture_frame"),
     # Telescope mount, focuser, filter wheel and raw INDI properties. The
     # service answers True for a command the library accepted.
-    "telescope:connect": ("telescope_service", "connect"),
     "telescope:abort_motion": ("telescope_service", "abort_motion"),
     "telescope:focus_move": ("telescope_service", "focus_move"),
     "telescope:get_focuser_position": ("telescope_service", "get_focuser_position"),
+    "telescope:refocus": ("telescope_service", "refocus"),
     "telescope:manual_move": ("telescope_service", "manual_move"),
-    "telescope:park": ("telescope_service", "park_telescope"),
+    "telescope:park": ("target_imaging_executor", "park_telescope"),
     "telescope:set_filter": ("telescope_service", "set_filter"),
     "telescope:set_slew_rate": ("telescope_service", "set_slew_rate"),
     "telescope:set_tracking": ("telescope_service", "set_tracking"),
@@ -147,7 +142,6 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "processing:siril_open": ("image_processing_service", "open_siril"),
     "processing:cancel": ("image_processing_service", "cancel_processing_jobs"),
     "processing:status": ("image_processing_service", "get_processing_status"),
-    "processing:delete_job": ("job_history_service", "delete_job"),
     # A short answer about a target's current stack, read from the numbers the
     # stacking stage saved with it. Nothing is measured and nothing is written.
     # A target with no saved stack summary raises `NotFoundError`.
@@ -187,6 +181,7 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "target:list": ("target_service", "get_all_targets_list"),
     "target:get": ("target_service", "send_targets"),
     "target:create": ("target_service", "send_new_target"),
+    "target:lookup": ("target_service", "lookup_target"),
     "target:update": ("target_service", "update_target"),
     "target:delete": ("target_service", "delete_target"),
     "target:add_data": ("target_service", "add_target_data"),
@@ -198,20 +193,16 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # Moves chosen set-aside frames back into the target (a user action).
     "target:put_back_frames": ("target_service", "put_back_frames"),
     "target:get_camera_index": ("target_service", "get_camera_index"),
-    "target:get_frames": ("target_service", "get_frame_stats"),
     "target:get_frames_grouped": ("target_service", "get_frame_stats_grouped"),
     "target:get_frame_header": ("target_service", "get_frame_header"),
     # Star library
     "astronomy:list": ("stellar_service", "get_displayable_stellar_object_summaries"),
     "astronomy:count": ("stellar_service", "count_displayable_stellar_objects"),
     "astronomy:target_data_availability": ("stellar_service", "get_target_data_availability"),
-    "astronomy:spectral_class_summary": ("stellar_service", "get_spectral_class_summary"),
     "astronomy:get": ("stellar_service", "get_object_fuzzy_by_id"),
-    "astronomy:save": ("stellar_service", "save_objects"),
     "astronomy:delete": ("stellar_service", "delete_object"),
     "astronomy:analyze_periodicity": ("stellar_service", "analyze_periodicity"),
     "astronomy:get_overlay_stars": ("stellar_service", "get_astrometry_overlay_stars"),
-    "astronomy:get_status": ("stellar_service", "get_target_status"),
     "astronomy:visible": ("stellar_service", "list_visible_targets"),
     # Planetarium
     "planetarium:get_sources": ("stellar_service", "get_sources"),
@@ -219,7 +210,6 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "planetarium:get_visibility": ("stellar_service", "get_visibility"),
     "planetarium:get_observer_location": ("telescope_service", "get_observer_location"),
     "planetarium:get_catalog_sources": ("stellar_service", "get_online_catalog_sources"),
-    "planetarium:list_catalog_drivers": ("stellar_service", "list_catalog_drivers"),
     "planetarium:get_deep_catalog_status": ("stellar_service", "deep_catalog_status"),
     "planetarium:get_constellation_lines": ("stellar_service", "get_constellation_lines"),
     "planetarium:get_counts": ("stellar_service", "get_planetarium_counts"),
@@ -240,6 +230,7 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "images:measure_detections": ("image_service", "measure_detections"),
     "images:delete": ("image_service", "delete_images"),
     "images:last": ("image_service", "get_last_image"),
+    "images:last_quality": ("image_service", "get_last_image_quality"),
     # Calibration frames
     # Measures a camera setting's gain and read noise from the library's
     # flat and bias frames. With `save` true it writes the camera profile in
@@ -247,30 +238,32 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "calibration:measure_sensor_noise": ("calibration_service", "measure_sensor_noise"),
     # The panels of a mosaic
     "mosaic:preview": ("mosaic_service", "preview_mosaic"),
-    # The plan of a night. `plan:current_package` reads tonight's package and
+    # The plan of a night. `plan:current_schedule` reads tonight's schedule and
     # `plan:list_observations` the observations, planned, suggested and past.
-    # A write to the package sends the `plan:changed` event, a write to an
+    # A write to the schedule sends the `plan:changed` event, a write to an
     # observation `observations:changed`; a stale `expected_revision` answers
     # with the `conflict` error and the current revision in its details.
-    "plan:current_package": ("plan_service", "current_package"),
-    "plan:edit_package": ("plan_service", "edit_package"),
+    "plan:current_schedule": ("plan_service", "read_current_schedule"),
+    "plan:edit_schedule": ("plan_service", "edit_schedule"),
     "plan:add_to_tonight": ("plan_service", "add_to_tonight"),
-    "plan:list_observations": ("plan_service", "list_observations"),
+    "plan:arrange_schedule": ("plan_service", "arrange_schedule"),
+    "plan:get_clouds": ("cloud_forecast_service", "get_clouds"),
+    "plan:list_observations": ("plan_service", "read_observations"),
     "plan:create_observation": ("plan_service", "create_observation"),
     "plan:plan_again": ("plan_service", "plan_again"),
     "plan:edit_observation": ("plan_service", "edit_observation"),
-    "plan:refresh_suggestions": ("plan_service", "refresh_suggestions"),
-    "plan:tick_checklist_item": ("plan_service", "tick_checklist_item"),
     # How the equipment did on past nights, and what it normally manages
     "performance:query": ("performance_service", "query"),
     "performance:get": ("performance_service", "get"),
     "performance:query_newest_alignments": ("performance_service", "query_newest_alignments"),
     "performance:get_limits": ("performance_service", "get_limits"),
     "calibration:query": ("calibration_service", "query"),
-    # Running tonight's package
+    # Running tonight's schedule
     "sequencer:begin": ("target_imaging_executor", "begin_imaging"),
     "sequencer:pause": ("target_imaging_executor", "pause_imaging"),
+    "sequencer:skip": ("target_imaging_executor", "skip_target"),
     "sequencer:stop": ("target_imaging_executor", "stop_imaging"),
+    "sequencer:status": ("target_imaging_executor", "current_state"),
 }
 
 #: Methods that spend seconds of pure Python work on a large library: they
@@ -495,12 +488,10 @@ LIBRARY_WRITE_METHODS: dict[str, str | None] = {
     "target:put_back_frames": "targets",
     "images:delete": "targets",
     # Stars
-    "astronomy:save": "stars",
     "astronomy:delete": "stars",
     # Jobs that write: they announce their result when they end
     "processing:stack": None,
     "processing:remake_preview": None,
-    "processing:delete_job": "jobs",
     "analysis:analyze_image": None,
     "analysis:identify_stack": None,
     "ingestion:start": None,
@@ -509,13 +500,12 @@ LIBRARY_WRITE_METHODS: dict[str, str | None] = {
     # Quality and calibration
     "calibration:measure_sensor_noise": None,
     # Planning and control records (the services send their own events)
-    "plan:edit_package": None,
+    "plan:edit_schedule": None,
     "plan:add_to_tonight": None,
+    "plan:arrange_schedule": None,
     "plan:create_observation": None,
     "plan:plan_again": None,
     "plan:edit_observation": None,
-    "plan:refresh_suggestions": None,
-    "plan:tick_checklist_item": None,
 }
 
 #: The RPC methods that change a setting (a file, not the library database).
@@ -556,6 +546,8 @@ def _announce_write(method: str) -> None:
     method : `str`
         The RPC method that succeeded.
     """
+    if method.startswith("plan:") and container.target_imaging_executor is not None:
+        container.target_imaging_executor.note_plan_changed()
     domain = "settings" if method in SETTING_WRITE_METHODS else LIBRARY_WRITE_METHODS.get(method)
     if domain is not None and container.astrometrics_service is not None:
         container.astrometrics_service.broadcast_library_changed(domain, method)
@@ -670,10 +662,16 @@ async def dispatch_rpc(
     ):
         try:
             _refuse_library_write_if_read_only(method)
+            # While a session runs, only Park and Stop command the equipment.
+            if container.target_imaging_executor is not None:
+                container.target_imaging_executor.refuse_if_locked(method, params)
             # Before it runs, so that a slow command is already known.
             if container.telescope_service is not None:
                 container.telescope_service.note_request(method, params)
             result = await rpc_registry.execute(method, params)
+            # A Stop of the motion also ends the session, after the motion.
+            if method == "telescope:abort_motion" and container.target_imaging_executor is not None:
+                await run_in_threadpool(container.target_imaging_executor.end_for_stop)
             _announce_write(method)
             body = await run_in_threadpool(encode, result) if encode is not None else None
             return RpcOutcome(result=result, body=body)

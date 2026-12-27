@@ -66,6 +66,10 @@ DEFAULT_CALL_TIMEOUT_SECONDS = 15.0
 slow. The slowest real call measured so far (a connection attempt to an
 unreachable mDNS hostname) takes ~5s, so this leaves generous margin."""
 
+_LONG_CALLS = {"park": 50.0, "slew": 35.0}
+"""Calls that may take longer: they stop a mount that is on its way, wait until
+it stands still, and a park tries again."""
+
 _WORKER_START_SECONDS = 45.0
 """How long a new worker gets until it can take a request. It loads the
 library first, which takes many seconds on a busy computer."""
@@ -1309,7 +1313,9 @@ class IndiWorkerProxy:
         if name in self._PLAIN_ATTRIBUTE_NAMES:
             return self._worker_client.call_sync(name)
 
+        limit = _LONG_CALLS.get(name, DEFAULT_CALL_TIMEOUT_SECONDS)
+
         def _forward(*args: Any, **kwargs: Any) -> Any:
-            return self._worker_client.call_sync(name, *args, **kwargs)
+            return self._worker_client.call_sync(name, *args, timeout=limit, **kwargs)
 
         return _forward

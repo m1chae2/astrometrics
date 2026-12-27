@@ -2,7 +2,8 @@
 
 Description: Every client that sends a request to an outside computer is
 imported and built here: astroquery's SIMBAD, VizieR, Gaia archive, SkyBoT and
-Astrometry.net classes, and the URL opener for downloads. Each function below
+Astrometry.net classes, and the URL opener for downloads and for the
+Open-Meteo cloud forecast. Each function below
 asks one question through `call_service`, so the rate limit, the back-off, the
 server choice and the counters apply to it. No other module of
 `astrometricslib` or `wayfindinglib` may import a network client; a test
@@ -17,12 +18,15 @@ queries it. No two requests share a client, so no lock is needed, and a slow
 region question never makes a name lookup wait.
 """
 
+import json
 import re
 import socket
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import UTC, datetime
+from http.client import HTTPException
 from typing import Any
 
 import astropy.units as u
@@ -38,6 +42,7 @@ from astrometricslib._internal.drivers.outside_services.services import (
     ASTROMETRY_NET,
     DOWNLOADS,
     ESA_GAIA,
+    OPEN_METEO,
     SIMBAD,
     SIMBAD_REGION_TIMEOUT_SECONDS,
     SIRIL_GAIA_CATALOG,
@@ -616,6 +621,69 @@ def open_download(url: str, *, timeout_seconds: float | None = None) -> Any:
         lambda _host: urllib.request.urlopen(url, timeout=timeout),  # ruff: ignore[suspicious-url-open-usage] -- the caller checks https
         not_found_is_answer=True,
     )
+
+
+def get_cloud_cover(
+    latitude_deg: float, longitude_deg: float, *, days: int
+) -> list[tuple[datetime, float | None]]:
+    """Ask Open-Meteo how cloudy each hour will be at one place.
+
+    Only the latitude and longitude leave the computer, rounded to two
+    decimals (about 1 km). The answer starts with yesterday, so that a night
+    that began before midnight UTC is whole.
+
+    Parameters
+    ----------
+    latitude_deg : `float`
+        Degrees, north positive.
+    longitude_deg : `float`
+        Degrees, east positive.
+    days : `int`
+        How many days to ask for, counted from today, from 1 to 16.
+
+    Returns
+    -------
+    hours : `list` [`tuple` [`~datetime.datetime`, `float` or `None`]]
+        Each hour in order, with the share of the sky under cloud from 0 to
+        100, or `None` where the forecast has no value.
+
+    Raises
+    ------
+    ExternalServiceError
+        If no forecast was had. The message does not name the place.
+    """
+    query = urllib.parse.urlencode({
+        "latitude": f"{latitude_deg:.2f}",
+        "longitude": f"{longitude_deg:.2f}",
+        "hourly": "cloud_cover",
+        "timezone": "UTC",
+        "past_days": 1,
+        "forecast_days": days,
+    })
+    request = urllib.request.Request(
+        f"https://{OPEN_METEO.hosts[0]}/v1/forecast?{query}", headers={"User-Agent": "forecast-client"}
+    )
+
+    def ask(_host: str) -> Any:
+        """Send the request and read the answer.
+
+        Returns
+        -------
+        answer : `dict`
+            The reply, read from JSON.
+        """
+        with urllib.request.urlopen(request, timeout=OPEN_METEO.timeout_seconds) as reply:  # ruff: ignore[suspicious-url-open-usage] -- a fixed https address
+            return json.load(reply)
+
+    try:
+        hourly = call_service(OPEN_METEO, ask)["hourly"]
+        return [
+            (datetime.fromisoformat(time).replace(tzinfo=UTC), None if cover is None else float(cover))
+            for time, cover in zip(hourly["time"], hourly["cloud_cover"], strict=True)
+        ]
+    except ExternalServiceError, HTTPException, OSError, KeyError, TypeError, ValueError:
+        # The request's address holds the place, so the cause is not passed on.
+        raise ExternalServiceError("Open-Meteo gave no forecast.") from None
 
 
 def check_siril_gaia_catalog_server() -> None:

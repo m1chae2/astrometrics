@@ -49,6 +49,7 @@ that need it, after that.
 """
 
 import argparse
+import functools
 import json
 import math
 import re
@@ -58,34 +59,46 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from astropy.io import fits
 
 from backend.public_interface import AstrometricsApp
+from simulator.app_exposures import app_was_exposing
 from simulator.device_settings import (
     DeviceSetting,
     device_settings_from_world,
     load_world_settings,
+    main_pixel_scale,
     matches,
     merge_device_settings,
 )
-from simulator.fit.results import fitted_device_settings, fitted_go_to_scatter
+from simulator.fit.results import fitted_device_settings, fitted_focus_steps_per_c, fitted_go_to_scatter
+from simulator.focus_drift import FALLBACK_STEPS_PER_C, FocusDrift, FocusDriftSettings, speed_up_from
 from simulator.frame_source import FrameSource
 from simulator.goto_scatter import GotoScatter, GotoScatterSettings
 from simulator.guide_log_replay import ReplayItem, load_replay_items, render_line, replay
+from simulator.mount_driver import POLLING_MS, REAL_MOUNT, connection_settings
+from simulator.mount_pointing import MountPointing
+from simulator.trouble import Trouble
 
-#: The devices of the INDI simulators and the property that connects each.
-DEVICES = ("Telescope Simulator", "CCD Simulator", "Focuser Simulator", "Filter Simulator", "Guide Simulator")
+#: The devices of the INDI simulators besides the mount.
+DEVICES = ("CCD Simulator", "Focuser Simulator", "Filter Simulator", "Guide Simulator")
 CAMERA = "CCD Simulator"
+GUIDE_CAMERA = "Guide Simulator"
 FOCUSER = "Focuser Simulator"
 #: The camera simulator's property that holds the seeing and the best focus.
 FOCUS_SIMULATION_PROPERTY = "SIM_FOCUSING"
+#: INDI's telescope simulator, the mount when the real one's driver
+#: (`simulator.mount_driver`) is not used.
 MOUNT = "Telescope Simulator"
+#: The real mount counts its steps from the middle of 24 bits. A smaller count
+#: than this is not a real one.
+SMALLEST_STEP_COUNT = 1_000_000.0
 #: The site used when the world's settings give none: latitude and longitude
-#: in degrees (east positive) and elevation in meters. The user's site, from
-#: the frame headers (confirmed 2026-11-22).
+#: in degrees (east positive) and elevation in meters. A made-up example
+#: site.
 DEFAULT_SITE = (40.0, -105.0, 1500.0)
 #: The INDI server is always on this computer.
 INDI_HOST = "127.0.0.1"
@@ -411,6 +424,20 @@ class ExposureDriver:
         positive) and elevation (meters), set on the mount simulator.
         `main` reads the world's ``Observatory.Location``
         (`site_from_world`). Default: `DEFAULT_SITE`.
+    focus_drift : `FocusDriftSettings`, optional
+        Lets the focus drift as the simulated air cools
+        (`simulator.focus_drift`). Default: none, so the focus stays where
+        it is.
+    app_took : `~collections.abc.Callable`, optional
+        In ``app`` mode, says whether the app took the exposure that began at
+        a time (`simulator.app_exposures`). Another program's frame is
+        deleted. Default: every frame is filed.
+    mount_root : `pathlib.Path`, optional
+        The simulator's root folder when the real mount's driver plays the
+        mount (`simulator.mount_driver`). Default: INDI's telescope simulator
+        does.
+    trouble : `~simulator.trouble.Trouble`, optional
+        The faults of the real telescope that are on. Default: none.
     """
 
     def __init__(
@@ -429,6 +456,10 @@ class ExposureDriver:
         capture: str = CAPTURE_DRIVER,
         go_to_scatter: GotoScatterSettings | None = None,
         site: tuple[float, float, float] = DEFAULT_SITE,
+        focus_drift: FocusDriftSettings | None = None,
+        app_took: Callable[[float], bool] | None = None,
+        mount_root: Path | None = None,
+        trouble: Trouble | None = None,
     ) -> None:
         """Keep the settings; nothing runs yet.
 
@@ -448,11 +479,29 @@ class ExposureDriver:
         self.target = target
         self.ra_hours = ra_hours
         self.dec_degrees = dec_degrees
+        self.mount_root = mount_root
+        self.mount = MOUNT if mount_root is None else REAL_MOUNT
         self.device_settings = list(device_settings or [])
+        if mount_root is not None:
+            # The fitted settings of the mount are those of INDI's simulator.
+            self.device_settings = [item for item in self.device_settings if item.device != MOUNT]
+            self.device_settings += [
+                DeviceSetting(camera, "ACTIVE_DEVICES", (("ACTIVE_TELESCOPE", REAL_MOUNT),))
+                for camera in (CAMERA, GUIDE_CAMERA)
+            ]
+            self.device_settings.append(
+                DeviceSetting(REAL_MOUNT, "POLLING_PERIOD", (("PERIOD_MS", float(POLLING_MS)),))
+            )
         self.frame_source = frame_source
+        self.app_took = app_took
         self.find_target = find_target
         self.site = site
-        self.go_to_scatter = GotoScatter(go_to_scatter, self._get, self._set) if go_to_scatter else None
+        self.focus_drift = FocusDrift(focus_drift, self._get, self._set) if focus_drift else None
+        self.go_to_scatter: GotoScatter | MountPointing | None = None
+        if mount_root is not None:
+            self.go_to_scatter = MountPointing(self._get_all, self._set, go_to_scatter, trouble)
+        elif go_to_scatter:
+            self.go_to_scatter = GotoScatter(go_to_scatter, self._get, self._set)
         self._resolved_position: tuple[float, float] | None = None
         self._lookup_failure_reported = False
         self.cooling_seconds: float | None = None
@@ -526,6 +575,22 @@ class ExposureDriver:
         result = self._indi("indi_getprop", "-t", "2", name)
         line = result.stdout.strip().splitlines()[0] if result.stdout.strip() else ""
         return line.partition("=")[2]
+
+    def _get_all(self, names: list[str]) -> dict[str, str]:
+        """Read several INDI property values at one moment.
+
+        Parameters
+        ----------
+        names : `list` [`str`]
+            ``device.property.element`` names.
+
+        Returns
+        -------
+        values : `dict` [`str`, `str`]
+            By name; one that is not there is left out.
+        """
+        lines = self._indi("indi_getprop", "-t", "2", *names).stdout.splitlines()
+        return {name: value for name, _, value in (line.partition("=") for line in lines)}
 
     def apply_device_settings(self) -> list[str]:
         """Set the real equipment's properties on the connected simulators.
@@ -642,26 +707,33 @@ class ExposureDriver:
         """
         deadline = time.time() + DEVICE_WAIT_SECONDS
         while time.time() < deadline and not self.stop_event.is_set():
-            if all(self._get(f"{device}.CONNECTION.CONNECT") for device in (CAMERA, MOUNT)):
+            if all(self._get(f"{device}.CONNECTION.CONNECT") for device in (CAMERA, self.mount)):
                 break
             time.sleep(1)
         else:
             return False
-        for device in DEVICES:
+        for setting in connection_settings(self.mount_root) if self.mount_root is not None else ():
+            self._set(setting)
+        for device in (self.mount, *DEVICES):
             self._set(f"{device}.CONNECTION.CONNECT=On")
         # The mount's properties appear after it connects.
         for _ in range(20):
-            if self._get(f"{MOUNT}.EQUATORIAL_EOD_COORD.RA"):
+            if self._get(f"{self.mount}.EQUATORIAL_EOD_COORD.RA"):
                 break
             time.sleep(0.5)
         self.apply_device_settings()
         latitude, longitude, elevation = self.site
+        # Ekos gives the real mount the time as well.
+        moment = datetime.now(UTC)
+        self._set(f"{self.mount}.TIME_UTC.UTC;OFFSET={moment:%Y-%m-%dT%H:%M:%S};{longitude / 15.0:.2f}")
         # INDI wants the longitude east of Greenwich, 0 to 360.
-        self._set(f"{MOUNT}.GEOGRAPHIC_COORD.LAT;LONG;ELEV={latitude};{longitude % 360.0};{elevation}")
+        self._set(f"{self.mount}.GEOGRAPHIC_COORD.LAT;LONG;ELEV={latitude};{longitude % 360.0};{elevation}")
+        if self.mount_root is not None:
+            self._wait_for_motors()
         # The simulated mount starts parked. A parked mount ignores slews.
-        self._set(f"{MOUNT}.TELESCOPE_PARK.UNPARK=On")
+        self._set(f"{self.mount}.TELESCOPE_PARK.UNPARK=On")
         for _ in range(20):
-            if self._get(f"{MOUNT}.TELESCOPE_PARK.UNPARK") == "On":
+            if self._get(f"{self.mount}.TELESCOPE_PARK.UNPARK") == "On":
                 break
             time.sleep(0.5)
         self.point_mount(self.ra_hours, self.dec_degrees)
@@ -676,6 +748,21 @@ class ExposureDriver:
         )
         return True
 
+    def _wait_for_motors(self) -> None:
+        """Wait until the real mount's driver has read where its motors stand.
+
+        Just after it connects, the driver shows made-up counts. A slew sent
+        then goes the wrong way, because the driver takes the way from them.
+        """
+        deadline = time.time() + DEVICE_WAIT_SECONDS
+        while time.time() < deadline and not self.stop_event.is_set():
+            values = self._get_all([
+                f"{self.mount}.CURRENTSTEPPERS.{name}" for name in ("RAStepsCurrent", "DEStepsCurrent")
+            ])
+            if len(values) == 2 and all(float(value) > SMALLEST_STEP_COUNT for value in values.values()):
+                return
+            self.stop_event.wait(0.5)
+
     def point_mount(self, ra_hours: float, dec_degrees: float) -> None:
         """Track at the given coordinates (the simulated mount slews there).
 
@@ -686,8 +773,8 @@ class ExposureDriver:
         dec_degrees : `float`
             Declination in degrees.
         """
-        self._set(f"{MOUNT}.ON_COORD_SET.TRACK=On")
-        self._set(f"{MOUNT}.EQUATORIAL_EOD_COORD.RA;DEC={ra_hours};{dec_degrees}")
+        self._set(f"{self.mount}.ON_COORD_SET.TRACK=On")
+        self._set(f"{self.mount}.EQUATORIAL_EOD_COORD.RA;DEC={ra_hours};{dec_degrees}")
 
     def camera_setpoint(self) -> float | None:
         """Give the cooler setpoint the operator set on the camera simulator.
@@ -776,8 +863,8 @@ class ExposureDriver:
             the mount does not answer or gives text that is not a number.
         """
         try:
-            ra_hours = float(self._get(f"{MOUNT}.EQUATORIAL_EOD_COORD.RA"))
-            dec_degrees = float(self._get(f"{MOUNT}.EQUATORIAL_EOD_COORD.DEC"))
+            ra_hours = float(self._get(f"{self.mount}.EQUATORIAL_EOD_COORD.RA"))
+            dec_degrees = float(self._get(f"{self.mount}.EQUATORIAL_EOD_COORD.DEC"))
         except ValueError:
             return None
         if not (math.isfinite(ra_hours) and math.isfinite(dec_degrees)):
@@ -858,7 +945,7 @@ class ExposureDriver:
         slewing : `bool`
             `True` while the mount moves.
         """
-        state = self._get(f"{MOUNT}.EQUATORIAL_EOD_COORD.{STATE_ELEMENT}")
+        state = self._get(f"{self.mount}.EQUATORIAL_EOD_COORD.{STATE_ELEMENT}")
         if state:
             return state == "Busy"
         first = self.mount_position()
@@ -919,6 +1006,11 @@ class ExposureDriver:
             self.stop_event.wait(0.3)
         if started is None:
             started = path.stat().st_mtime - self._exposure_time(path)
+            if self.app_took is not None and not self.app_took(started):
+                # Ekos saves its own pictures; its other exposures are kept by
+                # nobody, as on a real telescope.
+                path.unlink(missing_ok=True)
+                return
         self.pictures_directory.mkdir(parents=True, exist_ok=True)
         new_name = unused_frame_name(name, self.pictures_directory)
         path_in_pictures = self.pictures_directory / new_name
@@ -1085,6 +1177,10 @@ class ExposureDriver:
             log_thread.start()
         stats_thread = threading.Thread(target=self._stats_loop, daemon=True, name="StatsWriter")
         stats_thread.start()
+        if self.focus_drift is not None and self.focus_drift.start():
+            threading.Thread(
+                target=self.focus_drift.watch, args=(self.stop_event,), daemon=True, name="FocusDrift"
+            ).start()
         if self.go_to_scatter is not None:
             threading.Thread(
                 target=self.go_to_scatter.watch, args=(self.stop_event,), daemon=True, name="GotoScatter"
@@ -1144,6 +1240,12 @@ def main() -> int:
         help="The fit's results file (fit_results.json): the simulators are set to its values.",
     )
     parser.add_argument(
+        "--mount-root",
+        type=Path,
+        default=None,
+        help="The simulator's folder, when the real mount's driver plays the mount.",
+    )
+    parser.add_argument(
         "--backend-port",
         type=int,
         default=None,
@@ -1162,8 +1264,12 @@ def main() -> int:
     world = load_world_settings(arguments.config) if arguments.config else None
     frame_source = None
     find_target = None
+    app_took = None
     if arguments.backend_port is not None:
         backend_port = arguments.backend_port
+        app_took = functools.partial(
+            app_was_exposing, lambda method, params: AstrometricsApp(port=backend_port).call(method, params)
+        )
         find_target = BackendTargetFinder(
             lambda: AstrometricsApp(port=backend_port).call("target:get", {"detail": "summary"})
         )
@@ -1176,6 +1282,19 @@ def main() -> int:
                 else None
             ),
         )
+    trouble = Trouble.from_environment()
+    pixel_scale = main_pixel_scale(world) if world else None
+    slope = fitted_focus_steps_per_c(arguments.fitted_settings) if arguments.fitted_settings else None
+    focus_drift = (
+        FocusDriftSettings(
+            FALLBACK_STEPS_PER_C if slope is None else slope,
+            pixel_scale,
+            speed_up_from(),
+            trouble.filter_focus_steps,
+        )
+        if pixel_scale
+        else None
+    )
     driver = ExposureDriver(
         arguments.indi_port,
         arguments.standin,
@@ -1197,6 +1316,10 @@ def main() -> int:
             fitted_go_to_scatter(arguments.fitted_settings) if arguments.fitted_settings else None
         ),
         site_from_world(world),
+        focus_drift,
+        app_took,
+        arguments.mount_root,
+        trouble,
     )
     signal.signal(signal.SIGTERM, lambda *_: driver.stop_event.set())
     signal.signal(signal.SIGINT, lambda *_: driver.stop_event.set())

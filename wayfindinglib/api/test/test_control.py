@@ -21,8 +21,7 @@ from pytest_mock import MockerFixture
 
 from astrometricslib import AppConfiguration, SkyPosition
 from astrometricslib.exceptions import (
-    ConfigurationError,
-    ConflictError,
+    ExternalServiceError,
     InvalidArgumentError,
     PermissionDeniedError,
 )
@@ -30,14 +29,13 @@ from wayfindinglib.api.observatory import Observatory, equipment, guiding, mount
 from wayfindinglib.api.observatory.internal_calls import InternalCalls
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.drivers.interfaces.guiding_driver import GuidingDriver, GuidingReading
-from wayfindinglib.models.equipment_and_site.enclosure import Enclosure, EnclosureType
 from wayfindinglib.models.equipment_and_site.focus_model import FocusModel
 from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCalibration
 from wayfindinglib.models.policy.delegation import DelegationPolicy, DelegationState, ObservatoryCapability
 from wayfindinglib.models.policy.safety import SafetyRule, SafetyRuleSet, SafetyVerdict
-from wayfindinglib.tasks.control_tasks import ekos_log_ingestion, external_alignment, night_analysis
-from wayfindinglib.tasks.control_tasks.performance_envelope_tasks import get_performance_envelope
-from wayfindinglib.tasks.control_tasks.safe_state import SafeStateSteps
+from wayfindinglib.observatory.control import external_alignment
+from wayfindinglib.observatory.performance.nights import ekos_log_ingestion, night_analysis
+from wayfindinglib.observatory.performance.nights.performance_envelope_tasks import get_performance_envelope
 
 _NOW = datetime(2026, 8, 5, 4, 0, 0, tzinfo=UTC)
 
@@ -110,6 +108,11 @@ def observatory(app_config: AppConfiguration) -> Observatory:
     """
     butler = DiskButler(app_config=app_config)
     return Observatory(config=app_config, butler=butler)
+
+
+def _configure_site(app_config: AppConfiguration) -> None:
+    """Give the observatory a site, for work that needs one."""
+    app_config.update_config({"Observatory.Location": {"latitude": "40.0", "longitude": "-105.0"}})
 
 
 def _configure_active_rig(app_config: AppConfiguration) -> None:
@@ -338,6 +341,7 @@ def test_changing_the_active_equipment_changes_every_limit_with_no_other_step(
     swapping the telescope, camera or guide scope is all it takes for
     every dependent limit to change.
     """
+    _configure_site(app_config)
     (tmp_path / "science_library").mkdir()
     app_config.update_config({"Image Library": {"path": str(tmp_path / "science_library")}})
     _configure_two_rigs(app_config)
@@ -365,6 +369,7 @@ def test_the_envelope_is_honest_about_data_a_new_setup_does_not_have_yet(
     observatory: Observatory, app_config: AppConfiguration, tmp_path: Path
 ) -> None:
     """Verify a setup with no frames or sessions gets no measured limits."""
+    _configure_site(app_config)
     (tmp_path / "science_library").mkdir()
     app_config.update_config({"Image Library": {"path": str(tmp_path / "science_library")}})
     _configure_two_rigs(app_config)
@@ -376,110 +381,6 @@ def test_the_envelope_is_honest_about_data_a_new_setup_does_not_have_yet(
         assert envelope.thresholds[name].value is None
     assert envelope.tracking_risk.measured_target_count == 0
     assert len(envelope.tracking_risk.scores) == len(envelope.tracking_risk.dec_deg)
-
-
-def test_compute_pointing_correction_delegates_with_astrometrics_config(observatory: Observatory) -> None:
-    """Verify compute_pointing_correction forwards to the task function."""
-    correction = observatory.mount._compute_pointing_correction(
-        "frame-1", 180.0, 0.0, 180.0, 0.0, iteration=1
-    )
-    assert correction.converged is True
-
-
-def test_compute_guiding_correction_raises_without_calibration(
-    observatory: Observatory, app_config: AppConfiguration
-) -> None:
-    """Verify guiding correction raises with no calibration for the pairing."""
-    _configure_active_rig(app_config)
-
-    with pytest.raises(ConfigurationError, match="No GuiderCalibration"):
-        observatory.guiding._compute_correction("frame-1", 5.0, 0.0)
-
-
-def test_compute_guiding_correction_succeeds_with_saved_calibration(
-    observatory: Observatory, app_config: AppConfiguration
-) -> None:
-    """Verify guiding correction resolves a saved calibration."""
-    _configure_active_rig(app_config)
-
-    calibration = GuiderCalibration(
-        id="cal-1",
-        camera_id="CamA",
-        telescope_id="Rig A",
-        arcsec_per_pixel=2.0,
-        camera_angle_deg=0.0,
-        ra_rate_arcsec_per_s=10.0,
-        dec_rate_arcsec_per_s=10.0,
-    )
-    observatory.guiding._save_calibration(calibration)
-
-    correction = observatory.guiding._compute_correction("frame-1", 5.0, 0.0)
-    assert correction.pulse_ra_ms > 0
-
-
-def test_compute_guiding_correction_auto_resolves_persisted_mount_model(
-    observatory: Observatory, app_config: AppConfiguration
-) -> None:
-    """Verify guiding correction feeds forward the saved spectrum analysis.
-
-    Unlike `pointing_model` (session-scoped, never auto-resolved), the
-    active telescope's `GuidingSpectrumAnalysis` is standing state this
-    object already holds, so `compute_guiding_correction` must resolve
-    it automatically without the caller passing it explicitly.
-    """
-    from wayfindinglib.models.session.telemetry import GuidingSpectrumAnalysis
-
-    _configure_active_rig(app_config)
-
-    calibration = GuiderCalibration(
-        id="cal-1",
-        camera_id="CamA",
-        telescope_id="Rig A",
-        arcsec_per_pixel=2.0,
-        camera_angle_deg=0.0,
-        ra_rate_arcsec_per_s=10.0,
-        dec_rate_arcsec_per_s=10.0,
-    )
-    observatory.guiding._save_calibration(calibration)
-    observatory.guiding._save_spectrum_analysis(
-        GuidingSpectrumAnalysis(
-            sample_count=100,
-            duration_s=3600.0,
-            dominant_period_s=480.0,
-            periodic_error_peak_to_peak_arcsec=10.0,
-        )
-    )
-
-    # At phase=0.25, the modeled sinusoid peaks -- a feedforward pulse
-    # is issued even with zero measured drift, well within the deadband.
-    correction = observatory.guiding._compute_correction(
-        "frame-2", 0.0, 0.0, elapsed_guiding_seconds=480.0 * 0.25
-    )
-    assert correction.pulse_ra_ms != 0
-    assert correction.suppressed_by_deadband is False
-
-
-def test_compute_pointing_correction_feeds_forward_a_passed_in_model(observatory: Observatory) -> None:
-    """Verify pointing correction feeds forward a caller-supplied model.
-
-    Unlike guiding's mount model, `pointing_model` is never auto-resolved
-    -- it is session-scoped state the caller must supply explicitly.
-    """
-    from wayfindinglib.models.session.telemetry import PointingModel
-
-    model = PointingModel(
-        sample_count=10, raw_rms_arcsec=8.0, residual_rms_arcsec=0.0, id_arcsec=8.0, confidence="high"
-    )
-
-    without_model = observatory.mount._compute_pointing_correction(
-        "frame-3", 180.0, 0.0, 180.0, -8.0 / 3600.0, iteration=1
-    )
-    with_model = observatory.mount._compute_pointing_correction(
-        "frame-3", 180.0, 0.0, 180.0, -8.0 / 3600.0, iteration=1, pointing_model=model
-    )
-
-    assert without_model.model_predicted_error_arcsec is None
-    assert with_model.unexplained_residual_arcsec == pytest.approx(0.0, abs=1e-6)
 
 
 def test_save_and_active_guiding_spectrum_analysis_round_trip(
@@ -509,84 +410,6 @@ def test_records_lazily_builds_from_config(observatory: Observatory) -> None:
     records = observatory._context.records
     assert isinstance(records, ControlRecordStore)
     assert observatory._context.records is records
-
-
-def test_run_guider_calibration_persists_the_derived_calibration(
-    observatory: Observatory, app_config: AppConfiguration
-) -> None:
-    """Verify run_guider_calibration sequences steps and saves the result."""
-    from wayfindinglib.tasks.control_tasks.calibration_routines import GuiderCalibrationSteps
-
-    _configure_active_rig(app_config)
-
-    centroids = iter([(0.0, 0.0), (10.0, 0.0), (10.0, 0.0), (10.0, 8.0)])
-    steps = GuiderCalibrationSteps(
-        pulse_ra=lambda duration_sec: True,
-        pulse_dec=lambda duration_sec: True,
-        measure_guide_star_centroid=lambda: next(centroids),
-    )
-
-    assert observatory._context.active_guider_calibration() is None
-
-    calibration = observatory.guiding._run_calibration(steps, "cal-1", "CamA", "Rig A", arcsec_per_pixel=2.0)
-
-    persisted = observatory._context.active_guider_calibration()
-    assert persisted is not None
-    assert persisted.id == calibration.id
-    assert persisted.ra_rate_arcsec_per_s == pytest.approx(calibration.ra_rate_arcsec_per_s)
-
-
-def test_run_backlash_calibration_delegates_to_the_task_module(
-    mocker: MockerFixture, observatory: Observatory
-) -> None:
-    """Verify run_backlash_calibration forwards to calibration_routines."""
-    from wayfindinglib.tasks.control_tasks import calibration_routines
-
-    steps = mocker.Mock()
-    mocker.patch.object(calibration_routines, "run_backlash_calibration", return_value=150.0)
-
-    result = observatory.guiding._run_backlash_calibration(steps)
-
-    assert result == pytest.approx(150.0)
-    calibration_routines.run_backlash_calibration.assert_called_once_with(
-        steps, "north", "south", None, None, None, None
-    )
-
-
-def test_run_polar_alignment_assist_delegates_to_the_task_module(
-    mocker: MockerFixture, observatory: Observatory
-) -> None:
-    """Verify run_polar_alignment_assist forwards attempts and latitude."""
-    from wayfindinglib.tasks.control_tasks import calibration_routines
-
-    mocker.patch.object(calibration_routines, "run_polar_alignment_assist", return_value="model")
-    attempts = [{"ra": 1.0, "dec": 2.0}]
-
-    result = observatory.mount._run_polar_alignment_assist(attempts, latitude_deg=39.7, longitude_deg=-105.0)
-
-    assert result == "model"
-    calibration_routines.run_polar_alignment_assist.assert_called_once_with(
-        attempts, latitude_deg=39.7, longitude_deg=-105.0
-    )
-
-
-def test_run_polar_alignment_assist_defaults_latitude_from_observer_location(
-    mocker: MockerFixture, observatory: Observatory
-) -> None:
-    """Verify a missing explicit latitude falls back to observer location."""
-    from wayfindinglib.tasks.control_tasks import calibration_routines
-
-    mocker.patch.object(
-        observatory._context, "observer_location", return_value={"latitude": 39.7, "longitude": -105.0}
-    )
-    mocker.patch.object(calibration_routines, "run_polar_alignment_assist", return_value="model")
-    attempts = [{"ra": 1.0, "dec": 2.0}]
-
-    observatory.mount._run_polar_alignment_assist(attempts)
-
-    calibration_routines.run_polar_alignment_assist.assert_called_once_with(
-        attempts, latitude_deg=39.7, longitude_deg=-105.0
-    )
 
 
 def test_assess_safety_hysteresis_persists_across_calls_on_same_astrometrics(
@@ -661,29 +484,6 @@ def test_refresh_safety_assessment_reflects_a_live_weather_reading(observatory: 
     weather_driver.reading = 50.0
     unsafe = observatory.get_status(parts=["safety"]).safety.assessment
     assert unsafe.verdict == SafetyVerdict.UNSAFE
-
-
-def test_execute_safe_state_delegates_to_task_function(observatory: Observatory) -> None:
-    """Verify execute_safe_state runs the ordered sequence, returns outcome."""
-    enclosure = Enclosure(
-        id="enc-1",
-        enclosure_type=EnclosureType.ROLL_OFF_ROOF,
-        park_azimuth_deg=180.0,
-        park_altitude_deg=0.0,
-    )
-    steps = SafeStateSteps(
-        abandon_exposure=lambda: True,
-        stop_guiding=lambda: True,
-        park_mount=lambda: True,
-        get_mount_position=lambda: (0.0, 180.0),
-        close_enclosure=lambda: True,
-        warm_sensor=lambda: True,
-        close_session=lambda: True,
-        enclosure=enclosure,
-    )
-    outcome = observatory.safety._execute_safe_state("unsafe_verdict", steps)
-    assert outcome.failed_step is None
-    assert outcome.enclosure_closed is True
 
 
 def test_shadowing_one_capability_leaves_the_others(observatory: Observatory) -> None:
@@ -825,7 +625,7 @@ def test_connect_lazily_initializes_every_configured_driver(
 def test_remote_methods_delegate_to_the_task_module(mocker: MockerFixture, observatory: Observatory) -> None:
     """Verify the queries and download_frames forward to the tasks."""
     from astrometricslib import Target
-    from wayfindinglib.tasks.control_tasks import remote_transfer_tasks
+    from wayfindinglib.observatory.control import remote_transfer_tasks
 
     context = observatory._context
     context.remote_transfer_driver = mocker.Mock(
@@ -883,7 +683,7 @@ def test_remote_query_files_refuses_a_folder_that_is_not_listed(
 ) -> None:
     """Verify a made-up folder name never reaches the remote shell."""
     from astrometricslib.exceptions import NotFoundError
-    from wayfindinglib.tasks.control_tasks import remote_transfer_tasks
+    from wayfindinglib.observatory.control import remote_transfer_tasks
 
     observatory._context.remote_transfer_driver = mocker.Mock(resolve_remote_folder_name=lambda name: name)
     mocker.patch.object(remote_transfer_tasks, "list_remote_targets", return_value=["M_81"])
@@ -913,7 +713,7 @@ def test_download_frames_of_one_target_always_records_a_job(
 ) -> None:
     """Verify every copy of one target records a job."""
     from astrometricslib import Target
-    from wayfindinglib.tasks.control_tasks import remote_sync, remote_transfer_tasks
+    from wayfindinglib.observatory.control import remote_sync, remote_transfer_tasks
 
     mocker.patch.object(remote_transfer_tasks, "download_remote_targets", return_value=True)
     recorded = mocker.spy(remote_sync, "registered_job")
@@ -959,7 +759,7 @@ def test_unassociated_folder_listing_delegates_to_the_task_module(
     mocker: MockerFixture, observatory: Observatory
 ) -> None:
     """Verify the unassociated folder query hands the context to the task."""
-    from wayfindinglib.tasks.control_tasks import remote_transfer_tasks
+    from wayfindinglib.observatory.control import remote_transfer_tasks
 
     mocker.patch.object(
         remote_transfer_tasks, "discover_unassociated_remote_targets", return_value=["Unassociated"]
@@ -1062,12 +862,10 @@ def test_non_hardware_methods_do_not_reference_indi_driver() -> None:
     non_hardware_methods = [
         equipment.EquipmentControl.get_settings,
         equipment.EquipmentControl.update_settings,
-        mount.MountControl._compute_pointing_correction,
-        guiding.GuidingControl._compute_correction,
+        mount.MountControl.slew,
         guiding.GuidingControl._save_calibration,
         InternalCalls.create_focus_model,
         safety.SafetyControl._assess,
-        safety.SafetyControl._execute_safe_state,
         safety.SafetyControl.set_mode,
     ]
     forbidden_substrings = ("wayfindinglib.drivers.indi", "import PyIndi", "from PyIndi")
@@ -1155,49 +953,6 @@ def test_focuser_and_filter_wheel_end_to_end_against_simulator(observatory: Obse
     assert observatory.get_status(parts=["imaging"]).imaging.focuser_position == 0
     assert observatory.imaging.set_filter("Luminance") is None
     assert "Luminance" in observatory.get_status(parts=["imaging"]).imaging.filter_names
-
-
-def test_stop_capture_ends_a_running_capture_against_simulator(observatory: Observatory) -> None:
-    """`observatory.imaging.stop` ends a long run started by the app.
-
-    The run is on a thread with 30 s exposures. The stop must return at
-    once, the run must end as stopped, and a second stop must do nothing.
-    """
-    import threading
-    import time
-
-    from wayfindinglib.drivers.simulators.indi_simulator import SimulatorIndiInterface
-    from wayfindinglib.models.policy.delegation import CapabilityDelegation, DelegationPolicy
-
-    observatory._driver = SimulatorIndiInterface(config=observatory._context.config)
-    observatory._context.butler.put(
-        DelegationPolicy(
-            id="default",
-            capability_delegations=[
-                CapabilityDelegation(
-                    capability=ObservatoryCapability.CAPTURE_ORCHESTRATION,
-                    state=DelegationState.AUTHORITATIVE,
-                ),
-            ],
-        ),
-        "delegation_policy",
-        {"id": "default"},
-    )
-    assert observatory.get_status(parts=["imaging"]).imaging.capture_running is False
-    assert observatory.imaging.stop() is None
-    results: list = []
-    thread = threading.Thread(target=lambda: results.append(observatory.imaging.capture(30.0, count=5)))
-    thread.start()
-    deadline = time.monotonic() + 5.0
-    while not observatory._context.capture_runs.is_running() and time.monotonic() < deadline:
-        time.sleep(0.01)
-
-    observatory.imaging.stop()
-    thread.join(timeout=5.0)
-
-    assert not thread.is_alive()
-    assert results[0].stopped is True
-    assert observatory.get_status(parts=["imaging"]).imaging.capture_running is False
 
 
 def test_focuser_and_filter_wheel_commands_refused_when_not_authoritative(
@@ -1289,7 +1044,9 @@ def test_capture_image_and_guide_camera_end_to_end_against_simulator(observatory
         {"id": "default"},
     )
 
-    assert observatory.imaging.capture(0.01).frames_captured == 1
+    # Ekos takes the pictures, and the built-in test telescope has none.
+    with pytest.raises(ExternalServiceError):
+        observatory.imaging.capture(0.01)
     assert observatory.guiding.capture(1.0) is None
     assert observatory.guiding._get_image() is None
     assert observatory.mount._sync(SkyPosition(ra_deg=150.0, dec_deg=20.0)) is None
@@ -1325,80 +1082,6 @@ def test_enclosure_state_and_commands_against_simulator(observatory: Observatory
     observatory._driver = SimulatorIndiInterface(config=observatory._context.config)
 
     assert observatory.get_status(parts=["safety"]).safety.enclosure_state == EnclosureState.UNKNOWN
-
-
-def test_enclosure_commands_refused_when_not_authoritative(observatory: Observatory) -> None:
-    """Verify open_enclosure/close_enclosure fail closed by default."""
-    from wayfindinglib.drivers.simulators.indi_simulator import SimulatorIndiInterface
-
-    observatory._driver = SimulatorIndiInterface(config=observatory._context.config)
-
-    with pytest.raises(PermissionDeniedError, match="OBSERVATORY_SAFETY"):
-        observatory.safety._open_enclosure()
-    with pytest.raises(PermissionDeniedError, match="OBSERVATORY_SAFETY"):
-        observatory.safety._close_enclosure()
-
-
-def test_close_enclosure_refuses_when_mount_outside_clearance(
-    observatory: Observatory, mocker: MockerFixture
-) -> None:
-    """Verify close_enclosure refuses rather than closing on the mount.
-
-    This is the interlock before closing. It asserts refusal, not just the
-    happy path --
-    a mount position far from the configured park position must reject
-    the close through the real `observatory.safety._close_enclosure` ->
-    `hardware_operations.close_enclosure` ->
-    `enclosure_control.can_close_enclosure` interlock chain, not just
-    the unit-level fakes in `test_hardware_operations.py`. The mount's
-    reported position is stubbed directly (rather than driven through
-    the simulator's real slew physics) so the test asserts the
-    interlock wiring, not incidental simulator behavior.
-    """
-    from wayfindinglib.drivers.interfaces.mount_driver import MountStatus
-    from wayfindinglib.drivers.simulators.indi_simulator import SimulatorIndiInterface
-    from wayfindinglib.models.equipment_and_site.enclosure import Enclosure, EnclosureType
-    from wayfindinglib.models.policy.delegation import CapabilityDelegation, DelegationPolicy
-
-    observatory._driver = SimulatorIndiInterface(config=observatory._context.config)
-    stub_mount_driver = mocker.Mock()
-    stub_mount_driver.get_status = mocker.AsyncMock(
-        return_value=MountStatus(
-            ra="00:00:00",
-            dec="+00:00:00",
-            altitude="0° 0′ 0″",
-            azimuth="0° 0′ 0″",
-            trackingStatus="Tracking",
-        )
-    )
-    observatory._mount_driver = stub_mount_driver
-    observatory._context.butler.put(
-        DelegationPolicy(
-            id="default",
-            capability_delegations=[
-                CapabilityDelegation(
-                    capability=ObservatoryCapability.OBSERVATORY_SAFETY,
-                    state=DelegationState.AUTHORITATIVE,
-                ),
-            ],
-        ),
-        "delegation_policy",
-        {"id": "default"},
-    )
-    observatory._context.butler.put(
-        Enclosure(
-            id="enc-1",
-            enclosure_type=EnclosureType.ROLL_OFF_ROOF,
-            park_azimuth_deg=180.0,
-            park_altitude_deg=45.0,
-            clearance_tolerance_deg=2.0,
-        ),
-        "enclosure",
-        {"id": "enc-1"},
-    )
-
-    with pytest.raises(ConflictError, match="clearance"):
-        observatory.safety._close_enclosure()
 
 
 def test_remote_query_folders_keeps_only_the_folder_a_name_refers_to(observatory: Observatory) -> None:
@@ -1658,7 +1341,7 @@ def test_the_status_reads_only_the_parts_asked_for(
     observatory: Observatory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An unknown part is refused, and an unasked part stays `None`."""
-    from wayfindinglib.tasks.control_tasks import hardware_operations
+    from wayfindinglib.observatory.control import hardware_operations
 
     monkeypatch.setattr(
         hardware_operations, "mount_status", lambda context: pytest.fail("the mount was read")
@@ -1675,7 +1358,7 @@ def test_a_silent_safety_device_does_not_hide_who_may_command(
 ) -> None:
     """The command buttons need the policy even when a sensor is off."""
     from astrometricslib.exceptions import HardwareError
-    from wayfindinglib.tasks.control_tasks import hardware_operations
+    from wayfindinglib.observatory.control import hardware_operations
 
     def fail(context: object) -> None:
         """Stand in for a device that is switched off.

@@ -73,9 +73,8 @@ describe('SpectrumViewer reference spectra', () => {
         render(<SpectrumViewer astronomyData={{ wavelength, spectrumFlux, spectroscopy: { features: [] } } as any} loading={false} />);
         const plot = await lastPlot();
         const [low, high] = plot.layout.xaxis.range;
-        const margin = (7991 - 4207) * 0.02;
-        expect(low).toBeCloseTo(4207 - margin, 3);
-        expect(high).toBeCloseTo(7991 + margin, 3);
+        expect(low).toBe(4207);
+        expect(high).toBe(7991);
     });
 
     /** Both curves are thin dashed lines with the agreed legend labels and no hover readout. */
@@ -84,7 +83,7 @@ describe('SpectrumViewer reference spectra', () => {
         const plot = await lastPlot();
 
         const dashed = plot.data.filter((trace) => trace.line?.dash === 'dash');
-        expect(dashed.map((trace) => trace.name)).toEqual(['Best match F6V', 'Catalog F8V (F7V)']);
+        expect(dashed.map((trace) => trace.name)).toEqual(['Best match F6V', 'Near catalog type F7V']);
         for (const trace of dashed) {
             expect(trace.line.width).toBe(1);
             expect(trace.hoverinfo).toBe('none');
@@ -112,12 +111,12 @@ describe('SpectrumViewer reference spectra', () => {
         expect(dashes).toEqual(['solid', 'dash', 'dot', 'dot']);
     });
 
-    /** The catalog type in parentheses is left off when it matches the reference. */
-    it('names the catalog curve without parentheses when the types agree', () => {
+    /** A reference of another type is never named as the catalog type. */
+    it('names one type only: the catalog type, and "near" when the reference differs', () => {
         const curve = { role: 'catalog', type: 'F8V' } as any;
-        expect(referenceLegendName(curve, 'F8V')).toBe('Catalog F8V');
-        expect(referenceLegendName(curve, '')).toBe('Catalog F8V');
-        expect(referenceLegendName(curve, 'F7V')).toBe('Catalog F8V (F7V)');
+        expect(referenceLegendName(curve, 'F8V')).toBe('Catalog type F8V');
+        expect(referenceLegendName(curve, '')).toBe('Catalog type F8V');
+        expect(referenceLegendName({ ...curve, type: 'K2V' }, 'K2II')).toBe('Near catalog type K2II');
     });
 
     /** A star with no reference curves has no legend. */
@@ -155,17 +154,15 @@ describe('SpectrumViewer labels and axis', () => {
         expect(texts).toEqual(['Helium / Sodium']);
     });
 
-    /** The x-axis fits the spectrum and the references with a small margin, not a fixed 3000 to 10000. */
-    it('sets the x-axis to the plotted data with a small margin', async () => {
+    /** The x-axis spans what was measured, not the references' reach or a fixed 3000 to 10000. */
+    it('sets the x-axis to the measured range', async () => {
         render(<SpectrumViewer astronomyData={starWithReferences()} loading={false} />);
         const plot = await lastPlot();
 
         const [low, high] = plot.layout.xaxis.range;
         expect(plot.layout.xaxis.autorange).toBe(false);
-        expect(low).toBeLessThan(4200);
-        expect(low).toBeGreaterThan(4100);
-        expect(high).toBeGreaterThan(7600);
-        expect(high).toBeLessThan(7800);
+        const measured = starWithReferences().wavelength as number[];
+        expect([low, high]).toEqual([Math.min(...measured), Math.max(...measured)]);
     });
 });
 

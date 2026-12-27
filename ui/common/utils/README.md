@@ -27,6 +27,7 @@ A message appears inside the app. It also goes to the desktop only when the user
 | `appBootReadiness`, `runWhenIdle` | Track start-up, and run work when the app is idle |
 | `imageViewStore`, `pictureChoice` | Remember the image view, and choose which image to open |
 | `starDisplayFormat`, `coordinateParsing`, `coordinateValidation`, `searchLogic`, `isTrackingStatus` | Read and write names, coordinates and status text |
+| `observableText` | Say when an object is within the telescope's altitude limits |
 | `plotTools`, `zoomUtils`, `themeToken`, `reducedMotion`, `dataUrl` | Helpers for charts, images and motion |
 | `nodeFsShim` | An empty stand-in that lets the app build for the browser |
 

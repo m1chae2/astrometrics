@@ -33,6 +33,11 @@
     grid-template-columns: var(--layout-left-col-width) 1fr;
 }
 
+/* A center and a right panel, with no left column. */
+.layout--center-right {
+    grid-template-columns: 1fr var(--layout-right-col-width);
+}
+
 /* Panel Elements within the layout */
 .layout__panel {
     height: 100%;

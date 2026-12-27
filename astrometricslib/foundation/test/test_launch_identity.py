@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from astrometricslib._internal.drivers.outside_services import OPEN_METEO, SERVICES
 from astrometricslib.drivers import (
     LaunchIdentity,
     is_loopback_host,
@@ -294,11 +295,46 @@ def test_the_offline_variable_makes_the_launch_offline(
 def test_other_offline_variable_values_change_nothing(
     launch: object, monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
-    """Only ``1`` and ``true`` close the network through the variable."""
+    """An empty value, ``0`` and ``false`` leave the network open."""
     launch(None)
     monkeypatch.setenv(offline.OFFLINE_VARIABLE, value)
 
     assert not network_is_offline()
+
+
+def test_the_forecast_value_lets_only_the_cloud_forecast_through(
+    launch: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With ``cloud-forecast`` the launch is offline for everything else."""
+    launch(LaunchIdentity(offline=True))
+    monkeypatch.setenv(offline.OFFLINE_VARIABLE, "cloud-forecast")
+
+    require_online(OPEN_METEO.name)
+    assert network_is_offline()
+    for service in SERVICES.values():
+        if service is not OPEN_METEO:
+            with pytest.raises(OfflineModeError):
+                require_online(service.name)
+    with pytest.raises(OfflineModeError):
+        require_local_host("stellarmate.local", "The telescope computer")
+
+
+@pytest.mark.parametrize("value", ["1", "true", "yes", "cloud-forecasts", "2"])
+def test_any_other_value_refuses_the_cloud_forecast_too(
+    launch: object, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    """An unknown value counts as fully offline."""
+    launch(None)
+    monkeypatch.setenv(offline.OFFLINE_VARIABLE, value)
+
+    assert network_is_offline()
+    with pytest.raises(OfflineModeError):
+        require_online(OPEN_METEO.name)
+
+
+def test_the_gateway_has_the_forecast_under_the_name_let_through() -> None:
+    """The exception names the service as the gateway does."""
+    assert offline._FORECAST_SERVICE == OPEN_METEO.name
 
 
 def test_loopback_detection_handles_mapped_bracketed_and_zoned_addresses() -> None:

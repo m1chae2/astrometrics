@@ -5,7 +5,7 @@ telescope and copies new frames and logs into the library. Whether the
 computer can be reached is the ``remote`` part of `observatory.get_status`.
 Copying adds files and records and never deletes one.
 Progress goes to the job the call runs in. The work is done in
-`tasks.control_tasks.remote_sync`.
+`observatory.control.remote_sync`.
 """
 
 from collections.abc import Sequence
@@ -13,12 +13,12 @@ from collections.abc import Sequence
 from astrometricslib import Target
 from astrometricslib.arguments import Page
 from astrometricslib.jobs import background_job
-from wayfindinglib.api.observatory.context import ControlChild
 from wayfindinglib.models.session.control_results import (
     FrameDownloadResult,
     LogDownloadResult,
     RemoteFile,
 )
+from wayfindinglib.observatory.control.context import ControlChild
 
 __all__ = ["RemoteControl"]
 
@@ -30,7 +30,7 @@ class RemoteControl(ControlChild):
         """List folders on the observatory computer.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.remote_sync.query_folders
+            wayfindinglib.observatory.control.remote_sync.query_folders
 
         Parameters
         ----------
@@ -52,7 +52,7 @@ class RemoteControl(ControlChild):
         -----
         Raises `InvalidArgumentError` for an unknown `kind`.
         """
-        from wayfindinglib.tasks.control_tasks.remote_sync import query_folders
+        from wayfindinglib.observatory.control.remote_sync import query_folders
 
         return query_folders(self._context, kind=kind, text=text)
 
@@ -60,7 +60,7 @@ class RemoteControl(ControlChild):
         """List the FITS files in one folder on the observatory computer.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.remote_sync.query_files
+            wayfindinglib.observatory.control.remote_sync.query_files
 
         Parameters
         ----------
@@ -78,7 +78,7 @@ class RemoteControl(ControlChild):
         Raises `NotFoundError` if the folder is not there and
         `ExternalServiceError` (a status) if the computer cannot be reached.
         """
-        from wayfindinglib.tasks.control_tasks.remote_sync import query_files
+        from wayfindinglib.observatory.control.remote_sync import query_files
 
         return query_files(self._context, folder)
 
@@ -103,7 +103,7 @@ class RemoteControl(ControlChild):
         recorded as a ``remote_sync`` job, or joins the job it runs in.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.remote_sync.download_frames
+            wayfindinglib.observatory.control.remote_sync.download_frames
 
         Parameters
         ----------
@@ -137,7 +137,7 @@ class RemoteControl(ControlChild):
         `NotFoundError` when the target has no remote folder, and
         `StorageNotMountedError` when the frames drive is not mounted.
         """
-        from wayfindinglib.tasks.control_tasks.remote_sync import download_frames
+        from wayfindinglib.observatory.control.remote_sync import download_frames
 
         return download_frames(
             self._context,
@@ -158,7 +158,7 @@ class RemoteControl(ControlChild):
         It does not refit the mount's periodic error model.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.remote_sync.download_logs
+            wayfindinglib.observatory.control.remote_sync.download_logs
 
         Parameters
         ----------
@@ -176,6 +176,6 @@ class RemoteControl(ControlChild):
         Raises `ExternalServiceError` (a status) when the observatory
         computer cannot be reached.
         """
-        from wayfindinglib.tasks.control_tasks.remote_sync import download_logs
+        from wayfindinglib.observatory.control.remote_sync import download_logs
 
         return download_logs(self._context, dry_run=dry_run)

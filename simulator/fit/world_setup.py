@@ -71,12 +71,19 @@ class WorldSetup:
         The guide camera's pixel scale, in arcseconds per pixel (pixel size
         over the active guide scope's focal length). `None` when either is
         not in the settings.
+    main_pixel_scale_arcsec : `float` or `None`
+        The main camera's arcseconds per pixel, or `None` when unknown.
+    main_aperture_mm : `float` or `None`
+        The telescope's aperture (focal length over focal ratio), or `None`
+        when the settings lack either.
     """
 
     main: CameraSetup
     guide: CameraSetup
     declination_deg: float
     guide_pixel_scale_arcsec: float | None = None
+    main_pixel_scale_arcsec: float | None = None
+    main_aperture_mm: float | None = None
 
 
 def _value(entry: Any) -> float | None:
@@ -176,9 +183,14 @@ def world_setup_from_settings(settings: Mapping[str, Any], declination_deg: floa
     """
     primary = device_settings._camera_profile(settings, "default_primary_camera")
     guide = device_settings._camera_profile(settings, "default_guide_camera")
+    telescope = settings.get("Observatory.Telescope", {})
+    focal_length = device_settings._number(telescope.get("focal_length_mm"))
+    focal_ratio = device_settings._number(telescope.get("focal_ratio"))
     return WorldSetup(
         main=_camera_setup(primary, None),
         guide=_camera_setup(guide, GUIDE_DEFAULT_GAIN),
         declination_deg=declination_deg,
         guide_pixel_scale_arcsec=device_settings.guide_pixel_scale(settings),
+        main_pixel_scale_arcsec=device_settings.main_pixel_scale(settings),
+        main_aperture_mm=focal_length / focal_ratio if focal_length and focal_ratio else None,
     )

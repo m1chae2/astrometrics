@@ -42,7 +42,7 @@ def test_a_figure_comes_back_as_a_png_and_is_closed() -> None:
     assert len(plt.get_fignums()) == before
 
 
-def test_importing_the_server_package_selects_the_agg_backend() -> None:
+def test_importing_the_server_schedule_selects_the_agg_backend() -> None:
     """A fresh process that imports the shared package uses Agg, not Tk."""
     import os
     import subprocess  # ruff: ignore[suspicious-subprocess-import]

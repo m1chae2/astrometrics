@@ -1,5 +1,5 @@
 /*
- * Page layout of the Observation Manager: the Execution Queue strip across the top and the three
+ * Page layout of the Observation Manager: the Execution Queue strip across the top and the two
  * columns under it. The page never scrolls; each panel scrolls inside itself. Only tokens from
  * ui/common/styles/theme.css are used for colors, font sizes and radii.
  */
@@ -30,50 +30,26 @@
     height: auto;
 }
 
-/* The observation library needs room for its three tabs and, on one line, its title and two header
-   buttons; Visible Targets gives width back. */
+/* Two columns under the queue: the observations, and the planner over the last image. */
 .observation-manager__body > .layout {
-    --layout-left-col-width: 285px;
-    --layout-right-col-width: 290px;
+    --layout-left-col-width: max(440px, 45vw);
 }
 
-@media (min-width: 1280px) {
-    .observation-manager__body > .layout {
-        --layout-left-col-width: 360px;
-        --layout-right-col-width: 380px;
-    }
-}
-
-.observation-manager__right-panel {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    height: 100%;
-    min-height: 0;
-}
-
-.observation-manager__right-panel > * {
-    flex: 1;
-    min-height: 0;
-}
-
-/* Narrow windows: give the center column more room. */
-@media (max-width: 1100px) {
-    .observation-manager {
-        --layout-left-col-width: 210px;
-        --layout-right-col-width: 280px;
-    }
-}
-
-/* Execution Queue strip: cards in one row. The strip is as tall as a card, so nothing scrolls
-   vertically; the row scrolls sideways only when the cards are wider than the window. */
+/* Execution Queue strip: cards of one size in one row. Nothing scrolls vertically; the row scrolls
+   sideways only when the cards are wider than the window. */
 .execution-queue-strip {
     height: auto;
 }
 
+.execution-queue-strip {
+    --queue-panel-padding: 10px;
+    padding-inline: var(--queue-panel-padding);
+}
+
 .execution-queue-strip .panel__content {
-    padding: var(--space-1) var(--space-2);
-    overflow: hidden;
+    padding: var(--space-1) 0;
+    /* The night panels reach past this box to the edges of the panel. */
+    overflow: visible;
 }
 
 .execution-queue-strip .queue-list {
@@ -94,44 +70,4 @@
     margin: auto;
     color: var(--text-dim);
     font-size: var(--compact-font-size);
-}
-
-/* Visible Targets: one line per target. A long name is cut short. */
-.visible-targets__table {
-    table-layout: fixed;
-}
-
-.visible-targets__table td,
-.visible-targets__table th {
-    white-space: nowrap;
-    padding-left: var(--space-1);
-    padding-right: var(--space-1);
-}
-
-.visible-targets__table th:nth-child(2),
-.visible-targets__table th:nth-child(3) {
-    width: 46px;
-}
-
-.visible-targets__until {
-    width: 78px;
-}
-
-.visible-targets__name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-/* Visible Targets: a row click plans the target. */
-.visible-targets__row {
-    cursor: pointer;
-}
-
-.visible-targets__row:hover {
-    background-color: var(--surface-hover);
-}
-
-.visible-targets__row:focus-visible {
-    outline: var(--focus-outline);
-    outline-offset: -2px;
 }

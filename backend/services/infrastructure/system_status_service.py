@@ -24,6 +24,22 @@ class FrameCopyPulse(BaseModel):
     total: int | None = None
 
 
+class SystemAlert(BaseModel):
+    """Something the user must act on, decided by the backend.
+
+    The system state lists the alerts that are raised now, so the desktop app
+    and a phone show the same ones.
+    """
+
+    id: str
+    """New each time the alert is raised, so it is announced once."""
+    kind: str
+    """What happened: ``guiding_lost`` or ``wrong_filter``."""
+    message: str
+    since: str
+    """When the trouble began, as an ISO 8601 time in UTC."""
+
+
 class TelescopePulse(BaseModel):
     """Lightweight snapshot of current telescope state for polling."""
 
@@ -35,9 +51,15 @@ class TelescopePulse(BaseModel):
     connection_status: str = Field("Disconnected", alias="connectionStatus")
     temperature: str = "Unknown"
     humidity: str = "Unknown"
-    filter: str = "Unknown"
+    filter: str | None = None
     focuser_position: int = Field(0, alias="focuserPosition")
     guiding_history: list[dict[str, Any]] = Field(default_factory=list, alias="guidingHistory")
+    guiding_rms_total: float | None = Field(None, alias="guidingRmsTotal")
+    guiding_limit_arcsec: float | None = Field(None, alias="guidingLimitArcsec")
+    guiding_level: str | None = Field(None, alias="guidingLevel")
+    guiding_state: str | None = Field(None, alias="guidingState")
+    """``"calibrating"``, ``"settling"``, ``"guiding"``, ``"lost"``, or `None`
+    when not guiding or not known."""
     alignment_attempts: list[Any] = Field(default_factory=list, alias="alignmentAttempts")
     alignment_active: bool = Field(default=False, alias="alignmentActive")
     polar_alignment: dict[str, Any] | None = Field(default=None, alias="polarAlignment")
@@ -54,12 +76,6 @@ class ProcessingJobPulse(BaseModel):
     job_id: str
     status: str
 
-
-class SystemPulse(BaseModel):
-    """Aggregated lightweight system status for frequent polling."""
-
-    telescope: TelescopePulse
-    processing: list[ProcessingJobPulse] = []
     # Future: Add camera, safety, storage status here
 
 
@@ -78,51 +94,6 @@ class SystemStatusService:
         self._last_vram_check = 0.0
         self._cached_vram = "Unknown (Non-NVIDIA or driver missing)"
         self._nvidia_available = True
-
-    def get_pulse(self) -> SystemPulse:
-        """Collect critical state from other services into one payload.
-
-        Returns
-        -------
-        result : `SystemPulse`
-            Pydantic model of the current telescope and processing
-            state.
-        """
-        state = self._astrometrics_service.get_state()
-        tele = state.get("telescope", {})
-        proc = state.get("processing", [])
-
-        tele_pulse = TelescopePulse(
-            ra=tele.get("ra", "Unknown"),
-            dec=tele.get("dec", "Unknown"),
-            altitude=tele.get("altitude", "Unknown"),
-            azimuth=tele.get("azimuth", "Unknown"),
-            trackingStatus=tele.get("trackingStatus", "Unknown"),
-            connectionStatus=tele.get("connectionStatus", "Disconnected"),
-            temperature=tele.get("temperature", "Unknown"),
-            humidity=tele.get("humidity", "Unknown"),
-            filter=tele.get("filter", "Unknown"),
-            focuserPosition=tele.get("focuserPosition", 0),
-            guidingHistory=tele.get("guidingHistory", tele.get("guiding_history", [])),
-            alignmentAttempts=tele.get("alignmentAttempts", tele.get("alignment_attempts", [])),
-            alignmentActive=tele.get("alignmentActive", tele.get("alignment_active", False)),
-            cameraTemperature=tele.get("cameraTemperature", tele.get("camera_temperature")),
-            cameraStatus=tele.get("cameraStatus", tele.get("camera_status")),
-            targetName=tele.get("targetName", tele.get("target_name")),
-            frameCopy=tele.get("frameCopy"),
-        )
-
-        proc_jobs = []
-        for job in proc:
-            proc_jobs.append(
-                ProcessingJobPulse(
-                    target_id=job.get("target_id", "unknown"),
-                    job_id=job.get("job_id", "unknown"),
-                    status=job.get("status", "unknown"),
-                )
-            )
-
-        return SystemPulse(telescope=tele_pulse, processing=proc_jobs)
 
     def get_resource_usage(self) -> dict[str, Any]:
         """Collect system resource usage (RAM, VRAM).

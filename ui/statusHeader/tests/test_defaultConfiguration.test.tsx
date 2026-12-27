@@ -1,5 +1,5 @@
 /**
- * @fileoverview Tests for the "Default configuration" setting: the picker lists the stored configurations,
+ * @fileoverview Tests for the "Default setup" setting: the picker lists the stored configurations,
  * shows the default one, and saves a new pick at once.
  */
 
@@ -26,7 +26,7 @@ const CHOICES = {
   ],
 };
 
-describe('Default configuration', () => {
+describe('Default setup', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(listObservatoryConfigurations).mockResolvedValue(CHOICES);
@@ -35,13 +35,13 @@ describe('Default configuration', () => {
 
   it('shows the default configuration as the picked one', async () => {
     render(<DefaultConfigurationControl />);
-    expect(await screen.findByRole('button', { name: /Default configuration/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /Default setup/ })).toBeTruthy();
     await waitFor(() => expect(screen.getByText('ASI533 on Apertura')).toBeTruthy());
   });
 
   it('saves the pick at once and reads the list again', async () => {
     render(<DefaultConfigurationControl />);
-    const picker = await screen.findByRole('button', { name: /Default configuration/ });
+    const picker = await screen.findByRole('button', { name: /Default setup/ });
     await waitFor(() => expect(picker).not.toBeDisabled());
     fireEvent.click(picker);
     fireEvent.click(await screen.findByText('D5300 on Nikkor'));
@@ -52,7 +52,7 @@ describe('Default configuration', () => {
   it('says so when the backend refuses the configuration', async () => {
     vi.mocked(setDefaultObservatoryConfiguration).mockResolvedValue(false);
     render(<DefaultConfigurationControl />);
-    const picker = await screen.findByRole('button', { name: /Default configuration/ });
+    const picker = await screen.findByRole('button', { name: /Default setup/ });
     await waitFor(() => expect(picker).not.toBeDisabled());
     fireEvent.click(picker);
     fireEvent.click(await screen.findByText('D5300 on Nikkor'));

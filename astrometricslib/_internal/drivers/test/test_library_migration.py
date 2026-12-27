@@ -668,10 +668,13 @@ def test_every_value_of_a_frame_is_kept(library: tuple[str, str], tmp_path: Path
             "star_width_px": 3.25,
             "star_roundness": 0.9,
             "sky_level_adu": 812.5,
-            # A library in the old layout has neither of these two.
+            "saturated_fraction": 0.001,
+            # A library in the old layout has none of these.
             "sky_glow": None,
             "sensitivity_mag": None,
-            "saturated_fraction": 0.001,
+            "saturated_star_fraction": None,
+            "drift_px": None,
+            "verdict": None,
         },
     }
     assert frame.__pydantic_private__ == {

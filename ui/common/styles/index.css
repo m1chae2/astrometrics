@@ -108,3 +108,8 @@ select {
     animation-iteration-count: 1 !important;
   }
 }
+
+/* A control the mouse clicked shows no keyboard frame, whatever key is pressed next (pointerFocus.ts). */
+[data-pointer-focus]:focus-visible {
+  outline: none !important;
+}

@@ -7,7 +7,7 @@ Description: An observation is one target, planned and captured. `get` and
 each read. `create` plans a target, `update` changes the plan or the status,
 and `delete` removes one that has no pictures. Every change checks the
 revision the observation object carries. Each method is a thin wrapper of one
-owner function in `wayfindinglib.tasks.planning_tasks.observation_records`.
+owner function in `wayfindinglib.observation.planning.observation_records`.
 """
 
 from collections.abc import Sequence
@@ -18,8 +18,13 @@ from astrometricslib import ObservatoryConfiguration, Target
 from astrometricslib.arguments import Page, TimeInput
 from wayfindinglib.models.planning.delete_result import DeleteResult
 from wayfindinglib.models.planning.framing import Framing
-from wayfindinglib.models.planning.observation import DitherConfig, ExposureRequest, Observation
-from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
+from wayfindinglib.models.planning.observation import (
+    DitherConfig,
+    ExposureRequest,
+    Observation,
+    ObservationTiming,
+)
+from wayfindinglib.observation.planning.planning_context import PlanningContext
 
 __all__ = ["PlannerObservations"]
 
@@ -40,7 +45,7 @@ class PlannerObservations:
         """Read one observation by its id.
 
         Owner:
-            wayfindinglib.tasks.planning_tasks.observation_records.get_observation
+            wayfindinglib.observation.planning.observation_records.get_observation
 
         Parameters
         ----------
@@ -52,7 +57,7 @@ class PlannerObservations:
         observation : `Observation` or `None`
             The observation, or `None` when none has that id.
         """
-        from wayfindinglib.tasks.planning_tasks.observation_records import get_observation
+        from wayfindinglib.observation.planning.observation_records import get_observation
 
         return get_observation(self._context, observation_id)
 
@@ -71,7 +76,7 @@ class PlannerObservations:
         """List observations.
 
         Owner:
-            wayfindinglib.tasks.planning_tasks.observation_records.query_observations
+            wayfindinglib.observation.planning.observation_records.query_observations
 
         Parameters
         ----------
@@ -99,7 +104,7 @@ class PlannerObservations:
         observations : `Page` [`Observation`]
             The matching observations.
         """
-        from wayfindinglib.tasks.planning_tasks.observation_records import query_observations
+        from wayfindinglib.observation.planning.observation_records import query_observations
 
         return query_observations(self._context, target, night, status, since, until, order_by, limit, offset)
 
@@ -110,17 +115,18 @@ class PlannerObservations:
         *,
         dither: DitherConfig | None = None,
         minimum_altitude_deg: float | None = None,
-        start_at: TimeInput | None = None,
+        timing: ObservationTiming = ObservationTiming.SOONEST,
+        timing_at: TimeInput | None = None,
         framing: Framing | None = None,
         configuration: ObservatoryConfiguration | None = None,
         notes: str = "",
     ) -> Observation:
-        """Plan one target. It has no night until it is put in a package.
+        """Plan one target. It has no night until it is put in a schedule.
 
         A target that is planned already may be planned again.
 
         Owner:
-            wayfindinglib.tasks.planning_tasks.observation_records.create_observation
+            wayfindinglib.observation.planning.observation_records.create_observation
 
         Parameters
         ----------
@@ -133,8 +139,13 @@ class PlannerObservations:
             omitted.
         minimum_altitude_deg : `float`, optional
             The lowest altitude to photograph the target at.
-        start_at : `TimeInput`, optional
-            A fixed start. As soon as possible when omitted.
+        timing : `ObservationTiming`, optional
+            When it is to run: as soon as possible, not before a time, or
+            done by a time. Done by a time is an estimate from what the
+            exposures need; nothing is cut off then.
+        timing_at : `TimeInput`, optional
+            The time to start at or to finish by. Needed with such a
+            `timing`, and refused without one.
         framing : `Framing`, optional
             Where the camera points.
         configuration : `ObservatoryConfiguration`, optional
@@ -146,8 +157,13 @@ class PlannerObservations:
         -------
         observation : `Observation`
             The stored observation.
+
+        Notes
+        -----
+        Raises `InvalidArgumentError` for a ``timing_at`` that has passed or
+        falls in daylight, and for a filter that is not set up.
         """
-        from wayfindinglib.tasks.planning_tasks.observation_records import create_observation
+        from wayfindinglib.observation.planning.observation_records import create_observation
 
         return create_observation(
             self._context,
@@ -155,7 +171,8 @@ class PlannerObservations:
             exposures,
             dither,
             minimum_altitude_deg,
-            start_at,
+            timing,
+            timing_at,
             framing,
             configuration,
             notes,
@@ -165,7 +182,7 @@ class PlannerObservations:
         """Change an observation's plan, notes or status.
 
         Owner:
-            wayfindinglib.tasks.planning_tasks.observation_records.update_observation
+            wayfindinglib.observation.planning.observation_records.update_observation
 
         Parameters
         ----------
@@ -174,7 +191,8 @@ class PlannerObservations:
             one.
         **changes : `Any`
             The plan: ``exposures``, ``dither``, ``minimum_altitude_deg``,
-            ``start_at``, ``framing`` and ``configuration``. Changing the
+            ``timing``, ``timing_at``, ``framing`` and ``configuration``.
+            ``timing`` of ``SOONEST`` clears the time. Changing the
             plan of a suggestion accepts it. ``notes``. ``status``:
             ``"planned"`` accepts a suggestion, ``"dismissed"`` hides it
             until its evidence changes, and ``"suggested"`` brings it back.
@@ -188,9 +206,11 @@ class PlannerObservations:
         -----
         Raises `ConflictError` if the observation changed since it was read,
         or its plan is changed after it has pictures. To take more, create
-        another observation of the target.
+        another observation of the target. A new time or filter is refused
+        as by `create`. While a session runs, an observation in tonight's
+        schedule cannot be changed (`ConflictError`).
         """
-        from wayfindinglib.tasks.planning_tasks.observation_records import update_observation
+        from wayfindinglib.observation.planning.observation_records import update_observation
 
         return update_observation(self._context, observation, changes)
 
@@ -198,7 +218,7 @@ class PlannerObservations:
         """Remove a planned or suggested observation. No frame is touched.
 
         Owner:
-            wayfindinglib.tasks.planning_tasks.observation_records.delete_observation
+            wayfindinglib.observation.planning.observation_records.delete_observation
 
         Parameters
         ----------
@@ -215,6 +235,6 @@ class PlannerObservations:
         -----
         Raises `ConflictError` if it has pictures.
         """
-        from wayfindinglib.tasks.planning_tasks.observation_records import delete_observation
+        from wayfindinglib.observation.planning.observation_records import delete_observation
 
         return delete_observation(self._context, observation)

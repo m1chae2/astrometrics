@@ -102,10 +102,12 @@ def live_interface(tmp_path_factory: pytest.TempPathFactory) -> Iterator[IndiInt
         support.set_property(port, f"{support.MOUNT_DEVICE}.TELESCOPE_PARK_POSITION.PARK_HA;PARK_DEC=-3;40")
         time.sleep(1.0)
         location = earth_location(40.0, -105.0, 1500.0)
-        assert indi_interface.slew((local_sidereal_time_hours(location, Time.now()) + 3.0) % 24.0, 40.0)
-        time.sleep(1.0)
-        while indi_interface.is_mount_slewing():
-            time.sleep(0.5)
+        for declination in (support.NEAR_POLE_DEC, 40.0):
+            right_ascension = (local_sidereal_time_hours(location, Time.now()) + 3.0) % 24.0
+            assert indi_interface.slew(right_ascension, declination)
+            time.sleep(1.0)
+            while indi_interface.is_mount_slewing():
+                time.sleep(0.5)
         yield indi_interface
         # The client's own thread reads the socket. Closed before Python takes
         # its objects apart, it cannot call into a half-deleted one.

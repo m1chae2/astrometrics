@@ -1,79 +1,93 @@
 /**
- * @fileoverview Tests for the "Guiding lost" alert in the status header hook:
- * it fires when fresh guiding samples stop while a capture is in progress,
- * asks for a desktop notification, and stays quiet at start-up.
+ * @fileoverview Tests that the status header announces the backend's alerts: once per alert, with a
+ * desktop notification, not again after a reload of the window, and not during start-up.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderHook } from '@testing-library/react';
+import type { SystemAlert } from '../../common/types/backendTypes';
 
 const emitToast = vi.fn();
 let appReady = true;
-let telescope: Record<string, unknown> = {};
+let alerts: SystemAlert[] = [];
+/** One object for every draw, as the context gives it; a new one each time would redraw the hook for ever. */
+const telescope = { connectionStatus: 'Connected' };
 
 vi.mock('../../common/utils/emitToast', () => ({ emitToast: (...args: unknown[]) => emitToast(...args) }));
-vi.mock('../../common/utils/appBootReadiness', () => ({ isAppReady: () => appReady }));
+vi.mock('../../common/utils/appBootReadiness', () => ({
+  isAppReady: () => appReady,
+  useIsAppReady: () => appReady,
+}));
 vi.mock('../../common/context/AstrometricsContext', () => ({
-  useAstrometrics: () => ({ telescope, connected: true }),
+  useAstrometrics: () => ({ telescope, alerts, connected: true }),
 }));
 
 import { useStatusData } from '../hooks/useStatusData';
 
-/** A guiding history whose newest sample has the given age in seconds. */
-function history(ageSeconds: number): Record<string, unknown>[] {
-  return [{ time: Date.now() / 1000 - ageSeconds, rmsRa: 0.5, rmsDec: 0.4 }];
+/** A "Guiding lost" alert with the given id. */
+function lost(id: string): SystemAlert {
+  return { id, kind: 'guiding_lost', message: 'Guiding lost. Check the guide star and the guider.', since: '2026-12-24T03:00:00+00:00' };
 }
 
-describe('guiding lost alert', () => {
+describe('backend alerts', () => {
   beforeEach(() => {
-    vi.useFakeTimers();
     emitToast.mockReset();
+    window.sessionStorage.clear();
     appReady = true;
-    telescope = { connectionStatus: 'Connected', trackingStatus: 'Tracking', cameraStatus: 'Exposing (30s)', guidingHistory: history(1) };
-  });
-  afterEach(() => {
-    vi.useRealTimers();
+    alerts = [];
   });
 
-  /** Lets the staleness timer (every 5 s) notice that the samples went old. */
-  function goStale(rerender: () => void): void {
-    telescope = { ...telescope, guidingHistory: history(120) };
-    act(() => { vi.advanceTimersByTime(5000); });
+  /** A new alert is a warning that also asks for a desktop notification, and it is told once. */
+  it('announces a new alert once, with a notification', () => {
+    const { rerender } = renderHook(() => useStatusData());
+    expect(emitToast).not.toHaveBeenCalled();
+    alerts = [lost('a')];
     rerender();
-  }
-
-  /** Samples that stop arriving raise a warning that also asks for a desktop notification. */
-  it('warns once, with a notification, when guiding stops during an exposure', () => {
-    const { rerender } = renderHook(() => useStatusData());
-    goStale(rerender);
-    const lost = emitToast.mock.calls.filter((call) => String(call[0]).startsWith('Guiding lost'));
-    expect(lost).toHaveLength(1);
-    expect(lost[0][1]).toBe('warning');
-    expect(lost[0][3]).toEqual({ notify: true });
+    alerts = [lost('a')];
+    rerender();
+    expect(emitToast.mock.calls).toEqual([
+      ['Guiding lost. Check the guide star and the guider.', 'warning', 'guiding', { notify: true, tag: 'a' }],
+    ]);
   });
 
-  /** A guiding stop between captures (camera idle) may be intended, so there is no alert. */
-  it('stays quiet when guiding stops while the camera is idle', () => {
-    telescope = { ...telescope, cameraStatus: 'Idle' };
-    const { rerender } = renderHook(() => useStatusData());
-    goStale(rerender);
-    expect(emitToast.mock.calls.some((call) => String(call[0]).startsWith('Guiding lost'))).toBe(false);
+  /** Alerts of different kinds raised together are each told, in their own words and notification. */
+  it('announces two alerts at the same time', () => {
+    const filter = { ...lost('f'), kind: 'wrong_filter', message: 'The wrong filter is in place.' };
+    alerts = [lost('a'), filter];
+    renderHook(() => useStatusData());
+    expect(emitToast.mock.calls).toEqual([
+      ['Guiding lost. Check the guide star and the guider.', 'warning', 'guiding', { notify: true, tag: 'a' }],
+      ['The wrong filter is in place.', 'warning', 'filter', { notify: true, tag: 'f', silent: true }],
+    ]);
   });
 
-  /** Before the app is ready nothing is announced. */
-  it('stays quiet before the app is ready', () => {
+  /** A second loss has its own id and is told again. */
+  it('announces the next alert', () => {
+    alerts = [lost('a')];
+    const { rerender } = renderHook(() => useStatusData());
+    alerts = [];
+    rerender();
+    alerts = [lost('b')];
+    rerender();
+    expect(emitToast).toHaveBeenCalledTimes(2);
+  });
+
+  /** A window that was reloaded, or connected again, does not repeat what it already told. */
+  it('does not announce the same alert again after a reload', () => {
+    alerts = [lost('a')];
+    renderHook(() => useStatusData()).unmount();
+    renderHook(() => useStatusData());
+    expect(emitToast).toHaveBeenCalledTimes(1);
+  });
+
+  /** An alert raised during start-up is told only once the app is ready. */
+  it('stays quiet until the app is ready', () => {
     appReady = false;
+    alerts = [lost('a')];
     const { rerender } = renderHook(() => useStatusData());
-    goStale(rerender);
-    expect(emitToast.mock.calls.some((call) => String(call[0]).startsWith('Guiding lost'))).toBe(false);
-  });
-
-  /** Never guiding means nothing was lost. */
-  it('stays quiet when guiding never ran', () => {
-    telescope = { connectionStatus: 'Connected', trackingStatus: 'Tracking', guidingHistory: [] };
-    const { rerender } = renderHook(() => useStatusData());
-    act(() => { vi.advanceTimersByTime(10000); });
+    expect(emitToast).not.toHaveBeenCalled();
+    appReady = true;
     rerender();
-    expect(emitToast.mock.calls.some((call) => String(call[0]).startsWith('Guiding lost'))).toBe(false);
+    expect(emitToast).toHaveBeenCalledTimes(1);
   });
 });

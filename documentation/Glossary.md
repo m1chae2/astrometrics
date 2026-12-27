@@ -119,7 +119,7 @@ This glossary defines the terms used on more than one page of the site. Each ent
 | Term | Definition |
 | --- | --- |
 | Observation | One target, planned and photographed in one night. A target can have more than one in a night. See [Planning](observatory/planning_control_review.md#planning). |
-| Observation package | The ordered list of observations for one night. See [Planning](observatory/planning_control_review.md#planning). |
+| Observation schedule | The ordered list of observations for one night. See [Planning](observatory/planning_control_review.md#planning). |
 | Position angle | The direction an object points on the sky, in degrees from north toward east. An object that points north has 0 degrees, and one that points east has 90. |
 | Quality check | A pass or fail test that a pipeline runs on its own result. See [Quality checks](introduction/judging_quality.md). |
 | View | One screen of the desktop app, such as Image Processing or the Observatory Manager. See [Window and views](user_interface/manual/window.md). |

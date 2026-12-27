@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any
 import tomlkit
 
 from astrometricslib.foundation.camera_names import normalize_camera_name
-from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.launch_identity import (
     LAUNCH_SECTION,
     LaunchIdentity,
@@ -1547,44 +1546,6 @@ class AppConfiguration:
         """
         models_str = self.app_config.get("Observatory.Camera", "models", fallback=None)
         return [m.strip() for m in models_str.split(",")] if models_str else []
-
-    def get_available_filters(self) -> list[FilterType]:
-        """Return the optical filters installed at this observatory.
-
-        This is the static inventory of filters the filter wheel is
-        loaded with -- not its live position, which is queried directly
-        from the INDI device (see wayfindinglib's ``FilterWheelController``).
-
-        Returns
-        -------
-        filters : `list` [`FilterType`]
-            Configured filters, in the order listed under
-            ``[Observatory.Filters] available``. Each name may be a
-            `FilterType` member name (``L``, ``Ha``, ``SPEC``) or value
-            (``Luminance``), in any case. A name that matches no filter is
-            left out and logged.
-        """
-        filters_str = self.app_config.get("Observatory.Filters", "available", fallback="")
-        filters: list[FilterType] = []
-        for raw_name in filters_str.split(","):
-            wanted = raw_name.strip().lower()
-            if not wanted:
-                continue
-            match = next(
-                (
-                    member
-                    for member_name, member in FilterType.__members__.items()
-                    if wanted in (member_name.lower(), member.value.lower())
-                ),
-                None,
-            )
-            if match is None:
-                logging.getLogger(__name__).warning(
-                    "Ignoring unknown filter %r in [Observatory.Filters] available.", raw_name.strip()
-                )
-            elif match not in filters:
-                filters.append(match)
-        return filters
 
     def get_all_config(self) -> dict[str, Any]:
         """Return the entire configuration as a dictionary of sections.

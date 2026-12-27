@@ -13,14 +13,26 @@ settings page sends the whole configuration.
 """
 
 import logging
+import math
 from collections.abc import Callable
 from typing import Any
 
 from astrometricslib.drivers import LaunchIdentity, launch_identity_from_settings
-from astrometricslib.exceptions import ConfigurationError, LibraryInUseError
+from astrometricslib.exceptions import (
+    ConfigurationError,
+    ConflictError,
+    InvalidArgumentError,
+    LibraryInUseError,
+)
 from backend.services.infrastructure.static_mounts import static_mounts
 
 logger = logging.getLogger(__name__)
+
+LOCATION_SECTION = "Observatory.Location"
+"""The section that holds the observatory's site."""
+
+_LOCATION_LIMITS = {"latitude": 90.0, "longitude": 180.0, "elevation": math.inf}
+"""How far from zero each value of a new site may be."""
 
 
 def _comparable(value: object) -> str:
@@ -48,6 +60,8 @@ class SettingsService:
         config: Any,
         launch_reader: Callable[[], LaunchIdentity | None] | None = None,
         configurations: Any = None,
+        is_session_locked: Callable[[], bool] = lambda: False,
+        on_site_changed: Callable[[], None] = lambda: None,
     ) -> None:
         """Keep the configuration and the stored configurations.
 
@@ -62,7 +76,14 @@ class SettingsService:
             ``astrometrics.equipment``. A save that changes the
             equipment reindexes it, so new equipment gets a stored
             configuration.
+        is_session_locked : `~collections.abc.Callable`, optional
+            Says whether a session runs or is paused. The site cannot
+            change then.
+        on_site_changed : `~collections.abc.Callable`, optional
+            Drops the answers that were worked out for the old site.
         """
+        self._is_session_locked = is_session_locked
+        self._on_site_changed = on_site_changed
         reader = launch_reader or getattr(config, "get_launch_identity", None)
         self._launch_reader: Callable[[], LaunchIdentity | None] = reader or (lambda: None)
         self._config = config
@@ -82,6 +103,7 @@ class SettingsService:
             Always `True`. A failed save raises instead.
         """
         self._refuse_locked_changes(config)
+        is_site_change = self._check_site_change(config)
         equipment_before = self._equipment()
         self._config.update_config(config)
         if self._configurations is not None and self._equipment() != equipment_before:
@@ -94,6 +116,74 @@ class SettingsService:
                 # A setting is a file, so it is saved all the same. The program
                 # that holds the library adds the equipment when it starts.
                 logger.info("New equipment was not stored: %s", in_use)
+        if is_site_change:
+            self._on_site_changed()
+        return True
+
+    def _check_site_change(self, update: dict[str, Any]) -> bool:
+        """Check a change of the observatory's site before it is written.
+
+        No message names a value: they say where the observatory is, and
+        errors are logged.
+
+        Parameters
+        ----------
+        update : `dict` [`str`, `dict`]
+            The settings being saved.
+
+        Returns
+        -------
+        is_change : `bool`
+            Whether a value of the site changes.
+
+        Raises
+        ------
+        ConflictError
+            If the site changes while a session runs or is paused.
+        InvalidArgumentError
+            If a new value is out of range, or only one of latitude and
+            longitude would be set.
+        """
+        new = update.get(LOCATION_SECTION)
+        if not isinstance(new, dict):
+            return False
+        read_value = getattr(self._config, "get_value", None)
+
+        def stored(key: str) -> str:
+            """Read one stored value as text.
+
+            Returns
+            -------
+            text : `str`
+                The value, or ``""``.
+            """
+            value = None if read_value is None else read_value(LOCATION_SECTION, key, None)
+            return "" if value is None else str(value).strip()
+
+        changed = {
+            key: str(new[key]).strip()
+            for key in _LOCATION_LIMITS
+            if key in new and str(new[key]).strip() != stored(key)
+        }
+        if not changed:
+            return False
+        if self._is_session_locked():
+            raise ConflictError(
+                "A session is running or paused, so the observatory's location cannot change.",
+                details={"sessionLocked": True},
+            )
+        for key, text in changed.items():
+            if text == "":
+                continue
+            try:
+                number = float(text)
+            except ValueError:
+                number = math.nan
+            if not (math.isfinite(number) and abs(number) <= _LOCATION_LIMITS[key]):
+                raise InvalidArgumentError(f"The {key} is not valid.", details={"key": key})
+        latitude, longitude = (changed.get(key, stored(key)) for key in ("latitude", "longitude"))
+        if bool(latitude) != bool(longitude):
+            raise InvalidArgumentError("Latitude and longitude are set together or not at all.")
         return True
 
     def _equipment(self) -> tuple[Any, ...]:

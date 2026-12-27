@@ -10,7 +10,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 
 vi.mock('../../common/services/backendApi', () => ({
-  callBackend: vi.fn(async () => undefined),
+  // There is no package for tonight yet; every other call answers nothing.
+  callBackend: vi.fn(async (method: string) => (method === 'plan:current_schedule' ? null : undefined)),
 }));
 
 let frontendConfig: Record<string, string> = {};
@@ -46,11 +47,11 @@ function wrapToast(element: React.ReactElement): React.ReactElement {
 
 describe('buttons for a turned-off display', () => {
   /** With every display on, the info card shows both buttons. */
-  it('shows the package and Astronomy Manager buttons by default', () => {
+  it('shows the Add Observation and Astronomy Manager buttons by default', () => {
     frontendConfig = {};
     renderWithClient(<PlanetariumInfoCard source={star} observerLocation={null} onClose={vi.fn()} isLibraryTarget />);
-    expect(screen.getByRole('button', { name: 'Plan this target' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'View in Astronomy Manager' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add Observation' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Astronomy Manager' })).toBeInTheDocument();
   });
 
   /** With the Observation Manager on, the Framing button shows. */
@@ -63,22 +64,22 @@ describe('buttons for a turned-off display', () => {
   });
 
   /** Turning off the Observation Manager hides the package and Framing buttons. */
-  it('hides Plan this target and Framing when the Observation Manager is off', () => {
+  it('hides Add Observation and Framing when the Observation Manager is off', () => {
     frontendConfig = { enable_observation: 'false' };
     renderWithClient(
       <PlanetariumInfoCard source={star} observerLocation={null} onClose={vi.fn()} isLibraryTarget onToggleFraming={vi.fn()} />,
     );
-    expect(screen.queryByRole('button', { name: 'Plan this target' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add Observation' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Framing' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'View in Astronomy Manager' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Astronomy Manager' })).toBeInTheDocument();
   });
 
   /** Turning off the Astronomy Manager hides its button but keeps the package button. */
-  it('hides View in Astronomy Manager when the Astronomy Manager is off', () => {
+  it('hides Astronomy Manager button when the Astronomy Manager is off', () => {
     frontendConfig = { enable_astronomy: 'false' };
     renderWithClient(<PlanetariumInfoCard source={star} observerLocation={null} onClose={vi.fn()} isLibraryTarget />);
-    expect(screen.queryByRole('button', { name: 'View in Astronomy Manager' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Plan this target' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Astronomy Manager' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add Observation' })).toBeInTheDocument();
   });
 
   /** The framing panel's package button follows the Observation Manager too. */

@@ -10,6 +10,9 @@ import App from './App';
 import { ToastProvider } from './common/components/ToastProvider';
 
 import { ErrorBoundary } from './common/components/ErrorBoundary';
+import { watchPointerFocus } from './common/utils/pointerFocus';
+
+watchPointerFocus();
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <React.StrictMode>

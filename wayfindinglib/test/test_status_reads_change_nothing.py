@@ -18,8 +18,8 @@ from wayfindinglib import Wayfinder
 from wayfindinglib.drivers.interfaces.guiding_driver import GuidingReading
 from wayfindinglib.models.equipment_and_site.enclosure import EnclosureState
 from wayfindinglib.models.session.telemetry import GuidingSample, GuidingSampleSource
-from wayfindinglib.tasks.control_tasks.control_status import STATUS_PARTS
-from wayfindinglib.tasks.control_tasks.external_alignment import store_external_records
+from wayfindinglib.observatory.control.control_status import STATUS_PARTS
+from wayfindinglib.observatory.control.external_alignment import store_external_records
 from wayfindinglib.test import monitor_mode_support as support
 
 

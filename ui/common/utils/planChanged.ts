@@ -13,7 +13,7 @@ import { PLAN_QUERY_KEY_PREFIX } from '../queries/qualityQueryKeys';
 
 /** The payload of the `plan:changed` event. */
 export interface PlanChangedPayload {
-    packageId?: string;
+    scheduleId?: string;
     revision?: number;
     changed?: string[];
 }
@@ -32,7 +32,7 @@ export function handlePlanChanged(queryClient: QueryClient, payload: PlanChanged
         .getQueryCache()
         .findAll({ queryKey: PLAN_QUERY_KEY_PREFIX })
         .map((query) => query.state.data as { id?: string; revision?: number } | undefined)
-        .filter((plan) => plan && !Array.isArray(plan) && plan.id === payload.packageId)
+        .filter((plan) => plan && !Array.isArray(plan) && plan.id === payload.scheduleId)
         .map((plan) => plan?.revision ?? 0)
         .reduce((newest, revision) => Math.max(newest, revision), -1);
     const fromAnotherWindow =

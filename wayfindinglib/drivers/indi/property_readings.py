@@ -52,6 +52,9 @@ class PropertyReading:
         Whether an earlier report had other values. The first report may
         repeat something the driver was told long ago; a later change comes
         when it happens. `PropertyReadings` fills it in.
+    state_since : `datetime` or `None`
+        When the first report with this state came, in UTC.
+        `PropertyReadings` fills it in.
     maximums : `dict` [`str`, `float`]
         The largest value each number may take, as the driver declares it. It
         tells an angle from a count of motor steps with the same name.
@@ -63,6 +66,7 @@ class PropertyReading:
     observed_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     changed_at: datetime | None = None
     replaced: bool = False
+    state_since: datetime | None = None
     maximums: dict[str, float] = field(default_factory=dict)
 
 
@@ -256,6 +260,11 @@ class PropertyReadings:
                 reading,
                 changed_at=before.changed_at if unchanged else reading.observed_at,
                 replaced=before.replaced if unchanged else before is not None,
+                state_since=(
+                    before.state_since
+                    if before is not None and before.state == reading.state
+                    else reading.observed_at
+                ),
             )
 
     def forget(self, device_name: str, property_name: str | None = None) -> None:

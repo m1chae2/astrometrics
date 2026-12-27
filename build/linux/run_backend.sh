@@ -32,7 +32,9 @@ set -euo pipefail
 # which reads the observatory source choice, builds the world it names (none for the real
 # telescope) and runs the backend as its child (see simulator/README.md). The pid file
 # holds the launcher's pid, so `stop` stops the launcher, which stops the backend and takes
-# its world down.
+# its world down. This script passes --cloud-forecast, so that on the simulator the cloud
+# forecast, and nothing else, goes online (the observatory's rounded position is sent to
+# Open-Meteo).
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 # Console output goes to the user's log folder, not the project folder.
@@ -201,7 +203,7 @@ launch_backend() {
   if [ -n "$BACKEND_SCOPE_UNIT" ]; then
     echo "$BACKEND_SCOPE_UNIT" > "$SCOPE_FILE"
   fi
-  ASTROMETRICS_BIND_HOST="$BIND_HOST" nohup ${BACKEND_SCOPE_PREFIX[@]+"${BACKEND_SCOPE_PREFIX[@]}"} "$PYTHON" -u -m "$BACKEND_MODULE" >"$LOG_FILE" 2>&1 &
+  ASTROMETRICS_BIND_HOST="$BIND_HOST" nohup ${BACKEND_SCOPE_PREFIX[@]+"${BACKEND_SCOPE_PREFIX[@]}"} "$PYTHON" -u -m "$BACKEND_MODULE" --cloud-forecast >"$LOG_FILE" 2>&1 &
   backend_pid=$!
   echo "$backend_pid" > "$PID_FILE"
   echo "launcher" > "$LAUNCHER_MARKER"
@@ -261,7 +263,7 @@ install_into_env() {
 
 start_foreground() {
   echo "Starting backend in foreground (Ctrl+C to exit)..."
-  ASTROMETRICS_BIND_HOST="$BIND_HOST" exec "$PYTHON" -u -m "$BACKEND_MODULE"
+  ASTROMETRICS_BIND_HOST="$BIND_HOST" exec "$PYTHON" -u -m "$BACKEND_MODULE" --cloud-forecast
 }
 
 # Prints the pids of `backend.main_backend` processes listening on the given TCP

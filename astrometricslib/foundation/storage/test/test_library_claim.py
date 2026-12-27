@@ -22,6 +22,7 @@ from astrometricslib.foundation.jobs.store import JobStore
 from astrometricslib.foundation.paths import scratch_directory
 from astrometricslib.foundation.storage.local_database import connect_db, connect_db_for_read
 from astrometricslib.foundation.storage.process_locks import claim_library, library_holder
+from astrometricslib.jobs import run_as_background_job
 
 HOLDER_PROGRAM = (
     "import os\n"
@@ -135,7 +136,10 @@ def test_files_in_the_cache_folder_take_no_claim(holder: Holder) -> None:
 
 
 def test_job_store_is_refused_before_anything_is_created(holder: Holder, tmp_path: Path) -> None:
-    """A writing store raises before it creates its database."""
+    """A writing store raises before it creates its database.
+
+    The app takes the library this way when it starts.
+    """
     database = tmp_path / "logs.db"
     with pytest.raises(LibraryInUseError):
         JobStore(str(database))
@@ -199,7 +203,7 @@ READER_PROGRAM = (
     "astrometrics.jobs.query()\n"
     "astrometrics.calibration.query()\n"
     "wayfinder = Wayfinder(configuration, astrometrics=astrometrics, simulated=True)\n"
-    "wayfinder.planner.packages.query()\n"
+    "wayfinder.planner.schedules.query()\n"
     "wayfinder.planner.observations.query()\n"
     "wayfinder.planner.catalogs.query()\n"
     "wayfinder.observatory.performance.query()\n"
@@ -310,3 +314,56 @@ def test_a_fresh_process_reads_while_another_process_holds_the_claim(
         assert found["process_id"] == running.process_id
     finally:
         running.stop()
+
+
+def _job_then_wait(body: str) -> str:
+    """Write a program that runs one job, then stays open as a server does.
+
+    Returns
+    -------
+    program : `str`
+        The program. It says ``ready`` once the job is done.
+    """
+    return (
+        "import os, sys\n"
+        "from astrometricslib.jobs import run_as_background_job\n"
+        "from astrometricslib.foundation.storage.process_locks import claim_library\n"
+        f"{body}"
+        "print('ready', os.getpid(), flush=True)\n"
+        "sys.stdin.readline()\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "run_as_background_job(lambda: 1, job_type='diagnostics')\n",
+        "run_as_background_job(lambda: 1, job_type='planning')\n",
+        "run_as_background_job(claim_library, job_type='planning')\n",
+        "run_as_background_job(lambda: 1, job_type='target')\n",
+    ],
+    ids=["lookup", "planning lookup", "a lookup that writes", "a writing job"],
+)
+def test_a_finished_job_holds_no_claim(body: str) -> None:
+    """A server does not keep the library after a job."""
+    server = Holder(_job_then_wait(body))
+    try:
+        assert library_holder() is None
+        claim_library()
+    finally:
+        server.stop()
+
+
+def test_a_lookup_is_not_refused_while_another_program_holds(holder: Holder) -> None:
+    """A lookup needs no claim, so the app holding it does not stop it."""
+    assert run_as_background_job(lambda: 1, job_type="diagnostics")["result"] == 1
+
+
+def test_a_claim_held_before_a_job_stays_held() -> None:
+    """The app keeps the claim it took for itself."""
+    body = "claim_library()\nrun_as_background_job(lambda: 1, job_type='target')\n"
+    app = Holder(_job_then_wait(body))
+    try:
+        assert library_holder() is not None
+    finally:
+        app.stop()

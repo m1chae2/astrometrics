@@ -1,10 +1,12 @@
 /**
  * @file useSelectedSourceVisibility.ts
  * @description Asks the backend where the selected sky object is at the planning time: its
- * altitude and azimuth, its rise, transit and set times, and whether the mount must flip at the
+ * altitude and azimuth, its rise, transit and set times, when it is within the telescope's
+ * altitude limits, and whether the mount must flip at the
  * meridian. The answer is added to the selected object, so its card can show it.
  */
 
+import type { ObservableFields } from '../../common/utils/observableText';
 import React, { useEffect, useState } from 'react';
 import { callBackend } from '../../common/services/backendApi';
 import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
@@ -70,7 +72,10 @@ export const useSelectedSourceVisibility = (
               riseTime: details[0].rise_utc,
               setTime: details[0].set_utc,
               transitTime: details[0].transit_utc,
-              aboveHorizon: details[0].above_horizon
+              aboveHorizon: details[0].above_horizon,
+              observableFrom: details[0].observable_from,
+              observableUntil: details[0].observable_until,
+              observableKind: (details[0] as ObservableFields).observable_kind
             };
           });
         }

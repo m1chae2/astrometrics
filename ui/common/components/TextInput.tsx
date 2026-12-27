@@ -14,7 +14,7 @@ export type TextInputSize = 'small';
 
 export interface TextInputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'size' | 'title'> {
     /** The kind of field. Defaults to plain text. Use NumberInput for numbers. */
-    type?: 'text' | 'password' | 'search' | 'number';
+    type?: 'text' | 'password' | 'search' | 'number' | 'time';
     /** The width of the field. Leave it out for 100% of the container. */
     width?: TextInputWidth;
     /** Centers the text, which suits a short numeric field. */

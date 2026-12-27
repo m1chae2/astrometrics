@@ -45,3 +45,31 @@ def test_status_is_passed_to_the_auto_download_service() -> None:
 def test_status_works_without_the_service() -> None:
     """No service means the feature is off and the status is still built."""
     assert _service(None).poll()["cameraStatus"] == "Idle"
+
+
+def test_darks_are_no_target_but_still_download() -> None:
+    """The camera keeps "Darks" after the last dark; only downloads use it."""
+    auto_download = MagicMock()
+    service = _service(auto_download)
+    mount = service.wayfinder.observatory.get_status.return_value.mount
+    mount.model_dump = lambda **_: {"targetName": "Darks"}
+
+    status = service.poll()
+
+    assert status["targetName"] is None
+    assert status["frameCopy"]["targetId"] is None
+    auto_download.on_camera_status.assert_called_once_with("Idle", "Dark")
+
+
+def test_no_target_is_shown_while_the_session_takes_darks() -> None:
+    """The mount's position names no target during the darks."""
+    auto_download = MagicMock()
+    service = _service(auto_download)
+    service.set_download_folder(lambda: "Dark")
+    service._infer_target_at_coordinates = lambda ra, dec: "M 13"
+
+    assert service.poll()["targetName"] is None
+    mount = service.wayfinder.observatory.get_status.return_value.mount
+    mount.model_dump = lambda **_: {"targetName": "Darks"}
+    assert service.poll()["targetName"] is None
+    auto_download.on_camera_status.assert_called_with("Idle", "Dark")

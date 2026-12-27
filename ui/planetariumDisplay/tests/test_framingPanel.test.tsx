@@ -60,12 +60,12 @@ function setBackend(options: { preview?: unknown } = {}): void {
  * @param onChange The corners callback.
  * @returns The user-event handle.
  */
-function renderPanel(center: { ra: number; dec: number } | null, onChange = vi.fn(), onClose = vi.fn()) {
+function renderPanel(center: { ra: number; dec: number } | null, onChange = vi.fn(), onClose = vi.fn(), target: { targetName: string; libraryId?: string } = { targetName: 'M 81' }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <ToastContext.Provider value={{ show: vi.fn() }}>
-        <FramingPanel targetName="M 81" center={center} onFramingPanelsChange={onChange} isOpen onClose={onClose} />
+        <FramingPanel {...target} center={center} onFramingPanelsChange={onChange} isOpen onClose={onClose} />
       </ToastContext.Provider>
     </QueryClientProvider>,
   );
@@ -125,73 +125,16 @@ describe('FramingPanel', () => {
     act(() => { screen.getByTestId('framing-reveal').dispatchEvent(event); });
   }
 
-  /** Opening appears folded, then extends; closing folds, and the panel goes when the fold ends. */
-  it('opens and closes through its phases', async () => {
-    setBackend();
-    const tree = panelTree();
-    const view = render(tree(false));
-    expect(screen.queryByTestId('framing-reveal')).toBeNull();
-    view.rerender(tree(true));
-    expect(['opening', 'open']).toContain(screen.getByTestId('framing-reveal').getAttribute('data-phase'));
-    await waitFor(() => expect(screen.getByTestId('framing-reveal').getAttribute('data-phase')).toBe('open'));
-    expect(screen.getByTestId('framing-reveal').className).toContain('reveal--open');
-
-    view.rerender(tree(false));
-    // Still on screen while it folds, with its content kept, so nothing jumps or flashes.
-    expect(screen.getByTestId('framing-reveal').getAttribute('data-phase')).toBe('closing');
-    expect(screen.getByTestId('framing-panel')).toBeTruthy();
-    endFold();
-    expect(screen.queryByTestId('framing-reveal')).toBeNull();
-  });
-
-  /** Opening again while it folds extends it again, without leaving the screen. */
-  it('reverses cleanly when reopened while closing', async () => {
+  /** Closed, it draws nothing; opened again, it has the grid it had. */
+  it('keeps its grid while closed', async () => {
     setBackend();
     const tree = panelTree();
     const view = render(tree(true));
+    fireEvent.change(screen.getByLabelText('Rows'), { target: { value: '3' } });
     view.rerender(tree(false));
-    expect(screen.getByTestId('framing-reveal').getAttribute('data-phase')).toBe('closing');
+    expect(screen.queryByTestId('framing-panel')).toBeNull();
     view.rerender(tree(true));
-    expect(screen.getByTestId('framing-reveal').getAttribute('data-phase')).toBe('open');
-  });
-
-  /** With no transition end, the close still finishes after the fold's time. */
-  it('finishes the close without a transition end', () => {
-    vi.useFakeTimers();
-    try {
-      setBackend();
-      const tree = panelTree();
-      const view = render(tree(true));
-      view.rerender(tree(false));
-      expect(screen.getByTestId('framing-reveal').getAttribute('data-phase')).toBe('closing');
-      act(() => { vi.advanceTimersByTime(REVEAL_MS + 100); });
-      expect(screen.queryByTestId('framing-reveal')).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  /** With reduced motion asked for, Close removes the panel at once. */
-  it('closes at once with reduced motion', () => {
-    const originalMatchMedia = window.matchMedia;
-    window.matchMedia = ((query: string) =>
-      ({ matches: query.includes('reduce'), media: query }) as unknown as MediaQueryList) as typeof window.matchMedia;
-    try {
-      setBackend();
-      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      const tree = (isOpen: boolean) => (
-        <QueryClientProvider client={client}>
-          <ToastContext.Provider value={{ show: vi.fn() }}>
-            <FramingPanel targetName="M 81" center={null} onFramingPanelsChange={vi.fn()} isOpen={isOpen} onClose={vi.fn()} />
-          </ToastContext.Provider>
-        </QueryClientProvider>
-      );
-      const view = render(tree(true));
-      view.rerender(tree(false));
-      expect(screen.queryByTestId('framing-panel')).toBeNull();
-    } finally {
-      window.matchMedia = originalMatchMedia;
-    }
+    expect((screen.getByLabelText('Rows') as HTMLInputElement).value).toBe('3');
   });
 
   /** No target: asks for one and does not call the preview. */
@@ -208,10 +151,10 @@ describe('FramingPanel', () => {
     const onChange = vi.fn();
     renderPanel({ ra: 148.9, dec: 69.1 }, onChange);
     expect(await screen.findByText('P0_0')).toBeTruthy();
-    expect(screen.getByText('148.8000')).toBeTruthy();
+    expect(screen.getByText('148.8000°')).toBeTruthy();
     // Each panel's rotation (30) differs from the Rotation box (0), so the Rotation column shows.
-    expect(screen.getAllByText('30.0').length).toBe(2);
-    expect(screen.getByText('Panel centers (degrees)')).toBeTruthy();
+    expect(screen.getAllByText('30.0°').length).toBe(2);
+    expect(screen.getByRole('table', { name: 'Panel centers' })).toBeTruthy();
     // The convention sits behind the ⓘ button beside Rotation, not in the panel body.
     expect(screen.queryByText(CONVENTION)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'About the rotation' }));
@@ -246,6 +189,18 @@ describe('FramingPanel', () => {
     expect(await screen.findByText('P0_0')).toBeTruthy();
     expect(screen.queryByRole('columnheader', { name: 'Rotation' })).toBeNull();
     expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Panel', 'RA', 'Dec']);
+  });
+
+  /** A common name would not be found, and could add the target to the library a second time. */
+  it('sends the library id, not the common name', async () => {
+    setBackend();
+    renderPanel({ ra: 250.4, dec: 36.5 }, vi.fn(), vi.fn(), { targetName: 'Hercules Globular Cluster', libraryId: 'M 13' });
+    await screen.findByText('P0_0');
+    fireEvent.click(screen.getByRole('button', { name: /Send framing/ }));
+    await waitFor(() => {
+      const listCall = callBackendMock.mock.calls.find(([method]) => method === 'plan:list_observations');
+      expect(listCall?.[1]).toMatchObject({ target: 'M 13' });
+    });
   });
 
   /** A failed read shows the error state with Try again. */

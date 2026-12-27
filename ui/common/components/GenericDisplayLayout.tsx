@@ -20,13 +20,17 @@ export const GenericDisplayLayout: React.FC<GenericDisplayLayoutProps> = ({
     className = ''
 }) => {
     // Determine layout mode based on prop presence
-    const layoutClass = rightPanel ? 'layout--3-col' : 'layout--2-col';
+    // A view with no left panel gets no left column: its own stylesheet then sets the two column widths.
+    const threeColumnClass = leftPanel === undefined ? 'layout--center-right' : 'layout--3-col';
+    const layoutClass = rightPanel ? threeColumnClass : 'layout--2-col';
 
     return (
         <div className={`layout ${layoutClass} ${className}`}>
-            <div className="layout__panel layout__panel--left">
-                {leftPanel}
-            </div>
+            {leftPanel !== undefined && (
+                <div className="layout__panel layout__panel--left">
+                    {leftPanel}
+                </div>
+            )}
             <div className="layout__panel layout__panel--center">
                 {centerPanel}
             </div>

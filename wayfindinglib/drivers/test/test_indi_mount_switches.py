@@ -12,6 +12,25 @@ from wayfindinglib.drivers.indi.pyindi_compatibility import PyIndi
 from wayfindinglib.drivers.indi_interface import IndiInterface
 
 
+class _Switches(list):
+    """The elements of a switch property, with the state of the whole."""
+
+    state = PyIndi.IPS_OK
+
+    def get_state(self) -> int:
+        """Return the property's state.
+
+        Returns
+        -------
+        state : `int`
+            "Ok" unless a test sets another.
+        """
+        return self.state
+
+
+_Switches.getState = _Switches.get_state
+
+
 def _fake_mount(switches: dict[str, dict[str, bool]]) -> SimpleNamespace:
     """Build a fake INDI mount device with fixed switch properties.
 
@@ -26,13 +45,13 @@ def _fake_mount(switches: dict[str, dict[str, bool]]) -> SimpleNamespace:
         An object with INDI's ``getSwitch`` lookup.
     """
     properties = {
-        name: [
+        name: _Switches([
             SimpleNamespace(
                 getName=lambda element=element: element,
                 getState=lambda on=on: PyIndi.ISS_ON if on else PyIndi.ISS_OFF,
             )
             for element, on in elements.items()
-        ]
+        ])
         for name, elements in switches.items()
     }
     return SimpleNamespace(getSwitch=properties.get)

@@ -169,21 +169,12 @@ def offline_launch(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_the_phone_link_is_unavailable_when_offline(offline_launch: None, tmp_path: Path) -> None:
-    """Phone share and handoff say "unavailable" and start no program."""
+    """Phone share says "unavailable" and starts no program."""
     from backend.services.infrastructure import phone_share
-    from backend.services.infrastructure.handoff_service import HandoffService
 
-    service = HandoffService()
     picture = tmp_path / "a.png"
     picture.write_bytes(b"x")
 
     assert phone_share.connected_gsconnect_devices() == []
     with pytest.raises(ConfigurationError, match="sends nothing off"):
         phone_share.send_file_to_phone(str(picture))
-    assert service.list_paired_devices() == []
-    with pytest.raises(ConfigurationError, match="sends nothing off"):
-        service.beam_to_device("M 31", "Planetarium")
-    with pytest.raises(ConfigurationError, match="sends nothing off"):
-        service.share_file_to_device(str(picture))
-    result = service.send_device_alert("Title", "Body")
-    assert result["channels"] == ["websocket"]

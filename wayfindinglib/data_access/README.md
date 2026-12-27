@@ -15,6 +15,7 @@ A missing setting is never taken as permission. Without a delegation policy, Eko
 | `delegation_policy_reader.py` | Reads which program, this app or Ekos, may command each device |
 | `safety_policy_reader.py` | Reads the weather and safety rules |
 | `site_profile_reader.py` | Reads the latitude, longitude and elevation of the observatory |
+| `telescope_options.py` | Keeps what the telescope last said, such as the filters in its wheel |
 
 ## Related pages
 

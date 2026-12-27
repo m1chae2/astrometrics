@@ -31,9 +31,10 @@ from astrometricslib.drivers import is_loopback_host
 from simulator.errors import GuardError
 from simulator.real_folders import real_folders
 from simulator.settings import OFFLINE_PORT
+from simulator.telescope_ssh import ACCEPTED_NAMES
 
 #: Hosts that mean this computer.
-LOOPBACK_NAMES = ("127.0.0.1", "localhost", "::1")
+LOOPBACK_NAMES = (*ACCEPTED_NAMES, "::1")
 #: Ports a simulator never uses for a stand-in: the real backend, a real PHD2
 #: and INDI's usual port.
 FORBIDDEN_PORTS = (5000, 4400, 7624)
@@ -83,7 +84,9 @@ def _require_loopback_host(name: str, host: str) -> None:
         is not loopback.
     """
     if host not in LOOPBACK_NAMES:
-        raise GuardError(f"{name} is '{host}'; a simulated observatory allows only 127.0.0.1 or localhost.")
+        raise GuardError(
+            f"{name} is '{host}'; a simulated observatory allows only {', '.join(ACCEPTED_NAMES)}."
+        )
     try:
         resolved = {info[4][0] for info in socket.getaddrinfo(host, None)}
     except OSError as error:
@@ -377,8 +380,10 @@ def check_settings_text(
             f"[Observatory.Telescope] indi_port is {telescope.get('indi_port')}, "
             f"not the simulator's {indi_port}."
         )
-    if str(guiding.get("phd2_location", "")).lower() != "local":
-        raise GuardError("[Observatory.Guiding] phd2_location must be 'local' in a simulated observatory.")
+    if str(guiding.get("phd2_location", "")).lower() != "observatory":
+        raise GuardError(
+            "[Observatory.Guiding] phd2_location must be 'observatory' in a simulated observatory."
+        )
     if int(guiding.get("phd2_port", 0)) != phd2_port:
         raise GuardError(
             f"[Observatory.Guiding] phd2_port is {guiding.get('phd2_port')}, not the simulator's {phd2_port}."
@@ -443,8 +448,8 @@ def check_settings_update(
         _require_loopback_host("[Observatory.Telescope] hostname", str(telescope["hostname"]))
     if "indi_port" in telescope and int(telescope["indi_port"]) != indi_port:
         raise GuardError(f"[Observatory.Telescope] indi_port must stay {indi_port} in the simulator.")
-    if "phd2_location" in guiding and str(guiding["phd2_location"]).lower() != "local":
-        raise GuardError("[Observatory.Guiding] phd2_location must stay 'local' in the simulator.")
+    if "phd2_location" in guiding and str(guiding["phd2_location"]).lower() != "observatory":
+        raise GuardError("[Observatory.Guiding] phd2_location must stay 'observatory' in the simulator.")
     if "phd2_port" in guiding and int(guiding["phd2_port"]) != phd2_port:
         raise GuardError(f"[Observatory.Guiding] phd2_port must stay {phd2_port} in the simulator.")
     if "remote_pictures_path" in telescope:

@@ -51,6 +51,9 @@ __all__ = [
     "GUIDE_DEFAULT_GAIN",
     "GUIDE_GAIN_FACTOR_NOTE",
     "MAIN_GLOW_FACTOR",
+    "REFERENCE_APERTURE_MM",
+    "REFERENCE_GAIN_E_PER_ADU",
+    "REFERENCE_ZERO_POINT_MAG",
     "SIDEREAL_GUIDE_RATE_ARCSEC_PER_S",
     "ccd_flux",
     "exposure_gain_factor",
@@ -58,6 +61,7 @@ __all__ = [
     "glow_for_main_camera",
     "guide_flux",
     "guide_fwhm_to_seeing",
+    "magnitudes_for_zero_point",
     "noise_limit_for_rms",
     "noise_mean",
     "noise_rms",
@@ -65,6 +69,14 @@ __all__ = [
     "vignetting_median",
 ]
 
+#: The magnitude (GSC) of a star that gives 1 ADU per second in a real L
+#: frame: the median of the zero points of six frames (19.43, 19.52, 19.58,
+#: 19.27, 19.13 and 19.46, measured 2026-12-24 by plate solving and matching
+#: GSC stars of magnitude 8 to 11.5, 6 pixel apertures), with the telescope
+#: and camera gain below.
+REFERENCE_ZERO_POINT_MAG = 19.45
+REFERENCE_APERTURE_MM = 75.0
+REFERENCE_GAIN_E_PER_ADU = 0.783
 #: The main camera simulator multiplies the sky glow by this before it uses
 #: it (``ccd_simulator.cpp:827``).
 MAIN_GLOW_FACTOR = 1.3
@@ -247,6 +259,42 @@ def glow_for_main_camera(
     )
     magnitude = _inverse_flux_ccd(centre_flux, maximum_adu, limiting_magnitude, saturation_magnitude)
     return magnitude / MAIN_GLOW_FACTOR
+
+
+def magnitudes_for_zero_point(
+    zero_point_mag: float, gain: float, seeing_arcsec: float, pixel_scale_arcsec: float, maximum_adu: float
+) -> tuple[float, float]:
+    """Give the main camera simulator's magnitudes for a real star brightness.
+
+    The renderer draws a star as ``flux / (sigma * sqrt(2 pi)) *
+    exp(-r^2 / 2 sigma^2)`` per pixel, with ``sigma`` in arcseconds
+    (``sky_renderer.cpp``, ``drawImageStar``). The sum over all pixels is so
+    ``flux * sqrt(2 pi) * sigma / scale^2``, not the flux. A magnitude is a
+    true factor of 10 ** 0.4 only when the limiting magnitude is
+    ``2.5 log10(maximum)`` above the saturation magnitude.
+
+    Parameters
+    ----------
+    zero_point_mag : `float`
+        The magnitude of a star that gives 1 ADU per second in total.
+    gain : `float`
+        The ``CCD_GAIN`` value the simulator runs at.
+    seeing_arcsec : `float`
+        ``SIM_SEEING``: the star width in focus.
+    pixel_scale_arcsec : `float`
+        Arcseconds per pixel.
+    maximum_adu : `float`
+        ``SIM_MAXVAL``.
+
+    Returns
+    -------
+    limiting, saturation : `float`
+        ``SIM_LIMITINGMAG`` and ``SIM_SATURATION``.
+    """
+    sigma = seeing_arcsec / _FWHM_PER_SIGMA
+    total_per_flux = math.sqrt(2.0 * math.pi) * sigma / pixel_scale_arcsec**2
+    limiting = zero_point_mag - 2.5 * math.log10(total_per_flux * exposure_gain_factor(gain))
+    return limiting, limiting - 2.5 * math.log10(maximum_adu)
 
 
 def glow_for_guide_camera(

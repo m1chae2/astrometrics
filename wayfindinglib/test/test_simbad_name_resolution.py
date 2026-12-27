@@ -17,7 +17,7 @@ from wayfindinglib.drivers.catalog.simbad_catalog_driver import (
     read_simbad_field,
 )
 from wayfindinglib.models.planning.sky_source import SkySource
-from wayfindinglib.tasks.planning_tasks import catalog_operations, resolution_operations
+from wayfindinglib.observation.planning import catalog_operations, resolution_operations
 
 
 class _FakeSimbadClient:

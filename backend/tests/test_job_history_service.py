@@ -10,7 +10,6 @@ the real library.
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -18,7 +17,7 @@ from astrometricslib import JobSummary
 from astrometricslib._internal.jobs import JobMeasurement
 from astrometricslib.api.jobs import Jobs
 from astrometricslib.arguments import Page
-from astrometricslib.exceptions import ConflictError, InvalidArgumentError, NotFoundError
+from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.foundation.jobs.models import ProcessingJob
 from astrometricslib.foundation.jobs.store import JobStore
 from backend.services.processing.job_history_service import JobHistoryService
@@ -157,20 +156,6 @@ def test_the_warnings_are_the_checks_that_failed() -> None:
     assert [warning["name"] for warning in answer.warnings] == ["b"]
     assert (answer.check_count, answer.checks_not_run_count, answer.truncated) == (3, 1, False)
     assert answer.parameter_defaults == []
-
-
-def test_a_job_is_deleted_through_the_library() -> None:
-    """An unknown job gives `False`; the library's refusal is passed on."""
-    job = JobSummary(id="job-a", job_type="stacking", status="completed")
-    jobs = MagicMock()
-    jobs.get.side_effect = lambda job_id: job if job_id == "job-a" else None
-    service = JobHistoryService(SimpleNamespace(jobs=jobs))
-    assert service.delete_job("missing") is False
-    assert service.delete_job("job-a") is True
-    jobs.delete.assert_called_once_with(job)
-    jobs.delete.side_effect = ConflictError("still running")
-    with pytest.raises(ConflictError):
-        service.delete_job("job-a")
 
 
 @pytest.mark.parametrize(

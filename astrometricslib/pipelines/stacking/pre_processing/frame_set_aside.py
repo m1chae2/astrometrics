@@ -93,6 +93,7 @@ from astrometricslib.models.tuned_parameter import (
 )
 from astrometricslib.pipelines.shared.frame_grouping import is_put_back
 from astrometricslib.pipelines.shared.quality import raw_frame_check
+from astrometricslib.pipelines.shared.quality.kept_frame_checks import kept_raw_frame_measurement
 from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_STAR_ELONGATION,
     FRAME_STAR_WIDTH_MOFFAT_PX,
@@ -653,6 +654,17 @@ def parse_set_aside_action(action_taken: str | None) -> tuple[str, str] | None:
     return kind, reason_part[:-1] if reason_part.endswith(")") else reason_part
 
 
+VERDICT_WORDS = {
+    "few_stars": "clouded",
+    "uneven_sky": "clouded",
+    "trailed": "trailed",
+    "wide_stars": "out_of_focus",
+}
+"""The word a frame's ``quality.verdict`` gets for each rule, worst first.
+Few stars under a normal sky is "clouded" here, though the record of the
+move files it under "trailed". Pointing at another field has no word."""
+
+
 @dataclass(frozen=True)
 class RuleFinding:
     """One rule a frame broke, and the plain words that say so.
@@ -773,6 +785,8 @@ class SetAsideReport:
     measurements: list[dict[str, Any]] = field(default_factory=list)
     flagged: list[SetAsideDecision] = field(default_factory=list)
     put_back_paths: set[str] = field(default_factory=set)
+    # By path, the one word of each frame that was judged.
+    verdicts: dict[str, str] = field(default_factory=dict)
 
     def actions_by_path(self) -> dict[str, str]:
         """Return the action text of each moved frame, for its stored rows.
@@ -1162,7 +1176,7 @@ def width_comparison_key(frame: Any) -> tuple[str, str, str]:
     )
 
 
-def typical_star_width(widths: Sequence[float | None]) -> float | None:
+def typical_star_width(widths: Sequence[float | None], minimum_frames: int | None = None) -> float | None:
     """Find the typical star width of a comparison set.
 
     Parameters
@@ -1170,6 +1184,9 @@ def typical_star_width(widths: Sequence[float | None]) -> float | None:
     widths : `Sequence` [`float` or `None`]
         The known star widths of the set's frames, in pixels (`None` for a
         frame with none).
+    minimum_frames : `int`, optional
+        The fewest widths to judge by. `MINIMUM_FRAMES_TO_JUDGE` when left
+        out; the live check asks for fewer.
 
     Returns
     -------
@@ -1178,7 +1195,7 @@ def typical_star_width(widths: Sequence[float | None]) -> float | None:
         frames have a width.
     """
     known = [value for value in widths if value is not None]
-    if len(known) < resolve(MINIMUM_FRAMES_TO_JUDGE).value:
+    if len(known) < (minimum_frames or resolve(MINIMUM_FRAMES_TO_JUDGE).value):
         return None
     return statistics.median(known)
 
@@ -1206,6 +1223,7 @@ def judge_batch_with_notes(
 def judge_batch_in_full(
     measurements: Sequence[dict[str, Any]],
     typical_width_px: float | None = None,
+    minimum_frames: int | None = None,
 ) -> tuple[list[SetAsideDecision], list[SetAsideDecision], list[str]]:
     """Pick the batch frames that fail the cloud and alignment check.
 
@@ -1257,6 +1275,8 @@ def judge_batch_in_full(
     typical_width_px : `float` or `None`, optional
         The typical star width, in pixels, that the width rule compares with.
         `None` uses the median of this batch's widths.
+    minimum_frames : `int`, optional
+        The fewest frames to judge. `MINIMUM_FRAMES_TO_JUDGE` when left out.
 
     Returns
     -------
@@ -1269,7 +1289,7 @@ def judge_batch_in_full(
         One sentence for each check that could not be made on some frames.
     """
     notes: list[str] = []
-    if len(measurements) < resolve(MINIMUM_FRAMES_TO_JUDGE).value:
+    if len(measurements) < (minimum_frames or resolve(MINIMUM_FRAMES_TO_JUDGE).value):
         return [], [], notes
     cloud_sky_multiple = resolve(CLOUD_SKY_MULTIPLE).value
     typical_stars = statistics.median(m["star_count"] for m in measurements)
@@ -1607,7 +1627,7 @@ def make_set_aside_measurer(
         measurement : `dict`
             The raw-frame measurement plus the star shape.
         """
-        measurement = raw_frame_check.measure_raw_frame(path)
+        measurement = kept_raw_frame_measurement(path)
         shape: StarShapes | None = shapes.get(path)
         if shape is not None:
             elongation, width = shape.elongation, shape.width_px
@@ -1800,7 +1820,42 @@ def find_frames_to_set_aside(
             report.warning_by_path.update({decision.path: warning for decision in decisions})
         report.batches_judged += 1
         report.moved.extend(decisions)
+        report.verdicts.update(_verdicts(measurements, [*decisions, *by_hand]))
     return report
+
+
+def _verdicts(measurements: Sequence[dict[str, Any]], failed: Sequence[SetAsideDecision]) -> dict[str, str]:
+    """Give the one word of each judged frame.
+
+    Returns
+    -------
+    verdicts : `dict` [`str`, `str`]
+        By path: ``"good"`` or the first of `VERDICT_WORDS` that the frame's
+        rules have. A frame that fails only a rule with no word (pointing at
+        another field) has none.
+    """
+    rules = {decision.path: {finding.rule for finding in decision.findings} for decision in failed}
+    verdicts = {}
+    for measurement in measurements:
+        broken = rules.get(measurement["path"], set())
+        words = {VERDICT_WORDS[rule] for rule in broken if rule in VERDICT_WORDS}
+        word = next((word for word in VERDICT_WORDS.values() if word in words), None if broken else "good")
+        if word is not None:
+            verdicts[measurement["path"]] = word
+    return verdicts
+
+
+def _keep_verdicts(frames: Sequence[Any], verdicts: dict[str, str]) -> None:
+    """Write the stacker's words onto the frame records.
+
+    A frame the stacker finds nothing wrong with stays "drifting": the stacker
+    does not follow the drift.
+    """
+    for frame in frames:
+        word = verdicts.get(frame.path)
+        if word is None or (word == "good" and frame.quality.verdict == "drifting"):
+            continue
+        frame.quality.verdict = word
 
 
 def set_aside_gate(report: SetAsideReport) -> GateResult:
@@ -1967,6 +2022,7 @@ def set_aside_bad_frames(
     """
     light_frames = list(frames)
     report = find_frames_to_set_aside(light_frames, measure, getattr(target, "id", None))
+    _keep_verdicts(light_frames, report.verdicts)
 
     moved_paths: set[str] = set()
     for decision in list(report.moved):

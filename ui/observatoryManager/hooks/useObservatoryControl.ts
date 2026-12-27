@@ -1,22 +1,15 @@
 import { useRef, useState } from 'react';
-import { parkTelescope, unparkTelescope, slewToTarget, abortTelescopeMotion, setTelescopeTracking, moveTelescope, setTelescopeSlewRate } from '../../common/services/telescope/motionService';
-import { captureGuideFrame } from '../../common/services/telescope/guidingService';
+import { parkTelescope, unparkTelescope, slewToTarget, abortTelescopeMotion, slewTelescope, setTelescopeTracking, moveTelescope, setTelescopeSlewRate } from '../../common/services/telescope/motionService';
+import { captureGuideFrame, startGuiding, stopGuiding } from '../../common/services/telescope/guidingService';
 import { startAlignment, stopAlignment } from '../../common/services/alignmentApi';
-import { createTarget, fetchTargetObject } from '../../common/services/targetService';
+import { fetchTargetObject } from '../../common/services/targetService';
 import { startOpenEndedCapture, stopCapture } from '../../common/services/imaging/captureService';
 import { emitToast } from '../../common/utils/emitToast';
 
-export const useObservatoryControl = (forceReload: () => void) => {
-    const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-
+export const useObservatoryControl = () => {
     // State for Guiding
     const [guidingExposure, setGuidingExposure] = useState<number>(1.0);
     const [guidingGain, setGuidingGain] = useState<number>(100);
-
-    const handleAddTargetSubmit = async (name: string, rightAscension: string, declination: string) => {
-        await createTarget(name, rightAscension, declination);
-        forceReload();
-    };
 
     /**
      * Slews the mount to a library target. The backend looks up the target's coordinates.
@@ -73,14 +66,30 @@ export const useObservatoryControl = (forceReload: () => void) => {
      */
     const handleUnpark = async (): Promise<boolean> => unparkTelescope();
 
-    const handleAddTarget = () => {
-        setIsAddModalOpen(true);
-    };
-
     const handleGuideCapture = async () => {
         const captured = await captureGuideFrame(guidingExposure, guidingGain);
         if (!captured) emitToast('Guide frame capture failed', 'error');
     };
+
+    /**
+     * Starts guiding with the exposure and gain of the Limits tab.
+     * @return True if guiding started.
+     */
+    const handleStartGuiding = async (): Promise<boolean> => startGuiding(guidingExposure, guidingGain);
+
+    /**
+     * Stops guiding.
+     * @return True if guiding was stopped.
+     */
+    const handleStopGuiding = async (): Promise<boolean> => stopGuiding();
+
+    /**
+     * Slews the mount to a place on the sky.
+     * @param raHours Right ascension in hours.
+     * @param decDeg Declination in degrees.
+     * @return True if the mount accepted the slew.
+     */
+    const handleSlewToCoordinates = async (raHours: number, decDeg: number): Promise<boolean> => slewTelescope(raHours, decDeg);
 
     /**
      * Starts alignment on a library target, using the target's own coordinates.
@@ -122,14 +131,11 @@ export const useObservatoryControl = (forceReload: () => void) => {
     const handleStopCapture = async (): Promise<boolean> => stopCapture();
 
     return {
-        isAddModalOpen,
-        setIsAddModalOpen,
         guidingExposure,
         setGuidingExposure,
         guidingGain,
         setGuidingGain,
         handlers: {
-            onAddTargetSubmit: handleAddTargetSubmit,
             onSlewToTarget: handleSlewToTarget,
             onStop: handleStop,
             onStartMove: handleStartMove,
@@ -138,8 +144,10 @@ export const useObservatoryControl = (forceReload: () => void) => {
             onSetTracking: handleSetTracking,
             onPark: handlePark,
             onUnpark: handleUnpark,
-            onAddTarget: handleAddTarget,
             onGuideCapture: handleGuideCapture,
+            onStartGuiding: handleStartGuiding,
+            onStopGuiding: handleStopGuiding,
+            onSlewToCoordinates: handleSlewToCoordinates,
             onStartAlignment: handleStartAlignment,
             onStopAlignment: handleStopAlignment,
             onStartCapture: handleStartCapture,

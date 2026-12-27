@@ -14,6 +14,10 @@ process then records the simulator's guider calibration and focus model
 (`simulator.simulated_calibration`), because the library is already open here
 and no INDI server runs yet. They are recorded even when the fit fails.
 
+With ``--reuse-results`` nothing is fitted: the launcher found that the
+results of an earlier start still serve (`simulator.fit.refit`), and only the
+calibrations are recorded.
+
 The same module is the command line::
 
     python -m simulator.fit --root <world> [--config <settings.toml>]
@@ -184,7 +188,9 @@ def run_fit(
     if source_key and len(saved) > already_saved:
         write_saved(root, source_key, saved)
     result = fit_world(measurements, setup)
-    write_results(root / RESULTS_FILE_NAME, result, fingerprint_library_copy(root), _inputs(setup, ra_hours))
+    write_results(
+        root / RESULTS_FILE_NAME, result, fingerprint_library_copy(root), _inputs(setup, ra_hours), source_key
+    )
     return result
 
 
@@ -211,11 +217,21 @@ def main(argv: list[str] | None = None) -> int:
         "--source-key", default=None, help="Use saved measurements again while this text is the same."
     )
     parser.add_argument(
+        "--reuse-results",
+        action="store_true",
+        help="Do not fit: the results file of an earlier start is used as it is.",
+    )
+    parser.add_argument(
+        "--background", action="store_true", help="Run at the lowest priority, behind a running session."
+    )
+    parser.add_argument(
         "--record-calibrations",
         action="store_true",
         help="Also record the simulator's guider calibration and focus model.",
     )
     arguments = parser.parse_args(argv)
+    if arguments.background:
+        os.nice(19)
     from astrometricslib import get_configuration
     from wayfindinglib import Wayfinder
 
@@ -226,19 +242,22 @@ def main(argv: list[str] | None = None) -> int:
     wayfinder = Wayfinder(get_configuration())
     try:
         try:
-            result = run_fit(
-                arguments.root,
-                wayfinder,
-                settings_path,
-                arguments.ra_hours,
-                arguments.dec_degrees,
-                source_key=arguments.source_key,
-            )
-            report.update(
-                results=str(results_path),
-                values=len(result.values),
-                applied=sum(1 for entry in result.values if entry.applied),
-            )
+            if arguments.reuse_results:
+                report.update(results=str(results_path), reused=True)
+            else:
+                result = run_fit(
+                    arguments.root,
+                    wayfinder,
+                    settings_path,
+                    arguments.ra_hours,
+                    arguments.dec_degrees,
+                    source_key=arguments.source_key,
+                )
+                report.update(
+                    results=str(results_path),
+                    values=len(result.values),
+                    applied=sum(1 for entry in result.values if entry.applied),
+                )
         except (AstrometricsError, GuardError, OSError, ValueError) as error:
             failures.append(f"{type(error).__name__}: {error}")
         if arguments.record_calibrations:

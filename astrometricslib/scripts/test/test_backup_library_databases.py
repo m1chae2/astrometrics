@@ -322,3 +322,16 @@ def test_the_folder_name_no_longer_decides(environment: dict, tmp_path: Path) ->
     assert backup.main(arguments) == 0
 
     assert len(_snapshots(environment)) == 1
+
+
+def test_the_kept_frame_checks_are_saved_when_there_are_any(environment: dict) -> None:
+    """A library without the file backs up as before; with it, it is copied."""
+    with sqlite3.connect(environment["library"] / "frame_checks.db") as connection:
+        connection.execute("CREATE TABLE frame_checks (method TEXT)")
+        connection.execute("INSERT INTO frame_checks VALUES ('0:old')")
+
+    assert backup.main(environment["arguments"]) == 0
+
+    copy = environment["backup_root"] / _snapshots(environment)[0] / "frame_checks.db"
+    with sqlite3.connect(copy) as connection:
+        assert connection.execute("SELECT method FROM frame_checks").fetchall() == [("0:old",)]

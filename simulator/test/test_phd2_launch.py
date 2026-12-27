@@ -54,7 +54,7 @@ def test_the_profile_connects_to_the_worlds_indi_server() -> None:
     assert "INDImount=Telescope Simulator" in text
     assert "name=Astrometrics simulator 2" in text
     assert "ServerMode=1" in text
-    assert milliseconds == 1000
+    assert milliseconds == 2000
     assert "GuideAlgorithm" not in text
 
 

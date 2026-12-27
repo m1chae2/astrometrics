@@ -1,0 +1,699 @@
+"""Purpose: Read and change the stored night schedules.
+
+Description: The owner functions behind ``wayfinder.planner.schedules``. A
+schedule is one night's group of observations, in the order they are to be
+taken. A night has at most one. A target may be in it more than once, each
+time as an observation of its own.
+
+* `get_schedule` and `query_schedules` read.
+* `create_schedule` makes the schedule of a night, `update_schedule` changes
+its
+  observations, checklist or night, and `delete_schedule` removes a plan that
+  has not run.
+
+A suggestion that is put into a schedule becomes planned. An observation that
+is taken out stays planned, with no night. A schedule the library suggested
+does not hold its night: making one for that night replaces it, and changing
+it makes it the user's own, with its observations planned. Every change checks
+the revision the caller last read, and is one database transaction. Exposures
+are checked against what the camera can do.
+"""
+
+import uuid
+from collections.abc import Iterable, Sequence
+from datetime import UTC, date
+from functools import partial
+from typing import Any
+
+from pydantic import ValidationError
+
+from astrometricslib import ObservatoryConfiguration
+from astrometricslib.arguments import Page, TimeInput, check_limit
+from astrometricslib.exceptions import ConfigurationError, ConflictError, InvalidArgumentError, NotFoundError
+from wayfindinglib.data_access import plan_store
+from wayfindinglib.drivers.butler import PlanRecords
+from wayfindinglib.models.planning.delete_result import DeleteResult
+from wayfindinglib.models.planning.observation import Observation
+from wayfindinglib.models.planning.observation_schedule import ChecklistItem, ObservationSchedule
+from wayfindinglib.models.planning.stored_plan import StoredSchedule
+from wayfindinglib.observation.planning import planning_context
+from wayfindinglib.observation.planning.observation_records import (
+    accept_suggestion,
+    check_revision,
+    wanted_dates,
+    wanted_statuses,
+)
+from wayfindinglib.observation.planning.planning_context import (
+    PlanningContext,
+    night_text,
+    observation_reader,
+    refuse_change_of_tonight,
+)
+from wayfindinglib.observation.planning.schedule_reading import with_night_times
+from wayfindinglib.shared.data_versions import one_reading
+from wayfindinglib.shared.observation_reading import current_night
+
+__all__ = [
+    "add_checklist_items",
+    "add_to_tonight",
+    "create_schedule",
+    "delete_schedule",
+    "get_schedule",
+    "query_schedules",
+    "update_schedule",
+]
+
+UPDATE_FIELDS = ("observations", "checklist", "night")
+"""Everything that `update_schedule` changes."""
+
+
+def get_schedule(context: PlanningContext, night: str | date) -> ObservationSchedule:
+    """Read the schedule of a night, with its times.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+    night : `str` or `datetime.date`
+        The observing night.
+
+    Returns
+    -------
+    schedule : `ObservationSchedule`
+        The night's schedule. With nothing planned, an empty one that is not
+        stored and has an empty id. A suggested schedule does not count.
+    """
+    wanted = night_text(night)
+
+    def read() -> ObservationSchedule:
+        """Read the stored schedule, or make the empty one.
+
+        Returns
+        -------
+        schedule : `ObservationSchedule`
+            The schedule without its times.
+        """
+        reader = observation_reader(context)
+        stored = reader.records.schedule_for_night(wanted)
+        if stored is None:
+            return ObservationSchedule(id="", night=wanted, configuration_id="", status="planned")
+        return reader.read_schedule(stored)
+
+    version = partial(planning_context.plan_version, context)
+    kept = context.read_cache.get_or_build(("schedule", wanted), version, read)
+    return with_night_times(context, kept)
+
+
+def query_schedules(
+    context: PlanningContext,
+    night: str | date | None = None,
+    status: str | Sequence[str] | None = None,
+    since: TimeInput | None = None,
+    until: TimeInput | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> Page[ObservationSchedule]:
+    """List schedules, newest night first.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+    night : `str` or `datetime.date`, optional
+        Only this night's.
+    status : `str` or `~collections.abc.Sequence` [`str`], optional
+        Only these statuses.
+    since, until : `TimeInput`, optional
+        Only nights in this range.
+    limit : `int`, optional
+        The most to return. `None` returns every match.
+    offset : `int`, optional
+        How many matches to skip.
+
+    Returns
+    -------
+    schedules : `Page` [`ObservationSchedule`]
+        The matching schedules.
+    """
+    statuses = wanted_statuses(status)
+    check_limit(limit, 0, None)
+    check_limit(offset, 0, None, name="offset", allow_none=False)
+    first, last = wanted_dates(since, until)
+    wanted_night = None if night is None else night_text(night)
+    statuses_key = None if statuses is None else tuple(sorted(statuses))
+    return context.read_cache.get_or_build(
+        ("schedules", wanted_night, statuses_key, first, last, limit, offset),
+        partial(planning_context.plan_version, context),
+        partial(_read_matching, context, wanted_night, statuses, first, last, limit, offset),
+    )
+
+
+def _read_matching(
+    context: PlanningContext,
+    wanted_night: str | None,
+    statuses: set[str] | None,
+    first: str | None,
+    last: str | None,
+    limit: int | None,
+    offset: int,
+) -> Page[ObservationSchedule]:
+    """Read the schedules that `query_schedules` asks for.
+
+    Returns
+    -------
+    schedules : `Page` [`ObservationSchedule`]
+        The matching schedules.
+    """
+    with one_reading():
+        reader = observation_reader(context)
+        found = [
+            schedule
+            for schedule in reader.records.schedules.values()
+            if (wanted_night is None or schedule.night == wanted_night)
+            and (first is None or schedule.night >= first)
+            and (last is None or schedule.night <= last)
+        ]
+        # A night's own schedule comes before a suggested one.
+        found.sort(key=lambda schedule: (schedule.night, schedule.state == "planned"), reverse=True)
+        if statuses is None:
+            page = Page.of(found, offset=offset, limit=limit)
+            return Page(
+                items=[reader.read_schedule(schedule) for schedule in page.items],
+                total=page.total,
+                next_offset=page.next_offset,
+            )
+        schedules = [schedule for schedule in map(reader.read_schedule, found) if schedule.status in statuses]
+        return Page.of(schedules, offset=offset, limit=limit)
+
+
+def _check_exposures(
+    context: PlanningContext, configuration: ObservatoryConfiguration, observations: Iterable[Observation]
+) -> None:
+    """Refuse exposures that the camera cannot take.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+    configuration : `ObservatoryConfiguration`
+        The night's equipment.
+    observations : `~collections.abc.Iterable` [`Observation`]
+        The observations to check.
+
+    Raises
+    ------
+    InvalidArgumentError
+        If the camera has no such gain, offset, binning or filter.
+    """
+    rows = [row for observation in observations for row in observation.plan.exposures]
+    if not rows:
+        return
+    from wayfindinglib.observatory.performance.capture.allowed_capture_values import (
+        allowed_capture_values_for_camera,
+    )
+    from wayfindinglib.shared.library_inputs import LibraryInputs
+
+    allowed = allowed_capture_values_for_camera(
+        context.astrometrics,
+        configuration.camera.id,
+        LibraryInputs(context.astrometrics, context.butler, context.config).capture_settings,
+    )
+    reasons = list(
+        dict.fromkeys(
+            reason
+            for row in rows
+            for reason in allowed.check(row.gain, row.offset, row.binning, row.filter).reasons
+        )
+    )
+    if reasons:
+        raise InvalidArgumentError(" ".join(reasons), details={"reasons": reasons})
+
+
+def _configuration(context: PlanningContext, configuration_id: str) -> ObservatoryConfiguration:
+    """Read the equipment of a stored schedule.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+    configuration_id : `str`
+        Its id.
+
+    Returns
+    -------
+    configuration : `ObservatoryConfiguration`
+        The equipment.
+
+    Raises
+    ------
+    NotFoundError
+        If the library no longer has it.
+    """
+    configuration = context.astrometrics.equipment.get(configuration_id)
+    if configuration is None:
+        raise NotFoundError(
+            "The equipment of this schedule is no longer in the library.",
+            details={"configuration_id": configuration_id},
+        )
+    return configuration
+
+
+def _set_members(
+    records: PlanRecords, schedule: StoredSchedule, observation_ids: list[str], locked: set[str]
+) -> None:
+    """Put exactly these observations into a schedule, in this order.
+
+    Parameters
+    ----------
+    records : `PlanRecords`
+        The stored records, changed in place.
+    schedule : `StoredSchedule`
+        The schedule, changed in place.
+    observation_ids : `list` [`str`]
+        The observations.
+    locked : `set` [`str`]
+        The observations whose plan is fixed, because they have pictures.
+
+    Raises
+    ------
+    InvalidArgumentError
+        If an observation is given twice.
+    NotFoundError
+        If an observation is not stored.
+    ConflictError
+        If an observation is in another schedule or was taken on another
+        night, or one that has pictures is left out.
+    """
+    if len(set(observation_ids)) != len(observation_ids):
+        raise InvalidArgumentError(
+            "The same observation is there twice. To take a target again, create another observation of it."
+        )
+    for key in schedule.observation_ids:
+        if key in observation_ids or key not in records.observations:
+            continue
+        if records.observations[key].schedule_id != schedule.id:
+            # A suggested schedule only lists its observations.
+            continue
+        if key in locked:
+            raise ConflictError(
+                f"{records.observations[key].target_id} has pictures of this night, so it stays in the "
+                "schedule.",
+                details={"observation_id": key},
+            )
+        left_out = records.observations[key]
+        left_out.schedule_id, left_out.night, left_out.runs = None, None, []
+        left_out.skipped_at, left_out.telescope_rows, left_out.telescope_send = None, None, None
+        left_out.revision += 1
+    for key in observation_ids:
+        stored = records.observations.get(key)
+        if stored is None:
+            raise NotFoundError(f"No observation {key!r}.", details={"observation_id": key})
+        if stored.schedule_id not in (None, schedule.id):
+            raise ConflictError(
+                f"{stored.target_id} is in the schedule of another night.", details={"observation_id": key}
+            )
+        if key in locked:
+            if stored.night != schedule.night or stored.configuration_id != schedule.configuration_id:
+                raise ConflictError(
+                    f"{stored.target_id} was taken on another night or with other equipment. To take more, "
+                    "plan the target again.",
+                    details={"observation_id": key},
+                )
+        elif stored.schedule_id is None or stored.night != schedule.night:
+            stored.configuration_id = schedule.configuration_id
+            stored.night = schedule.night
+            stored.runs = []
+            stored.skipped_at, stored.telescope_rows, stored.telescope_send = None, None, None
+        if stored.schedule_id is None:
+            stored.schedule_id = schedule.id
+            stored.revision += 1
+            if stored.state != "planned":
+                accept_suggestion(stored)
+    schedule.observation_ids = observation_ids
+
+
+def _locked_ids(context: PlanningContext, observation_ids: Iterable[str]) -> set[str]:
+    """Find which observations have pictures. This reads the frames.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+    observation_ids : `~collections.abc.Iterable` [`str`]
+        The observations to look at.
+
+    Returns
+    -------
+    locked : `set` [`str`]
+        The ones whose plan is fixed.
+    """
+    reader = observation_reader(context)
+    found = (reader.records.observations.get(key) for key in set(observation_ids))
+    return {stored.id for stored in found if stored is not None and reader.is_locked(stored)}
+
+
+def _refuse_taken_night(records: PlanRecords, night: str, schedule_id: str | None) -> None:
+    """Refuse a second schedule for a night.
+
+    Parameters
+    ----------
+    records : `PlanRecords`
+        The stored records.
+    night : `str`
+        The night.
+    schedule_id : `str` or `None`
+        The schedule that wants it, or `None` for a new one.
+
+    Raises
+    ------
+    ConflictError
+        If another schedule has the night.
+    """
+    holder = records.schedule_for_night(night)
+    if holder is not None and holder.id != schedule_id:
+        raise ConflictError(f"The night {night} already has a schedule.", details={"schedule_id": holder.id})
+
+
+def _drop_suggested(records: PlanRecords, night: str) -> None:
+    """Remove the suggested schedule of a night that now has its own.
+
+    Parameters
+    ----------
+    records : `PlanRecords`
+        The stored records, changed in place.
+    night : `str`
+        The night.
+    """
+    for schedule in list(records.schedules.values()):
+        if schedule.night == night and schedule.state == "suggested":
+            del records.schedules[schedule.id]
+
+
+def create_schedule(
+    context: PlanningContext,
+    night: str | date,
+    observations: Sequence[Observation] = (),
+    configuration: ObservatoryConfiguration | None = None,
+) -> ObservationSchedule:
+    """Make the schedule of one night.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+    night : `str` or `datetime.date`
+        The observing night.
+    observations : `~collections.abc.Sequence` [`Observation`], optional
+        The observations, in the order to take them.
+    configuration : `ObservatoryConfiguration`, optional
+        The equipment. The default one when omitted.
+
+    Returns
+    -------
+    schedule : `ObservationSchedule`
+        The stored schedule.
+
+    Raises
+    ------
+    ConfigurationError
+        If no equipment is given and there is no default.
+    """
+    equipment = configuration or context.astrometrics.equipment.get_default()
+    if equipment is None:
+        raise ConfigurationError("A schedule needs a telescope and a camera. Choose them in Settings first.")
+    _check_exposures(context, equipment, observations)
+    stored = StoredSchedule(
+        id=str(uuid.uuid4()),
+        night=night_text(night),
+        configuration_id=equipment.id,
+        created_at=planning_context.utc_now(),
+    )
+    wanted = [observation.id for observation in observations]
+    locked = _locked_ids(context, wanted)
+
+    def add(records: PlanRecords) -> None:
+        """Add the schedule and claim its observations."""
+        _refuse_taken_night(records, stored.night, None)
+        records.schedules[stored.id] = stored
+        _set_members(records, stored, wanted, locked)
+        _drop_suggested(records, stored.night)
+
+    plan_store.change(context.butler, add)
+    return with_night_times(context, observation_reader(context).read_schedule(stored))
+
+
+def add_to_tonight(
+    context: PlanningContext, observation: Observation, *, is_going: bool
+) -> ObservationSchedule:
+    """Put an observation at the end of tonight's schedule, to be started.
+
+    The schedule is made when there is none, and a suggestion is accepted by
+    going on it. One that is on it already is not added again.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+    observation : `Observation`
+        The observation.
+    is_going : `bool`
+        Whether a session runs or is paused.
+
+    Returns
+    -------
+    schedule : `ObservationSchedule`
+        Tonight's schedule with it.
+
+    Raises
+    ------
+    NotFoundError
+        If it is not stored.
+    ConflictError
+        If a session goes on and it is not on the schedule yet.
+    InvalidArgumentError
+        If it is dismissed, planned for another night, already complete, or
+        has no exposures.
+    """
+    reader = observation_reader(context)
+    stored = reader.records.observations.get(observation.id)
+    if stored is None:
+        raise NotFoundError(f"No observation {observation.id!r}.", details={"observation_id": observation.id})
+    tonight = current_night(planning_context.utc_now())
+    schedule = reader.records.schedule_for_night(tonight)
+    if schedule is not None and stored.id in schedule.observation_ids:
+        return reader.read_schedule(schedule)
+    if is_going:
+        raise ConflictError("A session is running, so nothing can be added to tonight's schedule.")
+    details = {"observation_id": stored.id}
+    if stored.state == "dismissed":
+        raise InvalidArgumentError("This suggestion was dismissed. Bring it back first.", details=details)
+    if stored.night is not None and stored.night != tonight:
+        raise InvalidArgumentError(
+            f"This observation is for the night of {stored.night}, and tonight is {tonight}. "
+            "Plan the target again.",
+            details=details,
+        )
+    if not stored.plan.exposures:
+        raise InvalidArgumentError("This observation has no exposures to take.", details=details)
+    if not reader.missing(stored):
+        raise InvalidArgumentError("This observation is already complete.", details=details)
+    member = reader.read(stored)
+    if schedule is None:
+        return create_schedule(context, tonight, [member])
+    current = reader.read_schedule(schedule)
+    return update_schedule(context, current, {"observations": [*current.observations, member]})
+
+
+def add_checklist_items(schedule: StoredSchedule, items: Iterable[ChecklistItem]) -> list[str]:
+    """Add checklist items, leaving out the ones already on the list.
+
+    Parameters
+    ----------
+    schedule : `StoredSchedule`
+        The schedule, changed in place.
+    items : `~collections.abc.Iterable` [`ChecklistItem`]
+        The items. One with the rule and capture setting of an item on the
+        list is left out.
+
+    Returns
+    -------
+    item_ids : `list` [`str`]
+        The items added.
+    """
+    added = []
+    for item in items:
+        if any(
+            old.rule == item.rule and old.capture_setting == item.capture_setting
+            for old in schedule.checklist
+        ):
+            continue
+        schedule.checklist.append(item.model_copy(deep=True))
+        added.append(item.item_id)
+    return added
+
+
+def _set_checklist(schedule: StoredSchedule, checklist: Sequence[ChecklistItem]) -> None:
+    """Make a schedule's checklist match the one the caller gave.
+
+    An item left out is removed. One whose ``ticked_at`` changed is ticked:
+    the time joins its ``tick_history``.
+
+    Parameters
+    ----------
+    schedule : `StoredSchedule`
+        The schedule, changed in place.
+    checklist : `~collections.abc.Sequence` [`ChecklistItem`]
+        The whole new checklist.
+    """
+    wanted = {item.item_id: item for item in checklist}
+    schedule.checklist = [old for old in schedule.checklist if old.item_id in wanted]
+    known = set()
+    for old in schedule.checklist:
+        known.add(old.item_id)
+        item = wanted[old.item_id]
+        old.note = item.note
+        if item.ticked_at is not None and item.ticked_at != old.ticked_at:
+            moment = item.ticked_at
+            old.ticked_at = moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+            old.tick_history.append(old.ticked_at)
+    add_checklist_items(schedule, [item for item in checklist if item.item_id not in known])
+
+
+def update_schedule(
+    context: PlanningContext, schedule: ObservationSchedule, changes: dict[str, Any]
+) -> ObservationSchedule:
+    """Change a schedule's observations, checklist or night.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+    schedule : `ObservationSchedule`
+        The schedule as last read.
+    changes : `dict` [`str`, `Any`]
+        New values, by name (see `UPDATE_FIELDS`). ``observations`` and
+        ``checklist`` are the whole new lists.
+
+    Returns
+    -------
+    schedule : `ObservationSchedule`
+        The stored schedule.
+
+    Raises
+    ------
+    InvalidArgumentError
+        If nothing or an unknown name is given, or a checklist item is not
+        valid.
+    """
+    unknown = sorted(set(changes) - set(UPDATE_FIELDS))
+    if unknown or not changes:
+        raise InvalidArgumentError(
+            f"Give one or more of: {', '.join(UPDATE_FIELDS)}.", details={"unknown": unknown}
+        )
+    try:
+        checklist = [ChecklistItem.model_validate(item) for item in changes.get("checklist") or ()]
+    except ValidationError as error:
+        raise InvalidArgumentError("A checklist item is not valid.", details={"error": str(error)}) from error
+    members = [observation.id for observation in schedule.observations]
+    wanted = members
+    if "observations" in changes:
+        wanted = [observation.id for observation in changes["observations"] or ()]
+        new = [item for item in changes["observations"] or () if item.id not in members]
+        if new:
+            _check_exposures(context, _configuration(context, schedule.configuration_id), new)
+    # Any change of a suggested schedule accepts it, with its observations.
+    changes_members = "observations" in changes or "night" in changes or schedule.status == "suggested"
+    locked = _locked_ids(context, [*members, *wanted]) if changes_members else set()
+    if "observations" in changes or "night" in changes:
+        records = context.butler.read_plan()
+        tonight = records.schedule_for_night(current_night(planning_context.utc_now()))
+        if tonight is not None and tonight.id == schedule.id:
+            refuse_change_of_tonight(context)
+
+    def edit(records: PlanRecords) -> StoredSchedule:
+        """Apply the changes to the stored schedule.
+
+        Returns
+        -------
+        stored : `StoredSchedule`
+            The changed schedule.
+        """
+        stored = _stored(records, schedule)
+        if "night" in changes:
+            stored.night = night_text(changes["night"])
+        _refuse_taken_night(records, stored.night, stored.id)
+        stored.state = "planned"
+        if changes_members:
+            _set_members(records, stored, wanted, locked)
+            _drop_suggested(records, stored.night)
+        if "checklist" in changes:
+            _set_checklist(stored, checklist)
+        stored.revision += 1
+        return stored
+
+    stored = plan_store.change(context.butler, edit)
+    return with_night_times(context, observation_reader(context).read_schedule(stored))
+
+
+def _stored(records: PlanRecords, schedule: ObservationSchedule) -> StoredSchedule:
+    """Find the stored copy of a schedule and check its revision.
+
+    Parameters
+    ----------
+    records : `PlanRecords`
+        The stored records.
+    schedule : `ObservationSchedule`
+        The schedule as the caller last read it.
+
+    Returns
+    -------
+    stored : `StoredSchedule`
+        The stored copy.
+
+    Raises
+    ------
+    NotFoundError
+        If it is no longer stored.
+    """
+    stored = records.schedules.get(schedule.id)
+    if stored is None:
+        raise NotFoundError(f"No observation schedule {schedule.id!r}.", details={"schedule_id": schedule.id})
+    check_revision("schedule", stored.revision, schedule.revision)
+    return stored
+
+
+def delete_schedule(context: PlanningContext, schedule: ObservationSchedule) -> DeleteResult:
+    """Remove a schedule. Its observations stay planned, with no night.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+    schedule : `ObservationSchedule`
+        The schedule as last read.
+
+    Returns
+    -------
+    result : `DeleteResult`
+        The id removed.
+
+    Raises
+    ------
+    ConflictError
+        If one of its observations has pictures.
+    """
+    locked = _locked_ids(context, [observation.id for observation in schedule.observations])
+    if locked:
+        raise ConflictError(
+            "This schedule has run, so it cannot be deleted.", details={"observation_ids": sorted(locked)}
+        )
+
+    def remove(records: PlanRecords) -> None:
+        """Take every observation out, then remove the schedule."""
+        stored = _stored(records, schedule)
+        if stored.state == "planned":
+            _set_members(records, stored, [], locked)
+        del records.schedules[stored.id]
+
+    plan_store.change(context.butler, remove)
+    return DeleteResult(items=[schedule.id])

@@ -172,6 +172,11 @@ class TargetFrames:
         keep its top-level code under ``if __name__ == "__main__":``. A frame
         that cannot be measured is in the library all the same.
 
+        Each picture that is not a spectrum is then compared with the others
+        of its night, which reads its pixels once more, about 2 seconds for
+        each. This sets ``quality.verdict`` and ``quality.drift_px``. It
+        moves and leaves out nothing.
+
         Owner:
             astrometricslib.pipelines.stacking.frame_changes.add_and_measure_frames
 

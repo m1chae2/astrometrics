@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from wayfindinglib.api.observatory.context import ControlContext
+from wayfindinglib.observatory.control.context import ControlContext
 
 
 def _context() -> ControlContext:

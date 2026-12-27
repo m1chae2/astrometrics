@@ -2,9 +2,9 @@
 
 Description: A phone uses the desktop's two sockets (see
 `backend.routers.websockets`), with the header
-``Authorization: Bearer <phone key>``. It gets less of both: only the events
-in `PHONE_EVENTS` and only the methods in ``PHONE_RPC_METHODS``. Its motion
-calls also follow the rules of
+``Authorization: Bearer <phone key>``. It gets every event except those in
+`PHONE_CLOSED_EVENTS`, and may call every method except those in
+``PHONE_CLOSED_METHODS``. Its motion calls also follow the rules of
 `backend.services.infrastructure.phone_motion`. At most
 `MAXIMUM_CONNECTIONS` phones are connected at once, and a phone whose key was
 replaced or removed is closed with code 4401.
@@ -21,7 +21,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 from astrometricslib.exceptions import ConflictError, PermissionDeniedError, to_error_info
 from backend.container import container
-from backend.public_interface import PHONE_RPC_METHODS
+from backend.public_interface import PHONE_CLOSED_METHODS
 from backend.routers.rpc_router import RpcOutcome, dispatch_rpc
 from backend.routers.rpc_socket import serve_rpc_socket
 from backend.services.infrastructure import phone_access
@@ -29,8 +29,12 @@ from backend.services.infrastructure.phone_motion import MOTION_METHODS, RENEWED
 
 logger = logging.getLogger(__name__)
 
-#: The events a phone is sent. Log lines and desktop requests are not.
-PHONE_EVENTS = frozenset({"system_state_update", "handoff", "library:changed"})
+#: The events a phone is not sent: log lines, and requests meant for the
+#: desktop window.
+PHONE_CLOSED_EVENTS = frozenset({"log", "navigate-mode", "capture-window"})
+
+#: The events where only the newest matters, because it holds the whole state.
+_NEWEST_WINS_EVENTS = frozenset({"system_state_update", "handoff"})
 
 #: The most phones connected at once, counted per socket.
 MAXIMUM_CONNECTIONS = 8
@@ -41,8 +45,13 @@ CHECK_SECONDS = 1.0
 #: Seconds to wait for a phone to take a message before giving it up.
 SEND_TIMEOUT_SECONDS = 10.0
 
-#: The most bytes in one message from a phone.
-MAXIMUM_MESSAGE_BYTES = 4096
+#: The most bytes in one request from a phone. A plan or settings edit can be
+#: several thousand bytes.
+MAXIMUM_REQUEST_BYTES = 65536
+
+#: The most bytes in one message on the events socket, where a phone only
+#: sends pings.
+MAXIMUM_PING_BYTES = 4096
 
 #: Close codes: the key is wrong or gone, too long a message, too many phones.
 CLOSE_UNAUTHORIZED = 4401
@@ -109,8 +118,11 @@ async def _key_gone(key: str) -> None:
 class _Outbox:
     """The events waiting for one phone.
 
-    Only the newest of each kind is kept, so a slow phone holds a few
-    messages at most and never holds up the app's windows.
+    Adding one never waits, so a slow phone does not hold up the app's
+    windows. A newer state replaces an older one that still waits. Other
+    events can name different targets or nights, so each different one is
+    kept. A phone that stops taking messages is dropped after
+    `SEND_TIMEOUT_SECONDS`.
     """
 
     def __init__(self) -> None:
@@ -121,10 +133,15 @@ class _Outbox:
     def offer(self, message: dict, text: str) -> None:
         """Take an event from the `SocketManager`; never waits."""
         action = message.get("action")
-        if action not in PHONE_EVENTS:
+        if action is None or action in PHONE_CLOSED_EVENTS:
             return
-        domain = message["payload"].get("domain", "") if action == "library:changed" else ""
-        self.pending[action, str(domain)] = text
+        if action in _NEWEST_WINS_EVENTS:
+            kind = ""
+        elif action == "library:changed":
+            kind = str(message["payload"].get("domain", ""))
+        else:
+            kind = text
+        self.pending[action, kind] = text
         self.ready.set()
 
     async def send_to(self, websocket: WebSocket) -> None:
@@ -140,7 +157,7 @@ class _Outbox:
 async def _discard_input(websocket: WebSocket) -> None:
     """Read and drop what the phone sends (its pings), until it leaves."""
     while (message := await websocket.receive())["type"] != "websocket.disconnect":
-        if len((message.get("text") or "").encode()) > MAXIMUM_MESSAGE_BYTES:
+        if len((message.get("text") or "").encode()) > MAXIMUM_PING_BYTES:
             await websocket.close(code=CLOSE_TOO_LONG)
             return
 
@@ -211,7 +228,7 @@ def _phone_dispatch(key: str, motion: PhoneMotion) -> Callable:
             The result or the error.
         """
         refusal = None
-        if method not in PHONE_RPC_METHODS:
+        if method in PHONE_CLOSED_METHODS:
             refusal = PermissionDeniedError("This is not available on a phone.")
         elif phone_access.read_key() != key:
             refusal = PermissionDeniedError("The phone key was changed.")
@@ -249,7 +266,7 @@ async def serve_rpc(websocket: WebSocket) -> None:
     try:
         await _run_until_one_ends(
             serve_rpc_socket(
-                websocket, _phone_dispatch(key, motion), SEND_TIMEOUT_SECONDS, MAXIMUM_MESSAGE_BYTES
+                websocket, _phone_dispatch(key, motion), SEND_TIMEOUT_SECONDS, MAXIMUM_REQUEST_BYTES
             ),
             _key_gone(key),
         )

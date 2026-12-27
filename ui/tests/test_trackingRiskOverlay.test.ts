@@ -3,7 +3,7 @@
  *
  * The risk scores come from the backend (the performance envelope's
  * `trackingRisk` grid; the scoring rules are tested in
- * `wayfindinglib/analytics/test/test_tracking_risk.py`). These tests check
+ * `wayfindinglib/observatory/performance/pointing/test/test_tracking_risk.py`). These tests check
  * the display side: the dome is sampled up to the zenith, grid lookups blend
  * neighboring points, and the legend reports what the grid was built from.
  */

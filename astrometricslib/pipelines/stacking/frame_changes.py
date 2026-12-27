@@ -33,6 +33,7 @@ from astrometricslib.pipelines.shared.target_frames import (
     frames_by_target,
     index_target,
 )
+from astrometricslib.pipelines.stacking import live_check
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +103,13 @@ def add_and_measure_frames(
             raise
         except Exception:  # the frames are in the library, so a failed measurement must not fail the add
             logger.exception("The new frames of %s are in the library but could not be measured.", target.id)
+        try:
+            if live_check.judge_new_frames(target, list(added)):
+                target_records.save_quality_stamps(catalog, target)
+        except RunAbandonedError:
+            raise
+        except Exception:  # a word on a picture must never fail the add
+            logger.exception("The new frames of %s could not be checked.", target.id)
         return added
 
 
@@ -161,12 +169,13 @@ def restore_frames(catalog: Any, frames: Sequence[FrameRecord]) -> Page[FrameRec
             }
             if not back:
                 continue
-            index_target(catalog, owner)
-            records = [frame for frame in owner.frames if os.path.realpath(frame.path) in back]
-            for record in records:
-                record._kept_by_hand = True
-            target_records.mark_touched(catalog, owner.id)
-            target_records.save_targets(catalog)
+            with target_records.editing(catalog, owner.id):
+                index_target(catalog, owner)
+                records = [frame for frame in owner.frames if os.path.realpath(frame.path) in back]
+                for record in records:
+                    record._kept_by_hand = True
+                target_records.mark_touched(catalog, owner.id)
+                target_records.save_targets(catalog)
             job.info(f"Put back {len(records)} frame(s) of {owner.id}. Every later stack uses them.")
             restored.extend(records)
     return Page.of(restored)

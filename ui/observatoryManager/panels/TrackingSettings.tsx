@@ -1,10 +1,7 @@
 /**
  * @file TrackingSettings.tsx
- * @description The Alignment and Guiding sections of the Limits tab of the
- * Telescope Control panel: the alignment settings (accuracy, settle time) or
- * the guiding camera settings (exposure, gain). The panel picks which one to
- * show. The values live in the parent, so they survive a tab switch. There is no alignment exposure field,
- * because the alignment start call takes only the target.
+ * @description The Guiding section of the Limits tab of the Telescope Control panel: the guide camera's
+ * exposure and gain. The values live in the parent, so they survive a tab switch.
  */
 
 import React from 'react';
@@ -14,19 +11,7 @@ import {
     ParameterRow
 } from '../../common/components/ControlLayoutComponents';
 
-/** Which group of settings to show. */
-export type TrackingSettingsSection = 'alignment' | 'guiding';
-
 export interface TrackingSettingsProps {
-    /** Which settings to show: the alignment ones or the guiding ones. */
-    section: TrackingSettingsSection;
-
-    // Alignment settings
-    accuracy?: number;
-    settleTime?: number;
-    onAccuracyChange?: (value: number) => void;
-    onSettleTimeChange?: (value: number) => void;
-
     // Guide settings
     guidingExposure?: number;
     guidingGain?: number;
@@ -46,15 +31,9 @@ export interface TrackingSettingsProps {
 /**
  * TrackingSettings Component
  *
- * Displays and allows editing of one group of telescope settings: the
- * alignment parameters or the guiding camera settings.
+ * Displays and allows editing of the guiding camera settings.
  */
 export const TrackingSettings: React.FC<TrackingSettingsProps> = ({
-    section,
-    accuracy = 30,
-    settleTime = 1500,
-    onAccuracyChange,
-    onSettleTimeChange,
     guidingExposure = 1.0,
     guidingGain = 100,
     onGuidingExposureChange,
@@ -69,37 +48,6 @@ export const TrackingSettings: React.FC<TrackingSettingsProps> = ({
     };
     return (
         <div className="tracking-settings">
-            {section === 'alignment' && (
-            <ControlColumn>
-                <ParameterRow label="Accuracy:">
-                    <NumberInput
-                        {...unavailable}
-                        id="input-tracking-accuracy"
-                        name="accuracy"
-                        value={accuracy}
-                        onChange={(e) => !disabled && onAccuracyChange?.(parseInt(e.target.value, 10))}
-                        width="short"
-                        size="small"
-                        centered
-                        aria-label="Alignment Accuracy"
-                    />
-                </ParameterRow>
-                <ParameterRow label="Settle:">
-                    <NumberInput
-                        {...unavailable}
-                        id="input-tracking-settle"
-                        name="settleTime"
-                        value={settleTime}
-                        onChange={(e) => !disabled && onSettleTimeChange?.(parseInt(e.target.value, 10))}
-                        width="short"
-                        size="small"
-                        centered
-                        aria-label="Settle Time"
-                    />
-                </ParameterRow>
-            </ControlColumn>
-            )}
-            {section === 'guiding' && (
             <ControlColumn>
                 <ParameterRow label="Exposure (s):">
                     <NumberInput
@@ -133,7 +81,6 @@ export const TrackingSettings: React.FC<TrackingSettingsProps> = ({
                     />
                 </ParameterRow>
             </ControlColumn>
-            )}
         </div>
     );
 };

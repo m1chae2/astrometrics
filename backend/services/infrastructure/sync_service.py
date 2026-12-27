@@ -16,7 +16,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib import Target
-from astrometricslib.exceptions import AstrometricsError
+from astrometricslib.exceptions import AstrometricsError, NotFoundError
 from backend.services.infrastructure import thread_management
 from backend.services.infrastructure.background_logging import background_log_context
 
@@ -174,6 +174,10 @@ class SyncService:
                     self._trigger_review_rewarm(object_id)
                 self._announce_measurements(object_id, result)
                 self._trigger_suggestions(object_id)
+            except NotFoundError as error:
+                # Nothing of it is on the telescope computer yet: a status.
+                result = None
+                logger.info("Nothing to sync for %s yet: %s", object_id, error.message)
             except AstrometricsError as error:
                 result = None
                 logger.warning("Sync of %s failed (%s): %s", object_id, error.code, error.message)

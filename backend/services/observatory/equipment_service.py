@@ -175,9 +175,20 @@ class EquipmentService:
         Returns
         -------
         profiles : `list`
-            One profile per camera, with its pixel size and sensor size.
+            One profile per camera, with its pixel size and sensor size, and
+            in ``aliases`` the other spellings of its name. The library names
+            a camera as its image headers do, so a screen needs both.
         """
-        return self._observatory.get_status(parts=["equipment"]).equipment.camera_profiles
+        other_names: dict[str, set[str]] = {}
+        for configuration in self._configurations.query():
+            camera = configuration.camera
+            other_names.setdefault(_name_key(camera.name), set()).update(
+                camera.aliases, camera.profile.name_aliases
+            )
+        return [
+            {**profile, "aliases": sorted(other_names.get(_name_key(profile["name"]), ()))}
+            for profile in self._observatory.get_status(parts=["equipment"]).equipment.camera_profiles
+        ]
 
     def get_equipment_configuration(self) -> Any:
         """Report the active telescope and camera and what they can see.

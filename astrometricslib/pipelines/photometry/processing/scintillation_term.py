@@ -148,7 +148,7 @@ MAXIMUM_COEFFICIENT = TunedParameter(
 # The factor on Young's formula used when the session has too few comparison
 # stars or frames to measure one. Osborn et al. (2015) found that Young's
 # formula with a factor of 1.5 fits measured scintillation. On the M 57 night
-# of 2026-10-03 the formula for the Apertura 75Q at 1460 m with this factor
+# of 2026-10-03 the formula for the Apertura 75Q at 1500 m with this factor
 # gave 4.8 mmag (30 s) and 3.6 mmag (60 s); the excess of the bright stars
 # was 4.6 to 5.4 and 3.1 to 3.7 mmag. It depends on the telescope
 # aperture and the site, which Young's formula carries. A published constant

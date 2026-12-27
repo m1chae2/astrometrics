@@ -19,7 +19,7 @@ from fastapi.routing import APIRoute, APIWebSocketRoute
 from starlette.routing import Mount
 
 from backend.main_backend import app
-from backend.public_interface import PHONE_RPC_METHODS, ROUTES, RPC_METHODS, UI_EVENTS
+from backend.public_interface import PHONE_CLOSED_METHODS, ROUTES, RPC_METHODS, UI_EVENTS
 from backend.routers.rpc_router import rpc_registry
 from backend.services.infrastructure.phone_access import PHONE_PATHS
 
@@ -109,7 +109,7 @@ def test_every_required_route_is_mounted() -> None:
 def test_the_phone_uses_declared_sockets_and_methods() -> None:
     """What another computer may reach is part of the app's own interface."""
     assert set(PHONE_PATHS) <= {route.path for route in ROUTES if route.kind == "websocket"}
-    assert set(PHONE_RPC_METHODS) <= set(RPC_METHODS)
+    assert PHONE_CLOSED_METHODS <= set(RPC_METHODS)
 
 
 def test_route_names_and_paths_are_unique() -> None:

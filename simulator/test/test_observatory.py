@@ -16,7 +16,7 @@ import pytest
 from astropy.coordinates import SkyCoord
 
 from simulator import observatory as observatory_module
-from simulator import observatory_guard
+from simulator import observatory_guard, telescope_ssh
 from simulator.observatory import (
     SimulatedObservatory,
     SimulationKind,
@@ -91,15 +91,15 @@ def observatory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimulatedObs
 
 
 def test_prepare_writes_settings_that_pass_the_guard(observatory: SimulatedObservatory) -> None:
-    """A fresh world has loopback settings, the ssh stand-in and folders."""
+    """A fresh world names its own telescope, and its ssh refuses at first."""
     observatory.prepare()
     text = observatory.config_path.read_text()
-    assert 'hostname = "127.0.0.1"' in text
+    assert f'hostname = "{telescope_ssh.host_name()}"' in text
+    assert 'phd2_location = "observatory"' in text
     assert f'indi_port = "{observatory.indi_port}"' in text
-    assert (observatory.bin_directory / "ssh").is_symlink()
+    assert (observatory.bin_directory / "ssh").resolve() == observatory_module.REFUSING_SSH_SCRIPT
     assert (observatory.standin_home / "Pictures").is_dir()
     assert observatory.environment()["PATH"].startswith(str(observatory.bin_directory))
-    assert observatory.environment()["ASTROMETRICS_STANDIN_HOME"] == str(observatory.standin_home)
 
 
 def test_prepare_resets_the_stand_in_lines_and_keeps_other_settings(
@@ -173,7 +173,8 @@ def test_lifecycle_starts_and_stops_every_process(
     """Start launches the stand-ins; stop ends them all."""
 
     def fake_start_processes() -> None:
-        """Start two sleeping stand-ins for the INDI server and PHD2."""
+        """Start sleeping stand-ins for the three servers."""
+        observatory._launch("ssh", ["sleep", "60"])
         observatory._launch("indiserver", ["sleep", "60"])
         observatory._launch("phd2", ["sleep", "60"])
 

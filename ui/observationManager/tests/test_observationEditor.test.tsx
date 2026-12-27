@@ -1,17 +1,20 @@
 /**
  * @file test_observationEditor.test.tsx
  * @description Tests of the observation editor: the empty state, the exposure rows, adding and
- * removing rows, Add to Tonight, and an observation whose plan is fixed because it has pictures.
+ * removing rows, and an observation whose plan is fixed because it has pictures.
  */
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ObservationEditor, ObservationEditorProps } from '../ObservationEditor';
 import { captureTestFrame } from '../../common/services/imaging/captureService';
 import { FilterType, FrameType, Observation } from '../../common/types/backendTypes';
 
-vi.mock('../LastImageViewer', () => ({ LastImageViewer: () => <div>Last Image stub</div> }));
+vi.mock('../ImageQualityPanel', () => ({ ImageQualityPanel: () => null }));
+vi.mock('../LastImageViewer', () => ({
+    LastImageViewer: ({ actions }: { actions?: React.ReactNode }) => <div>Last Image stub{actions}</div>,
+}));
 /** The configured filters `system:filters` returns, as the library names them. */
 const configuredFilters = vi.hoisted(() => ({ list: ['Luminance', 'Star Analyzer 200'] as string[] }));
 vi.mock('../hooks/useAvailableFilters', () => ({
@@ -20,7 +23,7 @@ vi.mock('../hooks/useAvailableFilters', () => ({
 vi.mock('../../common/services/imaging/captureService', () => ({ captureTestFrame: vi.fn() }));
 
 /** What the mocked policy answers; tests change it. */
-const availability = vi.hoisted(() => ({ canCommand: true, reason: 'Checking whether Ekos is in control…' }));
+const availability = vi.hoisted(() => ({ canCommand: true, reason: 'Checking who is running the telescope…' }));
 vi.mock('../../common/hooks/useCommandAvailability', () => ({
     useCommandAvailability: () => ({ ...availability, delegations: [], isChecking: false, canCommandCapability: () => availability.canCommand, reasonForCapability: () => availability.reason }),
 }));
@@ -38,7 +41,7 @@ function renderEditor(edited: Observation | null, overrides: Partial<Observation
     const props: ObservationEditorProps = {
         edited,
         onAddExposure: vi.fn(), onUpdateExposure: vi.fn(), onRemoveExposure: vi.fn(),
-        onChangeDither: vi.fn(), onAddToTonight: vi.fn(),
+        onChangeDither: vi.fn(),
         ...overrides,
     };
     render(<ObservationEditor {...props} />);
@@ -46,17 +49,36 @@ function renderEditor(edited: Observation | null, overrides: Partial<Observation
 }
 
 describe('ObservationEditor', () => {
-    it('shows the empty state in both editor panels when nothing is chosen', () => {
+    it('shows the empty state in the planner when nothing is chosen', () => {
         renderEditor(null);
-        expect(screen.getAllByText('Choose an observation or New Observation')).toHaveLength(2);
+        expect(screen.getAllByText('Select a target')).toHaveLength(1);
         expect(screen.queryByRole('button', { name: 'Add to Tonight' })).not.toBeInTheDocument();
     });
 
-    it('shows the exposure rows of the passed observation', () => {
+    it('names the target it works on in its title', () => {
         renderEditor(sample);
-        const table = screen.getByRole('table');
-        expect(within(table).getByText('300 s')).toBeInTheDocument();
-        expect(within(table).getByText('Ha')).toBeInTheDocument();
+        expect(screen.getByText(`Image Planner – ${sample.target_id}`)).toBeInTheDocument();
+    });
+
+    it('saves the loaded row, or leaves it with Cancel', async () => {
+        const onEditingIndexChange = vi.fn();
+        const props = renderEditor(sample, { editingIndex: 0, onEditingIndexChange });
+        expect(screen.queryByRole('button', { name: 'Add to List' })).not.toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+        expect(props.onUpdateExposure).toHaveBeenCalledWith(0, expect.objectContaining({ count: 10 }));
+        await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(onEditingIndexChange).toHaveBeenLastCalledWith(null);
+    });
+
+    it('takes the loaded row out with Remove, and leaves it with Escape', async () => {
+        const onEditingIndexChange = vi.fn();
+        const props = renderEditor(sample, { editingIndex: 0, onEditingIndexChange });
+        await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
+        expect(props.onRemoveExposure).toHaveBeenCalledWith(0);
+        expect(onEditingIndexChange).toHaveBeenLastCalledWith(null);
+        onEditingIndexChange.mockClear();
+        await userEvent.keyboard('{Escape}');
+        expect(onEditingIndexChange).toHaveBeenCalledWith(null);
     });
 
     it('adds a row through the Image Planner', async () => {
@@ -65,40 +87,68 @@ describe('ObservationEditor', () => {
         expect(props.onAddExposure).toHaveBeenCalledWith(expect.objectContaining({ frameType: FrameType.LIGHT, count: 1, exposureS: 60 }));
     });
 
-    it('removes a row', async () => {
+    it('sets the dither with one choice, and shows its size only while on', async () => {
         const props = renderEditor(sample);
-        await userEvent.click(screen.getByRole('button', { name: 'Remove row 1' }));
-        expect(props.onRemoveExposure).toHaveBeenCalledWith(0);
-    });
-
-    it('edits the dither on the Dither tab', async () => {
-        const props = renderEditor(sample);
-        await userEvent.click(screen.getByRole('tab', { name: 'Dither' }));
-        await userEvent.click(screen.getByRole('checkbox', { name: 'Dither between frames' }));
+        expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+        expect(screen.getByRole('spinbutton', { name: 'Dither scale in pixels' })).toHaveValue(4);
+        await userEvent.click(screen.getByRole('button', { name: /^Dither:/ }));
+        await userEvent.click(screen.getByRole('button', { name: 'Off' }));
         expect(props.onChangeDither).toHaveBeenCalledWith({ enabled: false, everyNFrames: 3, pixels: 4 });
     });
 
-    it('adds the observation to tonight', async () => {
-        const props = renderEditor(sample);
-        await userEvent.click(screen.getByRole('button', { name: 'Add to Tonight' }));
-        expect(props.onAddToTonight).toHaveBeenCalledWith(sample);
+    it('takes the test image with the values of the row being edited', async () => {
+        availability.canCommand = true;
+        vi.mocked(captureTestFrame).mockResolvedValue('job-1');
+        renderEditor(sample, { editingIndex: 0 });
+        await userEvent.click(screen.getByRole('button', { name: 'Test Image' }));
+        expect(captureTestFrame).toHaveBeenLastCalledWith(expect.objectContaining({ exposureS: 300 }));
     });
 
-    it('shows Luminance as L and puts Delete Observation in the Image List header', () => {
-        renderEditor(
-            { ...sample, plan: { exposures: [{ frameType: FrameType.LIGHT, filter: 'Luminance' as FilterType, exposureS: 60, count: 2 }] } },
-            { onDelete: vi.fn() },
-        );
-        expect(within(screen.getByRole('table')).getByText('L')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Delete Observation' })).toBeInTheDocument();
-        expect(screen.queryByText('No exposure rows yet. Add one with the Image Planner above.')).not.toBeInTheDocument();
+    it('keeps what is typed in a row being edited when the display is drawn again', async () => {
+        const props: ObservationEditorProps = {
+            edited: sample, onAddExposure: vi.fn(), onUpdateExposure: vi.fn(), onRemoveExposure: vi.fn(),
+            onChangeDither: vi.fn(), editingIndex: 0,
+        };
+        const { rerender } = render(<ObservationEditor {...props} />);
+        const count = screen.getAllByRole('spinbutton')[1] as HTMLInputElement;
+        expect(count.value).toBe('10');
+        fireEvent.change(count, { target: { value: '25' } });
+        rerender(<ObservationEditor {...props} edited={structuredClone(sample)} />);
+        expect((screen.getAllByRole('spinbutton')[1] as HTMLInputElement).value).toBe('25');
     });
 
-    it('says how to add a row when there is none', () => {
-        renderEditor({ ...sample, plan: { exposures: [] } });
-        expect(screen.getByText('No exposure rows yet. Add one with the Image Planner above.')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Add to Tonight' })).toBeDisabled();
+    it('does not put into words why an observation was left out', () => {
+        renderEditor({ ...sample, status: 'incomplete', reason: 'Left out tonight: it was too low.' });
+        expect(screen.queryByText('Left out tonight: it was too low.')).toBeNull();
     });
+
+    it('adds the missing darks with a checkbox, and takes them out again', async () => {
+        const light = { frameType: FrameType.LIGHT, filter: FilterType.L, exposureS: 300, count: 5 };
+        const dark = { frameType: FrameType.DARK, exposureS: 300, count: 20 };
+        const onSetExposures = vi.fn();
+        const { unmount } = render(<ObservationEditor
+            edited={{ ...sample, plan: { exposures: [light] }, missing_calibration: [dark] }}
+            onAddExposure={vi.fn()} onUpdateExposure={vi.fn()} onRemoveExposure={vi.fn()} onChangeDither={vi.fn()}
+            onSetExposures={onSetExposures}
+        />);
+        await userEvent.click(screen.getByRole('checkbox', { name: 'Add missing darks' }));
+        expect(onSetExposures).toHaveBeenLastCalledWith([light, dark]);
+        unmount();
+        renderEditor({ ...sample, plan: { exposures: [light, dark] } }, { onSetExposures });
+        await userEvent.click(screen.getByRole('checkbox', { name: 'Add missing darks' }));
+        expect(onSetExposures).toHaveBeenLastCalledWith([light]);
+    });
+
+    it('offers no darks checkbox when nothing is missing', () => {
+        renderEditor(sample, { onSetExposures: vi.fn() });
+        expect(screen.queryByRole('checkbox', { name: 'Add missing darks' })).not.toBeInTheDocument();
+    });
+
+    it('offers no Add to Tonight: Add in the list is the one way', () => {
+        renderEditor(sample);
+        expect(screen.queryByRole('button', { name: 'Add to Tonight' })).not.toBeInTheDocument();
+    });
+
 
     it('offers the configured filters by short name, SPEC included', async () => {
         const props = renderEditor(sample);
@@ -117,7 +167,7 @@ describe('ObservationEditor', () => {
         configuredFilters.list = ['Luminance', 'Star Analyzer 200'];
     });
 
-    it('offers Plan Again and no changes when the observation has pictures', async () => {
+    it('shows only the table when the observation has pictures', async () => {
         const taken: Observation = {
             ...sample,
             status: 'complete',
@@ -126,15 +176,27 @@ describe('ObservationEditor', () => {
                 started_at: '2026-10-25T21:00:00Z', ended_at: '2026-10-25T22:00:00Z',
             },
         };
-        const onPlanAgain = vi.fn();
-        renderEditor(taken, { onDelete: vi.fn(), onPlanAgain });
-        expect(screen.getByText(/its plan cannot change/)).toBeInTheDocument();
-        expect(screen.getByText('300 s')).toBeInTheDocument();
-        for (const name of ['Add to List', 'Remove row 1', 'Edit row 1', 'Delete Observation']) {
+        renderEditor(taken);
+        expect(screen.queryByText(/cannot change/)).not.toBeInTheDocument();
+        expect(screen.getByRole('table', { name: 'Exposures of M 81' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^(Edit|Remove) row/ })).not.toBeInTheDocument();
+        for (const name of ['Add to List', 'Save']) {
             expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
         }
-        await userEvent.click(screen.getByRole('button', { name: 'Plan Again' }));
-        expect(onPlanAgain).toHaveBeenCalledWith(taken);
+        expect(screen.queryByRole('button', { name: /Plan/ })).not.toBeInTheDocument();
+        expect(screen.queryByText(/frames/)).not.toBeInTheDocument();
+    });
+
+    it('shows only the rows of the observation being taken', () => {
+        renderEditor({ ...sample, status: 'running' }, { isTonight: true });
+        expect(screen.getByRole('table', { name: 'Exposures of M 81' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Plan Again' })).not.toBeInTheDocument();
+        expect(screen.queryByText(/cannot change/)).not.toBeInTheDocument();
+    });
+
+    it('says nothing on screen about the observation being taken or a locked plan', () => {
+        renderEditor({ ...sample, status: 'running', reason: 'The telescope is taking it now.' }, { isTonight: true });
+        expect(screen.queryByText('The telescope is taking it now.')).not.toBeInTheDocument();
     });
 
     it('shows a refused save as an alert', () => {
@@ -142,7 +204,7 @@ describe('ObservationEditor', () => {
         expect(screen.getByRole('alert')).toHaveTextContent('revision conflict');
     });
 
-    it('sends a test image when Ekos is not in control', async () => {
+    it('sends a test image when the app is in command', async () => {
         availability.canCommand = true;
         vi.mocked(captureTestFrame).mockResolvedValue('job-1');
         renderEditor(sample);
@@ -150,9 +212,9 @@ describe('ObservationEditor', () => {
         expect(captureTestFrame).toHaveBeenCalled();
     });
 
-    it('greys Test Image while Ekos controls the equipment and explains why', async () => {
+    it('greys Test Image while another program controls the equipment and explains why', async () => {
         availability.canCommand = false;
-        availability.reason = 'Equipment commands are off. Ekos controls the equipment.';
+        availability.reason = 'Equipment commands are off. Another program controls the equipment.';
         vi.mocked(captureTestFrame).mockClear();
         renderEditor(sample);
         const button = screen.getByRole('button', { name: 'Test Image' });
@@ -161,7 +223,7 @@ describe('ObservationEditor', () => {
         await userEvent.click(button);
         expect(captureTestFrame).not.toHaveBeenCalled();
         await userEvent.click(screen.getByRole('button', { name: 'Why unavailable?' }));
-        expect(screen.getByRole('note')).toHaveTextContent('Ekos controls the equipment');
+        expect(screen.getByRole('note')).toHaveTextContent('Another program controls the equipment');
         availability.canCommand = true;
     });
 });

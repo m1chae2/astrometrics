@@ -1,6 +1,6 @@
 """Protocol-driver class registries, keyed by protocol name.
 
-Mirrors `wayfindinglib/tasks/planning_tasks/catalog_operations.py`'s
+Mirrors `wayfindinglib/observation/planning/catalog_operations.py`'s
 `build_catalog_driver_registry()`, but maps a protocol name to a
 **class**, not a stateless singleton instance -- hardware drivers are
 stateful, connection-owning objects, one per device, constructed once
@@ -134,7 +134,7 @@ def build_guiding_driver_registry() -> dict[str, type[GuidingDriver]]:
 
     Keyed by the active telescope's ``guiding_protocol``: ``"phd2"``
     (PHD2 guides), ``"internal"`` (KStars/Ekos guides the mount itself)
-    or ``"simulator"`` (a stand-in guide loop).
+    or ``"simulator"`` (the pulses a simulated mount received).
 
     Returns
     -------

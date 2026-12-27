@@ -183,6 +183,8 @@ def test_offline_telescope_polls_log_no_error_and_note_the_change_once(
         for _ in range(3):
             data = service.get_status()
     assert data["connectionStatus"] == "Disconnected"
+    # Offline means the filter is unknown, not a filter named "None".
+    assert data["filter"] is None
     assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
     assert len([record for record in caplog.records if "status is unavailable" in record.getMessage()]) == 1
 

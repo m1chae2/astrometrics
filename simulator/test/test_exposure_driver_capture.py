@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -22,6 +23,7 @@ from astropy.io import fits
 
 from simulator import launch
 from simulator import observatory as observatory_module
+from simulator.app_exposures import app_was_exposing
 from simulator.exposure_driver import CAPTURE_APP, ExposureDriver
 from simulator.observatory import SimulatedObservatory, SimulationKind, SimulationUnavailableError
 
@@ -195,6 +197,51 @@ def test_without_a_readable_state_two_positions_decide(
     monkeypatch.setattr(driver.stop_event, "wait", lambda timeout=None: False)
     assert driver.mount_is_slewing() is True
     assert driver.mount_is_slewing() is False
+
+
+def test_another_programs_frame_is_deleted_not_filed(tmp_path: Path) -> None:
+    """An alignment picture of Ekos is nobody's picture."""
+    asked: list[float] = []
+    driver = _driver(tmp_path, app_took=lambda started: asked.append(started) or False)
+    staged = driver.staging_directory / "M_13_Light_001.fits"
+    _write_frame(staged, 3.0)
+    driver.file_frame(staged.name, None)
+    assert not staged.exists()
+    assert not driver.frames
+    assert not list(driver.pictures_directory.glob("*.fits"))
+    assert asked
+
+
+@pytest.mark.parametrize(
+    ("job", "exposing"),
+    [
+        ({"created_at": "2026-12-25T04:00:00+00:00", "completed_at": None, "is_active": True}, True),
+        ({"created_at": "2026-12-25T04:00:00", "completed_at": "2026-12-25T04:30:00"}, True),
+        ({"created_at": "2026-12-25T04:00:00+00:00", "completed_at": "2026-12-25T04:00:20+00:00"}, False),
+        ({"created_at": "2026-12-25T04:20:00+00:00", "completed_at": None, "is_active": True}, False),
+        ({"created_at": "2026-12-25T04:00:00+00:00", "completed_at": None, "is_active": False}, False),
+    ],
+)
+def test_only_an_exposure_during_a_job_of_the_app_is_its_own(job: dict, exposing: bool) -> None:
+    """The job must have run when the exposure began, here at 04:10."""
+    started = datetime(2026, 12, 25, 4, 10, tzinfo=UTC).timestamp()
+    assert app_was_exposing(lambda method, params: {"jobs": [job]}, started) is exposing
+
+
+def test_a_backend_that_does_not_answer_means_the_app_takes_nothing() -> None:
+    """No answer is not a reason to file a frame."""
+
+    def refuse(method: str, params: dict) -> object:
+        """Fail as a closed port does.
+
+        Raises
+        ------
+        OSError
+            Always.
+        """
+        raise OSError("refused")
+
+    assert not app_was_exposing(refuse, 0.0)
 
 
 def _observatory(root: Path, monkeypatch: pytest.MonkeyPatch, **keywords: Any) -> SimulatedObservatory:

@@ -15,6 +15,7 @@ from astrometricslib._internal.drivers.calibration_library import (
     CalibrationLibrary,
     is_dark_calibration_temperature_compatible,
 )
+from astrometricslib.foundation.enums import FilterType
 
 
 def _make_small_fits(path, shape=(20, 20)) -> None:  # ruff: ignore[missing-type-function-argument]
@@ -329,3 +330,25 @@ def test_a_frame_listed_twice_is_returned_once(tmp_path: Path) -> None:
     assert library.get_bias_frames(camera="Cam") == [first, second]
     assert library.get_dark_frames(camera="Cam", exposure=60.0) == [first, second]
     assert library.get_flat_frames(telescope="Scope", camera="Cam", filter_type="L") == [first]
+
+
+def test_no_filter_and_luminance_flats_are_kept_apart(tmp_path: Path) -> None:
+    """A flat with no filter named is filed as such, and fits only such."""
+    library = _library(tmp_path)
+    plain = _write_frame(tmp_path / "plain.fits")
+    luminance = _write_frame(tmp_path / "lum.fits", flat_filter="Luminance")
+    library.add_flat_frame(plain, telescope="T")
+    library.add_flat_frame(luminance, telescope="T")
+
+    for wanted in (FilterType.NONE, "None"):
+        assert library.get_flat_frames(telescope="T", camera=CAMERA, filter_type=wanted) == [plain]
+    for wanted in (FilterType.L, "L", "Luminance"):
+        assert library.get_flat_frames(telescope="T", camera=CAMERA, filter_type=wanted) == [luminance]
+
+
+def test_a_picture_with_no_matching_flat_gets_none(tmp_path: Path) -> None:
+    """A Luminance flat does not stand in for a picture with no filter."""
+    library = _library(tmp_path)
+    library.add_flat_frame(_write_frame(tmp_path / "lum.fits", flat_filter="Luminance"), telescope="T")
+
+    assert library.get_flat_frames(telescope="T", camera=CAMERA, filter_type=FilterType.NONE) == []

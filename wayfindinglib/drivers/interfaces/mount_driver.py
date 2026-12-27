@@ -1,7 +1,7 @@
 """Abstract base class for mount hardware-control protocol drivers.
 
 Method set mirrors what
-`wayfindinglib/tasks/control_tasks/hardware_operations.py` and INDI's
+`wayfindinglib/observatory/control/hardware_operations.py` and INDI's
 own `wayfindinglib/drivers/indi/mount_controller.py` already do
 against `IndiInterface`, generalized so a second protocol can implement
 the same surface. ST4 pulse-guiding lives here (not on the camera) per
@@ -76,7 +76,9 @@ class MountDriver(ProtocolDriver):
         return False
 
     @abc.abstractmethod
-    async def slew(self, ra: float, dec: float) -> bool:
+    async def slew(
+        self, ra: float, dec: float, *, solar_filter: bool = False, track_mode: str = "SIDEREAL"
+    ) -> bool:
         """Command the mount to slew to coordinates.
 
         Parameters
@@ -85,6 +87,13 @@ class MountDriver(ProtocolDriver):
             Right Ascension in hours, in the current-epoch frame (JNow).
         dec : `float`
             Declination in degrees, in the current-epoch frame (JNow).
+        solar_filter : `bool`, optional
+            Whether the person confirmed, for this slew, that a solar filter
+            is attached. Without it a slew near the Sun is refused.
+        track_mode : `str`, optional
+            How to follow the target: ``"SIDEREAL"`` for the stars,
+            ``"SOLAR"`` or ``"LUNAR"``. A mount without that mode keeps the
+            one it has.
 
         Returns
         -------
@@ -119,6 +128,19 @@ class MountDriver(ProtocolDriver):
             Whether the park command was issued successfully.
         """
 
+    async def park_state(self) -> str | None:
+        """Say how far the last park has come. A read.
+
+        Returns
+        -------
+        state : `str` or `None`
+            ``"parking"`` on the way; ``"parked"`` at the park position;
+            ``"elsewhere"`` when it stands still at another place; and
+            ``"moved_away"`` when it follows the sky or a new target. `None`
+            for a mount that cannot say.
+        """
+        return None
+
     @abc.abstractmethod
     async def unpark(self) -> bool:
         """Unpark the mount.
@@ -137,6 +159,17 @@ class MountDriver(ProtocolDriver):
         -------
         success : `bool`
             Whether the tracking command was issued successfully.
+        """
+
+    @abc.abstractmethod
+    async def follow_the_stars(self) -> bool:
+        """Set the pace of tracking to that of the stars, if it is another.
+
+        Returns
+        -------
+        success : `bool`
+            `True` also for a mount that knows only one pace. `False` when
+            the mount kept the pace of the Sun or the Moon.
         """
 
     @abc.abstractmethod

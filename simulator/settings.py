@@ -1,10 +1,10 @@
 """Purpose: The settings file text for a simulated observatory.
 
 Description: One place for the settings that point the app at the local
-stand-ins: every host is this computer, the INDI and PHD2 ports are the ones
-the stand-ins listen on, and the picture folder is inside the stand-in
-telescope computer's home folder. The app's simulator source and the TPM
-harness both write their settings file from here.
+stand-ins: the telescope computer's name means this computer, the INDI and
+PHD2 ports are the ones the stand-ins listen on, and the picture folder is
+inside the stand-in telescope computer's home folder. The app's simulator
+source and the TPM harness both write their settings file from here.
 
 The offline settings (`OFFLINE_TELESCOPE_SETTINGS`) name no telescope at all.
 The app uses them when the simulator cannot start, so it never falls back to
@@ -15,6 +15,8 @@ import json
 import re
 from collections.abc import Iterable
 from pathlib import Path
+
+from simulator.telescope_ssh import host_name
 
 #: The launch identity of a simulated observatory (see
 #: `astrometricslib.foundation.launch_identity`): it shows the SIMULATOR chip,
@@ -29,7 +31,6 @@ SIMULATED_LOCKED_KEYS = (
     "Observatory.Telescope.hostname",
     "Observatory.Telescope.indi_port",
     "Observatory.Telescope.remote_pictures_path",
-    "Observatory.Telescope.allow_commands",
     "Observatory.Guiding.phd2_port",
     "Observatory.Guiding.phd2_location",
     "Image Library.path",
@@ -100,18 +101,17 @@ def with_launch_section(text: str, launch_text: str) -> str:
     return launch_text + "".join(kept)
 
 
-#: Settings for a simulated observatory. Every host is this computer. The
-#: INDI and PHD2 ports are the random ports of the stand-ins that were
-#: started. The picture folder is inside the stand-in telescope computer's
-#: home folder. Automatic downloads are on, so finished frames and guide logs
-#: copy by themselves through the app's one transfer code. Commands are
-#: allowed: they reach only the simulated devices on this computer, so a
-#: slew, an exposure or a focus move can be tried without risk.
+#: Settings for a simulated observatory. The telescope computer's name means
+#: this computer (`simulator.telescope_ssh.host_name`), and PHD2 runs on it, so
+#: the app reaches both as it reaches the real ones. The INDI and PHD2 ports
+#: are the ones of the stand-ins that were started. The picture folder is
+#: inside the stand-in telescope computer's home folder. Automatic downloads
+#: are on, so finished frames and guide logs copy by themselves through the
+#: app's one transfer code.
 SIMULATED_TELESCOPE_SETTINGS = """
 ["Observatory.Telescope"]
-hostname = "127.0.0.1"
+hostname = "{hostname}"
 indi_port = "{indi_port}"
-allow_commands = "true"
 focal_length_mm = "405"
 focal_ratio = "5.4"
 remote_pictures_path = "{pictures}"
@@ -120,7 +120,7 @@ remote_pictures_path = "{pictures}"
 auto_download = "true"
 
 ["Observatory.Guiding"]
-phd2_location = "local"
+phd2_location = "observatory"
 phd2_port = "{phd2_port}"
 """
 
@@ -152,12 +152,11 @@ def endpoint_keys(indi_port: int, phd2_port: int, pictures: Path) -> tuple[tuple
         ``(section, key, value)`` with plain text values.
     """
     return (
-        ("Observatory.Telescope", "hostname", "127.0.0.1"),
+        ("Observatory.Telescope", "hostname", host_name()),
         ("Observatory.Telescope", "indi_port", str(indi_port)),
         ("Observatory.Telescope", "remote_pictures_path", str(pictures)),
-        ("Observatory.Telescope", "allow_commands", "true"),
         ("Observatory.RemoteTransfer", "auto_download", "true"),
-        ("Observatory.Guiding", "phd2_location", "local"),
+        ("Observatory.Guiding", "phd2_location", "observatory"),
         ("Observatory.Guiding", "phd2_port", str(phd2_port)),
     )
 
@@ -171,7 +170,6 @@ OFFLINE_TELESCOPE_SETTINGS = """
 ["Observatory.Telescope"]
 hostname = "localhost"
 indi_port = "1"
-allow_commands = "false"
 focal_length_mm = "405"
 focal_ratio = "5.4"
 
@@ -308,6 +306,8 @@ def simulator_config_text(root: Path, indi_port: int, phd2_port: int) -> str:
     return (
         SIMULATED_LAUNCH_SETTINGS
         + library_settings_text(root)
-        + SIMULATED_TELESCOPE_SETTINGS.format(indi_port=indi_port, phd2_port=phd2_port, pictures=pictures)
+        + SIMULATED_TELESCOPE_SETTINGS.format(
+            hostname=host_name(), indi_port=indi_port, phd2_port=phd2_port, pictures=pictures
+        )
         + OTHER_EQUIPMENT_SETTINGS
     )

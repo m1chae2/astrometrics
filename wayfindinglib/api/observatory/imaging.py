@@ -2,17 +2,18 @@
 
 Description: Takes exposures with the main camera (with a filter change
 and dithering between frames), stops the run the app started, turns the
-filter wheel and moves the focuser. What they do now is the ``imaging``
+filter wheel, moves the focuser and has it focus. What they do now is the
+``imaging``
 part of `observatory.get_status`. A capture or
 filter change needs `CAPTURE_ORCHESTRATION` to be `AUTHORITATIVE`; a
-focuser move needs `AUTOFOCUS`.
+focuser move or a refocus needs `AUTOFOCUS`.
 """
 
 from astrometricslib import FilterType
 from astrometricslib.jobs import background_job
-from wayfindinglib.api.observatory.context import ControlChild
 from wayfindinglib.models.planning.observation import DitherConfig
 from wayfindinglib.models.session.capture_result import CaptureResult
+from wayfindinglib.observatory.control.context import ControlChild
 
 __all__ = ["ImagingControl"]
 
@@ -35,12 +36,14 @@ class ImagingControl(ControlChild):
         Checks first that the run is allowed, before anything reaches a
         device. Turns the filter wheel when `filter` is given, then takes the
         exposures one after another. With `dither`, the pointing shifts
-        slightly between frames (one guide pulse on each axis), so a fixed
-        sensor defect lands on different sky in each frame. The run is recorded
-        as a ``capture`` job, and each frame moves the job's progress.
+        slightly between frames, so a fixed sensor defect lands on different
+        sky in each frame. Ekos takes the pictures and saves them on the
+        telescope computer; the call returns once they are found there. The
+        run is recorded as a ``capture`` job, and each frame moves the job's
+        progress.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.imaging_capture.capture_frames
+            wayfindinglib.observation.execution.ekos_capture.capture
 
         Parameters
         ----------
@@ -68,15 +71,17 @@ class ImagingControl(ControlChild):
         Notes
         -----
         Raises `InvalidArgumentError` if `exposure_s` or `count` is not
-        above zero or `delay_s` is negative, `PermissionDeniedError` unless
+        above zero or `delay_s` is negative, `ConflictError` if Ekos is
+        closed, not connected or busy, no library target is in view, or a
+        dither is asked for without guiding, `PermissionDeniedError` unless
         `CAPTURE_ORCHESTRATION` (and, to dither, `AUTOGUIDING`) is
         `AUTHORITATIVE`, `ConfigurationError` when a dither cannot be sized,
         and `HardwareError` if the camera does not start an exposure or the
         filter wheel does not turn.
         """
-        from wayfindinglib.tasks.control_tasks.imaging_capture import capture_frames
+        from wayfindinglib.observation.execution.ekos_capture import capture
 
-        return capture_frames(
+        return capture(
             self._context, exposure_s, count=count, filter_name=filter, dither=dither, delay_s=delay_s
         )
 
@@ -91,14 +96,14 @@ class ImagingControl(ControlChild):
         the same before it moves.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.hardware_operations.stop_capture
+            wayfindinglib.observatory.control.hardware_operations.stop_capture
 
         Notes
         -----
         Raises `PermissionDeniedError` unless `CAPTURE_ORCHESTRATION` is
         `AUTHORITATIVE`, even when no run is going.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.stop_capture(self._context)
 
@@ -106,7 +111,7 @@ class ImagingControl(ControlChild):
         """Turn the filter wheel to a filter.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.hardware_operations.set_filter
+            wayfindinglib.observatory.control.hardware_operations.set_filter
 
         Parameters
         ----------
@@ -118,7 +123,7 @@ class ImagingControl(ControlChild):
         Raises `NotFoundError` if the wheel has no such filter and
         `HardwareError` if it does not turn.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.set_filter(self._context, filter)
 
@@ -126,7 +131,7 @@ class ImagingControl(ControlChild):
         """Move the focuser by a number of steps.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.hardware_operations.move_focuser
+            wayfindinglib.observatory.control.hardware_operations.move_focuser
 
         Parameters
         ----------
@@ -137,6 +142,27 @@ class ImagingControl(ControlChild):
         -----
         Raises `HardwareError` if the focuser refuses the move.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.move_focuser(self._context, steps)
+
+    def refocus(self) -> None:
+        """Have the telescope focus itself now, and return when it has.
+
+        The program on the telescope computer runs the autofocus. During a
+        night the picture being taken is finished first, and the night then
+        goes on. A focus that fails leaves the focuser where it was.
+
+        Owner:
+            wayfindinglib.observation.execution.ekos_focus.refocus
+
+        Notes
+        -----
+        Raises `ConflictError` if it cannot focus now,
+        `ExternalServiceError` if the telescope cannot be reached,
+        `HardwareError` if the focus failed and `PermissionDeniedError` in
+        monitor mode.
+        """
+        from wayfindinglib.observation.execution import ekos_focus
+
+        ekos_focus.refocus(self._context)

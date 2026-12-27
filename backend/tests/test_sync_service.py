@@ -6,11 +6,13 @@ wayfinding library. The backend runs a frame sync on a thread, so
 reply into the shape the app shows.
 """
 
+import logging
 import threading
 from types import SimpleNamespace
 
 import pytest
 
+from astrometricslib.exceptions import NotFoundError
 from backend.services.infrastructure import thread_management
 from backend.services.infrastructure.sync_service import SyncService
 
@@ -222,3 +224,28 @@ def test_is_log_sync_running_follows_the_log_thread() -> None:
     remote.log_release.set()
     _wait_for_log_sync(service)
     assert service.is_log_sync_running() is False
+
+
+def test_a_target_with_nothing_on_the_telescope_yet_is_no_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """It has no folder there until its first picture."""
+
+    def download_frames(*_args: object, **_kwargs: object) -> None:
+        """Find no folder.
+
+        Raises
+        ------
+        NotFoundError
+            Always.
+        """
+        raise NotFoundError("No remote target folder matches 'M 1'.")
+
+    remote = SimpleNamespace(download_frames=download_frames)
+    service = SyncService(observatory_api=SimpleNamespace(remote=remote))
+    finished = threading.Event()
+
+    service.start_sync("M 1", on_finished=lambda _id, _result: finished.set())
+
+    assert finished.wait(5.0)
+    assert not [record for record in caplog.records if record.levelno >= logging.WARNING]

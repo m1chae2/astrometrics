@@ -4,12 +4,12 @@ Description: A client sends only JSON, so it names a target, a star, a stack
 (by the path of its file), an observation, a night's observation package, an
 observatory configuration or a job by its id. The library's public methods
 work on the objects themselves (`Target`, `StellarObject`, `Stack`,
-`Observation`, `ObservationPackage`, `ObservatoryConfiguration`,
+`Observation`, `ObservationSchedule`, `ObservatoryConfiguration`,
 `JobSummary`). This module is the one place that
 turns an id into its object for the MCP tools. It looks the id up through the
 libraries' public API (``targets.get``, ``stars.get``,
 ``equipment.get``, ``jobs.get``,
-``planner.observations.get``, ``planner.packages.get``).
+``planner.observations.get``, ``planner.schedules.get``).
 
 `SUBJECT_KINDS` is the table: one row per object type, keyed by the type's
 library and class name, so no private class is imported. A new subject type
@@ -159,25 +159,25 @@ def _find_job(api_root: Any, job_id: str) -> Any:
     return _astrometrics(api_root).jobs.get(job_id)
 
 
-def _find_package(api_root: Any, package_id: str) -> Any:
-    """Look up a night's package by its id or its night.
+def _find_schedule(api_root: Any, schedule_id: str) -> Any:
+    """Look up a night's schedule by its id or its night.
 
     Parameters
     ----------
     api_root : `Wayfinder`
         The server's API object.
-    package_id : `str`
-        The package's id, or its observing night such as ``"2026-09-24"``.
+    schedule_id : `str`
+        The schedule's id, or its observing night such as ``"2026-09-24"``.
 
     Returns
     -------
-    package : `ObservationPackage` or `None`
-        The package, or `None`.
+    schedule : `ObservationSchedule` or `None`
+        The schedule, or `None`.
     """
-    packages = api_root.planner.packages
-    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", package_id):
-        return next(iter(packages.query(night=package_id)), None)
-    return packages.get(package_id)
+    schedules = api_root.planner.schedules
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", schedule_id):
+        return next(iter(schedules.query(night=schedule_id)), None)
+    return next((item for item in schedules.query() if item.id == schedule_id), None)
 
 
 def _find_observation(api_root: Any, observation_id: str) -> Any:
@@ -351,7 +351,7 @@ SUBJECT_KINDS: dict[tuple[str, str], SubjectKind] = {
         SubjectKind("astrometricslib", "Camera", "camera", _find_camera),
         SubjectKind("astrometricslib", "JobSummary", "job", _find_job),
         SubjectKind("wayfindinglib", "Observation", "observation", _find_observation),
-        SubjectKind("wayfindinglib", "ObservationPackage", "observation package", _find_package),
+        SubjectKind("wayfindinglib", "ObservationSchedule", "observation package", _find_schedule),
     )
 }
 """(library, class name) -> how to find that object from its id."""

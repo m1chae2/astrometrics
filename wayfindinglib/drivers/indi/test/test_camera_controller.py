@@ -9,6 +9,9 @@ device, matching this codebase's established fake-device testing discipline
 (`test_mount_controller.py`).
 """
 
+import pytest
+
+from astrometricslib.exceptions import HardwareError
 from wayfindinglib.drivers.indi.camera_controller import CameraController
 
 
@@ -146,7 +149,6 @@ class _FakeClient:
     """A fake INDI client that records BLOB modes and counts images."""
 
     def __init__(self) -> None:
-        self.image_arrivals = 0
         self.modes: list[tuple[int, str, str]] = []
 
     def setBLOBMode(self, mode: int, device_name: str, property_name: str) -> None:  # ruff: ignore[invalid-function-name]
@@ -168,42 +170,76 @@ class _NamedDevice(_FakeDevice):
         return "CCD Simulator"
 
 
-def test_image_reception_sets_the_blob_mode_for_ccd1() -> None:
-    """Turning reception on asks for BLOBs; off sets them to never."""
-    from wayfindinglib.drivers.indi.pyindi_compatibility import PyIndi
+class _FakeNumber:
+    """A fake INDI number with a name and a value."""
 
-    client = _FakeClient()
-    controller = CameraController(client=client)
-    device = _NamedDevice({})
+    def __init__(self, name: str, value: float) -> None:
+        self.name = name
+        self.value = value
 
-    assert controller.set_image_reception(device, True) is True
-    assert controller.set_image_reception(device, False) is True
-    assert controller.set_image_reception(None, True) is False
-    assert client.modes == [
-        (PyIndi.B_ALSO, "CCD Simulator", "CCD1"),
-        (PyIndi.B_NEVER, "CCD Simulator", "CCD1"),
-    ]
+    def getName(self) -> str:  # ruff: ignore[invalid-function-name]
+        """Return the element's name.
 
-
-def test_wait_for_new_image_ignores_a_frame_from_before_reception() -> None:
-    """A frame held in CCD1 from before reception is not returned."""
-    client = _FakeClient()
-    client.image_arrivals = 3
-    controller = CameraController(client=client)
-    device = _NamedDevice({"CCD1": _FakeBlobVector([_FakeBlobElement(b"old")])})
-    controller.set_image_reception(device, True)
-
-    assert controller.wait_for_new_image(device, 0.2) is None
+        Returns
+        -------
+        name : `str`
+            The name.
+        """
+        return self.name
 
 
-def test_wait_for_new_image_returns_the_frame_that_arrives() -> None:
-    """A frame that arrives after reception was enabled is returned."""
-    import threading
+class _FakeCamera:
+    """A fake camera with the number properties it is given."""
 
-    client = _FakeClient()
-    controller = CameraController(client=client)
-    device = _NamedDevice({"CCD1": _FakeBlobVector([_FakeBlobElement(b"new")])})
-    controller.set_image_reception(device, True)
-    threading.Timer(0.15, lambda: setattr(client, "image_arrivals", 1)).start()
+    def __init__(self, **properties: dict[str, float]) -> None:
+        self.properties = {
+            name: [_FakeNumber(element, value) for element, value in elements.items()]
+            for name, elements in properties.items()
+        }
 
-    assert controller.wait_for_new_image(device, 3.0) == b"new"
+    def getNumber(self, name: str) -> list | None:  # ruff: ignore[invalid-function-name]
+        """Return a number property.
+
+        Returns
+        -------
+        values : `list` or `None`
+            Its elements, or `None` when the camera has no such property.
+        """
+        return self.properties.get(name)
+
+
+class _NumberClient:
+    """A fake INDI client that records the numbers sent."""
+
+    def __init__(self) -> None:
+        self.sent: list[dict[str, float]] = []
+
+    def sendNewNumber(self, values: list) -> None:  # ruff: ignore[invalid-function-name]
+        """Record a number vector as it is now."""
+        self.sent.append({element.name: element.value for element in values})
+
+
+def test_a_gain_reaches_a_simulator_and_a_zwo_camera() -> None:
+    """A ZWO camera keeps the gain among its controls, the others unchanged."""
+    exposure = {"CCD_EXPOSURE_VALUE": 0.0}
+    simulated = _FakeCamera(CCD_GAIN={"GAIN": 0.0}, CCD_EXPOSURE=exposure)
+    zwo = _FakeCamera(CCD_CONTROLS={"Bandwidth": 80.0, "Gain": 50.0, "Offset": 10.0}, CCD_EXPOSURE=exposure)
+    client = _NumberClient()
+
+    for camera in (simulated, zwo):
+        assert CameraController(client=client).expose(camera, 2.0, gain=120.0) is True
+
+    taken = {"CCD_EXPOSURE_VALUE": 2.0}
+    assert client.sent == [{"GAIN": 120.0}, taken, {"Bandwidth": 80.0, "Gain": 120.0, "Offset": 10.0}, taken]
+
+
+def test_a_gain_that_the_camera_cannot_take_stops_the_exposure() -> None:
+    """The gain is never dropped without a word."""
+    camera = _FakeCamera(CCD_CONTROLS={"Offset": 10.0}, CCD_EXPOSURE={"CCD_EXPOSURE_VALUE": 0.0})
+    client = _NumberClient()
+
+    with pytest.raises(HardwareError, match="no gain setting"):
+        CameraController(client=client).expose(camera, 2.0, gain=120.0)
+
+    assert not client.sent
+    assert CameraController(client=client).expose(camera, 2.0) is True

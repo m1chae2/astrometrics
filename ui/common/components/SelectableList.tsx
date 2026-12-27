@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button } from './Button';
 import { EmptyState } from './EmptyState';
 import { Badge, type BadgeTone } from './Badge';
@@ -94,7 +94,8 @@ const OVERSCAN_ROWS = 8;
  * thread at 100%+ CPU for minutes rather than seconds, which is
  * indistinguishable from the application being frozen. Windowing
  * keeps the mounted node count bounded by viewport height, not by how
- * many stars are in the catalog. Each row is a bare native radio input, not a
+ * many stars are in the catalog. When another item is selected, from anywhere in the app, the list
+ * scrolls to its row if that is out of view. Each row is a bare native radio input, not a
  * shared control, for the same reason: it keeps every row as light as possible.
  */
 export const SelectableList: React.FC<SelectableListProps> = ({
@@ -155,6 +156,23 @@ export const SelectableList: React.FC<SelectableListProps> = ({
     const rowsInViewport = Math.ceil(viewportHeight / rowHeightPx);
     const endIndex = Math.min(items.length, firstVisibleIndex + rowsInViewport + OVERSCAN_ROWS);
     const visibleItems = items.slice(startIndex, endIndex);
+
+    // Scroll to a newly selected row, once: after that the list stays where the user scrolls it.
+    const wantedValue = pendingId || selectedId;
+    const wantedIndex = useMemo(
+        () => (wantedValue ? items.findIndex((item) => item.value === wantedValue) : -1),
+        [items, wantedValue],
+    );
+    const shownValue = useRef<string | undefined>(undefined);
+    useEffect(() => {
+        const node = scrollContainerRef.current;
+        // A hidden list has no height, and a row may arrive later than its selection: then wait.
+        if (!node || viewportHeight === 0 || wantedIndex < 0 || shownValue.current === wantedValue) return;
+        shownValue.current = wantedValue;
+        const rowTop = wantedIndex * rowHeightPx;
+        const isInView = rowTop >= node.scrollTop && rowTop + rowHeightPx <= node.scrollTop + viewportHeight;
+        if (!isInView) node.scrollTop = Math.max(0, rowTop - (viewportHeight - rowHeightPx) / 2);
+    }, [wantedValue, wantedIndex, rowHeightPx, viewportHeight]);
 
     return (
         <div

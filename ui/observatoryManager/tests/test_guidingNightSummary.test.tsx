@@ -1,14 +1,14 @@
 /**
  * @file test_guidingNightSummary.test.tsx
  * @description Tests of the Guiding Trends panel with a night chosen at the top of the view:
- * Live shows the plot, a night shows its summary (numbers, notes, runs), a night with no
+ * Live shows the plot, a night shows its chart, a night with no
  * guiding says so, and the panel no longer has a picker of its own.
  */
 
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 
 const callBackendMock = vi.fn();
 
@@ -65,31 +65,42 @@ describe('Guiding Trends for a chosen night', () => {
         expect(callBackendMock).not.toHaveBeenCalled();
     });
 
-    /** A night is read by id; its numbers, notes and runs are shown in place of the plot. */
-    it('shows the summary of the chosen night', async () => {
-        answerWith({
-            guiding_rms_arcsec: 0.85,
-            guiding_lost_fraction: 0.013,
-            guiding_excursions: 4,
-            notes: ['Guiding was steady.'],
-            guiding_runs: [{
-                id: 'a', started_at: '2026-11-05T02:00:00Z', ended_at: '2026-11-05T02:42:00Z',
-                guiding_rms_arcsec: 0.9, altitude_deg: 55.4, pier_side: 'East', written_by_ekos: true,
-            }],
+    /** A night is read by id and drawn as bars in place of the plot, the worst run picked. */
+    it('charts the chosen night and picks the worst run', async () => {
+        const run = (id: string, at: string, total: number, level: string, extra = {}) => ({
+            id, started_at: at, ended_at: null, guidingRmsTotal: total, guidingLevel: level, written_by_ekos: true, ...extra,
         });
-        renderPanel('2026-11-04');
-        expect(await screen.findByText('0.85 arcsec')).toBeTruthy();
+        answerWith({
+            guidingRmsTotal: 1.77, guidingLimitArcsec: 1.91, guiding_lost_fraction: 0.002,
+            guiding_runs: [
+                run('a', '2026-11-05T02:00:00Z', 1.2, 'good', { target_id: 'M_27' }),
+                run('b', '2026-11-05T03:00:00Z', 2.4, 'high', { altitude_deg: 55.4, pier_side: 'East' }),
+            ],
+        });
+        const { container } = renderPanel('2026-11-04');
+        expect(await screen.findByText('1.77″ of 1.91″, 0% lost')).toBeTruthy();
+        expect(screen.getByText('Guiding, night of Nov 4')).toBeTruthy();
         expect(callBackendMock).toHaveBeenCalledWith('performance:get', { night: '2026-11-04' });
-        expect(screen.getByText('1.3%')).toBeTruthy();
-        expect(screen.getByText('4')).toBeTruthy();
-        expect(screen.getByText('Guiding was steady.')).toBeTruthy();
-        const table = screen.getByRole('table');
-        expect(within(table).getAllByRole('columnheader').map((header) => header.textContent))
-            .toEqual(['Start', 'Length', 'RMS (arcsec)', 'Altitude', 'Pier side']);
-        expect(within(table).getByText('42 min')).toBeTruthy();
-        expect(within(table).getByText('East')).toBeTruthy();
+        const [first, second] = screen.getAllByRole('button', { name: /″$/ });
+        expect(second.getAttribute('aria-pressed')).toBe('true');
+        const picked = () => container.querySelector('.guiding-night__picked')?.textContent ?? '';
+        expect(picked()).toContain('Target—Error2.40″Altitude55°Pier sideEast');
+        expect(container.querySelectorAll('.guiding-night__bar--high')).toHaveLength(1);
+        fireEvent.click(first);
+        expect(picked()).toContain('TargetM 27Error1.20″Altitude—Pier side—');
         expect(screen.queryByText('live plot')).toBeNull();
-        expect(screen.queryByText('History:')).toBeNull();
+    });
+
+    /** A backend that sends no totals: the runs show, and nothing is set against the limit. */
+    it('draws no limit and no comparison without the totals', async () => {
+        answerWith({
+            guiding_rms_arcsec: 0.9, guidingLimitArcsec: 1.91,
+            guiding_runs: [{ id: 'a', started_at: '2026-11-05T02:00:00Z', guiding_rms_arcsec: 0.9, written_by_ekos: true }],
+        });
+        const { container } = renderPanel('2026-11-04');
+        expect(await screen.findByRole('button', { name: /—$/ })).toBeTruthy();
+        expect(container.querySelector('.guiding-night__limit')).toBeNull();
+        expect(screen.queryByText(/0\.90|1\.91/)).toBeNull();
     });
 
     /** A night without guiding says so, whether the backend knows the night or not. */
@@ -109,12 +120,17 @@ describe('Guiding Trends for a chosen night', () => {
                     { night: '2026-11-02', guiding_runs: [{ id: 'a' }] },
                 ]);
             }
-            if (method === 'performance:get') return Promise.resolve({ night: '2026-11-04', guiding_rms_arcsec: 0.7 });
+            if (method === 'performance:get') {
+                return Promise.resolve({
+                    night: '2026-11-04', guidingRmsTotal: 0.7,
+                    guiding_runs: [{ id: 'a', started_at: '2026-11-05T02:00:00Z', guidingRmsTotal: 0.7 }],
+                });
+            }
             return Promise.resolve(null);
         });
         const view = renderPanel(null, []);
-        expect(await screen.findByText('Last night with guiding: 2026-11-04')).toBeTruthy();
-        expect(await screen.findByText('0.70 arcsec')).toBeTruthy();
+        expect(await screen.findByText('Guiding, night of Nov 4')).toBeTruthy();
+        expect((await screen.findAllByText('0.70″')).length).toBeGreaterThan(0);
         expect(callBackendMock).toHaveBeenCalledWith('performance:get', { night: '2026-11-04' });
         expect(screen.queryByText('No guiding data yet. The trends appear once guiding starts.')).toBeNull();
         // Live samples arrive: back to the live plot.
@@ -128,7 +144,7 @@ describe('Guiding Trends for a chosen night', () => {
         );
         expect(await screen.findByText('live plot')).toBeTruthy();
         expect(screen.getByText('Guiding Trends')).toBeTruthy();
-        expect(screen.queryByText(/Last night with guiding/)).toBeNull();
+        expect(screen.queryByText(/night of/)).toBeNull();
     });
 
     /** With no live samples and no night with guiding data, the old message stays. */

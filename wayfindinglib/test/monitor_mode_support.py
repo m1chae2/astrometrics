@@ -38,8 +38,8 @@ from wayfindinglib.drivers.interfaces.guiding_driver import GuidingDriver
 from wayfindinglib.drivers.interfaces.mount_driver import MountDriver, MountStatus
 from wayfindinglib.models.equipment_and_site.enclosure import EnclosureState
 from wayfindinglib.models.planning.observation import ExposureRequest, FrameType, ObservationPlan
-from wayfindinglib.models.planning.observation_package import ObservationPackage
-from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredPackage
+from wayfindinglib.models.planning.observation_schedule import ObservationSchedule
+from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredSchedule
 from wayfindinglib.models.policy.safety import SafetyAssessment, SafetyVerdict
 
 MANIFEST_PATH = Path(__file__).resolve().parents[2] / "mcp_servers" / "wayfinding_core" / "tool_manifest.json"
@@ -59,7 +59,7 @@ stop (owner's decision of 2026-12-22, issue #185, which replaced the one of
 listen and switches no device on (see `test_indi_reads_send_nothing.py`).
 """
 
-ALLOWED_RPC_IN_MONITOR_MODE = frozenset({"telescope:connect"})
+ALLOWED_RPC_IN_MONITOR_MODE: frozenset[str] = frozenset()
 """The backend RPC methods that correspond to `ALLOWED_IN_MONITOR_MODE`."""
 
 CALLER_SUPPLIED_STEP_TOOLS: frozenset[str] = frozenset()
@@ -77,8 +77,6 @@ PRIVATE_REFUSED_COMMANDS = (
     "observatory_guiding_pulse",
     "observatory_guiding_run_exposure_test",
     "observatory_mount_sync",
-    "observatory_safety_close_enclosure",
-    "observatory_safety_open_enclosure",
 )
 """Commands that are private methods now (issue #134), so no tool offers
 them, but that must still be refused in monitor mode. The name is the
@@ -120,6 +118,7 @@ SAMPLE_ARGUMENTS: dict[str, dict[str, Any]] = {
     "observatory_guiding_stop": {},
     "observatory_imaging_capture": {"exposure_s": 1.0},
     "observatory_imaging_move_focuser": {"steps": 10},
+    "observatory_imaging_refocus": {},
     "observatory_imaging_set_filter": {"filter": "L"},
     "observatory_imaging_stop": {},
     "observatory_mount_stop": {},
@@ -130,11 +129,10 @@ SAMPLE_ARGUMENTS: dict[str, dict[str, Any]] = {
     "observatory_mount_slew": {"destination": SkyPosition(ra_deg=10.0, dec_deg=20.0)},
     "observatory_mount_sync": {"position": {"ra_deg": 10.0, "dec_deg": 20.0}},
     "observatory_mount_unpark": {},
-    "observatory_safety_close_enclosure": {},
-    "observatory_safety_open_enclosure": {},
     "observatory_pause": {},
-    "observatory_run": {
-        "plan": ObservationPackage(id="night", night="2026-12-22", configuration_id="", status="planned")
+    "observatory_skip": {},
+    "observatory_start": {
+        "plan": ObservationSchedule(id="night", night="2026-12-22", configuration_id="", status="planned")
     },
     "observatory_stop": {},
 }
@@ -213,7 +211,7 @@ def resolve_tool(wayfinder: Any, tool_name: str) -> Any:
     KeyError
         If the name matches no child of `observatory`.
     """
-    if tool_name in ("observatory_run", "observatory_pause", "observatory_stop"):
+    if tool_name in ("observatory_start", "observatory_pause", "observatory_skip", "observatory_stop"):
         return getattr(wayfinder.observatory, tool_name.removeprefix("observatory_"))
     for child in CHILD_PREFIXES:
         prefix = f"observatory_{child}_"
@@ -225,21 +223,21 @@ def resolve_tool(wayfinder: Any, tool_name: str) -> Any:
 
 
 NIGHT_PACKAGE_ID = "monitor-mode-night"
-"""The id of the package `make_night_package` stores."""
+"""The id of the schedule `make_night_schedule` stores."""
 
 
-def make_night_package(wayfinder: Any) -> ObservationPackage:
-    """Store tonight's package with one observation and return it.
+def make_night_schedule(wayfinder: Any) -> ObservationSchedule:
+    """Store tonight's schedule with one observation and return it.
 
     Parameters
     ----------
     wayfinder : `Wayfinder`
-        Its storage keeps the package, so `observatory.run` reads it back.
+        Its storage keeps the schedule, so `observatory.start` reads it back.
 
     Returns
     -------
-    package : `ObservationPackage`
-        A package whose one observation asks for one 10 s light frame, so a
+    schedule : `ObservationSchedule`
+        A schedule whose one observation asks for one 10 s light frame, so a
         run reaches the slew and the capture.
     """
     night = observing_night_id(time.time())
@@ -247,22 +245,22 @@ def make_night_package(wayfinder: Any) -> ObservationPackage:
         id="observation-1",
         target_id="M 81",
         night=night,
-        package_id=NIGHT_PACKAGE_ID,
+        schedule_id=NIGHT_PACKAGE_ID,
         plan=ObservationPlan(
             exposures=[ExposureRequest(frame_type=FrameType.LIGHT, exposure_s=10.0, count=1)]
         ),
     )
-    package = StoredPackage(
+    schedule = StoredSchedule(
         id=NIGHT_PACKAGE_ID, night=night, configuration_id="", observation_ids=[observation.id]
     )
 
     def add(records: PlanRecords) -> None:
         """Store both records."""
         records.observations[observation.id] = observation
-        records.packages[package.id] = package
+        records.schedules[schedule.id] = schedule
 
     wayfinder.observatory._context.butler.change_plan(add)
-    return wayfinder.planner.packages.get(package.id)
+    return wayfinder.planner.schedules.get(night)
 
 
 def force_safe_assessment(wayfinder: Any, monkeypatch: Any) -> None:
@@ -281,7 +279,7 @@ def force_safe_assessment(wayfinder: Any, monkeypatch: Any) -> None:
     """
     # Named by text: the imaging queue asks this function for the verdict.
     monkeypatch.setattr(
-        "wayfindinglib.tasks.control_tasks.hardware_operations.refresh_safety_assessment",
+        "wayfindinglib.observatory.control.hardware_operations.refresh_safety_assessment",
         lambda context: SafetyAssessment(verdict=SafetyVerdict.SAFE),
     )
 
@@ -360,20 +358,6 @@ class RecordingDrivers:
             )
         )
 
-        def run_cycle(exposure_s: float, gain: float | None, commands: Any) -> None:
-            """Behave like a real guiding driver: use the cycle's commands.
-
-            Real drivers expose and pulse only through `commands`, which
-            call the guarded `hardware_operations` functions. A refusal
-            therefore stops this cycle the same way it stops a real one.
-            `AsyncMock` awaits the result of a plain function used as its
-            side effect, so the mock still behaves as an async method.
-            """
-            commands.expose(exposure_s, gain)
-            commands.pulse("north", 100.0)
-
-        self.drivers["guiding"].run_cycle = AsyncMock(side_effect=run_cycle)
-
     def restore(self) -> None:
         """Put the real drivers back on a context other tests share."""
         for name, value in self._previous.items():
@@ -394,7 +378,7 @@ class RecordingDrivers:
         """
         from types import SimpleNamespace
 
-        from wayfindinglib.tasks.control_tasks import remote_transfer_tasks
+        from wayfindinglib.observatory.control import remote_transfer_tasks
 
         monkeypatch.setattr(remote_transfer_tasks, "check_remote_connection", lambda context: True)
         monkeypatch.setattr(self.context, "active_guide_camera", lambda: SimpleNamespace(name="Guider"))

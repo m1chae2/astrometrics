@@ -44,11 +44,14 @@ names. The camera simulator has no cooler switch (no ``CCD_COOLER``); setting
 ``CCD_TEMPERATURE`` starts the cooling, and the value read back is the current
 temperature, not the target, so that setting is not read back.
 
-The INDI driver does not write an ``OFFSET`` header into its frames (it
-writes ``GAIN``), so `simulator.exposure_driver` adds it from
-`DeviceSetting.header_value`.
+The INDI driver does not write an ``OFFSET`` header by itself (it writes
+``GAIN``), as the real camera's driver does. So the offset is also given to
+its ``FITS_HEADER`` property, which puts it in every frame it saves, also in
+those Ekos takes. `simulator.exposure_driver` adds it from
+`DeviceSetting.header_value` to a frame that lacks it.
 """
 
+import json
 import logging
 import math
 import tomllib
@@ -58,10 +61,12 @@ from pathlib import Path
 from typing import Any
 
 from simulator.fit import driver_model
+from simulator.recorded_telescope import EMPTY_SLOT_NAME, FILTER_WHEEL_NAMES, FOCUSER_BACKLASH_STEPS
 
 LOGGER = logging.getLogger(__name__)
 MAIN_CAMERA = "CCD Simulator"
 GUIDE_CAMERA = "Guide Simulator"
+FOCUSER = "Focuser Simulator"
 #: Arcseconds per pixel for a 1 micrometer pixel behind a 1 millimeter focal
 #: length (206265 arcseconds per radian, divided by 1000 for the units).
 PIXEL_SCALE_CONSTANT = 206.265
@@ -82,6 +87,9 @@ FALLBACK_FOCAL_RATIO = 5.4
 #: a signal-to-noise ratio of 62, and PHD2 calibrated and guided. Design
 #: estimate, tried on the running INDI simulators.
 GUIDE_MINIMUM_STAR_FWHM_PIXELS = 3.5
+#: The main camera simulator's own star width and largest pixel value.
+MAIN_DEFAULT_SEEING_ARCSEC = 3.5
+MAIN_DEFAULT_MAXIMUM_ADU = 65000.0
 #: How close a read-back value must be to the value that was set, relative.
 READ_BACK_TOLERANCE = 1e-3
 #: What an older INDI calls a property, by the device and the current name.
@@ -379,6 +387,28 @@ def guide_pixel_scale(settings: Mapping[str, Any]) -> float | None:
     return PIXEL_SCALE_CONSTANT * pixel_size / focal_length
 
 
+def main_pixel_scale(settings: Mapping[str, Any]) -> float | None:
+    """Work out the main camera's pixel scale from the world's settings.
+
+    Parameters
+    ----------
+    settings : `~collections.abc.Mapping`
+        The parsed settings of the world.
+
+    Returns
+    -------
+    scale : `float` or `None`
+        Arcseconds per pixel: 206.265 times the pixel size (micrometers)
+        over the telescope's focal length (millimeters). `None` when the
+        camera profile gives no pixel size.
+    """
+    primary = _camera_profile(settings, "default_primary_camera")
+    pixel_size = _number(primary.get("pixel_size_\u03bcm"))
+    telescope = settings.get("Observatory.Telescope", {})
+    focal_length = _number(telescope.get("focal_length_mm")) or FALLBACK_FOCAL_LENGTH_MM
+    return PIXEL_SCALE_CONSTANT * pixel_size / focal_length if pixel_size else None
+
+
 def real_filter_names(settings: Mapping[str, Any]) -> list[str]:
     """Read the filter names from the settings, as the app does.
 
@@ -403,6 +433,29 @@ def real_filter_names(settings: Mapping[str, Any]) -> list[str]:
     return names
 
 
+def wheel_names(names: list[str]) -> list[str]:
+    """Give the filters the names and the order of the real wheel's slots.
+
+    The settings list the filters by the app's short names. The real wheel
+    has names of its own, which Ekos writes into the pictures and into the
+    names of their folders.
+
+    Parameters
+    ----------
+    names : `list` [`str`]
+        The names in the settings.
+
+    Returns
+    -------
+    slots : `list` [`str`]
+        Every name the records do not know, as it is, then the slots of
+        `simulator.recorded_telescope.FILTER_WHEEL_NAMES` that are listed.
+    """
+    known = [(slot, short) for slot, short in FILTER_WHEEL_NAMES if short in names or slot in names]
+    used = {name for pair in known for name in pair}
+    return [name for name in names if name not in used] + [slot for slot, _ in known]
+
+
 def _filter_settings(settings: Mapping[str, Any]) -> list[DeviceSetting]:
     """Build the filter wheel settings.
 
@@ -417,14 +470,37 @@ def _filter_settings(settings: Mapping[str, Any]) -> list[DeviceSetting]:
         The camera's link to the wheel, then the slot names. Empty when the
         settings list no filters. A list longer than the wheel is cut.
     """
-    names = real_filter_names(settings)[:FILTER_WHEEL_SLOTS]
+    # The real wheel's own names, once the app has read them; until then the
+    # typed list.
+    names = (_read_wheel_names(settings) or wheel_names(real_filter_names(settings)))[:FILTER_WHEEL_SLOTS]
     if not names:
         return []
+    # The driver's own names for the other slots would offer filters that the
+    # telescope does not have.
+    names += [EMPTY_SLOT_NAME] * (FILTER_WHEEL_SLOTS - len(names))
     elements = tuple((f"FILTER_SLOT_NAME_{number}", name) for number, name in enumerate(names, start=1))
     return [
         DeviceSetting(MAIN_CAMERA, "ACTIVE_DEVICES", (("ACTIVE_FILTER", FILTER_WHEEL),)),
         DeviceSetting(FILTER_WHEEL, "FILTER_NAME", elements),
     ]
+
+
+def _read_wheel_names(settings: Mapping[str, Any]) -> list[str]:
+    """Read the slot names the app last read from the real filter wheel.
+
+    Returns
+    -------
+    names : `list` [`str`]
+        Empty when the world has no copy of them.
+    """
+    folder = settings.get("Wayfinding Library", {}).get("path")
+    if not folder:
+        return []
+    try:
+        kept = json.loads((Path(folder) / "telescope_options.json").read_text(encoding="utf-8"))
+        return [str(name) for name in kept["filter_wheel"]]
+    except OSError, ValueError, KeyError, TypeError:
+        return []
 
 
 def camera_setpoint(profile: Mapping[str, Any]) -> float | None:
@@ -448,6 +524,46 @@ def camera_setpoint(profile: Mapping[str, Any]) -> float | None:
             except KeyError, TypeError, ValueError:
                 continue
     return None
+
+
+def _star_brightness(
+    profile: Mapping[str, Any], focal_length_mm: float, focal_ratio: float, gain: float
+) -> DeviceSetting | None:
+    """Make the main camera draw stars as bright as the real telescope does.
+
+    With the simulator's own values a faint star gives almost no light, so a
+    picture of 1 s shows a tenth of the real number of stars, too few for
+    Ekos to solve. The fit replaces these values with its own.
+
+    Parameters
+    ----------
+    profile : `~collections.abc.Mapping`
+        The main camera's profile section.
+    focal_length_mm, focal_ratio : `float`
+        The telescope.
+    gain : `float`
+        The ``CCD_GAIN`` value the simulator runs at.
+
+    Returns
+    -------
+    setting : `DeviceSetting` or `None`
+        `None` when the profile has no pixel size.
+    """
+    pixel_um = _number(profile.get("pixel_size_μm"))
+    if pixel_um is None:
+        return None
+    aperture = focal_length_mm / focal_ratio
+    limiting, saturation = driver_model.magnitudes_for_zero_point(
+        driver_model.REFERENCE_ZERO_POINT_MAG
+        + 5.0 * math.log10(aperture / driver_model.REFERENCE_APERTURE_MM),
+        gain,
+        MAIN_DEFAULT_SEEING_ARCSEC,
+        PIXEL_SCALE_CONSTANT * pixel_um / focal_length_mm,
+        MAIN_DEFAULT_MAXIMUM_ADU,
+    )
+    return DeviceSetting(
+        MAIN_CAMERA, "SIMULATOR_SETTINGS", (("SIM_LIMITINGMAG", limiting), ("SIM_SATURATION", saturation))
+    )
 
 
 def device_settings_from_world(settings: Mapping[str, Any]) -> list[DeviceSetting]:
@@ -483,6 +599,10 @@ def device_settings_from_world(settings: Mapping[str, Any]) -> list[DeviceSettin
             (("FOCAL_LENGTH", focal_length), ("APERTURE", focal_length / focal_ratio)),
         )
     )
+    result.append(DeviceSetting(FOCUSER, "FOCUS_BACKLASH_TOGGLE", (("INDI_ENABLED", "On"),)))
+    result.append(
+        DeviceSetting(FOCUSER, "FOCUS_BACKLASH_STEPS", (("FOCUS_BACKLASH_VALUE", FOCUSER_BACKLASH_STEPS),))
+    )
     guide_scopes = settings.get("Observatory.GuideScope", {})
     guide_scope = settings.get(f"Observatory.GuideScope.{guide_scopes.get('active_guide_scope', '')}", {})
     guide_length = _number(guide_scope.get("focal_length_mm"))
@@ -499,6 +619,10 @@ def device_settings_from_world(settings: Mapping[str, Any]) -> list[DeviceSettin
         # which is under two pixels wide here; the fit replaces this value.
         result.append(DeviceSetting(GUIDE_CAMERA, "SIMULATOR_SETTINGS", (("SIM_SEEING", seeing_floor),)))
     capture = _capture_setting(primary)
+    # Ekos takes its pictures at gain 0, as the real telescope does.
+    stars = _star_brightness(primary, focal_length, focal_ratio, capture[0] if capture else 0.0)
+    if stars is not None:
+        result.append(stars)
     if capture is not None:
         result.append(DeviceSetting(MAIN_CAMERA, "CCD_GAIN", (("GAIN", capture[0]),)))
         # INDI uses CCD_OFFSET as the empty-frame pixel value, so send the
@@ -515,6 +639,18 @@ def device_settings_from_world(settings: Mapping[str, Any]) -> list[DeviceSettin
             pedestal = capture[1]
         result.append(
             DeviceSetting(MAIN_CAMERA, "CCD_OFFSET", (("OFFSET", pedestal),), header_value=capture[1])
+        )
+        result.append(
+            DeviceSetting(
+                MAIN_CAMERA,
+                "FITS_HEADER",
+                (
+                    ("KEYWORD_NAME", "OFFSET"),
+                    ("KEYWORD_VALUE", format(capture[1], ".10g")),
+                    ("KEYWORD_COMMENT", "Camera offset"),
+                ),
+                check=False,
+            )
         )
     setpoint = camera_setpoint(primary)
     if setpoint is not None:

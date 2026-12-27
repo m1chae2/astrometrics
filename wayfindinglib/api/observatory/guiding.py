@@ -1,6 +1,6 @@
 """Purpose: `observatory.guiding`, the guide camera, pulses and guider models.
 
-Description: Starts and stops this app's own guide loop, takes guide
+Description: Starts and stops guiding, takes guide
 exposures, computes the pulse that corrects a measured drift and follows
 the guiding going on now (its root-mean-square (RMS) error, through the
 guiding driver the ``guiding_protocol`` setting picks). It runs the
@@ -14,16 +14,11 @@ from typing import Any
 
 from astrometricslib.exceptions import ConfigurationError, ExternalServiceError
 from astrometricslib.parameters import resolve_parameter
-from wayfindinglib.api.observatory.context import ControlChild
 from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCalibration
-from wayfindinglib.models.session.correction_result import GuidingCorrection
 from wayfindinglib.models.session.guide_exposure_ladder import GuideExposureLadder
 from wayfindinglib.models.session.guiding_run import GuidingRunSummary
 from wayfindinglib.models.session.telemetry import GuidingSpectrumAnalysis
-from wayfindinglib.tasks.control_tasks.calibration_routines import (
-    BacklashCalibrationSteps,
-    GuiderCalibrationSteps,
-)
+from wayfindinglib.observatory.control.context import ControlChild
 
 __all__ = ["GuidingControl"]
 
@@ -32,61 +27,60 @@ class GuidingControl(ControlChild):
     """Operate the guide camera and the guider's saved models."""
 
     def start(self, *, exposure_s: float | None = None, gain: float | None = None) -> None:
-        """Start this app's guide loop, which runs until `stop`.
+        """Start guiding.
 
-        The loop runs on a thread of its own. Each cycle takes a guide
-        exposure, measures the guide error and sends the correction pulses,
-        through the guiding driver the active telescope's
-        ``guiding_protocol`` names. Only the ``simulator`` driver runs a
-        loop today: PHD2 runs its own, and the ``internal`` driver cannot
-        measure the guide star yet.
-        ``observatory.get_status(parts=["guiding"])`` shows the progress. The
-        loop ends by itself if the mount stops tracking.
+        Ekos guides: it picks a star, calibrates when it must, and the call
+        returns once the guider guides.
+        ``observatory.get_status(parts=["guiding"])`` shows the progress.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.live_guiding.start_loop
+            wayfindinglib.observation.execution.ekos_guide.start
 
         Parameters
         ----------
         exposure_s : `float`, optional
-            Guide exposure length in seconds. The last one used when
-            omitted (1 s at first).
+            Guide exposure length in seconds. The guider's last one when
+            omitted.
         gain : `float`, optional
-            Guide camera gain. The last one used when omitted.
+            Not used: Ekos and PHD2 keep their own gain.
 
         Notes
         -----
         Raises `PermissionDeniedError` unless `AUTOGUIDING` is
-        `AUTHORITATIVE`, and `ConflictError` if the loop already runs or
-        the mount does not track.
+        `AUTHORITATIVE`; `ConflictError` if a night or a capture owns the
+        telescope, the mount is parked, moving or not tracking, an alignment
+        runs, or the software on the telescope is closed; `HardwareError` if
+        the guider does not come to guide; and `ExternalServiceError` if there
+        is no Ekos to reach.
         """
-        from wayfindinglib.tasks.control_tasks import live_guiding
+        from wayfindinglib.observation.execution import ekos_guide
 
-        live_guiding.start_loop(self._context, exposure_s, gain)
+        ekos_guide.start(self._context, exposure_s, gain)
 
     def stop(self) -> None:
-        """Stop this app's guide loop and wait for it to end.
+        """Stop guiding.
 
-        Stopping when no loop runs does nothing. Monitor mode refuses this
-        too.
+        Stopping when nothing guides does nothing. During a night it raises
+        `ConflictError`: Ekos guides by itself then. Monitor mode refuses a
+        stop.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.live_guiding.stop_loop
+            wayfindinglib.observation.execution.ekos_guide.stop
 
         Notes
         -----
         Raises `PermissionDeniedError` unless `AUTOGUIDING` is
         `AUTHORITATIVE`.
         """
-        from wayfindinglib.tasks.control_tasks import live_guiding
+        from wayfindinglib.observation.execution import ekos_guide
 
-        live_guiding.stop_loop(self._context)
+        ekos_guide.stop(self._context)
 
     def capture(self, exposure_s: float, *, gain: float | None = None) -> None:
         """Take one exposure with the guide camera.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.hardware_operations.capture_guide_frame
+            wayfindinglib.observatory.control.hardware_operations.capture_guide_frame
 
         Parameters
         ----------
@@ -100,7 +94,7 @@ class GuidingControl(ControlChild):
         Raises `PermissionDeniedError` unless `AUTOGUIDING` is
         `AUTHORITATIVE`, and `HardwareError` if the camera does not start.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.capture_guide_frame(self._context, exposure_s, gain=gain)
 
@@ -119,7 +113,7 @@ class GuidingControl(ControlChild):
         success : `bool`
             Whether the pulse command was accepted.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         return hardware_operations.pulse(self._context, direction, duration_ms)
 
@@ -131,7 +125,7 @@ class GuidingControl(ControlChild):
         image : `Any`
             The last image data the guide camera sent.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         return hardware_operations.guide_image(self._context)
 
@@ -146,158 +140,9 @@ class GuidingControl(ControlChild):
         pulses : `list` [`dict`]
             Guide pulses seen since the last call.
         """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
+        from wayfindinglib.observatory.control import hardware_operations
 
         return hardware_operations.drain_external_pulses(self._context)
-
-    def _compute_correction(
-        self,
-        comparison_input_id: str,
-        drift_x_px: float,
-        drift_y_px: float,
-        elapsed_guiding_seconds: float | None = None,
-        dec_direction_reversal: bool = False,
-    ) -> GuidingCorrection:
-        """Compute the guide pulse on each axis that corrects a measured drift.
-
-        Computes only; nothing is sent to the mount. The saved periodic
-        error model of the active mount is fed forward automatically.
-
-        Parameters
-        ----------
-        comparison_input_id : `str`
-            Id of the guide frame this correction is for.
-        drift_x_px, drift_y_px : `float`
-            The guide star's measured drift in pixels.
-        elapsed_guiding_seconds : `float`, optional
-            Seconds since this guiding run began, for the periodic error
-            feed-forward.
-        dec_direction_reversal : `bool`, optional
-            Whether this declination pulse reverses the previous one, for
-            the backlash feed-forward.
-
-        Returns
-        -------
-        correction : `GuidingCorrection`
-            The signed pulse on each axis.
-
-        Raises
-        ------
-        ConfigurationError
-            If no guider calibration is saved for the active telescope and
-            camera. Guiding never assumes a default calibration.
-        """
-        from wayfindinglib.tasks.control_tasks.guiding_correction import compute_guiding_correction
-
-        calibration = self._context.active_guider_calibration()
-        if calibration is None:
-            raise ConfigurationError("No GuiderCalibration exists for the active telescope/camera pairing")
-        return compute_guiding_correction(
-            comparison_input_id,
-            drift_x_px,
-            drift_y_px,
-            calibration,
-            self._context.correction_config,
-            mount_model=self._context.active_guiding_spectrum_analysis(),
-            elapsed_guiding_seconds=elapsed_guiding_seconds,
-            dec_direction_reversal=dec_direction_reversal,
-        )
-
-    def _run_calibration(
-        self,
-        steps: GuiderCalibrationSteps,
-        calibration_id: str,
-        camera_id: str,
-        telescope_id: str,
-        arcsec_per_pixel: float,
-        ra_pulse_duration_sec: float | None = None,
-        dec_pulse_duration_sec: float | None = None,
-    ) -> GuiderCalibration:
-        """Send a known pulse on each axis, measure the move, and save it.
-
-        Parameters
-        ----------
-        steps : `GuiderCalibrationSteps`
-            The pulse and star-measurement operations to use.
-        calibration_id : `str`
-            Id for the new calibration.
-        camera_id, telescope_id : `str`
-            The equipment pairing the calibration belongs to.
-        arcsec_per_pixel : `float`
-            Guide camera plate scale (``plate_scale_arcsec_per_px`` of the
-            guiding status).
-        ra_pulse_duration_sec, dec_pulse_duration_sec : `float`, optional
-            Length of the test pulse on each axis. `None` works it out from
-            the plate scale and the mount's guide rate.
-
-        Returns
-        -------
-        calibration : `GuiderCalibration`
-            The measured and saved calibration.
-        """
-        from wayfindinglib.tasks.control_tasks.calibration_routines import run_guider_calibration
-
-        calibration = run_guider_calibration(
-            steps,
-            calibration_id,
-            camera_id,
-            telescope_id,
-            arcsec_per_pixel,
-            ra_pulse_duration_sec,
-            dec_pulse_duration_sec,
-        )
-        self._save_calibration(calibration)
-        return calibration
-
-    def _run_backlash_calibration(
-        self,
-        steps: BacklashCalibrationSteps,
-        settle_direction: str = "north",
-        reversed_direction: str = "south",
-        settle_pulse_sec: float | None = None,
-        reversal_test_pulse_sec: float | None = None,
-        max_test_pulses: int | None = None,
-        motion_detection_threshold_px: float | None = None,
-    ) -> float:
-        """Measure declination backlash by reversing direction gently.
-
-        Not saved here: fold the result into the mount's periodic error
-        model with `_save_spectrum_analysis`.
-
-        Parameters
-        ----------
-        steps : `BacklashCalibrationSteps`
-            The pulse and star-measurement operations to use.
-        settle_direction, reversed_direction : `str`, optional
-            The direction to settle in, then the opposite direction.
-        settle_pulse_sec : `float`, optional
-            Length of the settling pulse. `None` uses the declared value.
-        reversal_test_pulse_sec : `float`, optional
-            Length of each small probing pulse. `None` uses the declared
-            value.
-        max_test_pulses : `int`, optional
-            Most probing pulses before giving up. `None` uses the declared
-            value.
-        motion_detection_threshold_px : `float`, optional
-            Star movement that counts as the mount responding. `None` uses
-            the declared value.
-
-        Returns
-        -------
-        backlash_estimate_ms : `float`
-            The measured reversal delay in milliseconds.
-        """
-        from wayfindinglib.tasks.control_tasks.calibration_routines import run_backlash_calibration
-
-        return run_backlash_calibration(
-            steps,
-            settle_direction,
-            reversed_direction,
-            settle_pulse_sec,
-            reversal_test_pulse_sec,
-            max_test_pulses,
-            motion_detection_threshold_px,
-        )
 
     def _run_exposure_test(
         self,
@@ -337,18 +182,14 @@ class GuidingControl(ControlChild):
         ConfigurationError
             If no guide camera and guide optics are configured.
         """
-        from wayfindinglib.analytics import envelope_assembly
-        from wayfindinglib.analytics.guide_exposure_ladder import (
+        from wayfindinglib.observatory.control import hardware_operations, remote_transfer_tasks
+        from wayfindinglib.observatory.performance.guiding import guide_exposure_ladder_tasks
+        from wayfindinglib.observatory.performance.guiding.guide_exposure_ladder import (
             FRAMES_PER_EXPOSURE_TEST,
             GUIDE_NOISE_BLUR_FRACTION,
             analyze_guide_exposure_ladder,
         )
-        from wayfindinglib.tasks.control_tasks import (
-            guide_exposure_ladder_tasks,
-            hardware_operations,
-            night_analysis,
-            remote_transfer_tasks,
-        )
+        from wayfindinglib.observatory.performance.nights import envelope_assembly, night_analysis
 
         if frames_per_exposure is None:
             frames_per_exposure = int(resolve_parameter(FRAMES_PER_EXPOSURE_TEST).value)

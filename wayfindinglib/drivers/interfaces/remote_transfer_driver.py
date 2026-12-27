@@ -89,6 +89,16 @@ class RemoteTransferDriver(abc.ABC):
             File paths relative to the target directory.
         """
 
+    def remote_folder_names(self, folder_name: str) -> list[str]:
+        """List every remote folder that holds frames of a target.
+
+        Returns
+        -------
+        names : `list` [`str`]
+            By default the one folder the name resolves to.
+        """
+        return [self.resolve_remote_folder_name(folder_name)]
+
     @abc.abstractmethod
     def list_remote_files_with_sizes(self, folder_name: str) -> list[tuple[str, int]]:
         """List remote file relative paths paired with byte sizes.

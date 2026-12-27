@@ -1,7 +1,8 @@
 r"""Back up the library databases and settings to a local folder.
 
-The script makes a safe copy of ``astrometrics.db``, ``astrometrics_log.db``
-and the observatory database ``wayfinding.db`` (SQLite's online backup, then
+The script makes a safe copy of ``astrometrics.db``, ``astrometrics_log.db``,
+``frame_checks.db`` (when there is one) and the observatory database
+``wayfinding.db`` (SQLite's online backup, then
 an integrity check), adds ``calibration_frames.json`` and the configuration
 file, and stores them in a ``<YYYYmmdd_HHMMSS>/`` folder. The copies are a
 safety net for changes to the app (a migration or a restack that goes wrong)
@@ -43,6 +44,7 @@ from pathlib import Path
 
 import filelock
 
+from astrometricslib._internal.drivers.frame_check_store import DATABASE_NAME as FRAME_CHECK_DATABASE
 from astrometricslib._internal.drivers.local_database import snapshot_sqlite_database
 from astrometricslib.foundation.launch_identity import read_launch_identity
 from astrometricslib.foundation.paths import backup_directory, data_directory
@@ -50,6 +52,8 @@ from astrometricslib.foundation.paths import backup_directory, data_directory
 logger = logging.getLogger(__name__)
 
 DATABASE_FILE_NAMES = ("astrometrics.db", "astrometrics_log.db")
+# Made with its first row, so a library may have none. That is not a warning.
+OPTIONAL_DATABASE_FILE_NAMES = (FRAME_CHECK_DATABASE,)
 CALIBRATION_FILE_NAME = "calibration_frames.json"
 WAYFINDING_DATABASE_RELATIVE_PATH = Path("wayfinding") / "wayfinding.db"
 STATE_FILE_NAME = "state.json"
@@ -87,7 +91,7 @@ def compute_source_fingerprint(
         `None` if the file does not exist.
     """
     watched_paths = []
-    for database_name in DATABASE_FILE_NAMES:
+    for database_name in (*DATABASE_FILE_NAMES, *OPTIONAL_DATABASE_FILE_NAMES):
         watched_paths.append(library_path / database_name)
         watched_paths.append(library_path / f"{database_name}-wal")
     for database_path in extra_database_paths:
@@ -136,6 +140,9 @@ def stage_snapshot(
     staging_folder.mkdir(parents=True, exist_ok=True)
     all_ok = True
     source_paths = [library_path / name for name in DATABASE_FILE_NAMES] + list(extra_database_paths)
+    source_paths += [
+        library_path / name for name in OPTIONAL_DATABASE_FILE_NAMES if (library_path / name).exists()
+    ]
     for source_path in source_paths:
         if not source_path.exists():
             logger.warning("%s does not exist; skipping it", source_path)

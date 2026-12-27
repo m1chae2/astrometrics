@@ -1,34 +1,29 @@
-/* Framing panel of the Planetarium (replaces the Mosaic Planner). Tokens only; see theme.css. */
+/* Framing panel of the Planetarium: a card like the selected object's, shown in its place (replaces the Mosaic Planner). Tokens only; see theme.css. */
 .framing-panel {
-  position: absolute;
-  bottom: 12px;
-  left: 12px;
-  z-index: 100;
-  width: 320px;
-  max-height: 60%;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  background: var(--surface-floating);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--white) 8%, transparent);
+  border-radius: var(--radius-xl);
+  background: color-mix(in srgb, var(--cmd-bg-darkest) 88%, transparent);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 8px 32px color-mix(in srgb, var(--black) 60%, transparent);
   color: var(--text-primary);
-  font-size: var(--section-label-size);
+  font-size: var(--compact-font-size);
   font-family: var(--font-family-base);
 }
 
 .framing-panel__header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-2);
-  flex-wrap: wrap;
 }
 
 .framing-panel__title {
   margin: 0;
-  font-size: var(--compact-font-size);
+  font-size: var(--large-font-size);
+  font-weight: 600;
   flex: 1 1 auto;
 }
 
@@ -58,24 +53,6 @@
 .framing-panel__table-scroll {
   max-height: var(--framing-table-max-height);
   overflow-y: auto;
-}
-
-.framing-panel__table {
-  border-collapse: collapse;
-  width: 100%;
-  user-select: text;
-}
-
-.framing-panel__table caption {
-  text-align: left;
-  color: var(--text-dim);
-  padding-bottom: var(--space-1);
-}
-
-.framing-panel__table th,
-.framing-panel__table td {
-  text-align: left;
-  padding: 1px var(--space-1);
 }
 
 .framing-panel__state,

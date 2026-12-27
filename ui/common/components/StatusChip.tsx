@@ -26,6 +26,10 @@ export interface StatusChipProps {
      * the chip has keyboard focus. The chip becomes focusable; Escape hides the popover. The chip's
      * word and status stay the only status on the screen; the details explain it.
      */
+    /** Leaves the icon out, for a chip that names a kind rather than a state. */
+    hideIcon?: boolean;
+    /** True for a white icon and word with no background or border, for a tinted bar. */
+    plain?: boolean;
     details?: React.ReactNode;
 }
 
@@ -49,15 +53,15 @@ const STATUS_ICON_PATHS: Record<StatusChipStatus, React.ReactNode> = {
  * @return The chip element.
  */
 export const StatusChip: React.FC<StatusChipProps> = ({
-    status, label, shortLabel, compact = false, details,
+    status, label, shortLabel, compact = false, details, hideIcon = false, plain = false,
 }) => {
     const chip = (
     <Badge
         {...(shortLabel ? { role: 'img', 'aria-label': label } : {})}
         tone={status}
-        className={`status-chip status-chip--${status}${compact ? ' status-chip--compact' : ''}`}
+        className={`status-chip status-chip--${status}${compact ? ' status-chip--compact' : ''}${plain ? ' status-chip--plain' : ''}`}
         data-status={status}
-        icon={(
+        icon={hideIcon ? undefined : (
             <svg className="badge__icon status-chip__icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
                 {STATUS_ICON_PATHS[status]}
             </svg>

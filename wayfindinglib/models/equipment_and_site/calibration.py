@@ -8,7 +8,7 @@ consulted by Observation Planning, never written by a run
 (`Wayfinding_Library_Architecture.md` Section 3.3, "Configuration, not
 telemetry").
 `CalibrationAdvisory` is the computed-on-demand view surfaced
-during package authoring -- informational only, never adjusting
+during schedule authoring -- informational only, never adjusting
 placement or priority.
 """
 

@@ -19,7 +19,7 @@ from astrometricslib._internal.drivers.catalog_access import CatalogAccess
 from astrometricslib.api.targets import TargetCatalog
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.target import FrameRecord, Target
-from astrometricslib.pipelines.shared import target_records
+from astrometricslib.pipelines.shared import target_frames, target_records
 
 
 @pytest.fixture
@@ -495,3 +495,74 @@ def test_a_refresh_brings_in_the_private_values_another_program_stored(config: A
     assert {name: getattr(refreshed, name) for name in PRIVATE_FRAME_STAMPS} == PRIVATE_FRAME_STAMPS
     assert {name: getattr(refreshed.quality, name) for name in PRIVATE_QUALITY_NOTES} == PRIVATE_QUALITY_NOTES
     assert not target_records._has_unsaved_changes(catalog, catalog.get("M 1"))
+
+
+def test_a_listing_on_another_thread_cannot_drop_a_target_being_created(
+    config: AppConfiguration, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A new target is stored even when the catalog is listed meanwhile.
+
+    A download lists the targets while the planner adds one. The listing
+    reads the stored targets, so one not saved yet must not be there for it
+    to drop.
+    """
+    catalog = TargetCatalog(config, _CountingAccess(config))
+    monkeypatch.setattr(catalog, "_download_star_tiles", lambda target: None)
+    save = target_records.save_targets
+    listing = threading.Thread(target=lambda: target_records.list_targets(catalog))
+
+    def save_after_a_listing(api: Any) -> None:
+        """Let the other thread try to list first, then save."""
+        listing.start()
+        listing.join(timeout=2)
+        save(api)
+
+    monkeypatch.setattr(target_records, "save_targets", save_after_a_listing)
+
+    target_records.create_target(catalog, "M 33")
+    listing.join(timeout=10)
+
+    assert [target.id for target in TargetCatalog(config, CatalogAccess(config=config)).query().items] == [
+        "M 33"
+    ]
+
+
+def test_a_listing_cannot_overwrite_a_frame_edit_under_way(
+    config: AppConfiguration, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An edit that lands while a listing takes in a stored target stays.
+
+    The listing has found the held target unchanged and is about to take the
+    stored contents when frames of it are dropped on another thread.
+    """
+    other_program = CatalogAccess(config=config)
+    other_program.put([Target(id="M 1", frames=[FrameRecord(path="/gone/1.fits")])], "target_catalog", {})
+    catalog = TargetCatalog(config, CatalogAccess(config=config))
+    held = catalog.get("M 1")
+    other_program.merge_and_record(
+        "target_catalog",
+        [Target(id="M 1", name="changed")],
+        lambda stored, _: stored.model_copy(update={"name": "x"}),
+    )
+    edit = threading.Thread(target=lambda: target_frames.index_target(catalog, held, prune_missing=True))
+    refresh = target_records._refresh_frames_in_place
+
+    def edit_meanwhile(*frames: Any) -> Any:
+        """Let the other thread edit before the stored frames are taken.
+
+        Returns
+        -------
+        frames : `Any`
+            What the real function gives.
+        """
+        if edit.ident is None:
+            edit.start()
+            edit.join(timeout=2)
+        return refresh(*frames)
+
+    monkeypatch.setattr(target_records, "_refresh_frames_in_place", edit_meanwhile)
+
+    catalog.query()
+    edit.join(timeout=10)
+
+    assert CatalogAccess(config=config).get("target_catalog", {})[0].frames == []

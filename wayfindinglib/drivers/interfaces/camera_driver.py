@@ -5,10 +5,7 @@ Instantiated twice per rig by `Observatory` -- once with
 the guide camera -- mirroring how
 `wayfindinglib/drivers/indi/camera_controller.py` already distinguishes
 the two internally. No cooling-setpoint command:
-nothing in the codebase commands `CCD_TEMPERATURE` today
-(`wayfindinglib/tasks/control_tasks/cooling_control.py`'s ramp math is
-pure and unwired), so this is left as a documented future extension
-point rather than guessed at.
+nothing here commands `CCD_TEMPERATURE` yet.
 """
 
 import abc
@@ -46,40 +43,6 @@ class CameraDriver(ProtocolDriver):
         success : `bool`
             `True` if the abort command was sent. Sending it to an idle
             camera is harmless.
-        """
-
-    @abc.abstractmethod
-    async def set_image_reception(self, enabled: bool) -> bool:
-        """Turn the receiving of this camera's images on or off.
-
-        Images are received only when a caller needs them, such as a
-        centering frame. Otherwise the app never receives a frame, which
-        keeps a remote camera's large images off the network.
-
-        Parameters
-        ----------
-        enabled : `bool`
-            `True` to receive images, `False` to stop.
-
-        Returns
-        -------
-        success : `bool`
-            `True` if the request was sent.
-        """
-
-    @abc.abstractmethod
-    async def wait_for_new_image(self, timeout_seconds: float) -> Any:
-        """Wait for a frame that arrives after reception was turned on.
-
-        Parameters
-        ----------
-        timeout_seconds : `float`
-            How long to wait, in seconds.
-
-        Returns
-        -------
-        image : `Any`
-            The new frame's raw data, or `None` if none arrived in time.
         """
 
     @abc.abstractmethod

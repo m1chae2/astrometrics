@@ -32,6 +32,7 @@ import numpy as np
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.quality_summary import SessionTieRecord
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -67,6 +68,30 @@ MINIMUM_TIE_STARS = TunedParameter(
     register_entry="PHO-D37",
 )
 
+# The fewest points a star needs in a session for its level there to count. A
+# star's level is the median of its points, and the factor is the median of at
+# least `MINIMUM_TIE_STARS` stars' level ratios, so one star's noise averages
+# out. Two points are the fewest whose median is not a single measurement; a
+# short night then gives a wider spread, which is recorded as the factor's
+# uncertainty. It is deliberately not the point count of the search for
+# changes between sessions: borrowing that (5) left M 13's night of 4 frames
+# with no tie star, and every star stepped by 0.68 mag between its nights.
+# With 2, both affected targets tied (M 13 with 46 stars, NGC 2244 with 72,
+# spreads of 0.8%), and constant stars then moved between nights by less than
+# 0.04 mag (10th to 90th percentile).
+MINIMUM_TIE_POINTS_PER_SESSION = TunedParameter(
+    name="photometry.minimum_tie_points_per_session",
+    default=2,
+    unit="points",
+    description="Fewest points a star needs in a session to help put that session on one scale.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="PHO-D37",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("M 13 2026-12-26", "NGC 2244 2026-12-26"),
+)
+
 # A star whose level ratio is farther than this many robust standard
 # deviations from the median ratio is left out of the factor. For normally
 # distributed ratios 3 sigma keeps 99.7% of the stars, so clipping costs
@@ -99,6 +124,7 @@ def measure_session_tie(
     reference_session_id: str,
     reference_levels: Sequence[float],
     session_levels: Sequence[float],
+    matched_count: int | None = None,
 ) -> SessionTieRecord:
     """Find the factor that puts one session on the reference session's scale.
 
@@ -123,6 +149,9 @@ def measure_session_tie(
     session_levels : `Sequence` [`float`]
         The same stars' median normalized flux in this session, in the same
         order. Each value is positive. No units.
+    matched_count : `int`, optional
+        The stars found in both sessions, whether or not they can serve. It
+        only words the reason when none can.
 
     Returns
     -------
@@ -145,7 +174,13 @@ def measure_session_tie(
             reference_session_id=reference_session_id,
             status=TIE_STATUS_UNTIED,
             tie_star_count=0,
-            reason="no star was measured in both this night and the reference night",
+            reason=(
+                f"{matched_count} star(s) were measured in both this night and the reference night, but "
+                "none could serve as a tie star: each had too few points in a night, was saturated, "
+                "too faint, listed as variable or flagged as variable"
+                if matched_count
+                else "no star was measured in both this night and the reference night"
+            ),
         )
 
     kept = log_ratios
@@ -248,8 +283,8 @@ def warn_about_untied_session(record: SessionTieRecord, target_id: str) -> None:
         The target, named in the warning.
     """
     logger.warning(
-        "[%s] Session %s was not tied to the field (reference session %s): %s. Its levels are joined "
-        "unscaled and its change between sessions is not reported as comparable.",
+        "[%s] Session %s was not tied to the field (reference session %s): %s. Its normalized fluxes "
+        "are left out of the joined light curves, and no change between sessions is reported for it.",
         target_id,
         record.session_id,
         record.reference_session_id,

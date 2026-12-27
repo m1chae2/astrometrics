@@ -39,6 +39,7 @@ from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_BACKGROUND_LEVEL,
     FRAME_METRICS,
     FRAME_SATURATED_PIXEL_FRACTION,
+    FRAME_SATURATED_STAR_FRACTION,
     FRAME_SENSOR_TEMPERATURE,
     FRAME_SKY_RATE_E_PER_S_PER_PX,
     FRAME_STAR_ELONGATION,
@@ -834,3 +835,17 @@ def test_dropping_a_metric_does_not_measure_every_frame_again() -> None:
         "The frame metrics changed, so every frame of a library is read and measured again. When a metric "
         "was only dropped, add it to `_DROPPED_METRICS`. When one was added or redefined, change this value."
     )
+
+
+def test_the_share_of_saturated_stars_is_kept_without_a_width(round_frame_path: str) -> None:
+    """It comes from the listed stars, also with no width."""
+    shapes = StarShapes(listed_star_count=8, saturated_star_count=6, reason="too few stars")
+
+    (measurement,) = _by_metric(_run(round_frame_path, star_shapes=shapes))[FRAME_SATURATED_STAR_FRACTION]
+
+    assert (measurement.value, measurement.sample_count) == (0.75, 8)
+
+
+def test_the_new_share_does_not_make_old_frames_be_measured_again() -> None:
+    """The fingerprint a measured frame is stamped with stays the same."""
+    assert frame_metric_set_fingerprint() == "2d548d241f14"

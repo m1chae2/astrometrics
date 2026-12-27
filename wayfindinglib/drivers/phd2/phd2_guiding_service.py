@@ -16,10 +16,20 @@ from collections.abc import Callable
 from typing import Any
 
 from wayfindinglib.drivers.phd2.phd2_client import PHD2Client
-from wayfindinglib.drivers.phd2.phd2_events import parse_guide_step_event, to_history_entry
+from wayfindinglib.drivers.phd2.phd2_events import (
+    GuideState,
+    GuideStateTracker,
+    SettlingSample,
+    parse_guide_step_event,
+    to_history_entry,
+)
 from wayfindinglib.models.session.telemetry import GuidingSample
 
 logger = logging.getLogger(__name__)
+
+_SCALE_MAY_CHANGE = frozenset({"Version", "StartGuiding"})
+"""Events at which the scale is read again, so changed settings count: a new
+connection and a new guiding run."""
 
 
 class PHD2GuidingService:
@@ -37,14 +47,27 @@ class PHD2GuidingService:
         (default 500); oldest entries are dropped once exceeded.
     on_sample : `~collections.abc.Callable`, optional
         Called on the reader thread after each new sample.
+    pixel_scale : `~collections.abc.Callable`, optional
+        Gives the guide camera's scale in arcseconds per pixel, from the
+        equipment settings, or `None`. PHD2 sends errors in pixels and is
+        never asked anything here: reading the guiding sends it nothing.
     """
 
     def __init__(
-        self, client: PHD2Client, history_limit: int = 500, on_sample: Callable[[], None] | None = None
+        self,
+        client: PHD2Client,
+        history_limit: int = 500,
+        on_sample: Callable[[], None] | None = None,
+        pixel_scale: Callable[[], float | None] | None = None,
     ) -> None:
         """Initialize the service without starting the background thread."""
         self._client = client
+        self._state_tracker = GuideStateTracker()
         self._on_sample = on_sample
+        self._read_scale = pixel_scale
+        self._pixel_scale: float | None = None
+        self._scale_was_read = False
+        self._scale_missing_reported = False
         self._samples: deque[GuidingSample] = deque(maxlen=history_limit)
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -57,12 +80,36 @@ class PHD2GuidingService:
     def _run_event_loop(self) -> None:
         """Parse GuideStep events into the sample deque (background thread)."""
         for event in self._client.events(stop_event=self._stop_event):
-            guiding_sample = parse_guide_step_event(event)
+            if not self._scale_was_read or event.get("Event") in _SCALE_MAY_CHANGE:
+                self._scale_was_read = True
+                self._pixel_scale = self._current_pixel_scale()
+            self._state_tracker.observe(event)
+            if self._pixel_scale is None:
+                # An error in pixels is no error in arcseconds: leave it out.
+                continue
+            guiding_sample = parse_guide_step_event(event, self._pixel_scale)
             if guiding_sample is not None:
+                if self._state_tracker.state() == "settling":
+                    guiding_sample = SettlingSample(**guiding_sample.model_dump())
                 with self._lock:
                     self._samples.append(guiding_sample)
                 if self._on_sample is not None:
                     self._on_sample()
+
+    def _current_pixel_scale(self) -> float | None:
+        """Read the guide camera's scale, and say once when nobody knows it.
+
+        Returns
+        -------
+        scale : `float` or `None`
+            Arcseconds per pixel, or `None` without a guide camera and scope
+            in the settings.
+        """
+        scale = None if self._read_scale is None else self._read_scale()
+        if scale is None and not self._scale_missing_reported:
+            self._scale_missing_reported = True
+            logger.warning("The guide camera's pixel scale is not known, so live guiding is not shown.")
+        return scale
 
     def poll_external_telemetry(self) -> None:
         """Ensure the background PHD2 event-reading thread is running.
@@ -129,6 +176,17 @@ class PHD2GuidingService:
         """
         return bool(self._client.is_connected)
 
+    def guiding_state(self) -> GuideState | None:
+        """Say what PHD2 is doing, from its events.
+
+        Returns
+        -------
+        state : `str` or `None`
+            See `GuideStateTracker.state`; `None` also when PHD2 cannot be
+            reached.
+        """
+        return self._state_tracker.state() if self.is_reachable() else None
+
     def stop_guiding(self, timeout_seconds: float = 2.0) -> bool:
         """Tell PHD2 to stop guiding and looping.
 
@@ -149,7 +207,8 @@ class PHD2GuidingService:
         """
         if not self.is_reachable():
             return False
-        self._client.stop_capture(timeout_seconds)
+        with self._client.open_session(timeout_seconds) as session:
+            session.stop_capture(timeout_seconds)
         return True
 
     def stop(self, timeout_seconds: float = 2.0) -> bool:

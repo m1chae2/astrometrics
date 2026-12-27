@@ -11,13 +11,13 @@ program needs these, so they are left out of the public calls.
 from __future__ import annotations
 
 from astrometricslib.arguments import Page, TimeInput
-from wayfindinglib.api.observatory.context import ControlChild
 from wayfindinglib.models.equipment_and_site.focus_model import FocusModel
 from wayfindinglib.models.equipment_and_site.focus_temperature_fit import FocusSource, FocusTemperatureFit
 from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCalibration
 from wayfindinglib.models.session.sky_rate_prediction import SkyRatePrediction
 from wayfindinglib.models.session.telemetry import GuidingSpectrumAnalysis
 from wayfindinglib.models.session.unguided_mount_error import UnguidedMountError
+from wayfindinglib.observatory.control.context import ControlChild
 
 __all__ = ["InternalCalls"]
 
@@ -32,7 +32,7 @@ class InternalCalls(ControlChild):
         This reads them all, for every telescope and camera pairing.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.control_records.query_guider_calibrations
+            wayfindinglib.observatory.control.control_records.query_guider_calibrations
 
         Parameters
         ----------
@@ -46,7 +46,7 @@ class InternalCalls(ControlChild):
         calibrations : `Page` [`GuiderCalibration`]
             The saved records in order of ``calibrated_at``.
         """
-        from wayfindinglib.tasks.control_tasks.control_records import query_guider_calibrations
+        from wayfindinglib.observatory.control.control_records import query_guider_calibrations
 
         return query_guider_calibrations(self._context, limit=limit, offset=offset)
 
@@ -61,7 +61,7 @@ class InternalCalls(ControlChild):
         Nothing is sent to a device.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.control_records.create_guider_calibration
+            wayfindinglib.observatory.control.control_records.create_guider_calibration
 
         Parameters
         ----------
@@ -83,7 +83,7 @@ class InternalCalls(ControlChild):
         or source note is empty or too long, or the id is already saved
         and `force` is false.
         """
-        from wayfindinglib.tasks.control_tasks.control_records import create_guider_calibration
+        from wayfindinglib.observatory.control.control_records import create_guider_calibration
 
         return create_guider_calibration(self._context, calibration, force=force)
 
@@ -94,7 +94,7 @@ class InternalCalls(ControlChild):
         This reads them all, for every telescope and camera pairing.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.control_records.query_focus_models
+            wayfindinglib.observatory.control.control_records.query_focus_models
 
         Parameters
         ----------
@@ -108,7 +108,7 @@ class InternalCalls(ControlChild):
         focus_models : `Page` [`FocusModel`]
             The saved records in order of ``calibrated_at``.
         """
-        from wayfindinglib.tasks.control_tasks.control_records import query_focus_models
+        from wayfindinglib.observatory.control.control_records import query_focus_models
 
         return query_focus_models(self._context, limit=limit, offset=offset)
 
@@ -120,7 +120,7 @@ class InternalCalls(ControlChild):
         record like one fitted here. Nothing is sent to a device.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.control_records.create_focus_model
+            wayfindinglib.observatory.control.control_records.create_focus_model
 
         Parameters
         ----------
@@ -142,7 +142,7 @@ class InternalCalls(ControlChild):
         or source note is empty or too long, or the id is already saved
         and `force` is false.
         """
-        from wayfindinglib.tasks.control_tasks.control_records import create_focus_model
+        from wayfindinglib.observatory.control.control_records import create_focus_model
 
         return create_focus_model(self._context, focus_model, force=force)
 
@@ -155,7 +155,7 @@ class InternalCalls(ControlChild):
         error (use `measure_unguided_error` for that).
 
         Owner:
-            wayfindinglib.tasks.control_tasks.mount_error_tasks.measure_guiding_spectrum
+            wayfindinglib.observatory.performance.guiding.mount_error_tasks.measure_guiding_spectrum
 
         Parameters
         ----------
@@ -171,7 +171,7 @@ class InternalCalls(ControlChild):
             backlash estimate. Its ``message`` says when there were too few
             samples.
         """
-        from wayfindinglib.tasks.control_tasks.mount_error_tasks import measure_guiding_spectrum
+        from wayfindinglib.observatory.performance.guiding.mount_error_tasks import measure_guiding_spectrum
 
         return measure_guiding_spectrum(self._context, night, exclude_nights)
 
@@ -196,7 +196,7 @@ class InternalCalls(ControlChild):
         so they are upper bounds on the mount's own jitter.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.mount_error_tasks.measure_unguided_mount_error
+            wayfindinglib.observatory.performance.guiding.mount_error_tasks.measure_unguided_mount_error
 
         Parameters
         ----------
@@ -214,7 +214,9 @@ class InternalCalls(ControlChild):
             drift and random terms) and ``excluded_nights``. A run too short
             or too sparse for a repeating-error fit says so in its ``notes``.
         """
-        from wayfindinglib.tasks.control_tasks.mount_error_tasks import measure_unguided_mount_error
+        from wayfindinglib.observatory.performance.guiding.mount_error_tasks import (
+            measure_unguided_mount_error,
+        )
 
         return measure_unguided_mount_error(self._context, night, exclude_nights)
 
@@ -229,7 +231,7 @@ class InternalCalls(ControlChild):
         changed. Each filter gets its own offset and all share one slope.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.focus_model_tasks.measure_focus_temperature_coefficient
+            wayfindinglib.observatory.performance.focus.focus_model_tasks.measure_focus_temperature_coefficient
 
         Parameters
         ----------
@@ -252,7 +254,9 @@ class InternalCalls(ControlChild):
         -----
         Raises `InvalidArgumentError` for an unknown `source`.
         """
-        from wayfindinglib.tasks.control_tasks.focus_model_tasks import measure_focus_temperature_coefficient
+        from wayfindinglib.observatory.performance.focus.focus_model_tasks import (
+            measure_focus_temperature_coefficient,
+        )
 
         return measure_focus_temperature_coefficient(self._context, exclude_nights, source)
 
@@ -263,7 +267,7 @@ class InternalCalls(ControlChild):
         limits are worked out with.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.performance_envelope_tasks.get_performance_envelope
+            wayfindinglib.observatory.performance.nights.performance_envelope_tasks.get_performance_envelope
 
         Returns
         -------
@@ -272,7 +276,9 @@ class InternalCalls(ControlChild):
             telescope and camera are chosen, or no star width is measured
             yet.
         """
-        from wayfindinglib.tasks.control_tasks.performance_envelope_tasks import get_performance_envelope
+        from wayfindinglib.observatory.performance.nights.performance_envelope_tasks import (
+            get_performance_envelope,
+        )
 
         envelope = get_performance_envelope(self._context)
         if envelope is None or envelope.value("trailing_limit") is None:
@@ -296,7 +302,7 @@ class InternalCalls(ControlChild):
         not fitted to.
 
         Owner:
-            wayfindinglib.tasks.control_tasks.sky_rate_tasks.predict_sky_rate
+            wayfindinglib.observatory.performance.capture.sky_rate_tasks.predict_sky_rate
 
         Parameters
         ----------
@@ -326,7 +332,7 @@ class InternalCalls(ControlChild):
         Raises `InvalidArgumentError` if `time` cannot be read or the
         declination is outside -90 to 90 degrees.
         """
-        from wayfindinglib.tasks.control_tasks.sky_rate_tasks import predict_sky_rate
+        from wayfindinglib.observatory.performance.capture.sky_rate_tasks import predict_sky_rate
 
         return predict_sky_rate(
             self._context, ra_deg, dec_deg, time=time, filter_name=filter_name, exclude_nights=exclude_nights

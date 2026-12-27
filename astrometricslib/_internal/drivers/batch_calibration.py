@@ -13,7 +13,7 @@ never disagree.
 
 import logging
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from astrometricslib._internal.drivers.calibration_library import (
@@ -40,6 +40,7 @@ __all__ = [
     "FlatBiasChoice",
     "choose_batch_calibration",
     "choose_flat_bias",
+    "choose_for_settings",
     "describe_bias_settings",
     "dominant_exposure",
     "representative_light_binning",
@@ -249,27 +250,93 @@ def choose_batch_calibration(
     """
     first = frames[0].capture
     telescope = frame_telescope_name(frames[0], library.app_config) or UNKNOWN_NAME
-    camera = first.camera or UNKNOWN_NAME
+    exposure = dominant_exposure(frames)
+    # With no light paths (a query that reads no files), the frame records
+    # name the lights, so a flag never says "the 0 light frame(s)".
+    named_paths = light_paths or sorted(frame.path for frame in frames)
+    return choose_for_settings(
+        library,
+        camera=first.camera,
+        telescope=telescope,
+        filter_type=first.filter,
+        gain=first.gain,
+        offset=first.offset,
+        # Take the length most of the batch has, not the first frame's: a
+        # batch can hold a few frames of another length (small exposure groups
+        # are folded into their nearest neighbour).
+        exposure_s=exposure,
+        temperature_c=representative_light_temperature_c(frames),
+        binning=representative_light_binning(frames, light_paths),
+        light_label=(
+            f"the {len(named_paths)} light frame(s) starting with {os.path.basename(named_paths[0])}"
+        ),
+        flag_log_level=flag_log_level,
+    )
+
+
+def choose_for_settings(
+    library: CalibrationLibrary,
+    *,
+    camera: str | None,
+    telescope: str | None,
+    filter_type: Any,
+    gain: int | None,
+    offset: int | None,
+    exposure_s: float,
+    temperature_c: float | None,
+    binning: str,
+    light_label: str,
+    flag_log_level: int = logging.WARNING,
+    note_dark_marks: bool = True,
+) -> BatchCalibration:
+    """Choose the darks, bias and flats for lights taken at given settings.
+
+    This is the one rule for which calibration frames fit. The stacker calls
+    it through `choose_batch_calibration`; a question about pictures not yet
+    taken calls it directly.
+
+    Parameters
+    ----------
+    library : `CalibrationLibrary`
+        The library of calibration frames.
+    camera : `str` or `None`
+        The camera's name.
+    telescope : `str` or `None`
+        The telescope's name, for the flats.
+    filter_type : `Any`
+        The filter.
+    gain, offset : `int` or `None`
+        The camera's settings.
+    exposure_s : `float`
+        The length of one light, in seconds.
+    temperature_c : `float` or `None`
+        The sensor temperature; not judged when `None`.
+    binning : `str`
+        Such as ``"1x1"``.
+    light_label : `str`
+        How the flag sentences name the lights.
+    flag_log_level : `int`, optional
+        The log level of the flag sentences.
+    note_dark_marks : `bool`, optional
+        Also flag darks the defect job marked. Left out darks are left out
+        either way.
+
+    Returns
+    -------
+    choice : `BatchCalibration`
+        The three selections and the settings they were made for.
+    """
+    camera = camera or UNKNOWN_NAME
+    telescope = telescope or UNKNOWN_NAME
     # The library takes a gain of `None` as "any gain, and no flag". Lights
     # whose gain is not known must be flagged, so they get a gain no
     # calibration frame has. An offset that is not known counts as 0, the way
     # the library files a frame with no ``OFFSET`` card.
-    gain = UNKNOWN_GAIN if first.gain is None else first.gain
-    offset = first.offset or 0
-    filter_type = first.filter
-    # Take the length most of the batch has, not the first frame's: a batch
-    # can hold a few frames of another length (small exposure groups are
-    # folded into their nearest neighbour).
-    exposure = dominant_exposure(frames)
-    temperature_c = representative_light_temperature_c(frames)
-    binning = representative_light_binning(frames, light_paths)
-    # With no light paths (a query that reads no files), the frame records
-    # name the lights, so a flag never says "the 0 light frame(s)".
-    named_paths = light_paths or sorted(frame.path for frame in frames)
-    light_label = f"the {len(named_paths)} light frame(s) starting with {os.path.basename(named_paths[0])}"
+    gain = UNKNOWN_GAIN if gain is None else gain
+    offset = offset or 0
     dark = library.select_dark_frames(
         camera=camera,
-        exposure=exposure,
+        exposure=exposure_s,
         iso=gain,
         offset=offset,
         binning=binning,
@@ -279,7 +346,8 @@ def choose_batch_calibration(
     )
     # Darks the defect job marked leave the choice here, so staging and the
     # stack check both skip them, and each mark becomes a flag sentence.
-    dark = library.apply_dark_defect_verdicts(dark)
+    kept = library.apply_dark_defect_verdicts(dark)
+    dark = kept if note_dark_marks else replace(kept, flags=list(dark.flags))
     bias = library.select_bias_frames(
         camera=camera,
         iso=gain,
@@ -305,7 +373,7 @@ def choose_batch_calibration(
         gain=str(gain),
         offset=str(offset),
         binning=binning,
-        exposure_s=exposure,
+        exposure_s=exposure_s,
         temperature_c=temperature_c,
         dark=dark,
         bias=bias,

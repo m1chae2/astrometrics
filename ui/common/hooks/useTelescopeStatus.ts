@@ -61,7 +61,7 @@ export function useTelescopeStatus(): UseTelescopeStatusResult {
         ra: '-',
         dec: '-',
         focuserPosition: 0,
-        filter: '',
+        filter: '-',
         guidingHistory: [],
         alignmentAttempts: [],
         alignmentActive: false,
@@ -82,11 +82,10 @@ export function useTelescopeStatus(): UseTelescopeStatusResult {
         const ra = telescope.ra ?? '-';
         const dec = telescope.dec ?? '-';
         const focPos = telescope.focuserPosition ?? 0;
-        const activeFilter = telescope.filter ?? 'L';
         const guideHist = telescope.guidingHistory ?? [];
 
-        /** Normalizes telemetry values for display. */
-        const normalize = (v?: string): string => {
+        /** Normalizes telemetry values for display. An unknown value reads as a dash, never as a guess. */
+        const normalize = (v?: string | null): string => {
             if (!v) return '-';
             const t = String(v).trim();
             if (!t || /^unknown$/i.test(t)) return '-';
@@ -101,7 +100,7 @@ export function useTelescopeStatus(): UseTelescopeStatusResult {
             ra: normalize(ra),
             dec: normalize(dec),
             focuserPosition: Number(focPos),
-            filter: activeFilter,
+            filter: normalize(telescope.filter),
             guidingHistory: guideHist,
             alignmentAttempts: telescope.alignmentAttempts ?? [],
             alignmentActive: telescope.alignmentActive ?? false,

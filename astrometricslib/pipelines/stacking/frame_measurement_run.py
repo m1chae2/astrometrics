@@ -123,6 +123,7 @@ from astrometricslib.pipelines.shared.quality.frame_measurement import (
 )
 from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_BACKGROUND_LEVEL,
+    FRAME_SATURATED_STAR_FRACTION,
     FRAME_SKY_RATE_E_PER_S_PER_PX,
 )
 from astrometricslib.pipelines.shared.quality.record_measurements import record_measurements
@@ -1070,6 +1071,24 @@ def _keep_sky_glow(frame: FrameRecord, measurements: Sequence[QualityMeasurement
     )
 
 
+def _keep_saturated_stars(frame: FrameRecord, measurements: Sequence[QualityMeasurement]) -> None:
+    """Put the share of saturated stars on the frame's record.
+
+    Parameters
+    ----------
+    frame : `FrameRecord`
+        The frame. A spectral frame is left without it: Siril's list holds no
+        stars there.
+    measurements : `Sequence` [`QualityMeasurement`]
+        The frame's rows.
+    """
+    if frame_is_spectral(frame):
+        return
+    frame.quality.saturated_star_fraction = next(
+        (row.value for row in measurements if row.metric == FRAME_SATURATED_STAR_FRACTION), None
+    )
+
+
 def _save_stamps(save_target: Callable[[], None] | None, notes: list[str]) -> None:
     """Save the frames' stamps, never letting a failure end the run.
 
@@ -1341,6 +1360,7 @@ def _measure_target_frames(
                         _stamp_frame_as_measured(frame, file_state)
                         _keep_star_shape(frame, shapes[frame.path])
                         _keep_sky_glow(frame, measurements)
+                        _keep_saturated_stars(frame, measurements)
                         if frame.capture._started_unix is not None:
                             night_ids.add(observing_night_id(frame.capture._started_unix))
                         unsaved_stamp_count += 1

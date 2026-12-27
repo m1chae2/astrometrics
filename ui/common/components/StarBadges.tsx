@@ -1,13 +1,13 @@
 /**
  * @fileoverview StarBadges: the chips that say what type of star it is (catalog type, type matched from the
- * star's own spectrum) and which repeating brightness pattern was found. The Astronomy Manager's star card and
+ * star's own spectrum), whether a catalog lists it as variable, and which repeating brightness pattern was found. The Astronomy Manager's star card and
  * the FITS viewer's star inspector both show them, so the two screens read the same.
  */
 
 import React from 'react';
 import { Badge } from './Badge';
 import type { BadgeTone } from './Badge';
-import { describePatternBadges, describeStarTypeBadges } from '../utils/starDisplayFormat';
+import { describePatternBadges, describeStarTypeBadges, describeVariableBadges } from '../utils/starDisplayFormat';
 import type { StarBadge } from '../utils/starDisplayFormat';
 import type { Spectrum } from '../types/backendTypes';
 
@@ -22,7 +22,10 @@ const TONE_FOR_KIND: Record<StarBadge['tone'], BadgeTone> = {
 
 export interface StarBadgesProps {
     /** The star's record from `astronomy:get`, or null when it is not known. */
-    star: Pick<Spectrum, 'spectralType' | 'spectroscopy' | 'photometry'> | null | undefined;
+    star: Pick<Spectrum, 'spectralType' | 'spectroscopy' | 'photometry' | 'vsxVariabilityType' | 'gaiaVariableFlag'>
+        | null | undefined;
+    /** Leaves out the "Type: unknown" chip, where a missing type needs no words. */
+    hideUnknownType?: boolean;
 }
 
 /**
@@ -31,10 +34,12 @@ export interface StarBadgesProps {
  * @param props See {@link StarBadgesProps}.
  * @return The chips, or nothing when no star is given.
  */
-export const StarBadges: React.FC<StarBadgesProps> = ({ star }) => {
+export const StarBadges: React.FC<StarBadgesProps> = ({ star, hideUnknownType = false }) => {
     if (!star) return null;
     const chips = [
-        ...describeStarTypeBadges(star.spectralType, star.spectroscopy),
+        ...describeStarTypeBadges(star.spectralType, star.spectroscopy)
+            .filter((chip) => !(hideUnknownType && chip.tone === 'neutral')),
+        ...describeVariableBadges(star),
         ...describePatternBadges(star.photometry),
     ];
     return (

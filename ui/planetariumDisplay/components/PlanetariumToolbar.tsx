@@ -45,6 +45,8 @@ interface Props {
   /** Show telescope pointing crosshair. */
   showTelescope: boolean;
   onToggleTelescope: (value: boolean) => void;
+  /** Moves the view to the telescope. Given only while the telescope is connected. */
+  onFindTelescope?: () => void;
   /** Show mount tracking mechanical risk heatmap overlay. */
   showTrackingRisk?: boolean;
   onToggleTrackingRisk?: (value: boolean) => void;
@@ -89,6 +91,7 @@ export const PlanetariumToolbar: React.FC<Props> = ({
   onToggleConstellations,
   showTelescope,
   onToggleTelescope,
+  onFindTelescope,
   showTrackingRisk = false,
   onToggleTrackingRisk,
   availableSessions = [],
@@ -206,6 +209,10 @@ export const PlanetariumToolbar: React.FC<Props> = ({
           </PopoverMenu>
         )}
       </Popover>
+
+      {onFindTelescope && (
+        <Button size="small" onClick={onFindTelescope}>Find telescope</Button>
+      )}
 
       {/* Night menu — alignment is always active, so this is always shown. */}
       <ToolbarDivider />

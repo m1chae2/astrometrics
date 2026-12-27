@@ -5,14 +5,14 @@ Reached as ``wayfinder.planner.sky``.
 Description: `get_visibility` says where targets and stars are at one moment
 or over a span, and `get_panels` works out the panel centers of a mosaic grid.
 Nothing is stored. Each method is a thin wrapper of one owner function in
-`wayfindinglib.tasks.planning_tasks.sky_answers`.
+`wayfindinglib.observation.planning.sky_answers`.
 """
 
 from astrometricslib import ObservatoryConfiguration, SkyPosition, StellarObject, Target
 from astrometricslib.arguments import TimeInput
 from wayfindinglib.models.planning.framing import MosaicPanel
 from wayfindinglib.models.planning.visibility import HorizonZone, VisibilityReport
-from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
+from wayfindinglib.observation.planning.planning_context import PlanningContext
 
 __all__ = ["PlannerSky"]
 
@@ -53,7 +53,7 @@ class PlannerSky:
         stored.
 
         Owner:
-            wayfindinglib.tasks.planning_tasks.sky_answers.get_visibility
+            wayfindinglib.observation.planning.sky_answers.get_visibility
 
         Parameters
         ----------
@@ -91,7 +91,7 @@ class PlannerSky:
         time cannot be read, a span-only argument comes without ``until``, or
         the span is too long or too crowded.
         """
-        from wayfindinglib.tasks.planning_tasks.sky_answers import get_visibility
+        from wayfindinglib.observation.planning.sky_answers import get_visibility
 
         return get_visibility(
             self._context,
@@ -120,7 +120,7 @@ class PlannerSky:
         Nothing is stored.
 
         Owner:
-            wayfindinglib.tasks.planning_tasks.sky_answers.get_panels
+            wayfindinglib.observation.planning.sky_answers.get_panels
 
         Parameters
         ----------
@@ -146,6 +146,6 @@ class PlannerSky:
         panels : `list` [`MosaicPanel`]
             One panel per grid cell, row by row. Each carries the rotation.
         """
-        from wayfindinglib.tasks.planning_tasks.sky_answers import get_panels
+        from wayfindinglib.observation.planning.sky_answers import get_panels
 
         return get_panels(self._context, center, rows, cols, overlap_pct, rotation_deg, configuration)

@@ -1,0 +1,131 @@
+/*
+ * The Weather panel and its place beside the Image Planner. Only tokens from
+ * ui/common/styles/theme.css are used for colors and font sizes.
+ */
+
+/* The Image Planner and the Weather panel share a line and a height. In a narrow window the
+   Weather panel drops below. */
+.weather-row {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: var(--space-2);
+}
+
+.weather-row > .target-planner__planner {
+    flex: 1000 1 600px;
+    min-width: 0;
+}
+
+.weather-row > .weather-panel {
+    flex: 1 0 340px;
+    min-width: 0;
+}
+
+.weather-panel .panel__content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.weather-strip {
+    position: relative;
+    /* Room around the strip for the outline of the picked target's time. */
+    padding: 3px 0;
+}
+
+.weather-strip__hours {
+    display: flex;
+    height: 30px;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.weather-strip__hour {
+    flex: 1;
+}
+
+.weather-strip__hour--1 { background: var(--cloud-1); }
+.weather-strip__hour--2 { background: var(--cloud-2); }
+.weather-strip__hour--3 { background: var(--cloud-3); }
+.weather-strip__hour--4 { background: var(--cloud-4); }
+.weather-strip__hour--5 { background: var(--cloud-5); }
+
+/* An hour with no value is hatched: neither a clear sky nor a cloudy one. */
+.weather-strip__hour--none {
+    background: repeating-linear-gradient(135deg, transparent 0 4px, var(--grey-light) 4px 6px);
+}
+
+/* The time the picked target's pictures cover, also when it starts or ends inside an hour. */
+.weather-strip__picked {
+    position: absolute;
+    top: 1px;
+    bottom: 1px;
+    box-sizing: border-box;
+    min-width: 4px;
+    border: 2px solid var(--cloud-outline);
+    border-radius: var(--radius-sm);
+}
+
+/* The present time: a thin line over the hours, soft enough not to hide the cloud under it. */
+.weather-strip__now {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    width: 1px;
+    background: var(--plot-red);
+    opacity: 0.8;
+}
+
+/* Each time stands at its place on the strip's axis; the first and last stay inside its ends. */
+.weather-panel__times {
+    position: relative;
+    height: 1lh;
+    color: var(--text-dim);
+    font-size: var(--small-font-size);
+}
+
+.weather-panel__time {
+    position: absolute;
+    white-space: nowrap;
+}
+
+.weather-panel__moon {
+    position: relative;
+    min-height: 26px;
+}
+
+/* On the line of the Moon's words, at the right. */
+.weather-panel__source {
+    position: absolute;
+    right: 0;
+    /* Under the Moon's bar, level with its words. */
+    top: calc(4px + var(--space-1));
+    color: var(--text-light);
+    font-size: var(--small-font-size);
+}
+
+.weather-moon {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    color: var(--text-light);
+    font-size: var(--small-font-size);
+}
+
+.weather-moon__bar {
+    position: relative;
+    height: 4px;
+    border-radius: var(--radius-sm);
+    background: var(--moon-track);
+}
+
+.weather-moon__up {
+    position: absolute;
+    height: 100%;
+    border-radius: var(--radius-sm);
+    background: var(--moon-up);
+}

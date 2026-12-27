@@ -1,44 +1,36 @@
 /**
  * @file ObservationEditor.tsx
- * @description The observation editor: the Image Planner and the Image List work on the one observation
- * picked in the library or in the Execution Queue. The Image Planner has two tabs: Exposures adds rows
- * and Dither edits the dither. The Image List below it shows the exposure rows, with "Add to Tonight" and
- * "Delete Observation" in its header. An observation that has pictures cannot be changed: the planner
- * then says so and offers "Plan Again". Last Image takes the column on the right. With nothing picked,
- * each panel says "Choose an observation or New Observation".
+ * @description The observation editor: the Image Planner works on the one observation
+ * picked in the library or in the Execution Queue. Its title names the target. The first line is for the
+ * whole target: when it is to run, the dither and "Add missing darks". The second is for one set of
+ * pictures: it adds a row, or saves the row whose pencil was pressed. An observation that has pictures
+ * cannot be changed: its rows are then only read.
+ * Last Image, with Image Quality beside it, takes the rest of the column, with Test Image in its head.
+ * With nothing picked, the planner's fields and buttons are off.
  */
-import React, { useEffect, useRef, useState } from 'react';
-import { ImagePlanner } from './ImagePlanner';
-import { ImageList } from './ImageList';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Checkbox } from '../common/components/Checkbox';
+import { ImagePlanner, ImageConfig } from './ImagePlanner';
+import { StartLine } from './StartLine';
 import { DitherSettings } from './DitherSettings';
-import { LastImageViewer } from './LastImageViewer';
+import { ImageRow } from './ImageRow';
 import { PlanItem } from './context/PlanningContext';
+import { ExposureTable } from './ExposureTable';
 import { SectionPanel } from '../common/components/SectionPanel';
-import { ConfirmDialog } from '../common/components/ConfirmDialog';
-import { TabPanel, Tabs, type TabDefinition } from '../common/components/Tabs';
-import { EmptyState } from '../common/components/EmptyState';
 import { InfoButton } from '../common/components/InfoButton';
 import { useCommandAvailability } from '../common/hooks/useCommandAvailability';
+import { useOptionalAstrometrics } from '../common/context/AstrometricsContext';
 import { captureTestFrame } from '../common/services/imaging/captureService';
 import { emitToast } from '../common/utils/emitToast';
-import { DitherConfig, ExposureRequest, FilterType, Observation, ObservatoryCapability } from '../common/types/backendTypes';
+import { DitherConfig, ExposureRequest, FilterType, FrameType, Observation, ObservatoryCapability, ObservationTiming } from '../common/types/backendTypes';
 import { ditherValuesOf, frameTypeFromLabel, isPlanFixed, labelFromFrameType } from './observationModel';
 import { useAvailableFilters } from './hooks/useAvailableFilters';
 import '../common/styles/panels.css';
 import './observationLibrary.css';
 import { Button } from '../common/components/Button';
 
-/** The two views of the Image Planner panel. */
-const PLANNER_TABS: TabDefinition[] = [
-    { id: 'exposures', label: 'Exposures' },
-    { id: 'dither', label: 'Dither' },
-];
-
-/** Prefix of the Image Planner tab and panel element ids. */
-const PLANNER_TABS_ID_PREFIX = 'image-planner';
-
 /** The words shown by each editor panel while nothing is picked. */
-export const NO_OBSERVATION_MESSAGE = 'Choose an observation or New Observation';
+export const NO_OBSERVATION_MESSAGE = 'Select a target';
 
 export interface ObservationEditorProps {
     /** The observation shown, or null when none is picked. */
@@ -47,17 +39,22 @@ export interface ObservationEditorProps {
     onUpdateExposure: (index: number, request: ExposureRequest) => void;
     onRemoveExposure: (index: number) => void;
     onChangeDither: (dither: DitherConfig) => void;
-    /** Called when the user chooses Add to Tonight. */
-    onAddToTonight: (edited: Observation) => void;
-    /** Called when the user chooses Plan Again on an observation that has pictures. */
-    onPlanAgain?: (edited: Observation) => void;
+    /** True when the shown observation is in tonight's queue already. */
+    isTonight?: boolean;
+    /** Replaces all exposure rows, to add or take out the missing darks. */
+    onSetExposures?: (rows: ExposureRequest[]) => void;
+    /** Saves when the observation is to run. */
+    onChangeTiming?: (timing: ObservationTiming, timingAt: string | null) => void;
     /** Text of a refused save (for example a revision conflict), or null. Stays until dismissed. */
     errorMessage?: string | null;
     onDismissError?: () => void;
-    /** Called after the user confirms Delete Observation. Omit to hide it. */
-    onDelete?: (edited: Observation) => void;
+    /** The place of the exposure row loaded into the Image Planner, or null when a new row is made. */
+    editingIndex?: number | null;
+    onEditingIndexChange?: (index: number | null) => void;
     /** Set when the open suggestion was removed by a refresh: the notice text and the save action. */
     removedNotice?: { text: string; onSave: () => void } | null;
+    /** Shown to the right of the Image Planner. */
+    beside?: React.ReactNode;
 }
 
 /**
@@ -67,18 +64,28 @@ export interface ObservationEditorProps {
  */
 export const ObservationEditor: React.FC<ObservationEditorProps> = ({
     edited, onAddExposure, onUpdateExposure, onRemoveExposure, onChangeDither,
-    onAddToTonight, onPlanAgain, errorMessage = null, onDismissError,
-    onDelete, removedNotice = null,
+    onChangeTiming, onSetExposures, isTonight = false, errorMessage = null, onDismissError,
+    editingIndex = null, onEditingIndexChange, removedNotice = null, beside,
 }) => {
-    /** Test image is a device command: greyed while Ekos controls the equipment. */
+    /** Test image is a device command: greyed while another program controls the equipment and while a session runs. */
     const availability = useCommandAvailability();
-    const cameraCommandable = availability.canCommandCapability(ObservatoryCapability.CAPTURE_ORCHESTRATION);
-    const cameraReason = availability.reasonForCapability(ObservatoryCapability.CAPTURE_ORCHESTRATION);
-    /** The Image Planner tab shown: Exposures or Dither. */
-    const [plannerTab, setPlannerTab] = useState('exposures');
-    /** Index of the exposure row being edited in the Image Planner, if any. */
-    const [editingIndex, setEditingIndex] = useState<number | null>(null);
-
+    const isSessionRunning = !!useOptionalAstrometrics()?.session?.controlsLocked;
+    const cameraCommandable = !isSessionRunning
+        && availability.canCommandCapability(ObservatoryCapability.CAPTURE_ORCHESTRATION);
+    const cameraReason = isSessionRunning
+        ? 'A session is running or paused.'
+        : availability.reasonForCapability(ObservatoryCapability.CAPTURE_ORCHESTRATION);
+    const setEditingIndex = (index: number | null) => onEditingIndexChange?.(index);
+    // Escape leaves the row being edited, unless a list or a dialog took the key.
+    useEffect(() => {
+        if (editingIndex === null) return undefined;
+        /** Cancels on Escape. */
+        const handleKey = (event: KeyboardEvent) => {
+            if (event.key === 'Escape' && !event.defaultPrevented) onEditingIndexChange?.(null);
+        };
+        window.addEventListener('keydown', handleKey);
+        return () => window.removeEventListener('keydown', handleKey);
+    }, [editingIndex, onEditingIndexChange]);
     // Lifted state of the Image Planner's inputs.
     const [imgType, setImgType] = useState('Light');
     const [imgCount, setImgCount] = useState(1);
@@ -92,11 +99,6 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
     }, [availableFilters, imgFilter]);
     const [imgDelay, setImgDelay] = useState(0);
 
-    /** True while the Delete confirmation is open. */
-    const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
-    /** The Delete Observation button, so focus can return to it when the dialog is cancelled. */
-    const deleteButtonRef = useRef<HTMLButtonElement>(null);
-
     const requests = edited?.plan?.exposures ?? [];
     const listItems: PlanItem[] = requests.map((request, index) => ({
         id: String(index),
@@ -107,8 +109,25 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
         delay_s: request.delayS ?? 0,
         name: undefined,
     }));
-    const editingItem = editingIndex !== null ? listItems[editingIndex] ?? null : null;
+    // The row and the values below must stay the same objects between draws: the planner fills its fields
+    // again whenever it gets a new one, and the package is read once a minute, which would undo what the user is typing.
+    const editedRow = editingIndex !== null ? listItems[editingIndex] ?? null : null;
+    const editedRowKey = JSON.stringify(editedRow);
+    const editingItem = useMemo<PlanItem | null>(() => JSON.parse(editedRowKey), [editedRowKey]);
+    const plannerValues = useMemo(
+        () => ({ type: imgType, count: imgCount, exposure: imgExposure, filter: imgFilter, delay: imgDelay }),
+        [imgType, imgCount, imgExposure, imgFilter, imgDelay],
+    );
     const dither = ditherValuesOf(edited?.plan?.dither);
+
+    // "Add missing darks": the dark rows the library says are missing, and those that belong to a light row.
+    const lightTimes = new Set(requests.filter((row) => row.frameType === FrameType.LIGHT).map((row) => row.exposureS));
+    const ownDarks = requests.filter((row) => row.frameType === FrameType.DARK);
+    const matchingDarks = ownDarks.filter((row) => lightTimes.has(row.exposureS));
+    const missingDarks = (edited?.missing_calibration ?? []).filter(
+        (row) => row.frameType === FrameType.DARK && !ownDarks.some((own) => own.exposureS === row.exposureS)
+    );
+    const offersDarks = missingDarks.length > 0 || matchingDarks.length > 0;
 
     /** Adds a new row, or replaces the row being edited. */
     const handleAddRow = (type: string, count: number, exposure: number, filter: string, delay: number) => {
@@ -127,51 +146,37 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
         }
     };
 
+    /** The values the planner shows now, a row being edited included. */
+    const shown = useRef<ImageConfig | null>(null);
+    const handleShown = useCallback((values: ImageConfig) => { shown.current = values; }, []);
+
     /** Captures one test frame with the planner's current settings. */
-    const handleTestImage = async (type: string, _count: number, exposure: number, filter: string) => {
-        if (!availability.canCommandCapability(ObservatoryCapability.CAPTURE_ORCHESTRATION)) return;
+    const handleTestImage = async () => {
+        if (!cameraCommandable || !shown.current) return;
+        const { type, exposure, filter } = shown.current;
         if (!edited) {
             emitToast('Choose an observation before capturing a test frame', 'error');
             return;
         }
-        emitToast(`Capturing test frame: ${exposure}s ${filter || ''} ${type}`.replace(/\s+/g, ' '), 'info');
         const jobId = await captureTestFrame({
             targetId: edited.target_id,
             exposureS: exposure,
             imageType: type,
             filterName: filter || undefined,
         });
-        emitToast(
-            jobId ? 'Test frame capture started' : 'Test frame capture failed',
-            jobId ? 'success' : 'error'
-        );
+        // The camera's state and Last Image show that it started; only a failure is said.
+        if (!jobId) emitToast('Test frame capture failed', 'error');
     };
 
-    /** Closes the Delete dialog and puts focus back on the Delete button. */
-    const closeDeleteDialog = () => {
-        setIsConfirmingDelete(false);
-        window.setTimeout(() => deleteButtonRef.current?.focus(), 0);
-    };
-
-    /** Runs the delete after the user confirmed. */
-    const confirmDelete = () => {
-        setIsConfirmingDelete(false);
-        if (edited && onDelete) onDelete(edited);
-    };
-
-    const canAdd = !!edited && requests.length > 0 && !removedNotice;
-    const isFixed = !!edited && isPlanFixed(edited);
+    const hasPictures = !!edited && isPlanFixed(edited);
+    // What was sent to the telescope at the start of a session cannot change.
+    const isSent = !!edited && isTonight && isSessionRunning;
+    const isFixed = hasPictures || isSent;
+    /** The one the telescope is on: it shows its rows and nothing to press. */
+    const isBeingTaken = edited?.status === 'running';
 
     return (
         <div className="target-planner">
-            <ConfirmDialog
-                open={isConfirmingDelete}
-                title="Delete Observation"
-                message={`Delete the observation of ${edited?.target_id ?? ''}? This cannot be undone.`}
-                confirmLabel="Delete"
-                onCancel={closeDeleteDialog}
-                onConfirm={confirmDelete}
-            />
             {errorMessage && (
                 <div className="observation-library__error" role="alert">
                     <span>{errorMessage}</span>
@@ -186,55 +191,31 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
                     </Button>
                 </div>
             )}
-            <div className="target-planner__top-row">
-                <div className="target-planner__left-column">
-                    <SectionPanel
-                        title="Image Planner"
-                        className="target-planner__planner"
-                        headerContent={!cameraCommandable ? <InfoButton label="Why unavailable?" text={cameraReason} /> : undefined}
-                    >
-                        {edited && isFixed && (
-                            <div className="target-planner__fixed">
-                                <span>
-                                    This observation has pictures, so its plan cannot change. To take more of{' '}
-                                    {edited.target_id}, plan it again.
-                                </span>
-                                {onPlanAgain && (
-                                    <Button variant="primary" size="small" onClick={() => onPlanAgain(edited)}>
-                                        Plan Again
-                                    </Button>
-                                )}
-                            </div>
+            <div className="weather-row">
+            <SectionPanel
+                title={edited ? `Image Planner – ${edited.target_id}` : 'Image Planner'}
+                className="target-planner__planner"
+            >
+                        {isSent && !hasPictures && !isBeingTaken && (
+                            <p className="screen-reader-only">A session is running, so the plan cannot change.</p>
                         )}
-                        {!edited && <EmptyState message={NO_OBSERVATION_MESSAGE} />}
-                        {edited && !isFixed && (
-                            <>
-                                <Tabs
-                                    tabs={PLANNER_TABS}
-                                    selectedId={plannerTab}
-                                    onChange={setPlannerTab}
-                                    ariaLabel="Image Planner views"
-                                    idPrefix={PLANNER_TABS_ID_PREFIX}
-                                />
-                                <TabPanel idPrefix={PLANNER_TABS_ID_PREFIX} tabId="exposures" selected={plannerTab === 'exposures'}>
-                                    <ImagePlanner
-                                        onAdd={handleAddRow}
-                                        editingItem={editingItem}
-                                        onCancel={() => setEditingIndex(null)}
-                                        onTestImage={handleTestImage}
-                                        testImageUnavailableReason={cameraCommandable ? null : cameraReason}
-                                        filterOptions={availableFilters}
-                                        values={{ type: imgType, count: imgCount, exposure: imgExposure, filter: imgFilter, delay: imgDelay }}
-                                        onChange={(values) => {
-                                            setImgType(values.type);
-                                            setImgCount(values.count);
-                                            setImgExposure(values.exposure);
-                                            setImgFilter(values.filter);
-                                            setImgDelay(values.delay);
-                                        }}
-                                    />
-                                </TabPanel>
-                                <TabPanel idPrefix={PLANNER_TABS_ID_PREFIX} tabId="dither" selected={plannerTab === 'dither'}>
+                        {edited && isFixed && requests.length > 0 && (
+                            <ExposureTable rows={requests} target={edited.target_id} />
+                        )}
+                        {/* Heard, not shown: the greyed fields say it on screen, and the panel keeps its height. */}
+                        {!edited && <p className="screen-reader-only">{NO_OBSERVATION_MESSAGE}</p>}
+                        {!isFixed && (
+                            // One place for the fields, so what was typed in them stays when nothing is picked.
+                            <fieldset className="image-planner__form" disabled={!edited}>
+                                <div className="image-planner__target">
+                                    {onChangeTiming && !isSessionRunning && (
+                                        <StartLine
+                                            key={edited?.id ?? ''}
+                                            timing={edited?.plan?.timing ?? ObservationTiming.SOONEST}
+                                            timingAt={edited?.plan?.timing_at ?? null}
+                                            onChange={onChangeTiming}
+                                        />
+                                    )}
                                     <DitherSettings
                                         enabled={dither.enabled}
                                         everyN={dither.everyN}
@@ -242,55 +223,58 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
                                         onChange={(enabled, everyNFrames, pixels) =>
                                             onChangeDither({ enabled, everyNFrames, pixels })}
                                     />
-                                </TabPanel>
-                            </>
-                        )}
-                    </SectionPanel>
-                    <SectionPanel
-                        title="Image List"
-                        className="target-planner__image-list"
-                        headerContent={edited ? (
-                            <span className="target-planner__header-actions">
-                                <Button
-                                    variant="primary"
-                                    size="small"
-                                    fit
-                                    disabled={!canAdd}
-                                    onClick={() => onAddToTonight(edited)}
-                                >
-                                    Add to Tonight
-                                </Button>
-                                {onDelete && !isFixed && (
-                                    <Button
-                                        variant="danger"
-                                        size="small"
-                                            fit
-                                        ref={deleteButtonRef}
-                                        onClick={() => setIsConfirmingDelete(true)}
-                                    >
-                                        Delete Observation
-                                    </Button>
-                                )}
-                            </span>
-                        ) : undefined}
-                    >
-                        {edited ? (
-                            <div className="image-list-scroll-container">
-                                <ImageList
-                                    items={listItems}
-                                    onRemove={isFixed ? undefined : (_, itemId) => onRemoveExposure(Number(itemId))}
-                                    onEdit={isFixed ? undefined : (item) => setEditingIndex(Number(item.id))}
+                                    {!isSessionRunning && onSetExposures && offersDarks && (
+                                        <Checkbox
+                                            size="compact"
+                                            label="Add missing darks"
+                                            checked={missingDarks.length === 0}
+                                            onChange={(event) => onSetExposures(event.target.checked
+                                                ? [...requests, ...missingDarks]
+                                                : requests.filter((row) => !matchingDarks.includes(row)))}
+                                        />
+                                    )}
+                                </div>
+                                <ImagePlanner
+                                    onAdd={handleAddRow}
+                                    editingItem={editingItem}
+                                    onCancel={() => setEditingIndex(null)}
+                                    onRemove={() => {
+                                        if (editingIndex === null) return;
+                                        onRemoveExposure(editingIndex);
+                                        setEditingIndex(null);
+                                    }}
+                                    onShown={handleShown}
+                                    filterOptions={availableFilters}
+                                    values={plannerValues}
+                                    onChange={(values) => {
+                                        setImgType(values.type);
+                                        setImgCount(values.count);
+                                        setImgExposure(values.exposure);
+                                        setImgFilter(values.filter);
+                                        setImgDelay(values.delay);
+                                    }}
                                 />
-                            </div>
-                        ) : (
-                            <EmptyState message={NO_OBSERVATION_MESSAGE} />
+                            </fieldset>
                         )}
-                    </SectionPanel>
-                </div>
-                <div className="target-planner__right-column">
-                    <LastImageViewer />
-                </div>
+            </SectionPanel>
+            {beside}
             </div>
+            <ImageRow
+                actions={edited && !isFixed && (
+                    <>
+                        {!cameraCommandable && <InfoButton label="Why unavailable?" text={cameraReason} />}
+                        <Button
+                            size="small"
+                            fit
+                            onClick={handleTestImage}
+                            disabled={!cameraCommandable}
+                            aria-disabled={!cameraCommandable}
+                        >
+                            Test Image
+                        </Button>
+                    </>
+                )}
+            />
         </div>
     );
 };

@@ -77,6 +77,8 @@ runs:
         # names resolve to the native amd64v3 architecture, which is
         # exactly the fallback to 1.9.9 this is working around.
         sudo apt-get install -y indi-bin:amd64 libindi-dev:amd64
+        # The simulated telescope computer is reached over SSH.
+        sudo apt-get install -y openssh-server
 
         # Assert we got INDI 2.x from the PPA rather than Ubuntu universe's
         # 1.9.9. Nothing above fails when apt silently picks the older

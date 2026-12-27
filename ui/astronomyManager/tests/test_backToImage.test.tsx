@@ -62,7 +62,7 @@ describe('StarSummaryCard Back to image after switching stars', () => {
         astronomyData={{ id: 'star-7023', name: 'HD 200775', targetIds: ['NGC 7023'] }}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Back to image' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Image Processing' }));
     const handoffs = peekHandoffs('Image Processing', 'targetSelected');
     expect(handoffs[handoffs.length - 1]?.payload).toEqual({
       targetId: 'NGC 7023', enableAstrometry: true, focusLibraryStarId: 'star-7023', focusStarName: 'HD 200775',

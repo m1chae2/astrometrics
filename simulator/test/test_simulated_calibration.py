@@ -22,7 +22,7 @@ from simulator.simulated_calibration import (
     build_simulated_calibrations,
 )
 from wayfindinglib import Wayfinder
-from wayfindinglib.analytics.guide_pulses import GUIDE_RATE_ARCSEC_PER_S
+from wayfindinglib.drivers.guide_pulses import GUIDE_RATE_ARCSEC_PER_S
 from wayfindinglib.models.equipment_and_site.focus_model import ApproachDirection, FocusModel
 from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCalibration
 from wayfindinglib.models.policy.delegation import (
@@ -116,7 +116,7 @@ def test_capture_focus_and_filter_commands_pass_the_safety_check(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Refused before the records exist, accepted after."""
-    from wayfindinglib.tasks.control_tasks import hardware_operations
+    from wayfindinglib.observatory.control import hardware_operations
 
     wayfinder = _make_wayfinder(tmp_path, monkeypatch)
     context = wayfinder.observatory._context

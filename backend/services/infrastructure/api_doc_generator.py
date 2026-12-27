@@ -12,6 +12,7 @@ import importlib
 import inspect
 import re
 import typing
+from enum import Enum
 from typing import Any
 
 # In-memory cache for generated markdown content to avoid redundant reflection
@@ -146,7 +147,8 @@ def _short_annotation(annotation: Any) -> Any:
 def format_signature(function: Any, hide_private_return: bool = False) -> str:
     """Write a callable's signature with short type names.
 
-    Only the types are shortened; default values are printed as they are.
+    Only the types are shortened; default values are printed as they are, but a
+    member of an enumeration is printed as its value.
 
     Parameters
     ----------
@@ -172,7 +174,10 @@ def format_signature(function: Any, hide_private_return: bool = False) -> str:
     if hide_private_return and "_internal" in str(signature.return_annotation):
         signature = signature.replace(return_annotation=inspect.Signature.empty)
     parameters = [
-        parameter.replace(annotation=_short_annotation(parameter.annotation))
+        parameter.replace(
+            annotation=_short_annotation(parameter.annotation),
+            default=parameter.default.value if isinstance(parameter.default, Enum) else parameter.default,
+        )
         for parameter in signature.parameters.values()
     ]
     return str(
@@ -758,42 +763,6 @@ def generate_user_interface_index() -> str:
         "- **[Window and views](manual/window.md)**: the views of the app and one page for each.",
     ]
     return "\n".join(lines)
-
-
-def get_api_topics() -> list[dict[str, str]]:
-    """Return catalog descriptors for virtual API documentation topics.
-
-    Returns
-    -------
-    topics : `list` of `dict`
-        Topic descriptors compatible with ScriptingService.list_doc_topics().
-    """
-    return [
-        {
-            "id": "api/index",
-            "title": "Python API Reference",
-            "path": "api/index.rst",
-            "category": "API Reference",
-        },
-        {
-            "id": "api/astrometricslib",
-            "title": "Astrometrics Library (astrometricslib)",
-            "path": "api/astrometricslib.rst",
-            "category": "API Reference",
-        },
-        {
-            "id": "api/wayfindinglib",
-            "title": "Wayfinding Library (wayfindinglib)",
-            "path": "api/wayfindinglib.rst",
-            "category": "API Reference",
-        },
-        {
-            "id": "user_interface/index",
-            "title": "Desktop app",
-            "path": "user_interface/index.rst",
-            "category": "Desktop Application",
-        },
-    ]
 
 
 def get_api_topic_content(topic_id: str) -> dict[str, Any] | None:

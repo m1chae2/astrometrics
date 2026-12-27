@@ -176,6 +176,13 @@ if [ "$NODE_MAJOR" -lt 26 ]; then
   exit 1
 fi
 
+# Optional: "Use current location" in Settings asks the computer's location
+# service. Without these the app works and the button is not shown.
+if ! sudo apt-get install -y python3-gi geoclue-2.0; then
+  echo "WARNING: python3-gi and geoclue-2.0 could not be installed, so Settings" >&2
+  echo "cannot ask this computer for its location." >&2
+fi
+
 echo "=== Installing INDI ==="
 if [ "$INDI_FROM_PPA" = "1" ]; then
   # Newer PPA builds have no meta-package called indi-full. They split it

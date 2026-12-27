@@ -1,17 +1,18 @@
 /**
  * @file ImagePlanner.tsx
- * @description The Image Planner panel: choose frame type, count, filter, exposure and delay, add the
- * row to the observation's list, or take one test image. The filter list is the observatory's configured
- * filters, shown by their short names (L, SPEC). Test image is a device command, so the
- * parent can grey it (with a visible reason) while Ekos controls the equipment.
+ * @description The Image Planner's line for one set of pictures: choose frame type, filter, count,
+ * exposure and delay, and add the row to the observation's list. The filter list is the observatory's
+ * configured filters, shown by their short names (L, SPEC). The values on screen are reported to the
+ * parent, which takes a test image with them.
  */
 import React, { useState, useEffect } from 'react';
 import { NumberInput } from '../common/components/NumberInput';
 import { PlanItem } from './context/PlanningContext';
 import { filterLabel } from './observationModel';
+import { EXPOSURE_STEPS_S } from './exposureSteps';
 import { FilterType } from '../common/types/backendTypes';
 import { PopoverSelect } from '../common/components/PopoverSelect';
-import { ControlColumn, ParameterRow } from '../common/components/ControlLayoutComponents';
+import { ParameterRow } from '../common/components/ControlLayoutComponents';
 import '../common/styles/panels.css';
 import { Button } from '../common/components/Button';
 
@@ -30,17 +31,18 @@ interface ImagePlannerProps {
     onAdd: (type: string, count: number, exposure: number, filter: string, delay: number) => void;
     editingItem?: PlanItem | null;
     onCancel?: () => void;
-    onTestImage?: (type: string, count: number, exposure: number, filter: string, delay: number) => void;
+    /** Takes the row being edited out. */
+    onRemove?: () => void;
     // Controlled props
     values?: ImageConfig;
     onChange?: (values: ImageConfig) => void;
-    /** Why Test image is unavailable (the panel header explains it), or null when it may run. Omit for always available. */
-    testImageUnavailableReason?: string | null;
     /**
      * The observatory's filters as the library names them (`system:filters`), such as "Luminance" or
      * "Star Analyzer 200". Each is shown by its short name. Empty shows only "None" and a hint.
      */
     filterOptions?: string[];
+    /** Called with the values on screen whenever they change. */
+    onShown?: (values: ImageConfig) => void;
 }
 
 /**
@@ -52,11 +54,11 @@ export const ImagePlanner: React.FC<ImagePlannerProps> = ({
     onAdd,
     editingItem,
     onCancel,
-    onTestImage,
+    onRemove,
     values,
     onChange,
-    testImageUnavailableReason = null,
     filterOptions = [],
+    onShown,
 }) => {
     // Local state for independent usage or edit mode
     const [localType, setLocalType] = useState('Light');
@@ -131,107 +133,72 @@ export const ImagePlanner: React.FC<ImagePlannerProps> = ({
         }
     };
 
+    useEffect(() => {
+        onShown?.({ type, count, exposure, filter, delay });
+    }, [onShown, type, count, exposure, filter, delay]);
+
     const handleAdd = () => {
         onAdd(type, count, exposure, filter, delay);
     };
 
-    const handleTest = () => {
-        if (onTestImage && !testImageUnavailableReason) {
-            onTestImage(type, count, exposure, filter, delay);
-        }
-    };
-
     return (
         <div className="image-planner">
-            <ControlColumn>
-                <ParameterRow label="Type">
+            <div className="image-planner__fields">
+                <ParameterRow label="Type" stacked className="image-planner__select">
                     <PopoverSelect
                         label="Type"
                         options={FRAME_TYPE_OPTIONS}
                         selectedId={type}
                         onSelect={(id) => update({ type: id ?? 'Light' })}
+                        fill
                     />
                 </ParameterRow>
-
-                <div className="image-planner__grid">
-                    <ParameterRow label="Count">
-                        <NumberInput
-                            width="short"
-                            min="1"
-                            value={count}
-                            onChange={(e) => update({ count: parseInt(e.target.value) || 0 })}
-                        />
-                    </ParameterRow>
-
-                    <ParameterRow label="Filter">
-                        <PopoverSelect
-                            label="Filter"
-                            options={shownFilters.map((value) => ({ id: value, label: filterLabel(value) }))}
-                            selectedId={filter}
-                            onSelect={(id) => update({ filter: id ?? filter })}
-                        />
-                    </ParameterRow>
-
-                    <ParameterRow label="Exposure">
-                        <NumberInput
-                            width="short"
-                            min="0.0"
-                            step="0.1"
-                            value={exposure}
-                            onChange={(e) => update({ exposure: parseFloat(e.target.value) || 0 })}
-                        />
-                    </ParameterRow>
-
-                    <ParameterRow label="Delay">
-                        <NumberInput
-                            width="short"
-                            min="0"
-                            value={delay}
-                            onChange={(e) => update({ delay: parseInt(e.target.value) || 0 })}
-                        />
-                    </ParameterRow>
+                <ParameterRow label="Filter" stacked className="image-planner__select">
+                    <PopoverSelect
+                        label="Filter"
+                        options={shownFilters.map((value) => ({ id: value, label: filterLabel(value) }))}
+                        selectedId={filter}
+                        onSelect={(id) => update({ filter: id ?? filter })}
+                        fill
+                    />
+                </ParameterRow>
+                <ParameterRow label="Count" stacked>
+                    <NumberInput
+                        width="short"
+                        min="1"
+                        value={count}
+                        onChange={(e) => update({ count: parseInt(e.target.value) || 0 })}
+                    />
+                </ParameterRow>
+                <ParameterRow label="Exposure (s)" stacked>
+                    <NumberInput
+                        width="short"
+                        min="0.0"
+                        steps={EXPOSURE_STEPS_S}
+                        value={exposure}
+                        onChange={(e) => update({ exposure: parseFloat(e.target.value) || 0 })}
+                    />
+                </ParameterRow>
+                <ParameterRow label="Delay (s)" stacked>
+                    <NumberInput
+                        width="short"
+                        min="0"
+                        value={delay}
+                        onChange={(e) => update({ delay: parseInt(e.target.value) || 0 })}
+                    />
+                </ParameterRow>
+                <div className="image-planner__buttons">
+                    <Button variant="primary" size={isEditing ? 'small' : 'regular'} fit onClick={handleAdd}>
+                        {isEditing ? 'Save' : 'Add to List'}
+                    </Button>
+                    {/* Small, so the three stay on the fields' line. */}
+                    {isEditing && onRemove && <Button size="small" fit onClick={onRemove}>Remove</Button>}
+                    {isEditing && <Button size="small" fit onClick={onCancel}>Cancel</Button>}
                 </div>
-            </ControlColumn>
+            </div>
             {filterOptions.length === 0 && (
                 <p className="image-planner__hint">No filters set. Add them in Settings, Observatory, Filters.</p>
             )}
-
-            <div className="image-planner__actions">
-                {isEditing ? (
-                    <>
-                        <Button
-                            className="image-planner__action-fill"
-                            onClick={handleAdd}
-                        >
-                            Update
-                        </Button>
-                        <Button
-                            variant="danger"
-                            className="image-planner__action-fill"
-                            onClick={onCancel}
-                        >
-                            Cancel
-                        </Button>
-                    </>
-                ) : (
-                    <Button
-                        fullWidth
-                        onClick={handleAdd}
-                    >
-                        Add to List
-                    </Button>
-                )}
-
-                <Button
-                    variant="secondary"
-                    fullWidth
-                    onClick={handleTest}
-                    disabled={!!testImageUnavailableReason}
-                    aria-disabled={!!testImageUnavailableReason}
-                >
-                    Test Image
-                </Button>
-            </div>
-        </div >
+        </div>
     );
 };

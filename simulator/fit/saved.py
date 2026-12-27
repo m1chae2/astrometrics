@@ -22,6 +22,7 @@ import json
 import os
 import sys
 import time
+import tomllib
 from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -32,7 +33,7 @@ from simulator.fit.measurements import SKY_RATE_STEP, Candidate, Measurements
 if TYPE_CHECKING:
     from simulator.real_folders import RealFolders
 
-__all__ = ["SAVED_FILE_NAME", "read_saved", "source_key", "write_saved"]
+__all__ = ["SAVED_FILE_NAME", "equipment_key", "read_saved", "source_key", "write_saved"]
 
 #: The file name, inside the simulator's folder.
 SAVED_FILE_NAME = "fit_measurements.json"
@@ -106,6 +107,30 @@ def source_key(real: RealFolders, now: float | None = None, repository: Path = R
     for path in (real.config_file, repository / LOCK_FILE):
         digest.update(path.read_bytes() if path.is_file() else b"missing")
     return digest.hexdigest()
+
+
+def equipment_key(real: RealFolders) -> str:
+    """Give a short text that changes when the equipment settings do.
+
+    Parameters
+    ----------
+    real : `~simulator.real_folders.RealFolders`
+        The user's real folders; only the settings file is read.
+
+    Returns
+    -------
+    key : `str`
+        A digest of the settings file's ``Observatory`` sections. Of the
+        whole file when it cannot be read as settings.
+    """
+    text = real.config_file.read_bytes() if real.config_file.is_file() else b""
+    try:
+        sections = tomllib.loads(text.decode("utf-8"))
+        chosen = {name: value for name, value in sections.items() if name.startswith("Observatory")}
+        text = json.dumps(chosen, sort_keys=True, default=str).encode()
+    except UnicodeDecodeError, tomllib.TOMLDecodeError:
+        pass
+    return hashlib.sha256(text).hexdigest()
 
 
 def write_saved(root: Path, key: str, saved: dict[str, Measurements], now: float | None = None) -> None:

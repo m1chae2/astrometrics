@@ -3,14 +3,15 @@
 Description: `SimulatedObservatory` gives the app a telescope that is "on"
 without a telescope. It owns these pieces, all on this computer:
 
-* an INDI server (``indiserver``) with the INDI simulators, on a free port;
+* an INDI server (``indiserver``) with the INDI simulators, on a free port, and
+  the real mount's driver on simulated motors (`mount_driver`);
 * the guider on a free port: the real PHD2 (`phd2_launch`) for the interactive
   simulation mode, or the stand-in PHD2 (`mock_phd2`) for the TPM runs and the
   replay. If the real PHD2 is not installed, or does not start,
   the stand-in plays it and the world reports a note (a status, not an error);
 * a folder that plays the telescope computer (``<root>/standin/home``) and an
-  ``ssh`` stand-in (`standin_ssh.sh`) that the app's transfer code reaches by
-  PATH;
+  SSH server on 127.0.0.1 that gives the app access to it (`telescope_ssh`),
+  as to the real one;
 * the exposure driver (`exposure_driver`) for the "simulated sky" kind, or the
   replay driver (`replay_driver`) for the "replay" kind.
 
@@ -57,8 +58,21 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from simulator import library_copy, observatory_guard, phd2_launch
+from simulator import (
+    ekos_options,
+    kstars_launch,
+    library_copy,
+    mount_driver,
+    observatory_guard,
+    phd2_calibration,
+    phd2_launch,
+    telescope_ssh,
+    trouble,
+)
+from simulator.device_settings import load_world_settings
 from simulator.errors import SimulationUnavailableError, SimulatorStartStoppedError
+from simulator.exposure_driver import site_from_world
+from simulator.fit.measurements import meridian_ra_degrees
 from simulator.settings import (
     FALLBACK_TELESCOPE_KEYS,
     SIMULATED_LAUNCH_SETTINGS,
@@ -73,6 +87,8 @@ from simulator.settings import (
 
 logger = logging.getLogger(__name__)
 
+#: The guide telescope's aperture when the settings do not name one.
+DEFAULT_GUIDE_APERTURE_MM = 32.0
 #: The programs the INDI side needs.
 REQUIRED_PROGRAMS = (
     "indiserver",
@@ -117,8 +133,10 @@ INDI_SOCKET_NAME_LIMIT = 100
 GUIDE_LOG_FIXTURE = Path(__file__).resolve().parent / "guide_log_sample.txt"
 #: The supervisor, run by path: it needs only the standard library.
 SUPERVISOR_SCRIPT = Path(__file__).resolve().parent / "supervisor.py"
-#: The ssh stand-in script.
-STANDIN_SSH_SCRIPT = Path(__file__).resolve().parent / "standin_ssh.sh"
+#: The ``ssh`` of a world with no telescope: it refuses every connection.
+REFUSING_SSH_SCRIPT = Path(__file__).resolve().parent / "refusing_ssh.sh"
+#: Stands in front of the star catalog, so the main camera draws faint stars.
+STANDIN_GSC_SCRIPT = Path(__file__).resolve().parent / "standin_gsc.sh"
 #: The target the simulated sky points at (the exposure driver default).
 SIMULATED_TARGET_NAME = "M 13"
 SIMULATED_TARGET_RA_HOURS = 16.695
@@ -231,7 +249,8 @@ def missing_programs(include_overlay: bool = True) -> list[str]:
     """
     # ss is the connection guard's only eyes; without it the guard cannot work.
     names = (*REQUIRED_PROGRAMS, "ss", *(library_copy.OVERLAY_PROGRAMS if include_overlay else ()))
-    return [name for name in names if shutil.which(name) is None]
+    missing = [name for name in names if shutil.which(name) is None]
+    return missing + telescope_ssh.missing_ssh_programs()
 
 
 def unavailable_reason(include_overlay: bool = True) -> str | None:
@@ -271,13 +290,9 @@ def offline_environment(root: Path) -> dict[str, str]:
     Returns
     -------
     variables : `dict` [`str`, `str`]
-        ``PATH`` with the stand-in first, and ``ASTROMETRICS_STANDIN_SSH_MODE``
-        set to ``refuse``.
+        ``PATH`` with the stand-in first.
     """
-    return {
-        "PATH": f"{root / 'standin' / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}",
-        "ASTROMETRICS_STANDIN_SSH_MODE": "refuse",
-    }
+    return {"PATH": f"{root / 'standin' / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"}
 
 
 def indi_socket_name(root: Path) -> str:
@@ -396,7 +411,7 @@ def indiserver_environment(root: Path, environ: Mapping[str, str] | None = None)
     return variables
 
 
-def indiserver_command(root: Path, port: int) -> list[str]:
+def indiserver_command(root: Path, port: int, mount_program: Path | None = None) -> list[str]:
     """Give the command that starts the world's INDI server.
 
     Parameters
@@ -405,6 +420,10 @@ def indiserver_command(root: Path, port: int) -> list[str]:
         The simulator's root folder.
     port : `int`
         The TCP port the server listens on.
+    mount_program : `pathlib.Path`, optional
+        The program that starts the real mount's driver
+        (`simulator.mount_driver`), used in place of INDI's telescope
+        simulator.
 
     Returns
     -------
@@ -417,11 +436,14 @@ def indiserver_command(root: Path, port: int) -> list[str]:
     this computer only. It runs only while the world does, and it serves
     only simulators.
     """
-    return ["indiserver", "-p", str(port), "-u", indi_socket_name(root), *INDI_DRIVERS]
+    mount = INDI_DRIVERS[0] if mount_program is None else str(mount_program)
+    return ["indiserver", "-p", str(port), "-u", indi_socket_name(root), mount, *INDI_DRIVERS[1:]]
 
 
 def _make_folders(root: Path) -> None:
-    """Make the folders every world needs and link the ``ssh`` stand-in.
+    """Make the folders every world needs, with an ``ssh`` that refuses.
+
+    A simulated telescope replaces that ``ssh`` when its server starts.
 
     Parameters
     ----------
@@ -434,7 +456,11 @@ def _make_folders(root: Path) -> None:
     bin_directory.mkdir(parents=True, exist_ok=True)
     link = bin_directory / "ssh"
     link.unlink(missing_ok=True)
-    link.symlink_to(STANDIN_SSH_SCRIPT)
+    link.symlink_to(REFUSING_SSH_SCRIPT)
+    catalog = bin_directory / STAR_CATALOG_PROGRAM
+    catalog.unlink(missing_ok=True)
+    if shutil.which(STAR_CATALOG_PROGRAM) is not None:
+        catalog.symlink_to(STANDIN_GSC_SCRIPT)
     (root / "library" / "frames").mkdir(parents=True, exist_ok=True)
     (root / "wayfinding").mkdir(parents=True, exist_ok=True)
 
@@ -638,6 +664,10 @@ class SimulatedObservatory:
         (``--capture app``), and `start` empties the stand-in picture and
         staging folders first, so the session starts like a new night.
         `False` (default, the TPM harness) keeps the driver's own loop.
+    kstars : `bool`, optional
+        `True` starts KStars too, as it is open at the telescope
+        (`simulator.kstars_launch`). When it cannot run, only the log says so.
+        Default `False`.
     """
 
     def __init__(
@@ -660,10 +690,14 @@ class SimulatedObservatory:
         backend_port: int | None = None,
         fitted_settings_path: Path | None = None,
         capture_by_app: bool = False,
+        kstars: bool = False,
     ) -> None:
         """Keep the settings; nothing runs yet."""
         self.root = root
         self.capture_by_app = capture_by_app
+        self.kstars = kstars
+        #: The home folder whose KStars is used. A test gives another one.
+        self.kstars_home = Path.home()
         self.kind = kind
         self.indi_port = indi_port
         self.phd2_port = phd2_port
@@ -682,9 +716,14 @@ class SimulatedObservatory:
         self.fitted_settings_path = fitted_settings_path
         #: The PHD2 that runs, once started (`None` while the stand-in plays).
         self.phd2: phd2_launch.Phd2Instance | None = None
+        #: The program that runs the real mount's driver (`None` while INDI's
+        #: telescope simulator plays the mount).
+        self.mount_program: Path | None = None
         #: Statuses about parts that are missing or replaced; not errors.
         self.notes: list[str] = []
         self.sky_target_name = SIMULATED_TARGET_NAME
+        self.start_ra_hours = SIMULATED_TARGET_RA_HOURS
+        self.start_dec_degrees = SIMULATED_TARGET_DEC_DEGREES
         self.copy_report: dict = {}
         self.standin_home = standin_home(root)
         self.config_path = root / "astrometrics.config.toml"
@@ -698,7 +737,7 @@ class SimulatedObservatory:
 
     @property
     def bin_directory(self) -> Path:
-        """The folder whose ``ssh`` is the stand-in; put it first on PATH."""
+        """The folder with the world's own ``ssh``; put it first on PATH."""
         return self.root / "standin" / "bin"
 
     def environment(self) -> dict[str, str]:
@@ -707,13 +746,9 @@ class SimulatedObservatory:
         Returns
         -------
         variables : `dict` [`str`, `str`]
-            ``PATH`` with the ssh stand-in first, and
-            ``ASTROMETRICS_STANDIN_HOME``.
+            ``PATH`` with the world's ``ssh`` first.
         """
-        return {
-            "PATH": f"{self.bin_directory}{os.pathsep}{os.environ.get('PATH', '')}",
-            "ASTROMETRICS_STANDIN_HOME": str(self.standin_home),
-        }
+        return {"PATH": f"{self.bin_directory}{os.pathsep}{os.environ.get('PATH', '')}"}
 
     def prepare(self) -> None:
         """Make the folders and the settings file, and run the safety checks.
@@ -881,7 +916,12 @@ class SimulatedObservatory:
             if self.is_ready():
                 return
             with self._lock:
-                dead = [name for name, process in self._processes.items() if process.poll() is not None]
+                # Without KStars the telescope still works; no night can start.
+                dead = [
+                    name
+                    for name, process in self._processes.items()
+                    if name != "kstars" and process.poll() is not None
+                ]
             if dead:
                 raise SimulationUnavailableError(f"The simulator process {', '.join(dead)} ended early.")
             time.sleep(0.1)
@@ -894,6 +934,7 @@ class SimulatedObservatory:
         log_name: str | None = None,
         extra_environment: Mapping[str, str] | None = None,
         unset_environment: Iterable[str] = (),
+        folder: Path | None = None,
     ) -> None:
         """Start one stand-in under the supervisor.
 
@@ -909,6 +950,8 @@ class SimulatedObservatory:
             Variables for this process only (the INDI server's own ``HOME``).
         unset_environment : `~collections.abc.Iterable` [`str`], optional
             Variables this process must not inherit.
+        folder : `pathlib.Path`, optional
+            The folder it runs in. Default: the repository.
         """
         logs = self.root / "logs"
         logs.mkdir(parents=True, exist_ok=True)
@@ -927,7 +970,7 @@ class SimulatedObservatory:
             stdout=log_file,
             stderr=subprocess.STDOUT,
             env=environment,
-            cwd=repository,
+            cwd=folder or repository,
         )
         log_file.close()
         self._processes[name] = process
@@ -983,16 +1026,13 @@ class SimulatedObservatory:
         if self.capture_by_app:
             self.start_fresh_night()
         if self.kind is SimulationKind.SIMULATED_SKY:
-            # The app files frames under the library target nearest the mount.
-            self.sky_target_name = (
-                library_copy.nearest_target_name(
-                    self.root, SIMULATED_TARGET_RA_HOURS, SIMULATED_TARGET_DEC_DEGREES
-                )
-                or SIMULATED_TARGET_NAME
-            )
+            self._choose_start_target()
+        self._start_ssh_server()
+        if self.kind is SimulationKind.SIMULATED_SKY:
+            self._start_mount()
         self._launch(
             "indiserver",
-            indiserver_command(self.root, self.indi_port),
+            indiserver_command(self.root, self.indi_port, self.mount_program),
             "indiserver.log",
             indiserver_environment(self.root),
         )
@@ -1018,6 +1058,10 @@ class SimulatedObservatory:
                 phd2_command += ["--log", str(GUIDE_LOG_FIXTURE), "--stats", str(stats / "phd2_stats.json")]
             self._launch("phd2", phd2_command, "mock_phd2.log")
         self._wait_listening((self.indi_port, self.phd2_port))
+        if self.kstars:
+            reason = self._start_kstars()
+            if reason is not None:
+                logger.warning("KStars was not started: %s. A night cannot start.", reason)
         if self.kind is SimulationKind.REPLAY:
             self._launch(
                 "driver",
@@ -1042,14 +1086,83 @@ class SimulatedObservatory:
                     "--stats", str(stats / "driver_stats.json"),
                     "--exposure-seconds", str(self.exposure_s),
                     "--target", self.sky_target_name,
-                    "--ra-hours", str(SIMULATED_TARGET_RA_HOURS),
-                    "--dec-degrees", str(SIMULATED_TARGET_DEC_DEGREES),
+                    "--ra-hours", str(self.start_ra_hours),
+                    "--dec-degrees", str(self.start_dec_degrees),
                     "--config", str(self.config_path),
                     "--capture", "app" if self.capture_by_app else "driver",
                     *self._driver_optional_arguments(),
                 ],
                 "driver.log",
             )  # fmt: skip
+
+    def _start_mount(self) -> None:
+        """Start the motors for the real mount's driver, when it can run.
+
+        Raises
+        ------
+        SimulationUnavailableError
+            If the faults to turn on cannot be read.
+        """
+        try:
+            faults = trouble.Trouble.from_environment()
+        except ValueError as error:
+            raise SimulationUnavailableError(f"{trouble.TROUBLE_VARIABLE}: {error}") from error
+        program = self.bin_directory / mount_driver.REAL_MOUNT_DRIVER
+        is_wanted = mount_driver.is_wanted()
+        reason = mount_driver.prepare(self.root, program) if is_wanted else None
+        if reason is not None:
+            self.notes.append(f"{mount_driver.MOUNT_FALLBACK_NOTE} ({reason})")
+            logger.warning("%s: %s.", mount_driver.MOUNT_FALLBACK_NOTE, reason)
+        if reason is not None or not is_wanted:
+            if faults.moves_the_aim:
+                self.notes.append(f"The mount faults in {trouble.TROUBLE_VARIABLE} need the real driver")
+            return
+        port = mount_driver.motor_port(self.root)
+        port.unlink(missing_ok=True)
+        self._launch("motors", mount_driver.motor_command(self.root, sys.executable))
+        deadline = time.time() + LISTEN_WAIT_SECONDS
+        while not port.exists():
+            if time.time() > deadline:
+                raise SimulationUnavailableError("The simulated mount motors did not start.")
+            time.sleep(0.05)
+        self.mount_program = program
+
+    @property
+    def mount_device(self) -> str:
+        """The INDI name of the mount."""
+        return phd2_launch.MOUNT_DEVICE if self.mount_program is None else mount_driver.REAL_MOUNT
+
+    def _start_ssh_server(self) -> None:
+        """Start the SSH server of the simulated telescope computer.
+
+        It gets new keys each time. The app's ``ssh`` then reaches it, and
+        nothing else (see `simulator.telescope_ssh`).
+        """
+        port = choose_free_port()
+        bus_address = os.environ.get("DBUS_SESSION_BUS_ADDRESS") or f"unix:path=/run/user/{os.getuid()}/bus"
+        telescope_ssh.write_server(self.root, self.standin_home, port, self.phd2_port, bus_address)
+        telescope_ssh.link_ekos_folders(self.standin_home, self.kstars_home)
+        self._launch("ssh", telescope_ssh.server_command(self.root), "telescope_ssh.log")
+        self._wait_listening((port,))
+        telescope_ssh.write_client(self.root, port, self.bin_directory / "ssh")
+
+    def _choose_start_target(self) -> None:
+        """Start on a library target that is up (`library_copy.start_target`).
+
+        Without one, the mount points at the default position, and frames are
+        filed under the library target nearest it.
+        """
+        latitude, longitude, _ = site_from_world(load_world_settings(self.config_path))
+        meridian_hours = meridian_ra_degrees(time.time(), longitude) / 15.0
+        found = library_copy.start_target(self.root, latitude, meridian_hours)
+        if found is not None:
+            self.sky_target_name, self.start_ra_hours, self.start_dec_degrees = found
+            return
+        # The app files frames under the library target nearest the mount.
+        self.sky_target_name = (
+            library_copy.nearest_target_name(self.root, self.start_ra_hours, self.start_dec_degrees)
+            or SIMULATED_TARGET_NAME
+        )
 
     def start_fresh_night(self) -> None:
         """Empty the stand-in picture folder and the camera's staging folder.
@@ -1092,6 +1205,8 @@ class SimulatedObservatory:
             ``--fitted-settings`` when the fit wrote its file.
         """
         arguments: list[str] = []
+        if self.mount_program is not None:
+            arguments += ["--mount-root", str(self.root)]
         guide_log = self._driver_guide_log()
         if guide_log is not None:
             arguments += ["--guide-log", str(guide_log)]
@@ -1139,22 +1254,41 @@ class SimulatedObservatory:
             pass
         return focal_length, pixel_size
 
-    def _guide_rate_arcsec_per_sec(self) -> float:
-        """Give the right ascension guide rate of the simulated mount.
+    def _guide_rates_arcsec_per_sec(self) -> tuple[float, float]:
+        """Give the guide speeds of the simulated mount.
 
         Returns
         -------
-        rate : `float`
-            The fitted ``GUIDE_RATE_WE`` (a fraction of 15 arcseconds per
-            second) times 15 when the fit wrote its file, else the mount
-            simulator's default of 7.5.
+        ra_rate, dec_rate : `float`
+            The fitted ``GUIDE_RATE_WE`` and ``GUIDE_RATE_NS`` (fractions of
+            15 arcseconds per second) times 15 when the fit wrote its file,
+            else the mount simulator's default of 7.5.
         """
         fraction = None
-        if self.fitted_settings_path is not None:
+        # The fitted speeds are set only on INDI's simulator. The real driver
+        # keeps its own, 0.5, as at the telescope.
+        if self.fitted_settings_path is not None and self.mount_program is None:
             from simulator.fit.results import fitted_guide_rate_fraction
 
             fraction = fitted_guide_rate_fraction(self.fitted_settings_path)
-        return float((fraction or {}).get("GUIDE_RATE_WE", 0.5)) * phd2_launch.SIDEREAL_ARCSEC_PER_SEC
+        ra, dec = (
+            float((fraction or {}).get(element, 0.5)) * phd2_launch.SIDEREAL_ARCSEC_PER_SEC
+            for element in ("GUIDE_RATE_WE", "GUIDE_RATE_NS")
+        )
+        return ra, dec
+
+    def _start_pier_side(self) -> int:
+        """Give the side of the pier the mount will be on when guiding starts.
+
+        Returns
+        -------
+        pier_side : `int`
+            PHD2's number for the side, for the start position, the site's
+            longitude and the time now.
+        """
+        _, longitude, _ = site_from_world(load_world_settings(self.config_path))
+        meridian_hours = meridian_ra_degrees(time.time(), longitude) / 15.0
+        return phd2_calibration.pier_side_at(self.start_ra_hours, meridian_hours)
 
     def _start_real_phd2(self) -> str | None:
         """Write PHD2's profile and start the real PHD2 in the world.
@@ -1179,6 +1313,19 @@ class SimulatedObservatory:
         if not phd2_launch.choose_instance(candidates=[instance]) == instance:
             return f"PHD2's ports for instance {instance} are in use"
         focal_length, pixel_size = self._guide_optics()
+        ra_rate, dec_rate = self._guide_rates_arcsec_per_sec()
+        # Before the new profile replaces the old one.
+        phd2_calibration.keep_finished_calibration(self.standin_home, self.root)
+        calibration = phd2_calibration.restorable_calibration_lines(
+            self.root,
+            focal_length,
+            pixel_size,
+            ra_rate,
+            dec_rate,
+            phd2_launch.GUIDE_CAMERA_DEVICE,
+            self.mount_device,
+            self._start_pier_side(),
+        )
         try:
             record = phd2_launch.write_profile(
                 self.standin_home,
@@ -1188,8 +1335,11 @@ class SimulatedObservatory:
                 self.controller_settings,
                 focal_length,
                 pixel_size,
-                self._guide_rate_arcsec_per_sec(),
-                SIMULATED_TARGET_DEC_DEGREES,
+                # PHD2's step calculator takes the faster axis.
+                max(ra_rate, dec_rate),
+                self.start_dec_degrees,
+                calibration,
+                self.mount_device,
             )
         except ValueError as error:
             return str(error)
@@ -1220,6 +1370,102 @@ class SimulatedObservatory:
             except subprocess.TimeoutExpired:
                 process.kill()
         return "PHD2 did not open its port (see logs/phd2.log)"
+
+    def _launch_kstars(self) -> subprocess.Popen:
+        """Start KStars with the settings as they are.
+
+        Returns
+        -------
+        process : `subprocess.Popen`
+            Its supervisor.
+        """
+        self._launch(
+            "kstars",
+            kstars_launch.kstars_command(self.root),
+            "kstars.log",
+            kstars_launch.kstars_environment(self.kstars_home),
+            kstars_launch.UNSET_VARIABLES,
+            # Its crash reporter writes where it is started.
+            self.root,
+        )
+        return self._processes["kstars"]
+
+    def _end_kstars(self) -> None:
+        """End KStars, and what it left, before the simulator ends."""
+        process = self._processes.pop("kstars", None)
+        if process is None:
+            return
+        process.terminate()
+        try:
+            process.wait(timeout=10.0)
+        except subprocess.TimeoutExpired:
+            process.kill()
+
+    def _start_kstars(self) -> str | None:
+        """Write KStars's settings and start it for this telescope.
+
+        Returns
+        -------
+        reason : `str` or `None`
+            `None` when it answers on the desktop bus. Otherwise why it does
+            not run, in a few words.
+        """
+        reason = kstars_launch.why_not()
+        if reason is not None:
+            return reason
+        folder = self.kstars_home / telescope_ssh.FLATPAK_FOLDER
+        ekos_options.write_first_settings(folder)
+        if not kstars_launch.make_first_files(
+            self._launch_kstars, self._end_kstars, folder / ekos_options.DATABASE_FILE
+        ):
+            return "it did not make its database (see logs/kstars.log)"
+        ekos_options.write_setup(folder, self._ekos_setup(), kstars_launch.notification_list())
+        # These ports decide which telescope KStars commands.
+        listening = {port for port in (self.indi_port, self.phd2_port) if is_listening(port)}
+        wrong = ekos_options.wrong_ports(folder, listening)
+        if wrong:
+            return f"its profile names another telescope ({'; '.join(wrong)})"
+        process = self._launch_kstars()
+        environment = kstars_launch.kstars_environment(self.kstars_home)
+        if kstars_launch.wait_until(
+            lambda: kstars_launch.is_on_bus(environment),
+            lambda: process.poll() is None,
+            kstars_launch.START_WAIT_SECONDS,
+        ):
+            return None
+        self._end_kstars()
+        return "it did not answer on the desktop bus (see logs/kstars.log)"
+
+    def _ekos_setup(self) -> ekos_options.EkosSetup:
+        """Describe this telescope for KStars, from the world's settings.
+
+        Returns
+        -------
+        setup : `~simulator.ekos_options.EkosSetup`
+            The ports, the mount, the site and the optics.
+        """
+        settings = load_world_settings(self.config_path)
+        latitude, longitude, elevation = site_from_world(settings)
+        name = settings.get("Observatory.Telescope", {}).get("active_telescope", "")
+        telescope = {
+            **dict(FALLBACK_TELESCOPE_KEYS),
+            **settings.get(f"Observatory.Telescope.{name}", {}),
+        }
+        focal_length = float(telescope["focal_length_mm"])
+        scope = settings.get("Observatory.GuideScope", {}).get("active_guide_scope", "")
+        guide_scope = settings.get(f"Observatory.GuideScope.{scope}", {})
+        return ekos_options.EkosSetup(
+            indi_port=self.indi_port,
+            phd2_port=self.phd2_port,
+            mount=self.mount_device,
+            latitude=latitude,
+            longitude=longitude,
+            elevation=elevation,
+            focal_length_mm=focal_length,
+            aperture_mm=focal_length / float(telescope["focal_ratio"]),
+            guide_focal_length_mm=self._guide_optics()[0],
+            guide_aperture_mm=float(guide_scope.get("aperture_mm") or DEFAULT_GUIDE_APERTURE_MM),
+        )
 
     def _stage_replay(self) -> None:
         """Copy the chosen night's files into the simulator root.
@@ -1292,17 +1538,18 @@ class SimulatedObservatory:
         self._processes.clear()
 
     def is_running(self) -> bool:
-        """Say whether the INDI server and the stand-in PHD2 are still alive.
+        """Say whether the servers of the world are still alive.
 
         Returns
         -------
         running : `bool`
-            `True` when both processes exist and have not ended.
+            `True` when the SSH server, the INDI server and PHD2 exist and
+            have not ended.
         """
         with self._lock:
             return all(
                 name in self._processes and self._processes[name].poll() is None
-                for name in ("indiserver", "phd2")
+                for name in ("ssh", "indiserver", "phd2")
             )
 
     def pointed_targets(self) -> list[tuple[str, float, float]]:
@@ -1319,7 +1566,7 @@ class SimulatedObservatory:
             this after `start`.
         """
         if self.kind is SimulationKind.SIMULATED_SKY:
-            return [(self.sky_target_name, SIMULATED_TARGET_RA_HOURS, SIMULATED_TARGET_DEC_DEGREES)]
+            return [(self.sky_target_name, self.start_ra_hours, self.start_dec_degrees)]
         try:
             plan = json.loads((self.root / "replay" / "plan.json").read_text(encoding="utf-8"))
         except OSError, ValueError:

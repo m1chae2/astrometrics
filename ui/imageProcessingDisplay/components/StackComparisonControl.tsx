@@ -65,7 +65,7 @@ export const StackComparisonControl: React.FC<StackComparisonControlProps> = ({ 
             <Button
                 variant="secondary"
                 size="small"
-                onClick={() => void run(() => startStackComparison(targetId, stackPath))}
+                onClick={() => run(() => startStackComparison(targetId, stackPath))}
                 disabled={busy}
             >
                 Compare

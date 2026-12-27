@@ -652,6 +652,31 @@ def test_unreachable_host_lists_nothing_and_logs_no_error(
     assert driver._last_connection_status is False
 
 
+def test_a_connection_cut_during_a_command_is_no_error(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A cut shared connection prints nothing; the computer is offline."""
+    import logging
+
+    def fail(cmd_list: list[str], **_kwargs: Any) -> Never:
+        """Cut the connection.
+
+        Raises
+        ------
+        subprocess.CalledProcessError
+            Always.
+        """
+        raise subprocess.CalledProcessError(255, cmd_list, stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fail)
+    driver = StellarMateInterface(host_alias="test-host")
+    with caplog.at_level(logging.DEBUG), pytest.raises(ExternalServiceError):
+        driver.run_remote_command("ls")
+
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+    assert driver._last_connection_status is False
+
+
 def test_missing_ssh_program_counts_as_offline(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

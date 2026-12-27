@@ -19,6 +19,8 @@ the command that starts it:
   to the world's INDI server, with the guide controller settings (the
   aggressiveness, the minimum move, the hysteresis and the exposure) taken
   from the caller, or PHD2's own defaults when there are none.
+* It writes the calibration PHD2 finished last time into that profile, when it
+  still fits (`simulator.phd2_calibration`).
 * It runs PHD2 with ``HOME`` set to the stand-in telescope computer's home
   folder inside the world, so PHD2 never reads or writes the user's own
   ``~/.PHDGuidingV2`` or ``~/PHD2``. The guide log PHD2 writes lands in
@@ -35,11 +37,12 @@ import math
 import os
 import shutil
 import socket
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from simulator import observatory_guard
+from simulator.recorded_telescope import GUIDE_EXPOSURE_MS
 
 __all__ = [
     "CONTROLLER_SETTING_KEYS",
@@ -80,6 +83,11 @@ SECOND_PORT_BASE = 4299
 #: The INDI simulators PHD2 is pointed at (their device names).
 GUIDE_CAMERA_DEVICE = "Guide Simulator"
 MOUNT_DEVICE = "Telescope Simulator"
+#: Milliseconds between two guide exposures with the real mount's driver. The
+#: real guide pictures came every 2.63 s with an exposure of 2 s. The
+#: simulated guide camera draws the sky when an exposure begins, so without a
+#: gap the picture misses the correction just made and PHD2 makes it twice.
+FRAME_GAP_MS = 600
 #: Guide scope focal length and guide camera pixel size when the settings give
 #: none. The values are those of the contract recording.
 DEFAULT_GUIDE_FOCAL_LENGTH_MM = 400.0
@@ -105,8 +113,8 @@ SIDEREAL_ARCSEC_PER_SEC = 15.0
 #: The guide rate (arcseconds per second) assumed when the caller gives none:
 #: the mount simulator's default ``GUIDE_RATE`` of half sidereal.
 DEFAULT_GUIDE_RATE_ARCSEC_PER_SEC = 7.5
-#: Guide exposure when no controller settings say otherwise (PHD2's default).
-DEFAULT_EXPOSURE_MS = 1000
+#: Guide exposure when no controller settings say otherwise.
+DEFAULT_EXPOSURE_MS = GUIDE_EXPOSURE_MS
 #: The keys of the guide controller settings, with the range each accepts.
 #: ``aggressiveness`` and ``hysteresis`` are fractions (PHD2 shows them as
 #: percent), ``minimum_move`` is in pixels and ``exposure_s`` in seconds.
@@ -142,6 +150,8 @@ class Phd2Instance:
         The ``HOME`` folder PHD2 runs with.
     exposure_milliseconds : `int`
         The guide exposure written into the profile.
+    mount_device : `str`
+        The INDI name of the mount the profile guides.
     """
 
     instance: int
@@ -150,6 +160,7 @@ class Phd2Instance:
     indi_port: int
     home: Path
     exposure_milliseconds: int = DEFAULT_EXPOSURE_MS
+    mount_device: str = MOUNT_DEVICE
 
 
 def calibration_step_milliseconds(
@@ -515,6 +526,8 @@ def profile_text(
     guide_pixel_size_um: float = DEFAULT_GUIDE_PIXEL_SIZE_UM,
     guide_rate_arcsec_per_sec: float | None = None,
     declination_deg: float = 0.0,
+    calibration_lines: Sequence[str] | None = None,
+    mount_device: str = MOUNT_DEVICE,
 ) -> tuple[str, int]:
     """Write PHD2's settings file for the simulated observatory.
 
@@ -542,6 +555,12 @@ def profile_text(
         in about 12 steps. When `None`, PHD2's default step (750 ms) stays.
     declination_deg : `float`, optional
         The declination the world points at, for the calibration step.
+    calibration_lines : `~collections.abc.Sequence` [`str`], optional
+        An earlier calibration's profile lines
+        (`simulator.phd2_calibration.restorable_calibration_lines`). PHD2
+        loads them when it connects its equipment.
+    mount_device : `str`, optional
+        The INDI name of the mount.
 
     Returns
     -------
@@ -564,8 +583,10 @@ ServerMode=1
 [profile/1]
 name={profile_name(instance)}
 ExposureDurationMs={milliseconds}
+AutoLoadCalibration=1
 [profile/1/frame]
 focalLength={round(guide_focal_length_mm)}
+timeLapse={0 if mount_device == MOUNT_DEVICE else FRAME_GAP_MS}
 [profile/1/camera]
 LastMenuChoice=INDI Camera
 pixelsize={guide_pixel_size_um:g}
@@ -581,8 +602,10 @@ INDIhost=127.0.0.1
 INDIport={indi_port}
 INDIcam={GUIDE_CAMERA_DEVICE}
 INDIcam_ccd=0
-INDImount={MOUNT_DEVICE}
+INDImount={mount_device}
 """
+    if calibration_lines:
+        text += "[profile/1/scope/calibration]\n" + "".join(f"{line}\n" for line in calibration_lines)
     return text + algorithms, milliseconds
 
 
@@ -596,6 +619,8 @@ def write_profile(
     guide_pixel_size_um: float = DEFAULT_GUIDE_PIXEL_SIZE_UM,
     guide_rate_arcsec_per_sec: float | None = None,
     declination_deg: float = 0.0,
+    calibration_lines: Sequence[str] | None = None,
+    mount_device: str = MOUNT_DEVICE,
 ) -> Phd2Instance:
     """Write PHD2's settings file in the stand-in home, before PHD2 starts.
 
@@ -617,6 +642,10 @@ def write_profile(
         The mount's guide rate, for the calibration step (see `profile_text`).
     declination_deg : `float`, optional
         The declination the world points at.
+    calibration_lines : `~collections.abc.Sequence` [`str`], optional
+        An earlier calibration to restore (see `profile_text`).
+    mount_device : `str`, optional
+        The INDI name of the mount.
 
     Returns
     -------
@@ -635,6 +664,8 @@ def write_profile(
         guide_pixel_size_um,
         guide_rate_arcsec_per_sec,
         declination_deg,
+        calibration_lines,
+        mount_device,
     )
     home.mkdir(parents=True, exist_ok=True)
     (home / config_file_name(instance)).write_text(text, encoding="utf-8")
@@ -645,6 +676,7 @@ def write_profile(
         indi_port=indi_port,
         home=home,
         exposure_milliseconds=milliseconds,
+        mount_device=mount_device,
     )
 
 

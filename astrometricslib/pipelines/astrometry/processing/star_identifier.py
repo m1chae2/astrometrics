@@ -482,6 +482,36 @@ class StarIdentifier(PlateSolutionSteps):
         )
         return stellar_objects, detections
 
+    def solve_from_file(self, image_path: str) -> WCS:
+        """Solve an image the solver can read by itself.
+
+        No star is looked for or named here.
+
+        Parameters
+        ----------
+        image_path : `str`
+            A FITS file whose header gives what the solver needs.
+
+        Returns
+        -------
+        wcs : `astropy.wcs.WCS`
+            The solution.
+
+        Raises
+        ------
+        PlateSolveFailedError
+            If the field cannot be solved.
+        """
+        solved_header = self.solver.solve(image_path=image_path, radius=2.0, solve_timeout=300)
+        if not solved_header:
+            reason = solve_failure_reason(self.solver) or "could not solve field"
+            raise PlateSolveFailedError(f"Plate solving failed: {reason}.")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", FITSFixedWarning)
+            wcs = WCS(solved_header, naxis=2)
+        record_plate_scale(wcs)
+        return wcs
+
     def process_image(
         self,
         image_data_or_path: Any,
@@ -751,7 +781,8 @@ def solve_image(image_path: str, *, config: Any = None, drivers: Any = None) -> 
     """Plate solve one image in memory and describe the solution.
 
     This is the owner of `processing.astrometry.solve`. Nothing is written:
-    neither the image nor the catalog.
+    neither the image nor the catalog. Only the position is worked out; no
+    star is named and no catalog is asked about one.
 
     Parameters
     ----------
@@ -771,9 +802,27 @@ def solve_image(image_path: str, *, config: Any = None, drivers: Any = None) -> 
         `PlateSolveFailedError`.
     """
     from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read_header
+    from astrometricslib._internal.drivers.siril.astrometry.plate_solve import read_inputs
     from astrometricslib.pipelines.shared.header_wcs import describe_plate_solution
 
-    wcs = StarIdentifier(config=config, drivers=drivers).process_image(image_path)[1]
+    identifier = StarIdentifier(config=config, drivers=drivers)
+    try:
+        header = read_header(image_path, first_hdu_only=True)
+    except FITS_READ_ERRORS:
+        header = None
+    if header is not None and read_inputs(header, {}) is not None:
+        # The solver finds its own stars in the file, so none are looked for
+        # here: that takes far longer than the solve.
+        try:
+            wcs = identifier.solve_from_file(image_path)
+        except PlateSolveFailedError:
+            # Looking for the stars tells a frame with too few to try (`None`)
+            # from a pattern that cannot be matched (the error).
+            wcs = identifier.process_image(image_path, solve_only=True)[1]
+    else:
+        # The online solver is asked with the stars found here, and no star
+        # is named: only the position is wanted.
+        wcs = identifier.process_image(image_path, solve_only=True)[1]
     if wcs is None:
         return None
     if wcs.pixel_shape:

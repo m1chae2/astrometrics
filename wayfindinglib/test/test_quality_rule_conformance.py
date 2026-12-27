@@ -16,14 +16,14 @@ from datetime import date
 import pytest
 
 from astrometricslib._internal.quality import MetricPurpose, MetricSpec, get_metric_registry
-from wayfindinglib.analytics.calibration_checklist import PINNED_METRIC_VERSIONS
-from wayfindinglib.analytics.result_quality.session_rules import SESSION_RULES
-from wayfindinglib.analytics.star_definitions import (
+from wayfindinglib.models.quality.statements import ActionClass, StatementKind
+from wayfindinglib.observatory.performance.nights.session_rules import SESSION_RULES
+from wayfindinglib.shared.calibration_checklist import PINNED_METRIC_VERSIONS
+from wayfindinglib.shared.star_definitions import (
     PRESENT_STAR_DEFINITION,
     STAR_WIDTH_ARCSEC_METRIC,
     STAR_WIDTH_PIXELS_METRIC,
 )
-from wayfindinglib.models.quality.statements import ActionClass, StatementKind
 
 
 @pytest.fixture(scope="module")

@@ -30,7 +30,7 @@ The camera adds a small constant value, called the offset, to every pixel. Noise
 | Dark frame | The shutter is closed, with exposures as long as the light frames. | Signal made by heat in the sensor, including hot pixels, which are pixels that always read too bright. |
 | Flat frame | The camera views an evenly lit surface. | Uneven brightness across the image caused by the optics, dust and differences between pixels. |
 
-Many calibration frames of one kind are averaged into a master frame, which has much less noise than a single frame. The stacking pipeline picks the masters that best match each light frame and applies them before stacking.
+Many calibration frames of one kind are averaged into a master frame, which has much less noise than a single frame. The stacking pipeline picks the masters that best match each light frame and applies them before stacking. The planner asks the same rule what the library still lacks for pictures not yet taken.
 
 Each master must match the light frames it corrects. Biases and darks need the same camera, gain, offset and binning as the light frames. Gain is how much the camera amplifies the signal, and binning joins neighboring pixels into one. Darks also need the same exposure and sensor temperature. Flats need the same telescope and filter. Take new calibration frames when any of these settings changes. Flats also record dust and the optics, so take new flats when dust moves or the camera is removed or turned.
 

@@ -30,9 +30,9 @@ on:
       - 'pyproject.toml'
       - 'uv.lock'
       - '.tool-versions'
-      - 'package.json'
+      # The lock file changes with every npm package. package.json also holds
+      # commands, which this setup does not run.
       - 'package-lock.json'
-      - 'ui/mcp/package.json'
       - 'ui/mcp/package-lock.json'
       - '.github/workflows/windows-setup.yml'
   pull_request:

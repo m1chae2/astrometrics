@@ -55,11 +55,12 @@ on:
       - 'electron/**'
       - 'ui/common/fitsViewer/**'
       - 'ui/tests/test_platformAdapters.test.ts'
+      # A README starts the documentation workflow, not this one.
+      - '!**/*.md'
       - 'conftest.py'
       - 'pyproject.toml'
       - 'uv.lock'
       - '.tool-versions'
-      - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/windows.yml'
   pull_request:
@@ -118,7 +119,6 @@ jobs:
               - 'electron/**'
               - 'ui/common/fitsViewer/**'
               - 'ui/tests/test_platformAdapters.test.ts'
-              - 'package.json'
               - 'package-lock.json'
               - '.github/workflows/windows.yml'
 

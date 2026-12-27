@@ -15,7 +15,7 @@ falls back to an empty `Drivers()` when it is given none, and that builds the
 built-in drivers. The check fails when a pipeline builds such a class
 without a `drivers` argument.
 
-Ruff's `TID251` (banned-api) cannot enforce this. `pyproject.toml` already
+Ruff's `TID251` (banned-api) cannot enforce this. `ruff.toml` already
 bans every `astrometricslib.drivers` import outside the library, and it
 exempts everything inside the library, which is where the pipelines are. So
 the check lives here.

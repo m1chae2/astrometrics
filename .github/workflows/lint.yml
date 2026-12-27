@@ -11,6 +11,9 @@
 #          Both languages live under one workflow (so a lint failure reports
 #          as a single distinct check) but each job only runs when its own
 #          language actually changed, via the `changes` job below.
+#
+#          The tests that read every package also run here, for every change,
+#          because the workflow of one package starts only for its own files.
 # ==============================================================================
 
 name: Lint CI
@@ -49,6 +52,7 @@ jobs:
               - '**/*.pyi'
               - '**/*.ipynb'
               - 'pyproject.toml'
+              - 'ruff.toml'
               - 'uv.lock'
               - '.tool-versions'
               - '.github/workflows/lint.yml'
@@ -105,6 +109,46 @@ jobs:
       - name: Check import layers
         if: success() || failure()
         run: lint-imports
+
+  # These tests of astrometricslib check rules for every package, such as which
+  # module may use the network, or read files that no other workflow watches. A
+  # change anywhere can break them, and they take seconds. A new test of this
+  # kind belongs in this list.
+  whole-project:
+    name: Whole-Project Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up uv and Python
+        # uv pinned as in .github/actions/setup-python-env/action.yml.
+        # activate-environment makes .venv on Python 3.15 and puts it first on
+        # PATH, so `python` and the tools installed below come from it.
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version-file: '.tool-versions'
+          python-version: '3.15'
+          activate-environment: true
+
+      - name: Install Dependencies
+        run: uv sync --locked --extra mcp --no-default-groups --group test
+
+      - name: Run the Tests
+        env:
+          PYTEST_WORKERS: auto
+          PYTEST_TARGETS: >-
+            astrometricslib/_internal/drivers/siril/test/test_siril_driver_rules.py
+            astrometricslib/_internal/drivers/test/test_gpu_import_enforcement.py
+            astrometricslib/_internal/drivers/test/test_outside_services_enforcement.py
+            astrometricslib/foundation/test/test_errors.py
+            astrometricslib/foundation/test/test_logging_rules.py
+            astrometricslib/test/test_parameter_inventory.py
+            astrometricslib/test/test_public_surface.py
+            astrometricslib/test/test_saturation_level_routing.py
+            astrometricslib/test/test_third_party_notices.py
+        run: bash build/linux/run_tests.sh astrometricslib
 
   pyrefly:
     name: Pyrefly Type Check

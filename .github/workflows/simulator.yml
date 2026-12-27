@@ -8,11 +8,16 @@ name: simulator CI
 on:
   push:
     branches: [ main, master ]
-    # The simulator drives both libraries, so a change to either can break its tests.
+    # The simulator drives both libraries and starts the backend, so a change to
+    # any of them can break its tests.
     paths: &paths
       - 'simulator/**'
       - 'wayfindinglib/**'
       - 'astrometricslib/**'
+      - 'backend/**'
+      # A README starts the documentation workflow, not this one.
+      - '!**/*.md'
+      - 'conftest.py'
       - 'pyproject.toml'
       - 'uv.lock'
       - '.tool-versions'
@@ -30,6 +35,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect Changed Parts
+    runs-on: ubuntu-latest
+    # The filter reads the pull request's file list.
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      live: ${{ steps.filter.outputs.live }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # What can change how the mount moves: the simulator, wayfindinglib, and
+      # the parts of astrometricslib both build on. The live tests also load its
+      # image pipelines and plots, and the backend, but those do not move the
+      # mount and have tests of their own.
+      - name: Filter Changed Paths
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            live:
+              - 'simulator/**/!(*.md)'
+              - 'wayfindinglib/**/!(*.md)'
+              - 'astrometricslib/!(*.md)'
+              - 'astrometricslib/{_internal,api,drivers,foundation,library,models,utilities}/**/!(*.md)'
+              - 'conftest.py'
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - '.tool-versions'
+              - 'build/linux/setup_venv.sh'
+              - '.github/actions/setup-python-env/**'
+              - '.github/workflows/simulator.yml'
+
   test:
     name: Run simulator Tests
     # ubuntu-26.04, not ubuntu-latest: this job installs INDI via
@@ -88,6 +128,8 @@ jobs:
   # new test included.
   live-part:
     name: Live Mount Tests, part ${{ matrix.part }} of 4
+    needs: changes
+    if: needs.changes.outputs.live == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     permissions:
@@ -133,15 +175,20 @@ jobs:
             exit 1
           fi
 
-  # One result for the four parts.
+  # One result for the four parts. It also passes when no part had to run, but
+  # not when it is unknown whether one had to.
   live:
     name: Run Live Mount Tests
-    needs: live-part
+    needs: [ changes, live-part ]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
     steps:
       - name: Check That Every Part Passed
         env:
+          CHANGES: ${{ needs.changes.result }}
+          NEEDED: ${{ needs.changes.outputs.live == 'true' || github.event_name == 'workflow_dispatch' }}
           RESULT: ${{ needs.live-part.result }}
-        run: test "$RESULT" = "success"
+        run: |
+          test "$CHANGES" = "success"
+          if [ "$NEEDED" = "true" ]; then test "$RESULT" = "success"; fi

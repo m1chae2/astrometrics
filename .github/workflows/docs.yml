@@ -1,7 +1,8 @@
 # ==============================================================================
 # Purpose: GitHub Actions workflow to build and verify Sphinx documentation (HTML).
-# Runs on push/pull_request to main/master, builds Sphinx HTML documentation from
-# documentation/ and uploads compiled HTML as a downloadable build artifact.
+# Runs on push/pull_request to main/master, runs the tests of the documentation,
+# builds Sphinx HTML documentation from documentation/ and uploads compiled HTML
+# as a downloadable build artifact.
 # The PDFs take the longest, so a pull request builds them only when it changes
 # the documentation or how it is built. A push to main always builds them.
 # ==============================================================================
@@ -25,6 +26,10 @@ on:
       - '.github/workflows/docs.yml'
       - '.vale.ini'
       - '.markdownlint-cli2.jsonc'
+      # Read by the tests of the documentation.
+      - 'llms.txt'
+      - '.claude/skills/**'
+      - '.agent/skills/**'
   pull_request:
     branches: [ main, master ]
     paths: *paths
@@ -121,7 +126,22 @@ jobs:
 
       - name: Install Dependencies
         run: |
-          uv sync --locked --no-default-groups --group docs
+          uv sync --locked --no-default-groups --group docs --group test
+
+      - name: Test the Documentation
+        # These tests of astrometricslib read the pages and the tools in
+        # build/documentation/. They run here, so that a change of the
+        # documentation does not start the whole astrometricslib workflow. A
+        # new test that reads either folder belongs in this list too.
+        env:
+          PYTEST_TARGETS: >-
+            astrometricslib/test/test_documentation_site.py
+            astrometricslib/test/test_documentation_style.py
+            astrometricslib/test/test_library_result_fields_columns.py
+            astrometricslib/test/test_notebook_import_check.py
+            astrometricslib/test/test_parameter_inventory.py
+            astrometricslib/test/test_public_surface.py
+        run: bash build/linux/run_tests.sh astrometricslib
 
       - name: Check Notebook Outputs Are Fresh
         # The tutorial notebooks run against a local FITS sample library

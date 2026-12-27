@@ -28,10 +28,10 @@ When the Targets list reads No targets in the catalog, the library has no frames
 
 1. Choose Observation Manager from the view list.
 2. Click Add Target in the Observations panel.
-3. In the Add New Target dialog, enter a Target Name, such as `M42`. The RA and DEC boxes are optional. They hold the target's right ascension (RA) and declination (DEC), its sky coordinates, which the [glossary](Glossary.md) defines.
-4. Click Add Target.
+3. Type a name, such as `M42`. Pick the target from the list, or choose the entry marked New to look it up and add it.
+4. If the name cannot be found, enter the target's right ascension (RA) and declination (Dec), its sky coordinates, which the [glossary](Glossary.md) defines. Then click Add Target.
 
-The [Add New Target dialog](user_interface/manual/window.md#add-new-target-dialog) lists all fields.
+The [Observation Manager](user_interface/manual/observation_manager.md#1-plan-the-targets) page describes the next steps.
 
 ## Importing frames
 
@@ -49,7 +49,7 @@ Once the frames are imported, continue with [Stacking images](tutorials/stacking
 
 - `./astrometrics.sh start` starts the app and `./astrometrics.sh stop` closes it.
 - The status header holds the settings button, the view list and the mount status.
-- A target is added in the Observation Manager with a name and optional coordinates.
+- A target is added in the Observation Manager by its name, or with coordinates when the name is not known.
 - Frames download from the telescope computer into the library, automatically or by hand.
 
 ## Sections

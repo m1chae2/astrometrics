@@ -1,6 +1,6 @@
 # Window and views
 
-The Astrometrics desktop app has one window with six views. This manual describes the controls of each view, with names spelled as the app shows them. For a walkthrough, see the [stacking tutorial](../../tutorials/stacking_images.md). This page describes the layout of the window, the six views, the title bar, the status header, the tray menu, the target list and the Add New Target, FITS Header and Download Frames dialogs.
+The Astrometrics desktop app has one window with six views. This manual describes the controls of each view, with names spelled as the app shows them. For a walkthrough, see the [stacking tutorial](../../tutorials/stacking_images.md). This page describes the layout of the window, the six views, the title bar, the status header, the tray menu, the target list and the FITS Header and Download Frames dialogs.
 
 ## Layout
 
@@ -66,18 +66,6 @@ The Image Viewer and Image Processing each have a target list on the left. The [
 | A to Z and Newest | Sorts the list by name or by the most recently imaged |
 | List rows | Click a row to select the target |
 
-## Add New Target dialog
-
-The Observation Manager opens this dialog from its Add Target button.
-
-| Control | Action |
-| --- | --- |
-| Target Name | Required. For example M42 |
-| RA (Optional) | Right ascension, for example 05h 35m 17s |
-| DEC (Optional) | Declination, for example -05d 23m 28s |
-
-When a target has a position, the app downloads the star catalog around it in the background.
-
 ## FITS Header dialog
 
 The Header Info buttons in Image Processing open this dialog. It lists the header of the chosen file. The table has the columns Keyword, Value and Comment. The Filter... box narrows the rows.
@@ -97,7 +85,7 @@ The Download Frames button in the Calibration Library of the [Observatory Manage
 - The window has an optional title bar, the status header and the active view.
 - The mode button in the status header switches between the six views.
 - The Image Viewer, Image Processing and Observatory Manager share one selected target.
-- Three dialogs add a target, show a FITS header and copy frames from the telescope.
+- Two dialogs show a FITS header and copy frames from the telescope.
 
 ## Sections
 

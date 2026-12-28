@@ -260,9 +260,9 @@ echo "Siril (source: $SIRIL_SOURCE), under [Processing.Siril]:"
 if [ "$SIRIL_SOURCE" = "flatpak" ]; then
   echo "  siril_executable = $SIRIL_EXECUTABLE_HINT"
   echo "      (the template ships the apt value, so this one needs changing)"
-  echo "  stack_weight = wfwhm"
-  echo "      (optional; this Siril is new enough to weight frames by star"
-  echo "      sharpness, so you can turn it on)"
+  echo "  stack_weight ="
+  echo "      (already blank in the template; leave it blank, so that the app"
+  echo "      chooses the weights and every frame counts)"
 else
   echo "  siril_executable = $SIRIL_EXECUTABLE_HINT"
   echo "      (already the template default, nothing to change)"

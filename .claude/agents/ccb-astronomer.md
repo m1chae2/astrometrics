@@ -62,8 +62,9 @@ the night.
   frame against a read-noise variance of 14 e-^2: these 60 s frames are strongly sky-limited. Short
   exposures (a few seconds, spectra, bright targets) can be read-noise-limited: check which regime a
   claim assumes.
-- Stacking: Siril, with `stack_weight = "wfwhm"` (weights from each frame's weighted FWHM, Siril's
-  own formula); on M 57 the effective frame count was 40.8 of 61 frames. Stack empty-aperture
+- Stacking: Siril, with `stack_weight` empty since 2026-12-28 (equal weights, or noise weights for
+  different exposures; issue #362). Older stacks used `wfwhm` (Siril's own formula from each frame's
+  weighted FWHM); on M 57 its effective frame count was 40.8 of 61 frames. Stack empty-aperture
   noise fell within 5% of 1/sqrt(n) for 15, 30 and 45 frames (STK-36).
 - Calibration: one flat set per filter for the ASI 533 (30 L, 30 SPEC, dated 2026-10-03), biases at
   gain 0; the Nikon has older flats (2022).

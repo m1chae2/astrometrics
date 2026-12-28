@@ -383,12 +383,16 @@ color_denoise_strength = "0.3"
 # "flatpak run org.siril.Siril" -- those launch the GUI build, which
 # needs a display connection even for headless pipe-mode stacking.
 siril_executable = "siril-cli"
-# Blank by default, because the default apt install cannot use it:
-# weighting requires a Siril new enough to support `stack`'s -weight=
-# argument, and Ubuntu's package (1.2.1) is not, so stacking fails with
-# "Unexpected argument to stacking `-weight=wfwhm'". If you installed via
-# --siril-source=flatpak (see build/linux/install_ubuntu_deps.sh), set
-# this to wfwhm to weight each frame by its measured star sharpness.
+# How much each frame counts in a stack. Leave it blank: frames of about the
+# same exposure then count equally, and frames of clearly different exposures
+# are weighted by their noise.
+# "wfwhm" weights each frame by its star sharpness instead. The blurriest
+# frame then always counts for nothing, however similar the frames are, so a
+# stack of 2 frames is worth one. On 94 frames of NGC 7331 the stars were 5%
+# narrower, but faint stars had 11% less signal-to-noise (issue #362). It also
+# needs a newer Siril than Ubuntu's package (1.2.1), which stops with
+# "Unexpected argument to stacking `-weight=wfwhm'"; see --siril-source=flatpak
+# in build/linux/install_ubuntu_deps.sh.
 stack_weight = ""
 # Pixel rejection while stacking. The stacker throws out values that sit far
 # from the middle value of the same pixel in the other frames. The limits scale

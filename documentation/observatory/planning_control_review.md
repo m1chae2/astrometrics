@@ -6,7 +6,7 @@ An observing night has three parts: running the equipment, deciding what to imag
 
 ### Equipment connection
 
-The reference equipment is a ZWO ASI 533MM Pro camera, a ZWO EFW Mini filter wheel, a ZWO EAF focuser, a Sky-Watcher Star Adventurer GTI mount and an ASI120MC-S guide camera. The app reaches the equipment through INDI, the open standard for communication between software and astronomy hardware. [KStars](https://kstars-docs.kde.org/en/user_manual/) is an INDI client, and Ekos is its imaging module. Ekos can run a full automated night. While the app may not command the equipment, it only monitors, and controls that send a command to a device are grayed out. A Why unavailable? button in the title bar of the panel gives the reason.
+The reference equipment is a ZWO ASI 533MM Pro camera, a ZWO EFW Mini filter wheel, a ZWO EAF focuser, a Sky-Watcher Star Adventurer GTI mount and an ASI120MC-S guide camera. The app reaches the equipment through INDI, the open standard for communication between software and astronomy hardware. [KStars](https://kstars-docs.kde.org/en/user_manual/) is an INDI client, and Ekos is its imaging module. Ekos can work through a whole night's schedule by itself. While the app may not command the equipment, it only monitors, and controls that send a command to a device are grayed out. A Why unavailable? button in the title bar of the panel gives the reason.
 
 1. Open Settings, then the Observatory tab.
 2. Under Telescope Connection, enter the computer name or address of the INDI server in Mount Hostname and its port in INDI Port. INDI servers often use 7624.
@@ -22,7 +22,7 @@ The app starts in Safe Mode, in which it only monitors and computes. To let the 
 
 ### Running the equipment
 
-Control commands and reads the devices. The library points and parks the mount, corrects pointing by matching images to a star catalog, takes exposures, turns the filter wheel, moves the focuser and reads guiding. It runs the observations of a night's schedule and copies frames from the telescope computer into the library.
+Control commands and reads the devices. The library points and parks the mount, corrects pointing by matching images to a star catalog, takes exposures, turns the filter wheel, moves the focuser and reads guiding. It carries out the observations of a night's schedule and copies frames from the telescope computer into the library.
 
 In the desktop app, these steps are on the Observatory Manager and the Observation Manager:
 
@@ -39,7 +39,7 @@ In the desktop app, these steps are on the Observatory Manager and the Observati
 - {py:meth}`wayfinder.observatory.get_status(parts=["mount"]) <wayfindinglib.api.observatory.observatory.Observatory.get_status>` reads what the equipment is doing. Leave `parts` out to read everything.
 - `wayfinder.observatory` also holds the commands, in six groups: `mount`, `imaging`, `guiding`, `safety`, `equipment` and `remote`.
 - {py:meth}`wayfinder.observatory.equipment.update_settings <wayfindinglib.api.observatory.equipment.EquipmentControl.update_settings>` changes the pointing limits and the blocked parts of the sky. The meridian flip is set in Ekos.
-- {py:meth}`wayfinder.observatory.start(schedule) <wayfindinglib.api.observatory.observatory.Observatory.start>` takes the observations of tonight's schedule. When KStars is open on the telescope computer, its scheduler takes the night, so the night goes on if the connection drops, and the call returns as soon as the telescope has the plan. `wayfinder.observatory.pause()` holds the night after the current picture, `wayfinder.observatory.skip()` ends the current target and goes on with the next, `wayfinder.observatory.stop()` ends the night at once, and `stop(park=True)` also parks the telescope.
+- {py:meth}`wayfinder.observatory.start(schedule) <wayfindinglib.api.observatory.observatory.Observatory.start>` takes the observations of tonight's schedule. When KStars is open on the telescope computer, its scheduler carries out the schedule, so the work goes on if the connection drops, and the call returns as soon as the telescope has the plan. `wayfinder.observatory.pause()` pauses after the current picture, `wayfinder.observatory.skip()` ends the current target and goes on with the next, `wayfinder.observatory.stop()` ends the night at once, and `stop(park=True)` also parks the telescope.
 - The [telescope control notebook](../notebooks/wayfinding/control/telescope_control.ipynb) runs these calls.
 :::
 

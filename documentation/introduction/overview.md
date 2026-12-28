@@ -3,10 +3,10 @@
 Astrometrics consists of a desktop app and two Python libraries. The app plans the night, controls the telescope and processes the frames. The libraries run the same processing from Python scripts. The processing turns the frames into results: a clean image of each object, the names and positions of its stars, how the brightness of those stars changes, and their spectra. This page explains how the data is organized by target, the pipelines, observatory control and planning, and the sections of the documentation.
 
 :::{figure} ../_static/diagrams/overview.svg
-:alt: The desktop app, scripts, the AI companion and the phone app talk to one backend. The backend owns the library and the telescope. The astrometrics library runs the five pipelines. The wayfinding library plans the night and hands it to Ekos on the telescope computer, which runs it. The frames and logs of the night come back to the stored data.
+:alt: The desktop app, scripts, the AI companion and the phone app talk to one backend. The backend owns the library and the telescope. The astrometrics library runs the five pipelines. The wayfinding library makes the schedule and sends it to Ekos, a program on the telescope computer, which takes the frames. The new frames and logs come back to the stored data.
 :width: 100%
 
-How the parts fit together: one backend owns the library and the telescope, every other program is its client, and the telescope computer runs the night.
+How the parts fit together: one backend owns the library and the telescope, every other program is its client, and the telescope computer carries out the schedule.
 :::
 
 ## Organization by target
@@ -35,7 +35,7 @@ Each pipeline measures the quality of its input and of its result, and marks a r
 
 ## Observatory control and planning
 
-The app also covers observatory control and observation planning. It suggests targets that are well placed and builds the schedule of the night. Then it hands the schedule to Ekos, a program on the telescope computer. Ekos points and focuses the telescope, takes the frames and has the program PHD2 guide, which keeps the telescope on its target. So the night goes on even if the connection to the app drops. The app shows the progress and copies each new frame to its target. [Monitoring, control and planning](../observatory/planning_control_review.md) explains this part.
+The app also covers observatory control and observation planning. It suggests targets that are well placed and builds a schedule for the night. Then it sends the schedule to Ekos, a program on the telescope computer. Ekos points and focuses the telescope, takes the frames and has the program PHD2 guide, which keeps the telescope on its target. So the telescope keeps working even if the connection to the app drops. The app shows the progress and copies each new frame to its target. [Monitoring, control and planning](../observatory/planning_control_review.md) explains this part.
 
 ## Documentation sections
 
@@ -50,7 +50,7 @@ The app also covers observatory control and observation planning. It suggests ta
 
 - Data is organized by target, and each result is stored with its target or its stars.
 - A pipeline is a series of processing steps that turns its input into a new result.
-- The app plans the night, and the telescope computer runs it.
+- The app makes the schedule for the night, and the telescope computer carries it out.
 - The documentation has six sections, from astronomy basics to the Python libraries.
 
 ## Sections

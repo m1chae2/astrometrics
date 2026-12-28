@@ -52,60 +52,63 @@
   <rect class="grey" x="35" y="232" width="1090" height="36" rx="8"/>
   <text class="s" style="font-size:15px;fill:#333" x="580" y="255.5">Python libraries: the public interface</text>
   <!-- Astrometrics library -->
-  <rect x="35" y="290" width="770" height="332" rx="12" fill="none" stroke="#2e7d5b" stroke-width="1.3" stroke-dasharray="8,6"/>
+  <rect x="35" y="290" width="515" height="332" rx="12" fill="none" stroke="#2e7d5b" stroke-width="1.3" stroke-dasharray="8,6"/>
   <text class="t tg" x="58" y="317" style="text-anchor:start">Astrometrics library: process, catalog, measure</text>
   <g class="pipeline" data-page="stacking">
-    <rect class="pipe" x="57" y="340" width="214" height="90" rx="8"/>
-    <text class="t tg" x="164" y="380.5">Stacking</text>
-    <text class="s tg" x="164" y="401.5">Calibrated stacks and previews</text>
+    <rect class="pipe" x="57" y="338" width="214" height="66" rx="8"/>
+    <text class="t tg" x="164" y="366.5">Stacking</text>
+    <text class="s tg" x="164" y="387.5">Calibrated stacks and previews</text>
   </g>
   <g class="pipeline" data-page="astrometry">
-    <rect class="pipe" x="300" y="340" width="214" height="90" rx="8"/>
-    <text class="t tg" x="407" y="380.5">Astrometry</text>
-    <text class="s tg" x="407" y="401.5">Plate solutions, named stars</text>
-  </g>
-  <g class="pipeline" data-page="photometry">
-    <rect class="pipe" x="543" y="340" width="214" height="90" rx="8"/>
-    <text class="t tg" x="650" y="380.5">Photometry</text>
-    <text class="s tg" x="650" y="401.5">Light curves, variability</text>
+    <rect class="pipe" x="300" y="338" width="214" height="66" rx="8"/>
+    <text class="t tg" x="407" y="366.5">Astrometry</text>
+    <text class="s tg" x="407" y="387.5">Plate solutions, named stars</text>
   </g>
   <g class="pipeline" data-page="spectroscopy">
-    <rect class="pipe" x="57" y="480" width="214" height="90" rx="8"/>
-    <text class="t tg" x="164" y="520.5">Spectroscopy</text>
-    <text class="s tg" x="164" y="541.5">Spectra, types, lines</text>
+    <rect class="pipe" x="57" y="438" width="214" height="66" rx="8"/>
+    <text class="t tg" x="164" y="466.5">Spectroscopy</text>
+    <text class="s tg" x="164" y="487.5">Spectra, types, lines</text>
+  </g>
+  <g class="pipeline" data-page="photometry">
+    <rect class="pipe" x="300" y="438" width="214" height="66" rx="8"/>
+    <text class="t tg" x="407" y="466.5">Photometry</text>
+    <text class="s tg" x="407" y="487.5">Light curves, variability</text>
   </g>
   <g class="pipeline" data-page="asteroid_detection">
-    <rect class="pipe" x="300" y="480" width="214" height="90" rx="8"/>
-    <text class="t tg" x="407" y="520.5">Asteroid detection</text>
-    <text class="s tg" x="407" y="541.5">Moving objects</text>
+    <rect class="pipe" x="300" y="538" width="214" height="66" rx="8"/>
+    <text class="t tg" x="407" y="566.5">Asteroid detection</text>
+    <text class="s tg" x="407" y="587.5">Moving objects</text>
   </g>
-  <g class="flow" data-from="stacking" data-to="astrometry"><line class="a" x1="271" y1="385" x2="299" y2="385"/></g>
-  <g class="flow" data-from="astrometry" data-to="photometry"><line class="a" x1="514" y1="385" x2="542" y2="385"/></g>
-  <g class="flow" data-from="stacking" data-to="spectroscopy"><line class="a" x1="110" y1="430" x2="110" y2="479"/></g>
-  <g class="flow" data-from="astrometry" data-to="spectroscopy"><polyline class="a" points="340,430 340,455 220,455 220,479"/></g>
-  <g class="flow" data-from="astrometry" data-to="asteroid_detection"><line class="a" x1="407" y1="430" x2="407" y2="479"/></g>
-  <rect class="grn" x="543" y="480" width="214" height="90" rx="8"/>
-  <text class="t " x="650" y="520.5">Frame quality</text>
-  <text class="s " x="650" y="541.5">Accepts or sets aside frames</text>
+  <g class="flow" data-from="stacking" data-to="astrometry"><polyline class="a" points="271,371 299,371"/></g>
+  <g class="flow" data-from="astrometry" data-to="photometry"><polyline class="a" points="407,404 407,437"/></g>
+  <g class="flow" data-from="stacking" data-to="spectroscopy"><polyline class="a" points="110,404 110,437"/></g>
+  <g class="flow" data-from="astrometry" data-to="spectroscopy"><polyline class="a" points="340,404 340,421 220,421 220,437"/></g>
+  <g class="flow" data-from="astrometry" data-to="asteroid_detection"><polyline class="a" points="514,371 532,371 532,571 515,571"/></g>
+  <rect class="grn" x="57" y="538" width="214" height="66" rx="8"/>
+  <text class="t " x="164" y="566.5">Frame quality</text>
+  <text class="s " x="164" y="587.5">Accepts or sets aside frames</text>
   <!-- Wayfinding library -->
-  <rect x="827" y="290" width="299" height="332" rx="12" fill="none" stroke="#3866c4" stroke-width="1.3" stroke-dasharray="8,6"/>
-  <text class="t" x="850" y="317" style="text-anchor:start;fill:#2a55a0;font-size:15px">Wayfinding library: plan, run, control</text>
-  <rect class="blu" x="850" y="332" width="253" height="62" rx="8"/>
-  <text class="t tb" x="976.5" y="358.5">Planning</text>
-  <text class="s tb" x="976.5" y="379.5">Tonight's schedule</text>
-  <rect class="blu" x="850" y="402" width="253" height="62" rx="8"/>
-  <text class="t tb" x="976.5" y="428.5">Execution</text>
-  <text class="s tb" x="976.5" y="449.5">Hands the night to Ekos, follows it</text>
-  <rect class="blu" x="850" y="472" width="253" height="62" rx="8"/>
-  <text class="t tb" x="976.5" y="498.5">Control</text>
-  <text class="s tb" x="976.5" y="519.5">Mount, camera, focus, guiding</text>
-  <rect class="blu" x="850" y="542" width="253" height="62" rx="8"/>
-  <text class="t tb" x="976.5" y="568.5">Equipment performance</text>
-  <text class="s tb" x="976.5" y="589.5">Guiding, focus, past nights</text>
+  <rect x="572" y="290" width="554" height="332" rx="12" fill="none" stroke="#3866c4" stroke-width="1.3" stroke-dasharray="8,6"/>
+  <text class="t" x="595" y="317" style="text-anchor:start;fill:#2a55a0">Wayfinding library: plan and observe</text>
+  <rect class="blu" x="595" y="338" width="236" height="100" rx="8"/>
+  <text class="t tb" x="713" y="383.5">Planning</text>
+  <text class="s tb" x="713" y="404.5">Tonight's schedule</text>
+  <rect class="blu" x="867" y="338" width="236" height="100" rx="8"/>
+  <text class="t tb" x="985" y="383.5">Execution</text>
+  <text class="s tb" x="985" y="404.5">Starts the schedule in Ekos</text>
+  <rect class="blu" x="595" y="504" width="236" height="100" rx="8"/>
+  <text class="t tb" x="713" y="549.5">Equipment performance</text>
+  <text class="s tb" x="713" y="570.5">Guiding, focus, past nights</text>
+  <rect class="blu" x="867" y="504" width="236" height="100" rx="8"/>
+  <text class="t tb" x="985" y="549.5">Control</text>
+  <text class="s tb" x="985" y="570.5">Mount, camera, focus, guiding</text>
+  <!-- The schedule goes to execution; what the equipment managed goes to planning -->
+  <line class="a" x1="831" y1="388" x2="866" y2="388"/>
+  <line class="a" x1="713" y1="504" x2="713" y2="439"/>
   <!-- What the stacks show helps to plan the next night -->
-  <line class="a" x1="805" y1="363" x2="849" y2="363"/>
+  <line class="a" x1="550" y1="360" x2="594" y2="360"/>
   <!-- One writer and one owner -->
-  <line class="a" x1="420" y1="622" x2="420" y2="645"/>
+  <line class="a" x1="292" y1="622" x2="292" y2="645"/>
   <line class="a" x1="976" y1="622" x2="976" y2="645"/>
   <rect class="grey" x="57" y="646" width="724" height="56" rx="8" style="fill:#fbf6dc;stroke:#a08a2a"/>
   <text class="t " x="419" y="669.5">Storage and jobs</text>
@@ -129,15 +132,15 @@
   <line class="a" x1="665" y1="702" x2="665" y2="724"/>
   <rect class="grey" x="827" y="725" width="299" height="64" rx="8"/>
   <text class="t " x="976.5" y="752">Telescope computer</text>
-  <text class="s " x="976.5" y="773">Ekos runs the night, PHD2 guides</text>
+  <text class="s " x="976.5" y="773">Ekos takes the frames, PHD2 guides</text>
   <line class="a" x1="976" y1="789" x2="976" y2="810"/>
   <rect class="grey" x="827" y="811" width="299" height="64" rx="8"/>
   <text class="t " x="976.5" y="838">Telescope</text>
   <text class="s " x="976.5" y="859">Mount, cameras, focuser, filter wheel</text>
-  <!-- The way back: the frames and logs of the night -->
+  <!-- The way back: the new frames and logs -->
   <polyline class="a" points="1126,757 1143,757 1143,901 400,901 400,876"/>
   <line class="a" x1="665" y1="901" x2="665" y2="876"/>
-  <text class="s " x="910" y="895">Frames and logs of the night</text>
+  <text class="s " x="910" y="895">New frames and logs</text>
   <line class="ad" x1="150" y1="924" x2="150" y2="876"/>
 
   <rect class="cat" x="35" y="925" width="230" height="70" rx="8"/>

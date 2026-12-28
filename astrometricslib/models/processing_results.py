@@ -249,7 +249,7 @@ class NoiseCurve(BaseModel):
     last_doubling_gain : `float` or `None`
         How much clearer faint stars became over the last doubling: 0.31 is
         31%.
-    last_doubling_gain_error : `float` or `None`
+    last_doubling_gain_err : `float` or `None`
         Its error (one standard deviation).
     notes : `list` [`str`]
         What was left out or fits only roughly, one sentence each.
@@ -259,7 +259,7 @@ class NoiseCurve(BaseModel):
 
     points: list[NoiseCurvePoint]
     last_doubling_gain: float | None = None
-    last_doubling_gain_error: float | None = None
+    last_doubling_gain_err: float | None = None
     notes: list[str] = Field(default_factory=list)
 
 

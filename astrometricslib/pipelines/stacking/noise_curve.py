@@ -195,7 +195,7 @@ def measure_target_noise_curve(
             for size, ratio in zip(sizes, ratios, strict=True)
         ],
         last_doubling_gain=float((ratios[-1] / ratios[-2]) ** (1 / doublings) - 1),
-        last_doubling_gain_error=float(np.std(gains)),
+        last_doubling_gain_err=float(np.std(gains)),
         notes=notes,
     )
 

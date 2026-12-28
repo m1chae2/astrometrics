@@ -132,7 +132,7 @@ def test_random_noise_alone_gives_the_ideal_gain(tmp_path: Path) -> None:
     assert curve.points[0].relative_signal_to_noise == 1
     assert curve.points[-1].exposure_s == 16 * 60
     assert curve.points[-1].relative_signal_to_noise == pytest.approx(np.sqrt(8), rel=0.12)
-    error = curve.last_doubling_gain_error
+    error = curve.last_doubling_gain_err
     assert 0 < error < 0.12
     assert curve.last_doubling_gain == pytest.approx(np.sqrt(2) - 1, abs=3 * error)
 

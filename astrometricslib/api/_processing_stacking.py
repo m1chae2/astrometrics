@@ -201,7 +201,10 @@ class StackingPipeline:
             ``points`` lists the stacks, fewest frames first, each with its
             ``frame_count``, ``exposure_s`` and ``relative_signal_to_noise``.
             That last value is relative: it is 1 for the first point, and 2
-            means faint stars are twice as clear as there.
+            means faint stars are twice as clear as there. Its error,
+            ``relative_signal_to_noise_err``, is `None` for the first point.
+            It covers which stars and patches of sky were measured, not
+            which frames happen to be in the smallest stacks.
             ``last_doubling_gain`` is what the last doubling of the frames
             gave (0.31 is 31% clearer; 0.41 is the most when all noise is
             random), and ``last_doubling_gain_err`` its error. ``notes`` says

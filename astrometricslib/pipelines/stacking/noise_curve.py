@@ -190,13 +190,17 @@ def measure_target_noise_curve(
 
     # Compare with a full doubling, even when the count is odd.
     doublings = math.log2(sizes[-1] / sizes[-2])
+    errors = [None, *np.std(draws, axis=0)[1:].tolist()]
     gains = (draws[:, -1] / draws[:, -2]) ** (1 / doublings)
     return NoiseCurve(
         points=[
             NoiseCurvePoint(
-                frame_count=size, exposure_s=size * exposure_s, relative_signal_to_noise=float(ratio)
+                frame_count=size,
+                exposure_s=size * exposure_s,
+                relative_signal_to_noise=float(ratio),
+                relative_signal_to_noise_err=error,
             )
-            for size, ratio in zip(sizes, ratios, strict=True)
+            for size, ratio, error in zip(sizes, ratios, errors, strict=True)
         ],
         last_doubling_gain=float((ratios[-1] / ratios[-2]) ** (1 / doublings) - 1),
         last_doubling_gain_err=float(np.std(gains)),

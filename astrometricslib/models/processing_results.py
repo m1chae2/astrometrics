@@ -227,6 +227,11 @@ class NoiseCurvePoint(BaseModel):
     relative_signal_to_noise : `float`
         The signal-to-noise ratio of a faint star over its ratio in the first
         point of the curve, which is 1.
+    relative_signal_to_noise_err : `float` or `None`
+        Its error (one standard deviation). `None` for the first point, which
+        is 1 by definition. It covers which stars and which circles of empty
+        sky were measured, and not which frames happen to be in the smallest
+        stacks. The errors of two points are not independent.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -234,6 +239,7 @@ class NoiseCurvePoint(BaseModel):
     frame_count: int
     exposure_s: float
     relative_signal_to_noise: float
+    relative_signal_to_noise_err: float | None = None
 
 
 class NoiseCurve(BaseModel):

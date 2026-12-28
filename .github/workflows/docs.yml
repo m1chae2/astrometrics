@@ -26,6 +26,8 @@ on:
       - '.github/workflows/docs.yml'
       - '.vale.ini'
       - '.markdownlint-cli2.jsonc'
+      # Every README is checked here.
+      - '**/*.md'
       # Read by the tests of the documentation.
       - 'llms.txt'
       - '.claude/skills/**'
@@ -132,15 +134,14 @@ jobs:
         # These tests of astrometricslib read the pages and the tools in
         # build/documentation/. They run here, so that a change of the
         # documentation does not start the whole astrometricslib workflow. A
-        # new test that reads either folder belongs in this list too.
+        # new test that reads either folder belongs in this list, or in the
+        # list of whole-project tests in lint.yml.
         env:
           PYTEST_TARGETS: >-
             astrometricslib/test/test_documentation_site.py
             astrometricslib/test/test_documentation_style.py
             astrometricslib/test/test_library_result_fields_columns.py
             astrometricslib/test/test_notebook_import_check.py
-            astrometricslib/test/test_parameter_inventory.py
-            astrometricslib/test/test_public_surface.py
         run: bash build/linux/run_tests.sh astrometricslib
 
       - name: Check Notebook Outputs Are Fresh

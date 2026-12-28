@@ -9,6 +9,8 @@ on:
     branches: [ main, master ]
     paths: &paths
       - 'astrometricslib/**'
+      # A README starts the documentation workflow, not this one.
+      - '!**/*.md'
       # The sample frames of the golden and plate solving tests. The other
       # tests that read documentation/ or build/documentation/ also run in
       # docs.yml, so a change there does not start this workflow.

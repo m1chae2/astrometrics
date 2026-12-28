@@ -2,7 +2,7 @@
 
 ![Observation Manager](../user_guides/assets/observation_manager.png)
 
-The Observation Manager plans a night of imaging, starts it and shows how it goes. An *observation* is one target with a list of the frames to take. The *Observation Schedule* is the ordered list of observations for one night. This page explains the layout and then the steps of a night: planning the targets, setting the exposures, checking the schedule, running the night, taking the darks and looking at the results. Lookup tables follow at the end.
+The Observation Manager plans a night of imaging, starts it and shows how it goes. An *observation* is one target with a list of the frames to take. The *Observation Schedule* is the ordered list of observations for one night. This page explains the layout and then the steps of a night: planning the targets, setting the exposures, checking the schedule, starting and following it, taking the darks and looking at the results. Lookup tables follow at the end.
 
 ## Layout
 
@@ -64,7 +64,7 @@ Two cards get a red chip when the set start of one target falls into the run of 
 
 To remove the conflict, select the card that reads Interrupts. On its Start line, pick a later time or choose Soonest. If the time cannot move, plan fewer frames for the other target. Both chips then go away.
 
-## 4. Run the night
+## 4. Start and follow the schedule
 
 :::{warning}
 Without a weather sensor, the app does not know the weather, so watch the sky yourself. The forecast never stops a session.
@@ -74,7 +74,7 @@ Without a weather sensor, the app does not know the weather, so watch the sky yo
 2. Click Start. If KStars is not open, nothing starts and a message says so. If the Sun is up, the app asks first.
 3. Follow the highlighted card. Its chip says what the telescope is doing, such as Slewing (moving to the target), Aligning, Starting guiding or Taking pictures. The card also counts the frames and shows the time left. The title bar says when the night will be done.
 
-The telescope computer runs the night by itself, so the night goes on if the connection drops. While a session runs or is paused, tonight's plan cannot change.
+The telescope computer works through the schedule by itself, so it keeps going if the connection drops. While a session runs or is paused, tonight's plan cannot change.
 
 **Pause, skip or end.** Use Pause, Next target, Stop and Park in the title bar ([Buttons](#buttons)). After Stop, the telescope keeps following the sky. Click Park when you want it at rest.
 
@@ -162,7 +162,7 @@ Keep to a few lengths. A dark frame fits only frames of the same length, so your
 
 - Add targets to the Observation Schedule, set their exposures, then check the times and the chips.
 - A red Interrupts chip is solved on the Start line of the Image Planner.
-- The telescope computer runs the night, with KStars open, even if the connection drops.
+- The telescope computer works through the schedule, with KStars open, even if the connection drops.
 - Darks are taken last, with the telescope covered.
 
 ## Sections

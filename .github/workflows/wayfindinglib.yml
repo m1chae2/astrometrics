@@ -11,6 +11,8 @@ on:
     paths: &paths
       - 'wayfindinglib/**'
       - 'astrometricslib/**'
+      # A README starts the documentation workflow, not this one.
+      - '!**/*.md'
       - 'pyproject.toml'
       - 'uv.lock'
       - '.tool-versions'

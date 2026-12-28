@@ -2,7 +2,7 @@
 
 ![Observatory Manager](../user_guides/assets/observatory_manager.png)
 
-The Observatory Manager shows how the telescope equipment is doing and controls it by hand. To plan and run a night, use the [Observation Manager](observation_manager.md). [Monitoring, control and planning](../../observatory/planning_control_review.md#equipment-connection) explains INDI, the connection to the equipment, and Ekos, the program that runs a night. This page describes the layout of the Observatory Manager, the past night view, the telescope controls, the camera, the guiding panels, the calibration library, the performance, the devices, the mount and the related settings.
+The Observatory Manager shows how the telescope equipment is doing and controls it by hand. To plan a night and start it, use the [Observation Manager](observation_manager.md). [Monitoring, control and planning](../../observatory/planning_control_review.md#equipment-connection) explains INDI, the connection to the equipment, and Ekos, the program that takes the frames. This page describes the layout of the Observatory Manager, the past night view, the telescope controls, the camera, the guiding panels, the calibration library, the performance, the devices, the mount and the related settings.
 
 ## Layout
 

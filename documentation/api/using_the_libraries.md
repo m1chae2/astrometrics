@@ -199,7 +199,7 @@ Without `until`, the report covers one moment, and each object gets its altitude
 
 Each object also says when it is within the altitude limits of the telescope. It must be above the horizon, above any blocked part of the sky, and between the lowest and highest altitude of the telescope. The hour angle limit is not counted. `observable_from` is the next time it comes within these limits, and `observable_until` the next time it leaves them. Both are looked for over the next 24 hours and are times in UTC. `observable_from` is `None` when the object is within the limits now. When both are `None`, it is either within them all day or never: it is within them when `clear` is true and `altitude_deg` is between the telescope's limits.
 
-The other part of `wayfinder` is `observatory`: the devices, how they did on past nights, and running a night's observations.
+The other part of `wayfinder` is `observatory`: the devices, how they did on past nights, and carrying out a night's schedule.
 
 The library also suggests what to photograph. `suggest` writes at most one suggested observation for each target, with the exposures to take, the reason, and how much of the noise one more hour removes. The most useful come first with `order_by="gain"`.
 

@@ -215,6 +215,54 @@ class StackForecast(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
+class NoiseCurvePoint(BaseModel):
+    """How clear faint stars are in a stack of some of the frames.
+
+    Attributes
+    ----------
+    frame_count : `int`
+        How many frames the stack holds.
+    exposure_s : `float`
+        Their total exposure, in seconds.
+    relative_signal_to_noise : `float`
+        The signal-to-noise ratio of a faint star over its ratio in the first
+        point of the curve, which is 1.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    frame_count: int
+    exposure_s: float
+    relative_signal_to_noise: float
+
+
+class NoiseCurve(BaseModel):
+    """How much clearer faint stars get as frames are added to a stack.
+
+    With only random noise, twice the frames make them 41% clearer.
+
+    Attributes
+    ----------
+    points : `list` [`NoiseCurvePoint`]
+        The curve, fewest frames first. Each point has twice the frames of
+        the one before, and the last has all of them.
+    last_doubling_gain : `float` or `None`
+        How much clearer faint stars became over the last doubling: 0.31 is
+        31%.
+    last_doubling_gain_error : `float` or `None`
+        Its error (one standard deviation).
+    notes : `list` [`str`]
+        What was left out or fits only roughly, one sentence each.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    points: list[NoiseCurvePoint]
+    last_doubling_gain: float | None = None
+    last_doubling_gain_error: float | None = None
+    notes: list[str] = Field(default_factory=list)
+
+
 class FrameCheck(BaseModel):
     """What a stack would do with its frames, made without stacking.
 

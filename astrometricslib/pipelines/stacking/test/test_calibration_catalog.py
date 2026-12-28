@@ -102,6 +102,10 @@ def test_match_report_what_the_stacker_would_select(tmp_path: Path) -> None:
     )
     assert by_exposure[30.0].bias.count == len(direct_bias.frames) == 1
     assert by_exposure[30.0].flat.count == len(direct_flat.frames) == 1
+    assert by_exposure[30.0].dark.files == [str(tmp_path / "dark.fits")]
+    assert by_exposure[10.0].dark.files == []
+    assert by_exposure[30.0].bias.files == direct_bias.frames
+    assert by_exposure[30.0].flat.files == direct_flat.frames
     assert by_exposure[30.0].bias.problem == ""
     assert by_exposure[30.0].bias.fallbacks == []
 

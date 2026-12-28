@@ -184,7 +184,7 @@ class CalibrationMatch(BaseModel):
         How many light frames are in the group.
     dark, bias, flat : `CalibrationGroupMatch`
         What the stacker would use of each kind: the frame count, the
-        settings it fell back to and why nothing matched.
+        files, the settings it fell back to and why nothing matched.
     """
 
     model_config = ConfigDict(frozen=True)

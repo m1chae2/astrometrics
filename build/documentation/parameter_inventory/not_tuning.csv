@@ -98,7 +98,7 @@ astrometricslib/_internal/drivers/siril/core/_pipes_windows.py,PIPE_RETRY_SECOND
 astrometricslib/_internal/drivers/siril/core/catalog_setup.py,DOWNLOAD_CHUNK_BYTES,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/_internal/drivers/siril/core/catalog_setup.py,DOWNLOAD_TIMEOUT_SECONDS,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/_internal/drivers/siril/core/lock.py,_SIRIL_WAIT_ANNOUNCE_SECONDS,"Plumbing: timeout, cache size, retention or query size"
-astrometricslib/_internal/drivers/siril/core/progress.py,MIN_REPORT_INTERVAL_SECONDS,"Plumbing: how often a progress line is written; no effect on a result"
+astrometricslib/_internal/drivers/siril/core/progress.py,MIN_REPORT_INTERVAL_SECONDS,Plumbing: how often a progress line is written; no effect on a result
 astrometricslib/_internal/drivers/siril/core/script_run.py,DEFAULT_SCRIPT_TIMEOUT_SECONDS,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/_internal/drivers/siril/core/session.py,SIRIL_COMMAND_TIMEOUT_SECONDS,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/_internal/drivers/siril/core/session.py,SIRIL_PIPE_CONNECT_TIMEOUT_SECONDS,"Plumbing: timeout, cache size, retention or query size"
@@ -241,7 +241,7 @@ astrometricslib/pipelines/astrometry/processing/point_source_test.py,_RANDOM_SEE
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_SIGMA_CLIP_ITERATIONS,"Clipping passes; statistics, not a limit"
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_SOURCES_PER_BLOCK,"Detections in one image block of a fit; speed, and a result changes only at the fit's noise level"
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_STAR_WIDTH_MINIMUM_STARS,Fewest fitted stars for a median width; statistics
-astrometricslib/pipelines/astrometry/processing/point_source_test.py,_STAR_WIDTH_POOL_FACTOR,"How many times the star count the second width pass looks at before it keeps the star-like ones; a size of a list"
+astrometricslib/pipelines/astrometry/processing/point_source_test.py,_STAR_WIDTH_POOL_FACTOR,How many times the star count the second width pass looks at before it keeps the star-like ones; a size of a list
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_SYNTHETIC_LOG_SNR_RANGE,Signal-to-noise range of the tables; covers every detection
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_SYNTHETIC_STAR_COUNT,"Size of the noise-only star table; sampling, not a limit"
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_odd_pixels.minimum,Smallest odd size in pixels; arithmetic
@@ -447,8 +447,8 @@ astrometricslib/pipelines/spectroscopy/pre_processing/instrument_response.py,_LI
 astrometricslib/pipelines/spectroscopy/pre_processing/instrument_response.py,_WAVELENGTH_CENTER_ANGSTROM,Variable scaling for numerical stability
 astrometricslib/pipelines/spectroscopy/pre_processing/instrument_response.py,_WAVELENGTH_SCALE_ANGSTROM,Variable scaling for numerical stability
 astrometricslib/pipelines/spectroscopy/pre_processing/intensity_variance.py,combine_neighbour_variances.correlation,Default for two readings that share no noise; the caller passes the measured value
-astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_light_share.py,_ZERO_ORDER_BOX_HALF_WIDTH_PX,"Only ranks two stars by dot brightness: a box about twice the star width holds nearly all of the dot"
-astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_light_share.py,_ZERO_ORDER_SKY_HALF_WIDTH_PX,"Only ranks two stars by dot brightness: a sky box big enough that the dot and trail are a small part of it"
+astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_light_share.py,_ZERO_ORDER_BOX_HALF_WIDTH_PX,Only ranks two stars by dot brightness: a box about twice the star width holds nearly all of the dot
+astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_light_share.py,_ZERO_ORDER_SKY_HALF_WIDTH_PX,Only ranks two stars by dot brightness: a sky box big enough that the dot and trail are a small part of it
 astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_wing_light.py,_FINE_SAMPLES_PER_PIXEL,Numerical sampling finer than blur
 astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_wing_light.py,_SKY_AWARE_PLACE_COUNT,Sampling count along streak
 astrometricslib/pipelines/spectroscopy/pre_processing/optics_physics.py,BALMER_SERIES_NM,"Balmer rest wavelengths, physical"
@@ -465,7 +465,7 @@ astrometricslib/pipelines/spectroscopy/pre_processing/spectrum_extractor.py,Spec
 astrometricslib/pipelines/spectroscopy/pre_processing/spectrum_extractor.py,SpectrumExtractor._compute_centroid_reference_point.trail_side,Sign convention (+1 or -1); not tuned
 astrometricslib/pipelines/spectroscopy/pre_processing/spectrum_extractor.py,SpectrumExtractor._recentre_centroid_window.iterations,Iteration cap of a convergence loop
 astrometricslib/pipelines/spectroscopy/pre_processing/wavelength_zero_point.py,SEARCH_STEP_ANGSTROM,Numerical search grid step
-astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,SECOND_ORDER_DISTANCE_FACTOR,"Grating equation: the second order lies twice as far from the zero order as the first"
+astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,SECOND_ORDER_DISTANCE_FACTOR,Grating equation: the second order lies twice as far from the zero order as the first
 astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,TRAIL_ESTIMATE_STEP_PX,"Sampling density of the screening estimate; the extraction limit is set for this step, so it is not a separate setting"
 astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,_MINIMUM_RING_PIXELS,Plumbing guard: the fewest sky pixels needed to read a median and a scatter
 astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,_TRAIL_ESTIMATE_MINIMUM_BOXES,Plumbing guard: the fewest reading boxes on the image for the trail estimate to count
@@ -642,9 +642,9 @@ wayfindinglib/observation/execution/ekos_guide.py,_CONNECTED,"a number of Ekos, 
 wayfindinglib/observation/execution/ekos_guide.py,_ABORTED,"a number of Ekos, fixed by KStars"
 wayfindinglib/observation/execution/ekos_guide.py,_DISCONNECTED,"a number of Ekos, fixed by KStars"
 wayfindinglib/observation/execution/ekos_guide.py,_CALIBRATION_ERROR,"a number of Ekos, fixed by KStars"
-wayfindinglib/observation/execution/ekos_guide.py,_POLL_SECONDS,"time between two looks; no effect on a result"
-wayfindinglib/observation/execution/ekos_guide.py,_BEGIN_SECONDS,"how long to wait for an answer; affects only failure handling"
-wayfindinglib/observation/execution/ekos_guide.py,_GUIDING_SECONDS,"how long to wait for an answer; affects only failure handling"
+wayfindinglib/observation/execution/ekos_guide.py,_POLL_SECONDS,time between two looks; no effect on a result
+wayfindinglib/observation/execution/ekos_guide.py,_BEGIN_SECONDS,how long to wait for an answer; affects only failure handling
+wayfindinglib/observation/execution/ekos_guide.py,_GUIDING_SECONDS,how long to wait for an answer; affects only failure handling
 wayfindinglib/observation/planning/night_window.py,SUNSET_ALTITUDE_DEG,"the definition of sunrise and sunset, a physical angle"
 wayfindinglib/observation/planning/start_time.py,SET_START_RESERVE_S,Small reserve before a set start; design choice
 wayfindinglib/shared/calibration_matching.py,_UNKNOWN_FLAT_EXPOSURE_S,"Placeholder in a suggested row, which the user sets"
@@ -653,10 +653,10 @@ wayfindinglib/observatory/performance/guiding/guider_calibration_check.py,_SAME_
 wayfindinglib/observatory/performance/guiding/guiding_spectrum.py,_FREQUENCY_POINTS,Frequency grid resolution; algorithm structure
 wayfindinglib/observatory/performance/guiding/guiding_spectrum.py,_MAXIMUM_FREQUENCY_HZ,Nyquist-type upper frequency tied to 2 s guide cycle
 wayfindinglib/observatory/performance/guiding/guiding_spectrum.py,_MAXIMUM_PEAKS,Count of peaks reported; display size
-wayfindinglib/shared/kept_observations.py,_LIVE_SECONDS,"How long a kept answer may be reused; affects speed only"
+wayfindinglib/shared/kept_observations.py,_LIVE_SECONDS,How long a kept answer may be reused; affects speed only
 wayfindinglib/observatory/performance/line_fit.py,MINIMUM_POINTS_FOR_SLOPE_ERROR,"Mathematical minimum: a line has two parameters, so three points are the fewest that leave scatter to estimate the slope's error"
 wayfindinglib/observation/planning/night_schedule.py,_HORIZON_AIRMASS,Stand-in for no air mass
-wayfindinglib/observation/planning/night_schedule.py,_KEEP,"Weight that only orders the search; far above any real difference"
+wayfindinglib/observation/planning/night_schedule.py,_KEEP,Weight that only orders the search; far above any real difference
 wayfindinglib/observation/planning/night_window.py,_KEPT_NIGHTS,software plumbing
 wayfindinglib/observation/planning/night_window.py,_TWILIGHT_FALLBACK_DEG,Standard definition of nautical twilight
 wayfindinglib/shared/observation_reading.py,IMAGING_NOW_WINDOW_SECONDS,Display window; plumbing
@@ -777,9 +777,9 @@ wayfindinglib/drivers/indi/motion_watch.py,_REPEAT_STOP_SECONDS,Retry interval o
 wayfindinglib/drivers/indi/motion_watch.py,_RISING_SILENCE_SECONDS,Timeout of a hand move without reports
 wayfindinglib/drivers/indi/motion_watch.py,_SETTLE_SECONDS,Wait for the first report after a command; plumbing
 wayfindinglib/drivers/indi/motion_watch.py,_SLEW_TICK_SECONDS,Polling interval of a wait; plumbing
-wayfindinglib/drivers/indi/motion_watch.py,_STUCK_SECONDS,"Wait timeout for a slew that never ends; affects only failure handling"
-wayfindinglib/drivers/indi/motion_watch.py,_STUCK_LOOK_SECONDS,"Poll interval; plumbing"
-wayfindinglib/drivers/indi/motion_watch.py,_MOVED_DEG,"Tells motion from none; affects only failure handling"
+wayfindinglib/drivers/indi/motion_watch.py,_STUCK_SECONDS,Wait timeout for a slew that never ends; affects only failure handling
+wayfindinglib/drivers/indi/motion_watch.py,_STUCK_LOOK_SECONDS,Poll interval; plumbing
+wayfindinglib/drivers/indi/motion_watch.py,_MOVED_DEG,Tells motion from none; affects only failure handling
 wayfindinglib/drivers/indi/mount_controller.py,MountController.park.timeout,Timeout or wait; affects only failure handling
 wayfindinglib/drivers/indi/mount_controller.py,MountController.set_slew_rate.timeout,Timeout or wait; affects only failure handling
 wayfindinglib/drivers/indi/mount_controller.py,MountController.set_tracking.timeout,Timeout or wait; affects only failure handling
@@ -926,8 +926,8 @@ wayfindinglib/observation/planning/night_scheduling.py,_MOST_CANDIDATES,Search s
 wayfindinglib/observation/planning/night_scheduling.py,_STEP_MINUTES,Sampling step
 wayfindinglib/observation/planning/observation_records.py,query_observations.offset,Paging start that callers pass; 0 is the first match
 wayfindinglib/observation/planning/schedule_records.py,query_schedules.offset,Paging start that callers pass; 0 is the first match
-wayfindinglib/observation/planning/planning_context.py,_KEPT_OBSERVATIONS,"How many answers are kept; affects speed only"
-wayfindinglib/observation/planning/planning_context.py,_LIVE_DATA_SECONDS,"How long a kept answer may be reused; affects speed only"
+wayfindinglib/observation/planning/planning_context.py,_KEPT_OBSERVATIONS,How many answers are kept; affects speed only
+wayfindinglib/observation/planning/planning_context.py,_LIVE_DATA_SECONDS,How long a kept answer may be reused; affects speed only
 wayfindinglib/observation/planning/schedule_reading.py,_STEP_MINUTES,display sampling step
 wayfindinglib/observation/planning/sky_answers.py,get_panels.cols,Grid size the caller chooses; 1 is a single panel
 wayfindinglib/observation/planning/sky_answers.py,get_panels.overlap_pct,0 means no overlap; the caller passes the overlap
@@ -956,10 +956,10 @@ wayfindinglib/observation/execution/ekos_session.py,_DITHER_PAUSE_SECONDS,"Netwo
 wayfindinglib/observation/execution/night_reading.py,CAPTURE_DITHERING,Numeric code of an Ekos D-Bus value
 wayfindinglib/observation/execution/night_reading.py,CONNECTED,Numeric code of an Ekos D-Bus value
 wayfindinglib/observation/execution/night_darks.py,_DARK_PATIENCE_SECONDS,Time until the person is told that no dark comes; stops nothing
-wayfindinglib/drivers/phd2/phd2_events.py,FAILED_SETTLE_KEPT_SECONDS,"Time a status is still told after the guider stopped; affects only what is shown"
-wayfindinglib/observation/planning/target_rise.py,first_time_within.ceiling_deg,"Straight up: no upper limit unless the telescope sets one"
+wayfindinglib/drivers/phd2/phd2_events.py,FAILED_SETTLE_KEPT_SECONDS,Time a status is still told after the guider stopped; affects only what is shown
+wayfindinglib/observation/planning/target_rise.py,first_time_within.ceiling_deg,Straight up: no upper limit unless the telescope sets one
 wayfindinglib/models/session/night_session.py,EKOS_TIMED_FIRST_S,"A limit inside Ekos (MIN_RUN_SECS of its scheduler), not ours to tune"
-wayfindinglib/drivers/ekos/plan_files.py,_LONGEST_WAIT_S,"Safety timeout of a wait script; only reached when something went wrong"
+wayfindinglib/drivers/ekos/plan_files.py,_LONGEST_WAIT_S,Safety timeout of a wait script; only reached when something went wrong
 wayfindinglib/observation/execution/ekos_capture.py,capture.count,Number of pictures the caller asks for
 wayfindinglib/observation/execution/ekos_capture.py,capture.delay_s,No pause unless the caller asks for one
 wayfindinglib/observation/execution/ekos_capture.py,_CONNECTED,Numeric code of an Ekos D-Bus value
@@ -977,9 +977,19 @@ wayfindinglib/observation/execution/ekos_align.py,_COMPLETE,Number of a state in
 wayfindinglib/observation/execution/ekos_align.py,_ABORTED,Number of a state in KStars
 wayfindinglib/observation/execution/ekos_align.py,_SLEW_TO_TARGET,Number of an action in KStars
 wayfindinglib/observation/execution/ekos_align.py,_USUAL_ACCURACY_ARCSEC,KStars's own default; only used when its setting cannot be read
-wayfindinglib/observation/execution/mount_syncs.py,_LOOKS,"Number of looks for a device; plumbing"
-wayfindinglib/observation/execution/mount_syncs.py,_LOOK_SECONDS,"Poll interval; plumbing"
+wayfindinglib/observation/execution/mount_syncs.py,_LOOKS,Number of looks for a device; plumbing
+wayfindinglib/observation/execution/mount_syncs.py,_LOOK_SECONDS,Poll interval; plumbing
 wayfindinglib/observatory/control/park_watch.py,_POLL_SECONDS,Time between two looks
 wayfindinglib/observatory/control/park_watch.py,_LONGEST_PARK_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observatory/control/park_watch.py,_TRIES,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observatory/control/external_alignment.py,LATE_SYNC_SECONDS,Recognizes a sync that the INDI session records late
+astrometricslib/_internal/drivers/siril/stacking/partial_stacks.py,_BASE_TIMEOUT_SECONDS,"Plumbing: timeout, cache size, retention or query size"
+astrometricslib/_internal/drivers/siril/stacking/partial_stacks.py,_TIMEOUT_SECONDS_PER_FRAME,"Plumbing: timeout, cache size, retention or query size"
+astrometricslib/pipelines/stacking/noise_curve.py,_ERROR_DRAWS,Number of random draws for an error estimate; does not move the result
+astrometricslib/pipelines/stacking/noise_curve.py,_GRID_DENSITY,Sample size of the noise curve; changes only its error
+astrometricslib/pipelines/stacking/noise_curve.py,_MASKED_STARS,Upper limit of a star list; plumbing
+astrometricslib/pipelines/stacking/noise_curve.py,_MINIMUM_FRAMES,Fewest frames that make two points; follows from the definition
+astrometricslib/pipelines/stacking/noise_curve.py,_MINIMUM_REFERENCE_STARS,"Smallest sample; below it the noise curve is refused, never changed"
+astrometricslib/pipelines/stacking/noise_curve.py,_MINIMUM_SKY_CIRCLES,"Smallest sample; below it the noise curve is refused, never changed"
+astrometricslib/pipelines/stacking/noise_curve.py,_REFERENCE_STAR_CANDIDATES,Sample size of the noise curve; changes only its error
+astrometricslib/pipelines/stacking/noise_curve.py,_SEED,"Fixed seed, so that a run repeats exactly"

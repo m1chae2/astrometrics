@@ -778,6 +778,8 @@ class CalibrationGroupMatch(BaseModel):
     # Why no frame is used, as one sentence such as "no bias at gain 100,
     # offset 10". Empty when frames were found.
     problem: str = Field(default="", alias="problem")
+    # The paths of the frames the count counts. Empty when none fit.
+    files: list[str] = Field(default_factory=list, alias="files")
 
 
 class GroupedFrameStat(BaseModel):

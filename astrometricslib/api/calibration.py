@@ -351,7 +351,8 @@ class CalibrationCatalog:
 
         Give capture settings to ask about pictures not yet taken. A set the
         stacker would use only with a warning (another gain, offset or
-        temperature) has its warning in ``fallbacks``.
+        temperature) has its warning in the ``fallbacks`` of that kind, such
+        as ``group.dark.fallbacks``.
 
         Parameters
         ----------
@@ -368,7 +369,10 @@ class CalibrationCatalog:
         groups : `list` [`CalibrationMatch`]
             One entry per group of frames. For settings, one entry each in
             the order given, with a ``frame_count`` of 0. A page cut short, or
-            a list of paths, raises `InvalidArgumentError`.
+            a list of paths, raises `InvalidArgumentError`. ``group.dark``,
+            ``group.bias`` and ``group.flat`` each have a ``count``, the
+            ``files`` chosen, the ``fallbacks`` and, when nothing fits, the
+            ``problem``.
         """
         from astrometricslib.pipelines.stacking.calibration_catalog import match_calibration
 

@@ -175,6 +175,7 @@ def measure_target_noise_curve(
     exposure_s = chosen[0].capture.exposure_s or 0.0
     with tempfile.TemporaryDirectory(prefix="noise_curve_", dir=siril_work_directory()) as folder:
         stacks = PartialStacks(folder, files, config.get_siril_executable() or "")
+        logger.info("Lining up %d frames of %s", len(chosen), target.id)
         aligned = stacks.align()
         if aligned < _MINIMUM_FRAMES:
             raise ProcessingError(f"Siril could line up only {aligned} of {len(chosen)} frames.")
@@ -182,7 +183,10 @@ def measure_target_noise_curve(
             notes.append(f"{len(chosen) - aligned} frames could not be lined up and were left out.")
         sizes = part_sizes(aligned)
         raise_if_abandoned()
-        ratios, draws = _measure_parts(stacks.stack(sizes, aligned))
+        logger.info("Stacking %s frames", ", ".join(str(size) for size in sizes))
+        paths = stacks.stack(sizes, aligned)
+        logger.info("Measuring %d stacks", len(paths))
+        ratios, draws = _measure_parts(paths)
 
     # Compare with a full doubling, even when the count is odd.
     doublings = math.log2(sizes[-1] / sizes[-2])

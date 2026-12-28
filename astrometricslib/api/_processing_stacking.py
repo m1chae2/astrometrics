@@ -191,15 +191,21 @@ class StackingPipeline:
             The target.
         frames : `FrameChoice`, optional
             The frames, in any form `run` takes. Left out, every imaging
-            light frame of the target. Only the largest group with the same
-            exposure, gain, offset and binning is used.
+            light frame of the target. Frames of several cameras, optics or
+            filters are refused. Of several exposures, gains, offsets or
+            binnings, only the largest group is used, and ``notes`` says so.
 
         Returns
         -------
         curve : `NoiseCurve`
-            ``points`` holds the curve, ``last_doubling_gain`` what the last
-            doubling of the frames gave (0.41 is the most it can give when
-            all noise is random), and ``notes`` what was left out.
+            ``points`` lists the stacks, fewest frames first, each with its
+            ``frame_count``, ``exposure_s`` and ``relative_signal_to_noise``.
+            That last value is relative: it is 1 for the first point, and 2
+            means faint stars are twice as clear as there.
+            ``last_doubling_gain`` is what the last doubling of the frames
+            gave (0.31 is 31% clearer; 0.41 is the most when all noise is
+            random), and ``last_doubling_gain_err`` its error. ``notes`` says
+            what was left out or fits only roughly.
 
         Notes
         -----

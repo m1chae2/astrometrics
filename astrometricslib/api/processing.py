@@ -39,6 +39,7 @@ from astrometricslib.api._processing_preview import EnhancementPipeline
 from astrometricslib.api._processing_stacking import StackingPipeline
 from astrometricslib.api.calibration import CalibrationCatalog
 from astrometricslib.foundation.config import AppConfiguration
+from astrometricslib.models.processing_results import RunResult
 from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines.shared.api_arguments import resolve_target
 
@@ -155,6 +156,41 @@ class ProcessingPipelines:
         from astrometricslib.pipelines.shared.stack_entries import owner_of_stack
 
         return owner_of_stack(self._targets, stack)
+
+    def _run_unsaved(
+        self, stack: Stack | None, run: Callable[[ProcessingPipelines, Stack | None], RunResult]
+    ) -> RunResult:
+        """Do a run on a temporary copy of the library (``save=False``).
+
+        Owner: astrometricslib.pipelines.shared.unsaved_library.unsaved_library
+
+        Parameters
+        ----------
+        stack : `Stack` or `None`
+            The stack the run works on. `None` for stacking.
+        run : `Callable`
+            Does the run, given the pipelines of the copy and the copy's own
+            entry for the stack.
+
+        Returns
+        -------
+        result : `RunResult`
+            The run's result. Its ``notes`` also give each check that failed:
+            the library holds no checks of this job.
+        """
+        from astrometricslib._internal.drivers.catalog_access import CatalogAccess
+        from astrometricslib.pipelines.shared.job_history import get_job_checks
+        from astrometricslib.pipelines.shared.unsaved_library import bring_stack, unsaved_library
+
+        with unsaved_library(self._config, stack) as config:
+            pipelines = ProcessingPipelines(config, CatalogAccess(config), drivers=self._drivers)
+            result = run(pipelines, None if stack is None else bring_stack(pipelines._targets, stack))
+            failed = [
+                f"{check.name}: {check.reason}"
+                for check in (get_job_checks(config, result.job.id) if result.job.id else ())
+                if check.outcome == "failed"
+            ]
+            return result.model_copy(update={"notes": [*result.notes, *failed]})
 
     def _save_of(self, target: Target) -> Callable[[], None]:
         """Give the call that saves one target after a run.

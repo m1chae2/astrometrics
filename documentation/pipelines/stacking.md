@@ -17,6 +17,7 @@ The steps of stacking, in order. A dashed box holds the frames a step sets aside
 - `Astrometrics()` opens the library. While the app is open, run changes through `app.astrometrics` instead ([Working with the running app](../api/using_the_libraries.md#working-with-the-running-app)).
 - {py:meth}`astrometrics.targets.get("M 13") <astrometricslib.TargetCatalog.get>` reads a target.
 - {py:meth}`astrometrics.processing.stacking.run(target) <astrometricslib.StackingPipeline.run>` runs every step below. A page of frames from {py:meth}`astrometrics.targets.frames.query <astrometricslib.TargetFrames.query>`, given as `frames=`, limits the stack to those frames.
+- `run(..., save=False)` works for every pipeline. It returns the result and leaves the library as it was ([Trying a run without saving](../api/using_the_libraries.md#trying-a-run-without-saving)).
 :::
 
 1. **Match calibration frames.** The pipeline picks the [dark, bias and flat frames](../basics/images_and_calibration.md) that best match the light frames, and flags any that differ, such as in gain or sensor temperature.

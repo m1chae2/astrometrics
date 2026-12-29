@@ -21,6 +21,7 @@ from typing import Any
 from astrometricslib._internal.drivers.provenance_store import ProvenanceStore
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import AstrometricsError
+from astrometricslib.foundation.unsaved_run import in_unsaved_run
 from astrometricslib.models.provenance import (
     Activity,
     ActivityDescription,
@@ -238,6 +239,12 @@ def record_pipeline_run(
         field on each star's own result.
     """
     if job_id is None:
+        return
+    if in_unsaved_run():
+        # The summary names its run, because the numbers of the run are found
+        # by that id. The library keeps no record of files that will be gone.
+        summary.provenance_activity_id = job_id
+        summary.upstream_entity_id = upstream_entity_id
         return
 
     used_entity_ids = used_entity_ids or {}

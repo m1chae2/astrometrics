@@ -22,10 +22,12 @@ skipped, with the reason ``needs astrometry on the current stack: ...`` (and
 ``needs astrometry: ...`` for a spectral stack with no solution at all), so
 run ``processing.astrometry.run(stack)`` first.
 Every run takes the stack it works on, one of ``target.stacks``. Every run
-records a job, saves its own results and returns a `RunResult`. Each
+records a job, saves its own results (unless it is called with
+``save=False``) and returns a `RunResult`. Each
 method is a thin wrapper of one owner function, which it names.
 """
 
+import copy
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -57,7 +59,7 @@ class _Pipeline:
 class AstrometryPipeline(_Pipeline):
     """Plate solve stacks and images, and name their stars."""
 
-    def run(self, stack: Stack, *, force: bool = False) -> RunResult:
+    def run(self, stack: Stack, *, force: bool = False, save: bool = True) -> RunResult:
         """Plate solve a target's stack, record its stars and name them.
 
         The run solves the stack, saves the solution in the stack's header
@@ -89,16 +91,35 @@ class AstrometryPipeline(_Pipeline):
             is no stack, use `solve`.
         force : `bool`, optional
             Run even when the stack's names are current. `False` by default.
+        save : `bool`, optional
+            `False` does the same work and saves nothing: the library, its
+            files and ``stack`` stay as they were. It also works while the
+            app or another program is using the library, and on a stack made
+            with ``save=False``, which a run that saves refuses. The work is
+            always done, as with ``force``. See the notes.
 
         Returns
         -------
         result : `RunResult`
             The job, the outcome and the stack. Read the solution and the
             stars from ``result.stack``.
+
+        Notes
+        -----
+        With ``save=False`` the run works on a temporary copy of the library,
+        which needs free disk space for its database and the target's stacks.
+        ``result.stack`` is the copy of the stack, and the files the run made
+        are beside it. They are removed when the program that made them ends,
+        so copy what you want to keep. ``result.notes`` lists the checks that
+        failed.
         """
         from astrometricslib.pipelines.pipeline_runs import run_astrometry
 
         pipelines = self._pipelines
+        if not save:
+            return pipelines._run_unsaved(
+                stack, lambda copied, stack: copied.astrometry.run(stack, force=True)
+            )
         target, stack = pipelines._owner_of(stack)
         return run_astrometry(
             target,
@@ -146,7 +167,9 @@ class AstrometryPipeline(_Pipeline):
 class PhotometryPipeline(_Pipeline):
     """Measure star brightness across a target's frames."""
 
-    def run(self, stack: Stack, frames: FrameChoice | None = None, *, force: bool = False) -> RunResult:
+    def run(
+        self, stack: Stack, frames: FrameChoice | None = None, *, force: bool = False, save: bool = True
+    ) -> RunResult:
         """Measure the brightness of a target's stars, night by night.
 
         Photometry takes its star list and the names from the stack's
@@ -189,6 +212,12 @@ class PhotometryPipeline(_Pipeline):
             optic.
         force : `bool`, optional
             Run even when the result is up to date. `False` by default.
+        save : `bool`, optional
+            `False` does the same work and saves nothing: the library, its
+            files and ``stack`` stay as they were. It also works while the
+            app or another program is using the library, and on a stack made
+            with ``save=False``, which a run that saves refuses. The work is
+            always done, as with ``force``. See the notes.
 
         Returns
         -------
@@ -196,10 +225,27 @@ class PhotometryPipeline(_Pipeline):
             The job, the outcome and the stack. Read the light curves, each
             with its ``quality``, from ``astrometrics.stars``. What the run
             checked is in ``jobs.get_checks(result.job)``.
+
+        Notes
+        -----
+        With ``save=False`` the run works on a temporary copy of the library,
+        which needs free disk space for its database and the target's stacks.
+        ``result.stack`` is the copy of the stack, and the files the run made
+        are beside it. They are removed when the program that made them ends,
+        so copy what you want to keep. ``result.notes`` lists the checks that
+        failed.
+        ``astrometrics.stars`` reads the library, so it does not hold the new
+        light curves.
         """
         from astrometricslib.pipelines.pipeline_runs import run_photometry
 
         pipelines = self._pipelines
+        if not save:
+            if frames is not None:
+                frames = copy.deepcopy(frames)
+            return pipelines._run_unsaved(
+                stack, lambda copied, stack: copied.photometry.run(stack, frames, force=True)
+            )
         target, stack = pipelines._owner_of(stack)
         return run_photometry(
             target,
@@ -217,7 +263,7 @@ class PhotometryPipeline(_Pipeline):
 class SpectroscopyPipeline(_Pipeline):
     """Extract spectra from spectral stacks."""
 
-    def run(self, stack: Stack, *, force: bool = False) -> RunResult:
+    def run(self, stack: Stack, *, force: bool = False, save: bool = True) -> RunResult:
         """Extract and classify the spectra of a target's spectral stack.
 
         Spectroscopy takes its field center and star names from a plate
@@ -251,6 +297,12 @@ class SpectroscopyPipeline(_Pipeline):
             The spectral stack, one of ``target.stacks``.
         force : `bool`, optional
             Run even when the result is up to date. `False` by default.
+        save : `bool`, optional
+            `False` does the same work and saves nothing: the library, its
+            files and ``stack`` stay as they were. It also works while the
+            app or another program is using the library, and on a stack made
+            with ``save=False``, which a run that saves refuses. The work is
+            always done, as with ``force``. See the notes.
 
         Returns
         -------
@@ -258,10 +310,25 @@ class SpectroscopyPipeline(_Pipeline):
             The job, the outcome and the stack. Read the spectra, each with
             its ``quality``, from ``astrometrics.stars``. What the run
             checked is in ``jobs.get_checks(result.job)``.
+
+        Notes
+        -----
+        With ``save=False`` the run works on a temporary copy of the library,
+        which needs free disk space for its database and the target's stacks.
+        ``result.stack`` is the copy of the stack, and the files the run made
+        are beside it. They are removed when the program that made them ends,
+        so copy what you want to keep. ``result.notes`` lists the checks that
+        failed.
+        ``astrometrics.stars`` reads the library, so it does not hold the new
+        spectra.
         """
         from astrometricslib.pipelines.pipeline_runs import run_spectroscopy
 
         pipelines = self._pipelines
+        if not save:
+            return pipelines._run_unsaved(
+                stack, lambda copied, stack: copied.spectroscopy.run(stack, force=True)
+            )
         target, stack = pipelines._owner_of(stack)
         return run_spectroscopy(
             target,
@@ -278,7 +345,7 @@ class SpectroscopyPipeline(_Pipeline):
 class AsteroidPipeline(_Pipeline):
     """Search a target's frames for moving objects (experimental)."""
 
-    def run(self, stack: Stack, *, force: bool = False) -> RunResult:
+    def run(self, stack: Stack, *, force: bool = False, save: bool = True) -> RunResult:
         """Search a target's stack and frames for asteroids.
 
         The search is experimental: its false-positive rate is not measured
@@ -299,16 +366,35 @@ class AsteroidPipeline(_Pipeline):
             The stack to search, one of ``target.stacks``.
         force : `bool`, optional
             Run even when the result is up to date. `False` by default.
+        save : `bool`, optional
+            `False` does the same work and saves nothing: the library, its
+            files and ``stack`` stay as they were. It also works while the
+            app or another program is using the library, and on a stack made
+            with ``save=False``, which a run that saves refuses. The work is
+            always done, as with ``force``. See the notes.
 
         Returns
         -------
         result : `RunResult`
             The job, the outcome and the stack. Read what was found from
             ``stack.asteroids``.
+
+        Notes
+        -----
+        With ``save=False`` the run works on a temporary copy of the library,
+        which needs free disk space for its database and the target's stacks.
+        ``result.stack`` is the copy of the stack, and the files the run made
+        are beside it. They are removed when the program that made them ends,
+        so copy what you want to keep. ``result.notes`` lists the checks that
+        failed.
         """
         from astrometricslib.pipelines.pipeline_runs import run_asteroid_search
 
         pipelines = self._pipelines
+        if not save:
+            return pipelines._run_unsaved(
+                stack, lambda copied, stack: copied.asteroids.run(stack, force=True)
+            )
         target, stack = pipelines._owner_of(stack)
         return run_asteroid_search(
             target,

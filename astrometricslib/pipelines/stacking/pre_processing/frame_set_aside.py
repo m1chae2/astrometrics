@@ -79,6 +79,7 @@ from astrometricslib.foundation.run_abandonment import (
     stopping_on_abandonment,
 )
 from astrometricslib.foundation.storage import library_files
+from astrometricslib.foundation.unsaved_run import in_unsaved_run
 from astrometricslib.models.quality.excluded_frames import SetAsideFrame
 from astrometricslib.models.quality.gate_result import GateResult, failed_gate, passed_gate, unchecked_gate
 from astrometricslib.models.quality.measurement import SubjectLevel
@@ -2001,7 +2002,8 @@ def set_aside_bad_frames(
     Only light frames are judged. The moved frames are removed from
     ``target.frames`` too, so the target no longer lists them, and its total
     exposure is recalculated. The target is changed in memory; the caller
-    saves it.
+    saves it. A run made with ``save=False`` leaves the files where they are
+    and only leaves the frames out.
 
     Parameters
     ----------
@@ -2026,6 +2028,10 @@ def set_aside_bad_frames(
 
     moved_paths: set[str] = set()
     for decision in list(report.moved):
+        if in_unsaved_run():
+            # The file stays where it is; only this run leaves it out.
+            moved_paths.add(decision.path)
+            continue
         try:
             _move_to_set_aside(decision, report.warning_by_path.get(decision.path))
         except OSError as error:
@@ -2039,7 +2045,9 @@ def set_aside_bad_frames(
         logger.warning("Set-aside check for target '%s': %s", getattr(target, "id", "?"), warning)
     if moved_paths:
         logger.info(
-            "Moved %d frame(s) with clouds or trailed stars into %s for target '%s'.",
+            "Left out %d frame(s) with clouds or trailed stars; %s is not changed (target '%s')."
+            if in_unsaved_run()
+            else "Moved %d frame(s) with clouds or trailed stars into %s for target '%s'.",
             len(moved_paths),
             SET_ASIDE_FOLDER_NAME,
             getattr(target, "id", "?"),

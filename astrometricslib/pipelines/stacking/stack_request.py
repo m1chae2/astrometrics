@@ -30,6 +30,7 @@ from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib.foundation.errors import NotFoundError, ProcessingError
 from astrometricslib.foundation.jobs.runner import JobHandle
 from astrometricslib.foundation.logging import get_log_context
+from astrometricslib.foundation.unsaved_run import in_unsaved_run
 from astrometricslib.models.processing_results import RunResult
 from astrometricslib.models.target import FrameRecord, Target
 from astrometricslib.pipelines.shared.camera_selection import (
@@ -273,7 +274,9 @@ def run_stack(
             stacked_path,
             unchanged[0] if unchanged else "",
             (
-                "To make its picture, use processing.enhancement.run. To compare this stack with the "
+                "To make its picture, use processing.enhancement.run with save=False."
+                if in_unsaved_run()
+                else "To make its picture, use processing.enhancement.run. To compare this stack with the "
                 "previous one, use processing.stacking.compare.",
             ),
         )

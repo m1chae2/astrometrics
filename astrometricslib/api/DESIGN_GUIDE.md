@@ -24,7 +24,7 @@ The data has four main shapes: a target, a star, an observation (one target, pla
 | `get`, `query` | Read one record, or list those that match |
 | `create`, `update`, `delete` | Make, change or remove a record |
 | `add`, `reindex`, `restore` | Bring files into the library, read them again, or put back a frame that was set aside |
-| `run` | Do the work, save the result and record a job |
+| `run` | Do the work, save the result (not with `save=False`) and record a job |
 | `measure`, `predict` | Work out an answer and save nothing |
 | `record` | Work out an answer and save it |
 | `find`, `match`, `compare`, `resolve`, `check`, `suggest` | Answer the question that the name asks |

@@ -172,7 +172,7 @@ export const useViewerState = (
 
                 if (!aborted && frameData) {
                     setImageBlob(null);
-                    setImageUrl(frameData.imageData);
+                    setImageUrl(frameData.image_data);
                     setLoadedPath(null);
                     setImageFrameInfo({
                         objectId: selectedTarget,
@@ -230,7 +230,7 @@ export const useViewerState = (
                 const data = kept?.kind === 'picture' && kept.image ? kept.image : await fetchImageByPath(externalSelectedFilePath, true);
                 if (!aborted && data) {
                     setImageBlob(null);
-                    setImageUrl(data.imageData as string);
+                    setImageUrl(data.image_data as string);
                     setLoadedPath(externalSelectedFilePath);
                     setImageFrameInfo({
                         objectId: selectedTarget || 'Unknown',

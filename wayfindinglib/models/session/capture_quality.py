@@ -11,10 +11,9 @@ night. It has the same three stages as the guiding analysis
 * Post-processing turns those into recommendations, each tied to the evidence
   and the equipment-derived limit it rests on.
 
-Every result is computed on demand from the recorded frames and the
-equipment's current limits, and none is stored, for the same reason as the
-guiding analysis: a stored recommendation would go stale when the equipment,
-and so every limit, changed.
+Every result is computed from the recorded frames and the equipment's current
+limits. What a finished night shows is stored as that of the guiding analysis
+is, and worked out again when the equipment, and so every limit, changes.
 """
 
 from datetime import UTC, datetime

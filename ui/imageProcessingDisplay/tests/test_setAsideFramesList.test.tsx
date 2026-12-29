@@ -28,9 +28,9 @@ vi.mock('../../common/services/backendApi', () => ({
 
 const frame = (overrides: Record<string, unknown> = {}) => ({
     file: 'M81_L_0001.fits', path: '/lib/_excluded/M81_L_0001.fits',
-    originalPath: '/lib/M81_L_0001.fits', kind: 'trailed', reason: 'star roundness 0.62, below 0.70',
-    exposureS: 30,
-    restorable: true, restoreNote: '', ...overrides,
+    original_path: '/lib/M81_L_0001.fits', kind: 'trailed', reason: 'star roundness 0.62, below 0.70',
+    exposure_s: 30,
+    restorable: true, restore_note: '', ...overrides,
 });
 
 /** Renders the list in a fresh query client. */
@@ -58,9 +58,9 @@ describe('helpers', () => {
 
     it('gives a note only for a frame that cannot be restored', () => {
         expect(restoreNoteOf(frame() as never)).toBeNull();
-        expect(restoreNoteOf(frame({ restorable: false, restoreNote: 'No manifest entry.' }) as never))
+        expect(restoreNoteOf(frame({ restorable: false, restore_note: 'No manifest entry.' }) as never))
             .toBe('No manifest entry.');
-        expect(restoreNoteOf(frame({ restorable: false, restoreNote: '' }) as never)).toMatch(/cannot be put back/);
+        expect(restoreNoteOf(frame({ restorable: false, restore_note: '' }) as never)).toMatch(/cannot be put back/);
     });
 });
 
@@ -82,8 +82,8 @@ describe('SetAsideFramesList', () => {
 
     it('says no record of why where the reason is missing', async () => {
         callBackendMock.mockResolvedValue([
-            frame({ kind: null, reason: '', reasonSource: 'folder_only', exposureS: null, restorable: false,
-                    restoreNote: 'The folder does not say where it came from.' }),
+            frame({ kind: null, reason: '', reasonSource: 'folder_only', exposure_s: null, restorable: false,
+                    restore_note: 'The folder does not say where it came from.' }),
         ]);
         renderList();
         expect(await screen.findByText(NO_RECORD_OF_WHY)).toBeTruthy();

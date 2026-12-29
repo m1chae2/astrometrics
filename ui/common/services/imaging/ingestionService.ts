@@ -6,7 +6,7 @@ import { callBackend } from '../backendApi';
 import { BackendError } from '../backendError';
 
 export interface IngestResponse {
-    jobId: string;
+    job_id: string;
 }
 
 export interface IngestStatusResponse {
@@ -39,7 +39,7 @@ export const startIngestion = async (
             telescope,
             selected_files: selectedFiles
         });
-        return result || { jobId: '' };
+        return result || { job_id: '' };
     } catch {
         throw new Error('Failed to start ingestion');
     }
@@ -91,12 +91,12 @@ export const scanRemoteTargets = async (): Promise<RemoteScanResponse> => {
  */
 export const fetchRemoteFolderStats = async (
     folder: string
-): Promise<{ fileCount: number; resolvedFolder?: string }> => {
+): Promise<{ file_count: number; resolved_folder?: string }> => {
     try {
         const result = await callBackend('ingestion:stats', { folder }, { silent: true });
-        return result || { fileCount: 0 };
+        return result || { file_count: 0 };
     } catch {
-        return { fileCount: 0 };
+        return { file_count: 0 };
     }
 };
 
@@ -105,7 +105,7 @@ export const fetchRemoteFolderStats = async (
  */
 export const fetchRemoteFiles = async (
     folder: string
-): Promise<{ files: string[]; resolvedFolder?: string }> => {
+): Promise<{ files: string[]; resolved_folder?: string }> => {
     try {
         const result = await callBackend('ingestion:list_files', { folder }, { silent: true });
         return result || { files: [] };

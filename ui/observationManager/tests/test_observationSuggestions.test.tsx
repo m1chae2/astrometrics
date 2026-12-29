@@ -35,7 +35,7 @@ vi.mock('../../common/utils/appBootReadiness', () => ({ useReportModeReady: vi.f
 
 const suggestedOne: Observation = {
     id: 's1', target_id: 'M 13', revision: 2, status: 'suggested',
-    plan: { exposures: [{ frameType: FrameType.LIGHT, filter: FilterType.L, count: 10, exposureS: 60 }] },
+    plan: { exposures: [{ frame_type: FrameType.LIGHT, filter: FilterType.L, count: 10, exposure_s: 60 }] },
     suggestion: { reason: 'Needs more frames.', confidence: 'estimate' },
 };
 const completeOne: Observation = {
@@ -118,7 +118,7 @@ describe('Observation Manager suggestions', () => {
 
         library.suggested = [];
         await act(async () => {
-            client.setQueryData(SUGGESTION_REFRESH_NOTICE_QUERY_KEY, { deleted: 1, deletedObservationIds: [suggestedOne.id], receivedAt: 2 });
+            client.setQueryData(SUGGESTION_REFRESH_NOTICE_QUERY_KEY, { deleted: 1, deleted_observation_ids: [suggestedOne.id], receivedAt: 2 });
             await client.invalidateQueries({ queryKey: OBSERVATIONS_QUERY_KEY });
         });
 

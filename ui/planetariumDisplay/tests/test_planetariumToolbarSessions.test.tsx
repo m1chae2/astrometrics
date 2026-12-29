@@ -22,8 +22,8 @@ import type { Alignment } from '../../common/types/backendTypes';
  * @return The alignment.
  */
 const alignment = (frameCount: number, solves: number): Alignment => ({
-    id: 'a', targetName: 'M 81', frameCount, rmsRaArcsec: 0, rmsDecArcsec: 0, rmsTotalArcsec: 0,
-    driftRaArcsecPerMin: 0, driftDecArcsecPerMin: 0, elapsedS: 0,
+    id: 'a', target_name: 'M 81', frame_count: frameCount, rms_ra_arcsec: 0, rms_dec_arcsec: 0, rms_total_arcsec: 0,
+    drift_ra_arcsec_per_min: 0, drift_dec_arcsec_per_min: 0, elapsed_s: 0,
     attempts: Array.from({ length: solves }, () => ({ status: 'aligned' })),
 });
 

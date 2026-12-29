@@ -44,7 +44,7 @@ export function findAlignmentForSource(
   sessions: PlacedAlignment[],
   source: PlanetariumSource,
 ): PlacedAlignment | null {
-  return sessions.find((session) => isSameTarget(session.targetName, source.name) || isSameTarget(session.targetName, source.id)) ?? null;
+  return sessions.find((session) => isSameTarget(session.target_name, source.name) || isSameTarget(session.target_name, source.id)) ?? null;
 }
 
 /**
@@ -55,7 +55,7 @@ export function findAlignmentForSource(
  */
 export function placedAlignments(alignments: Alignment[]): PlacedAlignment[] {
   return alignments.filter((alignment): alignment is PlacedAlignment =>
-    alignment.meanRaDeg != null && alignment.meanDecDeg != null && alignment.initialErrorArcsec != null);
+    alignment.mean_ra_deg != null && alignment.mean_dec_deg != null && alignment.initial_error_arcsec != null);
 }
 
 /**
@@ -65,13 +65,13 @@ export function placedAlignments(alignments: Alignment[]): PlacedAlignment[] {
  * @returns {AlignmentAttempt | undefined} The offset, or undefined when none was measured.
  */
 export function firstOffsetOf(alignment: Alignment): AlignmentAttempt | undefined {
-  const first = alignment.timeSeries?.[0];
+  const first = alignment.time_series?.[0];
   if (!first) return undefined;
   return {
     status: 'aligned',
-    deltaRaArcsec: first.deltaRaArcsec,
-    deltaDecArcsec: first.deltaDecArcsec,
-    pointingErrorArcsec: first.totalErrorArcsec,
+    delta_ra_arcsec: first.delta_ra_arcsec,
+    delta_dec_arcsec: first.delta_dec_arcsec,
+    pointing_error_arcsec: first.total_error_arcsec,
     timestamp: first.timestamp,
   };
 }

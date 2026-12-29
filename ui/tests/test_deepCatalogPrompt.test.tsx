@@ -31,7 +31,7 @@ const statusOf = (overrides: Partial<DeepCatalogStatus> = {}): DeepCatalogStatus
   healpix_level: null,
   magnitude_limit: null,
   size_megabytes: 0,
-  installCommand: INSTALL_COMMAND,
+  install_command: INSTALL_COMMAND,
   ...overrides,
 });
 

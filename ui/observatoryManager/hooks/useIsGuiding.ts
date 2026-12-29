@@ -12,5 +12,5 @@ import { isGuidingState } from '../../common/utils/guidingState';
  * @return True while it does.
  */
 export function useIsGuiding(): boolean {
-    return isGuidingState(useOptionalAstrometrics()?.telescope?.guidingState);
+    return isGuidingState(useOptionalAstrometrics()?.telescope?.guiding_state);
 }

@@ -20,7 +20,7 @@ function libraryStars(count: number, magnitude: number | null): DrawableStar[] {
   return Array.from({ length: count }, (_, index) => ({
     source: {
       id: `lib-${magnitude}-${index}`, name: 'lib', ra: 299.9 + index * 0.001, dec: 22.7, type: 'star',
-      magnitude: magnitude ?? 0, hasCatalogMagnitude: magnitude !== null, hasSpectra: false, hasPhotometry: false,
+      magnitude: magnitude ?? 0, has_catalog_magnitude: magnitude !== null, has_spectra: false, has_photometry: false,
     } as DrawableStar['source'],
     x: 100 + index, y: 100,
   }));
@@ -108,8 +108,8 @@ describe('density cap', () => {
   it('keeps the library stars when a deep catalog fills a 1.5 degree view', () => {
     const catalog: DrawableStar[] = Array.from({ length: 5000 }, (_, index) => ({
       source: {
-        id: `gaia-${index}`, name: 'g', ra: 10 + index * 0.0001, dec: 20, type: 'star', catalogSource: 'deep_stars',
-        magnitude: 9 + (index % 40) / 10, hasCatalogMagnitude: true, hasSpectra: false, hasPhotometry: false,
+        id: `gaia-${index}`, name: 'g', ra: 10 + index * 0.0001, dec: 20, type: 'star', catalog_source: 'deep_stars',
+        magnitude: 9 + (index % 40) / 10, has_catalog_magnitude: true, has_spectra: false, has_photometry: false,
       } as DrawableStar['source'],
       x: index % 1900, y: 50,
     }));

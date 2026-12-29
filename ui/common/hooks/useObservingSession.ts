@@ -26,11 +26,11 @@ export interface ObservingSession extends SessionState {
     step?: SessionStep | null;
     exposure?: SessionExposure | null;
     can: Required<SessionActions>;
-    controlsLocked: boolean;
+    controls_locked: boolean;
     /** What a Start would need confirmed, from a backend that says. */
-    startNeedsDaylight?: boolean;
-    startNeedsSolarFilter?: boolean;
-    startNearSun?: string[];
+    start_needs_daylight?: boolean;
+    start_needs_solar_filter?: boolean;
+    start_near_sun?: string[];
 }
 
 /** How long a failure waits before it is told. */
@@ -89,7 +89,7 @@ export function useObservingSession(): ObservingSession | null {
         return () => clearTimeout(timer);
     }, [failed, since, message]);
 
-    const isRunning = !!session?.controlsLocked;
+    const isRunning = !!session?.controls_locked;
     useEffect(() => {
         if (!isRunning) return;
         window.astrometrics?.app?.setPowerSaveBlocker?.(true);

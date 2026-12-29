@@ -170,7 +170,7 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
   );
   const astronomyEnabled = useDisplayEnabled('Astronomy Manager');
   const imageProcessingEnabled = useDisplayEnabled('Image Processing');
-  const spectralClass = (source.spectralType || 'A').charAt(0).toUpperCase();
+  const spectralClass = (source.spectral_type || 'A').charAt(0).toUpperCase();
   const starGlowColor = spectralColors[spectralClass] || '#ffffff';
 
   const isTarget = source.type === 'target';
@@ -196,8 +196,8 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
   const { star, isLoading: isReadingStar } = useCardStar(isTarget ? null : source.id);
   const magnitude = isTarget ? null : magnitudeText(star, source);
   const period = isTarget ? null : periodText(star);
-  const chips = isTarget ? null : star ?? { spectralType: source.spectralType };
-  const hasStarData = !isTarget && Boolean(source.hasSpectra || source.hasPhotometry || star?.hasSpectra || star?.hasPhotometry);
+  const chips = isTarget ? null : star ?? { spectral_type: source.spectral_type ?? undefined };
+  const hasStarData = !isTarget && Boolean(source.has_spectra || source.has_photometry || star?.has_spectra || star?.has_photometry);
   const openStar = astronomyEnabled && hasStarData ? () => viewInAstronomyManager(source) : undefined;
   const opensImages = imageProcessingEnabled && isTarget && isLibraryTarget;
   const showsFraming = observationEnabled && Boolean(onToggleFraming);
@@ -258,8 +258,8 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
         {/* Room for the drawings while the record is read, so the card grows once. */}
         {isReadingStar && isPatient && (
           <>
-            {source.hasSpectra && <div className="planetarium-info-card__waiting-spectrum"><Skeleton variant="line" count={2} label="Reading the spectrum" /></div>}
-            {source.hasPhotometry && <div className="planetarium-info-card__waiting-brightness"><Skeleton variant="line" count={2} label="Reading the brightness" /></div>}
+            {source.has_spectra && <div className="planetarium-info-card__waiting-spectrum"><Skeleton variant="line" count={2} label="Reading the spectrum" /></div>}
+            {source.has_photometry && <div className="planetarium-info-card__waiting-brightness"><Skeleton variant="line" count={2} label="Reading the brightness" /></div>}
           </>
         )}
         {star && (

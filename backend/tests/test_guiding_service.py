@@ -112,13 +112,13 @@ def test_a_refusal_reaches_the_caller_with_its_words() -> None:
 @pytest.mark.parametrize(
     ("status", "is_capturing", "words"),
     [
-        ({"trackingStatus": "Tracking", "connectionStatus": "Connected"}, False, None),
-        ({"connectionStatus": "Disconnected"}, False, "not connected"),
-        ({"trackingStatus": "Parked"}, False, "parked"),
-        ({"trackingStatus": "Slewing"}, False, "moving"),
-        ({"trackingStatus": "Idle"}, False, "not tracking"),
-        ({"trackingStatus": "Tracking", "alignmentActive": True}, False, "aligning"),
-        ({"trackingStatus": "Tracking"}, True, "taking pictures"),
+        ({"tracking_status": "Tracking", "connection_status": "Connected"}, False, None),
+        ({"connection_status": "Disconnected"}, False, "not connected"),
+        ({"tracking_status": "Parked"}, False, "parked"),
+        ({"tracking_status": "Slewing"}, False, "moving"),
+        ({"tracking_status": "Idle"}, False, "not tracking"),
+        ({"tracking_status": "Tracking", "alignment_active": True}, False, "aligning"),
+        ({"tracking_status": "Tracking"}, True, "taking pictures"),
     ],
 )
 def test_the_button_is_off_only_for_a_reason(status: dict, is_capturing: bool, words: str | None) -> None:

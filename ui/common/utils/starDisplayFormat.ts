@@ -84,8 +84,8 @@ export function formatStarListLabel(rawStarName: string): string {
  * @param star The star record: its magnitude and the library's `hasCatalogMagnitude` verdict.
  * @returns The magnitude to two decimals, or null when it is missing, 0 or an instrument reading.
  */
-export function formatCatalogMagnitude(star: { magnitude?: unknown; hasCatalogMagnitude?: boolean | null }): string | null {
-    if (star.hasCatalogMagnitude !== true) return null;
+export function formatCatalogMagnitude(star: { magnitude?: unknown; has_catalog_magnitude?: boolean | null }): string | null {
+    if (star.has_catalog_magnitude !== true) return null;
     const magnitudeNumber = Number(star.magnitude);
     return Number.isFinite(magnitudeNumber) ? magnitudeNumber.toFixed(2) : null;
 }
@@ -99,14 +99,14 @@ export function formatCatalogMagnitude(star: { magnitude?: unknown; hasCatalogMa
 export function buildStarListSubtitle(summary: {
     id?: unknown;
     magnitude?: unknown;
-    hasCatalogMagnitude?: boolean | null;
-    spectralType?: unknown;
+    has_catalog_magnitude?: boolean | null;
+    spectral_type?: unknown;
 }): string {
     const parts: string[] = [];
     if (POSITION_ONLY_STAR_ID_PATTERN.test(String(summary.id ?? ''))) parts.push('no catalog match');
     const magnitudeText = formatCatalogMagnitude(summary);
     if (magnitudeText !== null) parts.push(`mag ${magnitudeText}`);
-    const spectralType = typeof summary.spectralType === 'string' ? summary.spectralType.trim() : '';
+    const spectralType = typeof summary.spectral_type === 'string' ? summary.spectral_type.trim() : '';
     if (spectralType !== '' && spectralType !== 'Unknown') parts.push(spectralType);
     return parts.join(' · ');
 }
@@ -183,12 +183,12 @@ export function selectLightCurveSeries(photometry: StarPhotometryTransfer | null
     const candidates: LightCurveSeries[] = [
         { values: photometry?.magnitudes ?? [], axisTitle: 'Magnitude', isMagnitude: true },
         {
-            values: photometry?.fluxesDetrended ?? [],
+            values: photometry?.fluxes_detrended ?? [],
             axisTitle: 'Relative flux (detrended)',
             isMagnitude: false,
         },
         {
-            values: photometry?.fluxesNormalized ?? [],
+            values: photometry?.fluxes_normalized ?? [],
             axisTitle: 'Relative flux',
             isMagnitude: false,
         },
@@ -202,8 +202,8 @@ export function selectLightCurveSeries(photometry: StarPhotometryTransfer | null
 
 /** The brightness the backend prepared for plotting. A backend that was not restarted yet sends neither. */
 interface PreparedBrightness {
-    brightnessMagnitudes?: (number | null)[];
-    brightnessKind?: 'gaia_g' | 'night_change' | null;
+    brightness_magnitudes?: (number | null)[];
+    brightness_kind?: 'gaia_g' | 'night_change' | null;
 }
 
 /** The axis title of each kind of prepared brightness. */
@@ -224,14 +224,14 @@ export function plottedLightCurve(
     photometry: StarPhotometryTransfer | null | undefined
 ): LightCurveSeries & { timestamps: string[]; isNightChange: boolean } {
     const prepared = photometry as PreparedBrightness | null | undefined;
-    const kind = prepared?.brightnessKind;
+    const kind = prepared?.brightness_kind;
     // A kind of null says there is nothing to draw; a missing one says the backend does not prepare it yet.
     const series: LightCurveSeries = kind === undefined ? selectLightCurveSeries(photometry) : {
-        values: (kind ? prepared?.brightnessMagnitudes ?? [] : []) as number[],
+        values: (kind ? prepared?.brightness_magnitudes ?? [] : []) as number[],
         axisTitle: kind ? BRIGHTNESS_TITLES[kind] : '',
         isMagnitude: true,
     };
-    const saturated = photometry?.isSaturated ?? [];
+    const saturated = photometry?.is_saturated ?? [];
     const kept = (photometry?.timestamps ?? []).map((_, index) => index)
         .filter((index) => !saturated[index] && Number.isFinite(series.values[index]));
     return {
@@ -306,12 +306,12 @@ export function formatClassSubtitle(
 export function describeClassification(
     spectroscopy: StarSpectroscopyTransfer | null | undefined
 ): ClassificationDescription | null {
-    const measuredType = spectroscopy?.selfDeterminedSpectralType;
+    const measuredType = spectroscopy?.self_determined_spectral_type;
     if (!measuredType || measuredType === 'Unknown') return null;
     const spectralClass = measuredSpectralClass(measuredType);
-    const probability = spectroscopy?.classProbability;
+    const probability = spectroscopy?.class_probability;
     const hasProbability = typeof probability === 'number' && Number.isFinite(probability);
-    const rangeText = formatSpectralTypeRange(spectroscopy?.spectralTypeRange);
+    const rangeText = formatSpectralTypeRange(spectroscopy?.spectral_type_range);
     const parts = [
         "A comparison of this spectrum's shape with reference spectra, not a measurement of the star.",
         rangeText ? `The type is within ${rangeText} (68% range).` : '',
@@ -425,10 +425,10 @@ export function describeStarTypeBadges(
  * @returns One chip, or none.
  */
 export function describeVariableBadges(star: {
-    vsxVariabilityType?: string | null;
-    gaiaVariableFlag?: string | null;
+    vsx_variability_type?: string | null;
+    gaia_variable_flag?: string | null;
 }): StarBadge[] {
-    if (!star.vsxVariabilityType?.trim() && star.gaiaVariableFlag !== 'VARIABLE') return [];
+    if (!star.vsx_variability_type?.trim() && star.gaia_variable_flag !== 'VARIABLE') return [];
     return [{ text: 'Variable', title: 'A catalog lists this star as variable.', tone: 'pattern' }];
 }
 
@@ -444,26 +444,26 @@ export function describeVariableBadges(star: {
 export function describePatternBadges(photometry: StarPhotometryTransfer | null | undefined): StarBadge[] {
     const badges: StarBadge[] = [];
     const scatterPercent =
-        typeof photometry?.coefficientOfVariation === 'number' ? photometry.coefficientOfVariation * 100 : null;
+        typeof photometry?.coefficient_of_variation === 'number' ? photometry.coefficient_of_variation * 100 : null;
     const scatterSentence = scatterPercent !== null ? ` Overall scatter in the measurements: ${scatterPercent.toFixed(1)}%.` : '';
 
     const periodogram = photometry?.periodogram;
     if (periodogram && isSignificantVerdict(periodogram.verdict)) {
         badges.push({
-            text: `${periodogram.verdict === 'detected' ? 'Cycle' : 'Possible cycle'}: ${formatPeriod(periodogram.bestPeriodDays)}`,
+            text: `${periodogram.verdict === 'detected' ? 'Cycle' : 'Possible cycle'}: ${formatPeriod(periodogram.best_period_days)}`,
             title:
                 'Brightness rises and falls regularly with this period. Chance that noise alone does this: ' +
-                `${formatFalseAlarmProbability(periodogram.falseAlarmProbability)}.${scatterSentence}`,
+                `${formatFalseAlarmProbability(periodogram.false_alarm_probability)}.${scatterSentence}`,
             tone: 'pattern',
         });
     }
-    const transit = photometry?.transitCandidate;
+    const transit = photometry?.transit_candidate;
     if (transit && isSignificantVerdict(transit.verdict)) {
         badges.push({
-            text: `${transit.verdict === 'detected' ? 'Repeating dips' : 'Possible repeating dips'}: ${formatPeriod(transit.periodDays)}`,
+            text: `${transit.verdict === 'detected' ? 'Repeating dips' : 'Possible repeating dips'}: ${formatPeriod(transit.period_days)}`,
             title:
                 'Brightness dips at regular intervals with this period. Chance that noise alone does this: ' +
-                `${formatFalseAlarmProbability(transit.falseAlarmProbability)}.${scatterSentence}`,
+                `${formatFalseAlarmProbability(transit.false_alarm_probability)}.${scatterSentence}`,
             tone: 'pattern',
         });
     }
@@ -531,7 +531,7 @@ export function notMeasurableFeatureNames(
  * @returns The wavelength in Angstroms.
  */
 export function featureWavelength(feature: StarSpectralFeatureTransfer): number {
-    return feature.measuredWavelength ?? feature.restWavelength ?? 0;
+    return feature.measured_wavelength ?? feature.rest_wavelength ?? 0;
 }
 
 
@@ -546,8 +546,8 @@ export function groupFeaturesByKind(features: StarSpectralFeatureTransfer[] | nu
 } {
     const all = features ?? [];
     return {
-        absorption: all.filter((feature) => feature.lineType !== 'emission'),
-        emission: all.filter((feature) => feature.lineType === 'emission'),
+        absorption: all.filter((feature) => feature.line_type !== 'emission'),
+        emission: all.filter((feature) => feature.line_type === 'emission'),
     };
 }
 
@@ -747,9 +747,9 @@ export function formatCatalogSpectralType(spectralType: string | null | undefine
  * @param {{ verdict: string, expectedByBestFit?: boolean | null }} feature - The feature row.
  * @returns {'solid' | 'dash' | 'dot'} The Plotly line style.
  */
-export function featureLineDash(feature: { verdict: string; expectedByBestFit?: boolean | null }): 'solid' | 'dash' | 'dot' {
+export function featureLineDash(feature: { verdict: string; expected_by_best_fit?: boolean | null }): 'solid' | 'dash' | 'dot' {
     if (feature.verdict === 'detected') {
         return 'solid';
     }
-    return feature.verdict === 'possible' && feature.expectedByBestFit === true ? 'dash' : 'dot';
+    return feature.verdict === 'possible' && feature.expected_by_best_fit === true ? 'dash' : 'dot';
 }

@@ -11,9 +11,9 @@ describe('resolveImageSrc', () => {
 
   it('maps the sandbox layout (stacks inside a library folder) to the frames mount', () => {
     setStaticMountsForTesting([
-      { root: '/tmp/astrometrics-tpm-1/library', urlPrefix: '/static' },
-      { root: '/tmp/astrometrics-tpm-1/library/frames', urlPrefix: '/static/frames' },
-      { root: '/tmp/astrometrics-tpm-1/library/stacks', urlPrefix: '/static/frames' },
+      { root: '/tmp/astrometrics-tpm-1/library', url_prefix: '/static' },
+      { root: '/tmp/astrometrics-tpm-1/library/frames', url_prefix: '/static/frames' },
+      { root: '/tmp/astrometrics-tpm-1/library/stacks', url_prefix: '/static/frames' },
     ]);
     const url = resolveImageSrc('/tmp/astrometrics-tpm-1/library/stacks/lights/M 31/M_31_preview.jpg');
     expect(url).toMatch(/\/static\/frames\/lights\/M%2031\/M_31_preview\.jpg$/);
@@ -22,9 +22,9 @@ describe('resolveImageSrc', () => {
 
   it('maps frames, stacks and library on different disks', () => {
     setStaticMountsForTesting([
-      { root: '/data/library', urlPrefix: '/static' },
-      { root: '/mnt/win/frames', urlPrefix: '/static/frames' },
-      { root: '/home/u/stacks', urlPrefix: '/static/frames' },
+      { root: '/data/library', url_prefix: '/static' },
+      { root: '/mnt/win/frames', url_prefix: '/static/frames' },
+      { root: '/home/u/stacks', url_prefix: '/static/frames' },
     ]);
     expect(resolveImageSrc('/home/u/stacks/lights/M 57/a_processed.fits')).toMatch(
       /\/static\/frames\/lights\/M%2057\/a_processed\.fits$/
@@ -35,7 +35,7 @@ describe('resolveImageSrc', () => {
 
   it('returns an empty string for a path no mount serves or before the table loads', () => {
     expect(resolveImageSrc('/data/library/lights/x.jpg')).toBe('');
-    setStaticMountsForTesting([{ root: '/data/library', urlPrefix: '/static' }]);
+    setStaticMountsForTesting([{ root: '/data/library', url_prefix: '/static' }]);
     expect(resolveImageSrc('/data/library2/lights/x.jpg')).toBe('');
   });
 });

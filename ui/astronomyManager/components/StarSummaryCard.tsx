@@ -70,12 +70,12 @@ function locateInPlanetarium(
     dec: number,
     hasSpectra: boolean,
     hasPhotometry: boolean,
-    card: { magnitude?: number; hasCatalogMagnitude?: boolean; spectralType?: string; targetId?: string } = {}
+    card: { magnitude?: number; has_catalog_magnitude?: boolean; spectral_type?: string; targetId?: string } = {}
 ): void {
     navigateToElement({
         targetDisplay: 'Planetarium',
         action: 'locateStar',
-        payload: { id, name, ra, dec, hasSpectra, hasPhotometry, type: 'star', ...card },
+        payload: { id, name, ra, dec, has_spectra: hasSpectra, has_photometry: hasPhotometry, type: 'star', ...card },
     });
 }
 
@@ -135,7 +135,7 @@ export const StarSummaryCard: React.FC<StarSummaryCardProps> = ({
     }
 
     const name = astronomyData?.name || astronomyData?.id || starId || 'Selected Star';
-    const spectralType = astronomyData?.spectralType || astronomyData?.spectral_type || astronomyData?.stellarSpectralType || '';
+    const spectralType = astronomyData?.spectral_type || astronomyData?.stellar_spectral_type || '';
     const ra = astronomyData?.ra ?? astronomyData?.right_ascension;
     const dec = astronomyData?.dec ?? astronomyData?.declination;
     const formattedCoords = formatCoordinates(ra, dec);
@@ -143,7 +143,7 @@ export const StarSummaryCard: React.FC<StarSummaryCardProps> = ({
     const decNum = dec == null || dec === '' ? NaN : safeParse(dec, false);
     const canLocate = Number.isFinite(raNum) && Number.isFinite(decNum);
     const catalogMagnitudeText = formatCatalogMagnitude(astronomyData ?? {});
-    const targetIds: string[] = Array.isArray(astronomyData?.targetIds) ? astronomyData.targetIds : [];
+    const targetIds: string[] = Array.isArray(astronomyData?.target_ids) ? astronomyData.target_ids : [];
 
     return (
         <div className="star-summary-card">
@@ -171,7 +171,7 @@ export const StarSummaryCard: React.FC<StarSummaryCardProps> = ({
                     </Button>
                 )}
                 <span className="star-summary-card__title">{formatStarDisplayName(String(name))}</span>
-                <StarBadges star={astronomyData ? { ...astronomyData, spectralType } : null} />
+                <StarBadges star={astronomyData ? { ...astronomyData, spectral_type: spectralType } : null} />
                 {canLocate && planetariumEnabled && (
                     <Button
                         variant="secondary"
@@ -182,12 +182,12 @@ export const StarSummaryCard: React.FC<StarSummaryCardProps> = ({
                             String(name),
                             raNum,
                             decNum,
-                            !!(astronomyData?.hasSpectra ?? astronomyData?.has_spectra),
-                            !!(astronomyData?.hasPhotometry ?? astronomyData?.has_photometry),
+                            !!(astronomyData?.has_spectra),
+                            !!(astronomyData?.has_photometry),
                             {
                                 magnitude: typeof astronomyData?.magnitude === 'number' ? astronomyData.magnitude : undefined,
-                                hasCatalogMagnitude: astronomyData?.hasCatalogMagnitude,
-                                spectralType: spectralType || undefined,
+                                has_catalog_magnitude: astronomyData?.has_catalog_magnitude,
+                                spectral_type: spectralType || undefined,
                                 targetId: selectedTargetId || undefined,
                             }
                         )}

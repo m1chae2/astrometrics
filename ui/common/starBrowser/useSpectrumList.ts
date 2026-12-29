@@ -41,7 +41,7 @@ async function pageOfStar(targetId: string, starId: string): Promise<number | nu
  * @returns The id of the star to select, or undefined when the list is empty.
  */
 export const chooseDefaultStar = (items: SelectableItem[]): string | undefined => {
-    const best = items.find((item) => item.hasSpectra || item.hasPhotometry) ?? items[0];
+    const best = items.find((item) => item.has_spectra || item.has_photometry) ?? items[0];
     return best?.id;
 };
 
@@ -137,7 +137,7 @@ export const useSpectrumList = (
         (s: Spectrum) => {
             if (!filterText || filterText.trim() === '') return true;
             const needle = filterText.trim().toLowerCase();
-            const val = typeof s === 'string' ? s : `${s.name || ''} ${s.label || ''} ${s.id || ''}`;
+            const val = typeof s === 'string' ? s : `${s.name || ''} ${s.id || ''}`;
             return val.toLowerCase().includes(needle);
         },
         [filterText]
@@ -146,16 +146,16 @@ export const useSpectrumList = (
     const checkHasSpectra = useCallback((s: Spectrum): boolean => {
         if (typeof s === 'string') return false;
         return (
-            !!s.hasSpectra ||
             !!s.has_spectra ||
-            !!(s.spectroscopy && s.spectroscopy.wavelengthsAngstrom && s.spectroscopy.wavelengthsAngstrom.length > 0)
+            !!s.has_spectra ||
+            !!(s.spectroscopy && s.spectroscopy.wavelengths_angstrom && s.spectroscopy.wavelengths_angstrom.length > 0)
         );
     }, []);
 
     const checkHasPhotometry = useCallback((s: Spectrum): boolean => {
         if (typeof s === 'string') return false;
         return (
-            !!s.hasPhotometry ||
+            !!s.has_photometry ||
             !!s.has_photometry ||
             (!!s.photometry &&
                 ((Array.isArray(s.photometry.timestamps) && s.photometry.timestamps.length > 0) ||
@@ -166,8 +166,8 @@ export const useSpectrumList = (
 
     const filteredItems: SelectableItem[] = spectra
         .filter((s) => {
-            const name = typeof s === 'string' ? s : (s.name || s.id || s.label || '');
-            const idStr = typeof s === 'string' ? s : (s.id || s.name || s.label || '');
+            const name = typeof s === 'string' ? s : (s.name || s.id || '');
+            const idStr = typeof s === 'string' ? s : (s.id || s.name || '');
             if (name.startsWith('Star_') || name.startsWith('Star ') || idStr.startsWith('Star_') || idStr.startsWith('Star ')) {
                 return false;
             }
@@ -176,9 +176,9 @@ export const useSpectrumList = (
         .filter((s) => applyTextFilter(s))
         .slice(0, 100)
         .map((s) => {
-            const objectId = typeof s === 'string' ? s : (s.id || s.name || s.label || '');
+            const objectId = typeof s === 'string' ? s : (s.id || s.name || '');
             const value = objectId;
-            const fullName = typeof s === 'string' ? s : (s.name || s.label || s.id || '');
+            const fullName = typeof s === 'string' ? s : (s.name || s.id || '');
             const hasSpectra = checkHasSpectra(s);
             const hasPhotometry = checkHasPhotometry(s);
 
@@ -188,20 +188,20 @@ export const useSpectrumList = (
             const ra = hasCoordinates ? safeParse(s.ra) : undefined;
             const dec = hasCoordinates ? safeParse(s.dec, false) : undefined;
             const magnitude = typeof s === 'string' ? undefined : Number(s.magnitude);
-            const spectralType = typeof s === 'string' || typeof s.spectralType !== 'string' ? '' : s.spectralType.trim();
+            const spectralType = typeof s === 'string' || typeof s.spectral_type !== 'string' ? '' : s.spectral_type.trim();
 
             return {
                 id: value,
                 value: value,
                 label: formatStarListLabel(fullName),
                 subtitle: typeof s === 'string' ? '' : buildStarListSubtitle(s),
-                hasSpectra,
-                hasPhotometry,
+                has_spectra: hasSpectra,
+                has_photometry: hasPhotometry,
                 ra: Number.isFinite(ra) ? ra : undefined,
                 dec: Number.isFinite(dec) ? dec : undefined,
                 magnitude: typeof s !== 'string' && s.magnitude != null && Number.isFinite(magnitude) ? magnitude : undefined,
-                hasCatalogMagnitude: typeof s === 'string' ? undefined : (s.hasCatalogMagnitude ?? undefined),
-                spectralType: spectralType !== '' && spectralType !== 'Unknown' ? spectralType : undefined,
+                has_catalog_magnitude: typeof s === 'string' ? undefined : (s.has_catalog_magnitude ?? undefined),
+                spectral_type: spectralType !== '' && spectralType !== 'Unknown' ? spectralType : undefined,
             };
         });
 

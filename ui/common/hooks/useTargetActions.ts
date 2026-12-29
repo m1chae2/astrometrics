@@ -44,7 +44,7 @@ export function useTargetActions() {
             // Handle common name priority
             objectInfo['common_name'] = commonName ||
                 (existingObj['common_name'] as string) ||
-                (existingObj['commonName'] as string) ||
+                (existingObj['common_name'] as string) ||
                 '';
 
             await updateTargetById(activeTarget, objectInfo);

@@ -168,8 +168,8 @@ export interface MtfStretchParameters {
  * @returns {MtfStretchParameters} The shadows, range (white point - black point) and midtones.
  */
 export function shaderParametersFromLibraryStretch(stretch: StretchParameters): MtfStretchParameters {
-  const range = stretch.whitePoint - stretch.blackPoint;
-  return { shadows: stretch.blackPoint, range: range > 0 ? range : 1, midtones: stretch.midtones };
+  const range = stretch.white_point - stretch.black_point;
+  return { shadows: stretch.black_point, range: range > 0 ? range : 1, midtones: stretch.midtones };
 }
 
 /**

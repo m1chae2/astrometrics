@@ -71,11 +71,11 @@ vi.mock('../hooks/useTrackingRiskMap', () => ({ useTrackingRiskMap: () => ({ tra
 
 /** A background (Hipparcos) G star and a library star with no spectrum, as the sky map gets them. */
 const backgroundStar = {
-  id: 'HIP 1', name: 'HIP 1', ra: 10, dec: 10, type: 'star', catalogSource: 'hipparcos',
-  spectralType: 'G2V', magnitude: 4, hasSpectra: false, hasPhotometry: false,
+  id: 'HIP 1', name: 'HIP 1', ra: 10, dec: 10, type: 'star', catalog_source: 'hipparcos',
+  spectral_type: 'G2V', magnitude: 4, has_spectra: false, has_photometry: false,
 };
 const libraryStarWithoutSpectrum = {
-  id: 'FIELD_J1', name: 'FIELD_J1', ra: 11, dec: 11, type: 'star', spectralType: 'K0', hasSpectra: false, hasPhotometry: false,
+  id: 'FIELD_J1', name: 'FIELD_J1', ra: 11, dec: 11, type: 'star', spectral_type: 'K0', has_spectra: false, has_photometry: false,
 };
 const viewportStars = [backgroundStar, libraryStarWithoutSpectrum];
 const viewportTargets = [{ id: 'M 31', ra: 10.7, dec: 41.3 }];
@@ -153,20 +153,20 @@ beforeEach(() => {
 describe('star color class', () => {
   /** Our own type comes first, then the catalog type, then the B-V color, then none. */
   it('prefers our own type over the catalog type over the color', () => {
-    expect(starColorClass({ ownSpectralType: 'K1III', spectralType: 'G8III', bMinusV: 0.1 })).toBe('K');
-    expect(starColorClass({ ownSpectralType: 'Unknown', spectralType: 'A0V', bMinusV: 1.6 })).toBe('A');
-    expect(starColorClass({ ownSpectralType: '', spectralType: '', bMinusV: 0.65 })).toBe('G');
-    expect(starColorClass({ ownSpectralType: '', spectralType: '', bMinusV: null })).toBe('none');
+    expect(starColorClass({ ownSpectralType: 'K1III', spectral_type: 'G8III', b_minus_v: 0.1 })).toBe('K');
+    expect(starColorClass({ ownSpectralType: 'Unknown', spectral_type: 'A0V', b_minus_v: 1.6 })).toBe('A');
+    expect(starColorClass({ ownSpectralType: '', spectral_type: '', b_minus_v: 0.65 })).toBe('G');
+    expect(starColorClass({ ownSpectralType: '', spectral_type: '', b_minus_v: null })).toBe('none');
     // Carbon-type (C, R, N) and S-type stars take the carbon red; Wolf-Rayet stars their blue.
-    expect(['C5:,4', 'C6,4e', 'R', 'N', 'S4,7e'].map((type) => starColorClass({ spectralType: type }))).toEqual(['C', 'C', 'C', 'C', 'C']);
-    expect(starColorClass({ spectralType: 'WR' })).toBe('W');
+    expect(['C5:,4', 'C6,4e', 'R', 'N', 'S4,7e'].map((type) => starColorClass({ spectral_type: type }))).toEqual(['C', 'C', 'C', 'C', 'C']);
+    expect(starColorClass({ spectral_type: 'WR' })).toBe('W');
   });
 
   /** A hot subdwarf ("sdB", "sdO") takes the color of its class letter, not the S-type carbon red. */
   it('colors a subdwarf by the class letter after its prefix', () => {
     expect(['sdB5', 'sdO6', 'sdOB', 'esdM1', 'usdK7'].map((type) => colorClassOfType(type))).toEqual(['B', 'O', 'O', 'M', 'K']);
     expect(colorClassOfType('S4,7e')).toBe('C');
-    expect(starColorClass({ spectralType: 'sdB', bMinusV: 1.6 })).toBe('B');
+    expect(starColorClass({ spectral_type: 'sdB', b_minus_v: 1.6 })).toBe('B');
   });
 
   /** B-V maps to the standard main-sequence classes. */
@@ -177,14 +177,14 @@ describe('star color class', () => {
 
 describe('Planetarium star filters', () => {
   const variableRows = [
-    { id: 'Gamma Cas', name: 'Gamma Cas', ra: 14, dec: 60, magnitude: 2.4, hasCatalogMagnitude: true, spectralType: 'B', hasSpectra: true, hasPhotometry: false, classProbability: 0.8 },
-    { id: 'Plain', name: 'Plain', ra: 15, dec: 61, magnitude: 5, hasCatalogMagnitude: true, spectralType: '', hasSpectra: false, hasPhotometry: true, classProbability: null, emission: true },
+    { id: 'Gamma Cas', name: 'Gamma Cas', ra: 14, dec: 60, magnitude: 2.4, has_catalog_magnitude: true, spectral_type: 'B', has_spectra: true, has_photometry: false, class_probability: 0.8 },
+    { id: 'Plain', name: 'Plain', ra: 15, dec: 61, magnitude: 5, has_catalog_magnitude: true, spectral_type: '', has_spectra: false, has_photometry: true, class_probability: null, emission: true },
   ];
 
   beforeEach(() => {
     callBackendMock.mockImplementation(async (method: string, params: Record<string, unknown>) => {
       if (method === 'planetarium:get_counts') {
-        return { measured: 9, detectedStars: 1234, variable: 4, emission: 1, galaxies: 2, classes: { O: 0, B: 1, A: 0, F: 0, G: 0, K: 3, M: 0 }, lines: { 'H-alpha': 3, 'Na D': 0 } };
+        return { measured: 9, detected_stars: 1234, variable: 4, emission: 1, galaxies: 2, classes: { O: 0, B: 1, A: 0, F: 0, G: 0, K: 3, M: 0 }, lines: { 'H-alpha': 3, 'Na D': 0 } };
       }
       if (method === 'stars:query_filtered') {
         return { stars: params.variable ? variableRows : [variableRows[0]], total: 2 };
@@ -193,10 +193,10 @@ describe('Planetarium star filters', () => {
       if (method === 'planetarium:get_detected_field_objects') {
         return {
           objects: [{
-            name: 'NGC 7335', simbadId: 'NGC  7335', kind: 'galaxy', ra: 330, dec: 34, majorAxisArcmin: 1.2,
-            minorAxisArcmin: 0.8, positionAngleDeg: 40, shapeAssumed: false, members: [], seenIn: ['M 31'],
+            name: 'NGC 7335', simbad_id: 'NGC  7335', kind: 'galaxy', ra: 330, dec: 34, major_axis_arcmin: 1.2,
+            minor_axis_arcmin: 0.8, position_angle_deg: 40, shape_assumed: false, members: [], seen_in: ['M 31'],
           }],
-          galaxyCount: 1, groupCount: 0, nebulaCount: 0, stacksWithoutObjects: [],
+          galaxy_count: 1, group_count: 0, nebula_count: 0, stacks_without_objects: [],
         };
       }
       return [];
@@ -308,11 +308,11 @@ describe('Planetarium star filters', () => {
   /** The card gets the full measured type ("Be") while the list keeps the class letter. */
   it('gives the info card the full measured type of the picked star', async () => {
     callBackendMock.mockImplementation(async (method: string) => (
-      method === 'astronomy:get' ? { spectroscopy: { selfDeterminedSpectralType: 'Be' } } : []
+      method === 'astronomy:get' ? { spectroscopy: { self_determined_spectral_type: 'Be' } } : []
     ));
     renderPlanetarium();
     await waitFor(() => expect(mapProps.current.onSelectSource).toBeDefined());
-    act(() => mapProps.current.onSelectSource({ id: 'Gamma Cas', name: 'Gamma Cas', ra: 14, dec: 60, type: 'star', spectralType: 'B', hasSpectra: true, hasPhotometry: false }));
+    act(() => mapProps.current.onSelectSource({ id: 'Gamma Cas', name: 'Gamma Cas', ra: 14, dec: 60, type: 'star', spectral_type: 'B', has_spectra: true, has_photometry: false }));
     const card = await screen.findByTestId('info-card');
     await waitFor(() => expect(card.getAttribute('data-measured-type')).toBe('Be'));
     expect(callBackendMock).toHaveBeenCalledWith('astronomy:get', { star_id: 'Gamma Cas' }, expect.anything());
@@ -334,15 +334,15 @@ describe('Planetarium Galaxies chip layer', () => {
   it('loads the detected galaxies always, and gives them to the sky map only while the chip is on', async () => {
     callBackendMock.mockImplementation(async (method: string) => {
       if (method === 'planetarium:get_counts') {
-        return { measured: 0, detectedStars: 0, variable: 0, emission: 0, galaxies: 19, classes: {}, lines: {} };
+        return { measured: 0, detected_stars: 0, variable: 0, emission: 0, galaxies: 19, classes: {}, lines: {} };
       }
       if (method === 'planetarium:get_detected_field_objects') {
         return {
           objects: [{
-            name: 'NGC 7335', simbadId: 'NGC  7335', kind: 'galaxy', ra: 330, dec: 34, majorAxisArcmin: 1.2,
-            minorAxisArcmin: 0.8, positionAngleDeg: 40, shapeAssumed: false, members: [], seenIn: ['M 31'],
+            name: 'NGC 7335', simbad_id: 'NGC  7335', kind: 'galaxy', ra: 330, dec: 34, major_axis_arcmin: 1.2,
+            minor_axis_arcmin: 0.8, position_angle_deg: 40, shape_assumed: false, members: [], seen_in: ['M 31'],
           }],
-          galaxyCount: 1, groupCount: 0, nebulaCount: 0, stacksWithoutObjects: [],
+          galaxy_count: 1, group_count: 0, nebula_count: 0, stacks_without_objects: [],
         };
       }
       if (method === 'planetarium:get_galaxy_targets') return ['M 31'];
@@ -357,7 +357,7 @@ describe('Planetarium Galaxies chip layer', () => {
     await user.click(document.querySelector('[data-chip="galaxies"]') as HTMLElement);
 
     await waitFor(() => expect(mapProps.current.detectedGalaxies).toHaveLength(1));
-    expect(mapProps.current.detectedGalaxies[0].commonName).toBe('NGC 7335');
+    expect(mapProps.current.detectedGalaxies[0].common_name).toBe('NGC 7335');
   });
 });
 
@@ -365,8 +365,8 @@ describe('star drawing rule', () => {
   /** Library stars follow the zoom: a wide view shows only bright ones, a narrow view fainter ones too. */
   it('shows more library stars as the view narrows, and always the selected one', async () => {
     const { isDisplayableStar, computeLimitingMagnitude } = await import('../layers/StarOverlay');
-    const bright = { id: 'bright', ra: 10, dec: 10, type: 'star', magnitude: 6.4, hasCatalogMagnitude: true };
-    const faint = { id: 'faint', ra: 10, dec: 10, type: 'star', magnitude: 15.0, hasCatalogMagnitude: true };
+    const bright = { id: 'bright', ra: 10, dec: 10, type: 'star', magnitude: 6.4, has_catalog_magnitude: true };
+    const faint = { id: 'faint', ra: 10, dec: 10, type: 'star', magnitude: 15.0, has_catalog_magnitude: true };
     const noMagnitude = { id: 'none', ra: 10, dec: 10, type: 'star' };
     const wide = 14.7;
     const narrow = 0.6;
@@ -383,7 +383,7 @@ describe('star drawing rule', () => {
   it('lets a small class show whole and draws colored stars bigger and brighter', async () => {
     const { isDisplayableStar, computeSourceBrightness, starMarkerRadius, STAR_MARKER_RADIUS_PX, CLASS_STAR_MIN_BRIGHTNESS } =
       await import('../layers/StarOverlay');
-    const faintColored = { ra: 10, dec: 10, type: 'star', magnitude: 14, hasCatalogMagnitude: true, colorClass: 'K' };
+    const faintColored = { ra: 10, dec: 10, type: 'star', magnitude: 14, has_catalog_magnitude: true, colorClass: 'K' };
     expect(isDisplayableStar(faintColored, false, false, 6, 90)).toBe(false);
     expect(isDisplayableStar({ ...faintColored, alwaysShow: true }, false, false, 6, 90)).toBe(true);
     // The Measured Stars switch does not hide a listed star that the zoom allows.
@@ -399,7 +399,7 @@ describe('Planetarium card and framing column', () => {
   it('shows framing in place of the card', async () => {
     renderPlanetarium();
     await waitFor(() => expect(mapProps.current.onSelectSource).toBeDefined());
-    act(() => mapProps.current.onSelectSource({ id: 'Vega', name: 'Vega', ra: 279.2, dec: 38.8, type: 'star', hasSpectra: true, hasPhotometry: false }));
+    act(() => mapProps.current.onSelectSource({ id: 'Vega', name: 'Vega', ra: 279.2, dec: 38.8, type: 'star', has_spectra: true, has_photometry: false }));
     fireEvent.click(await screen.findByTestId('info-card'));
     const framing = await screen.findByTestId('framing');
     expect(Array.from(screen.getByTestId('planetarium-side-stack').children)).toEqual([framing]);
@@ -455,7 +455,7 @@ describe('Planetarium left column fold', () => {
 });
 
 describe('Planetarium sky pick of a library target', () => {
-  const pick = { id: 'M 31', ra: 10.7, dec: 41.3, name: 'M 31', type: 'target', hasSpectra: false, hasPhotometry: false };
+  const pick = { id: 'M 31', ra: 10.7, dec: 41.3, name: 'M 31', type: 'target', has_spectra: false, has_photometry: false };
 
   /** Picking a library target on the sky (marker or label) picks it in the Targets list and opens its stars. */
   it('selects the target in the left list', async () => {

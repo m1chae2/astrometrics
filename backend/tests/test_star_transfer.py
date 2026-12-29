@@ -1,7 +1,7 @@
 """Tests for the star record the backend sends to the app.
 
 The app reads one star shape (``ra``, ``magnitude``, ``photometry``,
-``spectroscopy``, ``hasSpectra`` and so on). `star_to_transfer` fills that
+``spectroscopy``, ``has_spectra`` and so on). `star_to_transfer` fills that
 shape from the approved records only (``sky``, ``catalog``, ``light_curve``,
 ``variability`` and ``spectra``). These tests build a star from those
 records and check the values the transfer takes from them.
@@ -188,24 +188,24 @@ def test_an_empty_star_has_every_key_with_empty_values() -> None:
     """A star with nothing stored still sends every key, with empty values."""
     sent = star_to_transfer(StellarObject(id="X", name="X")).serialize()
 
-    assert sent["hasSpectra"] is False
-    assert sent["hasPhotometry"] is False
-    assert sent["hasCatalogMagnitude"] is False
-    assert sent["spectralType"] == ""
+    assert sent["has_spectra"] is False
+    assert sent["has_photometry"] is False
+    assert sent["has_catalog_magnitude"] is False
+    assert sent["spectral_type"] == ""
     assert sent["photometry"]["timestamps"] == []
     assert sent["photometry"]["setups"] == []
-    assert sent["spectroscopy"]["wavelengthsAngstrom"] == []
+    assert sent["spectroscopy"]["wavelengths_angstrom"] == []
     assert sent["spectroscopy"]["features"] == []
-    assert sent["plotData"] == {"wavelengths": [], "intensities": []}
+    assert sent["plot_data"] == {"wavelengths": [], "intensities": []}
 
 
 def test_the_catalog_reddening_is_sent_apart_from_the_measured_one() -> None:
     """Gaia's reddening has its own catalog key, apart from ours."""
     sent = star_to_transfer(_star()).serialize()
 
-    assert sent["catalogReddeningEbv"] == pytest.approx(0.02)
-    assert sent["spectroscopy"]["reddeningEbv"] is None
-    assert star_to_transfer(_star(with_catalog=False)).serialize()["catalogReddeningEbv"] is None
+    assert sent["catalog_reddening_ebv"] == pytest.approx(0.02)
+    assert sent["spectroscopy"]["reddening_ebv"] is None
+    assert star_to_transfer(_star(with_catalog=False)).serialize()["catalog_reddening_ebv"] is None
 
 
 def test_the_dropped_values_are_no_longer_sent() -> None:
@@ -213,18 +213,18 @@ def test_the_dropped_values_are_no_longer_sent() -> None:
     sent = star_to_transfer(_star()).serialize()
 
     dropped = (
-        "selfDeterminedSpectralTypeRms",
-        "selfDeterminedSpectralTypeCandidates",
-        "stageQuality",
-        "rmsGapToNextClass",
-        "rmsGapToSecondBest",
-        "probableSpectralFeatures",
-        "emissionLines",
+        "self_determined_spectral_type_rms",
+        "self_determined_spectral_type_candidates",
+        "stage_quality",
+        "rms_gap_to_next_class",
+        "rms_gap_to_second_best",
+        "probable_spectral_features",
+        "emission_lines",
     )
     for key in dropped:
         assert key not in sent["spectroscopy"]
-    assert "rmsMag" not in sent["photometry"]
-    assert "sessionMatches" not in sent
+    assert "rms_mag" not in sent["photometry"]
+    assert "session_matches" not in sent
 
 
 def test_the_catalog_record_fills_the_catalog_fields() -> None:
@@ -234,15 +234,15 @@ def test_the_catalog_record_fills_the_catalog_fields() -> None:
     assert sent["ra"] == pytest.approx(279.23)
     assert sent["dec"] == pytest.approx(38.78)
     assert sent["magnitude"] == pytest.approx(0.03)
-    assert sent["bMinusV"] == pytest.approx(0.0)
-    assert sent["spectralType"] == sent["stellarSpectralType"] == "A0V"
+    assert sent["b_minus_v"] == pytest.approx(0.0)
+    assert sent["spectral_type"] == sent["stellar_spectral_type"] == "A0V"
     assert sent["aliases"] == ["HD 172167"]
-    assert sent["catalogSource"]
-    assert sent["isCatalogIdentified"] is True
-    assert sent["simbadObjectTypes"] == "*|V*"
-    assert sent["gaiaDr3SourceId"] == 1234
-    assert sent["hasCatalogMagnitude"] is True
-    assert sent["targetIds"] == ["Lyra"]
+    assert sent["catalog_source"]
+    assert sent["is_catalog_identified"] is True
+    assert sent["simbad_object_types"] == "*|V*"
+    assert sent["gaia_dr3_source_id"] == 1234
+    assert sent["has_catalog_magnitude"] is True
+    assert sent["target_ids"] == ["Lyra"]
 
 
 def test_the_position_is_the_measured_one_not_the_catalog_one() -> None:
@@ -281,13 +281,13 @@ def test_the_light_curve_fills_the_photometry_lists() -> None:
     assert len(photometry["timestamps"]) == _POINTS
     assert photometry["timestamps"][0].tzinfo is not None
     assert photometry["fluxes"] == pytest.approx([100.0 + n for n in range(_POINTS)])
-    assert photometry["isSaturated"] == [False] * _POINTS
-    assert photometry["timeBasis"] == "BJD_TDB"
+    assert photometry["is_saturated"] == [False] * _POINTS
+    assert photometry["time_basis"] == "BJD_TDB"
     assert photometry["airmasses"] == pytest.approx([1.2] * _POINTS)
-    assert sent["hasPhotometry"] is True
-    assert sent["canRunPeriodSearch"] is True
-    assert sent["canRunTransitSearch"] is True
-    assert sent["variabilityScore"] == pytest.approx(2.0)
+    assert sent["has_photometry"] is True
+    assert sent["can_run_period_search"] is True
+    assert sent["can_run_transit_search"] is True
+    assert sent["variability_score"] == pytest.approx(2.0)
 
 
 def test_a_short_light_curve_cannot_run_the_dip_search() -> None:
@@ -297,30 +297,30 @@ def test_a_short_light_curve_cannot_run_the_dip_search() -> None:
 
     sent = star_to_transfer(star).serialize()
 
-    assert sent["canRunPeriodSearch"] is True
-    assert sent["canRunTransitSearch"] is False
+    assert sent["can_run_period_search"] is True
+    assert sent["can_run_transit_search"] is False
 
 
 def test_the_main_setup_fills_the_summary_and_every_setup_is_listed() -> None:
     """The single numbers are the biggest setup's; ``setups`` lists all."""
     photometry = star_to_transfer(_star()).serialize()["photometry"]
 
-    assert photometry["coefficientOfVariation"] == pytest.approx(0.02)
-    assert photometry["falseAlarmProbability"] == pytest.approx(0.01)
-    assert photometry["periodogram"]["bestPeriodDays"] == pytest.approx(2.5)
+    assert photometry["coefficient_of_variation"] == pytest.approx(0.02)
+    assert photometry["false_alarm_probability"] == pytest.approx(0.01)
+    assert photometry["periodogram"]["best_period_days"] == pytest.approx(2.5)
     assert photometry["periodogram"]["note"] == "First. Second."
-    assert [setup["configurationId"] for setup in photometry["setups"]] == ["setup", "other"]
-    assert photometry["setups"][0]["qValue"] == pytest.approx(0.04)
-    assert photometry["setups"][0]["periodogram"]["bestPeriodDays"] == pytest.approx(2.5)
+    assert [setup["configuration_id"] for setup in photometry["setups"]] == ["setup", "other"]
+    assert photometry["setups"][0]["q_value"] == pytest.approx(0.04)
+    assert photometry["setups"][0]["periodogram"]["best_period_days"] == pytest.approx(2.5)
     assert photometry["setups"][1]["reason"] == "Too few points."
 
 
 def test_each_setup_carries_the_library_answer_on_brightness_change() -> None:
-    """Each setup sends the library's answer as ``brightnessChanges``."""
+    """Each setup sends the library's answer as ``brightness_changes``."""
     setups = star_to_transfer(_star()).serialize()["photometry"]["setups"]
 
-    assert setups[0]["brightnessChanges"] is False
-    assert setups[1]["brightnessChanges"] is None
+    assert setups[0]["brightness_changes"] is False
+    assert setups[1]["brightness_changes"] is None
 
 
 def test_the_spectrum_fills_the_spectroscopy_arrays_and_the_plot() -> None:
@@ -328,35 +328,35 @@ def test_the_spectrum_fills_the_spectroscopy_arrays_and_the_plot() -> None:
     sent = star_to_transfer(_star()).serialize()
     spectroscopy = sent["spectroscopy"]
 
-    assert spectroscopy["wavelengthsAngstrom"] == [4000.0, 4500.0, 5000.0]
+    assert spectroscopy["wavelengths_angstrom"] == [4000.0, 4500.0, 5000.0]
     assert spectroscopy["intensities"] == [1.0, 2.0, 3.0]
-    assert spectroscopy["selfDeterminedSpectralType"] == "A1"
-    assert spectroscopy["generatedByJobId"] == "job-spectrum"
-    assert sent["hasSpectra"] is True
-    assert sent["plotData"] == {"wavelengths": [4000.0, 4500.0, 5000.0], "intensities": [1.0, 2.0, 3.0]}
+    assert spectroscopy["self_determined_spectral_type"] == "A1"
+    assert spectroscopy["generated_by_job_id"] == "job-spectrum"
+    assert sent["has_spectra"] is True
+    assert sent["plot_data"] == {"wavelengths": [4000.0, 4500.0, 5000.0], "intensities": [1.0, 2.0, 3.0]}
 
 
 def test_the_reference_spectra_reach_the_app_with_their_role_and_type() -> None:
     """Each reference curve is sent as role, type, wavelengths and flux."""
     spectroscopy = star_to_transfer(_star()).serialize()["spectroscopy"]
 
-    assert spectroscopy["referenceSpectra"] == [
+    assert spectroscopy["reference_spectra"] == [
         {
             "role": "best_match",
             "type": "A1V",
-            "wavelengthsAngstrom": [4000.0, 4500.0],
+            "wavelengths_angstrom": [4000.0, 4500.0],
             "flux": [1.1, 1.9],
         }
     ]
-    assert star_to_transfer(_star(with_spectrum=False)).serialize()["spectroscopy"]["referenceSpectra"] == []
+    assert star_to_transfer(_star(with_spectrum=False)).serialize()["spectroscopy"]["reference_spectra"] == []
 
 
 def test_the_classification_gives_the_range_and_class_probability() -> None:
     """The 68% range and the class probability reach the app."""
     spectroscopy = star_to_transfer(_star()).serialize()["spectroscopy"]
 
-    assert spectroscopy["spectralTypeRange"] == ["B9", "A3"]
-    assert spectroscopy["classProbability"] == pytest.approx(0.93)
+    assert spectroscopy["spectral_type_range"] == ["B9", "A3"]
+    assert spectroscopy["class_probability"] == pytest.approx(0.93)
 
 
 def test_the_features_table_becomes_the_line_list() -> None:
@@ -367,18 +367,18 @@ def test_the_features_table_becomes_the_line_list() -> None:
     assert detected["name"] == "Hydrogen Balmer series (H-beta)"
     assert detected["verdict"] == "detected"
     assert detected["depth"] == pytest.approx(0.2)
-    assert (detected["depthLower"], detected["depthUpper"]) == pytest.approx((0.15, 0.26))
-    assert detected["equivalentWidth"] == pytest.approx(3.2)
-    assert detected["equivalentWidthErr"] == pytest.approx(0.5)
+    assert (detected["depth_lower"], detected["depth_upper"]) == pytest.approx((0.15, 0.26))
+    assert detected["equivalent_width"] == pytest.approx(3.2)
+    assert detected["equivalent_width_err"] == pytest.approx(0.5)
     assert detected["significance"] == pytest.approx(4.3)
-    assert detected["pValue"] == pytest.approx(0.002)
-    assert detected["blendedWith"] is None
-    assert detected["expectedByBestFit"] is True
-    assert nebula["expectedByBestFit"] is None
+    assert detected["p_value"] == pytest.approx(0.002)
+    assert detected["blended_with"] is None
+    assert detected["expected_by_best_fit"] is True
+    assert nebula["expected_by_best_fit"] is None
     assert nebula["verdict"] == "nebula_light"
     assert nebula["depth"] is None
-    assert nebula["lineType"] == "emission"
-    assert spectroscopy["pValueMethod"] == "control_windows"
+    assert nebula["line_type"] == "emission"
+    assert spectroscopy["p_value_method"] == "control_windows"
 
 
 def test_a_spectrum_in_another_wavelength_unit_is_sent_in_angstroms() -> None:
@@ -388,33 +388,33 @@ def test_a_spectrum_in_another_wavelength_unit_is_sent_in_angstroms() -> None:
 
     sent = star_to_transfer(star).serialize()
 
-    assert sent["spectroscopy"]["wavelengthsAngstrom"] == pytest.approx([4000.0, 4500.0])
-    assert sent["plotData"]["wavelengths"] == pytest.approx([4000.0, 4500.0])
+    assert sent["spectroscopy"]["wavelengths_angstrom"] == pytest.approx([4000.0, 4500.0])
+    assert sent["plot_data"]["wavelengths"] == pytest.approx([4000.0, 4500.0])
 
 
 def test_a_detection_row_fills_the_pixel_position_and_flux() -> None:
-    """The stack's detection of the star becomes ``starData`` and ``flux``."""
+    """The stack's detection of the star becomes ``star_data`` and ``flux``."""
     detection = {"xcentroid": 10.5, "ycentroid": 20.5, "flux": 9000.0, "fwhm": 3.2}
 
     sent = star_to_transfer(_star(), detection).serialize()
 
-    assert sent["starData"] == detection
+    assert sent["star_data"] == detection
     assert sent["flux"] == pytest.approx(9000.0)
-    assert sent["radiusPx"] is None
+    assert sent["radius_px"] is None
 
 
 def test_the_reply_serializes_to_the_json_the_app_reads() -> None:
     """The RPC layer turns the transfer into plain JSON values."""
     reply = serialize_rpc_result(star_to_transfer(_star()))
 
-    assert reply["hasSpectra"] is True
-    assert reply["hasCatalogMagnitude"] is True
+    assert reply["has_spectra"] is True
+    assert reply["has_catalog_magnitude"] is True
     assert isinstance(reply["photometry"]["timestamps"][0], str)
-    assert reply["plotData"]["wavelengths"] == [4000.0, 4500.0, 5000.0]
+    assert reply["plot_data"]["wavelengths"] == [4000.0, 4500.0, 5000.0]
     assert reply["spectroscopy"]["features"][0]["verdict"] == "detected"
 
 
 def test_the_transfer_model_is_the_app_star() -> None:
     """The model is built by key name or by app name."""
-    assert StarTransfer(id="A", ra=1.0).right_ascension == pytest.approx(1.0)
-    assert StarTransfer(id="A", right_ascension=2.0).right_ascension == pytest.approx(2.0)
+    assert StarTransfer(id="A", ra=1.0).ra == pytest.approx(1.0)
+    assert StarTransfer(id="A", ra=2.0).ra == pytest.approx(2.0)

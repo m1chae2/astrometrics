@@ -22,7 +22,7 @@ const TONE_FOR_KIND: Record<StarBadge['tone'], BadgeTone> = {
 
 export interface StarBadgesProps {
     /** The star's record from `astronomy:get`, or null when it is not known. */
-    star: Pick<Spectrum, 'spectralType' | 'spectroscopy' | 'photometry' | 'vsxVariabilityType' | 'gaiaVariableFlag'>
+    star: Pick<Spectrum, 'spectral_type' | 'spectroscopy' | 'photometry' | 'vsx_variability_type' | 'gaia_variable_flag'>
         | null | undefined;
     /** Leaves out the "Type: unknown" chip, where a missing type needs no words. */
     hideUnknownType?: boolean;
@@ -37,7 +37,7 @@ export interface StarBadgesProps {
 export const StarBadges: React.FC<StarBadgesProps> = ({ star, hideUnknownType = false }) => {
     if (!star) return null;
     const chips = [
-        ...describeStarTypeBadges(star.spectralType, star.spectroscopy)
+        ...describeStarTypeBadges(star.spectral_type, star.spectroscopy)
             .filter((chip) => !(hideUnknownType && chip.tone === 'neutral')),
         ...describeVariableBadges(star),
         ...describePatternBadges(star.photometry),

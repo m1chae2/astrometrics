@@ -2,7 +2,7 @@
 
 Description: The library draws a picture as bytes (`Visualization.render`).
 `ImageService` turns them into the reply the viewer has always read: a data
-URL under ``imageData`` and ``image_data``, the brightness range as ``min``
+URL under ``image_data`` and ``image_data``, the brightness range as ``min``
 and ``max``, the file's FITS header cards and the automatic stretch. These
 tests draw a small real FITS file through the library and check that shape.
 """
@@ -52,13 +52,13 @@ def test_a_drawn_file_has_the_viewers_reply_shape(tmp_path: Path, monkeypatch: p
 
     reply = _service(tmp_path).convert_fits(str(frame), maxdim=200)
 
-    assert reply["imageData"].startswith("data:image/png;base64,")
-    assert reply["image_data"] == reply["imageData"]
+    assert reply["image_data"].startswith("data:image/png;base64,")
+    assert reply["image_data"] == reply["image_data"]
     assert reply["id"] == ""
     assert reply["min"] < reply["max"]
     assert reply["path"] == str(frame)
     assert {"key": "OBJECT", "value": "M 13", "comment": ""} in reply["headers"]
-    assert set(reply["stretchParameters"]) == {"blackPoint", "whitePoint", "midtones"}
+    assert set(reply["stretch_parameters"]) == {"black_point", "white_point", "midtones"}
 
 
 def test_the_newest_frame_is_named_after_its_folder(tmp_path: Path) -> None:

@@ -57,7 +57,7 @@ def test_real_layout_mounts_exactly_what_the_table_lists(tmp_path: Path) -> None
     mounted = _mounted_prefixes(app)
     expected: dict[str, list[str]] = {}
     for mount in static_mounts(configuration):
-        expected.setdefault(mount["urlPrefix"], []).append(mount["root"])
+        expected.setdefault(mount["url_prefix"], []).append(mount["root"])
     assert mounted == expected
     assert list(mounted) == ["/static/frames", "/static"]
 
@@ -74,9 +74,9 @@ def test_stacks_folder_is_listed_under_the_frames_prefix() -> None:
     """A separate stacks folder shares the frames prefix."""
     configuration = _configuration(Path("/data/library"), Path("/mnt/frames"), Path("/home/u/stacks"))
     assert static_mounts(configuration) == [
-        {"root": str(Path("/data/library")), "urlPrefix": "/static"},
-        {"root": str(Path("/mnt/frames")), "urlPrefix": "/static/frames"},
-        {"root": str(Path("/home/u/stacks")), "urlPrefix": "/static/frames"},
+        {"root": str(Path("/data/library")), "url_prefix": "/static"},
+        {"root": str(Path("/mnt/frames")), "url_prefix": "/static/frames"},
+        {"root": str(Path("/home/u/stacks")), "url_prefix": "/static/frames"},
     ]
 
 
@@ -84,5 +84,5 @@ def test_frames_folder_equal_to_library_has_one_mount() -> None:
     """With no separate frames folder, only the library mount is listed."""
     library = Path("/data/library")
     assert static_mounts(_configuration(library, library, library)) == [
-        {"root": str(Path("/data/library")), "urlPrefix": "/static"}
+        {"root": str(Path("/data/library")), "url_prefix": "/static"}
     ]

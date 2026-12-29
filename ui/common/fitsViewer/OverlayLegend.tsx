@@ -46,9 +46,9 @@ function objectWord(objects: readonly AstrometryOverlayObject[]): string {
 export function legendEntries(
   stars: readonly AstrometryOverlayStar[], objects: readonly AstrometryOverlayObject[]
 ): LegendEntry[] {
-  const named = stars.filter((star) => !star.matchKind || star.matchKind === 'matched');
-  const spectroscopy = named.filter((star) => star.hasSpectroscopy).length;
-  const photometry = named.filter((star) => !star.hasSpectroscopy && star.hasPhotometry).length;
+  const named = stars.filter((star) => !star.match_kind || star.match_kind === 'matched');
+  const spectroscopy = named.filter((star) => star.has_spectroscopy).length;
+  const photometry = named.filter((star) => !star.has_spectroscopy && star.has_photometry).length;
   const entries: LegendEntry[] = [
     { kind: 'identified', label: 'Identified', count: named.length - spectroscopy - photometry },
     { kind: 'photometry', label: 'Photometry', count: photometry },

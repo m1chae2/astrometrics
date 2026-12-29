@@ -5,6 +5,8 @@
  */
 
 import { callBackend, SafetyModeResult, ObservatoryConfigurationChoices } from './backendApi';
+import type { ObservatorySourceState } from '../types/backendTypes';
+export type { ObservatorySourceState } from '../types/backendTypes';
 
 /**
  * Moves every hardware-facing capability toward DELEGATED ("monitoring
@@ -50,50 +52,6 @@ export interface ObservatoryLaunch {
     locked_keys: string[];
 }
 
-/** What the backend reports about the observatory source. */
-export interface ObservatorySourceState {
-    /** How the backend was launched, or null when the config has no [Launch] section (a normal real setup). */
-    launch?: ObservatoryLaunch | null;
-    /** The source this backend is running with. */
-    source: ObservatorySource;
-    /** The saved choice. It differs from `source` while a restart is pending. */
-    chosen: ObservatorySource;
-    /** The status chip text ("SIMULATOR", "SIMULATOR FAILED"), or an empty text for the real telescope. */
-    label: string;
-    /** True when the saved choice is not yet in force. */
-    restart_pending: boolean;
-    /** True while the simulator's stand-ins are starting. */
-    starting: boolean;
-    /** The current start-up step ("Starting telescope", "Seeding targets", "Ready", "Failed"), or an empty text. */
-    step?: string;
-    /** True when the app can be used (the simulated telescope is up, or it failed, or the source is real). */
-    ready?: boolean;
-    /** True when the simulator's stand-ins are running. */
-    running: boolean;
-    /** Why the simulator could not start, or null. */
-    error: string | null;
-    /**
-     * True when the saved source is a simulator that failed to start, so the app is running on the
-     * offline fallback. Older backends leave it out.
-     */
-    failed?: boolean;
-    /** A short reason for `failed`. Older backends leave it out. */
-    reason?: string;
-    /** Programs the simulator needs that are not installed. */
-    missing_programs: string[];
-    /** Status notes from the launcher, such as an optional program that is missing. They never block a source change. Older backends leave it out. */
-    notes?: string[];
-    /** False when the source cannot be changed from this backend (no launcher runs it, or programs are missing). */
-    available?: boolean;
-    /** Why the source cannot be changed, or an empty text. */
-    unavailable_reason?: string;
-    /**
-     * For a simulator: which capabilities the app may command (`allowed`, names such as `MOUNT_CONTROL`), which stay
-     * off with the reason for each (`off`), and why none could be taken (`error`). Null until the simulator is up,
-     * for the real telescope, and from older backends.
-     */
-    commands?: { allowed: string[]; off: Record<string, string>; error: string | null } | null;
-}
 
 /**
  * Says whether the launch is not on live hardware, so the app shows a chip for it.

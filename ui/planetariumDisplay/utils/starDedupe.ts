@@ -37,7 +37,7 @@ const CELL_ARCSEC = 10;
  * @returns {boolean} True for a library star.
  */
 function isLibraryStar(source: PlanetariumSource): boolean {
-  return source.type === 'star' && !source.catalogSource && !(source.ra === 0 && source.dec === 0);
+  return source.type === 'star' && !source.catalog_source && !(source.ra === 0 && source.dec === 0);
 }
 
 /**
@@ -119,6 +119,6 @@ export function dropCatalogStarsOnLibraryStars(
     return false;
   };
 
-  const kept = sources.filter((source) => !(source.type === 'star' && source.catalogSource && isDuplicate(source)));
+  const kept = sources.filter((source) => !(source.type === 'star' && source.catalog_source && isDuplicate(source)));
   return kept.length === sources.length ? sources : kept;
 }

@@ -13,7 +13,7 @@ import type { AstrometryOverlayStar } from '../../common/services/astronomyServi
 
 /** A named star of the NGC 7023 stack. */
 const STAR: AstrometryOverlayStar = {
-  id: 'det-7', name: 'HD 200775', gaiaSourceId: '123', libraryId: 'Gaia DR3 123', x: 401, y: 301, referenceWidth: 800, referenceHeight: 600,
+  id: 'det-7', name: 'HD 200775', gaia_source_id: '123', library_id: 'Gaia DR3 123', x: 401, y: 301, reference_width: 800, reference_height: 600,
 };
 
 /** The screen's inputs, with the M 31 target on screen. */
@@ -34,16 +34,16 @@ function inputs(overrides: Partial<StarFocusInputs> = {}): StarFocusInputs {
 describe('star focus helpers', () => {
   it('finds the star by the library record id it carries', () => {
     expect(findStarForRecord([STAR], 'Gaia DR3 123')).toBe(STAR);
-    expect(findStarForRecord([{ ...STAR, libraryId: 'rec-1' }], 'rec-1')).not.toBeNull();
+    expect(findStarForRecord([{ ...STAR, library_id: 'rec-1' }], 'rec-1')).not.toBeNull();
     expect(findStarForRecord([STAR], 'HD 200775')).toBeNull();
-    expect(findStarForRecord([{ ...STAR, libraryId: null }], 'Gaia DR3 123')).toBeNull();
+    expect(findStarForRecord([{ ...STAR, library_id: null }], 'Gaia DR3 123')).toBeNull();
   });
 
   it('centers the star and zooms in screen pixels per stack pixel', () => {
     expect(starFocusView(STAR, 'k')).toEqual({
       key: 'k', view: { x: 0.5, y: 0.5, zoomOverFit: 1, turn: 0 }, scale: STAR_FOCUS_SCALE, pictureWidth: 800, pickStar: true,
     });
-    expect(starFocusView({ ...STAR, referenceWidth: null }, 'k')).toBeNull();
+    expect(starFocusView({ ...STAR, reference_width: undefined }, 'k')).toBeNull();
   });
 });
 

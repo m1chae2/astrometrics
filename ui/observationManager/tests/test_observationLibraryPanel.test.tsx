@@ -23,7 +23,7 @@ vi.mock('../../common/hooks/useTargetListLogic', () => ({
 }));
 
 const exposure = (filter: FilterType, count: number, exposureS: number): ExposureRequest => (
-    { frameType: FrameType.LIGHT, filter, count, exposureS }
+    { frame_type: FrameType.LIGHT, filter, count, exposure_s: exposureS }
 );
 
 const planned: Observation = {
@@ -191,7 +191,10 @@ describe('ObservationLibraryPanel suggestions and refresh', () => {
     it('offers "Add Observation" on a past row, which shows its night in a column of its own', async () => {
         const onPlanAgain = vi.fn();
         const past = { ...planned, id: 'p3', target_id: 'M 51', night: '2026-10-20', status: 'complete' };
-        const partial = { ...past, id: 'p4', night: '2026-10-21', status: 'incomplete' };
+        const partial: Observation = {
+            ...past, id: 'p4', night: '2026-10-21', status: 'incomplete',
+            chip: { code: 'incomplete', label: 'Incomplete', tone: 'warning' },
+        };
         renderPanel({ lists: { suggested: [], planned: [], complete: [partial, past] }, onPlanAgain });
         await userEvent.click(screen.getByRole('tab', { name: /Complete/ }));
         expect(screen.getByRole('button', { name: 'M 51, complete, Oct 20, 2026' })).toBeInTheDocument();
@@ -344,7 +347,8 @@ describe('ObservationLibraryPanel search and notices', () => {
 describe('A target the night left behind', () => {
     it('shows why as the label of its row', async () => {
         const left: Observation = {
-            ...planned, id: 'p3', status: 'incomplete', night: '2026-12-24', left_out_label: 'Guiding failure',
+            ...planned, id: 'p3', status: 'incomplete', night: '2026-12-24',
+            chip: { code: 'guiding_failed', label: 'Guiding failure', tone: 'warning' },
         };
         renderPanel({ lists: { suggested: [], planned: [], complete: [left] } });
         await userEvent.click(screen.getByRole('tab', { name: /Complete/ }));

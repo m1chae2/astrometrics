@@ -47,11 +47,11 @@ export const ExposureTable: React.FC<Props> = ({ rows, target, onEdit, onRemove,
                     data-picked={pickedIndex === index ? 'true' : undefined}
                     onClick={onEdit ? (event) => { event.stopPropagation(); onEdit(index); } : undefined}
                 >
-                    <td>{labelFromFrameType((row.frameType ?? 'LIGHT') as FrameType)}</td>
+                    <td>{labelFromFrameType((row.frame_type ?? 'LIGHT') as FrameType)}</td>
                     <td>{filterLabel(String(row.filter ?? ''))}</td>
                     <td className="data-table__number">{row.count}</td>
-                    <td className="data-table__number">{row.exposureS} s</td>
-                    <td className="data-table__number">{row.delayS ?? 0} s</td>
+                    <td className="data-table__number">{row.exposure_s} s</td>
+                    <td className="data-table__number">{row.delay_s ?? 0} s</td>
                     {(onEdit || onRemove) && (
                         <td className="exposure-table__actions">
                             {onEdit && (

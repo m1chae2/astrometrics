@@ -22,9 +22,9 @@ export interface GuidingNightSummaryViewProps {
 /** A run with what the newer backend adds to it. Until it restarts these are missing. */
 type ChartRun = GuidingRun & {
     /** Typical error of both axes together, in arcseconds. */
-    guidingRmsTotal?: number | null;
+    guiding_rms_total?: number | null;
     /** "good" or "high", as the backend judges it. */
-    guidingLevel?: string | null;
+    guiding_level?: string | null;
     target_id?: string | null;
 };
 
@@ -68,9 +68,9 @@ export function nightTitle(nightId: string): string {
 export const GuidingNightFigures: React.FC<GuidingNightSummaryViewProps> = ({ nightId }) => {
     const { data: night } = useQuery(nightPerformanceQuery(nightId));
     const parts: string[] = [];
-    if (night?.guidingRmsTotal != null) {
-        const limit = night.guidingLimitArcsec != null ? ` of ${arcsec(night.guidingLimitArcsec)}` : '';
-        parts.push(`${arcsec(night.guidingRmsTotal)}${limit}`);
+    if (night?.guiding_rms_total != null) {
+        const limit = night.guiding_limit_arcsec != null ? ` of ${arcsec(night.guiding_limit_arcsec)}` : '';
+        parts.push(`${arcsec(night.guiding_rms_total)}${limit}`);
     }
     if (night?.guiding_lost_fraction != null) parts.push(`${Math.round(night.guiding_lost_fraction * 100)}% lost`);
     return parts.length === 0 ? null : <span className="guiding-night__figures">{parts.join(', ')}</span>;
@@ -84,7 +84,7 @@ export const GuidingNightFigures: React.FC<GuidingNightSummaryViewProps> = ({ ni
 const NightChart: React.FC<{ runs: ChartRun[]; limit: number | null }> = ({ runs, limit }) => {
     // The worst run is picked until the user picks another.
     const [picked, setPicked] = useState<string | null>(null);
-    const worst = runs.reduce((a, b) => ((b.guidingRmsTotal ?? -1) > (a.guidingRmsTotal ?? -1) ? b : a));
+    const worst = runs.reduce((a, b) => ((b.guiding_rms_total ?? -1) > (a.guiding_rms_total ?? -1) ? b : a));
     const chosen = runs.find((run) => run.id === picked) ?? worst;
 
     const startOf = (run: ChartRun) => Date.parse(run.started_at);
@@ -93,9 +93,9 @@ const NightChart: React.FC<{ runs: ChartRun[]; limit: number | null }> = ({ runs
     const last = Math.max(...runs.map(endOf));
     const span = Math.max(last - first, 1);
     // The limit is only drawn beside totals of both axes, which are what it is a limit for.
-    const hasTotals = runs.some((run) => run.guidingRmsTotal != null);
+    const hasTotals = runs.some((run) => run.guiding_rms_total != null);
     const line = hasTotals ? limit : null;
-    const top = HEADROOM * Math.max(line ?? 0, ...runs.map((run) => run.guidingRmsTotal ?? 0)) || 1;
+    const top = HEADROOM * Math.max(line ?? 0, ...runs.map((run) => run.guiding_rms_total ?? 0)) || 1;
 
     return (
         <>
@@ -110,7 +110,7 @@ const NightChart: React.FC<{ runs: ChartRun[]; limit: number | null }> = ({ runs
                         key={run.id}
                         variant="ghost"
                         className="guiding-night__run"
-                        aria-label={`${clock(startOf(run))}, ${arcsec(run.guidingRmsTotal)}`}
+                        aria-label={`${clock(startOf(run))}, ${arcsec(run.guiding_rms_total)}`}
                         pressed={run.id === chosen.id}
                         onClick={() => setPicked(run.id)}
                         style={{
@@ -120,8 +120,8 @@ const NightChart: React.FC<{ runs: ChartRun[]; limit: number | null }> = ({ runs
                         }}
                     >
                         <span
-                            className={`guiding-night__bar${run.guidingLevel === 'high' ? ' guiding-night__bar--high' : ''}`}
-                            style={{ height: `${((run.guidingRmsTotal ?? 0) / top) * 100}%` }}
+                            className={`guiding-night__bar${run.guiding_level === 'high' ? ' guiding-night__bar--high' : ''}`}
+                            style={{ height: `${((run.guiding_rms_total ?? 0) / top) * 100}%` }}
                         />
                     </Button>
                 ))}
@@ -133,7 +133,7 @@ const NightChart: React.FC<{ runs: ChartRun[]; limit: number | null }> = ({ runs
             <dl className="guiding-night__picked" aria-live="polite">
                 <div><dt>Time</dt><dd>{clock(startOf(chosen))}</dd></div>
                 <div><dt>Target</dt><dd>{chosen.target_id?.replace(/_/g, ' ') ?? UNKNOWN}</dd></div>
-                <div><dt>Error</dt><dd>{arcsec(chosen.guidingRmsTotal)}</dd></div>
+                <div><dt>Error</dt><dd>{arcsec(chosen.guiding_rms_total)}</dd></div>
                 <div><dt>Altitude</dt><dd>{chosen.altitude_deg == null ? UNKNOWN : `${chosen.altitude_deg.toFixed(0)}°`}</dd></div>
                 <div><dt>Pier side</dt><dd>{chosen.pier_side ?? UNKNOWN}</dd></div>
             </dl>
@@ -166,7 +166,7 @@ export const GuidingNightSummaryView: React.FC<GuidingNightSummaryViewProps> = (
 
     return (
         <div className="guiding-night">
-            <NightChart key={nightId} runs={runs} limit={night.guidingLimitArcsec ?? null} />
+            <NightChart key={nightId} runs={runs} limit={night.guiding_limit_arcsec ?? null} />
         </div>
     );
 };

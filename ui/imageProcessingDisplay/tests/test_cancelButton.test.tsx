@@ -13,7 +13,7 @@ const stacks = {
     filterType: 'L',
     stackPath: '/t/L_stack.fits',
     stackIsSpectrum: false,
-    stacks: [{ stackedImage: '/t/L_stack.fits', isSpectrum: false }],
+    stacks: [{ stacked_image: '/t/L_stack.fits', is_spectrum: false }],
     checkedFiles: new Set<string>(),
     filteredFilePaths: [],
 };

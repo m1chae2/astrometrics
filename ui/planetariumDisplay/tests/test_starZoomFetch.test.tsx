@@ -57,7 +57,7 @@ describe('library stars fetched while zooming in', () => {
       const needed = FIELD.filter((star) => star.magnitude <= computeLimitingMagnitude(fov)
         && Math.hypot((star.ra - CENTER.ra) * 0.92, star.dec - CENTER.dec) <= fov / 2).length;
       await waitFor(() => {
-        const held = result.current.sources.filter((star) => star.magnitude !== undefined
+        const held = result.current.sources.filter((star) => star.magnitude != null
           && star.magnitude <= computeLimitingMagnitude(fov)
           && Math.hypot((star.ra - CENTER.ra) * 0.92, star.dec - CENTER.dec) <= fov / 2).length;
         expect(held).toBe(needed);

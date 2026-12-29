@@ -81,8 +81,8 @@ export function useBlinkPair(
         return () => { stale = true; };
     }, [applies, targetId, pickedPath]);
 
-    const foundPair = pair !== null && pair.found && pair.typicalPath ? pair : null;
-    const typicalPath = foundPair?.typicalPath ?? null;
+    const foundPair = pair !== null && pair.found && pair.typical_path ? pair : null;
+    const typicalPath = foundPair?.typical_path ?? null;
     const foundPath = foundPair?.path ?? null;
     const framePaths = useMemo<readonly [string, string] | null>(
         () => (foundPath && typicalPath ? [foundPath, typicalPath] : null),

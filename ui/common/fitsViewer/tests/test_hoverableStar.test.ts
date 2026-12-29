@@ -8,8 +8,8 @@ import type { AstrometryOverlayStar } from '../../services/astronomyService';
 import { isHoverableStar } from '../hooks/useStarOverlay';
 
 /** Builds an overlay star of the given match kind. */
-function star(id: string, matchKind?: AstrometryOverlayStar['matchKind']): AstrometryOverlayStar {
-  return { id, name: id, x: 1, y: 1, matchKind } as AstrometryOverlayStar;
+function star(id: string, matchKind?: AstrometryOverlayStar['match_kind']): AstrometryOverlayStar {
+  return { id, name: id, x: 1, y: 1, match_kind: matchKind } as AstrometryOverlayStar;
 }
 
 describe('hoverable stars', () => {

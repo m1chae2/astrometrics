@@ -58,11 +58,11 @@ export function frameName(path: string): string {
  */
 export function focusForLoadedFrame(pair: BlinkPair, loadedPath: string | null, firstScale: number | undefined): BlinkFocus | null {
     if (!pair.found || loadedPath === null || !pair.width || !pair.height) return null;
-    if (loadedPath === pair.path && pair.starX != null && pair.starY != null) {
-        return { x: pair.starX, y: pair.starY, width: pair.width, height: pair.height, key: `${pair.path}|${pair.typicalPath}|flagged`, scale: firstScale };
+    if (loadedPath === pair.path && pair.star_x != null && pair.star_y != null) {
+        return { x: pair.star_x, y: pair.star_y, width: pair.width, height: pair.height, key: `${pair.path}|${pair.typical_path}|flagged`, scale: firstScale };
     }
-    if (loadedPath === pair.typicalPath && pair.typicalStarX != null && pair.typicalStarY != null) {
-        return { x: pair.typicalStarX, y: pair.typicalStarY, width: pair.width, height: pair.height, key: `${pair.path}|${pair.typicalPath}|typical` };
+    if (loadedPath === pair.typical_path && pair.typical_star_x != null && pair.typical_star_y != null) {
+        return { x: pair.typical_star_x, y: pair.typical_star_y, width: pair.width, height: pair.height, key: `${pair.path}|${pair.typical_path}|typical` };
     }
     return null;
 }
@@ -75,7 +75,7 @@ export function focusForLoadedFrame(pair: BlinkPair, loadedPath: string | null, 
  * @return For example "Frame 123 (set aside: trailed)" or "Typical: frame 079".
  */
 export function blinkNote(pair: BlinkPair, blinkOn: boolean, statusLabel: string): string {
-    if (blinkOn && pair.typicalPath) return `Typical: ${frameName(pair.typicalPath)}`;
+    if (blinkOn && pair.typical_path) return `Typical: ${frameName(pair.typical_path)}`;
     const detail = statusLabel.charAt(0).toLowerCase() + statusLabel.slice(1);
     const name = frameName(pair.path);
     return `${name.charAt(0).toUpperCase()}${name.slice(1)} (${detail})`;

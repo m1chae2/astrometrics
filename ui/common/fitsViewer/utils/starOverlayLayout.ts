@@ -182,7 +182,7 @@ export function chooseLabeledStarIds(
     if (!isInView(starScreenPosition(star, transform), transform)) return;
     candidates.push({
       star, index, selected: isSelected(star), rank: starNameRank(star.name),
-      magnitude: typeof star.gMag === 'number' ? star.gMag : Number.POSITIVE_INFINITY
+      magnitude: typeof star.g_mag === 'number' ? star.g_mag : Number.POSITIVE_INFINITY
     });
   });
   candidates.sort((a, b) => Number(b.selected) - Number(a.selected)
@@ -295,7 +295,7 @@ export function isStarSelected(star: AstrometryOverlayStar, selectedId?: string 
   if (!selectedId) return false;
   const wanted = selectedId.trim().toLowerCase();
   if (!wanted) return false;
-  const keys = [star.id || '', star.libraryId || '', star.name || ''].map((key) => key.trim().toLowerCase());
+  const keys = [star.id || '', star.library_id || '', star.name || ''].map((key) => key.trim().toLowerCase());
   if (keys.includes(wanted)) return true;
 
   // Compare the names without cluster prefixes (e.g. "Cl* NGC 6205 KAD 656" and "CI* NGC 6205 KAD 656"

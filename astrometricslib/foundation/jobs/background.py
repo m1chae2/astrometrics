@@ -86,9 +86,9 @@ def run_as_background_job(
     Returns
     -------
     outcome : `dict` [`str`, `Any`]
-        ``{"jobId", "result"}`` when the work ended within the grace period
+        ``{"job_id", "result"}`` when the work ended within the grace period
         (the job id is `None` when it recorded no job), else
-        ``{"status": "running", "jobId", "logFilePath", "message"}``.
+        ``{"status": "running", "job_id", "log_file_path", "message"}``.
 
     Notes
     -----
@@ -135,15 +135,15 @@ def run_as_background_job(
     if finished.wait(timeout=grace_period_seconds):
         if "error" in outcome:
             raise outcome["error"]
-        return {"jobId": started_jobs[0].job_id if started_jobs else None, "result": outcome["result"]}
+        return {"job_id": started_jobs[0].job_id if started_jobs else None, "result": outcome["result"]}
 
     # The grace period is over, but the job row may still be being written.
     recorded.wait(timeout=JOB_RECORD_WAIT_SECONDS)
     job = started_jobs[0] if started_jobs else None
     return {
         "status": "running",
-        "jobId": job.job_id if job else None,
-        "logFilePath": job.log_file_path if job else None,
+        "job_id": job.job_id if job else None,
+        "log_file_path": job.log_file_path if job else None,
         "message": (
             f"Still running after {grace_period_seconds:.0f}s; {follow_hint}."
             if job

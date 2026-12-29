@@ -66,7 +66,7 @@ function report(source: 'real' | 'simulated' | 'no_telescope', overrides: Record
 describe('Observatory source', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    telescopeValue = { trackingStatus: 'Not Tracking', guidingHistory: [], cameraStatus: 'Idle' };
+    telescopeValue = { tracking_status: 'Not Tracking', guiding_history: [], camera_status: 'Idle' };
     vi.mocked(setObservatorySource).mockResolvedValue({ restarting: true, source: 'simulated' });
     vi.mocked(waitForBackendRestart).mockResolvedValue(false);
   });
@@ -187,7 +187,7 @@ describe('Observatory source', () => {
 
   /** A stronger line warns when the telescope is working. */
   it('warns in the question when tracking or an exposure is running', async () => {
-    telescopeValue = { trackingStatus: 'Tracking', guidingHistory: [], cameraStatus: 'Exposing 30s' };
+    telescopeValue = { tracking_status: 'Tracking', guiding_history: [], camera_status: 'Exposing 30s' };
     vi.mocked(getObservatorySource).mockResolvedValue(report('real') as never);
     render(<ObservatorySourceControl />);
     fireEvent.click(await screen.findByRole('button', { name: 'SIMULATED' }));

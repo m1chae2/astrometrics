@@ -78,13 +78,13 @@ export const PhotometryViewer: React.FC<Props> = ({
 
     const lc = astronomyData?.photometry;
     const periodogram = lc?.periodogram;
-    const transitCandidate = lc?.transitCandidate;
+    const transitCandidate = lc?.transit_candidate;
     // A period is only offered for phase folding when the search judged it
     // detected or possible. The strongest peak of a noisy light curve is
     // not a period.
     const periodDays =
-        (isSignificantVerdict(periodogram?.verdict) ? periodogram?.bestPeriodDays : 0) ||
-        (isSignificantVerdict(transitCandidate?.verdict) ? transitCandidate?.periodDays : 0) ||
+        (isSignificantVerdict(periodogram?.verdict) ? periodogram?.best_period_days : 0) ||
+        (isSignificantVerdict(transitCandidate?.verdict) ? transitCandidate?.period_days : 0) ||
         0;
 
     // Which series is plotted (and how its axis is titled) comes from what

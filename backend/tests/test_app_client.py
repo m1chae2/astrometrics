@@ -223,7 +223,7 @@ def test_a_stale_given_token_is_replaced_after_a_401(app: AstrometricsApp) -> No
 
 def test_a_library_call_sends_the_library_path_and_arguments(app: AstrometricsApp) -> None:
     """A proxy call posts ``library:call`` with the path and JSON arguments."""
-    assert app.astrometrics.stars.query(limit=3) == {"x": 1}
+    assert app.call_library("astrometrics", "stars.query", kwargs={"limit": 3}) == {"x": 1}
     sent = _FakeBackend.received[0]
     assert sent["method"] == "library:call"
     assert sent["params"] == {

@@ -51,14 +51,14 @@ export const useFilteredStarList = (filters: StarFilters, targetId: string | und
         id: star.id,
         value: star.id,
         label: formatStarListLabel(star.name || star.id),
-        subtitle: formatClassSubtitle(star.spectralType, star.classProbability, star.emission),
-        hasSpectra: star.hasSpectra,
-        hasPhotometry: star.hasPhotometry,
+        subtitle: formatClassSubtitle(star.spectral_type, star.class_probability, star.emission),
+        has_spectra: star.has_spectra,
+        has_photometry: star.has_photometry,
         ra: star.ra ?? undefined,
         dec: star.dec ?? undefined,
         magnitude: star.magnitude ?? undefined,
-        hasCatalogMagnitude: star.hasCatalogMagnitude,
-        spectralType: star.spectralType || undefined,
+        has_catalog_magnitude: star.has_catalog_magnitude,
+        spectral_type: star.spectral_type || undefined,
     })), [stars]);
 
     return {

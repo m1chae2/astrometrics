@@ -20,8 +20,8 @@ import { useSpectrumData } from '../hooks/useSpectrumData';
 /** A star record of a target, with a marker for which read it came from. */
 const starRecord = (version: number) => ({
   id: 'HD 174638',
-  targetIds: ['M 57'],
-  plotData: { wavelengths: [1, 2], intensities: [version, version] },
+  target_ids: ['M 57'],
+  plot_data: { wavelengths: [1, 2], intensities: [version, version] },
 });
 
 describe('useSpectrumData reload on targetsUpdated', () => {

@@ -104,7 +104,7 @@ def test_the_rpc_calls_create_replace_and_remove_the_key(
     assert before["key"] is None
     assert before["address"] == "192.168.1.9"
     assert before["port"] == 5099
-    assert before["hostName"].endswith(".local")
+    assert before["host_name"].endswith(".local")
 
     first = _call(client, "phone:create_key")["key"]
     assert len(first) == 14 and first.count("-") == 2

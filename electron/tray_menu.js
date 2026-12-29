@@ -110,7 +110,7 @@ export async function fetchTrayStatus(options = {}) {
   const telescope = await askBackend('telescope:status', rpcOptions);
   if (!telescope || typeof telescope !== 'object') return { ...OFFLINE_STATUS };
 
-  const connected = telescope.connectionStatus === 'Connected';
+  const connected = telescope.connection_status === 'Connected';
   let details = detailsCache && detailsCache.value && Date.now() - detailsCache.at < TRAY_DETAILS_TTL_MS
     ? detailsCache.value
     : null;
@@ -131,8 +131,8 @@ export async function fetchTrayStatus(options = {}) {
   const simulator = Boolean(launch && launch.live_hardware === false) && !source.failed;
   return {
     online: true,
-    mount: connected ? (telescope.trackingStatus || 'Ready') : 'Disconnected',
-    target: typeof telescope.targetName === 'string' && telescope.targetName ? telescope.targetName : null,
+    mount: connected ? (telescope.tracking_status || 'Ready') : 'Disconnected',
+    target: typeof telescope.target_name === 'string' && telescope.target_name ? telescope.target_name : null,
     ra: connected ? (telescope.ra ?? null) : null,
     dec: connected ? (telescope.dec ?? null) : null,
     altitude: connected ? (telescope.altitude ?? null) : null,

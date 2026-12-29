@@ -29,7 +29,7 @@ describe('computeLinearStretchParameters', () => {
 describe('shaderParametersFromLibraryStretch', () => {
   /** The library's black and white points become the shader's shadows and range, unchanged. */
   it('applies the library stretch as sent', () => {
-    expect(shaderParametersFromLibraryStretch({ blackPoint: 90, whitePoint: 5000, midtones: 0.02 })).toEqual({
+    expect(shaderParametersFromLibraryStretch({ black_point: 90, white_point: 5000, midtones: 0.02 })).toEqual({
       shadows: 90,
       range: 4910,
       midtones: 0.02,
@@ -38,6 +38,6 @@ describe('shaderParametersFromLibraryStretch', () => {
 
   /** A white point at or below the black point still gives a usable range. */
   it('never gives an empty range', () => {
-    expect(shaderParametersFromLibraryStretch({ blackPoint: 5, whitePoint: 5, midtones: 0.5 }).range).toBe(1);
+    expect(shaderParametersFromLibraryStretch({ black_point: 5, white_point: 5, midtones: 0.5 }).range).toBe(1);
   });
 });

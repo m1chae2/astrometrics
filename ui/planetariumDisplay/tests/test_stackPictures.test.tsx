@@ -26,11 +26,12 @@ import type { ProjectionContext } from '../layers/overlayTypes';
 
 /** A 3 x 3 grid picture 200 x 100 pixels, one degree across, around RA 10, Dec 20. */
 const picture: StackSkyPicture = {
-  targetId: 'M 31',
-  picturePath: '/stacks/M_31_preview.jpg',
+  target_id: 'M 31',
+  picture_path: '/stacks/M_31_preview.jpg',
+  picture_version: '',
   width: 200,
   height: 100,
-  gridSize: 3,
+  grid_size: 3,
   grid: [0, 1, 2].flatMap((row) => [0, 1, 2].map((column) => [10.5 - column * 0.5, 20.25 - row * 0.25] as [number, number])),
 };
 
@@ -291,7 +292,7 @@ describe('Images layer coverage on M 31 (regression)', () => {
         return (s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0);
       };
       // The picture's outline on screen, from its grid edge.
-      const n = m31.gridSize;
+      const n = m31.grid_size;
       const edge = [
         ...Array.from({ length: n }, (_, j) => m31.grid[j]),
         ...Array.from({ length: n - 1 }, (_, i) => m31.grid[(i + 1) * n + n - 1]),
@@ -351,7 +352,7 @@ describe('Images layer picture versions', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
     const { result } = renderHook(() => useStackPictures(), { wrapper });
-    const first = { ...picture, pictureVersion: '1-1' };
+    const first = { ...picture, picture_version: '1-1' };
     result.current.getDrawable(first, false);
     await vi.waitFor(() => expect(result.current.getDrawable(first, false)).not.toBeNull());
     expect(requested).toEqual([`http://backend/static//stacks/M_31_preview.jpg?v=1-1`]);
@@ -359,7 +360,7 @@ describe('Images layer picture versions', () => {
     result.current.getDrawable(first, false);
     expect(requested).toHaveLength(1);
     // A remake changes the version: the old copy is dropped and the new file is fetched.
-    const remade = { ...picture, pictureVersion: '2-2' };
+    const remade = { ...picture, picture_version: '2-2' };
     expect(result.current.getDrawable(remade, false)).toBeNull();
     await vi.waitFor(() => expect(result.current.getDrawable(remade, false)).not.toBeNull());
     expect(requested).toHaveLength(2);

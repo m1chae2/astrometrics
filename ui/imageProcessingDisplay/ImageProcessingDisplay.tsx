@@ -47,11 +47,11 @@ import { isStackChoicePath, stackFilterMatch } from './utils/stackChoices';
  * @param files - The frames in the file list, with their exposure in seconds (null when not known).
  * @returns The frame to show, or `undefined` for an empty list.
  */
-function highestExposureFile<T extends { exposureS: number | null }>(files: T[]): T | undefined {
+function highestExposureFile<T extends { exposure_s: number | null }>(files: T[]): T | undefined {
   let bestFile = files[0];
   let maxExposure = -1;
   files.forEach((file) => {
-    const exposureS = file.exposureS;
+    const exposureS = file.exposure_s;
     if (exposureS !== null && exposureS > maxExposure) {
       maxExposure = exposureS;
       bestFile = file;
@@ -136,7 +136,7 @@ const ImageProcessingDisplayInner: React.FC = () => {
   // is a same-frame formality rather than a multi-second race.
   // A stack that is waiting to be shown counts as something to load, so a target with a stack
   // but no raw frames settles once the stack is on screen.
-  const preferredStack = currentStack?.stackedImage ?? null;
+  const preferredStack = currentStack?.stacked_image ?? null;
   const hasFrameToAutoLoad = (lightFrames.length > 0 || preferredStack !== null) && !selectedFile;
   const isViewerSettled = !loading && (
     !selectedTarget || !hasFrameToAutoLoad || imageUrl !== null || imageBlob !== null || error !== null
@@ -243,7 +243,7 @@ const ImageProcessingDisplayInner: React.FC = () => {
   // when the frame has a real solution. Any image stack counts: its star names are kept by
   // its own path. The Image Viewer shares the stack part (`useStackAstrometryOverlay`).
   const isStackShown = Boolean(
-    selectedFile && stacks.some((stack) => !stack.isSpectrum && stack.stackedImage === selectedFile)
+    selectedFile && stacks.some((stack) => !stack.is_spectrum && stack.stacked_image === selectedFile)
   );
   // This viewer draws the stack file itself, not its cropped processed picture, so the labels keep the
   // stack's own pixels.
@@ -272,7 +272,7 @@ const ImageProcessingDisplayInner: React.FC = () => {
   );
   // A raw frame's overlay stars are read from the library, so each one's id is its record id.
   const libraryStars: AstrometryOverlayStar[] = useMemo(
-    () => (isStackShown ? [] : namedOverlayStars.map((star) => ({ ...star, libraryId: star.id }))),
+    () => (isStackShown ? [] : namedOverlayStars.map((star) => ({ ...star, library_id: star.id }))),
     [isStackShown, namedOverlayStars]
   );
   const overlayStars = isStackShown ? namedOverlayStars : libraryStars;
@@ -414,7 +414,7 @@ const ImageProcessingDisplayInner: React.FC = () => {
     // The star's own id keeps it selected on the image; the library knows it by its catalog key.
     const selectionKey = star.id || star.name;
     if (!selectionKey) return;
-    const recordId = star.libraryId;
+    const recordId = star.library_id;
     if (!recordId) return;
 
     setSelectedStarId(selectionKey);
@@ -477,33 +477,33 @@ const ImageProcessingDisplayInner: React.FC = () => {
   // is left alone. The person can change the filters again afterwards, and changing them never
   // changes the picked stack.
   const handleChooseStack = React.useCallback((stackPath: string) => {
-    const choice = stacks.find((item) => item.stackedImage === stackPath);
+    const choice = stacks.find((item) => item.stacked_image === stackPath);
     if (!choice) return;
-    setChosenStackPath(choice.stackedImage);
+    setChosenStackPath(choice.stacked_image);
     const filters = stackFilterMatch(choice, allFiles);
     // A new camera puts the optic back to its default, so the optic is set after the camera.
     if (filters.camera !== null && filters.camera !== fileBrowserCamera) setFileBrowserCamera(filters.camera);
     if (filters.optic !== null) setSelectedOptic(filters.optic);
-    pickFile(choice.stackedImage);
+    pickFile(choice.stacked_image);
   }, [stacks, setChosenStackPath, allFiles, fileBrowserCamera, setFileBrowserCamera, setSelectedOptic, pickFile]);
 
   // "Back to image" from the Astronomy Manager for a star (maybe of another target): show the target's
   // current stack, select the star and zoom in on it. This wins over the view saved when the screen was left.
   // The image stack a star is shown on: the current stack when it is an image, else the newest image stack.
-  const starFocusStack = currentStack && !currentStack.isSpectrum
+  const starFocusStack = currentStack && !currentStack.is_spectrum
     ? currentStack
-    : stacks.find((stack) => !stack.isSpectrum) ?? null;
+    : stacks.find((stack) => !stack.is_spectrum) ?? null;
   const starFocus = useStarFocusRequest({
     selectedTarget,
     isLoadingFiles,
-    stackPath: starFocusStack?.stackedImage ?? null,
+    stackPath: starFocusStack?.stacked_image ?? null,
     isStackShown,
     // A file of this target, not one left over from the target shown before.
     hasChosenFile: Boolean(selectedFile) && (
       isStackChoicePath(stacks, selectedFile) || allFiles.some((file) => file.path === selectedFile)
     ),
     showStack: () => {
-      if (starFocusStack) handleChooseStack(starFocusStack.stackedImage);
+      if (starFocusStack) handleChooseStack(starFocusStack.stacked_image);
     },
     identification: stackOverlay,
     onFound: (star, view) => {
@@ -534,7 +534,7 @@ const ImageProcessingDisplayInner: React.FC = () => {
       ?? null;
   }, [selectedStarId, overlayStars, namedOverlayStars]);
   const isSpectralStackShown = Boolean(
-    selectedFile && stacks.some((stack) => stack.isSpectrum && stack.stackedImage === selectedFile)
+    selectedFile && stacks.some((stack) => stack.is_spectrum && stack.stacked_image === selectedFile)
   );
   useSelectionPublisher({
     target: selectedTarget || null,
@@ -597,7 +597,7 @@ const ImageProcessingDisplayInner: React.FC = () => {
     if (!pendingRestore || isLoadingFiles) return;
     if (pendingRestore.target && selectedTarget !== pendingRestore.target) return;
     const saved = pendingRestore;
-    const savedChoice = stacks.find((choice) => choice.stackedImage === saved.file);
+    const savedChoice = stacks.find((choice) => choice.stacked_image === saved.file);
     const fileKnown = saved.file !== null && (
       Boolean(savedChoice) || allFiles.some((file) => file.path === saved.file)
     );
@@ -607,7 +607,7 @@ const ImageProcessingDisplayInner: React.FC = () => {
       stackShownRef.current = true;
       setSelectedFile(saved.file);
       // A saved stack is shown in the stack chooser too.
-      if (savedChoice) setChosenStackPath(savedChoice.stackedImage);
+      if (savedChoice) setChosenStackPath(savedChoice.stacked_image);
     }
     if (saved.displayMode === 'linear' || saved.displayMode === 'auto-stretch') setDisplayMode(saved.displayMode as DisplayMode);
     setShowAstrometryOverlay(saved.astrometry);
@@ -699,7 +699,7 @@ const ImageProcessingDisplayInner: React.FC = () => {
       onStarClick={handleStarClick}
       selectedStarId={selectedStarId}
       // Raw frames are shown turned to match the stack, so the two sides of a meridian flip look alike.
-      matchStackTurn={stacks.some((stack) => !stack.isSpectrum)}
+      matchStackTurn={stacks.some((stack) => !stack.is_spectrum)}
       blink={blink}
       shownFile={blink.shownPath}
       focusStar={blink.focusFor(loadedPath)}

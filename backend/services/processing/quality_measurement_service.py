@@ -25,6 +25,7 @@ from typing import Any, Protocol
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import AstrometricsError
 from astrometricslib.reports import QualityMeasurement
+from backend.rpc_answers import BlinkPairAnswer
 from backend.services.subject_resolver import SubjectResolver
 
 logger = logging.getLogger(__name__)
@@ -74,11 +75,6 @@ class QualityMeasurementService:
         Called with the target id after rows are announced, so the package
         suggestions can be refreshed. It must not raise; a failure is logged
         and ignored here too.
-    review_trigger : `Callable` [[`list` [`str`]], `None`], optional
-        Called with the target id after rows are announced, so the target's
-        Image Processing reviews are read again in the background
-        (`TargetReviewRewarmer.request`). It must not raise; a failure is
-        logged at debug level and ignored here too.
     """
 
     def __init__(
@@ -86,14 +82,12 @@ class QualityMeasurementService:
         astrometrics: Any,
         socket_manager: Any = None,
         suggestion_trigger: Callable[[list[str]], None] | None = None,
-        review_trigger: Callable[[list[str]], None] | None = None,
     ) -> None:
         """Keep the library, the event sender and the change triggers."""
         self._astrometrics = astrometrics
         self._subjects = SubjectResolver(astrometrics)
         self._socket_manager = socket_manager
         self._suggestion_trigger = suggestion_trigger
-        self._review_trigger = review_trigger
 
     def query_measurements(self, target_id: str, level: str | None = None) -> list[QualityMeasurement]:
         """Read the newest stored measurements of a target, as a plain list.
@@ -114,7 +108,7 @@ class QualityMeasurementService:
         rows = self._astrometrics.quality.records.query(target=self._subjects.target(target_id), level=level)
         return [row for row in rows if row.subject.variant is None]
 
-    def choose_blink_pair(self, target: str, path: str) -> Any:
+    def choose_blink_pair(self, target: str, path: str) -> BlinkPairAnswer:
         """Pick a typical frame and a reference star to blink a frame against.
 
         Parameters
@@ -204,9 +198,9 @@ class QualityMeasurementService:
             self._socket_manager.broadcast_ui_event_sync(
                 "quality:measured",
                 {
-                    "targetId": target_id,
-                    "framesMeasured": frames_measured,
-                    "observingNightIds": observing_night_ids,
+                    "target_id": target_id,
+                    "frames_measured": frames_measured,
+                    "observing_night_ids": observing_night_ids,
                 },
             )
         if self._suggestion_trigger is not None:
@@ -214,8 +208,3 @@ class QualityMeasurementService:
                 self._suggestion_trigger([target_id])
             except Exception:  # a refresh trigger must never fail an announcement: log it
                 logger.exception("Could not ask for a suggestion refresh after measuring %s", target_id)
-        if self._review_trigger is not None:
-            try:
-                self._review_trigger([target_id])
-            except Exception:  # background re-read only: a failure means a slower visit
-                logger.debug("Could not ask for a review re-read of %s", target_id, exc_info=True)

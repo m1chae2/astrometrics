@@ -1,10 +1,11 @@
 """Purpose: `observatory.performance`, how the equipment did.
 
 Description: One night, every night, and what the equipment normally manages.
-Everything is worked out when it is read, from the guide logs, the Ekos logs,
-the plate solves and the frames; nothing is stored. How good the pictures are
-is not here: that is in the ``quality`` of each frame. Each method is a thin
-wrapper of one owner function.
+It is worked out from the guide logs, the Ekos logs, the plate solves and the
+frames. The results of a finished night are stored, and worked out again only
+when something they rest on changes. How good the pictures are is not here:
+that is in the ``quality`` of each frame. Each method is a thin wrapper of one
+owner function.
 """
 
 from datetime import date
@@ -58,8 +59,9 @@ class EquipmentPerformance(ControlChild):
         """Say how the equipment did on each night, newest first.
 
         A night is listed when it has frames of the default equipment,
-        guiding, plate solves or an Ekos record. The first read of many
-        nights may take a minute; later ones are quick.
+        guiding, plate solves or an Ekos record. The first read after a new
+        night or a change of the equipment may take a minute; later ones are
+        quick.
 
         Owner:
             wayfindinglib.observatory.performance.nights.performance_records.query_performance

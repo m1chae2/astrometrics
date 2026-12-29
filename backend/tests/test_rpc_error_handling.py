@@ -127,7 +127,7 @@ async def test_a_key_error_inside_a_service_is_an_internal_error(registered_meth
     assert error["code"] == -32603
     assert error["data"]["code"] == "internal"
     assert "target" not in error["message"]
-    assert error["data"]["requestId"] in error["message"]
+    assert error["data"]["request_id"] in error["message"]
 
 
 @pytest.mark.parametrize(
@@ -212,7 +212,7 @@ async def test_a_category_error_is_reported_with_its_error_info(
     assert reply["message"] == str(error)
     assert reply["data"]["code"] == code
     assert reply["data"]["retryable"] is retryable
-    assert reply["data"]["requestId"]
+    assert reply["data"]["request_id"]
 
 
 @pytest.mark.anyio
@@ -238,7 +238,7 @@ async def test_the_request_id_tags_the_log_lines_of_the_call(
         response = await rpc_router.handle_rpc(
             RPCRequest(method="test:tagged", id=4, params={"target": "M 99"})
         )
-    request_id = _body(response)["error"]["data"]["requestId"]
+    request_id = _body(response)["error"]["data"]["request_id"]
     assert caplog.records
     assert all(getattr(record, "request_id", None) == request_id for record in caplog.records)
     assert caplog.records[0].target_id == "M 99"
@@ -321,7 +321,7 @@ async def test_a_status_error_is_logged_at_info_and_says_status_in_the_reply(
 ) -> None:
     """An offline computer is a status: an INFO line and ``report: status``.
 
-    The reply carries the error's ``report`` and ``logLevel``, so the UI shows
+    The reply carries the error's ``report`` and ``log_level``, so the UI shows
     it in a status chip and not as an error message.
     """
 
@@ -341,7 +341,7 @@ async def test_a_status_error_is_logged_at_info_and_says_status_in_the_reply(
     with caplog.at_level("DEBUG", logger="backend.routers.rpc_router"):
         response = await rpc_router.handle_rpc(RPCRequest(method="test:offline", id=8))
     data = _body(response)["error"]["data"]
-    assert (data["report"], data["logLevel"]) == ("status", "INFO")
+    assert (data["report"], data["log_level"]) == ("status", "INFO")
     assert [record.levelname for record in caplog.records] == ["INFO"]
     assert caplog.records[0].exc_info is None
 

@@ -14,7 +14,7 @@ import './statusBar.css';
  * @param value Raw telemetry string or undefined.
  * @returns Sanitized string value.
  */
-function normalizeTelemetry(value?: string): string {
+function normalizeTelemetry(value?: string | null): string {
   if (!value || /^unknown$/i.test(value)) {
     return '-';
   }
@@ -71,13 +71,13 @@ export const StatusBar: React.FC = () => {
   const rawHumidity = normalizeTelemetry(telescope.humidity).replace(/\s*%$/, '');
   const humidity = formatTelemetryValue(rawHumidity);
 
-  const isTelescopeConnected = telescope.connectionStatus === 'Connected';
-  const trackingStatus = telescope.trackingStatus || 'Not Tracking';
+  const isTelescopeConnected = telescope.connection_status === 'Connected';
+  const trackingStatus = telescope.tracking_status || 'Not Tracking';
 
   return (
     <footer className="status-bar" role="contentinfo" aria-label="Observatory status bar">
       <div className="status-bar__left">
-        <div className="status-bar__item" role="group" aria-label={`Mount: ${telescope.connectionStatus || 'Disconnected'}`}>
+        <div className="status-bar__item" role="group" aria-label={`Mount: ${telescope.connection_status || 'Disconnected'}`}>
           <span
             className={`status-bar__dot status-bar__dot--${
               isTelescopeConnected ? 'connected' : 'disconnected'

@@ -24,5 +24,5 @@ export interface SuggestionRefreshCounts {
     /** Observations that new frames gave a night or created. */
     recorded?: number;
     /** Ids of the suggestions the refresh removed. */
-    deletedObservationIds?: string[];
+    deleted_observation_ids?: string[];
 }

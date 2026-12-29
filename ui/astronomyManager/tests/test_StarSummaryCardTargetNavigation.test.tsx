@@ -62,7 +62,7 @@ describe('StarSummaryCard Target Navigation', () => {
     const astronomyData = {
       id: 'CI* NGC 6205 KAD 656',
       name: 'CI* NGC 6205 KAD 656',
-      targetIds: ['M 13', 'NGC 6205'],
+      target_ids: ['M 13', 'NGC 6205'],
     };
 
     render(
@@ -87,7 +87,7 @@ describe('StarSummaryCard Target Navigation', () => {
     const astronomyData = {
       id: 'CI* NGC 6205 KAD 656',
       name: 'CI* NGC 6205 KAD 656',
-      targetIds: ['M 13'],
+      target_ids: ['M 13'],
     };
 
     const modeChangeSpy = vi.fn();
@@ -135,7 +135,7 @@ describe('StarSummaryCard Target Navigation', () => {
   it('shows no quality chip in the summary card', () => {
     render(
       <TargetProvider>
-        <StarSummaryCard astronomyData={{ id: 'Vega', name: 'Vega', targetIds: ['M 13'] }} starId="Vega" />
+        <StarSummaryCard astronomyData={{ id: 'Vega', name: 'Vega', target_ids: ['M 13'] }} starId="Vega" />
       </TargetProvider>
     );
     expect(callBackendMock).not.toHaveBeenCalled();

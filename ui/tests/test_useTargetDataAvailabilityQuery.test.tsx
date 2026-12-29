@@ -21,7 +21,7 @@ describe('useTargetDataAvailabilityQuery', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     fetchTargetDataAvailability
       .mockResolvedValueOnce({})
-      .mockResolvedValue({ Albireo: { starCount: 1436, hasSpectra: true, hasPhotometry: true } });
+      .mockResolvedValue({ Albireo: { star_count: 1436, has_spectra: true, has_photometry: true } });
     const client = new QueryClient();
     const wrapper = ({ children }: { children: React.ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -29,7 +29,7 @@ describe('useTargetDataAvailabilityQuery', () => {
     const { result } = renderHook(() => useTargetDataAvailabilityQuery(), { wrapper });
     await waitFor(() => expect(result.current.data).toEqual({}));
     await vi.advanceTimersByTimeAsync(EMPTY_AVAILABILITY_RETRY_MS + 100);
-    await waitFor(() => expect(result.current.data?.Albireo.starCount).toBe(1436));
+    await waitFor(() => expect(result.current.data?.Albireo.star_count).toBe(1436));
     const callsWhenFilled = fetchTargetDataAvailability.mock.calls.length;
     await vi.advanceTimersByTimeAsync(EMPTY_AVAILABILITY_RETRY_MS * 3);
     expect(fetchTargetDataAvailability.mock.calls.length).toBe(callsWhenFilled);

@@ -71,7 +71,7 @@ export const AlignmentGuidingTabs: React.FC<AlignmentGuidingTabsProps> = ({ alig
     const { isLive, nightId, nightDate } = useObservatoryNight();
     const { telescope, session } = useAstrometrics();
     const isDisplayActive = useIsDisplayActive();
-    const isGuiding = useSteadyGuiding(isGuidingState(telescope?.guidingState));
+    const isGuiding = useSteadyGuiding(isGuidingState(telescope?.guiding_state));
     // Opening the panel again forgets the pick.
     useEffect(() => {
         if (!isDisplayActive) setPickedTab(null);
@@ -80,7 +80,7 @@ export const AlignmentGuidingTabs: React.FC<AlignmentGuidingTabsProps> = ({ alig
     const nightAlignment = useNightAlignmentAttempts(nightId);
     let alignmentTab: React.ReactNode;
     if (isLive) {
-        alignmentTab = <AlignmentStatus alignmentAttempts={alignmentAttempts} alignedTargets={session?.alignedTargets} />;
+        alignmentTab = <AlignmentStatus alignmentAttempts={alignmentAttempts} alignedTargets={session?.aligned_targets} />;
     } else if (nightAlignment.isLoading) {
         alignmentTab = <Skeleton variant="rows" columns={4} count={4} label="Loading alignment for this night" />;
     } else if (nightAlignment.isError) {
@@ -102,7 +102,7 @@ export const AlignmentGuidingTabs: React.FC<AlignmentGuidingTabsProps> = ({ alig
                 </TabPanel>
                 <TabPanel idPrefix={ID_PREFIX} tabId="guiding-target" selected={selectedTab === 'guiding-target'}>
                     {isLive
-                        ? <GuidingTargetPlot history={guidingHistory} limitArcsec={telescope?.guidingLimitArcsec} />
+                        ? <GuidingTargetPlot history={guidingHistory} limitArcsec={telescope?.guiding_limit_arcsec} />
                         : <EmptyState message="This plot shows live guiding only. The Guiding Trends panel summarizes this night's guiding." />}
                 </TabPanel>
             </div>

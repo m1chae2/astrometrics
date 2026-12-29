@@ -18,7 +18,6 @@ from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
-from pydantic.alias_generators import to_camel
 
 from astrometricslib import FrameRecord, ObservatoryConfiguration, Stack, Target
 from backend.services.coordinate_text import format_position, parse_position
@@ -29,7 +28,7 @@ from backend.services.data.stack_kinds import stack_setup
 class _CamelCaseTransfer(BaseModel):
     """Base of the transfer records with camelCase key names."""
 
-    model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel)
+    model_config = ConfigDict(extra="forbid")
 
 
 class FrameTransfer(_CamelCaseTransfer):
@@ -204,7 +203,7 @@ def stack_to_transfer(stack: Stack, configurations: Sequence[ObservatoryConfigur
         filter=stack.filter.value if stack.filter else "",
         stacked_image=stack.stacked_image,
         job_id=stack.job_id or "",
-        asteroids=[candidate.model_dump(by_alias=True) for candidate in stack.asteroids],
+        asteroids=[candidate.model_dump() for candidate in stack.asteroids],
         created_at=stack.created_at,
     )
 

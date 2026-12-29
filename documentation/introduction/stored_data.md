@@ -66,6 +66,8 @@ A new run adds new measurements and never changes the earlier ones. The app show
 
 A night runs from noon to noon, so frames taken before and after midnight belong together. The pipelines compare a frame with the other frames of its night that have the same camera settings, because the sky, the focus and the pointing can differ from one night to the next.
 
+What the guide logs and the frames say about the equipment on a finished night is stored too, in the database of the observatory library. See [Equipment performance](../observatory/planning_control_review.md#equipment-performance).
+
 ## Summary
 
 - The target holds frames, stacks and plate solutions.

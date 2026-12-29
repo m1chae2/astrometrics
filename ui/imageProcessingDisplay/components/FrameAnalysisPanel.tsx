@@ -6,7 +6,6 @@ import { Tabs } from '../../common/components/Tabs';
 
 import { useTargetContext } from '../../common/context/TargetContext';
 import { ProcessingStatus } from './ProcessingStatus';
-import { AnalysisResults } from '../analysisResults/AnalysisResults';
 import { StackedImagePanel } from './StackedImagePanel';
 import { CalibrationLine } from './CalibrationLine';
 import { ImageDetailsManager } from '../imageDetailsManager/ImageDetailsManager';
@@ -75,7 +74,7 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
   } = useTargetContext();
 
     const {
-      analysisResults, isProcessing, logLines, cancelProcessingJob, cancelAnalysisJob, clearLogs,
+      isProcessing, logLines, cancelProcessingJob, cancelAnalysisJob, clearLogs,
       startProcessing, isAnalyzing, startAnalysis, jobError,
       jobHistory, loadingHistory, onSelectJob, targetActiveJobs, activeJobId,
       openSiril, requestJobHistory
@@ -87,8 +86,8 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
     const add = (path: string, value: number | null | undefined) => {
       if (value !== null && value !== undefined && Number.isFinite(value) && value > 0) seconds.set(path, value);
     };
-    for (const file of allFiles ?? []) add(file.path, file.exposureS);
-    for (const frame of frameReport?.frames ?? []) if (!seconds.has(frame.path)) add(frame.path, frame.exposureS);
+    for (const file of allFiles ?? []) add(file.path, file.exposure_s);
+    for (const frame of frameReport?.frames ?? []) if (!seconds.has(frame.path)) add(frame.path, frame.exposure_s);
     return seconds;
   }, [allFiles, frameReport]);
 
@@ -115,8 +114,8 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
     () => (currentStack
       ? {
           camera: currentStack.camera ?? '',
-          focalLengthMm: currentStack.focalLengthMm ?? null,
-          label: currentStack.configurationKey,
+          focal_length_mm: currentStack.focal_length_mm ?? null,
+          label: currentStack.configuration_key,
         }
       : null),
     [currentStack],
@@ -165,8 +164,8 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
   // What the Analyze actions would send right now.
   const selectionInput = {
     filterType: filterStatus.filterType,
-    stackPath: currentStack?.stackedImage ?? null,
-    stackIsSpectrum: Boolean(currentStack?.isSpectrum),
+    stackPath: currentStack?.stacked_image ?? null,
+    stackIsSpectrum: Boolean(currentStack?.is_spectrum),
     stacks,
     checkedFiles,
     filteredFilePaths: filteredFiles.map(f => f.path),
@@ -250,7 +249,6 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
                     stacks={stacks}
                     onChooseStack={onChooseStack}
                   />
-                  <AnalysisResults results={analysisResults} />
                   <StarShapesSummary
                     frameReport={frameReport}
                     frameStatuses={frameStatuses}

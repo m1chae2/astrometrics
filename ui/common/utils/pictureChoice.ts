@@ -13,8 +13,8 @@ import type { TargetPicture } from '../types/backendTypes';
  * @returns The first picture made from a stack of the default configuration, else the first picture,
  *   or null when the target has none.
  */
-export function chooseDefaultPicture<T extends Pick<TargetPicture, 'isDefaultConfiguration'>>(
+export function chooseDefaultPicture<T extends Pick<TargetPicture, 'is_default_configuration'>>(
     pictures: readonly T[],
 ): T | null {
-    return pictures.find((picture) => picture.isDefaultConfiguration) ?? pictures[0] ?? null;
+    return pictures.find((picture) => picture.is_default_configuration) ?? pictures[0] ?? null;
 }

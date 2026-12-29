@@ -15,7 +15,7 @@ def _history(ra: float, dec: float, taken: float = 100.0) -> list[dict[str, floa
     history : `list`
         The history.
     """
-    return [{"time": taken, "rmsRa": ra, "rmsDec": dec}]
+    return [{"time": taken, "rms_ra": ra, "rms_dec": dec}]
 
 
 @pytest.mark.parametrize(("axis", "level"), [(1.3, "good"), (1.4, "high")])
@@ -48,6 +48,6 @@ def test_the_limit_is_one_pixel_of_the_default_equipment() -> None:
 @pytest.mark.parametrize("state", [None, "calibrating", "settling", "lost"])
 def test_nothing_is_judged_unless_the_guider_guides(state: str | None) -> None:
     """2026-12-24: 113 arcsec stayed on the screen of a parked telescope."""
-    history = [{"time": 1000.0, "rmsRa": 80.0, "rmsDec": 80.0}]
+    history = [{"time": 1000.0, "rms_ra": 80.0, "rms_dec": 80.0}]
     verdict = judge_live(history, 1.9, now=1001.0, state=state)
     assert (verdict.guiding_rms_total, verdict.guiding_level) == (None, None)

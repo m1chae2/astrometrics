@@ -20,7 +20,6 @@ from typing import Any
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
-from pydantic.alias_generators import to_camel
 
 # The old plot of a spectrum was in Angstroms. A wavelength list whose
 # largest value is under this number was given in nanometers (10 A each).
@@ -34,7 +33,7 @@ _BARYCENTRIC_TIME_SCALE = "tdb"
 class _CamelCaseTransfer(BaseModel):
     """Base of the transfer records with camelCase key names."""
 
-    model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel)
+    model_config = ConfigDict(extra="forbid")
 
 
 class StarSpectralFeatureTransfer(_CamelCaseTransfer):
@@ -191,58 +190,56 @@ class StarPhotometryTransfer(BaseModel):
     """The star's brightness over time, as the app reads it.
 
     The lists hold one entry per light-curve point, in time order. The
-    single numbers and the ``periodogram`` and ``transitCandidate`` are those
+    single numbers and the ``periodogram`` and ``transit_candidate`` are those
     of the setup with the most points; ``setups`` holds the result of every
     setup.
     """
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(extra="forbid")
 
-    timestamps: list[datetime] = Field(default_factory=list, alias="timestamps")
-    fluxes: list[float] = Field(default_factory=list, alias="fluxes")
-    fluxes_normalized: list[float] = Field(default_factory=list, alias="fluxesNormalized")
-    fluxes_detrended: list[float] = Field(default_factory=list, alias="fluxesDetrended")
-    airmasses: list[float] = Field(default_factory=list, alias="airmasses")
-    magnitudes: list[float] = Field(default_factory=list, alias="magnitudes")
-    is_saturated: list[bool] = Field(default_factory=list, alias="isSaturated")
+    timestamps: list[datetime] = Field(default_factory=list)
+    fluxes: list[float] = Field(default_factory=list)
+    fluxes_normalized: list[float] = Field(default_factory=list)
+    fluxes_detrended: list[float] = Field(default_factory=list)
+    airmasses: list[float] = Field(default_factory=list)
+    magnitudes: list[float] = Field(default_factory=list)
+    is_saturated: list[bool] = Field(default_factory=list)
     brightness_magnitudes: list[float | None] = Field(
         default_factory=list,
-        alias="brightnessMagnitudes",
         description="The brightness both plots draw, one for each timestamp; brighter is smaller.",
     )
     brightness_kind: str | None = Field(
         default=None,
-        alias="brightnessKind",
         description="gaia_g (Gaia G magnitudes) or night_change (change from each night's median).",
     )
-    light_curve_withheld_reason: str | None = Field(default=None, alias="lightCurveWithheldReason")
-    not_judged_reason: str | None = Field(default=None, alias="notJudgedReason")
-    flux_errors: list[float] = Field(default_factory=list, alias="fluxErrors")
-    fluxes_normalized_errors: list[float] = Field(default_factory=list, alias="fluxesNormalizedErrors")
-    fluxes_detrended_errors: list[float] = Field(default_factory=list, alias="fluxesDetrendedErrors")
-    errors_assume_unit_gain: bool | None = Field(default=None, alias="errorsAssumeUnitGain")
-    errors_assume_zero_read_noise: bool | None = Field(default=None, alias="errorsAssumeZeroReadNoise")
-    time_bjd_tdb: list[float] = Field(default_factory=list, alias="timeBjdTdb")
-    time_basis: str | None = Field(default=None, alias="timeBasis")
-    nearest_neighbor_distance_px: float | None = Field(default=None, alias="nearestNeighborDistancePx")
-    nearest_neighbor_flux_ratio: float | None = Field(default=None, alias="nearestNeighborFluxRatio")
-    masked_sky_fraction: float | None = Field(default=None, alias="maskedSkyFraction")
-    crowded: bool | None = Field(default=None, alias="crowded")
-    periodogram: StarPeriodogramTransfer | None = Field(default=None, alias="periodogram")
-    transit_candidate: StarTransitTransfer | None = Field(default=None, alias="transitCandidate")
-    mean_flux: float | None = Field(default=None, alias="meanFlux")
-    coefficient_of_variation: float | None = Field(default=None, alias="coefficientOfVariation")
-    generated_by_job_id: str | None = Field(default=None, alias="generatedByJobId")
-    session_summaries: list[StarSessionTransfer] = Field(default_factory=list, alias="sessionSummaries")
-    setups: list[StarSetupVariabilityTransfer] = Field(default_factory=list, alias="setups")
-    between_session_amplitude_mag: float | None = Field(default=None, alias="betweenSessionAmplitudeMag")
-    between_session_significance: float | None = Field(default=None, alias="betweenSessionSignificance")
-    excess_scatter: float | None = Field(default=None, alias="excessScatter")
-    reduced_chi_square: float | None = Field(default=None, alias="reducedChiSquare")
-    stetson_j: float | None = Field(default=None, alias="stetsonJ")
-    variability_score: float | None = Field(default=None, alias="variabilityScore")
-    false_alarm_probability: float | None = Field(default=None, alias="falseAlarmProbability")
-    false_discovery_q_value: float | None = Field(default=None, alias="falseDiscoveryQValue")
+    light_curve_withheld_reason: str | None = Field(default=None)
+    not_judged_reason: str | None = Field(default=None)
+    flux_errors: list[float] = Field(default_factory=list)
+    fluxes_normalized_errors: list[float] = Field(default_factory=list)
+    fluxes_detrended_errors: list[float] = Field(default_factory=list)
+    errors_assume_unit_gain: bool | None = Field(default=None)
+    errors_assume_zero_read_noise: bool | None = Field(default=None)
+    time_bjd_tdb: list[float] = Field(default_factory=list)
+    time_basis: str | None = Field(default=None)
+    nearest_neighbor_distance_px: float | None = Field(default=None)
+    nearest_neighbor_flux_ratio: float | None = Field(default=None)
+    masked_sky_fraction: float | None = Field(default=None)
+    crowded: bool | None = Field(default=None)
+    periodogram: StarPeriodogramTransfer | None = Field(default=None)
+    transit_candidate: StarTransitTransfer | None = Field(default=None)
+    mean_flux: float | None = Field(default=None)
+    coefficient_of_variation: float | None = Field(default=None)
+    generated_by_job_id: str | None = Field(default=None)
+    session_summaries: list[StarSessionTransfer] = Field(default_factory=list)
+    setups: list[StarSetupVariabilityTransfer] = Field(default_factory=list)
+    between_session_amplitude_mag: float | None = Field(default=None)
+    between_session_significance: float | None = Field(default=None)
+    excess_scatter: float | None = Field(default=None)
+    reduced_chi_square: float | None = Field(default=None)
+    stetson_j: float | None = Field(default=None)
+    variability_score: float | None = Field(default=None)
+    false_alarm_probability: float | None = Field(default=None)
+    false_discovery_q_value: float | None = Field(default=None)
 
 
 class StarReferenceSpectrumTransfer(_CamelCaseTransfer):
@@ -253,7 +250,7 @@ class StarReferenceSpectrumTransfer(_CamelCaseTransfer):
     """
 
     role: str = Field(description="best_match (the reference the classifier picked) or catalog.")
-    reference_type: str = Field(alias="type", description="The reference's label, such as F6V.")
+    type: str = Field(description="The reference's label, such as F6V.")
     wavelengths_angstrom: list[float] = Field(default_factory=list)
     flux: list[float] = Field(default_factory=list)
 
@@ -265,129 +262,117 @@ class StarSpectroscopyTransfer(BaseModel):
     tested, one entry per row of the spectrum's features table.
     """
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(extra="forbid")
 
-    wavelengths_angstrom: list[float] = Field(default_factory=list, alias="wavelengthsAngstrom")
-    intensities: list[float] = Field(default_factory=list, alias="intensities")
-    intensity_errors: list[float] | None = Field(default=None, alias="intensityErrors")
+    wavelengths_angstrom: list[float] = Field(default_factory=list)
+    intensities: list[float] = Field(default_factory=list)
+    intensity_errors: list[float] | None = Field(default=None)
     response_corrected_intensities: list[float] | None = Field(
         default=None,
-        alias="responseCorrectedIntensities",
     )
     response_corrected_intensity_errors: list[float] | None = Field(
         default=None,
-        alias="responseCorrectedIntensityErrors",
     )
-    self_determined_spectral_type: str = Field(default="", alias="selfDeterminedSpectralType")
+    self_determined_spectral_type: str = Field(default="")
     spectral_type_range: list[str] | None = Field(
         default=None,
-        alias="spectralTypeRange",
         description="The two types that bound the 68% range of the type, earlier type first.",
     )
     class_probability: float | None = Field(
         default=None,
-        alias="classProbability",
         description="How likely it is, from 0 to 1, that the spectral class (the letter) is right.",
     )
-    self_determined_spectral_type_note: str = Field(default="", alias="selfDeterminedSpectralTypeNote")
-    reddening_ebv: float | None = Field(default=None, alias="reddeningEbv")
-    reddening_ebv_lower: float | None = Field(default=None, alias="reddeningEbvLower")
-    reddening_ebv_upper: float | None = Field(default=None, alias="reddeningEbvUpper")
-    redshift: float | None = Field(default=None, alias="redshift")
-    redshift_err: float | None = Field(default=None, alias="redshiftErr")
-    features: list[StarSpectralFeatureTransfer] = Field(default_factory=list, alias="features")
+    self_determined_spectral_type_note: str = Field(default="")
+    reddening_ebv: float | None = Field(default=None)
+    reddening_ebv_lower: float | None = Field(default=None)
+    reddening_ebv_upper: float | None = Field(default=None)
+    redshift: float | None = Field(default=None)
+    redshift_err: float | None = Field(default=None)
+    features: list[StarSpectralFeatureTransfer] = Field(default_factory=list)
     reference_spectra: list[StarReferenceSpectrumTransfer] = Field(
         default_factory=list,
-        alias="referenceSpectra",
         description="Up to two reference spectra to draw over the spectrum: best match and catalog.",
     )
     p_value_method: str | None = Field(
         default=None,
-        alias="pValueMethod",
         description="How the p-values of the absorption tests were made.",
     )
-    detection_label_limits: dict[str, Any] | None = Field(default=None, alias="detectionLabelLimits")
-    is_emission_line_source: bool = Field(default=False, alias="isEmissionLineSource")
-    star_position_px: list[float] | None = Field(default=None, alias="starPositionPx")
+    detection_label_limits: dict[str, Any] | None = Field(default=None)
+    is_emission_line_source: bool = Field(default=False)
+    star_position_px: list[float] | None = Field(default=None)
     requested_wavelength_range_angstrom: list[float] | None = Field(
         default=None,
-        alias="requestedWavelengthRangeAngstrom",
     )
-    valid_fraction: float | None = Field(default=None, alias="validFraction")
-    rectangle: Any | None = Field(default=None, alias="rectangle")
-    detected_angle: float | None = Field(default=None, alias="detectedAngle")
-    dispersion_angle: float | None = Field(default=None, alias="dispersionAngle")
-    trail_centerline_px: list[float] | None = Field(default=None, alias="trailCenterlinePx")
-    trail_width_px: list[float] | None = Field(default=None, alias="trailWidthPx")
-    resolution_element_angstrom: float | None = Field(default=None, alias="resolutionElementAngstrom")
-    measured_line_spread: dict[str, Any] | None = Field(default=None, alias="measuredLineSpread")
-    extraction_radius: int | None = Field(default=None, alias="extractionRadius")
-    neighbor_share_estimate: float | None = Field(default=None, alias="neighborShareEstimate")
-    neighbor_overlap_count: int = Field(default=0, alias="neighborOverlapCount")
+    valid_fraction: float | None = Field(default=None)
+    rectangle: Any | None = Field(default=None)
+    detected_angle: float | None = Field(default=None)
+    dispersion_angle: float | None = Field(default=None)
+    trail_centerline_px: list[float] | None = Field(default=None)
+    trail_width_px: list[float] | None = Field(default=None)
+    resolution_element_angstrom: float | None = Field(default=None)
+    measured_line_spread: dict[str, Any] | None = Field(default=None)
+    extraction_radius: int | None = Field(default=None)
+    neighbor_share_estimate: float | None = Field(default=None)
+    neighbor_overlap_count: int = Field(default=0)
     possible_neighbor_contamination: list[dict[str, float | None]] | None = Field(
         default=None,
-        alias="possibleNeighborContamination",
     )
-    counts_per_second_factor: float | None = Field(default=None, alias="countsPerSecondFactor")
-    catalog_comparison: dict[str, Any] | None = Field(default=None, alias="catalogComparison")
-    wavelength_zero_point: dict[str, Any] | None = Field(default=None, alias="wavelengthZeroPoint")
-    extraction_diagnostics: dict[str, Any] | None = Field(default=None, alias="extractionDiagnostics")
-    extinction_correction: dict[str, Any] | None = Field(default=None, alias="extinctionCorrection")
-    differential_refraction: dict[str, Any] | None = Field(default=None, alias="differentialRefraction")
-    generated_by_job_id: str | None = Field(default=None, alias="generatedByJobId")
+    counts_per_second_factor: float | None = Field(default=None)
+    catalog_comparison: dict[str, Any] | None = Field(default=None)
+    wavelength_zero_point: dict[str, Any] | None = Field(default=None)
+    extraction_diagnostics: dict[str, Any] | None = Field(default=None)
+    extinction_correction: dict[str, Any] | None = Field(default=None)
+    differential_refraction: dict[str, Any] | None = Field(default=None)
+    generated_by_job_id: str | None = Field(default=None)
 
 
 class StarTransfer(BaseModel):
     """The main record for an individual star found in an image.
 
     The shape the app has always read, filled from the approved star
-    records by `star_to_transfer`. The fields after ``catalogMatchQuality``
+    records by `star_to_transfer`. The fields after ``catalog_match_quality``
     were computed fields of the old record; they are plain fields here.
     """
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(extra="forbid")
 
-    id: str = Field(default="", alias="id")
-    name: str = Field(default="", alias="name")
-    aliases: list[str] = Field(default_factory=list, alias="aliases")
-    right_ascension: Any = Field(default=None, alias="ra")
-    declination: Any = Field(default=None, alias="dec")
-    flux: Any = Field(default=None, alias="flux")
-    magnitude: Any = Field(default=None, alias="magnitude")
-    b_minus_v: Any = Field(default=None, alias="bMinusV")
-    spectral_type: str = Field(default="", alias="spectralType")
+    id: str = Field(default="")
+    name: str = Field(default="")
+    aliases: list[str] = Field(default_factory=list)
+    ra: Any = None
+    dec: Any = None
+    flux: Any = Field(default=None)
+    magnitude: Any = Field(default=None)
+    b_minus_v: Any = Field(default=None)
+    spectral_type: str = Field(default="")
     photometry: StarPhotometryTransfer | None = Field(
         default_factory=StarPhotometryTransfer,
-        alias="photometry",
     )
-    star_data: Any = Field(default_factory=dict, alias="starData")
-    radius_px: float | None = Field(default=None, alias="radiusPx")
+    star_data: Any = Field(default_factory=dict)
+    radius_px: float | None = Field(default=None)
     spectroscopy: StarSpectroscopyTransfer | None = Field(
         default_factory=StarSpectroscopyTransfer,
-        alias="spectroscopy",
     )
-    stellar_spectral_type: str = Field(default="", alias="stellarSpectralType")
-    target_ids: list[str] = Field(default_factory=list, alias="targetIds")
-    is_catalog_identified: bool = Field(default=False, alias="isCatalogIdentified")
-    simbad_object_types: str = Field(default="", alias="simbadObjectTypes")
-    gaia_variable_flag: str = Field(default="", alias="gaiaVariableFlag")
-    gaia_dr3_source_id: int | None = Field(default=None, alias="gaiaDr3SourceId")
-    vsx_variability_type: str = Field(default="", alias="vsxVariabilityType")
-    vsx_bright_magnitude: float | None = Field(default=None, alias="vsxBrightMagnitude")
-    vsx_faint_magnitude: float | None = Field(default=None, alias="vsxFaintMagnitude")
-    vsx_amplitude_mag: float | None = Field(default=None, alias="vsxAmplitudeMag")
-    vsx_period_days: float | None = Field(default=None, alias="vsxPeriodDays")
-    vsx_magnitude_band: str = Field(default="", alias="vsxMagnitudeBand")
-    vsx_range_checked: bool = Field(default=False, alias="vsxRangeChecked")
-    catalog_match_quality: dict[str, Any] | None = Field(default=None, alias="catalogMatchQuality")
+    stellar_spectral_type: str = Field(default="")
+    target_ids: list[str] = Field(default_factory=list)
+    is_catalog_identified: bool = Field(default=False)
+    simbad_object_types: str = Field(default="")
+    gaia_variable_flag: str = Field(default="")
+    gaia_dr3_source_id: int | None = Field(default=None)
+    vsx_variability_type: str = Field(default="")
+    vsx_bright_magnitude: float | None = Field(default=None)
+    vsx_faint_magnitude: float | None = Field(default=None)
+    vsx_amplitude_mag: float | None = Field(default=None)
+    vsx_period_days: float | None = Field(default=None)
+    vsx_magnitude_band: str = Field(default="")
+    vsx_range_checked: bool = Field(default=False)
+    catalog_match_quality: dict[str, Any] | None = Field(default=None)
     catalog_source: str = Field(
         default="",
-        alias="catalogSource",
         description="The catalogs behind the catalog values, such as 'SIMBAD' or 'IAU WGSN + Skiff B/mk'.",
     )
     catalog_reddening_ebv: float | None = Field(
         default=None,
-        alias="catalogReddeningEbv",
         description=(
             "Gaia's reddening E(B-V) for the star, in magnitudes. A catalog value, shown only to compare"
             " with the reddening measured from the star's own spectrum."
@@ -395,37 +380,30 @@ class StarTransfer(BaseModel):
     )
     variability_score: float | None = Field(
         default=None,
-        alias="variabilityScore",
         description="How much this star's brightness jumps around, on a display scale.",
     )
     has_spectra: bool = Field(
         default=False,
-        alias="hasSpectra",
         description="Check if this star's light spectrum has been measured.",
     )
     has_catalog_magnitude: bool = Field(
         default=False,
-        alias="hasCatalogMagnitude",
         description="Check if the star's magnitude is a real catalog magnitude.",
     )
     can_run_period_search: bool = Field(
         default=False,
-        alias="canRunPeriodSearch",
         description="Check if the light curve has enough points for the cycle search.",
     )
     can_run_transit_search: bool = Field(
         default=False,
-        alias="canRunTransitSearch",
         description="Check if the light curve has enough points for the dip search.",
     )
     has_photometry: bool = Field(
         default=False,
-        alias="hasPhotometry",
         description="Check if this star's brightness has been tracked over time.",
     )
     plot_data: dict[str, list[float]] = Field(
         default_factory=dict,
-        alias="plotData",
         description="The star's spectrum, formatted so it's easy to draw on a graph.",
     )
 
@@ -437,7 +415,7 @@ class StarTransfer(BaseModel):
         data : `dict`
             The star's fields by their app names.
         """
-        return self.model_dump(mode="python", by_alias=True)
+        return self.model_dump(mode="python")
 
 
 # Fewest light-curve points for which the period search (Lomb-Scargle) and the
@@ -460,7 +438,7 @@ def _camel_case(name: str) -> str:
     Returns
     -------
     camel : `str`
-        The same name in camelCase, such as ``"bestPeriodDays"``.
+        The same name in camelCase, such as ``"best_period_days"``.
     """
     first, *rest = name.split("_")
     return first + "".join(word.capitalize() for word in rest)
@@ -495,7 +473,7 @@ def _dump(record: Any) -> dict[str, Any] | None:
     values : `dict` or `None`
         The record with its aliases and plain values, `None` for `None`.
     """
-    return None if record is None else record.model_dump(by_alias=True, mode="json")
+    return None if record is None else record.model_dump(mode="json")
 
 
 def _plain_number(quantity: Any) -> float | None:
@@ -877,7 +855,7 @@ def _spectrum_arrays(spectrum: Any) -> dict[str, Any]:
     fields : `dict`
         The wavelengths in Angstroms, the brightness and its 1-sigma error.
         The brightness is the response-corrected one when the spectrum was
-        corrected, and ``responseCorrectedIntensities`` repeats it.
+        corrected, and ``response_corrected_intensities`` repeats it.
     """
     data = spectrum.data
     flux = np.asarray(data.flux.value, dtype=float).tolist()
@@ -1039,10 +1017,10 @@ def _catalog_fields(star: Any) -> dict[str, Any]:
             None
             if match is None
             else {
-                "matchedVia": match.matched_via,
-                "separationArcsec": float(match.separation.arcsec),
-                "isAmbiguous": match.is_ambiguous,
-                "generatedByJobId": catalog.job_id or None,
+                "matched_via": match.matched_via,
+                "separation_arcsec": float(match.separation.arcsec),
+                "is_ambiguous": match.is_ambiguous,
+                "generated_by_job_id": catalog.job_id or None,
             }
         ),
     }
@@ -1069,12 +1047,12 @@ def star_to_transfer(star: Any, detection: dict[str, Any] | None = None) -> Star
     detection : `dict`, optional
         The star's row in the detections of a stack (``xcentroid``,
         ``ycentroid``, ``flux`` and ``fwhm`` as plain numbers), if one is
-        known. It fills ``starData`` and ``flux``.
+        known. It fills ``star_data`` and ``flux``.
 
     Returns
     -------
     transfer : `StarTransfer`
-        The record, ready to send. ``radiusPx`` stays empty: the records hold
+        The record, ready to send. ``radius_px`` stays empty: the records hold
         the star's width (``fwhm``) but no radius.
     """
     right_ascension, declination = star_position_degrees(star)
@@ -1085,8 +1063,8 @@ def star_to_transfer(star: Any, detection: dict[str, Any] | None = None) -> Star
     return StarTransfer(
         id=star.id,
         name=star.name,
-        right_ascension=right_ascension,
-        declination=declination,
+        ra=right_ascension,
+        dec=declination,
         flux=None if detection is None else detection.get("flux"),
         star_data={} if detection is None else dict(detection),
         photometry=photometry,

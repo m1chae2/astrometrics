@@ -214,10 +214,10 @@ def test_the_star_list_maps_the_app_arguments_to_the_library(arguments: dict, ex
     # One query gives the stars and whether each holds a spectrum or a
     # light curve: here a spectrum for HD 1 and no light curve.
     service.astrometrics.stars.query.assert_called_once()
-    assert listed == [{**_summary("HD 1", name="One"), "hasSpectra": True}]
+    assert listed == [{**_summary("HD 1", name="One"), "has_spectra": True}]
     assert set(listed[0]) == {
-        "id", "name", "ra", "dec", "targetIds", "hasSpectra", "hasPhotometry", "magnitude",
-        "hasCatalogMagnitude", "spectralType",
+        "id", "name", "ra", "dec", "target_ids", "has_spectra", "has_photometry", "magnitude",
+        "has_catalog_magnitude", "spectral_type",
     }  # fmt: skip
     call = service.astrometrics.stars.query.call_args_list[0].kwargs
     assert (call["limit"], call["offset"]) == (100, 0)
@@ -272,7 +272,7 @@ def test_target_availability_uses_the_app_keys() -> None:
     service.astrometrics.stars.query.side_effect = _count_by(all=3, spectra=1)
 
     assert service.get_target_data_availability() == {
-        "M 13": {"starCount": 3, "hasSpectra": True, "hasPhotometry": False}
+        "M 13": {"star_count": 3, "has_spectra": True, "has_photometry": False}
     }
 
 
@@ -351,7 +351,7 @@ def test_the_planetarium_counts_cover_the_whole_library_with_one_query_per_count
     counts = service.get_planetarium_counts()
 
     assert counts["measured"] == 12
-    assert counts["detectedStars"] == 100
+    assert counts["detected_stars"] == 100
     assert (counts["variable"], counts["emission"], counts["galaxies"]) == (3, 2, 2)
     assert counts["classes"] == {"O": 0, "B": 0, "A": 0, "F": 0, "G": 4, "K": 1, "M": 0, "C": 0, "W": 0}
     assert all(call.kwargs.get("limit") == 0 for call in service.astrometrics.stars.query.call_args_list)
@@ -368,7 +368,7 @@ def test_the_planetarium_counts_inside_a_target_use_that_targets_stars(mocker: M
 
     assert inside_cluster["galaxies"] == 0
     assert inside_galaxy["galaxies"] == 1
-    assert inside_cluster["detectedStars"] == 7
+    assert inside_cluster["detected_stars"] == 7
     scoped = [call.kwargs["target"].id for call in service.astrometrics.stars.query.call_args_list]
     assert set(scoped) == {"M 13", "M 31"}
     service.astrometrics.targets.query.assert_not_called()
@@ -456,7 +456,7 @@ def test_the_planetarium_counts_inside_a_set_of_targets_count_a_shared_star_once
     assert counts["classes"]["G"] == 2 and counts["classes"]["K"] == 1 and counts["classes"]["O"] == 0
     assert (counts["lines"]["H-alpha"], counts["lines"]["Na D"], counts["lines"]["Mg b"]) == (2, 1, 0)
     # The galaxies and the detected stars are read over the same targets.
-    assert (counts["galaxies"], counts["detectedStars"]) == (3, 41)
+    assert (counts["galaxies"], counts["detected_stars"]) == (3, 41)
     service._detected_stars.read.assert_called_with(target_ids=("M 13", "M 31"))
     service._detected_field_objects.read.assert_called_with(target_ids=("M 13", "M 31"))
 
@@ -583,7 +583,7 @@ def test_a_filtered_listing_combines_every_filter_and_adds_the_class_probability
     answer = service.query_filtered_stars(variable=True, emission=True)
 
     assert answer["total"] == 1
-    assert [(row["id"], row["classProbability"]) for row in answer["stars"]] == [("Gamma Cas", 0.7)]
+    assert [(row["id"], row["class_probability"]) for row in answer["stars"]] == [("Gamma Cas", 0.7)]
     service.astrometrics.stars.get.assert_not_called()
 
 
@@ -749,7 +749,7 @@ def test_an_empty_answer_is_not_kept_or_announced() -> None:
 
     service.astrometrics.targets.query.return_value = [Target(id="M 13")]
     service.astrometrics.stars.query.side_effect = _count_by(G=2, all=3)
-    assert service.get_target_data_availability()["M 13"]["starCount"] == 3
+    assert service.get_target_data_availability()["M 13"]["star_count"] == 3
     socket_manager.broadcast_ui_event_sync.assert_called_once()
 
 
@@ -863,8 +863,8 @@ def test_sky_map_sources_pass_the_limits_and_use_the_planetarium_keys() -> None:
         include_stars_without_catalog_magnitude=False,
     )
     assert source["id"] == "Vega"
-    assert source["global"] is False
-    assert "hasSpectra" in source and "has_spectra" not in source
+    assert source["is_global"] is False
+    assert "has_spectra" in source and "hasSpectra" not in source
 
 
 def test_sky_map_sources_with_the_global_catalog_ask_for_online_objects() -> None:
@@ -906,9 +906,9 @@ def test_planetarium_targets_carry_the_catalog_size() -> None:
 
     galaxy_row, star_row = service.get_planetarium_targets()
 
-    assert galaxy_row["majorAxisArcmin"] == pytest.approx(21.38)
-    assert star_row["majorAxisArcmin"] is None
-    assert "minorAxisArcmin" not in galaxy_row
+    assert galaxy_row["major_axis_arcmin"] == pytest.approx(21.38)
+    assert star_row["major_axis_arcmin"] is None
+    assert "minor_axis_arcmin" not in galaxy_row
 
 
 def test_planetarium_targets_carry_one_catalogs_whole_shape() -> None:
@@ -921,7 +921,11 @@ def test_planetarium_targets_carry_one_catalogs_whole_shape() -> None:
 
     (row,) = service.get_planetarium_targets()
 
-    assert (row["majorAxisArcmin"], row["minorAxisArcmin"], row["positionAngleDeg"]) == (13.71, 11.67, 163.0)
+    assert (row["major_axis_arcmin"], row["minor_axis_arcmin"], row["position_angle_deg"]) == (
+        13.71,
+        11.67,
+        163.0,
+    )
 
 
 def test_online_catalog_sources_pass_the_limiting_magnitude_to_the_drivers() -> None:
@@ -938,8 +942,8 @@ def test_online_catalog_sources_pass_the_limiting_magnitude_to_the_drivers() -> 
         magnitude_max=14.0,
     )
     (source,) = answer["sources"]
-    assert answer["starsTruncated"] is False
-    assert answer["failedCatalogs"] == []
+    assert answer["stars_truncated"] is False
+    assert answer["failed_catalogs"] == []
 
     service.wayfinder.planner.catalogs.query_sources.assert_called_once_with(
         250.0,
@@ -949,8 +953,8 @@ def test_online_catalog_sources_pass_the_limiting_magnitude_to_the_drivers() -> 
         catalog_drivers=["deep_stars"],
         magnitude_max=14.0,
     )
-    assert source["catalogSource"] == "deep_stars"
-    assert source["global"] is True
+    assert source["catalog_source"] == "deep_stars"
+    assert source["is_global"] is True
 
 
 def test_online_catalog_sources_report_when_a_driver_cut_the_answer_short() -> None:
@@ -969,7 +973,7 @@ def test_online_catalog_sources_report_when_a_driver_cut_the_answer_short() -> N
         magnitude_max=14.0,
     )
 
-    assert answer["starsTruncated"] is True
+    assert answer["stars_truncated"] is True
 
 
 def test_online_catalog_sources_name_the_drivers_that_failed() -> None:
@@ -988,7 +992,7 @@ def test_online_catalog_sources_name_the_drivers_that_failed() -> None:
     )
 
     assert answer["sources"] == []
-    assert answer["failedCatalogs"] == ["deep_stars"]
+    assert answer["failed_catalogs"] == ["deep_stars"]
 
 
 def test_deep_catalog_status_adds_the_install_command() -> None:
@@ -1001,8 +1005,8 @@ def test_deep_catalog_status_adds_the_install_command() -> None:
     status = service.deep_catalog_status()
 
     assert status["installed"] is False
-    assert status["installCommand"] == DEEP_CATALOG_INSTALL_COMMAND
-    assert "build_deep_star_catalog" in status["installCommand"]
+    assert status["install_command"] == DEEP_CATALOG_INSTALL_COMMAND
+    assert "build_deep_star_catalog" in status["install_command"]
 
 
 def test_star_records_serialize_their_data_flags_for_the_app() -> None:
@@ -1018,10 +1022,10 @@ def test_star_records_serialize_their_data_flags_for_the_app() -> None:
 
     reply = serialize_rpc_result(star_to_transfer(star))
 
-    assert reply["hasSpectra"] is True
-    assert reply["hasPhotometry"] is False
-    assert reply["hasCatalogMagnitude"] is True
-    assert reply["plotData"] == {"wavelengths": [5000.0, 5100.0], "intensities": [1.0, 1.0]}
+    assert reply["has_spectra"] is True
+    assert reply["has_photometry"] is False
+    assert reply["has_catalog_magnitude"] is True
+    assert reply["plot_data"] == {"wavelengths": [5000.0, 5100.0], "intensities": [1.0, 1.0]}
 
 
 def test_the_star_rpc_returns_the_app_shaped_star() -> None:
@@ -1041,7 +1045,7 @@ def test_the_star_rpc_returns_the_app_shaped_star() -> None:
 
 
 def test_a_stack_detection_fills_the_pixel_position_of_the_star() -> None:
-    """The star's detection row in a target's stack becomes ``starData``."""
+    """The star's detection row in a target's stack becomes ``star_data``."""
     import astropy.units as u
     from astropy.table import QTable
 
@@ -1164,7 +1168,7 @@ def test_the_detected_objects_answer_uses_the_apps_camel_case_names() -> None:
 
     answer = service.get_detected_field_objects()
 
-    assert answer["objects"][0]["simbadId"] == "NGC 1"
-    assert (answer["objects"][0]["ra"], answer["objects"][0]["seenIn"]) == (1.0, ["A"])
-    assert answer["galaxyCount"] == 1
-    assert answer["stacksWithoutObjects"] == [{"targetId": "B", "stack": "b.fits"}]
+    assert answer["objects"][0]["simbad_id"] == "NGC 1"
+    assert (answer["objects"][0]["ra"], answer["objects"][0]["seen_in"]) == (1.0, ["A"])
+    assert answer["galaxy_count"] == 1
+    assert answer["stacks_without_objects"] == [{"target_id": "B", "stack": "b.fits"}]

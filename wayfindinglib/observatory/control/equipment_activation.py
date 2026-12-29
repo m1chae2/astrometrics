@@ -142,13 +142,14 @@ def _camera_profile(camera: Camera) -> dict[str, Any]:
     Returns
     -------
     profile : `dict`
-        ``name``, ``pixelSizeUm``, ``sensorWidthPx`` and ``sensorHeightPx``.
+        ``name``, ``pixel_size_um``, ``sensor_width_px`` and
+        ``sensor_height_px``.
     """
     return {
         "name": camera.name,
-        "pixelSizeUm": camera.pixel_size_um,
-        "sensorWidthPx": camera.sensor_width_px,
-        "sensorHeightPx": camera.sensor_height_px,
+        "pixel_size_um": camera.pixel_size_um,
+        "sensor_width_px": camera.sensor_width_px,
+        "sensor_height_px": camera.sensor_height_px,
     }
 
 
@@ -254,16 +255,15 @@ def list_camera_profiles(config: Any, astrometrics: Any) -> list[dict[str, Any]]
     -------
     profiles : `list` [`dict`]
         One camera profile per configured camera, in the shape
-        `_camera_profile` gives, plus ``sensorNoise``: the camera's
-        `CameraNoiseSetting` entries as dictionaries with camelCase keys
+        `_camera_profile` gives, plus ``sensor_noise``: the camera's
+        `CameraNoiseSetting` entries as dictionaries
         (empty when nothing is recorded).
     """
     return [
         {
             **_camera_profile(camera),
-            "sensorNoise": [
-                setting.model_dump(by_alias=True, mode="json")
-                for setting in list_camera_noise(astrometrics, camera.name)
+            "sensor_noise": [
+                setting.model_dump(mode="json") for setting in list_camera_noise(astrometrics, camera.name)
             ],
         }
         for camera in list_cameras(config)
@@ -281,9 +281,9 @@ def get_equipment_configuration(config: Any) -> dict[str, Any] | None:
     Returns
     -------
     configuration : `dict` or `None`
-        ``telescope`` (``name``, ``focalLengthMm``, ``focalRatio``),
-        ``camera`` (a camera profile), ``plateScaleArcsecPerPx``,
-        ``fovWidthDeg`` and ``fovHeightDeg``, or `None` if no telescope
+        ``telescope`` (``name``, ``focal_length_mm``, ``focal_ratio``),
+        ``camera`` (a camera profile), ``plate_scale_arcsec_per_px``,
+        ``fov_width_deg`` and ``fov_height_deg``, or `None` if no telescope
         or no camera is configured.
     """
     catalog = get_equipment_catalog(config)
@@ -295,11 +295,11 @@ def get_equipment_configuration(config: Any) -> dict[str, Any] | None:
     return {
         "telescope": {
             "name": telescope.name,
-            "focalLengthMm": telescope.focal_length_mm,
-            "focalRatio": telescope.focal_ratio,
+            "focal_length_mm": telescope.focal_length_mm,
+            "focal_ratio": telescope.focal_ratio,
         },
         "camera": _camera_profile(camera),
-        "plateScaleArcsecPerPx": round(configuration.plate_scale_arcsec_per_px, 4),
-        "fovWidthDeg": round(configuration.fov_width_deg, 6),
-        "fovHeightDeg": round(configuration.fov_height_deg, 6),
+        "plate_scale_arcsec_per_px": round(configuration.plate_scale_arcsec_per_px, 4),
+        "fov_width_deg": round(configuration.fov_width_deg, 6),
+        "fov_height_deg": round(configuration.fov_height_deg, 6),
     }

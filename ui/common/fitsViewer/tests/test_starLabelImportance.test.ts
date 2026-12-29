@@ -18,7 +18,7 @@ import type { AstrometryOverlayStar } from '../../services/astronomyService';
  * @returns The overlay star.
  */
 function star(id: string, name: string, x: number, y: number, gMag?: number): AstrometryOverlayStar {
-  return { id, name, x, y, gMag, matchKind: 'matched' } as AstrometryOverlayStar;
+  return { id, name, x, y, g_mag: gMag, match_kind: 'matched' } as AstrometryOverlayStar;
 }
 
 const wide: StarScreenTransform = { scaleX: 1, scaleY: 1, panX: 0, panY: 0, viewWidth: 2000, viewHeight: 2000 };

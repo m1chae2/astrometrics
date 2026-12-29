@@ -26,9 +26,9 @@ describe('overlay legend', () => {
   it('counts stars by the color they are drawn in', () => {
     const stars = [
       star('a'), star('b'),
-      star('c', { hasPhotometry: true }),
-      star('d', { hasPhotometry: true, hasSpectroscopy: true }),
-      star('e', { matchKind: 'unmatched' }),
+      star('c', { has_photometry: true }),
+      star('d', { has_photometry: true, has_spectroscopy: true }),
+      star('e', { match_kind: 'unmatched' }),
     ];
     expect(legendEntries(stars, [object('galaxy')])).toEqual([
       { kind: 'identified', label: 'Identified', count: 2 },
@@ -56,7 +56,7 @@ describe('overlay legend', () => {
    * Draws a non-interactive key with every entry.
    */
   it('draws every entry and is not interactive', () => {
-    const { getByTestId } = render(<OverlayLegend stars={[star('a', { hasSpectroscopy: true })]} objects={[]} />);
+    const { getByTestId } = render(<OverlayLegend stars={[star('a', { has_spectroscopy: true })]} objects={[]} />);
     const legend = getByTestId('overlay-legend');
     expect(legend.textContent).toBe('Identified 0Photometry 0Spectroscopy 1Galaxies 0');
     expect(legend.querySelector('button')).toBeNull();

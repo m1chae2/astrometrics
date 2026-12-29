@@ -84,9 +84,9 @@ def test_the_log_sync_reply_keeps_the_apps_shape() -> None:
     reply = service.sync_telescope_logs()
 
     assert reply["status"] == "success"
-    assert reply["guideLogsDownloaded"] == 3
-    assert reply["guidingSamplesIngested"] == 42
-    assert reply["fitsSolvesRecorded"] == 0
+    assert reply["guide_logs_downloaded"] == 3
+    assert reply["guiding_samples_ingested"] == 42
+    assert reply["fits_solves_recorded"] == 0
 
 
 def test_new_frames_are_announced_when_the_sync_ends() -> None:
@@ -106,7 +106,7 @@ def test_new_frames_are_announced_when_the_sync_ends() -> None:
     remote.release.set()
     thread_management._syncing["M 31"].join(timeout=5.0)
     assert events == [
-        ("library:frames_updated", {"targetId": "M 31", "framesAdded": 2, "isCalibration": False})
+        ("library:frames_updated", {"target_id": "M 31", "frames_added": 2, "is_calibration": False})
     ]
 
 
@@ -123,7 +123,7 @@ def test_a_calibration_folder_sync_is_announced_as_calibration() -> None:
     service.start_sync("Dark")
     thread_management._syncing["Dark"].join(timeout=5.0)
     assert events == [
-        ("library:frames_updated", {"targetId": "Dark", "framesAdded": 2, "isCalibration": True})
+        ("library:frames_updated", {"target_id": "Dark", "frames_added": 2, "is_calibration": True})
     ]
 
 
@@ -204,7 +204,7 @@ def test_new_guiding_samples_are_announced_with_their_nights() -> None:
     service = SyncService(observatory_api=SimpleNamespace(remote=remote), socket_manager=socket_manager)
 
     service.sync_telescope_logs()
-    assert events == [("library:guiding_updated", {"nightIds": ["2026-11-05"], "samplesStored": 42})]
+    assert events == [("library:guiding_updated", {"night_ids": ["2026-11-05"], "samples_stored": 42})]
 
     remote.samples = 0
     service.sync_telescope_logs()

@@ -73,16 +73,16 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
 }) => {
     const photometry = astronomyData?.photometry;
     const periodogram = photometry?.periodogram;
-    const transitCandidate = photometry?.transitCandidate;
+    const transitCandidate = photometry?.transit_candidate;
     const spectroscopy = astronomyData?.spectroscopy;
 
     const timestamps: string[] = photometry?.timestamps ?? [];
     const pointCount = timestamps.length;
 
-    const measuredSpectralType: string = spectroscopy?.selfDeterminedSpectralType || '';
+    const measuredSpectralType: string = spectroscopy?.self_determined_spectral_type || '';
     const testedFeatures = (spectroscopy?.features ?? []) as StarSpectralFeatureTransfer[];
     // A glowing-gas source (such as a nebula) is described by its emission lines, not by a star type.
-    const isGlowingGas = spectroscopy?.isEmissionLineSource === true;
+    const isGlowingGas = spectroscopy?.is_emission_line_source === true;
     const featureGroups = groupFeaturesByKind(displayableFeatures(testedFeatures));
     const nebulaLines = testedFeatures.filter((feature) => feature.verdict === 'nebula_light');
     // Emission and absorption features are listed apart. A section shows when a feature of its kind was tested
@@ -108,19 +108,19 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
     // A photometry run already searches the target's own star and its brightest stars. The button is for
     // any other star, so it is only offered while a star has no result.
     // The library says whether the light curve is long enough for each search.
-    const canRunPeriodSearch = astronomyData?.canRunPeriodSearch === true;
-    const canRunTransitSearch = astronomyData?.canRunTransitSearch === true;
+    const canRunPeriodSearch = astronomyData?.can_run_period_search === true;
+    const canRunTransitSearch = astronomyData?.can_run_transit_search === true;
     const canAnalyze = !!onAnalyze && canRunPeriodSearch && !hasSearchResult;
 
     const classification = describeClassification(spectroscopy);
-    const wavelengthCount: number = spectroscopy?.wavelengthsAngstrom?.length ?? 0;
+    const wavelengthCount: number = spectroscopy?.wavelengths_angstrom?.length ?? 0;
     const hasSpectrum =
-        astronomyData?.hasSpectra === true ||
+        astronomyData?.has_spectra === true ||
         wavelengthCount > 0 ||
         !!measuredSpectralType ||
         testedFeatures.length > 0 ||
         isGlowingGas;
-    const catalogTypeText = formatCatalogSpectralType(astronomyData?.spectralType);
+    const catalogTypeText = formatCatalogSpectralType(astronomyData?.spectral_type);
 
     if (pointCount === 0 && !hasSpectrum && !periodogram && !transitCandidate) {
         return (
@@ -151,30 +151,30 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
     if (periodogram) {
         let periodValue = 'None found';
         if (periodogramIsSignificant) {
-            const period = formatPeriod(periodogram.bestPeriodDays);
+            const period = formatPeriod(periodogram.best_period_days);
             periodValue = periodogram.verdict === 'detected' ? period : `${period} · possible`;
         } else if (periodogram.verdict === 'insufficient_data') {
             periodValue = 'Too few measurements';
         }
         brightnessRows.push({ label: 'Period', value: periodValue });
-        if (periodogramIsSignificant && periodogram.cyclesObserved !== null && periodogram.cyclesObserved !== undefined) {
-            brightnessRows.push({ label: 'Cycles observed', value: Number(periodogram.cyclesObserved).toFixed(1) });
+        if (periodogramIsSignificant && periodogram.cycles_observed !== null && periodogram.cycles_observed !== undefined) {
+            brightnessRows.push({ label: 'Cycles observed', value: Number(periodogram.cycles_observed).toFixed(1) });
         }
     }
     if (transitCandidate) {
         let dipValue = 'None found';
         if (transitIsSignificant) {
-            const period = formatPeriod(transitCandidate.periodDays);
+            const period = formatPeriod(transitCandidate.period_days);
             dipValue = transitCandidate.verdict === 'detected' ? `Every ${period}` : `Every ${period} · possible`;
         } else if (transitCandidate.verdict === 'insufficient_data') {
             dipValue = 'Too few measurements';
         }
         brightnessRows.push({ label: 'Dips', value: dipValue });
         if (transitIsSignificant) {
-            brightnessRows.push({ label: 'Dip depth', value: `${Number(transitCandidate.transitDepthMag).toFixed(4)} mag` });
-            brightnessRows.push({ label: 'Dip length', value: `${Number(transitCandidate.transitDurationHours).toFixed(2)} hrs` });
-            if (transitCandidate.transitCount !== null && transitCandidate.transitCount !== undefined) {
-                brightnessRows.push({ label: 'Dips seen', value: String(transitCandidate.transitCount) });
+            brightnessRows.push({ label: 'Dip depth', value: `${Number(transitCandidate.transit_depth_mag).toFixed(4)} mag` });
+            brightnessRows.push({ label: 'Dip length', value: `${Number(transitCandidate.transit_duration_hours).toFixed(2)} hrs` });
+            if (transitCandidate.transit_count !== null && transitCandidate.transit_count !== undefined) {
+                brightnessRows.push({ label: 'Dips seen', value: String(transitCandidate.transit_count) });
             }
         }
     }
@@ -212,7 +212,7 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
                         {section.found.length > 0 ? (
                             section.found.map((feature) => (
                                 <DetailRow
-                                    key={`${feature.name}|${feature.lineType}`}
+                                    key={`${feature.name}|${feature.line_type}`}
                                     label={plainFeatureName(feature.name)}
                                     value={describeFoundFeature(feature)}
                                 />

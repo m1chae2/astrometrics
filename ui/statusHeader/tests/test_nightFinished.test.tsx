@@ -9,7 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const app = vi.hoisted(() => ({ session: null as unknown }));
 vi.mock('../../common/context/AstrometricsContext', () => ({
-  useAstrometrics: () => ({ config: {}, telescope: null, session: app.session }),
+  useAstrometrics: () => ({ config: {}, telescope: null, activeJobs: [], session: app.session }),
 }));
 vi.mock('../../common/hooks/useToast', () => ({ useToast: () => ({ show: () => undefined }) }));
 vi.mock('../hooks/useStatusData', () => ({

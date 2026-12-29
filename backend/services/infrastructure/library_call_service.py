@@ -19,11 +19,12 @@ What crosses the wire:
 * Arguments are JSON. Each is checked against the method's type hint, so a
   model sent as a dictionary becomes the model, and a target, star or job
   sent as an id, or a stack sent as its path, becomes the object it names.
+  A sky position and a number with a unit arrive as astropy's own objects.
 * The result is plain data (models become dictionaries, NumPy values lists
   and numbers), the same conversion every RPC result gets.
 * A call that may run long (a method marked ``background_job``, and every
   pipeline under ``processing``) runs as a background job: the reply is
-  ``{"status", "jobId", "result"}`` with the result if the job ended within
+  ``{"status", "job_id", "result"}`` with the result if the job ended within
   a few seconds, else ``"status": "running"``. Follow the job with
   ``jobs:query`` or read it with ``astrometrics.jobs``.
 """
@@ -32,14 +33,16 @@ import asyncio
 import inspect
 import logging
 import typing
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Sequence
 from typing import Any, Literal
 
+from astropy.coordinates import SkyCoord
+from astropy.units import Quantity
 from pydantic import BaseModel, TypeAdapter
 from pydantic.errors import PydanticSchemaGenerationError
 
 from astrometricslib import Camera, JobSummary, Stack, StellarObject, Target
-from astrometricslib.exceptions import InvalidArgumentError, PermissionDeniedError
+from astrometricslib.exceptions import InvalidArgumentError, NotFoundError, PermissionDeniedError
 from astrometricslib.jobs import run_as_background_job
 from backend.library_paths import LIBRARIES, LibraryPathError, resolve_public_method
 from backend.services.subject_resolver import SubjectResolver
@@ -129,7 +132,7 @@ class LibraryCallService:
         result : `~typing.Any`
             What the method returns (the RPC layer turns it into plain
             data). For a call that runs as a background job, a dictionary
-            with ``status`` (``"completed"`` or ``"running"``), ``jobId``
+            with ``status`` (``"completed"`` or ``"running"``), ``job_id``
             and, once finished, ``result``.
 
         Raises
@@ -312,6 +315,47 @@ class LibraryCallService:
                 converted[name] = self._convert(path, name, fields[name].annotation, value)
         return converted
 
+    def _make_object(self, kinds: Collection[Any], value: Any) -> Any:
+        """Make the object that a script sent as a marked dictionary.
+
+        Parameters
+        ----------
+        kinds : `~collections.abc.Collection`
+            The types the method takes in this place.
+        value : `~typing.Any`
+            The JSON value (see `backend.library_proxy.to_json_value`).
+
+        Returns
+        -------
+        made : `~typing.Any`
+            The library's record of a target, stack, star or job, a number
+            with its unit, or a sky position. Any other value as it is.
+
+        Raises
+        ------
+        NotFoundError
+            If the library has no such record.
+        """
+        if not isinstance(value, dict):
+            return value
+        keys = set(value)
+        if keys in ({"subject", "id"}, {"subject", "id", "target_id"}):
+            kind = next((kind for kind in _SUBJECT_KINDS if kind.__name__ == value["subject"]), None)
+            if kind in kinds:
+                try:
+                    return self._subjects.resolve(kind, value["id"])
+                except NotFoundError:
+                    if kind is not Stack:
+                        raise
+                    # One made with ``save=False`` is in no library. The
+                    # pipelines find it by its file, or say it is gone.
+                    return Stack(target_id=value["target_id"], stacked_image=value["id"])
+        if keys == {"value", "unit"} and Quantity in kinds:
+            return Quantity(value["value"], value["unit"])
+        if keys == {"ra_deg", "dec_deg"} and SkyCoord in kinds:
+            return SkyCoord(value["ra_deg"], value["dec_deg"], unit="deg")
+        return value
+
     def _convert(self, path: str, name: str, hint: Any, value: Any) -> Any:
         """Turn one JSON argument into the type the method declares.
 
@@ -338,6 +382,18 @@ class LibraryCallService:
             If the value does not fit the hint.
         """
         members = typing.get_args(hint) or (hint,)
+        made = self._make_object(members, value)
+        if made is not value:
+            return made
+        if isinstance(value, list):
+            kinds = {
+                kind
+                for member in (hint, *members)
+                if typing.get_origin(member) in (list, Sequence)
+                for item in typing.get_args(member)
+                for kind in (typing.get_args(item) or (item,))
+            }
+            value = [self._make_object(kinds, item) for item in value]
         if isinstance(value, str) and str not in members:
             for kind in _SUBJECT_KINDS:
                 if kind in members:

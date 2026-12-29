@@ -16,8 +16,8 @@ export interface SelectableItem {
     id: string;
     label: string;
     value: string; // The raw value (string or object ID)
-    hasSpectra?: boolean;
-    hasPhotometry?: boolean;
+    has_spectra?: boolean;
+    has_photometry?: boolean;
     isProcessed?: boolean;
     /** Optional second line of smaller text under the label, such as a magnitude. */
     subtitle?: string;
@@ -27,9 +27,9 @@ export interface SelectableItem {
     /** Optional star magnitude, so a caller that opens a details card shows the same value as the row. */
     magnitude?: number;
     /** The library's verdict that `magnitude` is a real catalog magnitude (not missing, 0 or instrumental). */
-    hasCatalogMagnitude?: boolean;
+    has_catalog_magnitude?: boolean;
     /** Optional catalog spectral type, such as "K3II+B9.5V". */
-    spectralType?: string;
+    spectral_type?: string;
     /** True when the target is under the horizon. The row then shows a small muted "Below" badge. */
     isBelowHorizon?: boolean;
     /** Optional badges drawn after the name, for lists that need their own markers. */
@@ -261,10 +261,10 @@ export const SelectableList: React.FC<SelectableListProps> = ({
                                         {badge.label}
                                     </Badge>
                                 ))}
-                                {item.hasSpectra && (
+                                {item.has_spectra && (
                                     <span className="selectable-list__badge selectable-list__badge--spectra" role="img" aria-label="Has spectrum data">S</span>
                                 )}
-                                {item.hasPhotometry && (
+                                {item.has_photometry && (
                                     <span className="selectable-list__badge selectable-list__badge--photometry" role="img" aria-label="Has photometry data">P</span>
                                 )}
                                 {item.isBelowHorizon && (

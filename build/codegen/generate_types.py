@@ -8,21 +8,37 @@ routes (`BACKEND_ROUTES`), so the UI can only name methods and routes the
 backend serves, and send them what they take.
 """
 
+import ast
+import functools
+import importlib
 import inspect
+import itertools
 import json
 import os
 import re
 import sys
+import textwrap
 from datetime import date, datetime
 from enum import Enum
-from typing import Annotated, Any, Literal, Union, get_args, get_origin, get_type_hints
+from typing import (
+    Annotated,
+    Any,
+    Literal,
+    NotRequired,
+    TypeAliasType,
+    Union,
+    get_args,
+    get_origin,
+    get_type_hints,
+    is_typeddict,
+)
 
 from pydantic import BaseModel
 
 # Ensure we can import from backend
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
-from astrometricslib import FilterType, Telescope
+from astrometricslib import Astrometrics, FilterType, Telescope
 from astrometricslib.exceptions import ErrorInfo
 from astrometricslib.foundation.jobs.models import ProcessingJob, ProcessStatus
 from astrometricslib.models.applied_camera_profile import AppliedCameraProfile
@@ -81,7 +97,6 @@ from astrometricslib.models.spectrum_records import (
     SpectralExtractionDiagnostics,
 )
 from astrometricslib.models.stellar_source import (
-    AnalysisResult,
     CalibrationGroupMatch,
     FileItem,
     GroupedFrameStat,
@@ -100,6 +115,7 @@ from astrometricslib.models.wavelength_scale import (
 )
 from backend.public_interface import DISPLAYS, ROUTES, RPC_METHODS, UI_EVENTS
 from backend.routers.rpc_router import HANDLERS
+from backend.rpc_answers import FromLibrary
 from backend.rpc_inputs import describe_inputs, handler_function
 from backend.services.data.delete_answer import DeleteAnswer, DeleteCount, DeleteFailure
 from backend.services.data.image_quality import ImageQuality
@@ -111,10 +127,9 @@ from backend.services.data.target_transfer import SetAsideFrameTransfer, TargetT
 from backend.services.infrastructure.system_status_service import (
     FrameCopyPulse,
     IndiStatus,
-    ProcessingJobPulse,
     SystemAlert,
     SystemHealth,
-    TelescopePulse,
+    SystemState,
 )
 from backend.services.observatory.cloud_forecast import CloudForecast
 from backend.services.observatory.guiding_judgment import GuidingVerdict
@@ -123,7 +138,7 @@ from backend.services.observatory.session_rules import SessionActions, SessionEx
 from backend.services.processing.calibration_service import CalibrationQueryResult
 from backend.services.processing.job_history_service import JobQueryResult
 from backend.services.processing.stack_review_service import PreviewRemakeResult, StackReviewStart
-from wayfindinglib.drivers.indi_interface import TelescopeStatus
+from wayfindinglib import Wayfinder
 from wayfindinglib.models.control_status import SafetyStatus
 from wayfindinglib.models.equipment_and_site.camera_noise import CameraNoiseSetting
 from wayfindinglib.models.equipment_and_site.equipment_limits import EquipmentLimits
@@ -218,6 +233,10 @@ def get_ts_type(py_type: Any) -> str:
     ts_type : `str`
         The corresponding TypeScript type string.
     """
+    # A name given to a type, as in ``type ChipTone = Literal[...]``
+    if isinstance(py_type, TypeAliasType):
+        return get_ts_type(py_type.__value__)
+
     # Base types
     if py_type is str:
         return "string"
@@ -238,6 +257,13 @@ def get_ts_type(py_type: Any) -> str:
 
     origin = get_origin(py_type)
     args = get_args(py_type)
+
+    if is_typeddict(py_type):
+        return py_type.__name__
+
+    if origin is Annotated and isinstance(args[1], FromLibrary):
+        answer = get_ts_type(library_type(args[1]))
+        return f"({answer} & {args[1].also})" if args[1].also else answer
 
     if origin is Annotated:
         # An astropy field type (`SkyCoordField`, `QTableField`, ...) names the
@@ -278,10 +304,152 @@ def get_ts_type(py_type: Any) -> str:
         val_type = get_ts_type(args[1]) if args else "any"
         return f"Record<{key_type}, {val_type}>"
 
+    if origin is tuple:
+        return "[" + ", ".join(get_ts_type(item) for item in args) + "]"
+
     if isinstance(py_type, type) and issubclass(py_type, BaseModel):
-        return py_type.__name__
+        return APP_NAMES.get(py_type.__name__, py_type.__name__)
 
     return "any"
+
+
+#: The names the app has for a few models, by the model's name.
+APP_NAMES = {"StarTransfer": "Spectrum", "TargetTransfer": "TargetObject", "ViewerImage": "RenderedImage"}
+
+
+def _part_class(owner: type, name: str) -> type:
+    """Find the class of a part of a library object.
+
+    The parts are set where the object is built, as in
+    ``self.planner = Planner(...)``. Reading that text builds nothing, so no
+    library folder is touched.
+
+    Parameters
+    ----------
+    owner : `type`
+        The class of the object.
+    name : `str`
+        The part's name.
+
+    Returns
+    -------
+    part : `type`
+        The part's class.
+
+    Raises
+    ------
+    LookupError
+        If the class sets no such part.
+    """
+    module = sys.modules[owner.__module__]
+    tree = ast.parse(textwrap.dedent(inspect.getsource(owner)))
+    imported = {
+        alias.asname or alias.name: line.module
+        for line in ast.walk(tree)
+        if isinstance(line, ast.ImportFrom)
+        for alias in line.names
+    }
+    for line in ast.walk(tree):
+        if not isinstance(line, ast.Assign | ast.AnnAssign) or not isinstance(line.value, ast.Call):
+            continue
+        targets = line.targets if isinstance(line, ast.Assign) else [line.target]
+        if any(isinstance(target, ast.Attribute) and target.attr == name for target in targets):
+            made = line.value.func.id
+            home = importlib.import_module(imported[made]) if made in imported else module
+            return getattr(home, made)
+    raise LookupError(f"{owner.__name__} sets no part named {name!r}")
+
+
+@functools.cache
+def library_type(answer: FromLibrary) -> Any:
+    """Find the type of what a library method returns, or of a part of it.
+
+    Parameters
+    ----------
+    answer : `FromLibrary`
+        The method and the part.
+
+    Returns
+    -------
+    answer_type : `Any`
+        The type the library declares.
+    """
+    library, *parts, method = answer.path.split(".")
+    owner = {"astrometrics": Astrometrics, "wayfinder": Wayfinder}[library]
+    for part in parts:
+        owner = _part_class(owner, part)
+    kind = get_type_hints(getattr(owner, method), include_extras=True)["return"]
+    for step in filter(None, answer.part.split(".")):
+        kind = next((item for item in get_args(kind) if item is not type(None)), kind)
+        if step != "*":
+            kind = get_type_hints(kind, include_extras=True)[step]
+        elif get_origin(kind) in (list, tuple):
+            kind = get_args(kind)[0]
+    # Whether the answer may be missing stands in the handler's own type.
+    return (
+        next((item for item in get_args(kind) if item is not type(None)), kind)
+        if _allows_none(kind)
+        else kind
+    )
+
+
+def _allows_none(kind: Any) -> bool:
+    """Say whether a type allows `None`.
+
+    Returns
+    -------
+    allows_none : `bool`
+        `True` if so.
+    """
+    return type(None) in get_args(kind)
+
+
+def generate_typed_dict(kind: Any) -> str:
+    """Generate the TypeScript interface of a `TypedDict` answer.
+
+    Parameters
+    ----------
+    kind : `type`
+        The class.
+
+    Returns
+    -------
+    interface : `str`
+        The interface. The text below a field in the class is its comment.
+    """
+    lines = ["/**", *(f" * {line}" for line in inspect.getdoc(kind).split("\n")), " */"]
+    lines.append(f"export interface {kind.__name__} {{")
+    comments: dict[str, str] = {}
+    for base in reversed(getattr(kind, "__orig_bases__", ())):
+        if is_typeddict(base):
+            comments.update(_field_comments(base))
+    comments.update(_field_comments(kind))
+    for name, hint in get_type_hints(kind, include_extras=True).items():
+        optional = "?" if get_origin(hint) is NotRequired else ""
+        hint = get_args(hint)[0] if optional else hint
+        if name in comments:
+            lines.append(f"  /** {comments[name]} */")
+        lines.append(f"  {name}{optional}: {get_ts_type(hint)};")
+    lines.append("}")
+    return "\n".join(lines)
+
+
+def _field_comments(kind: Any) -> dict[str, str]:
+    """Read the text below each field of a class.
+
+    Returns
+    -------
+    comments : `dict` [`str`, `str`]
+        The texts by the field's name, each on one line.
+    """
+    body = ast.parse(inspect.getsource(kind)).body[0].body
+    return {
+        field.target.id: " ".join(text.value.value.split())
+        for field, text in itertools.pairwise(body)
+        if isinstance(field, ast.AnnAssign)
+        and isinstance(text, ast.Expr)
+        and isinstance(text.value, ast.Constant)
+    }
 
 
 def generate_enum(enum_cls: type[Enum], name: str) -> str:
@@ -340,7 +508,7 @@ FIELD_TYPE_OVERRIDES: dict[str, dict[str, Any]] = {
 """Fields whose TypeScript type is richer than the backend model's annotation.
 
 The backend may only use the libraries' public names, so its reply models hold
-library records as plain dictionaries: `TelescopePulse` the grouped alignment
+library records as plain dictionaries: `TelescopeStatus` the grouped alignment
 sessions, the viewer's picture (`ViewerImage`, sent as ``RenderedImage``) its
 header cards and stretch, and `JobQueryResult` its jobs, log lines and
 warnings. The replies carry those records, and the UI wants their types.
@@ -381,7 +549,7 @@ def generate_interface(model: type[BaseModel], name: str, doc: str | None = None
     for field_name, field_info in model.model_fields.items():
         if field_info.exclude is True:
             continue  # never sent, such as the frames of an observation
-        ts_name = field_info.alias or field_name
+        ts_name = field_name
         optional = not field_info.is_required()
         ts_type = get_ts_type(hints[field_name])
 
@@ -394,15 +562,10 @@ def generate_interface(model: type[BaseModel], name: str, doc: str | None = None
     # Computed fields are sent in every reply too. They are marked optional
     # so the app's own test data need not spell them out.
     for field_name, computed_info in model.model_computed_fields.items():
-        ts_name = computed_info.alias or field_name
+        ts_name = field_name
         if computed_info.description:
             lines.append(f"  /** {computed_info.description.strip().splitlines()[0]} */")
         lines.append(f"  {ts_name}?: {get_ts_type(computed_info.return_type)};")
-
-    # Add flexible index for known models
-    if name in ("TelescopeStatus", "TargetObject", "Spectrum"):
-        lines.append("  /** Flexible index to accommodate additional data from the backend. */")
-        lines.append("  [key: string]: any;")
 
     lines.append("}")
     return "\n".join(lines)
@@ -421,6 +584,10 @@ def referenced_types(py_type: Any) -> list[type]:
     found : `list` [`type`]
         Every `Enum` and pydantic `BaseModel` class inside the annotation.
     """
+    if is_typeddict(py_type):
+        return [py_type]
+    if get_origin(py_type) is Annotated and isinstance(get_args(py_type)[1], FromLibrary):
+        return referenced_types(library_type(get_args(py_type)[1]))
     if isinstance(py_type, type) and (issubclass(py_type, Enum) or issubclass(py_type, BaseModel)):
         return [py_type]
     found: list[type] = []
@@ -478,13 +645,21 @@ def generate_closure(roots: list[type], already_named: set[str]) -> list[str]:
         One TypeScript block per new enum or interface, roots first.
     """
     blocks: list[str] = []
-    seen = set(already_named)
+    seen = {*already_named, *APP_NAMES}
     pending = list(roots)
     while pending:
         current = pending.pop(0)
         if current.__name__ in seen:
             continue
         seen.add(current.__name__)
+        if is_typeddict(current):
+            blocks.append(generate_typed_dict(current))
+            pending.extend(
+                kind
+                for hint in get_type_hints(current, include_extras=True).values()
+                for kind in referenced_types(hint)
+            )
+            continue
         if issubclass(current, Enum):
             blocks.append(generate_enum(current, current.__name__))
             continue
@@ -574,6 +749,39 @@ def input_types() -> list[Any]:
     ]
 
 
+def answer_type(method: str) -> Any:
+    """Read what an RPC method answers, from its handler.
+
+    Parameters
+    ----------
+    method : `str`
+        The RPC method.
+
+    Returns
+    -------
+    answer : `Any`
+        The handler's return type.
+    """
+    return get_type_hints(handler_function(HANDLERS[method]), include_extras=True)["return"]
+
+
+def generate_rpc_answers() -> str:
+    """Generate the TypeScript types of what each RPC method answers.
+
+    Returns
+    -------
+    text : `str`
+        The ``RpcAnswers`` interface, with one entry for each method.
+    """
+    lines = [
+        "/** What each RPC method answers, read from its handler in the backend. */",
+        "export interface RpcAnswers {",
+        *(f'  "{method}": {get_ts_type(answer_type(method))};' for method in RPC_METHODS),
+        "}",
+    ]
+    return "\n".join(lines)
+
+
 def generate_rpc_inputs() -> str:
     """Generate the TypeScript types of what each RPC method takes.
 
@@ -626,7 +834,6 @@ def render_types() -> str:
         generate_enum(FilterType, "FilterType"),
         generate_enum(TargetObjectType, "TargetObjectType"),
         generate_interface(ErrorInfo, "ErrorInfo"),
-        generate_interface(TelescopeStatus, "TelescopeStatus"),
         generate_interface(StackConfigurationRef, "StackConfigurationRef"),
         generate_interface(ListedStack, "ListedStack"),
         generate_interface(TargetTransfer, "TargetObject"),
@@ -657,9 +864,7 @@ def render_types() -> str:
         generate_interface(FrameCopyPulse, "FrameCopyPulse"),
         generate_interface(FrameStatus, "FrameStatus"),
         generate_interface(FrameStatusReport, "FrameStatusReport"),
-        generate_interface(TelescopePulse, "TelescopePulse"),
         generate_interface(GuidingVerdict, "GuidingVerdict"),
-        generate_interface(ProcessingJobPulse, "ProcessingJobPulse"),
         generate_interface(SystemAlert, "SystemAlert"),
         generate_interface(SessionExposure, "SessionExposure"),
         generate_interface(SessionActions, "SessionActions"),
@@ -676,7 +881,6 @@ def render_types() -> str:
         generate_interface(GuidingSpectrumAnalysis, "GuidingSpectrumAnalysis"),
         generate_interface(ProcessStatus, "ProcessStatus"),
         generate_interface(ProcessingJob, "ProcessingJob"),
-        generate_interface(AnalysisResult, "AnalysisResult"),
         generate_interface(VariableCandidate, "VariableCandidate"),
         generate_interface(FitsHeaderEntry, "FitsHeaderEntry"),
         generate_interface(OfflineCatalogEntry, "OfflineCatalogEntry"),
@@ -762,7 +966,9 @@ def render_types() -> str:
                 # models and enums its fields name follow here.
                 *nested_types(StarTransfer),
                 *nested_types(TargetTransfer),
+                SystemState,
                 *(kind for hint in input_types() for kind in referenced_types(hint)),
+                *(kind for method in RPC_METHODS for kind in referenced_types(answer_type(method))),
             ],
             written,
         )
@@ -770,6 +976,7 @@ def render_types() -> str:
     interfaces.extend(render_astropy_shapes())
     interfaces.append(generate_public_interface())
     interfaces.append(generate_rpc_inputs())
+    interfaces.append(generate_rpc_answers())
 
     content = header + "\n" + "\n\n".join(interfaces) + "\n"
 

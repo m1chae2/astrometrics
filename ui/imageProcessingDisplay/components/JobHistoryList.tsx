@@ -60,7 +60,7 @@ const JobRow: React.FC<{
         }}
     >
         <div className="job-history-item__header">
-            <span className="job-history-item__type">{job.jobType}</span>
+            <span className="job-history-item__type">{job.job_type}</span>
             <div className="job-history-item__actions">
                 <span className={`job-history-item__status-pill status-pill--${job.status}`}>
                     {job.status}
@@ -69,7 +69,7 @@ const JobRow: React.FC<{
         </div>
         <div className="job-history-item__meta">
             <span className="job-history-item__date">
-                {job.createdAt ? new Date(job.createdAt).toLocaleString() : 'Unknown date'}
+                {job.created_at ? new Date(job.created_at).toLocaleString() : 'Unknown date'}
             </span>
         </div>
         {jobCardText(job) && <div className="job-history-item__message">{jobCardText(job)}</div>}
@@ -126,7 +126,7 @@ export const JobHistoryList: React.FC<JobHistoryListProps> = ({
         setLoadingEarlier(true);
         setEarlierOpen(true);
         const oldestLoaded = earlierJobs
-            .map((job) => job.createdAt)
+            .map((job) => job.created_at)
             .filter((createdAt): createdAt is string => !!createdAt)
             .sort()[0];
         const before = oldestLoaded ?? getNightStart(currentTime).toISOString();

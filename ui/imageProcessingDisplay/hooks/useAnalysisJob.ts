@@ -2,13 +2,14 @@
  * @file useAnalysisJob.ts
  * @description Hook for managing variability analysis jobs and results.
  */
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { analyzeTarget, cancelAnalysis, fetchAnalysisResults, type AnalysisStageName } from '../../common/services/imaging/processingService';
 import { reportError } from '../../common/utils/reportError';
 import { emitToast } from '../../common/utils/emitToast';
-import { AnalysisResult } from '../../common/types/backendTypes';
+import { AnalysisResult, ProcessingJob } from '../../common/types/backendTypes';
 import { useOnValueChange } from './useOnValueChange';
 import { useAstrometrics } from '../../common/context/AstrometricsContext';
+import { onJobEnded } from '../../common/services/imaging/followJob';
 import { isStackNamingJob } from '../../common/services/imaging/jobRecords';
 import { useJobEndWatcher } from '../../common/fitsViewer/hooks/useJobEndWatcher';
 
@@ -36,7 +37,7 @@ export function useAnalysisJob(
     // A naming job counts as busy (the button shows Cancel, which stops it) but is not an analysis run:
     // the end-of-job handling below ignores it, so its end fetches no result and logs no failure.
     const isNamingStars = Boolean(selectedTarget) && activeJobs.some(
-        (j) => j.targetId === selectedTarget && j.jobType === 'analysis' && isStackNamingJob(j)
+        (j) => j.target_id === selectedTarget && j.job_type === 'analysis' && isStackNamingJob(j)
     );
     const [analyzingTargetId, setAnalyzingTargetId] = useState<string | null>(null);
     const [analysisResults, setAnalysisResults] = useState<AnalysisResult | null>(null);
@@ -59,26 +60,13 @@ export function useAnalysisJob(
         onClearLogsRef.current = onClearLogs;
     });
 
-    // analyzingTargetId is read inside the activeJobs-driven effect below
-    // without being a dependency of it, so that effect only re-runs when the
-    // target or the shared active-jobs feed actually changes.
-    const analyzingTargetIdRef = useRef(analyzingTargetId);
-    useEffect(() => {
-        analyzingTargetIdRef.current = analyzingTargetId;
-    }, [analyzingTargetId]);
-
     const selectedTargetRef = useRef(selectedTarget);
     useEffect(() => {
         selectedTargetRef.current = selectedTarget;
     }, [selectedTarget]);
 
-    // Whether the current analyzingTargetId's job has actually been observed
-    // in activeJobs at least once. Guards against the window right after
-    // startAnalysis()/an out-of-band start where the job hasn't reached the
-    // shared feed yet -- without this, "not found in activeJobs" would be
-    // indistinguishable from "already finished" and the effect below would
-    // treat a job that hasn't even registered yet as already complete.
-    const confirmedActiveJobIdRef = useRef<string | null>(null);
+    /** The analysis job whose end was handled last, so that each end is handled once. */
+    const finishedJobIdRef = useRef<string | null>(null);
 
     // Clear state when target changes, then do a one-off check for a result
     // an analysis already completed before this hook mounted (e.g. switching
@@ -92,7 +80,6 @@ export function useAnalysisJob(
         setActiveAnalysisJobId(null);
         setAnalysisError(null);
         setWatchedJobId(null);
-        confirmedActiveJobIdRef.current = null;
     });
     useEffect(() => {
         if (!selectedTarget || !shouldFetch) return;
@@ -106,78 +93,56 @@ export function useAnalysisJob(
         return () => { cancelled = true; };
     }, [selectedTarget, shouldFetch]);
 
-    // Tracks analysis jobs via AstrometricsContext's shared active-jobs feed
-    // instead of running its own polling loop: every pipeline job already
-    // lands there (one poll for the whole app), so this only reaches out to
-    // the backend itself once -- to fetch the final result -- when this
-    // target's job transitions from active to no-longer-active. Also picks
-    // up jobs started out-of-band (e.g. a standalone script), since the
-    // shared feed isn't scoped to jobs this hook itself started.
+    // An analysis of this target that runs, whoever started it, shows as busy.
     useEffect(() => {
         if (!selectedTarget || !shouldFetch) return;
-
-        const activeJob = activeJobs.find((j) => j.targetId === selectedTarget && j.jobType === 'analysis' && !isStackNamingJob(j));
-
-        if (activeJob) {
-            if (analyzingTargetIdRef.current !== selectedTarget) {
-                setAnalyzingTargetId(selectedTarget);
-            }
-            confirmedActiveJobIdRef.current = activeJob.id;
-            setActiveAnalysisJobId((prev) => (prev === activeJob.id ? prev : activeJob.id));
-            return;
-        }
-
-        // Nothing active for this target. Only treat that as "just finished"
-        // if we'd actually seen it active before -- otherwise this is the
-        // window right after starting, before the shared feed has caught up.
-        if (analyzingTargetIdRef.current !== selectedTarget || !confirmedActiveJobIdRef.current) return;
-        confirmedActiveJobIdRef.current = null;
-
-        let cancelled = false;
-        fetchAnalysisResults(selectedTarget).then((results) => {
-            if (cancelled || selectedTargetRef.current !== selectedTarget) return;
-            if (results && results.status === 'finished') {
-                setAnalysisResults(results);
-                // Store this as the latest analyzed target for other views
-                localStorage.setItem('latestAnalysisTargetId', selectedTarget);
-                const jobMessage = results.message ? ` ${results.message}` : '';
-                onLogRef.current?.(`[${new Date().toLocaleTimeString()}] Analysis complete for ${selectedTarget}.${jobMessage}`);
-            } else if (!results || results.status === 'failed') {
-                const msg = results?.error || results?.message || 'Analysis failed';
-                onLogRef.current?.(`[${new Date().toLocaleTimeString()}] ERROR: ${msg}`);
-            }
-        }).catch(() => { /* Ignore */ }).finally(() => {
-            if (cancelled) return;
-            setAnalyzingTargetId(null);
-            setActiveAnalysisJobId(null);
-        });
-        return () => { cancelled = true; };
+        const activeJob = activeJobs.find((j) => j.target_id === selectedTarget && j.job_type === 'analysis' && !isStackNamingJob(j));
+        if (!activeJob) return;
+        setAnalyzingTargetId(selectedTarget);
+        setActiveAnalysisJobId(activeJob.id);
     }, [selectedTarget, shouldFetch, activeJobs]);
 
-    // A job that fails at once never shows in the shared feed, so the effect above cannot see it
-    // end. Watch the job itself: end the busy state and show why it failed.
-    useJobEndWatcher(watchedJobId, (job) => {
-        setWatchedJobId(null);
-        if (analyzingTargetIdRef.current === null) return;
-        confirmedActiveJobIdRef.current = null;
-        if (job.status === 'failed') {
-            const message = job.message || 'Analysis failed';
-            setAnalysisError(message);
-            onLogRef.current?.(`[${new Date().toLocaleTimeString()}] ERROR: ${message}`);
+    /** Ends the busy state, and shows the result or why there is none. */
+    const finishJob = useCallback((job: ProcessingJob) => {
+        if (finishedJobIdRef.current === job.id) return;
+        finishedJobIdRef.current = job.id;
+        const log = (text: string) => onLogRef.current?.(`[${new Date().toLocaleTimeString()}] ${text}`);
+        const leaveBusyState = () => {
             setAnalyzingTargetId(null);
             setActiveAnalysisJobId(null);
+        };
+        if (job.status !== 'completed') {
+            if (job.status === 'failed') {
+                const message = job.message || 'Analysis failed';
+                setAnalysisError(message);
+                log(`ERROR: ${message}`);
+            }
+            leaveBusyState();
             return;
         }
-        const finishedTarget = selectedTargetRef.current;
-        fetchAnalysisResults(finishedTarget).then((results) => {
-            if (selectedTargetRef.current !== finishedTarget) return;
-            if (results && results.status === 'finished') {
-                setAnalysisResults(results);
-            }
+        const target = job.target_id;
+        fetchAnalysisResults(target).then((results) => {
+            if (selectedTargetRef.current !== target || results?.status !== 'finished') return;
+            setAnalysisResults(results);
+            // Store this as the latest analyzed target for other views
+            localStorage.setItem('latestAnalysisTargetId', target);
+            log(`Analysis complete for ${target}.${results.message ? ` ${results.message}` : ''}`);
         }).catch(() => { /* Ignore */ }).finally(() => {
-            setAnalyzingTargetId(null);
-            setActiveAnalysisJobId(null);
+            if (selectedTargetRef.current === target) leaveBusyState();
         });
+    }, []);
+
+    useEffect(() => {
+        if (!selectedTarget || !shouldFetch) return undefined;
+        return onJobEnded((job) => {
+            if (job.target_id === selectedTarget && job.job_type === 'analysis' && !isStackNamingJob(job)) finishJob(job);
+        });
+    }, [selectedTarget, shouldFetch, finishJob]);
+
+    // The job started here may have ended before the app knew its id.
+    useJobEndWatcher(watchedJobId, (job) => {
+        setWatchedJobId(null);
+        finishJob(job);
     });
 
     // The job log panel follows the job's log itself (see useJobLog), whatever kind of job it is.
@@ -196,13 +161,12 @@ export function useAnalysisJob(
 
         try {
             const result = await analyzeTarget(targetToAnalyze, imageFiles, filterType, stages, stackPath);
-            const jobId: string | undefined = result ? (result as any).jobId : undefined;
+            const jobId: string | undefined = result ? (result as any).job_id : undefined;
             if (jobId) {
                 setActiveAnalysisJobId(jobId);
                 setWatchedJobId(jobId);
                 onJobStartedRef.current?.(jobId);
             }
-            // The activeJobs-driven effect above picks up completion from here.
         } catch (err) {
             setAnalyzingTargetId(null);
             setActiveAnalysisJobId(null);

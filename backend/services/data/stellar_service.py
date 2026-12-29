@@ -21,8 +21,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, TypeVar
 
-from pydantic.alias_generators import to_camel
-
 from astrometricslib import Astrometrics, StellarObject, Target
 from astrometricslib.arguments import Page
 from astrometricslib.drivers import (
@@ -38,6 +36,20 @@ from astrometricslib.exceptions import (
     InvalidArgumentError,
     NotFoundError,
 )
+from backend.rpc_answers import (
+    CatalogSourcesResult,
+    ConstellationLineSegment,
+    DeepCatalogStatus,
+    DetectedFieldObjectsAnswer,
+    FilteredStarsAnswer,
+    OverlayStars,
+    PlacedTarget,
+    PlanetariumCounts,
+    SkySourceAnswer,
+    StackSkyPicture,
+    StarData,
+    VisibilityAnswer,
+)
 from backend.services.data.brightness import brightness_values, zero_points_of_frames
 from backend.services.data.constellation_lines import read_constellation_lines
 from backend.services.data.delete_answer import DeleteAnswer, delete_answer
@@ -51,7 +63,6 @@ from backend.services.data.star_transfer import (
     star_to_transfer,
 )
 from backend.services.data.target_transfer import drawn_axes
-from backend.services.infrastructure.heavy_read_limiter import DEFAULT_SHARED_WAIT_SECONDS, HeavyReadLimiter
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +89,10 @@ _MAXIMUM_CONCURRENT_PERIOD_SEARCHES = 2
 # fallback: how long an answer may be served for a version already confirmed
 # current, in case a write was made by raw SQL that did not count itself.
 _CATALOG_ANSWER_CACHE_FALLBACK_MAX_AGE_SECONDS = 300.0
+
+SHARED_WAIT_SECONDS = 40.0
+"""How long a request waits for the same answer that is being worked out. It is
+just under the 45 seconds after which the app gives up."""
 
 # How many overlay answers are remembered (see
 # `get_astrometry_overlay_stars`).
@@ -193,9 +208,9 @@ def _summary_row(summary: Any) -> dict[str, Any]:
     Returns
     -------
     row : `dict` [`str`, `Any`]
-        ``id``, ``name``, ``ra``, ``dec``, ``targetIds``, ``hasSpectra``,
-        ``hasPhotometry``, ``magnitude``, ``hasCatalogMagnitude`` and
-        ``spectralType`` (the class letter our own best spectrum gave; empty
+        ``id``, ``name``, ``ra``, ``dec``, ``target_ids``, ``has_spectra``,
+        ``has_photometry``, ``magnitude``, ``has_catalog_magnitude`` and
+        ``spectral_type`` (the class letter our own best spectrum gave; empty
         when the star has no typed spectrum).
     """
     return {
@@ -203,12 +218,12 @@ def _summary_row(summary: Any) -> dict[str, Any]:
         "name": summary.name,
         "ra": summary.ra_deg,
         "dec": summary.dec_deg,
-        "targetIds": summary.target_ids,
-        "hasSpectra": summary.has_spectra,
-        "hasPhotometry": summary.has_photometry,
+        "target_ids": summary.target_ids,
+        "has_spectra": summary.has_spectra,
+        "has_photometry": summary.has_photometry,
         "magnitude": summary.magnitude,
-        "hasCatalogMagnitude": summary.magnitude is not None,
-        "spectralType": summary.spectral_class or "",
+        "has_catalog_magnitude": summary.magnitude is not None,
+        "spectral_type": summary.spectral_class or "",
     }
 
 
@@ -323,9 +338,6 @@ class StellarService:
         # make one scan between them instead of racing two.
         self._catalog_compute_locks: dict[str, threading.Lock] = {}
         self._announced_catalog_version: int | None = None
-        # Caps slow catalog reads so abandoned requests cannot use every
-        # RPC worker thread, and shares identical concurrent ones.
-        self._heavy_reads = HeavyReadLimiter()
         self._socket_manager = None
 
     def set_socket_manager(self, socket_manager: Any) -> None:
@@ -403,7 +415,7 @@ class StellarService:
         # waits here, then finds the finished answer in the cache.
         # Wait for a running scan of the same answer only as long as a client
         # would; after that the request is refused so it frees its thread.
-        if not compute_lock.acquire(timeout=DEFAULT_SHARED_WAIT_SECONDS):
+        if not compute_lock.acquire(timeout=SHARED_WAIT_SECONDS):
             logger.info("Catalog answer %r refused: the scan is still running", key)
             raise ConflictError(
                 "The star catalog is busy with other large reads. Try again in a moment.",
@@ -423,7 +435,7 @@ class StellarService:
                     ):
                         return answer
 
-            answer = self._heavy_reads.run(("catalog_answer", key), compute)
+            answer = compute()
 
             if not answer:
                 # An empty answer is cheap to compute again and often wrong,
@@ -490,7 +502,7 @@ class StellarService:
 
     def get_astrometry_overlay_stars(
         self, target_id: str, limit: int = 35, image_path: str | None = None
-    ) -> dict[str, Any]:
+    ) -> OverlayStars:
         """Place a target's catalog stars on an image, remembering answers.
 
         Working out the overlay for a target with tens of thousands of
@@ -515,8 +527,9 @@ class StellarService:
         -------
         result : `dict`
             ``stars``: one `OverlayStar` per star, with the keys ``id``,
-            ``name``, ``x``, ``y``, ``spectralType``, ``isCatalogIdentified``,
-            ``referenceWidth``, ``referenceHeight`` and ``radiusPx``.
+            ``name``, ``x``, ``y``, ``spectral_type``,
+            ``is_catalog_identified``, ``reference_width``,
+            ``reference_height`` and ``radius_px``.
             ``reason``: why there are no stars when the image has no sky
             solution, else `None`.
         """
@@ -561,7 +574,7 @@ class StellarService:
             target, image=image_path or None, limit=cap
         )
         return {
-            "stars": [star.model_dump(by_alias=True) for star in overlay.stars],
+            "stars": [star.model_dump() for star in overlay.stars],
             "reason": overlay.reason,
         }
 
@@ -596,10 +609,7 @@ class StellarService:
             no target. A scoped, searched or filtered listing is sorted most
             useful first; a plain browse is in id order.
         """
-        return self._heavy_reads.run(
-            ("listing", target_id, search, filter_type, limit, offset),
-            lambda: self._run_listing_query(target_id, search, filter_type, limit, offset),
-        )
+        return self._run_listing_query(target_id, search, filter_type, limit, offset)
 
     def _run_listing_query(
         self,
@@ -670,7 +680,7 @@ class StellarService:
         offset: int | None = 0,
         search: str | None = None,
         filter_type: str | None = None,
-    ) -> list[dict]:
+    ) -> list[StarTransfer]:
         """List one page of star summaries for the Astronomy Manager.
 
         Single-frame photometry detections are left out.
@@ -695,18 +705,15 @@ class StellarService:
         -------
         summaries : `list` [`dict`]
             One summary row per star (``id``, ``name``, ``ra``, ``dec``,
-            ``targetIds``, ``hasSpectra``, ``hasPhotometry``,
-            ``magnitude``, ``hasCatalogMagnitude`` and ``spectralType``).
+            ``target_ids``, ``has_spectra``, ``has_photometry``,
+            ``magnitude``, ``has_catalog_magnitude`` and ``spectral_type``).
             A listing for a target, a search or a filter is sorted with
             spectra first, then named stars, then photometry, then
             brightest first; an unfiltered listing is in id order.
         """
         capped_limit = min(limit, _LISTING_PAGE_CAP) if limit is not None and limit > 0 else _LISTING_PAGE_CAP
         capped_offset = max(0, offset or 0)
-        rows = self._heavy_reads.run(
-            ("summaries", target_id, search, filter_type, capped_limit, capped_offset),
-            lambda: self._run_summary_listing(target_id, search, filter_type, capped_limit, capped_offset),
-        )
+        rows = self._run_summary_listing(target_id, search, filter_type, capped_limit, capped_offset)
         return [dict(row) for row in rows]
 
     def _run_summary_listing(
@@ -742,15 +749,15 @@ class StellarService:
         self.get_target_data_availability()
         self.get_object("warm-up: no such star")
 
-    def get_target_data_availability(self) -> dict[str, dict[str, bool | int]]:
+    def get_target_data_availability(self) -> dict[str, StarData]:
         """Say how many stars each target has, and what data they have.
 
         Returns
         -------
         availability : `dict` [`str`, `dict` [`str`, `bool` or `int`]]
             One entry per target id a star belongs to, each holding
-            ``hasSpectra`` and ``hasPhotometry`` (true if any of that
-            target's stars has that kind of data) and ``starCount`` (how
+            ``has_spectra`` and ``has_photometry`` (true if any of that
+            target's stars has that kind of data) and ``star_count`` (how
             many stars belong to it).
         """
 
@@ -768,9 +775,9 @@ class StellarService:
                 total = stars.query(target=target, limit=0).total
                 if total:
                     counts[target.id] = {
-                        "starCount": total,
-                        "hasSpectra": stars.query(target=target, has_spectra=True, limit=0).total > 0,
-                        "hasPhotometry": stars.query(target=target, has_photometry=True, limit=0).total > 0,
+                        "star_count": total,
+                        "has_spectra": stars.query(target=target, has_spectra=True, limit=0).total > 0,
+                        "has_photometry": stars.query(target=target, has_photometry=True, limit=0).total > 0,
                     }
             return counts
 
@@ -778,7 +785,7 @@ class StellarService:
 
     def get_planetarium_counts(
         self, target: str | None = None, target_ids: list[str] | None = None
-    ) -> dict[str, Any]:
+    ) -> PlanetariumCounts:
         """Count the stars and galaxies the Planetarium's chips show.
 
         Inside one target, or the whole library, every count is one indexed
@@ -805,7 +812,7 @@ class StellarService:
             (our period or dip search found something), ``emission``
             (emission-line stars), ``galaxies`` (the distinct galaxies the
             image stacks show, see `get_detected_field_objects`),
-            ``detectedStars`` (the distinct stars the image stacks detected,
+            ``detected_stars`` (the distinct stars the image stacks detected,
             see `DetectedStars.read`; the Stars chip shows it) and
             ``classes`` (a dict of the stars of each measured class O, B, A,
             F, G, K, M, C and W) and
@@ -829,7 +836,7 @@ class StellarService:
         else:
             galaxies = self._detected_field_objects.read(scope)["galaxy_count"]
             detected = self._detected_stars.read(scope)["star_count"]
-        return {**counts, "galaxies": galaxies, "detectedStars": detected}
+        return {**counts, "galaxies": galaxies, "detected_stars": detected}
 
     def _count_planetarium(self, target_id: str | tuple[str, ...] | None) -> dict[str, Any]:
         """Run the count queries behind `get_planetarium_counts`.
@@ -980,7 +987,7 @@ class StellarService:
                 ids.update(item["seen_in"])
         return sorted(ids)
 
-    def get_detected_field_objects(self) -> dict[str, Any]:
+    def get_detected_field_objects(self) -> DetectedFieldObjectsAnswer:
         """List every galaxy, nebula and group the library's image stacks show.
 
         The Planetarium draws the objects on the sky and counts the galaxies.
@@ -990,36 +997,36 @@ class StellarService:
         Returns
         -------
         answer : `dict` [`str`, `Any`]
-            ``objects`` (each with ``name``, ``simbadId``, ``kind``, ``ra``,
-            ``dec``, ``majorAxisArcmin``, ``minorAxisArcmin``,
-            ``positionAngleDeg`` or `None`, ``shapeAssumed``, ``members`` and
-            ``seenIn``, the ids of the targets that show it), ``galaxyCount``,
-            ``groupCount``, ``nebulaCount`` and ``stacksWithoutObjects``
-            (each with ``targetId`` and ``stack``).
+            ``objects`` (each with ``name``, ``simbad_id``, ``kind``, ``ra``,
+            ``dec``, ``major_axis_arcmin``, ``minor_axis_arcmin``,
+            ``position_angle_deg`` or `None`, ``shape_assumed``, ``members``
+            and ``seen_in``, the ids of the targets that show it),
+            ``galaxy_count``, ``group_count``, ``nebula_count`` and
+            ``stacks_without_objects`` (each with ``target_id`` and ``stack``).
         """
         answer = self._detected_field_objects.read()
         return {
             "objects": [
                 {
                     "name": item["name"],
-                    "simbadId": item["simbad_id"],
+                    "simbad_id": item["simbad_id"],
                     "kind": item["kind"],
                     "ra": item["ra_deg"],
                     "dec": item["dec_deg"],
-                    "majorAxisArcmin": item["major_axis_arcmin"],
-                    "minorAxisArcmin": item["minor_axis_arcmin"],
-                    "positionAngleDeg": item["position_angle_deg"],
-                    "shapeAssumed": item["shape_assumed"],
+                    "major_axis_arcmin": item["major_axis_arcmin"],
+                    "minor_axis_arcmin": item["minor_axis_arcmin"],
+                    "position_angle_deg": item["position_angle_deg"],
+                    "shape_assumed": item["shape_assumed"],
                     "members": item["members"],
-                    "seenIn": item["seen_in"],
+                    "seen_in": item["seen_in"],
                 }
                 for item in answer["objects"]
             ],
-            "galaxyCount": answer["galaxy_count"],
-            "groupCount": answer["group_count"],
-            "nebulaCount": answer["nebula_count"],
-            "stacksWithoutObjects": [
-                {"targetId": item["target_id"], "stack": item["stack"]}
+            "galaxy_count": answer["galaxy_count"],
+            "group_count": answer["group_count"],
+            "nebula_count": answer["nebula_count"],
+            "stacks_without_objects": [
+                {"target_id": item["target_id"], "stack": item["stack"]}
                 for item in answer["stacks_without_objects"]
             ],
         }
@@ -1036,7 +1043,7 @@ class StellarService:
         limit: int | None = None,
         offset: int = 0,
         target_ids: list[str] | None = None,
-    ) -> dict[str, Any]:
+    ) -> FilteredStarsAnswer:
         """List the stars that match every filter chip that is on.
 
         The Planetarium and the Astronomy Manager share this one answer. It
@@ -1077,7 +1084,7 @@ class StellarService:
         answer : `dict` [`str`, `Any`]
             ``stars``: one summary row per star (the rows of
             `get_displayable_stellar_object_summaries` plus
-            ``classProbability``, `None` when the star has none), and
+            ``class_probability``, `None` when the star has none), and
             ``total``, how many stars match before paging. With a class
             chosen the stars are ranked by class probability (highest first,
             those with no probability last); otherwise they are in the
@@ -1104,48 +1111,19 @@ class StellarService:
         needle = text.strip() if text and text.strip() else None
         if target_ids is not None:
             scope_ids = tuple(sorted(set(target_ids)))
-            return self._heavy_reads.run(
-                (
-                    "filtered_in_targets",
-                    scope_ids,
-                    spectral_class,
-                    variable,
-                    emission,
-                    measured,
-                    feature,
-                    needle,
-                    wanted,
-                    capped_offset,
-                ),
-                lambda: self._run_filtered_query_in_targets(
-                    scope_ids,
-                    spectral_class,
-                    variable,
-                    emission,
-                    measured,
-                    feature,
-                    needle,
-                    wanted,
-                    capped_offset,
-                ),
+            return self._run_filtered_query_in_targets(
+                scope_ids,
+                spectral_class,
+                variable,
+                emission,
+                measured,
+                feature,
+                needle,
+                wanted,
+                capped_offset,
             )
-        key = (
-            "filtered",
-            target,
-            spectral_class,
-            variable,
-            emission,
-            measured,
-            feature,
-            needle,
-            wanted,
-            capped_offset,
-        )
-        return self._heavy_reads.run(
-            key,
-            lambda: self._run_filtered_query(
-                target, spectral_class, variable, emission, measured, feature, needle, wanted, capped_offset
-            ),
+        return self._run_filtered_query(
+            target, spectral_class, variable, emission, measured, feature, needle, wanted, capped_offset
         )
 
     def _run_filtered_query_in_targets(
@@ -1278,17 +1256,17 @@ class StellarService:
         Returns
         -------
         row : `dict` [`str`, `Any`]
-            The summary row, ``classProbability`` and ``emission`` (the star
+            The summary row, ``class_probability`` and ``emission`` (the star
             is an emission-line star, whose class has no probability by
             design).
         """
         return {
             **_summary_row(summary),
-            "classProbability": summary.class_probability,
+            "class_probability": summary.class_probability,
             "emission": bool(getattr(summary, "emission", False)),
         }
 
-    def get_stack_sky_pictures(self) -> list[dict[str, Any]]:
+    def get_stack_sky_pictures(self) -> list[StackSkyPicture]:
         """List each target's stack picture with where it lies on the sky.
 
         For the Planetarium's Images layer. A target is listed only when it
@@ -1300,10 +1278,10 @@ class StellarService:
         Returns
         -------
         pictures : `list` [`dict`]
-            One entry per target with a placed picture: ``targetId``,
-            ``picturePath``, ``pictureVersion``, ``width``, ``height``,
-            ``gridSize`` and ``grid`` (``[ra, dec]`` pairs in degrees, row by
-            row from the picture's top-left corner). ``pictureVersion`` is a
+            One entry per target with a placed picture: ``target_id``,
+            ``picture_path``, ``picture_version``, ``width``, ``height``,
+            ``grid_size`` and ``grid`` (``[ra, dec]`` pairs in degrees, row by
+            row from the picture's top-left corner). ``picture_version`` is a
             text that changes when the picture file is rewritten (a remake
             keeps the file name), so the app knows to load it again.
         """
@@ -1311,9 +1289,9 @@ class StellarService:
         for target in self.astrometrics.targets.query().items:
             placement = self.astrometrics.visualization.get_sky_picture(target)
             if placement is not None:
-                entry = placement.model_dump(by_alias=True)
-                entry["pictureVersion"] = self._picture_version(entry.get("picturePath"))
-                entry["targetId"] = target.id
+                entry = placement.model_dump()
+                entry["picture_version"] = self._picture_version(entry.get("picture_path"))
+                entry["target_id"] = target.id
                 pictures.append(entry)
         return pictures
 
@@ -1586,7 +1564,7 @@ class StellarService:
         include_catalog: bool = False,
         magnitude_max: float | None = None,
         include_stars_without_catalog_magnitude: bool = True,
-    ) -> list[dict]:
+    ) -> list[SkySourceAnswer]:
         """List the library targets and stars to draw in a sky region.
 
         Parameters
@@ -1621,16 +1599,16 @@ class StellarService:
             magnitude_max=magnitude_max,
             include_stars_without_catalog_magnitude=include_stars_without_catalog_magnitude,
         )
-        return [source.model_dump(by_alias=True) for source in result.sources]
+        return [source.model_dump() for source in result.sources]
 
-    def get_planetarium_targets(self) -> list[dict]:
+    def get_planetarium_targets(self) -> list[PlacedTarget]:
         """List every library target that has coordinates, for the sky map.
 
         A target with no stack shows its longest LIGHT frame instead. Each
         target also carries its size, so the map can draw a marker the size
         of the object. A target whose shape is known has its length, width
-        and angle, all from one catalog (``majorAxisArcmin``,
-        ``minorAxisArcmin`` and ``positionAngleDeg``, from north toward
+        and angle, all from one catalog (``major_axis_arcmin``,
+        ``minor_axis_arcmin`` and ``position_angle_deg``, from north toward
         east). Any other has only SIMBAD's length, when the library has it.
 
         Returns
@@ -1646,8 +1624,8 @@ class StellarService:
         axes = {target.id: drawn_axes(target) for target in self.astrometrics.targets.query()}
         rows = []
         for source in result.sources:
-            row = source.model_dump(by_alias=True)
-            row.update({to_camel(name): value for name, value in axes.get(source.id, {}).items()})
+            row = source.model_dump()
+            row.update(axes.get(source.id, {}))
             rows.append(row)
         return rows
 
@@ -1658,11 +1636,11 @@ class StellarService:
         radius_deg: float,
         catalog_drivers: list[str],
         magnitude_max: float | None = None,
-    ) -> dict[str, Any]:
+    ) -> CatalogSourcesResult:
         """List the stars the enabled online catalog drivers find in a region.
 
         Never reads or changes the library. Each source names the driver
-        that found it in ``catalogSource``.
+        that found it in ``catalog_source``.
 
         Parameters
         ----------
@@ -1683,10 +1661,10 @@ class StellarService:
         -------
         result : `dict`
             ``sources`` is one `SkySource` per star, with the Planetarium's
-            camelCase keys. ``starsTruncated`` is true when a driver cut its
+            camelCase keys. ``stars_truncated`` is true when a driver cut its
             answer short (the Gaia driver stops at 20,000 stars), so fainter
             stars in the region are missing and the map must ask again for a
-            different view instead of reusing this answer. ``failedCatalogs``
+            different view instead of reusing this answer. ``failed_catalogs``
             names the drivers that could not answer (empty when all did), so
             an empty ``sources`` list is not mistaken for empty sky.
         """
@@ -1699,12 +1677,12 @@ class StellarService:
             magnitude_max=magnitude_max,
         )
         return {
-            "sources": [source.model_dump(by_alias=True) for source in result.sources],
-            "starsTruncated": bool(result.stars_truncated),
-            "failedCatalogs": list(result.failed_catalogs),
+            "sources": [source.model_dump() for source in result.sources],
+            "stars_truncated": bool(result.stars_truncated),
+            "failed_catalogs": list(result.failed_catalogs),
         }
 
-    def deep_catalog_status(self) -> dict:
+    def deep_catalog_status(self) -> DeepCatalogStatus:
         """Say how much of the downloaded deep-star catalog is installed.
 
         The Planetarium draws faint stars from a copy of Gaia DR3 saved on
@@ -1717,13 +1695,13 @@ class StellarService:
             ``installed``, ``complete``, ``star_count``, ``pixels_downloaded``,
             ``pixels_total``, ``healpix_level``, ``magnitude_limit`` and
             ``size_megabytes`` (which the library gives with every search),
-            plus ``installCommand``: the command that downloads it.
+            plus ``install_command``: the command that downloads it.
         """
         # A search of a tiny circle among the library's targets reads only this
         # computer, and its answer says what is installed.
         found = self.wayfinder.planner.catalogs.query_sources(0.0, 0.0, 0.01, source=["targets"])
         status = found.deep_catalog.model_dump(mode="json", exclude={"estimate"})
-        status["installCommand"] = DEEP_CATALOG_INSTALL_COMMAND
+        status["install_command"] = DEEP_CATALOG_INSTALL_COMMAND
         return status
 
     def offline_catalog_status(self) -> OfflineCatalogReport:
@@ -1739,7 +1717,7 @@ class StellarService:
         """
         return build_offline_catalog_report(self.astrometrics.catalogs.get_status())
 
-    def get_constellation_lines(self) -> list[dict]:
+    def get_constellation_lines(self) -> list[ConstellationLineSegment]:
         """Return all bundled constellation stick-figure line segments.
 
         Unlike get_sources() and get_online_catalog_sources(), this takes no
@@ -1792,7 +1770,7 @@ class StellarService:
         time: str | None = None,
         until: str | None = None,
         include: list[str] | None = None,
-    ) -> list[dict]:
+    ) -> list[VisibilityAnswer]:
         """Say where objects are in the sky, for the Planetarium's details.
 
         Parameters
@@ -1912,7 +1890,7 @@ class StellarService:
             self._no_site_noted = True
             logger.info("%s", error.message)
 
-    def list_visible_targets(self, all_targets: bool = False) -> list[dict]:
+    def list_visible_targets(self, all_targets: bool = False) -> list[VisibilityAnswer]:
         """List the library targets above the horizon now, highest first.
 
         Parameters

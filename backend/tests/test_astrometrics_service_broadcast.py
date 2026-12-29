@@ -29,8 +29,8 @@ def test_an_unchanged_telescope_update_is_not_sent() -> None:
     """The same values twice send one event, and a new value sends another."""
     service, broadcast = _service()
 
-    service.update_telescope_state({"ra": "01 00 00", "alignmentAttempts": [1, 2]})
-    service.update_telescope_state({"ra": "01 00 00", "alignmentAttempts": [1, 2]})
+    service.update_telescope_state({"ra": "01 00 00", "alignment_attempts": [1, 2]})
+    service.update_telescope_state({"ra": "01 00 00", "alignment_attempts": [1, 2]})
     assert broadcast.call_count == 1
 
     service.update_telescope_state({"ra": "02 00 00"})
@@ -64,16 +64,16 @@ def test_a_new_window_still_gets_the_full_state() -> None:
 def test_an_unchanged_library_status_is_not_sent() -> None:
     """The same claim status twice sends one event; a change sends one."""
     service, broadcast = _service()
-    held = {"readOnly": True, "holderProcessId": 42, "holderCommand": "python stack.py"}
+    held = {"read_only": True, "holder_process_id": 42, "holder_command": "python stack.py"}
 
     service.update_library_status(held)
     service.update_library_status(dict(held))
     assert broadcast.call_count == 1
     assert broadcast.call_args.args[1]["library"] == held
 
-    service.update_library_status({"readOnly": False, "holderProcessId": None, "holderCommand": ""})
+    service.update_library_status({"read_only": False, "holder_process_id": None, "holder_command": ""})
     assert broadcast.call_count == 2
-    assert service.get_state()["library"]["readOnly"] is False
+    assert service.get_state()["library"]["read_only"] is False
 
 
 def test_a_library_change_sends_the_library_changed_event() -> None:

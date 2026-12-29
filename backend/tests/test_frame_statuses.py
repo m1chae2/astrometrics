@@ -44,9 +44,7 @@ def test_the_library_rule_gets_only_the_target() -> None:
     service.get_frame_statuses("M 1")
 
     service.astrometrics.targets.frames.get_statuses.assert_called_once_with(Target(id="M 1"))
-    service.astrometrics.targets.frames.get_statuses.return_value.model_dump.assert_called_once_with(
-        by_alias=True
-    )
+    service.astrometrics.targets.frames.get_statuses.return_value.model_dump.assert_called_once_with()
 
 
 def test_the_flagged_reason_reaches_the_answer() -> None:

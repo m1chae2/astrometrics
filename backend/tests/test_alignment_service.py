@@ -72,7 +72,7 @@ def _read(service: AlignmentService) -> list[dict[str, Any]]:
     service.get_attempts()
     if service._reading_thread is not None:
         service._reading_thread.join(timeout=5.0)
-    return service.get_attempts()["alignmentAttempts"]
+    return service.get_attempts()["alignment_attempts"]
 
 
 def _autospec_control() -> MagicMock:
@@ -103,10 +103,10 @@ def test_get_attempts_lists_the_newest_night_that_has_any() -> None:
     attempts = _read(service)
 
     assert [attempt["timestamp"] for attempt in attempts] == [100.0, 200.0]
-    assert attempts[0]["deltaRaArcsec"] == pytest.approx(1.5)
-    assert attempts[0]["deltaDecArcsec"] == pytest.approx(-2.5)
+    assert attempts[0]["delta_ra_arcsec"] == pytest.approx(1.5)
+    assert attempts[0]["delta_dec_arcsec"] == pytest.approx(-2.5)
     assert attempts[1]["status"] == "aligned"
-    assert attempts[1]["sessionId"] is None
+    assert attempts[1]["session_id"] is None
 
 
 def test_the_first_read_does_not_hold_up_the_telescope_status() -> None:
@@ -118,7 +118,7 @@ def test_the_first_read_does_not_hold_up_the_telescope_status() -> None:
     )
     service = AlignmentService(observatory_api=observatory)
 
-    assert service.get_attempts() == {"alignmentAttempts": []}
+    assert service.get_attempts() == {"alignment_attempts": []}
 
     released.set()
     service._reading_thread.join(timeout=5.0)
@@ -138,7 +138,7 @@ def test_start_then_cancel_alignment_runs_and_stops_the_centering() -> None:
     assert service.start_alignment(target_ra="0h 40m 00s", target_dec="+20d 00m 00s") is True
     assert service.is_active() is True
     assert service.start_alignment(target_ra="1h 00m 00s", target_dec="+20d 00m 00s") is False
-    assert service.get_attempts()["alignmentAttempts"][-1]["status"] == "solving"
+    assert service.get_attempts()["alignment_attempts"][-1]["status"] == "solving"
 
     assert service.cancel_alignment() is True
     assert service.is_active() is False
@@ -278,14 +278,14 @@ def test_the_attempts_are_read_again_when_a_run_starts_and_ends_and_solving_is_l
     _read(service)
 
     service.start_alignment(target_ra="0h 40m 00s", target_dec="+20d 00m 00s")
-    assert service.get_attempts()["alignmentAttempts"][-1]["status"] == "solving"
-    assert service.get_attempts()["alignmentAttempts"][-1]["status"] == "solving"
+    assert service.get_attempts()["alignment_attempts"][-1]["status"] == "solving"
+    assert service.get_attempts()["alignment_attempts"][-1]["status"] == "solving"
     reads_while_running = performance.query.call_count
     assert reads_while_running == 3
 
     released.set()
     service._alignment_thread.join(timeout=5.0)
-    assert service.get_attempts()["alignmentAttempts"] == []
+    assert service.get_attempts()["alignment_attempts"] == []
     assert performance.query.call_count == reads_while_running + 1
     service.get_attempts()
     assert performance.query.call_count == reads_while_running + 1

@@ -55,7 +55,7 @@ export function picturesByTarget(projectionContext: ProjectionContext): Map<stri
   const byTarget = new Map<string, StackSkyPicture>();
   const layer = projectionContext.stackPictures;
   if (!layer || !layer.show) return byTarget;
-  for (const picture of layer.pictures) byTarget.set(picture.targetId, picture);
+  for (const picture of layer.pictures) byTarget.set(picture.target_id, picture);
   return byTarget;
 }
 
@@ -308,7 +308,7 @@ export class TargetOverlay implements PlanetariumOverlay {
       const isGrown = marker.semiMajorPx <= SMALL_MARKER_RADIUS_PX;
       const isNamed = projectionContext.fov <= DETECTED_GALAXY_LABEL_MAX_FOV_DEG
         || (!isGrown && marker.semiMajorPx >= DETECTED_GALAXY_LABEL_MIN_SEMI_MAJOR_PX);
-      if (isNamed) candidates.push({ id: galaxy.id, name: galaxy.commonName || galaxy.id, marker });
+      if (isNamed) candidates.push({ id: galaxy.id, name: galaxy.common_name || galaxy.id, marker });
     }
     const viewKey = `${scale}|${projectionContext.width}|${projectionContext.height}`;
     if (viewKey !== this.previousViewKey) this.previousSides.clear();

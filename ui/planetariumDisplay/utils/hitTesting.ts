@@ -80,7 +80,7 @@ export function findNearestSource(params: HitTestParams): PlanetariumSource | nu
     let minAlignDist = ALIGNMENT_HIT_RADIUS_PX;
 
     clusters.forEach((cluster) => {
-      const { alt, az } = getAltAz(cluster.meanRaDeg, cluster.meanDecDeg, lst, observerLat);
+      const { alt, az } = getAltAz(cluster.mean_ra_deg, cluster.mean_dec_deg, lst, observerLat);
       if (shouldOccludeBelowHorizon(showEnvironment, centerAlt, fov, alt)) return;
       const point = projectAltAz(alt, az, centerAlt, centerAz, fov, canvasWidth, canvasHeight);
       if (!point.visible) return;
@@ -88,14 +88,14 @@ export function findNearestSource(params: HitTestParams): PlanetariumSource | nu
       const distance = Math.hypot(point.x - clickX, point.y - clickY);
       if (distance < minAlignDist) {
         minAlignDist = distance;
-        const nameStr = cluster.targetName.startsWith('Sync') ? cluster.targetName : `Sync: ${cluster.targetName}`;
+        const nameStr = cluster.target_name.startsWith('Sync') ? cluster.target_name : `Sync: ${cluster.target_name}`;
         nearestAlignment = {
           id: cluster.id,
-          ra: cluster.meanRaDeg,
-          dec: cluster.meanDecDeg,
+          ra: cluster.mean_ra_deg,
+          dec: cluster.mean_dec_deg,
           name: nameStr,
-          hasSpectra: false,
-          hasPhotometry: false,
+          has_spectra: false,
+          has_photometry: false,
           type: 'alignment',
           altitude: alt,
           azimuth: az,

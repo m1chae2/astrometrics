@@ -3,18 +3,9 @@
  */
 
 import { callBackend } from './backendApi';
+import type { PhoneAccess } from '../types/backendTypes';
+export type { PhoneAccess } from '../types/backendTypes';
 
-/** What the backend reports about phone access. */
-export interface PhoneAccess {
-    /** The phone key as XXXX-XXXX-XXXX, or null when there is none. */
-    key: string | null;
-    /** This computer's name on the local network. */
-    hostName: string;
-    /** This computer's address on the local network, or null when it has none. */
-    address: string | null;
-    /** The port the phone connects to. */
-    port: number;
-}
 
 /**
  * Reads the key and the connection details.

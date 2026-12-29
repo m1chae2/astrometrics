@@ -32,7 +32,7 @@ export interface PlateGeometry {
   /** True when the image is a mirror image of the sky (east and west swapped). */
   mirrored: boolean;
   /** Focal length worked out from the plate scale and the pixel size (XPIXSZ), in mm. */
-  focalLengthMm: number | null;
+  focal_length_mm: number | null;
 }
 
 /**
@@ -107,12 +107,12 @@ export function measurePlateGeometry(header: FitsHeaderCards): PlateGeometry | n
   const height = numberOrNull(header, 'NAXIS2');
   const pixelSizeMicrons = numberOrNull(header, 'XPIXSZ');
   return {
-    arcsecondsPerPixel,
+    arcsecondsPerPixel: arcsecondsPerPixel,
     fieldWidthDegrees: width !== null ? width * degreesPerPixel : null,
     fieldHeightDegrees: height !== null ? height * degreesPerPixel : null,
-    upAngleDegrees,
+    upAngleDegrees: upAngleDegrees,
     mirrored,
-    focalLengthMm: pixelSizeMicrons !== null && pixelSizeMicrons > 0
+    focal_length_mm: pixelSizeMicrons !== null && pixelSizeMicrons > 0
       ? (ARCSECONDS_PER_RADIAN_IN_MILLIMETERS * pixelSizeMicrons) / arcsecondsPerPixel
       : null,
   };
@@ -130,7 +130,7 @@ export function formatPlateScale(geometry: PlateGeometry): string {
   if (geometry.fieldWidthDegrees !== null && geometry.fieldHeightDegrees !== null) {
     parts.push(`${geometry.fieldWidthDegrees.toFixed(2)}° × ${geometry.fieldHeightDegrees.toFixed(2)}°`);
   }
-  if (geometry.focalLengthMm !== null) parts.push(`${Math.round(geometry.focalLengthMm)} mm`);
+  if (geometry.focal_length_mm !== null) parts.push(`${Math.round(geometry.focal_length_mm)} mm`);
   return parts.join(' · ');
 }
 

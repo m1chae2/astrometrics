@@ -11,7 +11,7 @@ vi.mock('../../common/services/imaging/processingService', () => ({ fetchJobs: v
 
 /** Builds an analysis job with the given recorded steps. */
 const analysis = (steps: object, status = 'completed') => ({
-    jobType: 'analysis', status, inputMetrics: { steps },
+    job_type: 'analysis', status, input_metrics: { steps },
 });
 
 describe('jobStepsSubtitle', () => {
@@ -53,33 +53,33 @@ describe('jobStepsSubtitle', () => {
 
     /** Stacking jobs name the stack kind. */
     it('names the stack kind', () => {
-        expect(jobStepsSubtitle({ jobType: 'stacking', status: 'completed', inputMetrics: { stackKinds: ['imaging'] } }))
+        expect(jobStepsSubtitle({ job_type: 'stacking', status: 'completed', input_metrics: { stackKinds: ['imaging'] } }))
             .toBe('Luminance');
-        expect(jobStepsSubtitle({ jobType: 'stacking', status: 'running', inputMetrics: { stackKinds: ['imaging', 'spectral'] } }))
+        expect(jobStepsSubtitle({ job_type: 'stacking', status: 'running', input_metrics: { stackKinds: ['imaging', 'spectral'] } }))
             .toBe('Luminance + Spectral');
     });
 
     /** Old jobs and failed jobs keep their message. */
     it('returns null for old jobs and failed jobs', () => {
-        expect(jobStepsSubtitle({ jobType: 'analysis', status: 'completed', inputMetrics: {} })).toBeNull();
-        expect(jobStepsSubtitle({ jobType: 'analysis', status: 'completed', inputMetrics: null })).toBeNull();
+        expect(jobStepsSubtitle({ job_type: 'analysis', status: 'completed', input_metrics: {} })).toBeNull();
+        expect(jobStepsSubtitle({ job_type: 'analysis', status: 'completed', input_metrics: null })).toBeNull();
         expect(jobStepsSubtitle(analysis({ requested: ['photometry'] }, 'failed'))).toBeNull();
     });
 });
 
 describe('JobHistoryList subtitle', () => {
     const now = new Date(2026, 10, 5, 22, 0);
-    const base = { targetId: 'M 31', createdAt: '2026-11-05T20:00:00' };
+    const base = { target_id: 'M 31', created_at: '2026-11-05T20:00:00' };
 
     /** A running job shows its requested steps; a finished one shows the steps run. */
     it('draws the steps while running and after, and the message for old jobs', () => {
-        const running = { ...base, id: 'r', jobType: 'analysis', status: 'running',
-            message: 'Working', inputMetrics: { steps: { requested: ['astrometry', 'photometry'] } } };
-        const done = { ...base, id: 'd', jobType: 'analysis', status: 'completed', message: 'Ran spectroscopy.',
-            inputMetrics: { steps: { requested: ['spectroscopy'], run: ['spectroscopy'], finished: true } } };
-        const old = { ...base, id: 'o', jobType: 'analysis', status: 'completed', message: 'Ran photometry.' };
-        const failed = { ...base, id: 'f', jobType: 'analysis', status: 'failed', message: 'Boom',
-            inputMetrics: { steps: { requested: ['photometry'] } } };
+        const running = { ...base, id: 'r', job_type: 'analysis', status: 'running',
+            message: 'Working', input_metrics: { steps: { requested: ['astrometry', 'photometry'] } } };
+        const done = { ...base, id: 'd', job_type: 'analysis', status: 'completed', message: 'Ran spectroscopy.',
+            input_metrics: { steps: { requested: ['spectroscopy'], run: ['spectroscopy'], finished: true } } };
+        const old = { ...base, id: 'o', job_type: 'analysis', status: 'completed', message: 'Ran photometry.' };
+        const failed = { ...base, id: 'f', job_type: 'analysis', status: 'failed', message: 'Boom',
+            input_metrics: { steps: { requested: ['photometry'] } } };
         render(<JobHistoryList targetId="M 31" now={now} jobs={[running, done, old, failed] as never} />);
         expect(screen.getByText('Astrometry + Photometry')).toBeTruthy();
         expect(screen.getByText('Spectroscopy')).toBeTruthy();

@@ -32,6 +32,7 @@ from typing import Any
 import numpy as np
 
 from astrometricslib._internal.drivers.driver_set import Drivers
+from astrometricslib.foundation.unsaved_run import in_unsaved_run
 from astrometricslib.models.quality.gate_result import GateResult
 from astrometricslib.models.quality.limit import LimitTier, QualityLimit
 from astrometricslib.models.quality.measurement import (
@@ -443,7 +444,9 @@ def stacking_notice_measurements(
                 context,
                 stack_subject,
                 frames_moved_to_excluded_reason(moved),
-                action_taken="frames moved to the _excluded folder",
+                action_taken="frames left out of this stack"
+                if in_unsaved_run()
+                else "frames moved to the _excluded folder",
             )
         )
     put_back_notes = summary.stacking_metrics.put_back_notes

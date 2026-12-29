@@ -61,31 +61,31 @@ def test_the_app_gets_its_own_names() -> None:
     """The equipment is looked up, and the frame count is the true one."""
     sent: dict[str, Any] = serialize_rpc_result(target_to_transfer(_target(), _EQUIPMENT))
 
-    assert (sent["id"], sent["commonName"], sent["objectType"]) == ("M 57", "Ring Nebula", "messier")
-    assert (sent["ra"], sent["dec"], sent["positionUnverified"]) == ("18 53 35.08", "+33 01 45.03", False)
-    assert (sent["simbadObjectType"], sent["majorAxisArcmin"], sent["exposureS"]) == ("PN", 1.153, 30.0)
-    assert (sent["kind"], sent["kindLink"]["title"]) == (
+    assert (sent["id"], sent["common_name"], sent["object_type"]) == ("M 57", "Ring Nebula", "messier")
+    assert (sent["ra"], sent["dec"], sent["position_unverified"]) == ("18 53 35.08", "+33 01 45.03", False)
+    assert (sent["simbad_object_type"], sent["major_axis_arcmin"], sent["exposure_s"]) == ("PN", 1.153, 30.0)
+    assert (sent["kind"], sent["kind_link"]["title"]) == (
         "Planetary nebula",
         "22.4 Further Evolution of Stars",
     )
     known, unknown = sent["stacks"]
     assert (known["telescope"], unknown["telescope"]) == ("Apertura 75Q", "")
-    assert (known["configurationKey"], known["camera"], known["focalLengthMm"]) == (
+    assert (known["configuration_key"], known["camera"], known["focal_length_mm"]) == (
         "ZWO ASI 533MM Pro@405mm",
         "ZWO ASI 533MM Pro",
         405.0,
     )
-    assert (known["filter"], known["framesStacked"], known["jobId"]) == ("Luminance", 12, "job-1")
-    assert known["createdAt"] == "2026-12-01T22:00:00+00:00"
-    assert unknown["createdAt"] is None
-    assert (unknown["configurationKey"], unknown["framesStacked"], unknown["jobId"]) == (
+    assert (known["filter"], known["frames_stacked"], known["job_id"]) == ("Luminance", 12, "job-1")
+    assert known["created_at"] == "2026-12-01T22:00:00+00:00"
+    assert unknown["created_at"] is None
+    assert (unknown["configuration_key"], unknown["frames_stacked"], unknown["job_id"]) == (
         "unknown setup",
         None,
         "",
     )
     (frame,) = sent["frames"]
-    assert (frame["path"], frame["filter"], frame["exposureS"]) == ("/f/a.fits", "Luminance", 30.0)
-    assert set(frame) == {"path", "filter", "exposureS"}
+    assert (frame["path"], frame["filter"], frame["exposure_s"]) == ("/f/a.fits", "Luminance", 30.0)
+    assert set(frame) == {"path", "filter", "exposure_s"}
 
 
 def test_the_app_gets_the_shape_the_screens_draw(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -100,7 +100,11 @@ def test_the_app_gets_the_shape_the_screens_draw(monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(Target, "_shape", TargetShape("M 57", "nebula", None, 1.4, 1.0, 60.0))
     sent = serialize_rpc_result(target_to_transfer(_target(), _EQUIPMENT))
-    assert (sent["majorAxisArcmin"], sent["minorAxisArcmin"], sent["positionAngleDeg"]) == (1.4, 1.0, 60.0)
+    assert (sent["major_axis_arcmin"], sent["minor_axis_arcmin"], sent["position_angle_deg"]) == (
+        1.4,
+        1.0,
+        60.0,
+    )
 
 
 def test_a_target_with_no_position_sends_empty_texts() -> None:

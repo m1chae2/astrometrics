@@ -348,6 +348,25 @@ def download_frames(
         return result
 
 
+def _store_night_results(context: ControlContext) -> None:
+    """Store what the new logs say about the finished nights.
+
+    The logs are in the library already, so a failure here is only logged: the
+    results are then worked out when they are first read.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the recorded data.
+    """
+    from wayfindinglib.observatory.performance.nights.performance_records import store_finished_nights
+
+    try:
+        store_finished_nights(context)
+    except (AstrometricsError, sqlite3.Error, OSError) as error:
+        logger.warning("The results of the finished nights were not stored: %s", error)
+
+
 def download_logs(context: ControlContext, dry_run: bool = False) -> LogDownloadResult:
     """Bring the guide and Ekos logs into the library's database.
 
@@ -371,4 +390,6 @@ def download_logs(context: ControlContext, dry_run: bool = False) -> LogDownload
     if dry_run:
         return LogDownloadResult.model_validate(tasks.sync_remote_logs(context, True))
     with registered_job(job_type="remote_sync", target_id="logs"):
-        return LogDownloadResult.model_validate(tasks.sync_remote_logs(context, False))
+        result = LogDownloadResult.model_validate(tasks.sync_remote_logs(context, False))
+        _store_night_results(context)
+        return result

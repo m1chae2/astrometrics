@@ -9,6 +9,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AstrometryOverlayObject, StackIdentificationState } from '../../services/astronomyService';
 
 const fetchStackIdentification = vi.fn();
+const NO_JOBS: never[] = [];
+vi.mock('../../context/AstrometricsContext', () => ({ useAstrometrics: () => ({ activeJobs: NO_JOBS }) }));
 vi.mock('../../services/astronomyService', () => ({
   fetchStackIdentification: (...args: unknown[]) => fetchStackIdentification(...args),
   startStackIdentification: vi.fn(),
@@ -19,14 +21,14 @@ vi.mock('../../utils/reportError', () => ({ reportError: vi.fn() }));
 import { useStackIdentification } from '../hooks/useStackIdentification';
 
 const OBJECT: AstrometryOverlayObject = {
-  name: 'NGC 7331', simbadId: 'NGC  7331', kind: 'galaxy', x: 44, y: 36, majorAxisPx: 30, minorAxisPx: 12,
-  angleDeg: 25, raDeg: 339.27, decDeg: 34.41, majorAxisArcmin: 10.5, minorAxisArcmin: 3.7,
-  shapeAssumed: false, members: [], referenceWidth: 70, referenceHeight: 60,
+  name: 'NGC 7331', simbad_id: 'NGC  7331', kind: 'galaxy', x: 44, y: 36, major_axis_px: 30, minor_axis_px: 12,
+  angle_deg: 25, ra_deg: 339.27, dec_deg: 34.41, major_axis_arcmin: 10.5, minor_axis_arcmin: 3.7,
+  shape_assumed: false, members: [], reference_width: 70, reference_height: 60,
 };
 
 /** Builds the backend's answer with the given identification. */
 function answer(identification: StackIdentificationState['identification']): StackIdentificationState {
-  return { running: false, jobId: null, progress: null, message: null, error: null, identification };
+  return { running: false, job_id: null, progress: null, message: null, error: null, identification };
 }
 
 /** Renders the hook inside a fresh query client. */
@@ -42,14 +44,14 @@ describe('useStackIdentification objects', () => {
 
   it('gives the objects of the answer', async () => {
     fetchStackIdentification.mockResolvedValue(
-      answer({ stars: [], namedCount: 0, photometryCount: 0, objects: [OBJECT] }));
+      answer({ stars: [], named_count: 0, photometry_count: 0, objects: [OBJECT] }));
     const { result } = renderIdentification(true);
     await waitFor(() => expect(result.current.isLoaded).toBe(true));
     expect(result.current.objects).toEqual([OBJECT]);
   });
 
   it('gives an empty list for an older stack and while the overlay is off', async () => {
-    fetchStackIdentification.mockResolvedValue(answer({ stars: [], namedCount: 0, photometryCount: 0 }));
+    fetchStackIdentification.mockResolvedValue(answer({ stars: [], named_count: 0, photometry_count: 0 }));
     const { result } = renderIdentification(true);
     await waitFor(() => expect(result.current.isLoaded).toBe(true));
     expect(result.current.objects).toEqual([]);

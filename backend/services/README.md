@@ -21,10 +21,11 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 ## How the parts work together
 
 - **Requests.** The [router](../routers/rpc_router.py) sends each request to one service. A service never imports the router or the container, the part that builds the services. So each one can be tested alone.
-- **Jobs.** Slow work runs as a job with progress and a log. The AI tools start the same jobs as the buttons of the app. Cancelling a job also stops the programs it started.
-- **Keeping the app quick.** Only a few slow requests run at once, so that quick ones are not held up. Equal requests share one answer.
-- **Preparing answers.** After a start, and when data changes in the night, the backend reads the slow parts of the likely next targets. This work has its own place in the queue and never delays a request of the user.
+- **Jobs.** Slow work runs as a job with progress and a log. The AI tools start the same jobs as the buttons of the app. Cancelling a job also stops the programs it started. One watcher reads the job list that all programs share. It tells every open window once when a job ends, and nothing else looks for that.
+- **Keeping the app quick.** Only a few slow requests run at once, so that quick ones are not held up.
+- **Preparing answers.** After a start, the backend reads the past nights and the plan before you ask. This work has its own place in the queue and never delays a request of the user.
 - **News.** After a change, the services tell every open window, which then reads its data again.
+- **Words and colors.** The backend picks the words and the color of a status, such as "Interrupts M 45" in red, and sends them with a fixed code. So the desktop app and the phone show the same.
 - **Alerts.** The backend decides when the user must act, such as when guiding is lost during pictures. It checks each time it reads the telescope, with or without an open window. The desktop app and the phone only show the alert. The list of alerts is always in the system state and is empty when all is well. It is null only until the telescope was read once after a start; null means change nothing.
 - **Observing session.** The backend works out the state of tonight's session and which of Start, Pause, Next target, Stop and Park are on, so the desktop app and a phone show the same. While a session runs, every other telescope and camera command is refused. Park and Stop are never refused.
 - **Suggestions.** New measurements lead to new suggested observations. Many changes in a row give only one or two updates.

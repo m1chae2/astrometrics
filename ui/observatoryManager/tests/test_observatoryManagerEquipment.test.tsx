@@ -19,7 +19,7 @@ vi.mock('../../common/components/IngestFramesModal', () => ({ IngestFramesModal:
 vi.mock('../../common/hooks/useIngestionManager', () => ({ useIngestionManager: () => ({ isActive: false }) }));
 vi.mock('../IndiStatusPanel', () => ({ IndiStatusPanel: () => <div>Devices</div> }));
 vi.mock('../../common/hooks/useTelescopeStatus', () => ({
-    useTelescopeStatus: () => ({ trackingStatus: 'Idle', telemetry: { alignmentAttempts: [] } }),
+    useTelescopeStatus: () => ({ tracking_status: 'Idle', telemetry: { alignment_attempts: [] } }),
 }));
 vi.mock('../../common/context/AstrometricsContext', () => ({ useAstrometrics: () => ({ connected: true, activeJobs: [] }) }));
 vi.mock('../../common/utils/appBootReadiness', () => ({ useReportModeReady: () => undefined }));
@@ -27,7 +27,7 @@ vi.mock('../../common/utils/appBootReadiness', () => ({ useReportModeReady: () =
 import { findCamera } from '../calibration/CameraNoise';
 import { CalibrationLibraryPanel, formatExposure } from '../calibration/CalibrationLibraryPanel';
 
-const cameras = [{ name: 'ZWO ASI533MM Pro', pixelSizeUm: 3.76, sensorWidthPx: 3008, sensorHeightPx: 3008 }];
+const cameras = [{ name: 'ZWO ASI533MM Pro', pixel_size_um: 3.76, sensor_width_px: 3008, sensor_height_px: 3008, aliases: [], sensor_noise: [] }];
 const libraryReply = {
     detail: 'counts',
     darks: [
@@ -57,11 +57,11 @@ function renderWithQuery(ui: React.ReactElement) {
 async function answer(method: string): Promise<unknown> {
     if (method === 'observatory:get_equipment_configuration') {
         return {
-            telescope: { name: 'Scope', focalLengthMm: 400, focalRatio: 5 },
+            telescope: { name: 'Scope', focal_length_mm: 400, focal_ratio: 5 },
             camera: cameras[0],
-            plateScaleArcsecPerPx: 1.94,
-            fovWidthDeg: 1.6,
-            fovHeightDeg: 1.6,
+            plate_scale_arcsec_per_px: 1.94,
+            fov_width_deg: 1.6,
+            fov_height_deg: 1.6,
         };
     }
     if (method === 'observatory:list_cameras') return cameras;
@@ -81,14 +81,14 @@ describe('the Noise table', () => {
         ...cameras[0],
         name: 'ZWO ASI533',
         aliases: ['ZWO ASI533MM Pro'],
-        sensorNoise: [{
-            cameraName: 'ZWO ASI533',
+        sensor_noise: [{
+            camera_name: 'ZWO ASI533',
             gain: 0,
             offset: 10,
             binning: '1x1',
-            temperatureC: -10,
-            gainEPerAdu: { value: 0.783, status: 'measured', kind: 'measured', source: 'flat pairs' },
-            readNoise: { value: 3.8, status: 'design_estimate', kind: 'datasheet', source: 'datasheet' },
+            temperature_c: -10,
+            gain_e_per_adu: { value: 0.783, status: 'measured', kind: 'measured', source: 'flat pairs' },
+            read_noise: { value: 3.8, status: 'design_estimate', kind: 'datasheet', source: 'datasheet' },
             status: 'partly_measured',
         }],
     }] as unknown as React.ComponentProps<typeof CalibrationLibraryPanel>['cameras'];
@@ -131,7 +131,7 @@ describe('the Noise table', () => {
     /** Measuring never saves. Save writes the result, reads the cameras again and closes the window. */
     it('measures first and saves only on Save', async () => {
         callBackendMock.mockImplementation(async (method: string, params: { save: boolean }) => (method === 'calibration:query' ? libraryReply : {
-            status: MeasurementStatus.MEASURED, cameraId: 'ZWO ASI533', gain: 100, offset: 10, binning: '1', gainEPerAdu: 0.9, readNoiseE: 1.6, saved: params.save,
+            status: MeasurementStatus.MEASURED, camera_id: 'ZWO ASI533', gain: 100, offset: 10, binning: '1', gain_e_per_adu: 0.9, read_noise_e: 1.6, saved: params.save,
         }));
         const measureCalls = () => callBackendMock.mock.calls.filter(([method]) => method === 'calibration:measure_sensor_noise').map(([, params]) => params);
         const reload = vi.fn();

@@ -63,8 +63,8 @@ export function formatNightLabel(nightStart: Date): string {
  * @returns {boolean} True when the job was created since the current night began.
  */
 export function isFromCurrentNight(job: ProcessingJob, now: Date): boolean {
-    if (!job.createdAt) return false;
-    const createdTime = new Date(job.createdAt).getTime();
+    if (!job.created_at) return false;
+    const createdTime = new Date(job.created_at).getTime();
     if (Number.isNaN(createdTime)) return false;
     return createdTime >= getNightStart(now).getTime();
 }
@@ -79,8 +79,8 @@ export function isFromCurrentNight(job: ProcessingJob, now: Date): boolean {
 export function groupJobsByNight(jobs: ProcessingJob[]): JobNight[] {
     const nightsByKey = new Map<string, JobNight & { startTime: number }>();
     for (const job of jobs) {
-        if (!job.createdAt) continue;
-        const created = new Date(job.createdAt);
+        if (!job.created_at) continue;
+        const created = new Date(job.created_at);
         if (Number.isNaN(created.getTime())) continue;
         const nightStart = getNightStart(created);
         const nightKey = toLocalIsoTime(nightStart).slice(0, 10);
@@ -96,7 +96,7 @@ export function groupJobsByNight(jobs: ProcessingJob[]): JobNight[] {
         nightKey,
         label,
         jobs: [...nightJobs].sort(
-            (a, b) => new Date(b.createdAt as string).getTime() - new Date(a.createdAt as string).getTime()
+            (a, b) => new Date(b.created_at as string).getTime() - new Date(a.created_at as string).getTime()
         ),
     }));
 }

@@ -29,6 +29,7 @@ from astrometricslib.foundation.paths import (
     resolve_mounted_path,
     state_directory,
 )
+from astrometricslib.foundation.unsaved_run import unsaved_run_configuration
 from astrometricslib.models.observatory_configuration import Camera, GuideScope, Telescope
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
@@ -535,9 +536,14 @@ def get_configuration() -> AppConfiguration:
     Returns
     -------
     configuration : `AppConfiguration`
-        The process-wide singleton configuration instance.
+        The process-wide singleton configuration instance. Inside a run made
+        with ``save=False``, the settings of that run, whose library is a
+        temporary copy (see `astrometricslib.foundation.unsaved_run`).
     """
     global _instance
+    unsaved = unsaved_run_configuration()
+    if unsaved is not None:
+        return unsaved
     if _instance is None:
         _instance = AppConfiguration()
     return _instance

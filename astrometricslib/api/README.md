@@ -23,7 +23,7 @@ One object, `Astrometrics`, opens the library and holds the parts. They all shar
 
 ## What to know
 
-- Every pipeline run records a job, whoever starts it, and saves its own results. A run whose input has not changed is skipped.
+- Every pipeline run records a job, whoever starts it, and saves its own results. With `save=False` it leaves the library as it was and gives a temporary stack instead. A run whose input has not changed is skipped.
 - Photometry and spectroscopy need a stack that has been through astrometry. They do not start it themselves.
 - Reading and measuring change nothing in the library, unless the name of the call says that it records.
 - A pixel position counts from 1, as in FITS files. The table of stars detected in a stack is the exception and counts from 0.

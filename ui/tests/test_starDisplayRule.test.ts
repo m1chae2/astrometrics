@@ -25,14 +25,14 @@ const WIDE_FOV_DEG = 90;
 const NARROW_FOV_DEG = 2;
 
 /** A real catalog magnitude, as the library marks it. */
-const catalog = (magnitude: number) => ({ magnitude, hasCatalogMagnitude: true });
+const catalog = (magnitude: number) => ({ magnitude, has_catalog_magnitude: true });
 /** A magnitude the library says is not a catalog one (missing, 0 or instrumental). */
-const notCatalog = (magnitude?: number) => ({ magnitude, hasCatalogMagnitude: false });
+const notCatalog = (magnitude?: number) => ({ magnitude, has_catalog_magnitude: false });
 
-const localStar = (source: { magnitude?: number; hasCatalogMagnitude?: boolean }) =>
+const localStar = (source: { magnitude?: number; has_catalog_magnitude?: boolean }) =>
   ({ ra: 10, dec: 10, type: 'star', ...source }) as Parameters<typeof isDisplayableStar>[0];
 
-const isShownLocally = (source: { magnitude?: number; hasCatalogMagnitude?: boolean }, fovDegrees: number) =>
+const isShownLocally = (source: { magnitude?: number; has_catalog_magnitude?: boolean }, fovDegrees: number) =>
   isDisplayableStar(localStar(source), true, true, computeLimitingMagnitude(fovDegrees), fovDegrees);
 
 describe('formatCatalogMagnitude', () => {
@@ -80,7 +80,7 @@ describe('isDisplayableStar for the user\'s own stars', () => {
 
 describe('isDisplayableStar for the online background sky', () => {
   it('is unaffected by the FOV rule for stars without a magnitude', () => {
-    const hipparcosStar = { ra: 10, dec: 10, type: 'star', catalogSource: 'hipparcos' } as Parameters<
+    const hipparcosStar = { ra: 10, dec: 10, type: 'star', catalog_source: 'hipparcos' } as Parameters<
       typeof isDisplayableStar
     >[0];
     expect(isDisplayableStar(hipparcosStar, true, false, computeLimitingMagnitude(WIDE_FOV_DEG), WIDE_FOV_DEG)).toBe(
@@ -89,7 +89,7 @@ describe('isDisplayableStar for the online background sky', () => {
   });
 
   it('follows showStars, not showMyStars', () => {
-    const deepStar = { ra: 10, dec: 10, type: 'star', catalogSource: 'deep_stars', ...catalog(5) } as Parameters<
+    const deepStar = { ra: 10, dec: 10, type: 'star', catalog_source: 'deep_stars', ...catalog(5) } as Parameters<
       typeof isDisplayableStar
     >[0];
     const limit = computeLimitingMagnitude(WIDE_FOV_DEG);

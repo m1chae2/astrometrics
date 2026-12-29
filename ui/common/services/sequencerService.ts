@@ -9,8 +9,8 @@ import { askAboutSun, startNeeds, type SunNeeds } from '../utils/sunQuestion';
 
 /** What the backend says a Start would need confirmed. A backend that does not say sends none. */
 export interface StartQuestions {
-    startNeedsDaylight?: boolean;
-    startNeedsSolarFilter?: boolean;
+    start_needs_daylight?: boolean;
+    start_needs_solar_filter?: boolean;
 }
 
 /**
@@ -22,7 +22,7 @@ export interface StartQuestions {
 export async function beginImagingSession(questions?: StartQuestions | null): Promise<void> {
     const given: { in_daylight?: boolean; solar_filter_attached?: boolean } = {};
     let needs: SunNeeds = {
-        daylight: !!questions?.startNeedsDaylight, solarFilter: !!questions?.startNeedsSolarFilter,
+        daylight: !!questions?.start_needs_daylight, solarFilter: !!questions?.start_needs_solar_filter,
     };
     for (;;) {
         if (needs.daylight || needs.solarFilter) {

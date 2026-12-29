@@ -25,7 +25,7 @@ export const STAR_FILTER_CLASSES = [
 
 /** The toggle chips before Galaxies. `key` is the filter the chip sets; `countKey` is the count it shows (the Stars chip shows the detected stars, but filters the measured ones). */
 const TOGGLE_CHIPS = [
-  { key: 'measured', countKey: 'detectedStars', label: 'Stars' },
+  { key: 'measured', countKey: 'detected_stars', label: 'Stars' },
   { key: 'variable', countKey: 'variable', label: 'Variable' },
   { key: 'emission', countKey: 'emission', label: 'Emission' },
 ] as const;

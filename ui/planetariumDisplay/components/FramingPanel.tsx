@@ -86,7 +86,7 @@ export const FramingPanel: React.FC<FramingPanelProps> = ({ targetName, libraryI
   const outlines = useMemo<FramingPanelCorners[]>(
     () => panels.map((panel) => ({
       name: panel.panel_id,
-      corners: (panel.corners ?? []).map((corner) => ({ raDeg: corner.ra_deg, decDeg: corner.dec_deg })),
+      corners: (panel.corners ?? []).map((corner) => ({ ra_deg: corner.ra_deg, dec_deg: corner.dec_deg })),
     })),
     [panels],
   );
@@ -108,9 +108,9 @@ export const FramingPanel: React.FC<FramingPanelProps> = ({ targetName, libraryI
   const handleSend = (): void => {
     if (sendBlockedReason !== null || center === null) return;
     void sendFraming({
-      centerRaDeg: center.ra,
-      centerDecDeg: center.dec,
-      rotationDeg,
+      center_ra_deg: center.ra,
+      center_dec_deg: center.dec,
+      rotation_deg: rotationDeg,
       panels,
     });
   };

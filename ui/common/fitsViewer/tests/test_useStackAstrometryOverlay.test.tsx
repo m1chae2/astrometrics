@@ -11,20 +11,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStackAstrometryOverlay } from '../hooks/useStackAstrometryOverlay';
 
 const callBackendMock = vi.fn();
+const NO_JOBS: never[] = [];
+vi.mock('../../context/AstrometricsContext', () => ({ useAstrometrics: () => ({ activeJobs: NO_JOBS }) }));
 vi.mock('../../services/backendApi', () => ({
   callBackend: async (...args: unknown[]) => callBackendMock(...args),
 }));
 vi.mock('../../services/imaging/stackReviewService', () => ({ fetchJob: async () => ({ id: 'j1', status: 'started' }) }));
 
 const STARS = [
-  { id: 'd0', name: 'V* XY Peg', x: 1, y: 1, libraryId: 'Gaia DR3 1', hasPhotometry: true, matchKind: 'matched' as const },
-  { id: 'd1', name: 'HD 214181', x: 2, y: 2, libraryId: 'Gaia DR3 2', hasPhotometry: false, matchKind: 'matched' as const },
+  { id: 'd0', name: 'V* XY Peg', x: 1, y: 1, library_id: 'Gaia DR3 1', has_photometry: true, match_kind: 'matched' as const },
+  { id: 'd1', name: 'HD 214181', x: 2, y: 2, library_id: 'Gaia DR3 2', has_photometry: false, match_kind: 'matched' as const },
 ];
 const NAMED = {
-  running: false, jobId: null, progress: null, message: null, error: null,
-  identification: { stars: STARS, namedCount: 2, photometryCount: 1, notes: [] },
+  running: false, job_id: null, progress: null, message: null, error: null,
+  identification: { stars: STARS, named_count: 2, photometry_count: 1, notes: [] },
 };
-const NONE = { running: false, jobId: null, progress: null, message: null, error: null, identification: null };
+const NONE = { running: false, job_id: null, progress: null, message: null, error: null, identification: null };
 
 /** Wraps a hook in a fresh query client. */
 function wrapper({ children }: { children: React.ReactNode }) {
@@ -38,7 +40,7 @@ describe('useStackAstrometryOverlay', () => {
     callBackendMock.mockResolvedValue(NAMED);
     const { result } = renderHook(() => useStackAstrometryOverlay('M 81', '/stack.fits', true), { wrapper });
     await waitFor(() => expect(result.current.stars).toHaveLength(2));
-    expect(result.current.stars.map((star) => star.hasPhotometry)).toEqual([true, false]);
+    expect(result.current.stars.map((star) => star.has_photometry)).toEqual([true, false]);
     expect(result.current.countText).toBe('2 named stars, 1 with photometry');
     expect(result.current.isLoading).toBe(false);
     expect(callBackendMock).not.toHaveBeenCalledWith('astronomy:list', expect.anything());
@@ -54,7 +56,7 @@ describe('useStackAstrometryOverlay', () => {
 
   it('starts the naming job on the first click when the stack has no names', async () => {
     callBackendMock.mockImplementation(async (method: string) => (
-      method === 'analysis:identify_stack' ? { status: 'started', jobId: 'j1' } : NONE
+      method === 'analysis:identify_stack' ? { status: 'started', job_id: 'j1' } : NONE
     ));
     const { result, rerender } = renderHook(
       ({ enabled }) => useStackAstrometryOverlay('M 81', '/stack.fits', enabled),
@@ -96,7 +98,7 @@ describe('useStackAstrometryOverlay', () => {
   it('reports a stack with no plate solution as a status and draws nothing', async () => {
     callBackendMock.mockResolvedValue({
       ...NONE,
-      identification: { stars: [], namedCount: 0, photometryCount: 0, notes: [], noPlateSolution: true },
+      identification: { stars: [], named_count: 0, photometry_count: 0, notes: [], no_plate_solution: true },
     });
     const { result } = renderHook(() => useStackAstrometryOverlay('M 81', '/stack.fits', true), { wrapper });
     await waitFor(() => expect(result.current.noPlateSolution).toBe(true));

@@ -21,7 +21,8 @@ Rules the models enforce:
 * The confidence of a statement comes from the status label of the
   rule behind it.
 
-Statements are recomputed on each read and never stored.
+Statements are never stored on their own. Those about a finished night are
+stored with its results, and worked out again when what they rest on changes.
 """
 
 from datetime import datetime

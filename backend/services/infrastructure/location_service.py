@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from astrometricslib.drivers import network_is_offline
+from backend.rpc_answers import CanLocate, Located
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +77,7 @@ class LocationService:
         self._ask_computer = ask_computer
         self._is_offline = is_offline
 
-    def is_available(self) -> dict[str, Any]:
+    def is_available(self) -> CanLocate:
         """Say whether a position can be asked for, and if not, why.
 
         It asks for no position. It only looks whether the computer has the
@@ -96,7 +97,7 @@ class LocationService:
             return {"available": False, "reason": "offline"}
         return {"available": True, "reason": None}
 
-    def locate(self) -> dict[str, Any]:
+    def locate(self) -> Located:
         """Find the position now.
 
         Returns
@@ -111,7 +112,9 @@ class LocationService:
         accuracy = answer.get("accuracy_m")
         if not isinstance(accuracy, int | float) or not accuracy <= WORST_ACCURACY_M:
             return {"found": False}
-        return {
-            "found": True,
-            **{key: answer[key] for key in ("latitude", "longitude", "elevation") if key in answer},
-        }
+        found: Located = {"found": True}
+        if "latitude" in answer and "longitude" in answer:
+            found["latitude"], found["longitude"] = answer["latitude"], answer["longitude"]
+        if "elevation" in answer:
+            found["elevation"] = answer["elevation"]
+        return found

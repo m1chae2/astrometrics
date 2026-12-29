@@ -23,7 +23,7 @@ import { AddTargetBox } from './AddTargetBox';
 import { Reveal } from '../common/components/Reveal';
 import { formatTimeLeft, formatTotalTime } from './ImagingCard';
 import {
-    capturedFramesText, hasExposures, isPlanFixed, setTimeText, statusDisplay, targetKey,
+    capturedFramesText, chipText, hasExposures, setTimeText, targetKey,
 } from './observationModel';
 import type { ObservableFields } from '../common/utils/observableText';
 import { ExposureTable } from './ExposureTable';
@@ -373,7 +373,6 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
 }) => {
     const detailsId = useId();
     const suggestion = observation.status === 'suggested' ? observation.suggestion : null;
-    const shownStatus = statusDisplay(observation);
     // An open one shows the time left, as a queue card does, else the plan's exposures; a past night
     // shows what was taken.
     const leftSeconds = tabId === 'open' ? observation.remaining?.time_s : undefined;
@@ -381,12 +380,9 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
     let totalTime = exposureSeconds ? formatTotalTime(exposureSeconds) : null;
     if (leftSeconds !== undefined) totalTime = formatTimeLeft(leftSeconds);
     // On the Complete tab only the exception gets a label. A suggestion is marked by its arrow and X.
-    // A planned one needs no chip.
-    // Missing calibration frames matter only for one that is still to be taken.
-    const missing = tabId === 'open' && !suggestion ? observation.calibration_label : null;
-    const hasLabel = tabId === 'open'
-        ? !suggestion && (!!missing || shownStatus.word !== 'Planned')
-        : observation.status === 'incomplete';
+    // An empty plan says so in the column of the time.
+    const isWorthAChip = tabId === 'open' ? observation.chip?.code !== 'no_exposures' : observation.status === 'incomplete';
+    const chip = !suggestion && isWorthAChip ? observation.chip : null;
     const isEmptyPlan = tabId === 'open' && !hasExposures(observation);
     const canAdd = tabId === 'open' && !!onAddToTonight;
     const framesText = tabId === 'complete' && observation.captured ? capturedFramesText(observation.captured) : null;
@@ -398,15 +394,12 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
     const title = night ? `${observation.target_id}, ${night}` : observation.target_id;
     const accessibleName = suggestion
         ? [title, 'suggested', ...spokenState].filter(Boolean).join(', ')
-        : [title, shownStatus.word.toLowerCase(), ...spokenState].filter(Boolean).join(', ');
-    // The words of the queue cards, short enough for the chip's column.
-    const missingWord = missing?.replace('darks or flats', 'darks/flats');
-    const statusWord = shownStatus.word.replace('Waiting for download', 'Not downloaded');
+        : [title, chip ? chipText(chip).toLowerCase() : observation.status, ...spokenState].filter(Boolean).join(', ');
     /** Forgets the focused card only when focus goes to another element. */
     const handleBlur = (event: React.FocusEvent) => {
         if (event.relatedTarget) onBlurCard();
     };
-    const isFixedPlan = isPlanFixed(observation);
+    const isFixedPlan = observation.is_plan_fixed;
     /** The arrow of every row, and the button that removes one that is still to be taken. */
     const tools = (
         <span className="observation-row__tools">
@@ -447,8 +440,7 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
                         <span className="observation-row__time observation-row__total">{shownTime}</span>
                         <span className="observation-row__label">
                             {suggestion && <StatusChip status="info" label="Suggested" hideIcon />}
-                            {missingWord && <StatusChip status="warning" label={missingWord} />}
-                            {hasLabel && !missing && <StatusChip status={shownStatus.status} label={statusWord} />}
+                            {chip && <StatusChip status={chip.tone} label={chipText(chip)} />}
                         </span>
                     </span>
                 )}

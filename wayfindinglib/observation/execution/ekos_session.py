@@ -1740,7 +1740,7 @@ def skip_target(context: ControlContext) -> None:
         if near_sun:
             raise ConflictError(
                 "The next target is at or near the Sun. Stop, then start again with the solar filter.",
-                details={"solarFilter": True, "nearSun": near_sun},
+                details={"solar_filter": True, "near_sun": near_sun},
             )
     keep_counts(context, night)
     if not keep:

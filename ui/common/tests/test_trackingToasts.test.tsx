@@ -27,10 +27,10 @@ import { useTelescopeStatus } from '../hooks/useTelescopeStatus';
  * @param statuses - The tracking texts, in the order the mount reports them.
  */
 function reportStatuses(useHook: () => unknown, ...statuses: string[]): void {
-    currentTelescope = { connectionStatus: 'Connected', trackingStatus: statuses[0] };
+    currentTelescope = { connection_status: 'Connected', tracking_status: statuses[0] };
     const { rerender } = renderHook(useHook);
     for (const status of statuses.slice(1)) {
-        currentTelescope = { connectionStatus: 'Connected', trackingStatus: status };
+        currentTelescope = { connection_status: 'Connected', tracking_status: status };
         rerender();
     }
 }
@@ -49,7 +49,7 @@ describe('telescope transition toasts', () => {
 
     /** It still reports the data. */
     it('useTelescopeStatus still reports the tracking status', () => {
-        currentTelescope = { connectionStatus: 'Connected', trackingStatus: 'Tracking' };
+        currentTelescope = { connection_status: 'Connected', tracking_status: 'Tracking' };
         const { result } = renderHook(() => useTelescopeStatus());
         expect(result.current.trackingStatus).toBe('Tracking');
         expect(result.current.telescopeConnection).toBe(true);

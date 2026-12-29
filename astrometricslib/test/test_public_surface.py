@@ -840,16 +840,32 @@ def test_there_is_no_spectral_variation_stage() -> None:
 
 
 def test_enhancement_run_needs_a_stack() -> None:
-    """`processing.enhancement.run(stack, settings=None, *, force)`."""
+    """`processing.enhancement.run(stack, settings=None, *, force, save)`."""
     import inspect
 
     from astrometricslib.api._processing_preview import EnhancementPipeline
 
     parameters = inspect.signature(EnhancementPipeline.run).parameters
-    assert list(parameters) == ["self", "stack", "settings", "force"]
+    assert list(parameters) == ["self", "stack", "settings", "force", "save"]
     assert parameters["stack"].default is inspect.Parameter.empty
     assert parameters["settings"].default is None
     assert parameters["force"].kind is inspect.Parameter.KEYWORD_ONLY
+
+
+def test_every_pipeline_can_run_without_saving() -> None:
+    """`run` of all six pipelines takes ``save``, which is on by default."""
+    import inspect
+
+    from astrometricslib import Astrometrics
+
+    processing = Astrometrics().processing
+    pipelines = [value for name, value in vars(processing).items() if not name.startswith("_")]
+    assert len(pipelines) == 6
+    for pipeline in pipelines:
+        save = inspect.signature(pipeline.run).parameters["save"]
+        assert save.kind is inspect.Parameter.KEYWORD_ONLY
+        assert save.default is True
+        assert "save=False" in inspect.getdoc(pipeline.run)
 
 
 def test_target_stacks_hold_every_stack_with_its_filter() -> None:

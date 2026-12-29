@@ -74,7 +74,7 @@ def test_a_connected_phone_gets_the_file_through_gsconnect(
 
     result = phone_share.send_file_to_phone(str(picture))
 
-    assert result == {"method": "gsconnect", "device": "Pixel 9"}
+    assert result == "Pixel 9"
     send_command = run.call_args.args[0]
     assert "org.gtk.Actions.Activate" in send_command
     assert "shareFile" in send_command

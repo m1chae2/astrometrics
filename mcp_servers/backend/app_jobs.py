@@ -165,7 +165,7 @@ async def tool_processing_stacking_run(
     -------
     reply : `Any`
         The backend's ``processing:stack`` answer: ``status`` (``started``
-        or ``already_running``), ``jobId`` and ``logFile``. A started job's
+        or ``already_running``), ``job_id`` and ``log_file``. A started job's
         reply says how to follow it.
     """
     parameters = _without_empty({
@@ -302,10 +302,10 @@ async def _target_stacks(target: str) -> str:
     for stack in record.get("stacks") or []:
         if not isinstance(stack, dict):
             continue
-        path = _first_text(stack.get("stacked_image"), stack.get("stackedImage"))
+        path = _first_text(stack.get("stacked_image"), stack.get("stacked_image"))
         if path:
             setup = (
-                _first_text(stack.get("configuration_key"), stack.get("configurationKey")) or "unknown setup"
+                _first_text(stack.get("configuration_key"), stack.get("configuration_key")) or "unknown setup"
             )
             lines.append(f"{setup}, filter {stack.get('filter', 'unknown')}: {path}")
     return "; ".join(lines) or f"{target!r} has no stacks. Stack it first."
@@ -334,7 +334,7 @@ async def _start_analysis(
     -------
     reply : `Any`
         The backend's ``analysis:analyze_image`` answer (``status``
-        ``started`` or ``already_running``, ``jobId``, ``logFile``,
+        ``started`` or ``already_running``, ``job_id``, ``log_file``,
         ``stages`` and, for a chosen stack, ``configuration``), with how to
         follow it.
     """

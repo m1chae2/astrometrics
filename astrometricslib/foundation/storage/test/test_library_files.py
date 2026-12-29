@@ -299,6 +299,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("pipelines/shared/image_conversions.py", "_draw_png_picture"): "picture into a memory buffer",
     ("pipelines/shared/image_conversions.py", "_render_piece"): "picture into a memory buffer",
     ("pipelines/astrometry/processing/detections.py", "_prune_cache"): "scratch cache of star lists",
+    ("pipelines/shared/unsaved_library.py", "*"): "the temporary library of a run with save=False",
     ("pipelines/stacking/noise_curve.py", "measure_target_noise_curve"): "makes the Siril work folder",
     ("pipelines/stacking/processing/spectral_frame_alignment.py", "align_calibrated_frames"): "work folder",
     ("pipelines/stacking/stack_runner.py", "_line_up_spectral_groups"): "scratch copies of group stacks",

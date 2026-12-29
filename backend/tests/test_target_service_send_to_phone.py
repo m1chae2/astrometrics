@@ -56,7 +56,7 @@ def _sent(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     sent : `MagicMock`
         The mock that stands in for `send_file_to_phone`.
     """
-    sent = MagicMock(return_value=PHONE_REPLY)
+    sent = MagicMock(return_value=PHONE_REPLY["device"])
     monkeypatch.setattr(target_service, "send_file_to_phone", sent)
     return sent
 

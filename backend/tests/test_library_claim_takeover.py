@@ -104,7 +104,7 @@ def test_a_service_built_read_only_writes_after_the_claim_is_taken(
     startup.check_library_claim(started_work)
     assert container.library_claim.read_only
     started_work.assert_not_called()
-    assert container.astrometrics_service.get_state()["library"]["readOnly"] is True
+    assert container.astrometrics_service.get_state()["library"]["read_only"] is True
 
     end_holder(holder)
     startup.check_library_claim(started_work)
@@ -114,7 +114,7 @@ def test_a_service_built_read_only_writes_after_the_claim_is_taken(
     assert container.job_repository is job_repository
     assert job_repository.read_only is False
     assert container.library_claim.read_only is False
-    assert container.astrometrics_service.get_state()["library"]["readOnly"] is False
+    assert container.astrometrics_service.get_state()["library"]["read_only"] is False
     rpc_router._refuse_library_write_if_read_only("target:create")
     assert ("jobs", "library:claimed") in announcements
 
@@ -141,6 +141,6 @@ def test_the_claim_is_not_lost_when_the_start_up_work_fails(
 
     startup.check_library_claim(fail)
 
-    assert container.astrometrics_service.get_state()["library"]["readOnly"] is False
+    assert container.astrometrics_service.get_state()["library"]["read_only"] is False
     assert container.job_repository.read_only is False
     assert container.job_service.create_job("TARGET", "stacking").id

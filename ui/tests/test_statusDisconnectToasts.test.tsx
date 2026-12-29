@@ -42,8 +42,8 @@ describe('telescope connection toasts', () => {
     appReady = true;
     restarting = true;
     await feed([
-      { connectionStatus: 'Connected', trackingStatus: 'Tracking' },
-      { connectionStatus: 'Disconnected', trackingStatus: 'Not Tracking' },
+      { connection_status: 'Connected', tracking_status: 'Tracking' },
+      { connection_status: 'Disconnected', tracking_status: 'Not Tracking' },
     ]);
     expect(emitToast).not.toHaveBeenCalled();
   });
@@ -51,8 +51,8 @@ describe('telescope connection toasts', () => {
   /** Starting with the telescope offline shows nothing. */
   it('shows no toast when the app starts with the telescope offline', async () => {
     await feed([
-      { connectionStatus: 'Disconnected', trackingStatus: 'Not Tracking' },
-      { connectionStatus: 'Disconnected', trackingStatus: 'Not Tracking' },
+      { connection_status: 'Disconnected', tracking_status: 'Not Tracking' },
+      { connection_status: 'Disconnected', tracking_status: 'Not Tracking' },
     ]);
     expect(emitToast).not.toHaveBeenCalled();
   });
@@ -61,8 +61,8 @@ describe('telescope connection toasts', () => {
   it('shows no toast when an idle telescope disconnects', async () => {
     appReady = true;
     await feed([
-      { connectionStatus: 'Connected', trackingStatus: 'Not Tracking' },
-      { connectionStatus: 'Disconnected', trackingStatus: 'Not Tracking' },
+      { connection_status: 'Connected', tracking_status: 'Not Tracking' },
+      { connection_status: 'Disconnected', tracking_status: 'Not Tracking' },
     ]);
     expect(emitToast).not.toHaveBeenCalled();
   });
@@ -70,8 +70,8 @@ describe('telescope connection toasts', () => {
   /** A drop during start-up is never news, even when the telescope was tracking. */
   it('shows no toast for a disconnect before the app is ready', async () => {
     await feed([
-      { connectionStatus: 'Connected', trackingStatus: 'Tracking' },
-      { connectionStatus: 'Disconnected', trackingStatus: 'Not Tracking' },
+      { connection_status: 'Connected', tracking_status: 'Tracking' },
+      { connection_status: 'Disconnected', tracking_status: 'Not Tracking' },
     ]);
     expect(emitToast).not.toHaveBeenCalledWith(expect.stringContaining('disconnected'), expect.anything(), expect.anything(), expect.anything());
   });
@@ -80,8 +80,8 @@ describe('telescope connection toasts', () => {
   it('warns when a tracking telescope disconnects during a night', async () => {
     appReady = true;
     await feed([
-      { connectionStatus: 'Connected', trackingStatus: 'Tracking' },
-      { connectionStatus: 'Disconnected', trackingStatus: 'Not Tracking' },
+      { connection_status: 'Connected', tracking_status: 'Tracking' },
+      { connection_status: 'Disconnected', tracking_status: 'Not Tracking' },
     ]);
     expect(emitToast).toHaveBeenCalledWith(
       'Telescope disconnected while tracking', 'warning', 'telescope', { notify: true }

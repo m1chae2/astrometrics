@@ -109,8 +109,8 @@ vi.mock('../hooks/useStackPictures', () => ({
   useStackPictures: () => ({
     showImages: false, setShowImages: vi.fn(), opacity: 0.8, setOpacity: vi.fn(),
     pictures: [
-      { targetId: 'M 31', picturePath: '/m31.png', width: 1, height: 1, gridSize: 2, grid: [] },
-      { targetId: 'M 81', picturePath: '/m81.png', width: 1, height: 1, gridSize: 2, grid: [] },
+      { target_id: 'M 31', picture_path: '/m31.png', width: 1, height: 1, grid_size: 2, grid: [] },
+      { target_id: 'M 81', picture_path: '/m81.png', width: 1, height: 1, grid_size: 2, grid: [] },
     ],
     getDrawable: () => null, loadedVersion: 0,
   }),
@@ -242,7 +242,7 @@ describe('Planetarium drill-in column', () => {
       items: [{ id: 'M 81', value: 'M 81', label: 'M 81' }],
       filterPanel: {
         catalogOptions: ['All Targets', 'Messier Catalog'], selectedCatalog: 'Messier Catalog', onCatalogChange,
-        cameras: [{ name: 'ZWO ASI533MM Pro', targetCount: 4 }], selectedCamera: 'All Cameras', onCameraChange,
+        cameras: [{ name: 'ZWO ASI533MM Pro', target_count: 4 }], selectedCamera: 'All Cameras', onCameraChange,
         sort: 'A–Z', onSortChange,
       },
     };
@@ -280,7 +280,7 @@ describe('Planetarium drill-in column', () => {
     };
     renderPlanetarium();
     await waitFor(() => expect(mapProps.current.targets.map((target: { id: string }) => target.id)).toEqual(['M 81', 'NGC 7000']));
-    expect(mapProps.current.stackPictures.pictures.map((picture: { targetId: string }) => picture.targetId)).toEqual(['M 81']);
+    expect(mapProps.current.stackPictures.pictures.map((picture: { target_id: string }) => picture.target_id)).toEqual(['M 81']);
   });
 
   /** With no filter on, every target and picture reaches the sky. */
@@ -295,7 +295,7 @@ describe('Planetarium drill-in column', () => {
     renderPlanetarium();
     act(() => {
       postHandoff('Planetarium', 'locateStar', {
-        id: 'Albireo', name: 'Albireo', ra: 292.68, dec: 27.96, hasSpectra: true, hasPhotometry: false,
+        id: 'Albireo', name: 'Albireo', ra: 292.68, dec: 27.96, has_spectra: true, has_photometry: false,
         type: 'star', targetId: 'M 81',
       });
     });
@@ -307,14 +307,14 @@ describe('Planetarium drill-in column', () => {
   /** However a star arrives, the column shows a list that holds it: its own target's, or the targets with none marked. */
   describe('a star chosen elsewhere', () => {
     const albireo = {
-      id: 'Albireo', name: 'Albireo', ra: 292.68, dec: 27.96, hasSpectra: true, hasPhotometry: false, type: 'star',
+      id: 'Albireo', name: 'Albireo', ra: 292.68, dec: 27.96, has_spectra: true, has_photometry: false, type: 'star',
     };
     /**
      * Says which targets the library holds the star in.
      * @param targetIds The targets.
      */
     const belongsTo = (targetIds: string[]) => callBackendMock.mockImplementation(async (method: string) => (
-      method === 'astronomy:get' ? { id: 'Albireo', targetIds } : null
+      method === 'astronomy:get' ? { id: 'Albireo', target_ids: targetIds } : null
     ));
 
     it.each([

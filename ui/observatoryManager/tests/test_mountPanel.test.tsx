@@ -55,7 +55,7 @@ function answer(lowestAltitude: number): void {
 describe('MountPanel', () => {
     beforeEach(() => {
         callBackendMock.mockReset();
-        telescope = { connectionStatus: 'Connected', trackingStatus: 'Tracking', altitude: '42° 18′ 0.0″', ra: '00h 00m 00.00s' };
+        telescope = { connection_status: 'Connected', tracking_status: 'Tracking', altitude: '42° 18′ 0.0″', ra: '00h 00m 00.00s' };
     });
     afterEach(() => vi.useRealTimers());
 
@@ -102,7 +102,7 @@ describe('MountPanel', () => {
 
     /** Nothing is made up for a mount that is not connected. */
     it('shows dashes for what is not known', () => {
-        telescope = { connectionStatus: 'Disconnected', altitude: '0.0', ra: '00 00 00' };
+        telescope = { connection_status: 'Disconnected', altitude: '0.0', ra: '00 00 00' };
         callBackendMock.mockResolvedValue([]);
         draw();
         expect(lines()).toEqual(['Pier side—', 'Altitude—', 'Meridian flip—']);

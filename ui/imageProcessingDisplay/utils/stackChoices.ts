@@ -19,8 +19,8 @@ import { buildOpticOptions, filterFilesByCamera, roundFocalLength, type OpticFra
  *   wheel (filter "None") has no filter part.
  */
 export function stackChoiceLabel(stack: ListedStack): string {
-    const camera = stack.camera?.trim() || stack.configurationKey;
-    const optic = stack.focalLengthMm != null ? ` ${Math.round(stack.focalLengthMm)} mm` : '';
+    const camera = stack.camera?.trim() || stack.configuration_key;
+    const optic = stack.focal_length_mm != null ? ` ${Math.round(stack.focal_length_mm)} mm` : '';
     const filter = stack.filter && stack.filter !== 'None' ? ` · ${stack.filter}` : '';
     return `${camera}${optic}${filter}`;
 }
@@ -33,9 +33,9 @@ export function stackChoiceLabel(stack: ListedStack): string {
  */
 export function stackChoiceOptions(stacks: readonly ListedStack[]): PopoverSelectOption[] {
     return stacks.map((stack) => ({
-        id: stack.stackedImage,
+        id: stack.stacked_image,
         label: stackChoiceLabel(stack),
-        detail: stack.framesStacked ? `${stack.framesStacked} frames` : undefined,
+        detail: stack.frames_stacked ? `${stack.frames_stacked} frames` : undefined,
     }));
 }
 
@@ -47,7 +47,7 @@ export function stackChoiceOptions(stacks: readonly ListedStack[]): PopoverSelec
  * @returns True when one of the stacks has that path.
  */
 export function isStackChoicePath(stacks: readonly ListedStack[], path: string | null): boolean {
-    return path !== null && stacks.some((stack) => stack.stackedImage === path);
+    return path !== null && stacks.some((stack) => stack.stacked_image === path);
 }
 
 /**
@@ -60,10 +60,10 @@ export function isStackChoicePath(stacks: readonly ListedStack[], path: string |
  */
 export function chooseDefaultStack(stacks: readonly ListedStack[]): ListedStack | null {
     const timeOf = (stack: ListedStack): number => {
-        const parsed = stack.createdAt ? Date.parse(stack.createdAt) : NaN;
+        const parsed = stack.created_at ? Date.parse(stack.created_at) : NaN;
         return Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed;
     };
-    const ofDefault = stacks.filter((stack) => stack.isDefaultConfiguration);
+    const ofDefault = stacks.filter((stack) => stack.is_default_configuration);
     const candidates = ofDefault.length > 0 ? ofDefault : stacks;
     let newest: ListedStack | null = null;
     for (const stack of candidates) {
@@ -158,7 +158,7 @@ export function stackFilterMatch(choice: ListedStack, files: readonly OpticFrame
     const camera = choice.camera ? matchCameraName(choice.camera, cameraNames) : null;
     // The optic choices are for the camera filter that will be in force.
     const framesOfCamera = camera ? filterFilesByCamera([...files], camera) : [...files];
-    const focalLength = roundFocalLength(choice.focalLengthMm);
+    const focalLength = roundFocalLength(choice.focal_length_mm);
     const opticIds = buildOpticOptions(framesOfCamera).map((option) => option.id);
     const optic = focalLength !== null && opticIds.includes(String(focalLength)) ? String(focalLength) : null;
     return { camera, optic };

@@ -17,8 +17,7 @@ import { socketClient } from '../../common/utils/socketClient';
 import { UI_EVENTS } from '../../common/types/backendTypes';
 import { useFrameStatuses } from '../hooks/useFrameStatuses';
 import { useGroupedFrameStats } from '../hooks/useGroupedFrameStats';
-import { announceFinishedStack, resetAnnouncedStackJobs } from '../utils/announceFinishedStack';
-import type { ProcessingJob } from '../../common/types/backendTypes';
+import { AstrometricsProvider } from '../../common/context/AstrometricsContext';
 
 const callBackendMock = vi.fn();
 vi.mock('../../common/services/backendApi', () => ({
@@ -77,10 +76,12 @@ async function renderBothTargets(): Promise<void> {
     const queryClient = new QueryClient();
     render(
         <QueryClientProvider client={queryClient}>
-            <TargetProvider>
-                <TargetReads targetId="M 13" />
-                <TargetReads targetId="M 31" />
-            </TargetProvider>
+            <AstrometricsProvider>
+                <TargetProvider>
+                    <TargetReads targetId="M 13" />
+                    <TargetReads targetId="M 31" />
+                </TargetProvider>
+            </AstrometricsProvider>
         </QueryClientProvider>,
     );
     await waitFor(() => {
@@ -99,10 +100,9 @@ async function settle(): Promise<void> {
 
 beforeEach(() => {
     callBackendMock.mockReset();
-    resetAnnouncedStackJobs();
     callBackendMock.mockImplementation(async (method: string) => {
-        if (method === 'target:get_frame_statuses') return { stackedAt: 1, frames: [] };
-        if (method === 'target:get_frames_grouped') return [{ gain: 100, exposureS: 60, count: 3 }];
+        if (method === 'target:get_frame_statuses') return { stacked_at: 1, frames: [] };
+        if (method === 'target:get_frames_grouped') return [{ gain: 100, exposure_s: 60, count: 3 }];
         return null;
     });
 });
@@ -120,7 +120,7 @@ describe('a change to one target reads only that target again', () => {
     /** New frames of M 13 from a download read M 13 again and leave M 31 alone. */
     it('reads M 13 again, not M 31, when frames of M 13 are added', async () => {
         await renderBothTargets();
-        act(() => sendAction(UI_EVENTS['library:frames_updated'], { targetId: 'M 13', framesAdded: 1, isCalibration: false }));
+        act(() => sendAction(UI_EVENTS['library:frames_updated'], { target_id: 'M 13', frames_added: 1, is_calibration: false }));
         await waitFor(() => expect(countReads('M 13')).toEqual([2, 2]));
         await settle();
         expect(countReads('M 31')).toEqual([1, 1]);
@@ -139,7 +139,7 @@ describe('a change to one target reads only that target again', () => {
     /** A calibration folder sync can change any target's calibration match, so every target reads again. */
     it('reads every target again after a calibration folder sync', async () => {
         await renderBothTargets();
-        act(() => sendAction(UI_EVENTS['library:frames_updated'], { targetId: 'Dark', framesAdded: 4, isCalibration: true }));
+        act(() => sendAction(UI_EVENTS['library:frames_updated'], { target_id: 'Dark', frames_added: 4, is_calibration: true }));
         await waitFor(() => {
             expect(countReads('M 13')).toEqual([2, 2]);
             expect(countReads('M 31')).toEqual([2, 2]);
@@ -149,8 +149,8 @@ describe('a change to one target reads only that target again', () => {
     /** A finished restack of M 31 reads M 31 again and leaves M 13 alone. */
     it('reads M 31 again, not M 13, when a restack of M 31 finishes', async () => {
         await renderBothTargets();
-        const finishedJob = { id: 'job-31', status: 'completed' } as unknown as ProcessingJob;
-        await act(async () => { await announceFinishedStack('M 31', 'job-31', finishedJob); });
+        const ended = { id: 'job-31', target_id: 'M 31', job_type: 'stacking', status: 'completed' };
+        act(() => sendAction(UI_EVENTS['job:ended'], ended));
         await waitFor(() => expect(countReads('M 31')).toEqual([2, 2]));
         await settle();
         expect(countReads('M 13')).toEqual([1, 1]);

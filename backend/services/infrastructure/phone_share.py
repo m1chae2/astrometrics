@@ -95,7 +95,7 @@ def _send_with_gsconnect(path: str, device: dict[str, str]) -> None:
         raise ExternalServiceError(f"GSConnect could not send the file: {result.stderr.strip()}")
 
 
-def send_file_to_phone(path: str) -> dict[str, str]:
+def send_file_to_phone(path: str) -> str:
     """Send a file to the user's phone with GSConnect.
 
     Sends it to the first connected, paired phone.
@@ -107,8 +107,8 @@ def send_file_to_phone(path: str) -> dict[str, str]:
 
     Returns
     -------
-    result : `dict` [`str`, `str`]
-        ``method`` (always ``"gsconnect"``) and the phone's ``device`` name.
+    device : `str`
+        The phone's name.
 
     Raises
     ------
@@ -129,4 +129,4 @@ def send_file_to_phone(path: str) -> dict[str, str]:
     if not devices:
         raise ConfigurationError(NO_PHONE_MESSAGE)
     _send_with_gsconnect(path, devices[0])
-    return {"method": "gsconnect", "device": devices[0]["name"]}
+    return devices[0]["name"]

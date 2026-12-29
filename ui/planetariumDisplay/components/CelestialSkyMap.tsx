@@ -948,7 +948,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
       point, centerAltRef.current, centerAzRef.current, localFOVRef.current, rect.width, rect.height,
     );
     const { ra, dec } = getRaDec(alt, az, skyLstRef.current ?? currentLSTRef.current, observerLat);
-    onRightClickSource({ id: '', name: '', ra, dec, hasSpectra: false, hasPhotometry: false }, point);
+    onRightClickSource({ id: '', name: '', ra, dec, has_spectra: false, has_photometry: false }, point);
   };
 
   return (

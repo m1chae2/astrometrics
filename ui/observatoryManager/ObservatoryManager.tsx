@@ -61,7 +61,7 @@ export const ObservatoryManager: React.FC = () => {
     const { telescope, session } = useAstrometrics();
     // The last samples stay in the status after guiding ends, so only fresh ones count as live.
     const liveGuidingHistory = useFreshGuidingHistory(
-        telemetry.guidingHistory, telescopeConnection !== false, guidingStateWord(telescope?.guidingState) !== null,
+        telemetry.guidingHistory, telescopeConnection !== false, guidingStateWord(telescope?.guiding_state) !== null,
     );
     // Equipment commands stay off until the library says this app may send them.
     const availability = useCommandAvailability();
@@ -76,8 +76,8 @@ export const ObservatoryManager: React.FC = () => {
     // A capture job in the shared job list means a capture is running. That list is the app's one
     // poll of job progress, so this adds no polling of its own.
     const { connected, activeJobs } = useAstrometrics();
-    const isSessionRunning = !!session?.controlsLocked;
-    const isCapturing = activeJobs.some((job) => job.jobType === 'capture');
+    const isSessionRunning = !!session?.controls_locked;
+    const isCapturing = activeJobs.some((job) => job.job_type === 'capture');
     useReportModeReady('Observatory Manager', connected);
     const isGuiding = useIsGuiding();
 

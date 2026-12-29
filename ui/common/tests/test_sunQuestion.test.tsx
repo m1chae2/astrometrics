@@ -35,7 +35,7 @@ describe('the questions about the Sun', () => {
     });
 
     it('asks before a Start in daylight, and Cancel sends nothing', async () => {
-        const started = beginImagingSession({ startNeedsDaylight: true });
+        const started = beginImagingSession({ start_needs_daylight: true });
         expect(await box()).toHaveAccessibleName('The Sun is up. Begin imaging now?');
         expect(screen.queryByText(/solar filter/)).toBeNull();
         await press('Cancel');
@@ -44,7 +44,7 @@ describe('the questions about the Sun', () => {
     });
 
     it('asks once for both, in one box', async () => {
-        const started = beginImagingSession({ startNeedsDaylight: true, startNeedsSolarFilter: true });
+        const started = beginImagingSession({ start_needs_daylight: true, start_needs_solar_filter: true });
         expect(await box()).toHaveTextContent('Is a solar filter on both telescopes?');
         await press('Filters are on');
         await started;
@@ -52,7 +52,7 @@ describe('the questions about the Sun', () => {
     });
 
     it('shows the same box for a refusal that says what is missing', async () => {
-        vi.mocked(callBackend).mockRejectedValueOnce(refusal({ solarFilter: true, nearSun: ['Sun'] }));
+        vi.mocked(callBackend).mockRejectedValueOnce(refusal({ solar_filter: true, near_sun: ['Sun'] }));
         const started = beginImagingSession();
         expect(await box()).toHaveAccessibleName('Is a solar filter on both telescopes?');
         await press('Filters are on');

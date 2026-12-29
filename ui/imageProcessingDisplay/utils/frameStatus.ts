@@ -33,6 +33,14 @@ export interface FrameStatusInfo {
 
 /** Said when nothing on record explains why a frame was set aside. */
 
+/** The words for the kinds that the stacker stores. */
+const CATEGORY_WORDS: Record<string, SetAsideCategory> = {
+    trailed: 'trailed',
+    out_of_focus: 'out of focus',
+    clouded: 'cloud',
+    off_field: 'off field',
+};
+
 /**
  * Names the kind of a set-aside frame in the words the Status column uses.
  * @param kind The kind the stacker stored (`clouded`, `trailed`, `out_of_focus` or `off_field`),
@@ -40,12 +48,7 @@ export interface FrameStatusInfo {
  * @return `trailed`, `out of focus`, `cloud`, `off field` or `other`.
  */
 export function setAsideCategory(kind: string | null | undefined): SetAsideCategory {
-    const text = (kind ?? '').toLowerCase();
-    if (text.startsWith('trail')) return 'trailed';
-    if (text.startsWith('out_of_focus') || text.startsWith('out of focus')) return 'out of focus';
-    if (text.startsWith('cloud')) return 'cloud';
-    if (text.includes('field')) return 'off field';
-    return 'other';
+    return CATEGORY_WORDS[kind ?? ''] ?? 'other';
 }
 
 /**
@@ -56,7 +59,7 @@ export function setAsideCategory(kind: string | null | undefined): SetAsideCateg
 export function buildFrameStatusLookup(report: FrameStatusReport | null): Map<string, FrameStatusInfo> {
     const lookup = new Map<string, FrameStatusInfo>();
     for (const frame of report?.frames ?? []) {
-        lookup.set(frame.path, describeFrameStatus(frame, report?.stackedAt ?? null));
+        lookup.set(frame.path, describeFrameStatus(frame, report?.stacked_at ?? null));
     }
     return lookup;
 }
@@ -69,7 +72,7 @@ export function buildFrameStatusLookup(report: FrameStatusReport | null): Map<st
  */
 export function describeFrameStatus(frame: FrameStatus, stackedAt: number | null): FrameStatusInfo {
     const restorable = frame.restorable ?? false;
-    const restoreNote = frame.restoreNote ?? '';
+    const restoreNote = frame.restore_note ?? '';
     if (frame.state === 'set_aside') {
         const category = setAsideCategory(frame.kind);
         return {

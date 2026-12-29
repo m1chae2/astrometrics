@@ -47,6 +47,7 @@ from astrometricslib.foundation.logging import (
 )
 from astrometricslib.foundation.parameter_context import collect_default_notices
 from astrometricslib.foundation.storage.process_locks import claim_library, claim_scope, library_holder
+from astrometricslib.foundation.unsaved_run import in_unsaved_run
 
 logger = logging.getLogger(__name__)
 
@@ -615,7 +616,7 @@ def _create_job_row(
     job_store = JobRecordStore(str(configuration.get_logs_db_path()))
     # Closing them may remove files of the library, so it is left to a program
     # that may write it.
-    if library_holder() is None:
+    if library_holder() is None and not in_unsaved_run():
         close_interrupted_jobs(configuration)
     owner_pid, owner_started_at = current_process_identity()
     job_id = str(uuid.uuid4())
@@ -891,7 +892,7 @@ def _claimed(job_type: str) -> Generator[None]:
         While the job runs.
     """
     with claim_scope():
-        if job_type not in _LOOKUP_JOB_TYPES:
+        if job_type not in _LOOKUP_JOB_TYPES and not in_unsaved_run():
             claim_library()
         yield
 
@@ -991,9 +992,10 @@ def _recorded_job(
         # its owner's decision, so `_ChildJobHandle.mark` is not used here.
         try:
             yield handle
-        except Exception:
+        except Exception as error:
             if not joined:
-                JobHandle.mark(handle, "failed", 0)
+                # The reason takes the place of the last progress line.
+                JobHandle.mark(handle, "failed", 0, message=str(error) or None)
             if failed_message:
                 handle.error(failed_message)
             raise

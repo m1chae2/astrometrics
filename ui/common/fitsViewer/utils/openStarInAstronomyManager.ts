@@ -15,7 +15,7 @@ import { navigateToElement } from '../../utils/displayCoordinator';
  * @returns True when the star was handed over, false when it has no library record.
  */
 export function openStarInAstronomyManager(star: AstrometryOverlayStar, targetId: string | null): boolean {
-  const recordId = star.libraryId;
+  const recordId = star.library_id;
   if (!recordId) return false;
   // The hand-off store carries the star to the Astronomy Manager, which may be hidden or in another window.
   void navigateToElement({

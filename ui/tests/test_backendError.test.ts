@@ -40,7 +40,7 @@ describe('callBackend error handling', () => {
       message: "No target 'M 99'.",
       details: { target: 'M 99' },
       retryable: false,
-      requestId: 'abc123',
+      request_id: 'abc123',
     });
     vi.spyOn(toastModule, 'emitToast').mockImplementation(() => {});
 

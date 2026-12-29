@@ -12,7 +12,7 @@ vi.mock('../hooks/useStatusData', () => ({
   useStatusData: vi.fn(() => ({
     telemetry: { altitude: '-', azimuth: '-', temperature: '-', humidity: '-', ra: '-', dec: '-' },
     connected: true,
-    trackingStatus: 'Tracking',
+    tracking_status: 'Tracking',
     telescopeConnection: true,
     selectedMode: 'Image Viewer',
     chooseMode: vi.fn(),
@@ -49,12 +49,12 @@ function setGuiding(status: Record<string, unknown>): void {
 }
 
 /** The newest sample, which gives the RA and Dec split. */
-const guidingHistory = [{ time: 1, rmsRa: 0.3, rmsDec: 0.4 }];
+const guidingHistory = [{ time: 1, rms_ra: 0.3, rms_dec: 0.4 }];
 
 describe('StatusHeader guiding RMS', () => {
   /** The number is the backend's total, plain when good. */
   it('shows the total the backend sent', () => {
-    setGuiding({ guidingHistory, guidingRmsTotal: 0.5, guidingLevel: 'good' });
+    setGuiding({ guiding_history: guidingHistory, guiding_rms_total: 0.5, guiding_level: 'good' });
     render(<StatusHeader />);
     const value = screen.getByTestId('guiding-rms-value');
     expect(value.textContent).toBe('0.50″');
@@ -64,14 +64,14 @@ describe('StatusHeader guiding RMS', () => {
 
   /** Yellow only when the backend says high. */
   it('marks a high error', () => {
-    setGuiding({ guidingHistory, guidingRmsTotal: 2.5, guidingLevel: 'high' });
+    setGuiding({ guiding_history: guidingHistory, guiding_rms_total: 2.5, guiding_level: 'high' });
     render(<StatusHeader />);
     expect(screen.getByTestId('guiding-rms-value').className).toContain('header__telemetry-value--high');
   });
 
   /** No total means a dash, whatever old samples are still there. */
   it('shows a dash when the backend sends no total', () => {
-    setGuiding({ guidingHistory, guidingRmsTotal: null, guidingLevel: null });
+    setGuiding({ guiding_history: guidingHistory, guiding_rms_total: null, guiding_level: null });
     render(<StatusHeader />);
     expect(screen.getByTestId('guiding-rms-value').textContent).toBe('—');
   });
@@ -86,7 +86,7 @@ describe('StatusHeader guiding RMS', () => {
       selectedMode: 'Image Viewer',
       chooseMode: vi.fn(),
     });
-    setGuiding({ guidingHistory, guidingRmsTotal: 0.5 });
+    setGuiding({ guiding_history: guidingHistory, guiding_rms_total: 0.5 });
     render(<StatusHeader />);
     expect(screen.getByTestId('guiding-rms-value').textContent).toBe('—');
     expect(screen.getByText('Not connected')).toBeTruthy();

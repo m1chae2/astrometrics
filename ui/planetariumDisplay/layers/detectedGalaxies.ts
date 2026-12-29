@@ -54,9 +54,9 @@ function nameKey(name: string): string {
  * @returns {boolean} True when the target stands for the galaxy.
  */
 function isSameObject(galaxy: DetectedFieldObject, target: PlanetariumTarget): boolean {
-  const names = new Set([nameKey(galaxy.name), nameKey(galaxy.simbadId)]);
-  if (names.has(nameKey(target.id)) || (target.commonName && names.has(nameKey(target.commonName)))) return true;
-  const reachDeg = galaxy.majorAxisArcmin / 120;
+  const names = new Set([nameKey(galaxy.name), nameKey(galaxy.simbad_id)]);
+  if (names.has(nameKey(target.id)) || (target.common_name && names.has(nameKey(target.common_name)))) return true;
+  const reachDeg = galaxy.major_axis_arcmin / 120;
   const cosDec = Math.cos((galaxy.dec * Math.PI) / 180);
   let deltaRa = Math.abs(target.ra - galaxy.ra);
   if (deltaRa > 180) deltaRa = 360 - deltaRa;
@@ -79,19 +79,19 @@ export function withDetectedGalaxyShapes(
   objects: DetectedFieldObject[],
 ): PlanetariumTarget[] {
   const galaxies = objects.filter((object) => (
-    object.kind === 'galaxy' && !object.shapeAssumed && object.positionAngleDeg !== null
+    object.kind === 'galaxy' && !object.shape_assumed && object.position_angle_deg !== null
   ));
   if (galaxies.length === 0) return targets;
   return targets.map((target) => {
     // The library's own shape of the target is the same one the Image Processing overlay draws.
-    if (target.minorAxisArcmin && typeof target.positionAngleDeg === 'number') return target;
+    if (target.minor_axis_arcmin && typeof target.position_angle_deg === 'number') return target;
     const galaxy = galaxies.find((candidate) => isSameObject(candidate, target));
     if (!galaxy) return target;
     return {
       ...target,
-      majorAxisArcmin: galaxy.majorAxisArcmin,
-      minorAxisArcmin: galaxy.minorAxisArcmin,
-      positionAngleDeg: galaxy.positionAngleDeg,
+      major_axis_arcmin: galaxy.major_axis_arcmin,
+      minor_axis_arcmin: galaxy.minor_axis_arcmin,
+      position_angle_deg: galaxy.position_angle_deg,
     };
   });
 }
@@ -114,13 +114,13 @@ export function detectedGalaxyMarkers(
   return objects
     .filter((object) => object.kind === 'galaxy' && !libraryTargets.some((target) => isSameObject(object, target)))
     .map((galaxy) => ({
-      id: `${DETECTED_GALAXY_ID_PREFIX}${galaxy.simbadId || galaxy.name}`,
-      commonName: galaxy.name,
+      id: `${DETECTED_GALAXY_ID_PREFIX}${galaxy.simbad_id || galaxy.name}`,
+      common_name: galaxy.name,
       ra: galaxy.ra,
       dec: galaxy.dec,
-      majorAxisArcmin: galaxy.majorAxisArcmin,
-      minorAxisArcmin: galaxy.shapeAssumed || galaxy.positionAngleDeg === null ? null : galaxy.minorAxisArcmin,
-      positionAngleDeg: galaxy.shapeAssumed ? null : galaxy.positionAngleDeg,
+      major_axis_arcmin: galaxy.major_axis_arcmin,
+      minor_axis_arcmin: galaxy.shape_assumed || galaxy.position_angle_deg === null ? null : galaxy.minor_axis_arcmin,
+      position_angle_deg: galaxy.shape_assumed ? null : galaxy.position_angle_deg,
     }));
 }
 

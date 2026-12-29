@@ -11,7 +11,6 @@ import { callBackend } from '../common/services/backendApi';
 import { BackendError } from '../common/services/backendError';
 import { fetchJobLogTail, fetchJobs } from '../common/services/imaging/processingService';
 import { fetchJob } from '../common/services/imaging/stackReviewService';
-import { getIngestionJobStatus } from '../common/services/ingestionService';
 
 /** One job as `jobs:query` sends it with `detail: 'full'`. */
 const fullJob = {
@@ -34,8 +33,8 @@ describe('job history reads', () => {
             target_id: 'M 31', job_type: undefined, detail: 'full', limit: 30, before: '2026-11-06T00:00:00',
         });
         expect(jobs[0]).toMatchObject({
-            id: 'job-1', targetId: 'M 31', progressCurrent: 7, progressTotal: 7,
-            inputMetrics: { steps: ['stack'] }, outputMetrics: { result: { stars: 42 } }, logFilePath: '/logs/job-1.log',
+            id: 'job-1', target_id: 'M 31', progress_current: 7, progress_total: 7,
+            input_metrics: { steps: ['stack'] }, output_metrics: { result: { stars: 42 } }, log_file_path: '/logs/job-1.log',
         });
     });
 
@@ -47,7 +46,7 @@ describe('job history reads', () => {
 
     it('reads one job with its stored result as an object, and null for an unknown job', async () => {
         vi.mocked(callBackend).mockResolvedValueOnce({ detail: 'full', job: fullJob } as never);
-        expect((await fetchJob('job-1'))?.outputMetrics?.result).toEqual({ stars: 42 });
+        expect((await fetchJob('job-1'))?.output_metrics?.result).toEqual({ stars: 42 });
 
         vi.mocked(callBackend).mockRejectedValueOnce(new BackendError({ code: 'not_found', message: 'No job' } as never));
         expect(await fetchJob('missing')).toBeNull();
@@ -63,15 +62,5 @@ describe('job history reads', () => {
         expect(callBackend).toHaveBeenCalledWith(
             'jobs:query', { job_id: 'job-1', detail: 'log_tail', lines: 5000, max_line_chars: null }, { silent: true });
         expect(lines).toEqual(['10:00 - INFO - Stage 1 of 7']);
-    });
-
-    it('gives the reindex progress as numbers and text', async () => {
-        vi.mocked(callBackend).mockResolvedValue({
-            detail: 'full', job: { ...fullJob, job_type: 'reindex', status: 'running', progress_done: 3, progress_total: 9 },
-        } as never);
-
-        const status = await getIngestionJobStatus('job-1');
-
-        expect(status).toMatchObject({ status: 'running', progress: '3/9', progressCurrent: 3, type: 'reindex' });
     });
 });

@@ -55,7 +55,7 @@ export const hasNoRecordedReason = (frame: SetAsideFrameTransfer): boolean =>
  * @return The note, or `null` when the frame can be restored.
  */
 export const restoreNoteOf = (frame: SetAsideFrameTransfer): string | null =>
-    frame.restorable === false ? (frame.restoreNote || 'It cannot be put back automatically.') : null;
+    frame.restorable === false ? (frame.restore_note || 'It cannot be put back automatically.') : null;
 
 /**
  * Shows the set-aside frames of one target, read when the list is first opened.
@@ -95,7 +95,7 @@ export const SetAsideFramesList: React.FC<SetAsideFramesListProps> = ({ targetId
                         {frame.reason && <div className="stack-summary--muted">{frame.reason}</div>}
                         <div className="stack-summary--muted">
                             {frame.file}
-                            {frame.exposureS != null && <>, {formatExposureSeconds(frame.exposureS)} exposure</>}
+                            {frame.exposure_s != null && <>, {formatExposureSeconds(frame.exposure_s)} exposure</>}
                         </div>
                         {note && <div className="stack-summary__flag">{note}</div>}
                     </li>

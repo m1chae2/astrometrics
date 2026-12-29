@@ -24,6 +24,7 @@ from astrometricslib.exceptions import (
     InvalidArgumentError,
     LibraryInUseError,
 )
+from backend.rpc_answers import StaticMount
 from backend.services.infrastructure.static_mounts import static_mounts
 
 logger = logging.getLogger(__name__)
@@ -170,7 +171,7 @@ class SettingsService:
         if self._is_session_locked():
             raise ConflictError(
                 "A session is running or paused, so the observatory's location cannot change.",
-                details={"sessionLocked": True},
+                details={"session_locked": True},
             )
         for key, text in changed.items():
             if text == "":
@@ -248,12 +249,12 @@ class SettingsService:
                 details={"locked_keys": changed},
             )
 
-    def get_static_mounts(self) -> list[dict[str, str]]:
+    def get_static_mounts(self) -> list[StaticMount]:
         """Tell a client which folders the backend serves and at which URL.
 
         Returns
         -------
         mounts : `list` [`dict`]
-            ``{"root", "urlPrefix"}`` items from `static_mounts`.
+            ``{"root", "url_prefix"}`` items from `static_mounts`.
         """
         return static_mounts(self._config)

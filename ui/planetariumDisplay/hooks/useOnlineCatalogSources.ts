@@ -191,7 +191,7 @@ export const useOnlineCatalogSources = (
           { signal: abortController.signal },
         );
         if (active) {
-          const { sources: fetchedSources, starsTruncated, failedCatalogs = [] } = data;
+          const { sources: fetchedSources, stars_truncated: starsTruncated, failed_catalogs: failedCatalogs = [] } = data;
           const catalogFailed = failedCatalogs.length > 0;
           // A truncated result is shown, but covers no other view (see isCoveredByFetched).
           // A result missing a failed catalog's stars is treated the same way.

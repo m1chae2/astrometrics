@@ -10,6 +10,7 @@ which it names. A stacking run makes only the stack; the enhancement pipeline
 (`processing.enhancement.run`) makes its picture.
 """
 
+import copy
 import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -50,6 +51,7 @@ class StackingPipeline:
         frames: FrameChoice | None = None,
         *,
         force: bool = False,
+        save: bool = True,
     ) -> RunResult:
         """Stack a target's light frames, as the app's Stack button does.
 
@@ -75,6 +77,11 @@ class StackingPipeline:
             light frame of the target.
         force : `bool`, optional
             Rebuild even if nothing changed since the stack on disk.
+        save : `bool`, optional
+            `False` makes the stack without saving it: the library, its
+            files and ``target`` stay as they were. It also works while the
+            app or another program is using the library. The stack is always
+            built, as with ``force``. See the notes.
 
         Returns
         -------
@@ -90,10 +97,30 @@ class StackingPipeline:
         names each group and its frame count. Raises `NotFoundError` if the
         target has no frame to stack, and `ProcessingError` if the stage
         finishes without making a stack.
+
+        With ``save=False`` the run works on a temporary copy of the
+        library, which needs free disk space for its database. A bad frame is
+        left out of the stack and its file is not moved.
+        ``result.stack.stacked_image`` names the new file, and the files made
+        with it are beside it. They are removed when the program that made
+        them ends, so copy what you want to keep. ``result.notes`` lists the
+        checks that failed. The stack can be given to the other pipelines
+        with ``save=False``; with ``save=True`` they refuse it.
         """
         from astrometricslib.pipelines.stacking.stack_request import stack_target
 
         pipelines = self._pipelines
+        if not save:
+            # A run fills in measurements on the records it works on.
+            target, frames = copy.deepcopy((_check_target(target), frames))
+            for stack in target.stacks:
+                # The save gives each stack a reader of the copied library.
+                stack._detection_reader = None
+            return pipelines._run_unsaved(
+                None,
+                lambda copied, _stack: copied.stacking.run(target, frames, force=True),
+                target_id=target.id,
+            )
         return stack_target(
             _check_target(target),
             frames,

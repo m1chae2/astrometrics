@@ -13,7 +13,8 @@ import {
     TargetFileList,
     GroupedFrameStat,
     FitsHeaderEntry,
-    ObjectVisibility
+    ObjectVisibility,
+    AddedFrame,
 } from '../types/backendTypes';
 
 /**
@@ -27,10 +28,10 @@ export async function fetchTargetFiles(targetId: string): Promise<TargetFileList
         if (data) {
             return data as TargetFileList;
         }
-        return { files: [], stacks: [], totalExposure: 0 };
+        return { files: [], stacks: [], total_exposure: 0 };
     } catch (err: unknown) {
         reportError(err instanceof Error ? err : new Error(String(err)), 'backend');
-        return { files: [], stacks: [], totalExposure: 0 };
+        return { files: [], stacks: [], total_exposure: 0 };
     }
 }
 
@@ -218,12 +219,12 @@ export async function addTargetData(
     imageFiles: string | string[],
     targetId: string,
     camera?: string
-): Promise<Record<string, unknown>> {
+): Promise<AddedFrame> {
     try {
         const filesString = Array.isArray(imageFiles) ? imageFiles[0] : imageFiles;
         const data = await callBackend("target:add_data", { target_id: targetId, image_file: filesString });
         emitToast(`Added image to ${targetId}`, 'success', 'backend');
-        return (data || {}) as Record<string, unknown>;
+        return data;
     } catch (error: unknown) {
         const message =
             error instanceof Error
@@ -304,7 +305,7 @@ async function fetchFrameHeaderAnswer(
             { target_id: targetId, frame_path: framePath },
             options?.silent ? { silent: true } : undefined
         );
-        return data ?? { entries: [], displayTurn: 0 };
+        return data ?? { entries: [], display_turn: 0 };
     } catch (err: unknown) {
         if (!options?.silent) {
             reportError(err instanceof Error ? err : new Error(String(err)), 'backend');
@@ -340,7 +341,7 @@ export async function fetchTargetFrameHeader(
  */
 export async function fetchFrameDisplayTurn(targetId: string, framePath: string): Promise<number> {
     const answer = await fetchFrameHeaderAnswer(targetId, framePath, { silent: true });
-    return answer.displayTurn ?? 0;
+    return answer.display_turn ?? 0;
 }
 
 /**

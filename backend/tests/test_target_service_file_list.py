@@ -97,25 +97,25 @@ def test_the_file_list_names_every_stack_newest_first_with_its_kind(tmp_path: Pa
     listing = _service(target, default_id="zwo").get_file_list("M 27")
 
     stacks = listing["stacks"]
-    assert [stack["stackedImage"] for stack in stacks] == ["/s/R.fits", "/s/SPEC.fits", "/s/L.fits"]
+    assert [stack["stacked_image"] for stack in stacks] == ["/s/R.fits", "/s/SPEC.fits", "/s/L.fits"]
     assert [stack["filter"] for stack in stacks] == ["Red", "Star Analyzer 200", "Luminance"]
-    assert [stack["isSpectrum"] for stack in stacks] == [False, True, False]
-    assert stacks[0]["focalLengthMm"] == 405
-    assert stacks[0]["framesStacked"] == 12
-    assert stacks[0]["createdAt"] == (_MADE + timedelta(hours=2)).isoformat()
-    assert {stack["isDefaultConfiguration"] for stack in stacks} == {True}
+    assert [stack["is_spectrum"] for stack in stacks] == [False, True, False]
+    assert stacks[0]["focal_length_mm"] == 405
+    assert stacks[0]["frames_stacked"] == 12
+    assert stacks[0]["created_at"] == (_MADE + timedelta(hours=2)).isoformat()
+    assert {stack["is_default_configuration"] for stack in stacks} == {True}
 
 
 def test_the_file_list_sends_nothing_from_the_old_main_stack() -> None:
     """The payload has files, the exposure total and stacks only."""
-    target = Target.model_validate({"id": "M 27", "stacking": {"stackedImage": "/s/old_main.fits"}})
+    target = Target.model_validate({"id": "M 27", "stacking": {"stacked_image": "/s/old_main.fits"}})
     target.stacks = [_stack("/s/L.fits", "Luminance", _MADE)]
 
     listing = _service(target).get_file_list("M 27")
 
-    assert set(listing) == {"files", "totalExposure", "stacks"}
-    assert [stack["stackedImage"] for stack in listing["stacks"]] == ["/s/L.fits"]
-    assert "isMain" not in listing["stacks"][0]
+    assert set(listing) == {"files", "total_exposure", "stacks"}
+    assert [stack["stacked_image"] for stack in listing["stacks"]] == ["/s/L.fits"]
+    assert "is_main" not in listing["stacks"][0]
 
 
 def test_only_stacks_of_the_default_configuration_are_flagged() -> None:
@@ -127,12 +127,12 @@ def test_only_stacks_of_the_default_configuration_are_flagged() -> None:
     ]
 
     flagged = {
-        s["stackedImage"]: s["isDefaultConfiguration"]
+        s["stacked_image"]: s["is_default_configuration"]
         for s in _service(target, "nikon").get_file_list("M 27")["stacks"]
     }
     assert flagged == {"/s/a.fits": False, "/s/b.fits": True}
     none = _service(target, None).get_file_list("M 27")["stacks"]
-    assert [s["isDefaultConfiguration"] for s in none] == [False, False]
+    assert [s["is_default_configuration"] for s in none] == [False, False]
 
 
 def test_a_filter_the_configuration_marks_as_a_grating_makes_a_spectrum() -> None:
@@ -144,7 +144,7 @@ def test_a_filter_the_configuration_marks_as_a_grating_makes_a_spectrum() -> Non
 
     stack = _service(target, "zwo", [configuration]).get_file_list("M 27")["stacks"][0]
 
-    assert stack["isSpectrum"] is True
+    assert stack["is_spectrum"] is True
 
 
 def test_a_stack_whose_file_is_gone_and_a_stack_with_no_time_are_handled() -> None:
@@ -160,14 +160,14 @@ def test_a_stack_whose_file_is_gone_and_a_stack_with_no_time_are_handled() -> No
 
     stacks = service.get_file_list("M 27")["stacks"]
 
-    assert [stack["stackedImage"] for stack in stacks] == ["/s/L.fits", "/s/undated.fits"]
-    assert stacks[1]["createdAt"] is None
-    assert stacks[1]["framesStacked"] is None
+    assert [stack["stacked_image"] for stack in stacks] == ["/s/L.fits", "/s/undated.fits"]
+    assert stacks[1]["created_at"] is None
+    assert stacks[1]["frames_stacked"] is None
 
 
 def test_the_target_list_names_each_stack_file_and_no_main_stack() -> None:
     """The light target list names each stack file, not a main stack."""
-    target = Target.model_validate({"id": "M 27", "stacking": {"stackedImage": "/s/old_main.fits"}})
+    target = Target.model_validate({"id": "M 27", "stacking": {"stacked_image": "/s/old_main.fits"}})
     target.stacks = [_stack("/s/L.fits", "Luminance", _MADE)]
     service = _service(target)
     service.astrometrics.targets.query.return_value = [target]

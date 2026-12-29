@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
+from backend.rpc_answers import AppSelectionAnswer, ImageSelection
+
 #: The kinds of file Image Processing shows.
 ShownFileKind = Literal["stack", "frame"]
 
@@ -144,7 +146,7 @@ class AppSelectionService:
         path: str | None = None,
         kind: Literal["stack", "frame"] | None = None,
         star: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> ImageSelection:
         """Store what Image Processing has picked now.
 
         Parameters
@@ -231,7 +233,7 @@ class AppSelectionService:
             "set_at": selection.set_at.isoformat() if selection.set_at else None,
         }
 
-    def get_app_selection(self) -> dict[str, Any]:
+    def get_app_selection(self) -> AppSelectionAnswer:
         """Return what the user has selected in the app (``ui:get_selection``).
 
         The active view and the selected target come from the workspace

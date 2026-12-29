@@ -39,9 +39,9 @@ export const ObservatorySourceControl: React.FC<ObservatorySourceControlProps> =
 
     // Work that a restart would cut short: tracking, guiding or an exposure (a sequence) under way.
     const running: string[] = [];
-    if (isTrackingStatus(telescope?.trackingStatus)) running.push('tracking');
-    if (isGuidingState(telescope?.guidingState)) running.push('guiding');
-    if (/expos/i.test(telescope?.cameraStatus ?? '')) running.push('a sequence');
+    if (isTrackingStatus(telescope?.tracking_status)) running.push('tracking');
+    if (isGuidingState(telescope?.guiding_state)) running.push('guiding');
+    if (/expos/i.test(telescope?.camera_status ?? '')) running.push('a sequence');
     const confirmLines: string[] = [];
     if (running.length > 0) confirmLines.push(`The telescope is ${running.join(', ')} now. Restarting stops it.`);
     if (asking === 'simulated' && state?.failed) confirmLines.push(`The simulator failed to start last time: ${state.reason || 'no reason given'}.`);

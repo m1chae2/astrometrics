@@ -7,7 +7,8 @@ at the keys of a dictionary.
 
 - `RunResult` is what every pipeline's ``run`` returns: the job that did the
   run, whether it ran or was skipped and why, and the stack it worked on.
-  The products are read from their owners, such as ``result.stack.quality``.
+  The products are read from their owners, such as ``result.stack.quality``,
+  and the measured stars from ``result.stars``.
 - `EnhancementSettings` holds the picture choices for one enhancement run.
 - `FrameCheck` says what a stack would do with its frames: which it
   would set aside and why, and which darks, flats and bias each exposure
@@ -16,13 +17,24 @@ at the keys of a dictionary.
   says what they would do for a stack.
 """
 
-from typing import Literal
+from collections.abc import Callable
+from typing import Any, ClassVar, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ModelWrapValidatorHandler,
+    PrivateAttr,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.models.job_queries import JobSummary
 from astrometricslib.models.quality.gate_result import GateResult
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.target import Stack
 
 __all__ = [
@@ -38,8 +50,21 @@ __all__ = [
 ]
 
 
+class RunPlace(BaseModel):
+    """Which library a run saved its results in, and which stars."""
+
+    model_config = ConfigDict(frozen=True)
+
+    star_ids: list[str] = Field(default_factory=list)
+    library_folder: str = ""
+    stacks_folder: str = ""
+
+
 class RunResult(BaseModel):
-    """What one pipeline ``run`` did. Every run has saved its own results.
+    """What one pipeline ``run`` did.
+
+    A run has saved its own results in the library, unless it was made with
+    ``save=False``. The stack is then a copy in a temporary folder.
 
     Attributes
     ----------
@@ -50,12 +75,20 @@ class RunResult(BaseModel):
         Whether the run did its work. A run that fails raises an error
         instead.
     stack : `Stack` or `None`
-        The entry of ``target.stacks`` the run made or worked on. `None`
+        The entry of ``target.stacks`` the run made or worked on. With
+        ``save=False`` it is not one of the library's. `None`
         when the image named is not a stack in the library.
     reason : `str`
         Why the run was skipped. Empty when it ran.
     notes : `list` [`str`]
-        Short remarks for the user.
+        Short remarks for the user. With ``save=False`` they include the
+        checks that failed.
+    stars : `list` [`StellarObject`]
+        The stars the run measured and saved, with their light curves and
+        spectra. Empty for a pipeline that measures no stars, and for a run
+        that was skipped. They are read when first asked for. After a run
+        with ``save=False`` they can be read until the program that made the
+        run ends.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -65,6 +98,52 @@ class RunResult(BaseModel):
     stack: Stack | None = None
     reason: str = ""
     notes: list[str] = Field(default_factory=list)
+
+    _read_stars: ClassVar[Callable[[RunPlace], list[StellarObject]] | None] = None
+    _read_stack: ClassVar[Callable[[RunPlace, Stack], Stack] | None] = None
+    """Read the stars and the stack from the library. The processing API sets
+    both, because this layer holds records only and reads no files."""
+    _place: RunPlace = PrivateAttr(default_factory=RunPlace)
+    _stars: list[StellarObject] | None = PrivateAttr(default=None)
+
+    @property
+    def stars(self) -> list[StellarObject]:
+        """The stars the run measured and saved, read when first asked for."""
+        if self._stars is None:
+            read = type(self)._read_stars
+            self._stars = read(self._place) if self._place.star_ids and read is not None else []
+        return self._stars
+
+    @model_serializer(mode="wrap")
+    def _write_with_place(self, write: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Write which stars there are, not their light curves and spectra.
+
+        Returns
+        -------
+        data : `dict` [`str`, `~typing.Any`]
+            The fields, and ``place`` with the ids and the library's folders.
+        """
+        return {**write(self), "place": self._place.model_dump()}
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _read_with_place(cls, data: Any, read: ModelWrapValidatorHandler[Self]) -> Self:
+        """Read a written result back, with its stack and stars.
+
+        Returns
+        -------
+        result : `RunResult`
+            The result.
+        """
+        if not isinstance(data, dict) or "place" not in data:
+            return read(data)
+        result = read({name: value for name, value in data.items() if name != "place"})
+        place = RunPlace.model_validate(data["place"])
+        # What a stack shows is worked out from the library's records.
+        if result.stack is not None and cls._read_stack is not None:
+            result = result.model_copy(update={"stack": cls._read_stack(place, result.stack)})
+        result._place = place
+        return result
 
 
 class BrightObjectChoice(BaseModel):

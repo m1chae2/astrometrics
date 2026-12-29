@@ -292,13 +292,16 @@ def test_a_slow_call_answers_with_its_job_and_the_right_grace_period(
             A running job.
         """
         waits.append(grace_period_seconds)
-        return {"status": "running", "jobId": "job-1"}
+        return {"status": "running", "job_id": "job-1"}
 
     monkeypatch.setattr(
         "backend.services.infrastructure.library_call_service.run_as_background_job", fake_background
     )
-    assert service.call("astrometrics", "tools.slow_marked", [0.4]) == {"status": "running", "jobId": "job-1"}
-    assert service.call("astrometrics", "processing.run") == {"status": "running", "jobId": "job-1"}
+    assert service.call("astrometrics", "tools.slow_marked", [0.4]) == {
+        "status": "running",
+        "job_id": "job-1",
+    }
+    assert service.call("astrometrics", "processing.run") == {"status": "running", "job_id": "job-1"}
     assert waits == [0.05, 5.0]
 
 

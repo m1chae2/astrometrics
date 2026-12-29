@@ -91,7 +91,7 @@ describe('useSelectionPublisher', () => {
 describe('publishedStarFromOverlay', () => {
   it('maps the overlay star fields to the names the backend takes, with pixels counted from 0', () => {
     const star = {
-      id: 'det-1', name: 'HD 1', x: 250.5, y: 100, raDeg: 148.9, decDeg: 69.1, libraryId: 'HD 1',
+      id: 'det-1', name: 'HD 1', x: 250.5, y: 100, ra_deg: 148.9, dec_deg: 69.1, library_id: 'HD 1',
     } as AstrometryOverlayStar;
     expect(publishedStarFromOverlay(star)).toEqual({
       id: 'det-1', name: 'HD 1', library_id: 'HD 1', ra: 148.9, dec: 69.1, x: 250.5, y: 100,

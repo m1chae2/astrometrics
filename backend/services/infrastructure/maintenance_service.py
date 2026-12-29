@@ -5,6 +5,7 @@ import logging
 import threading
 from typing import TYPE_CHECKING
 
+from backend.rpc_answers import SystemHealthAnswer
 from backend.services.infrastructure.background_logging import background_log_context
 
 if TYPE_CHECKING:
@@ -87,7 +88,7 @@ class MaintenanceService:
 
         logger.info("Maintenance cleanup completed.")
 
-    async def check_health(self) -> dict:
+    async def check_health(self) -> SystemHealthAnswer:
         """Aggregate hardware and system health status.
 
         Combines system resource usage with the connected telescope
@@ -111,12 +112,12 @@ class MaintenanceService:
             # loop. Run it in a worker thread so it does not clash with ours.
             status = await asyncio.to_thread(self.telescope_service.get_status)
             if hasattr(status, "model_dump"):
-                status_dict = status.model_dump(by_alias=True)
+                status_dict = status.model_dump()
             elif hasattr(status, "dict"):
-                status_dict = status.dict(by_alias=True)
+                status_dict = status.dict()
             else:
                 status_dict = status
 
-            indi_status = {"status": status_dict.get("connectionStatus", "Disconnected"), "devices": []}
+            indi_status = {"status": status_dict.get("connection_status", "Disconnected"), "devices": []}
 
         return {"status": "success", "data": {"resources": resources, "indi": indi_status}}

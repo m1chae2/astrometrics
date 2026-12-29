@@ -125,7 +125,7 @@ class JobService:
         """Add keys to a job's input metrics, keeping the keys already there.
 
         The job list shows the steps a job ran (``steps``) and the kinds of
-        stack it made (``stackKinds``) from these metrics.
+        stack it made (``stack_kinds``) from these metrics.
 
         Parameters
         ----------

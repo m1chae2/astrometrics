@@ -44,7 +44,7 @@ def _service(offline: bool) -> TelescopeService:
             altitude_deg=None,
             azimuth_deg=None,
             last_alignment_at=None,
-            model_dump=lambda **_: {"connectionStatus": "Connected"},
+            model_dump=lambda **_: {"connection_status": "Connected"},
         )
         wayfinder.observatory.get_status.return_value.imaging.camera_status = "Idle"
     return TelescopeService(wayfinder=wayfinder)
@@ -64,7 +64,7 @@ def test_the_poll_interval_follows_the_last_poll() -> None:
         altitude_deg=None,
         azimuth_deg=None,
         last_alignment_at=None,
-        model_dump=lambda **_: {"connectionStatus": "Connected"},
+        model_dump=lambda **_: {"connection_status": "Connected"},
     )
     service.get_status()
     assert service.poll_interval_seconds == ONLINE_POLL_SECONDS
@@ -74,7 +74,7 @@ def test_a_disconnected_mount_answer_counts_as_offline() -> None:
     """A mount that answers ``Disconnected`` is offline, too."""
     service = _service(offline=False)
     service.wayfinder.observatory.get_status.return_value.mount.model_dump = lambda **_: {
-        "connectionStatus": "Disconnected"
+        "connection_status": "Disconnected"
     }
     service.get_status()
     assert service.poll_interval_seconds == OFFLINE_POLL_SECONDS

@@ -415,9 +415,11 @@ const AppContent: React.FC = () => {
             void window.astrometrics.app.captureWindow(filePath);
           }
         } else if (action === UI_EVENTS['library:changed']) {
-          // A write through the backend, or a job ended (maybe another program's): the screens showing that
-          // kind of data read it again.
+          // A write through the backend: the screens showing that kind of data read it again.
           handleLibraryChanged(queryClient, payload as LibraryChangedPayload);
+        } else if (action === UI_EVENTS['job:ended']) {
+          // What the job wrote (stacks, star names, calibration) is new to every screen.
+          handleLibraryChanged(queryClient, { domain: 'jobs' });
         } else if (action === UI_EVENTS['quality:measured']) {
           // A measurement job stored new quality rows (after a sync, an
           // ingestion, or when asked for): the stored quality queries for that

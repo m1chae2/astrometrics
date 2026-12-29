@@ -10,7 +10,7 @@ import {
 
 /** Builds a minimal job created at a local time. */
 const jobAt = (id: string, createdAt: string) => ({
-    id, targetId: 'M 31', jobType: 'stacking', status: 'completed', createdAt,
+    id, target_id: 'M 31', job_type: 'stacking', status: 'completed', created_at: createdAt,
 });
 
 describe('getNightStart', () => {
@@ -52,7 +52,7 @@ describe('isFromCurrentNight', () => {
 
     /** Jobs without a time cannot be placed. */
     it('excludes jobs with no creation time', () => {
-        expect(isFromCurrentNight({ ...jobAt('c', ''), createdAt: null }, new Date())).toBe(false);
+        expect(isFromCurrentNight({ ...jobAt('c', ''), created_at: null }, new Date())).toBe(false);
     });
 });
 
@@ -80,6 +80,6 @@ describe('groupJobsByNight', () => {
 
     /** Jobs with no time are skipped. */
     it('skips jobs with no usable time', () => {
-        expect(groupJobsByNight([{ ...jobAt('x', ''), createdAt: null }, jobAt('y', 'not a date')])).toEqual([]);
+        expect(groupJobsByNight([{ ...jobAt('x', ''), created_at: null }, jobAt('y', 'not a date')])).toEqual([]);
     });
 });

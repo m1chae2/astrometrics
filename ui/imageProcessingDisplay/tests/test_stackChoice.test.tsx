@@ -31,7 +31,7 @@ vi.mock('../../common/context/TargetContext', () => ({
     useTargetContext: () => ({
         selectedTarget: 'M 27', pendingTarget: 'M 27', setPendingTarget: () => undefined,
         setSelectedTarget: () => undefined, reloadKey: 0, framesReloadKey: 0, forceReload: () => undefined,
-        invalidate: () => undefined, commonName: '', catalogId: '',
+        invalidate: () => undefined, common_name: '', catalogId: '',
     }),
 }));
 vi.mock('../../common/context/RemoteStatusContext', () => ({ useRemoteStatusContext: () => ({ remoteTargets: new Set() }) }));
@@ -100,8 +100,8 @@ const NIKON_300 = '/stacks/M 27/nikon_300/M_27_RGB_Stacked.fits';
 
 /** One ZWO stack of the default configuration. */
 const zwoStack = (filter: string, stackedImage: string, createdAt: string, isSpectrum = false): ListedStack => ({
-    configurationKey: 'ZWO ASI 533MM Pro@405mm', configurationId: 'zwo-405', camera: 'ZWO ASI 533MM Pro',
-    focalLengthMm: 405, filter, framesStacked: 90, stackedImage, isSpectrum, createdAt, isDefaultConfiguration: true,
+    configuration_key: 'ZWO ASI 533MM Pro@405mm', configuration_id: 'zwo-405', camera: 'ZWO ASI 533MM Pro',
+    focal_length_mm: 405, filter, frames_stacked: 90, stacked_image: stackedImage, is_spectrum: isSpectrum, created_at: createdAt, is_default_configuration: true,
 });
 
 /** The ZWO stacks: a luminance, a red (newer, same setup) and a spectrum. */
@@ -113,9 +113,9 @@ const ZWO_STACKS: ListedStack[] = [
 
 /** The Nikon stack, the newest of all, made with a configuration that is not the default. */
 const NIKON_STACK: ListedStack = {
-    configurationKey: 'Nikon DSLR DSC D5300@300mm', configurationId: 'nikon-300', camera: 'Nikon DSLR DSC D5300',
-    focalLengthMm: 300, filter: 'None', framesStacked: 40, stackedImage: NIKON_300, isSpectrum: false,
-    createdAt: '2026-12-02T00:00:00+00:00', isDefaultConfiguration: false,
+    configuration_key: 'Nikon DSLR DSC D5300@300mm', configuration_id: 'nikon-300', camera: 'Nikon DSLR DSC D5300',
+    focal_length_mm: 300, filter: 'None', frames_stacked: 40, stacked_image: NIKON_300, is_spectrum: false,
+    created_at: '2026-12-02T00:00:00+00:00', is_default_configuration: false,
 };
 
 /** Every stack of M 27, newest first, as the backend lists them. */
@@ -132,7 +132,7 @@ const ALL_STACKS: ListedStack[] = [NIKON_STACK, ...ZWO_STACKS];
 function framesOf(camera: string, focalLengthMm: number, count: number) {
     return Array.from({ length: count }, (_, index) => ({
         path: `/frames/${camera}/${focalLengthMm}/light_${index}.fits`, name: `light_${index}.fits`,
-        camera, focalLengthMm,
+        camera, focal_length_mm: focalLengthMm,
     }));
 }
 
@@ -145,10 +145,10 @@ const FRAMES = [
 /** Sets what the backend returns for the target's files. */
 function answerFiles(stacks: ListedStack[], files: unknown[] = []) {
     callBackendMock.mockImplementation(async (method: string) => {
-        if (method === 'target:get_files') return { files, totalExposure: 70, stacks };
+        if (method === 'target:get_files') return { files, total_exposure: 70, stacks };
         if (method === 'calibration:query') return { darks: [], biases: [], flats: [] };
         if (method === 'target:get_frames_grouped') return [];
-        if (method === 'analysis:analyze_image') return { jobId: 'job-1' };
+        if (method === 'analysis:analyze_image') return { job_id: 'job-1' };
         return null;
     });
 }
@@ -176,17 +176,17 @@ describe('stack chooser names', () => {
 
 describe('chooseDefaultStack', () => {
     it('takes the newest stack of the default configuration, not the newest of all', () => {
-        expect(chooseDefaultStack(ALL_STACKS)?.stackedImage).toBe(ZWO_R);
+        expect(chooseDefaultStack(ALL_STACKS)?.stacked_image).toBe(ZWO_R);
     });
 
     it('takes the newest stack of all when the default configuration has none', () => {
-        const noDefault = ALL_STACKS.map((stack) => ({ ...stack, isDefaultConfiguration: false }));
-        expect(chooseDefaultStack(noDefault)?.stackedImage).toBe(NIKON_300);
+        const noDefault = ALL_STACKS.map((stack) => ({ ...stack, is_default_configuration: false }));
+        expect(chooseDefaultStack(noDefault)?.stacked_image).toBe(NIKON_300);
     });
 
     it('treats a stack with no time as the oldest, and gives none for a target with no stack', () => {
-        const noTimes = [{ ...ZWO_STACKS[1], createdAt: null }, { ...ZWO_STACKS[0] }];
-        expect(chooseDefaultStack(noTimes)?.stackedImage).toBe(ZWO_R);
+        const noTimes = [{ ...ZWO_STACKS[1], created_at: null }, { ...ZWO_STACKS[0] }];
+        expect(chooseDefaultStack(noTimes)?.stacked_image).toBe(ZWO_R);
         expect(chooseDefaultStack([])).toBeNull();
     });
 });
@@ -369,7 +369,7 @@ describe('Image Processing stack choice sets the File Browser filters', () => {
 
     it('leaves the camera filter alone when no File Browser camera matches the stack', async () => {
         const unknownCamera: ListedStack = {
-            ...NIKON_STACK, configurationKey: 'Canon EOS Ra@300mm', camera: 'Canon EOS Ra', framesStacked: 12,
+            ...NIKON_STACK, configuration_key: 'Canon EOS Ra@300mm', camera: 'Canon EOS Ra', frames_stacked: 12,
         };
         answerFiles([unknownCamera, ZWO_STACKS[1]], FRAMES);
         renderDisplay();

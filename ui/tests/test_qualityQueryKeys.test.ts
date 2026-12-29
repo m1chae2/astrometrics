@@ -40,7 +40,7 @@ describe('qualityQueryKeys', () => {
 });
 
 describe('advisory, performance and plan key builders', () => {
-    const payload = { targetId: 'M 13', observingNightIds: ['2026-10-13'] };
+    const payload = { target_id: 'M 13', observing_night_ids: ['2026-10-13'] };
 
     it('refreshes target keys only for the measured target', () => {
         expect(isAffectedByMeasurement(qualityQueryKeys.frameStatuses('M 13'), payload)).toBe(true);

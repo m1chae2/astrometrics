@@ -43,9 +43,9 @@ const jobWarning = {
 
 /** A stored failed check, as `quality:query` sends it. */
 const storedRow = (metric: string, subjectId: string, outcome: string, value: number, limit: number) => ({
-    metric, definitionVersion: 1, status: 'measured', value, reason: '', checkOutcome: outcome,
-    checkLimit: { value: limit, unit: 'fraction', tier: 'design_estimate', derivation: 'x', registerEntry: 'STK-26' },
-    subject: { level: 'stack', subjectId, targetId: 'M 81' }, origin: 'measured', runId: 'r', measuredAt: 'x',
+    metric, definition_version: 1, status: 'measured', value, reason: '', check_outcome: outcome,
+    check_limit: { value: limit, unit: 'fraction', tier: 'design_estimate', derivation: 'x', register_entry: 'STK-26' },
+    subject: { level: 'stack', subject_id: subjectId, target_id: 'M 81' }, origin: 'measured', run_id: 'r', measured_at: 'x',
 });
 
 /**
@@ -320,7 +320,7 @@ describe('stack warning wording', () => {
     });
 
     it('writes the number and the limit, a fraction as a percent', () => {
-        const base = { metric: 'm', reason: '', actionTaken: null, registerEntry: null };
+        const base = { metric: 'm', reason: '', action_taken: null, register_entry: null };
         expect(describeWarningNumbers({ ...base, value: 0.161, limit: 0.15, unit: 'fraction' }))
             .toBe('Measured 16.1%; limit 15%.');
         expect(describeWarningNumbers({ ...base, value: 3.456, limit: 1.2, unit: 'px' }))

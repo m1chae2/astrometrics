@@ -62,7 +62,7 @@ describe('horizonCouldBeOnScreen', () => {
 
 describe('coarse picture mesh', () => {
   const picture = {
-    width: 1000, height: 800, gridSize: 9,
+    width: 1000, height: 800, grid_size: 9,
     grid: Array.from({ length: 81 }, (_, index) => [index % 9, Math.floor(index / 9)]),
   } as unknown as StackSkyPicture;
   const screen = picture.grid.map(([x, y]) => ({ x: x * 10, y: y * 10 }));

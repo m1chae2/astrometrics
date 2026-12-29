@@ -29,8 +29,8 @@ describe('useTargetBrowserItems', () => {
         } as any);
         vi.mocked(useTargetDataAvailabilityQuery).mockReturnValue({
             data: {
-                'M 81': { hasSpectra: true, hasPhotometry: false, starCount: 6 },
-                'M 13': { hasSpectra: true, hasPhotometry: true, starCount: 14 },
+                'M 81': { has_spectra: true, has_photometry: false, star_count: 6 },
+                'M 13': { has_spectra: true, has_photometry: true, star_count: 14 },
             },
             isLoading: false,
             error: null,
@@ -40,9 +40,9 @@ describe('useTargetBrowserItems', () => {
 
         expect(result.current.items.map((i) => i.id)).toEqual(['M 13', 'M 81', 'NGC 2403']);
         const byId = Object.fromEntries(result.current.items.map((i) => [i.id, i]));
-        expect(byId['M 13']).toMatchObject({ subtitle: '14 stars', hasSpectra: true, hasPhotometry: true });
-        expect(byId['M 81']).toMatchObject({ subtitle: '6 stars', hasSpectra: true, hasPhotometry: false });
-        expect(byId['NGC 2403']).toMatchObject({ subtitle: '0 stars', hasSpectra: false, hasPhotometry: false });
+        expect(byId['M 13']).toMatchObject({ subtitle: '14 stars', has_spectra: true, has_photometry: true });
+        expect(byId['M 81']).toMatchObject({ subtitle: '6 stars', has_spectra: true, has_photometry: false });
+        expect(byId['NGC 2403']).toMatchObject({ subtitle: '0 stars', has_spectra: false, has_photometry: false });
     });
 
     it('shows a loading subtitle instead of a misleading "0 stars" while availability is still loading', () => {

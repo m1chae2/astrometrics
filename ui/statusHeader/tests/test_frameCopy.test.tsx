@@ -28,7 +28,7 @@ import { useAstrometrics } from '../../common/context/AstrometricsContext';
  */
 function mockHeader(cameraStatus: string, frameCopy?: Record<string, unknown>): void {
   vi.mocked(useStatusData).mockReturnValue({
-    telemetry: { altitude: '-', azimuth: '-', temperature: '-', humidity: '-', ra: '-', dec: '-', cameraStatus },
+    telemetry: { altitude: '-', azimuth: '-', temperature: '-', humidity: '-', ra: '-', dec: '-', cameraStatus: cameraStatus },
     connected: true,
     trackingStatus: 'Tracking',
     telescopeConnection: true,
@@ -37,14 +37,14 @@ function mockHeader(cameraStatus: string, frameCopy?: Record<string, unknown>): 
   });
   vi.mocked(useAstrometrics).mockReturnValue({
     config: {},
-    telescope: { targetName: 'M 31', frameCopy },
+    telescope: { target_name: 'M 31', frame_copy: frameCopy },
   } as unknown as ReturnType<typeof useAstrometrics>);
 }
 
 describe('StatusHeader frame copy text', () => {
   /** Analyzing counts are shown after the camera state, with the full sentence for screen readers. */
   it('shows the measured count next to the camera state', () => {
-    mockHeader('Idle', { active: true, targetId: 'M 31', measured: 24, total: 40 });
+    mockHeader('Idle', { active: true, target_id: 'M 31', measured: 24, total: 40 });
     render(<StatusHeader />);
     const suffix = screen.getByTestId('frame-copy');
     expect(suffix.textContent).toContain('· Analyzing 24/40');
@@ -54,7 +54,7 @@ describe('StatusHeader frame copy text', () => {
 
   /** Before the count is known the words Copying frames are shown. */
   it('shows Copying frames when the count is not known', () => {
-    mockHeader('Idle', { active: true, targetId: 'M 31', measured: null, total: null });
+    mockHeader('Idle', { active: true, target_id: 'M 31', measured: null, total: null });
     render(<StatusHeader />);
     const suffix = screen.getByTestId('frame-copy');
     expect(suffix.textContent).toContain('· Copying frames');
@@ -64,7 +64,7 @@ describe('StatusHeader frame copy text', () => {
 
   /** Measuring has started but has not posted a count yet. */
   it('shows Analyzing without numbers before the job posts a count', () => {
-    mockHeader('Idle', { active: true, targetId: 'M 31', measured: 0, total: null });
+    mockHeader('Idle', { active: true, target_id: 'M 31', measured: 0, total: null });
     render(<StatusHeader />);
     const suffix = screen.getByTestId('frame-copy');
     expect(suffix.textContent).toContain('· Analyzing');
@@ -74,7 +74,7 @@ describe('StatusHeader frame copy text', () => {
 
   /** A single frame still shows its count. */
   it('shows Analyzing 0/1 for a single new frame', () => {
-    mockHeader('Idle', { active: true, targetId: 'M 31', measured: 0, total: 1 });
+    mockHeader('Idle', { active: true, target_id: 'M 31', measured: 0, total: 1 });
     render(<StatusHeader />);
     const suffix = screen.getByTestId('frame-copy');
     expect(suffix.textContent).toContain('· Analyzing 0/1');
@@ -83,7 +83,7 @@ describe('StatusHeader frame copy text', () => {
 
   /** The countdown stays while frames copy. */
   it('keeps the exposure countdown beside the copy text', () => {
-    mockHeader('Exposing (42s)', { active: true, targetId: 'M 31', measured: 24, total: 40 });
+    mockHeader('Exposing (42s)', { active: true, target_id: 'M 31', measured: 24, total: 40 });
     render(<StatusHeader />);
     expect(document.body.textContent).toMatch(/Exposing \(\d+s\)/);
     expect(screen.getByTestId('frame-copy').textContent).toContain('· Analyzing 24/40');
@@ -91,7 +91,7 @@ describe('StatusHeader frame copy text', () => {
 
   /** No copy, no text. */
   it('hides the text when no copy is running', () => {
-    mockHeader('Idle', { active: false, targetId: 'M 31', measured: null, total: null });
+    mockHeader('Idle', { active: false, target_id: 'M 31', measured: null, total: null });
     render(<StatusHeader />);
     expect(screen.queryByTestId('frame-copy')).toBeNull();
   });

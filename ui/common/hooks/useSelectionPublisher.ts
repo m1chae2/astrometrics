@@ -76,14 +76,14 @@ export function publishedStarFromOverlay(star: AstrometryOverlayStar | null | un
   if (!star) return null;
   const id = textOrNull(star.id) ?? textOrNull(star.name);
   const name = textOrNull(star.name);
-  const libraryId = textOrNull(star.libraryId);
+  const libraryId = textOrNull(star.library_id);
   if (!id && !name && !libraryId) return null;
   return {
     id,
     name,
     library_id: libraryId,
-    ra: finiteOrNull(star.raDeg),
-    dec: finiteOrNull(star.decDeg),
+    ra: finiteOrNull(star.ra_deg),
+    dec: finiteOrNull(star.dec_deg),
     x: finiteOrNull(star.x),
     y: finiteOrNull(star.y),
   };

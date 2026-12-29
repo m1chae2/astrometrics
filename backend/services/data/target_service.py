@@ -17,6 +17,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from astrometricslib import FilterType, Target
 from astrometricslib.drivers import existing_stack_path
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
+from backend.rpc_answers import (
+    AddedFrame,
+    FrameGroup,
+    FrameHeaderAnswer,
+    FrameStatusesAnswer,
+    ListedTarget,
+    RestoredFrames,
+    SentPicture,
+    TargetCameraIndex,
+)
 from backend.services.coordinate_text import parse_position
 from backend.services.data.delete_answer import DeleteAnswer, delete_answer
 from backend.services.data.deletion_archive import archive_record_before_delete
@@ -84,18 +94,18 @@ class ListedStack(BaseModel):
         configuration.
     """
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(extra="forbid")
 
-    configuration_key: str = Field(alias="configurationKey")
-    configuration_id: str | None = Field(default=None, alias="configurationId")
-    camera: str = Field(default="", alias="camera")
-    focal_length_mm: int | None = Field(default=None, alias="focalLengthMm")
-    filter: str = Field(default="None", alias="filter")
-    frames_stacked: int | None = Field(default=None, alias="framesStacked")
-    stacked_image: str = Field(alias="stackedImage")
-    is_spectrum: bool = Field(default=False, alias="isSpectrum")
-    created_at: str | None = Field(default=None, alias="createdAt")
-    is_default_configuration: bool = Field(default=False, alias="isDefaultConfiguration")
+    configuration_key: str
+    configuration_id: str | None = Field(default=None)
+    camera: str = Field(default="")
+    focal_length_mm: int | None = Field(default=None)
+    filter: str = Field(default="None")
+    frames_stacked: int | None = Field(default=None)
+    stacked_image: str
+    is_spectrum: bool = Field(default=False)
+    created_at: str | None = Field(default=None)
+    is_default_configuration: bool = Field(default=False)
 
 
 class ListedFile(BaseModel):
@@ -122,16 +132,16 @@ class ListedFile(BaseModel):
         frame header has none.
     """
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(extra="forbid")
 
-    path: str = Field(alias="path")
-    name: str = Field(alias="name")
-    camera: str = Field(default="Unknown", alias="camera")
-    gain: float | None = Field(default=None, alias="gain")
-    exposure_s: float = Field(default=1.0, alias="exposureS")
-    filter: str = Field(default="None", alias="filter")
-    date: str = Field(default="Unknown", alias="date")
-    focal_length_mm: float | None = Field(default=None, alias="focalLengthMm")
+    path: str
+    name: str
+    camera: str = Field(default="Unknown")
+    gain: float | None = Field(default=None)
+    exposure_s: float = Field(default=1.0)
+    filter: str = Field(default="None")
+    date: str = Field(default="Unknown")
+    focal_length_mm: float | None = Field(default=None)
 
 
 class TargetFileList(BaseModel):
@@ -141,12 +151,12 @@ class TargetFileList(BaseModel):
     target, newest first.
     """
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(extra="forbid")
 
-    files: list[ListedFile] = Field(default_factory=list, alias="files")
-    total_exposure: float = Field(default=0.0, alias="totalExposure", ge=0.0)
-    exposure_counts: dict[str, int] = Field(default_factory=dict, alias="exposureCounts")
-    stacks: list[ListedStack] = Field(default_factory=list, alias="stacks")
+    files: list[ListedFile] = Field(default_factory=list)
+    total_exposure: float = Field(default=0.0, ge=0.0)
+    exposure_counts: dict[str, int] = Field(default_factory=dict)
+    stacks: list[ListedStack] = Field(default_factory=list)
 
 
 def _check_belongs(path: str, target: Target) -> None:
@@ -202,9 +212,8 @@ class TargetService:
 
     #: Told about target reads and put-backs (see `__init__`). A class-level
     #: `None` keeps a service built without `__init__` (in tests) working.
-    _review_rewarmer: Any = None
 
-    def __init__(self, config: Any, astrometrics: Any = None, review_rewarmer: Any = None) -> None:
+    def __init__(self, config: Any, astrometrics: Any = None) -> None:
         """Initialize TargetService.
 
         Wires it to the high-level interface library high-level interface.
@@ -216,14 +225,8 @@ class TargetService:
         astrometrics : `Any`, optional
             The Astrometrics facade. Injected for testability or loaded
             on-demand if omitted.
-        review_rewarmer : `TargetReviewRewarmer`, optional
-            Told which target the app asked about (frame states, grouped
-            frames) and which target had frames put back, so the target's
-            Image Processing reviews are read again in the background. None
-            tells nothing.
         """
         self.config = config
-        self._review_rewarmer = review_rewarmer
         if astrometrics is None:
             from astrometricslib import Astrometrics
 
@@ -233,7 +236,7 @@ class TargetService:
         self.subjects = SubjectResolver(self.astrometrics)
         self.image_service = ImageService(target_service=self)
 
-    def get_all_targets_list(self) -> list[dict[str, Any]]:
+    def get_all_targets_list(self) -> list[ListedTarget]:
         """Return a summarized catalog list of all registered targets.
 
         Each entry contains the target ID and its image paths.
@@ -295,7 +298,7 @@ class TargetService:
             return self.astrometrics.targets.get(target_id)
         return list(self.astrometrics.targets.query())
 
-    def get_camera_index(self) -> dict[str, Any]:
+    def get_camera_index(self) -> TargetCameraIndex:
         """Summarize which camera took each target's frames, and when.
 
         Returns
@@ -454,7 +457,7 @@ class TargetService:
         """
         return self._transfer(self.create_target(target_id, ra, dec))
 
-    def add_target_data(self, target_id: str, image_file: str) -> dict[str, Any]:
+    def add_target_data(self, target_id: str, image_file: str) -> AddedFrame:
         """Add a captured frame file to a target, and measure it.
 
         The library decides what the file is. A FITS file is added as a
@@ -490,7 +493,7 @@ class TargetService:
             frame = added[0]
         return {"status": "success", "frame": None if frame is None else frame_to_transfer(frame)}
 
-    def send_to_phone(self, target_id: str, picture_path: str | None = None) -> dict[str, str]:
+    def send_to_phone(self, target_id: str, picture_path: str | None = None) -> SentPicture:
         """Send the JPEG that goes with a chosen picture to the user's phone.
 
         Each stretched FITS picture of a stack has a JPEG beside it:
@@ -543,7 +546,7 @@ class TargetService:
             )
         if not os.path.isfile(path):
             raise NotFoundError(f"The JPEG picture for {target_id} is missing.", details={"path": path})
-        return {"path": path, **send_file_to_phone(path)}
+        return {"path": path, "method": "gsconnect", "device": send_file_to_phone(path)}
 
     def refresh_target_images(self, target: Target, prune_missing: bool = False) -> None:
         """Force a library rescan on the FITS directory catalog.
@@ -600,19 +603,19 @@ class TargetService:
             archive_record_before_delete(library_path, "target", target.id, record)
         return delete_answer(result)
 
-    def get_file_list(self, target_id: str) -> dict:
+    def get_file_list(self, target_id: str) -> TargetFileList:
         """Return a formatted catalog file list with all frame details.
 
         Returns
         -------
         result : `dict`
-            Dictionary with ``files``, ``totalExposure`` and ``stacks``
+            Dictionary with ``files``, ``total_exposure`` and ``stacks``
             (every stack of the target, images and spectra, whose file is on
             disk, newest first; see `ListedStack`) keys.
         """
         target = self.get_targets(target_id)
         if not target:
-            return {"files": [], "totalExposure": 0, "stacks": []}
+            return {"files": [], "total_exposure": 0, "stacks": []}
 
         files = []
         for frame in target.frames:
@@ -623,15 +626,15 @@ class TargetService:
                 "name": os.path.basename(frame.path),
                 "camera": capture.camera,
                 "gain": capture.gain,
-                "exposureS": capture.exposure_s,
+                "exposure_s": capture.exposure_s,
                 "filter": filter_str,
                 "date": local_time_text(frame.capture.started_at),
-                "focalLengthMm": capture.focal_length_mm,
+                "focal_length_mm": capture.focal_length_mm,
             })
 
         return {
             "files": files,
-            "totalExposure": target.exposure_s,
+            "total_exposure": target.exposure_s,
             "stacks": self._listed_stacks(target),
         }
 
@@ -680,9 +683,9 @@ class TargetService:
             listed.append((created_at, entry))
         # The sort is stable, so equally old stacks keep the walked order.
         listed.sort(key=lambda item: item[0].timestamp() if item[0] else float("-inf"), reverse=True)
-        return [entry.model_dump(by_alias=True) for _, entry in listed]
+        return [entry.model_dump() for _, entry in listed]
 
-    def get_frame_statuses(self, target_id: str) -> dict:
+    def get_frame_statuses(self, target_id: str) -> FrameStatusesAnswer:
         """Say what state each frame of a target is in, for the File Browser.
 
         The library decides each state and finds the newest stack file
@@ -703,8 +706,8 @@ class TargetService:
         report : `dict`
             ``frames`` (each with ``path``, ``name``, ``state``, ``kind``,
             ``reason``, ``date``, ``exposure_s``, ``elongation``,
-            ``originalPath``, ``restorable`` and ``restoreNote``) and
-            ``stackedAt``, the time of the latest stack file in seconds since
+            ``original_path``, ``restorable`` and ``restore_note``) and
+            ``stacked_at``, the time of the latest stack file in seconds since
             1970, or `None`.
 
         Notes
@@ -712,13 +715,9 @@ class TargetService:
         A target that is not in the library raises the library's
         `NotFoundError`.
         """
-        if self._review_rewarmer is not None:
-            self._review_rewarmer.note_requested(target_id)
-        return self.astrometrics.targets.frames.get_statuses(self.subjects.target(target_id)).model_dump(
-            by_alias=True
-        )
+        return self.astrometrics.targets.frames.get_statuses(self.subjects.target(target_id)).model_dump()
 
-    def put_back_frames(self, target_id: str, paths: list[str]) -> dict:
+    def put_back_frames(self, target_id: str, paths: list[str]) -> RestoredFrames:
         """Move set-aside frames back into a target, where they stay.
 
         Parameters
@@ -739,9 +738,6 @@ class TargetService:
         frames_api = self.astrometrics.targets.frames
         excluded = frames_api.query(self.subjects.target(target_id), status="excluded")
         restored = frames_api.restore([frame for frame in excluded if frame.path in set(paths)])
-        if restored and self._review_rewarmer is not None:
-            # The frame states changed: read them again.
-            self._review_rewarmer.request([target_id])
         return {"restored": [frame.path for frame in restored]}
 
     def get_set_aside_frames(self, target: str) -> list[SetAsideFrameTransfer]:
@@ -780,7 +776,7 @@ class TargetService:
         stacks_path = str(get_stacks_path()) if callable(get_stacks_path) else None
         return existing_stack_path(recorded_path, stacks_path)
 
-    def get_frame_stats_grouped(self, target_id: str, camera: str | None = None) -> list:
+    def get_frame_stats_grouped(self, target_id: str, camera: str | None = None) -> list[FrameGroup]:
         """Calculate exposure specs grouped by filter, with calibration status.
 
         Returns
@@ -789,8 +785,6 @@ class TargetService:
             Grouped exposure statistics, empty if the target is not
             found.
         """
-        if self._review_rewarmer is not None and camera is None:
-            self._review_rewarmer.note_requested(target_id)
         target = self.astrometrics.targets.get(target_id)
         if not target:
             return []
@@ -838,7 +832,7 @@ class TargetService:
         """
         logger.debug("Targets are saved as they change; nothing to save.")
 
-    def get_frame_header(self, frame_path: str, target_id: str | None = None) -> dict[str, Any]:
+    def get_frame_header(self, frame_path: str, target_id: str | None = None) -> FrameHeaderAnswer:
         """Read a frame's FITS header and the turn that shows it as the stack.
 
         The header is written here as text cards.
@@ -856,7 +850,7 @@ class TargetService:
         -------
         result : `dict`
             ``entries``, the FITS header cards of the frame (each with
-            ``key``, ``value`` and ``comment``), and ``displayTurn``, the
+            ``key``, ``value`` and ``comment``), and ``display_turn``, the
             quarter turn (0, 90, 180 or 270 degrees, clockwise) the viewer
             shows the frame with so it looks the same way round as the
             target's stack (`frame_display_turn`; 0 without a target). Empty
@@ -881,14 +875,14 @@ class TargetService:
             header = fits.getheader(frame_path, memmap=False)
         except FileNotFoundError:
             logger.debug("Frame file %s is missing, returning an empty header", frame_path)
-            return {"entries": [], "displayTurn": 0}
+            return {"entries": [], "display_turn": 0}
         entries = [
             {"key": key, "value": str(header[key]), "comment": str(header.comments[key] or "")}
             for key in header.keys()
             if key
         ]
         turn = 0 if target is None else frame_display_turn(target, frame_path)
-        return {"entries": entries, "displayTurn": turn}
+        return {"entries": entries, "display_turn": turn}
 
     def refresh_target_images_by_id(self, target_id: str, prune_missing: bool = False) -> None:
         """RPC wrapper to trigger frame scans on a target.

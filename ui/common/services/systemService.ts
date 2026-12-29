@@ -6,25 +6,8 @@
 
 import { callBackend, CallBackendOptions } from './backendApi';
 import { reportError } from '../utils/reportError';
+export type { TelescopeStatus } from '../types/backendTypes';
 
-export interface TelescopePulse {
-    ra: string;
-    dec: string;
-    altitude: string;
-    azimuth: string;
-    trackingStatus: string;
-    connectionStatus: string;
-    temperature: string;
-    humidity: string;
-    filter: string;
-    focuserPosition: number;
-    cameraTemperature?: string;
-    cameraStatus?: string;
-    targetName?: string;
-    alignmentAttempts?: any[];
-    alignmentActive?: boolean;
-    guidingHistory?: Record<string, any>[];
-}
 
 /**
  * Fetches the entire application configuration from the backend.

@@ -115,7 +115,7 @@ async def test_a_background_job_method_records_its_own_job(
             """
             received.update(target=target)
             with registered_job(job_type="unit_test_job", target_id=target):
-                return {"stackedImage": "Vega_Stacked.fits"}
+                return {"stacked_image": "Vega_Stacked.fits"}
 
     isolated_registry = ToolRegistry()
     register_reflected_tools(isolated_registry, FakeApi(), {"": "fake"})
@@ -127,8 +127,8 @@ async def test_a_background_job_method_records_its_own_job(
 
     assert set(schema["properties"]) == {"target"}
     assert received == {"target": "Vega"}
-    assert '"stackedImage": "Vega_Stacked.fits"' in result[0].text
-    assert '"jobId": null' not in result[0].text
+    assert '"stacked_image": "Vega_Stacked.fits"' in result[0].text
+    assert '"job_id": null' not in result[0].text
 
 
 async def test_a_sync_method_that_starts_its_own_event_loop_still_works() -> None:

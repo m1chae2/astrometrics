@@ -14,9 +14,9 @@ import { PlanetariumOverlay, ProjectionContext } from './overlayTypes';
 /** One corner of a framing panel on the sky, in degrees. */
 export interface FramingCorner {
   /** Right ascension in degrees. */
-  raDeg: number;
+  ra_deg: number;
   /** Declination in degrees. */
-  decDeg: number;
+  dec_deg: number;
 }
 
 /** One framing panel: a name and its corners, in the order given. */
@@ -57,7 +57,7 @@ export class FramingOverlay implements PlanetariumOverlay {
     context.textAlign = 'center';
 
     for (const panel of panels) {
-      const points = panel.corners.map((corner) => projectionContext.projectCoords(corner.raDeg, corner.decDeg));
+      const points = panel.corners.map((corner) => projectionContext.projectCoords(corner.ra_deg, corner.dec_deg));
       if (points.length < 3 || points.some((point) => !point.visible)) continue;
 
       context.beginPath();

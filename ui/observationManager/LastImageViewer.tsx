@@ -41,7 +41,7 @@ export const LastImageViewer: React.FC<{
         setLoading(true);
         try {
             const data = await fetchLastImage(true);
-            if (data && read === newestRead.current) {
+            if (data?.path && read === newestRead.current) {
                 setImageData(data.image_data);
                 onPicture?.(data.path);
                 setFacts(lastImageFacts(data.headers ?? [], data.id));

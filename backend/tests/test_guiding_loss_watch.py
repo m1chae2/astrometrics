@@ -45,10 +45,10 @@ class Night:
             self.history = [*self.history[-99:], {"time": self.now, "dra": self.error, "ddec": 0.0}]
         self.watch.observe(
             {
-                "cameraStatus": self.camera,
-                "trackingStatus": self.tracking,
-                "guidingHistory": self.history,
-                "guidingState": self.guider,
+                "camera_status": self.camera,
+                "tracking_status": self.tracking,
+                "guiding_history": self.history,
+                "guiding_state": self.guider,
             },
             self.step_name,
         )
@@ -208,7 +208,7 @@ def test_only_the_poll_feeds_the_watch_and_the_state_gets_the_alert() -> None:
     night.run(30)
     night.run(100, guiding=False)
     service._guiding_watch = night.watch
-    service.get_status = MagicMock(return_value={"cameraStatus": "Exposing (30s)", "guidingHistory": []})
+    service.get_status = MagicMock(return_value={"camera_status": "Exposing (30s)", "guiding_history": []})
 
     assert state.get_state()["alerts"] is None
     service.poll()
@@ -221,19 +221,19 @@ def test_the_alerts_are_unknown_until_the_telescope_was_read() -> None:
     """After a start an empty list would take down an alert that may hold."""
     state = AstrometricsService(socket_manager=None)
     service = TelescopeService(wayfinder=MagicMock(), astrometrics_service=state)
-    service.get_status = MagicMock(return_value={"connectionStatus": "Disconnected"})
+    service.get_status = MagicMock(return_value={"connection_status": "Disconnected"})
 
     service.poll()
     # Never leave the key out: an old phone app then uses its own rule.
     assert "alerts" in state.get_state()
     assert state.get_state()["alerts"] is None
 
-    service.get_status.return_value = {"connectionStatus": "Connected"}
+    service.get_status.return_value = {"connection_status": "Connected"}
     service.poll()
     assert state.get_state()["alerts"] == []
 
     # Once known, going offline does not make it unknown again.
-    service.get_status.return_value = {"connectionStatus": "Disconnected"}
+    service.get_status.return_value = {"connection_status": "Disconnected"}
     service.poll()
     assert state.get_state()["alerts"] == []
 
@@ -400,10 +400,10 @@ def _replay(name: str) -> list[str]:
                 history.append({"time": at, "dra": value[0], "ddec": 0.0})
         night.watch.observe(
             {
-                "cameraStatus": "Idle" if is_settling else "Exposing (5s)",
-                "trackingStatus": "Tracking",
-                "guidingHistory": history[-100:],
-                "guidingState": tracker.state(night.now),
+                "camera_status": "Idle" if is_settling else "Exposing (5s)",
+                "tracking_status": "Tracking",
+                "guiding_history": history[-100:],
+                "guiding_state": tracker.state(night.now),
             },
             None,
         )

@@ -168,10 +168,10 @@ describe('handlePlanChanged', () => {
         const client = new QueryClient();
         client.setQueryData([...PLAN_QUERY_KEY_PREFIX, 'package', { night: 'night-1' }], { id: 'night-1', revision: 3 });
         client.setQueryData(['other'], 1);
-        expect(handlePlanChanged(client, { scheduleId: 'night-1', revision: 4 })).toBe(true);
+        expect(handlePlanChanged(client, { schedule_id: 'night-1', revision: 4 })).toBe(true);
         const states = client.getQueryCache().getAll().map((query) => [query.queryKey[0], query.state.isInvalidated]);
         expect(states).toContainEqual(['plan', true]);
         expect(states).toContainEqual(['other', false]);
-        expect(handlePlanChanged(client, { scheduleId: 'night-1', revision: 3 })).toBe(false);
+        expect(handlePlanChanged(client, { schedule_id: 'night-1', revision: 3 })).toBe(false);
     });
 });

@@ -27,6 +27,7 @@ from astrometricslib.exceptions import (
     InvalidArgumentError,
 )
 from backend.public_interface import DISPLAYS, REAL_CACHE_HOME_VARIABLE
+from backend.rpc_answers import HandoffState, WindowPicture
 from backend.services.infrastructure.socket_manager import SocketManager
 
 logger = logging.getLogger(__name__)
@@ -220,7 +221,7 @@ class HandoffService:
             "updated_at": time.time(),
         }
 
-    def get_state(self) -> dict[str, Any]:
+    def get_state(self) -> HandoffState:
         """Return the current active workspace state.
 
         Returns
@@ -240,7 +241,7 @@ class HandoffService:
         origin_device: str = "desktop",
         planning_time: str | None = None,
         clear_planning_time: bool = False,
-    ) -> dict[str, Any]:
+    ) -> HandoffState:
         """Update active state fields and broadcast changes to all devices.
 
         Parameters
@@ -365,7 +366,7 @@ class HandoffService:
         name: str,
         folder: Literal["docs", "scratch"] = "docs",
         timeout_seconds: float = CAPTURE_TIMEOUT_SECONDS,
-    ) -> dict[str, Any]:
+    ) -> WindowPicture:
         """Ask the desktop app to save a picture of its main window.
 
         The backend sends the ``capture-window`` event with the file path.
@@ -425,7 +426,7 @@ class HandoffService:
             details={"path": str(path)},
         )
 
-    def save_screenshot(self, path: str | None = None) -> dict[str, Any]:
+    def save_screenshot(self, path: str | None = None) -> WindowPicture:
         """Save a picture of the desktop app's main window.
 
         The picture is taken through `capture_window` into the backend's

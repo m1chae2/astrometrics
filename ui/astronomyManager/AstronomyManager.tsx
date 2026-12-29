@@ -169,7 +169,7 @@ export const AstronomyManager: React.FC = () => {
     const handedOff = handedOffStarRef.current;
     if (!handedOff || !astronomyData || astronomyData.id !== handedOff.starId) return;
     handedOffStarRef.current = null;
-    const targetIds: string[] = Array.isArray(astronomyData.targetIds) ? astronomyData.targetIds : [];
+    const targetIds: string[] = Array.isArray(astronomyData.target_ids) ? astronomyData.target_ids : [];
     const chosen = chooseTargetForStar(targetIds, scopedTarget, handedOff.targetId);
     if (!chosen) {
       setModeDrilledIn('target', false);
@@ -210,12 +210,12 @@ export const AstronomyManager: React.FC = () => {
   // large empty plot, so the other plot can use the room.
   const isStarLoaded = !!astronomyData && !loading && !error;
   const hasSpectrum =
-    (astronomyData?.spectroscopy?.wavelengthsAngstrom?.length ?? 0) > 0 ||
+    (astronomyData?.spectroscopy?.wavelengths_angstrom?.length ?? 0) > 0 ||
     (astronomyData?.wavelength?.length ?? 0) > 0;
   const hasPhotometry = plottedLightCurve(astronomyData?.photometry).values.length > 0;
 
   // A target is marked in the list only while the shown star is one of its own.
-  const starTargetIds: string[] | undefined = astronomyData?.targetIds;
+  const starTargetIds: string[] | undefined = astronomyData?.target_ids;
   const markedTarget = !isDrilledIn && starTargetIds && !starTargetIds.includes(scopedTarget) ? '' : scopedTarget;
 
   const leftPanel = (

@@ -12,7 +12,6 @@ import { socketClient } from '../common/utils/socketClient';
 import { AstrometricsProvider, useAstrometrics } from '../common/context/AstrometricsContext';
 
 vi.mock('../common/services/systemService', () => ({ getSystemConfig: vi.fn(async () => ({})) }));
-vi.mock('../common/services/imaging/processingService', () => ({ fetchAllProcesses: vi.fn(async () => []) }));
 
 /** A stand-in WebSocket that lets the test fire its events. */
 class FakeWebSocket {

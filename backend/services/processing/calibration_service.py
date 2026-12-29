@@ -22,6 +22,7 @@ from astrometricslib import CaptureSetting, ObservatoryConfiguration
 from astrometricslib.arguments import check_choice, reject_unused_arguments
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.parameters import DEFAULT_DARK_TEMPERATURE_TOLERANCE_C, resolve_parameter
+from backend.rpc_answers import SensorNoiseAnswer
 from backend.services.data.stack_kinds import known_configurations
 from backend.services.subject_resolver import SubjectResolver
 
@@ -177,22 +178,22 @@ def _group_row(match: Any) -> dict[str, Any]:
     -------
     group : `dict` [`str`, `Any`]
         The group's settings, its frame count, the dark count as text (or
-        ``"Missing"``) and the ``darkMatch``, ``flatMatch`` and
-        ``biasMatch`` records. The screens show no file names, so the
+        ``"Missing"``) and the ``dark_match``, ``flat_match`` and
+        ``bias_match`` records. The screens show no file names, so the
         records leave out the lists of files.
     """
     return {
         "filter": match.filter_name,
         "gain": match.gain,
         "offset": match.offset,
-        "exposureS": match.exposure_s,
+        "exposure_s": match.exposure_s,
         "count": match.frame_count,
         "darks": f"{match.dark.count}" if match.dark.count else "Missing",
         "camera": match.camera,
-        "focalLengthMm": match.focal_length_mm,
-        "darkMatch": match.dark.model_dump(by_alias=True, exclude={"files"}),
-        "flatMatch": match.flat.model_dump(by_alias=True, exclude={"files"}),
-        "biasMatch": match.bias.model_dump(by_alias=True, exclude={"files"}),
+        "focal_length_mm": match.focal_length_mm,
+        "dark_match": match.dark.model_dump(exclude={"files"}),
+        "flat_match": match.flat.model_dump(exclude={"files"}),
+        "bias_match": match.bias.model_dump(exclude={"files"}),
         "binning": match.binning,
     }
 
@@ -374,7 +375,7 @@ class CalibrationService:
         telescope: str | None = None,
         filter_name: str | None = None,
         save: bool = False,
-    ) -> Any:
+    ) -> SensorNoiseAnswer:
         """Measure a camera setting's gain and read noise; save it if asked.
 
         Parameters

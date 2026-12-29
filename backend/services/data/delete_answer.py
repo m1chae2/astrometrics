@@ -10,7 +10,6 @@ from collections import Counter
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
-from pydantic.alias_generators import to_camel
 
 __all__ = ["DeleteAnswer", "DeleteCount", "DeleteFailure", "delete_answer"]
 
@@ -23,7 +22,7 @@ _FILE_KINDS = frozenset({"frame", "stack", "picture", "stack file", "log file"})
 class _CamelModel(BaseModel):
     """Base of the app's records: camelCase keys, never changed."""
 
-    model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel, frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
 
 class DeleteCount(_CamelModel):

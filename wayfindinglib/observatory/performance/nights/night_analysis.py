@@ -309,18 +309,19 @@ def _exposure_lengths_in_use(
     return capture_history.exposure_lengths_in_use(frames, minimum)
 
 
-def night_guide_samples(
+def night_guide_limits(
     context: ControlContext,
     session_id: str,
+    samples: Sequence[dict[str, Any]],
     contexts: list[EkosSessionContext],
     runs: list[GuidingRunSummary],
     library_cache: LibraryCache,
     targets: Sequence[Target] | None = None,
-) -> tuple[list[dict[str, Any]], PerformanceEnvelope | None]:
-    """Read one night's measured guide samples and the limits that apply.
+) -> PerformanceEnvelope | None:
+    """Give the limits that apply to one night's guide samples.
 
-    It gives the samples and limits that `guiding_night_analysis` measures the
-    guiding error with, without the rest of that analysis.
+    They are the limits that `guiding_night_analysis` measures the guiding
+    error with, without the rest of that analysis.
 
     Parameters
     ----------
@@ -328,6 +329,8 @@ def night_guide_samples(
         Supplies the recorded data.
     session_id : `str`
         The observing night, such as ``"2026-09-24"``.
+    samples : `~collections.abc.Sequence` [`dict`]
+        The night's measured guide samples.
     contexts, runs : `list`
         Every recorded Ekos session and guiding run.
     library_cache : `dict`
@@ -337,17 +340,14 @@ def night_guide_samples(
 
     Returns
     -------
-    samples : `list` [`dict`]
-        The samples, oldest first.
     envelope : `PerformanceEnvelope` or `None`
         The limits, or `None` when the night has no samples or was guided
         with other equipment, so that no limit applies.
     """
     from wayfindinglib.observatory.performance.nights import session_analysis_tasks as tasks
 
-    samples = tasks.measured_night_samples(context.records, session_id)
     if not samples:
-        return [], None
+        return None
     envelope = performance_envelope(context, None, session_id, contexts, runs, library_cache, targets)
     fingerprints = [
         record.equipment.equipment_fingerprint
@@ -359,7 +359,7 @@ def night_guide_samples(
         fingerprints,
         [run for run in runs if run.session_id == session_id],
     )
-    return samples, None if match == "none" else envelope
+    return None if match == "none" else envelope
 
 
 def guiding_night_analysis(

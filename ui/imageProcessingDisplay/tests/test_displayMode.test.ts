@@ -23,7 +23,7 @@ describe('the display mode of the viewer state', () => {
     });
 
     it('starts as Auto Stretch and shows the backend picture', async () => {
-        fetchImageByPathMock.mockResolvedValue({ imageData: 'data:image/jpeg;base64,AAAA', min: 0, max: 1 });
+        fetchImageByPathMock.mockResolvedValue({ image_data: 'data:image/jpeg;base64,AAAA', min: 0, max: 1 });
         const { result } = renderHook(() => useViewerState('M 31', [], '/s/M_31_Stacked.fits'));
         expect(result.current.displayMode).toBe('auto-stretch');
         await waitFor(() => expect(result.current.imageUrl).toBe('data:image/jpeg;base64,AAAA'));
@@ -32,7 +32,7 @@ describe('the display mode of the viewer state', () => {
     });
 
     it('reads the FITS file itself in Linear, and goes back to the picture in Auto Stretch', async () => {
-        fetchImageByPathMock.mockResolvedValue({ imageData: 'data:image/jpeg;base64,AAAA', min: 0, max: 1 });
+        fetchImageByPathMock.mockResolvedValue({ image_data: 'data:image/jpeg;base64,AAAA', min: 0, max: 1 });
         const fitsFile = new Blob(['SIMPLE'], { type: 'application/fits' });
         fetchFitsFileByPathMock.mockResolvedValue(fitsFile);
         const { result } = renderHook(() => useViewerState('M 31', [], '/s/M_31_Stacked.fits'));

@@ -20,7 +20,7 @@ vi.mock('../hooks/useStatusData', () => ({
   useStatusData: () => ({
     telemetry: { altitude: '-', azimuth: '-', temperature: '-', humidity: '-', ra: '-', dec: '-' },
     connected: true,
-    trackingStatus: 'Tracking',
+    tracking_status: 'Tracking',
     telescopeConnection: true,
     selectedMode,
     chooseMode,
@@ -32,7 +32,7 @@ vi.mock('../hooks/useSettingsModal', () => ({
 }));
 
 vi.mock('../../common/context/AstrometricsContext', () => ({
-  useAstrometrics: () => ({ config: {}, telescope: { targetName } }),
+  useAstrometrics: () => ({ config: {}, telescope: { target_name: targetName } }),
 }));
 
 vi.mock('../../common/context/TargetContext', () => ({

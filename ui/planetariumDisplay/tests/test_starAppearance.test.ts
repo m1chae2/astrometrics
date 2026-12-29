@@ -20,7 +20,7 @@ import type { PlanetariumSource } from '../../common/types/planetariumTypes';
  * @returns The source.
  */
 function star(id: string, extra: Partial<PlanetariumSource> = {}): PlanetariumSource {
-  return { id, ra: 10, dec: 20, name: id, type: 'star', hasSpectra: false, hasPhotometry: false, ...extra };
+  return { id, ra: 10, dec: 20, name: id, type: 'star', has_spectra: false, has_photometry: false, ...extra };
 }
 
 /**
@@ -29,7 +29,7 @@ function star(id: string, extra: Partial<PlanetariumSource> = {}): PlanetariumSo
  * @returns The drawable star.
  */
 function drawable(magnitude: number): DrawableStar {
-  return { source: star(`m${magnitude}`, { magnitude, hasCatalogMagnitude: true, catalogSource: 'hipparcos' }), x: 5, y: 5 };
+  return { source: star(`m${magnitude}`, { magnitude, has_catalog_magnitude: true, catalog_source: 'hipparcos' }), x: 5, y: 5 };
 }
 
 describe('brightness and size over the view', () => {
@@ -75,8 +75,8 @@ describe('the user\'s own library stars look like catalog stars', () => {
   it('gives a library star the same size and brightness as a catalog star', () => {
     const limit = computeLimitingMagnitude(10);
     const scale = computeMagnitudeScale([drawable(1), drawable(5)], limit);
-    const mine = star('mine', { magnitude: 3, hasCatalogMagnitude: true });
-    const hip = star('hip', { magnitude: 3, hasCatalogMagnitude: true, catalogSource: 'hipparcos' });
+    const mine = star('mine', { magnitude: 3, has_catalog_magnitude: true });
+    const hip = star('hip', { magnitude: 3, has_catalog_magnitude: true, catalog_source: 'hipparcos' });
     expect(starMarkerRadius(mine, scale)).toBe(starMarkerRadius(hip, scale));
     expect(computeSourceBrightness(mine, 10, scale)).toBe(computeSourceBrightness(hip, 10, scale));
   });
@@ -85,8 +85,8 @@ describe('the user\'s own library stars look like catalog stars', () => {
   it('draws a library star as a filled dot, never a stroked ring', () => {
     const context = { beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn(), stroke: vi.fn(), fillStyle: '', strokeStyle: '', lineWidth: 0 };
     const sources = [
-      star('mine', { ra: 100, dec: 0, magnitude: 5, hasCatalogMagnitude: true }),
-      star('hip', { ra: 100.5, dec: 0, magnitude: 5, hasCatalogMagnitude: true, catalogSource: 'hipparcos' }),
+      star('mine', { ra: 100, dec: 0, magnitude: 5, has_catalog_magnitude: true }),
+      star('hip', { ra: 100.5, dec: 0, magnitude: 5, has_catalog_magnitude: true, catalog_source: 'hipparcos' }),
     ];
     const projectionContext = {
       sources, width: 800, height: 600, fov: 10, showStars: true, showMyStars: true, selectedTargetId: undefined,
@@ -106,7 +106,7 @@ describe('each star is drawn once', () => {
   /** A catalog star within 2 arcseconds of a library star is dropped; the library star stays. */
   it('drops a catalog star within the match radius of a library star', () => {
     const mine = star('mine', { ra: 50, dec: 30 });
-    const hip = star('hip', { ra: 50 + (1.5 * arcsec) / Math.cos((30 * Math.PI) / 180), dec: 30, catalogSource: 'hipparcos' });
+    const hip = star('hip', { ra: 50 + (1.5 * arcsec) / Math.cos((30 * Math.PI) / 180), dec: 30, catalog_source: 'hipparcos' });
     const kept = dropCatalogStarsOnLibraryStars([mine, hip]);
     expect(kept.map((entry) => entry.id)).toEqual(['mine']);
   });
@@ -114,7 +114,7 @@ describe('each star is drawn once', () => {
   /** Beyond the radius both stay. */
   it('keeps a catalog star farther than the match radius', () => {
     const mine = star('mine', { ra: 50, dec: 30 });
-    const hip = star('hip', { ra: 50, dec: 30 + (LIBRARY_STAR_MATCH_RADIUS_ARCSEC + 1) * arcsec, catalogSource: 'hipparcos' });
+    const hip = star('hip', { ra: 50, dec: 30 + (LIBRARY_STAR_MATCH_RADIUS_ARCSEC + 1) * arcsec, catalog_source: 'hipparcos' });
     const result = dropCatalogStarsOnLibraryStars([mine, hip]);
     expect(result).toHaveLength(2);
   });
@@ -122,7 +122,7 @@ describe('each star is drawn once', () => {
   /** Matches across the 0/360 degree RA seam and near the pole work, and deep catalog stars count too. */
   it('matches across the RA seam and removes deep catalog duplicates', () => {
     const mine = star('mine', { ra: 359.99999, dec: 10 });
-    const gaia = star('gaia', { ra: 0.00001, dec: 10, catalogSource: 'deep_stars' });
+    const gaia = star('gaia', { ra: 0.00001, dec: 10, catalog_source: 'deep_stars' });
     expect(dropCatalogStarsOnLibraryStars([mine, gaia]).map((entry) => entry.id)).toEqual(['mine']);
   });
 
@@ -130,7 +130,7 @@ describe('each star is drawn once', () => {
   it('removes nothing else', () => {
     const sources = [
       star('a', { ra: 1, dec: 1 }), star('b', { ra: 1, dec: 1 }),
-      star('hip', { ra: 80, dec: -20, catalogSource: 'hipparcos' }),
+      star('hip', { ra: 80, dec: -20, catalog_source: 'hipparcos' }),
       { ...star('M 1', { ra: 1, dec: 1 }), type: 'target' as const },
     ];
     expect(dropCatalogStarsOnLibraryStars(sources)).toBe(sources);
@@ -146,8 +146,8 @@ describe('a catalog star is dropped only when its library twin is drawn', () => 
   function drawTwins(showMyStars: boolean) {
     const context = { beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn(), stroke: vi.fn(), fillStyle: '', strokeStyle: '', lineWidth: 0 };
     const sources = [
-      star('mine', { ra: 100, dec: 0, magnitude: 5, hasCatalogMagnitude: true }),
-      star('hip', { ra: 100, dec: 0, magnitude: 5, hasCatalogMagnitude: true, catalogSource: 'hipparcos' }),
+      star('mine', { ra: 100, dec: 0, magnitude: 5, has_catalog_magnitude: true }),
+      star('hip', { ra: 100, dec: 0, magnitude: 5, has_catalog_magnitude: true, catalog_source: 'hipparcos' }),
     ];
     const projectionContext = {
       sources, width: 800, height: 600, fov: 10, showStars: true, showMyStars, selectedTargetId: undefined,
@@ -171,7 +171,7 @@ describe('a catalog star is dropped only when its library twin is drawn', () => 
 
   /** A library star that is not in the list leaves the catalog star alone. */
   it('keeps every star when no library star is in the list', () => {
-    const only: DrawableStar[] = [{ source: star('hip', { catalogSource: 'hipparcos' }), x: 1, y: 1 }];
+    const only: DrawableStar[] = [{ source: star('hip', { catalog_source: 'hipparcos' }), x: 1, y: 1 }];
     expect(dropShadowedCatalogStars(only)).toBe(only);
   });
 });

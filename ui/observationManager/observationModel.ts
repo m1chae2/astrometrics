@@ -7,9 +7,8 @@
  */
 import { BackendError } from '../common/services/backendError';
 import { SuggestionRefreshCounts } from '../common/queries/observationQueryKeys';
-import { CapturedFrames, DarkRow, DitherConfig, ExposureRequest, FrameType, ObjectVisibility, Observation, ObservationTiming } from '../common/types/backendTypes';
+import { CapturedFrames, DarkRow, DitherConfig, ExposureRequest, FrameType, ObjectVisibility, Observation, ObservationChip } from '../common/types/backendTypes';
 import { ObservableFields, observableText } from '../common/utils/observableText';
-import type { StatusChipStatus } from '../common/components/StatusChip';
 
 /** Labels shown for each frame type, in the Image Planner's words. */
 const FRAME_TYPE_LABELS: Record<FrameType, string> = {
@@ -74,7 +73,7 @@ export interface DitherValues {
 export function ditherValuesOf(dither: DitherConfig | null | undefined): DitherValues {
     return {
         enabled: dither?.enabled ?? false,
-        everyN: dither?.everyNFrames ?? 1,
+        everyN: dither?.every_n_frames ?? 1,
         pixels: dither?.pixels ?? 2,
     };
 }
@@ -94,33 +93,13 @@ export function refreshNoticeText(counts: SuggestionRefreshCounts): string | nul
     return parts.length > 0 ? `Suggestions updated: ${parts.join(', ')}` : null;
 }
 
-/** The word and chip look shown for each status of an observation. */
-const STATUS_DISPLAY: Record<string, { word: string; status: StatusChipStatus }> = {
-    running: { word: 'Running', status: 'info' },
-    planned: { word: 'Planned', status: 'neutral' },
-    suggested: { word: 'Suggested', status: 'info' },
-    complete: { word: 'Complete', status: 'ok' },
-    incomplete: { word: 'Incomplete', status: 'warning' },
-};
-
-/** How the library's reason starts when every picture is taken but not all are in the library. */
-const WAITING_FOR_DOWNLOAD = 'Waiting for download';
-
 /**
- * Turns the library's status of an observation into the word and chip look to show.
- * @param observation The observation.
- * @return The word and the chip status; an unknown status is shown as given.
+ * Writes the words of the chip the backend picked, with its time as local clock time.
+ * @param chip The chip.
+ * @return Such as "Too low" or "Sets at 9:20 PM".
  */
-export function statusDisplay(
-    observation: Pick<Observation, 'status' | 'reason' | 'left_out_label'>
-): { word: string; status: StatusChipStatus } {
-    const { status, reason, left_out_label: leftOut } = observation;
-    // Why the night left it behind says more than "Incomplete". Skipping was your choice.
-    if (leftOut) return { word: leftOut, status: leftOut === 'Skipped' ? 'neutral' : 'warning' };
-    if (status === 'planned' && reason?.startsWith(WAITING_FOR_DOWNLOAD)) {
-        return { word: WAITING_FOR_DOWNLOAD, status: 'info' };
-    }
-    return STATUS_DISPLAY[status] ?? { word: status, status: 'neutral' };
+export function chipText(chip: ObservationChip): string {
+    return chip.at_utc ? `${chip.label} ${clockTime(chip.at_utc)}` : chip.label;
 }
 
 /**
@@ -134,16 +113,6 @@ export function pictureCounts(observation: Observation): { captured: number; req
     // Null means nothing is left to take: every picture is there.
     const captured = observation.remaining === null ? requested : observation.light_frames_taken ?? 0;
     return { captured, requested };
-}
-
-/**
- * Says whether an observation's plan is fixed. Once there are pictures, a changed plan would move them
- * to another observation of the same target.
- * @param observation The observation.
- * @return True when the plan can no longer be changed.
- */
-export function isPlanFixed(observation: Observation): boolean {
-    return !!observation.captured || observation.status === 'running' || !!observation.reason?.startsWith(WAITING_FOR_DOWNLOAD);
 }
 
 /**
@@ -241,57 +210,8 @@ export function timeRangeText(startIso: string, endIso: string): string {
     return `${same && start.endsWith(same) ? start.slice(0, -same.length) : start} – ${end}`;
 }
 
-/**
- * Writes the problem the backend names for a target, such as "Sets at 9:20 PM".
- * @param observation The observation.
- * @param observations Tonight's observations, to tell which of two that run into each other interrupts.
- * @return The label, or null when there is no problem.
- */
-export function problemText(observation: Observation, observations: Observation[] = []): string | null {
-    const { problem_kind: kind, problem_at_utc: at, problem_target: other } = observation;
-    if (kind === 'overlaps') {
-        const name = other ?? 'another target';
-        return isInterrupting(observation, observations) ? `Interrupts ${name}` : `Interrupted by ${name}`;
-    }
-    if (!kind || !at) return null;
-    if (kind === 'before_dark') return 'Before dark';
-    if (kind === 'after_dawn') return 'After dawn';
-    if (kind === 'not_up') return 'Not up yet';
-    if (kind === 'late') return `Ends ${clockTime(at)}`;
-    return `Sets at ${clockTime(at)}`;
-}
-
-/**
- * Tells which of two observations that run into each other is the one that interrupts: the one with a set
- * start; with a set start on neither or on both, the one that starts later.
- * @param observation The observation.
- * @param observations Tonight's observations, the other one among them.
- * @return True if this one interrupts.
- */
-function isInterrupting(observation: Observation, observations: Observation[]): boolean {
-    const hasSetStart = (item: Observation) => item.plan?.timing === ObservationTiming.START_AT;
-    const named = observations.filter((item) => item.id !== observation.id && item.target_id === observation.problem_target);
-    const other = named.find((item) => item.problem_kind === 'overlaps') ?? named[0];
-    if (!other) return hasSetStart(observation);
-    if (hasSetStart(observation) !== hasSetStart(other)) return hasSetStart(observation);
-    return Date.parse(observation.expected_start_utc ?? '') > Date.parse(other.expected_start_utc ?? '');
-}
-
-/** The problems that spoil the pictures or cut another target off, shown in red. */
-const RED_PROBLEMS = ['before_dark', 'after_dawn', 'overlaps'];
-
-/**
- * Says how a problem's chip looks.
- * @param observation The observation.
- * @return "error" for a run outside full darkness or one that runs into another, else "warning".
- */
-export function problemStatus(observation: Observation): 'error' | 'warning' {
-    return RED_PROBLEMS.includes(observation.problem_kind ?? '') ? 'error' : 'warning';
-}
-
-
 /** Says whether a row takes pictures of the sky; a row with no type does. */
-const isLightRow = (row: ExposureRequest) => (row.frameType ?? FrameType.LIGHT) === FrameType.LIGHT;
+const isLightRow = (row: ExposureRequest) => (row.frame_type ?? FrameType.LIGHT) === FrameType.LIGHT;
 
 /**
  * Adds up the time the planned pictures of the sky expose.
@@ -299,7 +219,7 @@ const isLightRow = (row: ExposureRequest) => (row.frameType ?? FrameType.LIGHT) 
  * @return The seconds.
  */
 export function lightSeconds(exposures: ExposureRequest[] | undefined): number {
-    return (exposures ?? []).filter(isLightRow).reduce((total, row) => total + row.count * row.exposureS, 0);
+    return (exposures ?? []).filter(isLightRow).reduce((total, row) => total + row.count * row.exposure_s, 0);
 }
 
 /** The most lines a card writes out; with more rows, the last line counts the rest. */
@@ -342,9 +262,9 @@ export interface ExposureLine {
 export function exposureLines(observation: Observation, lightsOnly = false): ExposureLine[] {
     return (observation.plan?.exposures ?? []).flatMap((row, index) => {
         if (lightsOnly && !isLightRow(row)) return [];
-        const kind = isLightRow(row) ? filterLabel(String(row.filter ?? '')) : labelFromFrameType(row.frameType!);
-        const delay = row.delayS ? `, ${row.delayS} s delay` : '';
-        return [{ text: `${`${row.count} × ${row.exposureS} s ${kind}`.trim()}${delay}`, index }];
+        const kind = isLightRow(row) ? filterLabel(String(row.filter ?? '')) : labelFromFrameType(row.frame_type!);
+        const delay = row.delay_s ? `, ${row.delay_s} s delay` : '';
+        return [{ text: `${`${row.count} × ${row.exposure_s} s ${kind}`.trim()}${delay}`, index }];
     });
 }
 

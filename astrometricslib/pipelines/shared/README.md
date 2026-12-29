@@ -40,6 +40,7 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 | `image_conversions.py`, `image_scaling.py`, `star_overlay.py` | Draw images and place star labels |
 | `stack_preview_path.py`, `previous_stack_path.py`, `set_aside_path.py`, `stack_sidecar.py` | Name the files and folders that go with a stack |
 | `job_history.py`, `provenance_recording.py`, `data_version_texts.py` | Read past jobs, record where a result came from and say which targets changed |
+| `unsaved_library.py` | Makes the temporary copy of the library that a run with `save=False` works on |
 | `api_arguments.py` | Checks the arguments of the public calls |
 
 ## Related pages

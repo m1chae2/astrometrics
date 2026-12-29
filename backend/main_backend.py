@@ -189,9 +189,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         startup.periodic_telemetry_loop(on_library_claimed=start_as_library_writer)
     )
     app.state.sky_warmup_task = asyncio.create_task(_warm_up_in_order())
-    # Reads a changed target's Image Processing reviews again during the
-    # night. It waits for the start-up warm-up before reading anything.
-    app.state.review_rewarm_task = asyncio.create_task(startup.keep_target_reviews_warm())
     try:
         yield
     finally:
@@ -201,21 +198,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         # A warm-up step that has not started yet must not start while the
         # services are stopping. One that is running ends on its own.
         app.state.sky_warmup_task.cancel()
-        app.state.review_rewarm_task.cancel()
-        await asyncio.gather(app.state.sky_warmup_task, app.state.review_rewarm_task, return_exceptions=True)
+        await asyncio.gather(app.state.sky_warmup_task, return_exceptions=True)
         detach_log_handlers()
         container.shutdown_resources()
 
 
 async def _warm_up_in_order() -> None:
-    """Warm the caches, the target reviews, then the nights.
+    """Warm the caches, then the nights.
 
-    Each step waits for the one before, so none delays the splash screen or
-    competes with it for the disk. The splash waits only for the first step
+    The second step waits for the first, so it never delays the splash screen
+    or competes with it for the disk. The splash waits only for the first step
     (`startup.warm_start_up_caches`), so the later steps never delay the app
-    being ready. The Image Processing reviews of the targets most likely to
-    be opened first come next, one target per step. How the equipment did on
-    each night comes last.
+    being ready. How the equipment did on each night comes last.
     The first step runs in the heavy lane, because the splash waits for it.
     The later steps run in the background lane (`run_background`), apart
     from the heavy RPC calls' places, so they never make a request wait for
@@ -230,11 +224,6 @@ async def _warm_up_in_order() -> None:
     await run_heavy(startup.warm_start_up_caches)
     # The quiet period counts from the moment the app is ready.
     note_lane_ready()
-    await wait_for_quiet_heavy_lane()
-    targets = await run_background(startup.choose_targets_to_warm)
-    for target_id in targets or []:
-        await wait_for_quiet_heavy_lane()
-        await run_background(startup.warm_target_reviews, target_id)
     await wait_for_quiet_heavy_lane()
     await run_background(startup.warm_night_performance)
 
@@ -299,7 +288,7 @@ def _error_response(request: Request, info: ErrorInfo) -> JSONResponse:
     """
     response = JSONResponse(
         status_code=HTTP_STATUS_BY_CODE.get(info.code, 500),
-        content={"error": info.model_dump(by_alias=True)},
+        content={"error": info.model_dump()},
     )
     # Set CORS headers by hand so the frontend can still read the error.
     origin = request.headers.get("origin")

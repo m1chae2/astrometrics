@@ -81,8 +81,8 @@ export function useTelescopeStatus(): UseTelescopeStatusResult {
         const hum = telescope.humidity;
         const ra = telescope.ra ?? '-';
         const dec = telescope.dec ?? '-';
-        const focPos = telescope.focuserPosition ?? 0;
-        const guideHist = telescope.guidingHistory ?? [];
+        const focPos = telescope.focuser_position ?? 0;
+        const guideHist = telescope.guiding_history ?? [];
 
         /** Normalizes telemetry values for display. An unknown value reads as a dash, never as a guess. */
         const normalize = (v?: string | null): string => {
@@ -102,17 +102,17 @@ export function useTelescopeStatus(): UseTelescopeStatusResult {
             focuserPosition: Number(focPos),
             filter: normalize(telescope.filter),
             guidingHistory: guideHist,
-            alignmentAttempts: telescope.alignmentAttempts ?? [],
-            alignmentActive: telescope.alignmentActive ?? false,
-            polarAlignment: telescope.polarAlignment ?? null,
-            cameraTemperature: telescope.cameraTemperature ?? undefined,
-            cameraStatus: telescope.cameraStatus ?? undefined,
-            targetName: telescope.targetName ?? undefined,
+            alignmentAttempts: telescope.alignment_attempts ?? [],
+            alignmentActive: telescope.alignment_active ?? false,
+            polarAlignment: telescope.polar_alignment ?? null,
+            cameraTemperature: telescope.camera_temperature ?? undefined,
+            cameraStatus: telescope.camera_status ?? undefined,
+            targetName: telescope.target_name ?? undefined,
         });
 
         // Parse Connection and Tracking status.
-        const connRaw = telescope.connectionStatus;
-        const trackRaw = telescope.trackingStatus;
+        const connRaw = telescope.connection_status;
+        const trackRaw = telescope.tracking_status;
 
         const connBool =
             connRaw === 'Connected' ? true : connRaw === 'Disconnected' ? false : null;

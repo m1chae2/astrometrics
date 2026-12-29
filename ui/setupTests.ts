@@ -119,11 +119,11 @@ global.fetch = vi.fn((url: string | Request | URL, init?: RequestInit) => {
             if (method === 'ingestion:scan') {
                 rpcData = { folders: [] };
             } else if (method === 'ingestion:start') {
-                rpcData = { jobId: 'mock-job-id' };
+                rpcData = { job_id: 'mock-job-id' };
             } else if (method === 'ingestion:status') {
                 rpcData = { status: 'idle', progress: '0%', logs: [] };
             } else if (method === 'ingestion:stats') {
-                rpcData = { fileCount: 0 };
+                rpcData = { file_count: 0 };
             } else if (method === 'target:list') {
                 rpcData = [];
             } else if (method === 'target:get_frames_grouped') {
@@ -138,12 +138,12 @@ global.fetch = vi.fn((url: string | Request | URL, init?: RequestInit) => {
                     azimuth: 'Unknown',
                     temperature: 'Unknown',
                     humidity: 'Unknown',
-                    connectionStatus: 'Disconnected',
-                    trackingStatus: 'Not Tracking',
-                    focuserPosition: 0,
+                    connection_status: 'Disconnected',
+                    tracking_status: 'Not Tracking',
+                    focuser_position: 0,
                     filter: '',
-                    guidingHistory: [],
-                    alignmentAttempts: [],
+                    guiding_history: [],
+                    alignment_attempts: [],
                 };
             } else if (method === 'guiding:status') {
                 rpcData = { status: 'idle', history: [] };

@@ -31,8 +31,8 @@ vi.mock('../../common/hooks/useCommandAvailability', () => ({
 const sample: Observation = {
     id: 'p1', target_id: 'M 81', status: 'planned',
     plan: {
-        exposures: [{ frameType: FrameType.LIGHT, filter: FilterType.Ha, count: 10, exposureS: 300 }],
-        dither: { enabled: true, everyNFrames: 3, pixels: 4 },
+        exposures: [{ frame_type: FrameType.LIGHT, filter: FilterType.Ha, count: 10, exposure_s: 300 }],
+        dither: { enabled: true, every_n_frames: 3, pixels: 4 },
     },
 };
 
@@ -84,7 +84,7 @@ describe('ObservationEditor', () => {
     it('adds a row through the Image Planner', async () => {
         const props = renderEditor(sample);
         await userEvent.click(screen.getByRole('button', { name: 'Add to List' }));
-        expect(props.onAddExposure).toHaveBeenCalledWith(expect.objectContaining({ frameType: FrameType.LIGHT, count: 1, exposureS: 60 }));
+        expect(props.onAddExposure).toHaveBeenCalledWith(expect.objectContaining({ frame_type: FrameType.LIGHT, count: 1, exposure_s: 60 }));
     });
 
     it('sets the dither with one choice, and shows its size only while on', async () => {
@@ -93,7 +93,7 @@ describe('ObservationEditor', () => {
         expect(screen.getByRole('spinbutton', { name: 'Dither scale in pixels' })).toHaveValue(4);
         await userEvent.click(screen.getByRole('button', { name: /^Dither:/ }));
         await userEvent.click(screen.getByRole('button', { name: 'Off' }));
-        expect(props.onChangeDither).toHaveBeenCalledWith({ enabled: false, everyNFrames: 3, pixels: 4 });
+        expect(props.onChangeDither).toHaveBeenCalledWith({ enabled: false, every_n_frames: 3, pixels: 4 });
     });
 
     it('takes the test image with the values of the row being edited', async () => {
@@ -117,14 +117,9 @@ describe('ObservationEditor', () => {
         expect((screen.getAllByRole('spinbutton')[1] as HTMLInputElement).value).toBe('25');
     });
 
-    it('does not put into words why an observation was left out', () => {
-        renderEditor({ ...sample, status: 'incomplete', reason: 'Left out tonight: it was too low.' });
-        expect(screen.queryByText('Left out tonight: it was too low.')).toBeNull();
-    });
-
     it('adds the missing darks with a checkbox, and takes them out again', async () => {
-        const light = { frameType: FrameType.LIGHT, filter: FilterType.L, exposureS: 300, count: 5 };
-        const dark = { frameType: FrameType.DARK, exposureS: 300, count: 20 };
+        const light = { frame_type: FrameType.LIGHT, filter: FilterType.L, exposure_s: 300, count: 5 };
+        const dark = { frame_type: FrameType.DARK, exposure_s: 300, count: 20 };
         const onSetExposures = vi.fn();
         const { unmount } = render(<ObservationEditor
             edited={{ ...sample, plan: { exposures: [light] }, missing_calibration: [dark] }}
@@ -171,6 +166,7 @@ describe('ObservationEditor', () => {
         const taken: Observation = {
             ...sample,
             status: 'complete',
+            is_plan_fixed: true,
             captured: {
                 frame_count: 10, frames_excluded: 0, exposure_s: 3000, planned_fraction: 1,
                 started_at: '2026-10-25T21:00:00Z', ended_at: '2026-10-25T22:00:00Z',
@@ -188,15 +184,10 @@ describe('ObservationEditor', () => {
     });
 
     it('shows only the rows of the observation being taken', () => {
-        renderEditor({ ...sample, status: 'running' }, { isTonight: true });
+        renderEditor({ ...sample, status: 'running', is_plan_fixed: true }, { isTonight: true });
         expect(screen.getByRole('table', { name: 'Exposures of M 81' })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Plan Again' })).not.toBeInTheDocument();
         expect(screen.queryByText(/cannot change/)).not.toBeInTheDocument();
-    });
-
-    it('says nothing on screen about the observation being taken or a locked plan', () => {
-        renderEditor({ ...sample, status: 'running', reason: 'The telescope is taking it now.' }, { isTonight: true });
-        expect(screen.queryByText('The telescope is taking it now.')).not.toBeInTheDocument();
     });
 
     it('shows a refused save as an alert', () => {

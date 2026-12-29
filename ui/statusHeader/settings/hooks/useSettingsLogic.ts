@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react';
+import { useAstrometrics } from '../../../common/context/AstrometricsContext';
+import { useJobEndWatcher } from '../../../common/fitsViewer/hooks/useJobEndWatcher';
 import { getSystemConfig, saveSystemConfig } from '../../../common/services/systemService';
 import { enterMonitoringMode, enterControllerMode } from '../../../common/services/observatoryService';
 import { useToast } from '../../../common/hooks/useToast';
@@ -68,54 +70,25 @@ export const useSettingsLogic = (open: boolean, closing: boolean, onClose: () =>
     const [reindexingProgress, setReindexingProgress] = useState<number>(0);
     const [isReindexing, setIsReindexing] = useState(false);
 
-    // Re-index Status Polling
+    // The app-wide list of running jobs says how far the re-index is.
+    const { activeJobs } = useAstrometrics();
     useEffect(() => {
-        if (!reindexingJobId) return;
-
-        let timer: any;
-        let errorCount = 0;
-        const poll = async () => {
-            if (!reindexingJobId) return;
-            try {
-                const { getIngestionJobStatus } = await import('../../../common/services/ingestionService');
-                const status = await getIngestionJobStatus(reindexingJobId);
-
-                // Prefer message (which contains counts) over raw progress string
-                setReindexingStatus(status.message || status.progress);
-                if (status.progressCurrent !== undefined) {
-                    setReindexingProgress(status.progressCurrent);
-                }
-                errorCount = 0; // Reset on success
-
-                if (status.status === 'completed') {
-                    showToast('Library re-indexed successfully', 'success');
-                    setIsReindexing(false);
-                    setReindexingJobId(null);
-                    getSystemConfig().then(data => setConfigData(data as ConfigData));
-                } else if (status.status === 'failed') {
-                    showToast('Library re-indexing failed', 'error');
-                    setIsReindexing(false);
-                    setReindexingJobId(null);
-                } else {
-                    timer = setTimeout(poll, 1500);
-                }
-            } catch (err) {
-                errorCount++;
-                console.error(`Polling error (${errorCount}/3):`, err);
-                if (errorCount >= 3) {
-                    showToast('Lost connection to re-indexing job', 'error');
-                    setIsReindexing(false);
-                    setReindexingJobId(null);
-                } else {
-                    timer = setTimeout(poll, 3000); // Wait longer on error
-                }
-            }
-        };
-
-        poll();
-        return () => clearTimeout(timer);
-    }, [reindexingJobId]);
-
+        const job = activeJobs.find((active) => active.id === reindexingJobId);
+        if (!job) return;
+        // The message holds the counts.
+        setReindexingStatus(job.message || `${job.progress_current}/${job.progress_total}`);
+        setReindexingProgress(job.progress_current ?? 0);
+    }, [activeJobs, reindexingJobId]);
+    useJobEndWatcher(reindexingJobId, (job) => {
+        setIsReindexing(false);
+        setReindexingJobId(null);
+        if (job.status === 'completed') {
+            showToast('Library re-indexed successfully', 'success');
+            getSystemConfig().then(data => setConfigData(data as ConfigData));
+        } else if (job.status === 'failed') {
+            showToast('Library re-indexing failed', 'error');
+        }
+    });
 
     // Handlers
     const handleConfigChange = (section: string, key: string, value: string) => {

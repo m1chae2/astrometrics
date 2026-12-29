@@ -29,10 +29,10 @@ const isNumber = (value: unknown): value is number => typeof value === 'number' 
  */
 export function magnitudeText(
   star: Spectrum | null,
-  listed: { magnitude?: unknown; hasCatalogMagnitude?: boolean | null },
+  listed: { magnitude?: unknown; has_catalog_magnitude?: boolean | null },
 ): string | null {
-  const bright = star?.vsxBrightMagnitude;
-  const faint = star?.vsxFaintMagnitude;
+  const bright = star?.vsx_bright_magnitude;
+  const faint = star?.vsx_faint_magnitude;
   if (isNumber(bright) && isNumber(faint)) return `${bright.toFixed(2)} to ${faint.toFixed(2)}`;
   return (star ? formatCatalogMagnitude(star) : null) ?? formatCatalogMagnitude(listed);
 }
@@ -45,7 +45,7 @@ export function magnitudeText(
  */
 export function periodText(star: Spectrum | null): string | null {
   const periodogram = star?.photometry?.periodogram;
-  const days = star?.vsxPeriodDays || (periodogram?.verdict === 'detected' ? periodogram.bestPeriodDays : null);
+  const days = star?.vsx_period_days || (periodogram?.verdict === 'detected' ? periodogram.best_period_days : null);
   if (!isNumber(days) || days <= 0) return null;
   if (days < 1) return `${(days * 24).toFixed(1)} hours`;
   return `${days < 10 ? days.toFixed(2) : Math.round(days)} days`;
@@ -65,8 +65,8 @@ export interface SpectrumPoint {
  * @returns The samples, or none when fewer than two were measured.
  */
 export function spectrumPoints(star: Spectrum | null): SpectrumPoint[] {
-  const wavelengths = star?.plotData?.wavelengths ?? [];
-  const intensities = star?.plotData?.intensities ?? [];
+  const wavelengths = star?.plot_data?.wavelengths ?? [];
+  const intensities = star?.plot_data?.intensities ?? [];
   const points = wavelengths.map((wavelength, index) => ({
     wavelength,
     flux: isNumber(intensities[index]) ? intensities[index] : null,

@@ -47,10 +47,10 @@ export const AlignmentStatus: React.FC<AlignmentStatusProps> = ({
      * @return True for a warning that the alignment got over.
      */
     const wasCorrected = (attempt: AlignmentAttempt, index: number): boolean => {
-        const key = nameKey(attempt.targetName);
+        const key = nameKey(attempt.target_name);
         if (attempt.status !== 'warning' || !key) return false;
         return aligned.has(key)
-            || alignmentAttempts.slice(index + 1).some((later) => later.status === 'aligned' && nameKey(later.targetName) === key);
+            || alignmentAttempts.slice(index + 1).some((later) => later.status === 'aligned' && nameKey(later.target_name) === key);
     };
 
     const getStatusSymbol = (status: AlignmentAttempt['status']) => {
@@ -121,7 +121,7 @@ export const AlignmentStatus: React.FC<AlignmentStatusProps> = ({
                     ) : (
                         alignmentAttempts.map((attempt, index) => {
                             // Another program synced the mount and its error was never read.
-                            const unmeasured = attempt.status === 'idle' && attempt.deltaRaArcsec == null;
+                            const unmeasured = attempt.status === 'idle' && attempt.delta_ra_arcsec == null;
                             const isCorrected = wasCorrected(attempt, index);
                             const status = isCorrected ? 'aligned' : attempt.status;
                             let word = unmeasured ? 'Synced, error not known' : STATUS_WORDS[status] ?? status;
@@ -129,14 +129,14 @@ export const AlignmentStatus: React.FC<AlignmentStatusProps> = ({
                             return (
                             <tr key={index}>
                                 <td className="alignment__cell alignment__cell--time">{formatTime(attempt.timestamp)}</td>
-                                <td className="alignment__cell alignment__cell--target">{attempt.targetName || '—'}</td>
+                                <td className="alignment__cell alignment__cell--target">{attempt.target_name || '—'}</td>
                                 <td className={`alignment__cell alignment__symbol ${getStatusClass(status)}`}>
                                     <span role="img" aria-label={word}>
                                         {getStatusSymbol(status)}
                                     </span>
                                 </td>
-                                <td className="alignment__cell alignment__cell--number">{formatCoordinate(attempt.deltaRaArcsec)}</td>
-                                <td className="alignment__cell alignment__cell--number">{formatCoordinate(attempt.deltaDecArcsec)}</td>
+                                <td className="alignment__cell alignment__cell--number">{formatCoordinate(attempt.delta_ra_arcsec)}</td>
+                                <td className="alignment__cell alignment__cell--number">{formatCoordinate(attempt.delta_dec_arcsec)}</td>
                             </tr>
                             );
                         })

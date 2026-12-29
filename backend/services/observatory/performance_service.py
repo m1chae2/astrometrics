@@ -23,6 +23,7 @@ from typing import Any
 
 from astrometricslib.arguments import check_limit
 from astrometricslib.exceptions import AstrometricsError
+from backend.rpc_answers import LimitsAnswer, NightAlignmentAnswer, NightAnswer
 from backend.services.observatory.guiding_judgment import judge
 
 logger = logging.getLogger(__name__)
@@ -96,8 +97,8 @@ class PerformanceService:
         limit = self._guiding_limit()
         verdict = judge(_both_axes(night.guiding_rms_arcsec), limit)
         return {
-            **night.model_dump(mode="json", by_alias=True),
-            **verdict.model_dump(by_alias=True),
+            **night.model_dump(mode="json"),
+            **verdict.model_dump(),
             "guiding_runs": self._judged_runs(night, limit),
         }
 
@@ -107,7 +108,7 @@ class PerformanceService:
         Returns
         -------
         runs : `list` [`dict`]
-            Each run's fields with ``guidingRmsTotal``, ``guidingLevel`` and
+            Each run's fields with ``guiding_rms_total``, ``guiding_level`` and
             ``target_id`` (`None` when unknown).
         """
         measured = [
@@ -123,9 +124,9 @@ class PerformanceService:
             end = run.ended_at or next((start for start in starts if start > run.started_at), None)
             verdict = judge(_both_axes(run.guiding_rms_arcsec), limit)
             judged.append({
-                **run.model_dump(mode="json", by_alias=True),
-                "guidingRmsTotal": verdict.guiding_rms_total,
-                "guidingLevel": verdict.guiding_level,
+                **run.model_dump(mode="json"),
+                "guiding_rms_total": verdict.guiding_rms_total,
+                "guiding_level": verdict.guiding_level,
                 "target_id": _target_during(spans, run.started_at, end),
             })
         return judged
@@ -154,7 +155,7 @@ class PerformanceService:
             if frame.capture.started_at is not None
         ]
 
-    def query(self, limit: int = 10) -> Any:
+    def query(self, limit: int = 10) -> list[NightAnswer]:
         """List the newest nights, without the points of their alignments.
 
         Parameters
@@ -181,7 +182,7 @@ class PerformanceService:
             for night in self._performance.query(limit=limit)
         ]
 
-    def get(self, night: str) -> Any:
+    def get(self, night: str) -> NightAnswer | None:
         """Read one night.
 
         Parameters
@@ -198,7 +199,9 @@ class PerformanceService:
         found = self._performance.get(night)
         return None if found is None else self._judged(found)
 
-    def query_newest_alignments(self) -> Any:
+    def query_newest_alignments(
+        self,
+    ) -> list[NightAlignmentAnswer]:
         """Read the newest alignment of each target, from every night.
 
         Returns
@@ -215,7 +218,7 @@ class PerformanceService:
                     newest[name] = alignment.model_copy(update={"id": f"{night.night}/{alignment.id}"})
         return list(newest.values())
 
-    def get_limits(self) -> Any:
+    def get_limits(self) -> LimitsAnswer | None:
         """Read what the equipment normally manages.
 
         Returns

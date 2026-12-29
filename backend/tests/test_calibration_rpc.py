@@ -61,7 +61,7 @@ def test_the_arguments_reach_the_library_and_the_reply_is_json(
             A ``not_measured`` result, shaped like `SensorNoiseMeasurement`.
         """
         asked.extend([*arguments, *([setting] if setting else [])])
-        return {"status": MeasurementStatus.NOT_MEASURED.value, "reason": "no flats", "gainEPerAdu": None}
+        return {"status": MeasurementStatus.NOT_MEASURED.value, "reason": "no flats", "gain_e_per_adu": None}
 
     monkeypatch.setattr(subject_resolver, "find_camera", lambda astrometrics, name: CAMERA)
     monkeypatch.setattr(calibration_service, "known_configurations", lambda astrometrics: [EQUIPMENT])
@@ -79,7 +79,7 @@ def test_the_arguments_reach_the_library_and_the_reply_is_json(
         assert asked == [CAMERA, CaptureSetting(camera="Test Camera", gain=0, offset=10, binning=1)]
     assert result["status"] == "not_measured"
     assert result["reason"] == "no flats"
-    assert result["gainEPerAdu"] is None
+    assert result["gain_e_per_adu"] is None
     json.dumps(result)
 
 

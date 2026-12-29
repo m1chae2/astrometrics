@@ -91,13 +91,17 @@ def test_get_equipment_configuration_reports_fov_geometry_for_active_rig(
     assert configuration is not None
     assert configuration["camera"] == {
         "name": "ASI2600MM",
-        "pixelSizeUm": 3.76,
-        "sensorWidthPx": 6248,
-        "sensorHeightPx": 4176,
+        "pixel_size_um": 3.76,
+        "sensor_width_px": 6248,
+        "sensor_height_px": 4176,
     }
-    assert configuration["telescope"] == {"name": "Apertura 75Q", "focalLengthMm": 450.0, "focalRatio": 6.0}
-    assert configuration["plateScaleArcsecPerPx"] == pytest.approx(206.265 * 3.76 / 450.0, abs=1e-4)
-    assert configuration["fovWidthDeg"] == pytest.approx(206.265 * 3.76 / 450.0 * 6248 / 3600.0, abs=1e-5)
+    assert configuration["telescope"] == {
+        "name": "Apertura 75Q",
+        "focal_length_mm": 450.0,
+        "focal_ratio": 6.0,
+    }
+    assert configuration["plate_scale_arcsec_per_px"] == pytest.approx(206.265 * 3.76 / 450.0, abs=1e-4)
+    assert configuration["fov_width_deg"] == pytest.approx(206.265 * 3.76 / 450.0 * 6248 / 3600.0, abs=1e-5)
 
 
 @pytest.fixture
@@ -412,14 +416,14 @@ def test_camera_without_a_profile_or_entries_reports_none(shipped_config: AppCon
     assert list_camera_noise(SimpleNamespace(config=shipped_config), "ZWO ASI120MC-S") == []
 
 
-def test_camera_profiles_carry_the_noise_in_camel_case(shipped_config: AppConfiguration) -> None:
-    """The profile list gives each camera its `sensorNoise` entries."""
+def test_camera_profiles_carry_the_noise_of_the_sensor(shipped_config: AppConfiguration) -> None:
+    """The profile list gives each camera its `sensor_noise` entries."""
     profiles = {
         profile["name"]: profile
         for profile in list_camera_profiles(shipped_config, SimpleNamespace(config=shipped_config))
     }
-    first = profiles["ZWO ASI533MM Pro"]["sensorNoise"][0]
+    first = profiles["ZWO ASI533MM Pro"]["sensor_noise"][0]
     assert first["gain"] == 0
-    assert first["readNoise"]["status"] == "measured"
-    assert first["gainEPerAdu"]["kind"] == "measured"
-    assert first["cameraName"] == "ZWO ASI533MM Pro"
+    assert first["read_noise"]["status"] == "measured"
+    assert first["gain_e_per_adu"]["kind"] == "measured"
+    assert first["camera_name"] == "ZWO ASI533MM Pro"

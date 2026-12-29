@@ -24,7 +24,7 @@ describe('The Information panel names the kind of object', () => {
   it('shows the kind and a link to its section', async () => {
     targetMock.mockResolvedValue({
       id: 'M 13', stacks: [], kind: 'Globular cluster',
-      kindLink: { title: '22.2 Star Clusters', url: 'https://openstax.org/books/astronomy-2e/pages/22-2-star-clusters' },
+      kind_link: { title: '22.2 Star Clusters', url: 'https://openstax.org/books/astronomy-2e/pages/22-2-star-clusters' },
     });
     render(<TargetDetailsManager selectedTarget="M 13" />);
     expect(await screen.findByText('Globular cluster')).toBeTruthy();
@@ -36,7 +36,7 @@ describe('The Information panel names the kind of object', () => {
 
   /** A kind the book does not explain is named without a link. */
   it('shows a kind without a link', async () => {
-    targetMock.mockResolvedValue({ id: 'Star X', stacks: [], kind: 'Peculiar star', kindLink: null });
+    targetMock.mockResolvedValue({ id: 'Star X', stacks: [], kind: 'Peculiar star', kind_link: null });
     render(<TargetDetailsManager selectedTarget="Star X" />);
     expect(await screen.findByText('Peculiar star')).toBeTruthy();
     expect(screen.queryByRole('link')).toBeNull();

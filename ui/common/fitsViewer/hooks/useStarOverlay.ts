@@ -126,7 +126,7 @@ export interface StarOverlay {
  * @returns True when hovering or clicking may pick the star.
  */
 export function isHoverableStar(star: AstrometryOverlayStar, labeledIds: ReadonlySet<string>): boolean {
-  if (star.matchKind === 'unmatched' || star.matchKind === 'catalog_only') return true;
+  if (star.match_kind === 'unmatched' || star.match_kind === 'catalog_only') return true;
   return labeledIds.has(star.id);
 }
 
@@ -151,12 +151,12 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
     if (!overlayStarsAsSent || turn === 0) return overlayStarsAsSent;
     return overlayStarsAsSent.map((star) => {
       const ratio = window.devicePixelRatio || 1;
-      const width = star.referenceWidth ?? parsedData?.w ?? (bitmap ? Math.round(bitmap.width / ratio) : 1);
-      const height = star.referenceHeight ?? parsedData?.h ?? (bitmap ? Math.round(bitmap.height / ratio) : 1);
+      const width = star.reference_width ?? parsedData?.w ?? (bitmap ? Math.round(bitmap.width / ratio) : 1);
+      const height = star.reference_height ?? parsedData?.h ?? (bitmap ? Math.round(bitmap.height / ratio) : 1);
       // Turned from the picture's corner, then given back 1-based like the stars the backend sent.
       const place = baseToTurned(overlayPicturePoint(star), width, height, turn);
       const shown = turnedSize(width, height, turn);
-      return { ...star, x: place.x + 1, y: place.y + 1, referenceWidth: shown.w, referenceHeight: shown.h };
+      return { ...star, x: place.x + 1, y: place.y + 1, reference_width: shown.w, reference_height: shown.h };
     });
   }, [overlayStarsAsSent, turn, parsedData, bitmap]);
 
@@ -165,13 +165,13 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
     const objects = overlayObjectsAsSent ?? NO_OBJECTS;
     if (turn === 0) return objects;
     return objects.map((object) => turnOverlayObject(
-      object, object.referenceWidth || parsedData?.w || 1, object.referenceHeight || parsedData?.h || 1, turn
+      object, object.reference_width || parsedData?.w || 1, object.reference_height || parsedData?.h || 1, turn
     ));
   }, [overlayObjectsAsSent, turn, parsedData]);
 
   const reference = overlayStars?.[0] ?? overlayObjects[0];
-  const refWidth = reference?.referenceWidth ? reference.referenceWidth : (drawnSize.w || 1);
-  const refHeight = reference?.referenceHeight ? reference.referenceHeight : (drawnSize.h || 1);
+  const refWidth = reference?.reference_width ? reference.reference_width : (drawnSize.w || 1);
+  const refHeight = reference?.reference_height ? reference.reference_height : (drawnSize.h || 1);
   const scaleX = (drawnSize.w > 0 && refWidth > 0) ? (drawnSize.w / refWidth) * effectiveZoom : effectiveZoom;
   const scaleY = (drawnSize.h > 0 && refHeight > 0) ? (drawnSize.h / refHeight) * effectiveZoom : effectiveZoom;
 
@@ -188,7 +188,7 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
   // Only stars with a catalog name get a label; a stack's unmatched detections and missed catalog
   // stars are drawn as markers only.
   const labelableStars = useMemo(
-    () => overlayStars?.filter((star) => !star.matchKind || star.matchKind === 'matched'),
+    () => overlayStars?.filter((star) => !star.match_kind || star.match_kind === 'matched'),
     [overlayStars]
   );
   // Objects are labeled first (the largest first); the stars fill what is left of the label cap and keep
@@ -284,10 +284,10 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
       context.setLineDash?.(group.kind === 'unmatched' ? [2, 2] : []);
       context.beginPath();
       for (const star of overlayStars) {
-        const baseKind = star.matchKind === 'unmatched' || star.matchKind === 'catalog_only' ? star.matchKind : 'named';
+        const baseKind = star.match_kind === 'unmatched' || star.match_kind === 'catalog_only' ? star.match_kind : 'named';
         let kind: typeof group.kind = baseKind;
-        if (baseKind === 'named' && star.hasSpectroscopy) kind = 'spectroscopy';
-        else if (baseKind === 'named' && star.hasPhotometry) kind = 'photometry';
+        if (baseKind === 'named' && star.has_spectroscopy) kind = 'spectroscopy';
+        else if (baseKind === 'named' && star.has_photometry) kind = 'photometry';
         if (kind !== group.kind) continue;
         // A named star shows a circle only while it has a name badge (the pointer finds labeled stars
         // only). Unmatched and missed stars are small marks.

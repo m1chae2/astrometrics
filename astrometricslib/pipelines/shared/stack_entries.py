@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
+from astrometricslib.foundation.unsaved_run import in_unsaved_run, unsaved_run_folder_of
 from astrometricslib.models.target import Stack, Target
 from astrometricslib.utilities.frame_identity import filter_is_spectral
 
@@ -156,17 +157,25 @@ def owner_of_stack(catalog: Any, stack: Any) -> tuple[Target, Stack]:
 
     Raises
     ------
+    InvalidArgumentError
+        If the stack was made with ``save=False`` and this run would save.
     NotFoundError
         If the library holds no such target, or the target no such stack.
 
     Notes
     -----
-    Raises `InvalidArgumentError` if something other than a stack is given,
+    Raises `InvalidArgumentError` too if something other than a stack is given,
     such as a path, or the stack has no file.
     """
     from astrometricslib.pipelines.shared.target_records import find_target
 
     check_stack(stack)
+    if unsaved_run_folder_of(stack.stacked_image) is not None and not in_unsaved_run():
+        raise InvalidArgumentError(
+            "This stack was made with save=False, so the library does not hold it. Pass save=False here "
+            "too, or stack the frames again with save=True and use that stack.",
+            details={"stack": stack.stacked_image, "target": stack.target_id},
+        )
     target = find_target(catalog, stack.target_id) if stack.target_id else None
     entry = stack_entry_for_path(target, stack.stacked_image) if target is not None else None
     if target is None or entry is None:

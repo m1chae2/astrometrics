@@ -11,10 +11,12 @@ no hardware code.
 Only what the equipment did is reported here. How good the pictures are is in
 the ``quality`` of each frame and stack.
 
-Nothing is stored. The parts of each night are kept in the context's
-``performance_cache``. A finished night is worked out again only when its own
-data, the data of earlier nights or the equipment changed. The night in
-progress follows each new guide sample, plate solve and frame.
+The parts of each night are kept in the context's ``performance_cache``, and
+those of a finished night also in ``wayfinding.db`` (`stored_results`), so the
+next program reads them back. A finished night is worked out again only when
+the data of the finished nights, the equipment or the method changed. The
+night in progress is not stored. It follows each new guide sample, plate solve
+and frame.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ import math
 import sqlite3
 import time
 from collections import defaultdict
-from collections.abc import Hashable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any
@@ -58,11 +60,14 @@ from wayfindinglib.models.session.equipment_performance import (
     NightPerformance,
     ObservationPerformance,
 )
+from wayfindinglib.models.session.session_quality import GuidingSessionAnalysis
 from wayfindinglib.models.session.telemetry import Alignment, AlignmentAttempt, PointingModel
+from wayfindinglib.observatory.performance.focus.focus_drift import FocusDriftResult
 from wayfindinglib.observatory.performance.focus.focus_drift_task import FOCUS_FILTER, focus_drift_for_night
 from wayfindinglib.observatory.performance.line_fit import MINIMUM_POINTS_FOR_SLOPE_ERROR
-from wayfindinglib.observatory.performance.nights import night_analysis
+from wayfindinglib.observatory.performance.nights import night_analysis, stored_results
 from wayfindinglib.observatory.performance.nights.performance_envelope_tasks import get_performance_envelope
+from wayfindinglib.observatory.performance.nights.session_analysis_tasks import measured_night_samples
 from wayfindinglib.observatory.performance.pointing.alignment_history import attempt_models
 from wayfindinglib.observatory.performance.pointing.alignment_sessions import (
     drift_rates,
@@ -88,9 +93,7 @@ logger = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from wayfindinglib.models.session.ekos_session import EkosSessionContext
     from wayfindinglib.models.session.guiding_run import GuidingRunSummary
-    from wayfindinglib.models.session.session_quality import GuidingSessionAnalysis
     from wayfindinglib.observatory.control.context import ControlContext
-    from wayfindinglib.observatory.performance.focus.focus_drift import FocusDriftResult
 
 __all__ = [
     "get_limits",
@@ -98,6 +101,7 @@ __all__ = [
     "measure_observation",
     "performance_version",
     "query_performance",
+    "store_finished_nights",
 ]
 
 NIGHT_SOURCE_TABLES = (*RECORD_VERSION_TABLES, "alignment_attempts", "polar_alignments")
@@ -316,6 +320,72 @@ def _read_night_sources(context: ControlContext, tonight: str, signs: Hashable) 
     )
 
 
+def _kept[Result](
+    context: ControlContext,
+    nights: _Nights,
+    part: str,
+    night: str,
+    version: Hashable | None,
+    kind: Any,
+    build: Callable[[], Result],
+) -> Result:
+    """Give one part of a night, worked out again only after a change.
+
+    It is kept in memory. A finished night's is also kept in the database.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the records and the cache.
+    nights : `_Nights`
+        What the nights are worked out from.
+    part : `str`
+        What is worked out, such as ``"guiding"``.
+    night : `str`
+        The night.
+    version : `~collections.abc.Hashable` or `None`
+        The data version of everything the part is worked out from.
+    kind : `object`
+        The type of the result.
+    build : `~collections.abc.Callable`
+        Works the part out.
+
+    Returns
+    -------
+    result : `object`
+        The part. It is shared: treat it as read-only.
+    """
+
+    def may_keep() -> bool:
+        """Say whether the result rests on all finished nights and no other.
+
+        Returns
+        -------
+        may_keep : `bool`
+            `False` when something of tonight is recorded, or when the frames
+            could not be read for the limits.
+        """
+        frames_missing = nights.index.frames and any(
+            key[0] == "library" and not frames for key, frames in nights.library_cache.items()
+        )
+        return not frames_missing and all(name < nights.index.tonight for name in nights.names())
+
+    def read_or_build() -> Result:
+        """Read the stored part, or work it out.
+
+        Returns
+        -------
+        result : `object`
+            The part.
+        """
+        if version is None or night >= nights.index.tonight:
+            return build()
+        inputs = stored_results.fingerprint(version)
+        return stored_results.read_or_build(context.records, part, night, inputs, kind, build, may_keep)
+
+    return context.performance_cache.get_or_build((part, night), version, read_or_build, copy_result=False)
+
+
 def _guiding(context: ControlContext, nights: _Nights, night: str) -> GuidingSessionAnalysis | None:
     """Give a night's guiding analysis, kept until its data change.
 
@@ -324,9 +394,13 @@ def _guiding(context: ControlContext, nights: _Nights, night: str) -> GuidingSes
     analysis : `GuidingSessionAnalysis` or `None`
         The analysis, or `None` with no guiding and no Ekos record.
     """
-    return context.performance_cache.get_or_build(
-        ("guiding", night),
+    return _kept(
+        context,
+        nights,
+        "guiding",
+        night,
         nights.version_of(night),
+        GuidingSessionAnalysis | None,
         lambda: night_analysis.guiding_night_analysis(
             context,
             night,
@@ -335,7 +409,6 @@ def _guiding(context: ControlContext, nights: _Nights, night: str) -> GuidingSes
             library_cache=nights.library_cache,
             targets=list(nights.targets.values()),
         ),
-        copy_result=False,
     )
 
 
@@ -383,7 +456,7 @@ def _alignments(context: ControlContext, nights: _Nights, night: str) -> list[Al
     base = nights.version_of(night)
     version = base and (
         base,
-        tuple((row.get("id"), row.get("timestamp")) for row in nights.solves.get(night, [])),
+        _solve_values(nights, night),
         # A target that is given a new position moves on the sky map too.
         tuple(
             (target_id, repr(target_direction(nights.targets[target_id])), starts)
@@ -391,7 +464,7 @@ def _alignments(context: ControlContext, nights: _Nights, night: str) -> list[Al
             if target_id in nights.targets
         ),
     )
-    return context.performance_cache.get_or_build(("alignments", night), version, build, copy_result=False)
+    return _kept(context, nights, "alignments", night, version, list[Alignment], build)
 
 
 def _add_failed_solves(alignments: list[Alignment], failed: list[AlignmentAttempt]) -> list[Alignment]:
@@ -483,8 +556,14 @@ def _focus_drift(
         return {one: focus_drift_for_night(frames, widths, contexts, inputs.site, one) for one in filters}
 
     try:
-        found = context.performance_cache.get_or_build(
-            ("focus", night, filters), nights.version_of(night), build, copy_result=False
+        found = _kept(
+            context,
+            nights,
+            " ".join(("focus", *filters)),
+            night,
+            nights.version_of(night),
+            dict[FilterType, tuple[FocusDriftResult, list[TargetStatement]]],
+            build,
         )
         return found[filter_type]
     except ConfigurationError:
@@ -525,8 +604,14 @@ def _capture(context: ControlContext, nights: _Nights, night: str) -> tuple[floa
             _sentences(analysis.recommendations),
         )
 
-    return context.performance_cache.get_or_build(
-        ("capture", night), nights.version_of(night), build, copy_result=False
+    return _kept(
+        context,
+        nights,
+        "capture",
+        night,
+        nights.version_of(night),
+        tuple[float | None, list[str]],
+        build,
     )
 
 
@@ -575,7 +660,21 @@ def _guiding_runs(analysis: GuidingSessionAnalysis | None, runs: list[GuidingRun
     return joined
 
 
-def _pointing_model(context: ControlContext, solves: list[dict[str, Any]]) -> PointingModel | None:
+def _solve_values(nights: _Nights, night: str) -> Hashable:
+    """List everything stored of a night's plate solves.
+
+    A frame that is solved again keeps its row, with new values, so the row
+    numbers alone would not show it.
+
+    Returns
+    -------
+    values : `~collections.abc.Hashable`
+        The columns of each solve, oldest first.
+    """
+    return tuple(tuple(row.items()) for row in nights.solves.get(night, []))
+
+
+def _pointing_model(context: ControlContext, nights: _Nights, night: str) -> PointingModel | None:
     """Fit the mount's pointing model to a night's plate solves.
 
     Returns
@@ -583,14 +682,27 @@ def _pointing_model(context: ControlContext, solves: list[dict[str, Any]]) -> Po
     model : `PointingModel` or `None`
         The model, or `None` with too few solves or no known site.
     """
-    if not solves or context.observer_location() is None:
+    solves = nights.solves.get(night, [])
+    location = context.observer_location() if solves else None
+    if location is None:
         return None
-    model = fit_pointing_model(
-        solves,
-        latitude_deg=context.observer_latitude_deg(),
-        longitude_deg=context.observer_longitude_deg(),
-    )
-    return None if model.confidence == "insufficient_data" else model
+    latitude_deg, longitude_deg = location["latitude"], location["longitude"]
+
+    def build() -> PointingModel | None:
+        """Fit the model.
+
+        Returns
+        -------
+        model : `PointingModel` or `None`
+            The model, or `None` with too few solves.
+        """
+        model = fit_pointing_model(solves, latitude_deg=latitude_deg, longitude_deg=longitude_deg)
+        return None if model.confidence == "insufficient_data" else model
+
+    # The mount may give the place, so the settings alone do not tell it.
+    base = nights.version_of(night)
+    version = base and (base, _solve_values(nights, night), latitude_deg, longitude_deg)
+    return _kept(context, nights, "pointing", night, version, PointingModel | None, build)
 
 
 def _night_drift(alignments: Sequence[Alignment]) -> float | None:
@@ -649,7 +761,7 @@ def _night_performance(context: ControlContext, nights: _Nights, night: str) -> 
         guiding_runs=_guiding_runs(analysis, [run for run in nights.runs if run.session_id == night]),
         # The kept list is shared, so each caller gets a list of its own.
         alignments=list(alignments),
-        pointing_model=_pointing_model(context, solves),
+        pointing_model=_pointing_model(context, nights, night),
         notes=[*notes, *capture_notes],
     )
 
@@ -725,6 +837,26 @@ def query_performance(
         total=page.total,
         next_offset=page.next_offset,
     )
+
+
+def store_finished_nights(context: ControlContext) -> None:
+    """Work out every finished night that is not stored yet, and store it.
+
+    The log sync calls this. While the night in progress has something
+    recorded, more of it will come, so nothing is done: the first read after
+    that night stores it.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the recorded data.
+    """
+    nights = _read_nights(context)
+    if any(name >= nights.index.tonight for name in nights.names()):
+        return
+    for night in nights.names():
+        _night_performance(context, nights, night)
+        _guiding_record(context, nights, night)
 
 
 SPECTRUM_REFOCUS_DEGC = TunedParameter(
@@ -947,20 +1079,50 @@ def _guiding_record(context: ControlContext, nights: _Nights, night: str) -> _Gu
         record : `_GuidingRecord`
             The samples and the limit.
         """
-        samples, envelope = night_analysis.night_guide_samples(
-            context, night, nights.contexts, nights.runs, nights.library_cache, list(nights.targets.values())
+        samples = measured_night_samples(context.records, night)
+
+        def limits() -> tuple[float | None, float | None]:
+            """Work out the limits that apply to the samples.
+
+            Returns
+            -------
+            excursion_limit, total_limit : `tuple`
+                The error above which a sample is a jump, and the largest good
+                error for both axes together, in arcseconds.
+            """
+            envelope = night_analysis.night_guide_limits(
+                context,
+                night,
+                samples,
+                nights.contexts,
+                nights.runs,
+                nights.library_cache,
+                list(nights.targets.values()),
+            )
+            return (
+                None if envelope is None else envelope.value("guide_excursion_limit"),
+                guiding_limit_total_arcsec(envelope),
+            )
+
+        excursion_limit, total_limit = _kept(
+            context,
+            nights,
+            "guide_limits",
+            night,
+            nights.version_of(night),
+            tuple[float | None, float | None],
+            limits,
         )
         columns = np.array(
             [(item["timestamp"], item["dra"], item["ddec"]) for item in samples], dtype=float
         ).reshape(-1, 3)
-        excursion_limit = None if envelope is None else envelope.value("guide_excursion_limit")
         if excursion_limit is not None:
             columns = columns[np.hypot(columns[:, 1], columns[:, 2]) <= excursion_limit]
         return _GuidingRecord(
             times=columns[:, 0],
             ra_errors=columns[:, 1],
             dec_errors=columns[:, 2],
-            total_limit_arcsec=guiding_limit_total_arcsec(envelope),
+            total_limit_arcsec=total_limit,
         )
 
     return context.performance_cache.get_or_build(

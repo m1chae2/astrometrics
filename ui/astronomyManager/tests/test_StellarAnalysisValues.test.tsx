@@ -53,18 +53,18 @@ function summaryRows(title: string): string[] {
 /** One tested line with every value the library can give. */
 const detectedLine = {
   name: 'Hydrogen Balmer series (H-alpha)',
-  restWavelength: 6563,
-  lineType: 'absorption',
-  measuredWavelength: 6561,
+  rest_wavelength: 6563,
+  line_type: 'absorption',
+  measured_wavelength: 6561,
   depth: 0.2,
-  depthLower: 0.15,
-  depthUpper: 0.26,
-  equivalentWidth: 3.24,
-  equivalentWidthErr: 0.51,
+  depth_lower: 0.15,
+  depth_upper: 0.26,
+  equivalent_width: 3.24,
+  equivalent_width_err: 0.51,
   significance: 4.3,
-  pValue: 0.002,
+  p_value: 0.002,
   verdict: 'detected',
-  blendedWith: null,
+  blended_with: null,
 };
 
 describe('StellarAnalysisDetails values from the new records', () => {
@@ -74,11 +74,11 @@ describe('StellarAnalysisDetails values from the new records', () => {
       <StellarAnalysisDetails
         astronomyData={{
           id: 'Vega',
-          spectralType: 'A0V',
+          spectral_type: 'A0V',
           spectroscopy: {
-            selfDeterminedSpectralType: 'A5',
-            spectralTypeRange: ['A2', 'F0'],
-            classProbability: 0.93,
+            self_determined_spectral_type: 'A5',
+            spectral_type_range: ['A2', 'F0'],
+            class_probability: 0.93,
             features: [],
           },
         }}
@@ -99,9 +99,9 @@ describe('StellarAnalysisDetails values from the new records', () => {
   it('shows the depth or height beside the verdict', () => {
     const features = [
       detectedLine,
-      { ...detectedLine, name: 'H-beta', lineType: 'emission', depth: 0.14, verdict: 'possible' },
+      { ...detectedLine, name: 'H-beta', line_type: 'emission', depth: 0.14, verdict: 'possible' },
     ];
-    render(<StellarAnalysisDetails astronomyData={{ id: 'Vega', spectroscopy: { selfDeterminedSpectralType: 'A', features } }} />);
+    render(<StellarAnalysisDetails astronomyData={{ id: 'Vega', spectroscopy: { self_determined_spectral_type: 'A', features } }} />);
 
     expect(summaryRows('Absorption Features')).toEqual(['Hydrogen (Hα) | Found · 20%']);
     expect(summaryRows('Emission Features')).toEqual(['Hydrogen (Hβ) | Possible · 14%']);
@@ -121,7 +121,7 @@ describe('StellarAnalysisDetails values from the new records', () => {
   it('lists no row for lines that were not found, and notes the nebula light', () => {
     const features = [
       { ...detectedLine, name: 'Sodium D doublet', verdict: 'not_measurable', depth: null, significance: null },
-      { ...detectedLine, name: 'Oxygen III', lineType: 'emission', verdict: 'nebula_light', blendedWith: 'sky bands (nebula light)' },
+      { ...detectedLine, name: 'Oxygen III', line_type: 'emission', verdict: 'nebula_light', blended_with: 'sky bands (nebula light)' },
       { ...detectedLine, name: 'Magnesium b triplet', verdict: 'not_seen' },
     ];
     render(<StellarAnalysisDetails astronomyData={{ id: 'Vega', spectroscopy: { features } }} />);
@@ -138,7 +138,7 @@ describe('StellarAnalysisDetails values from the new records', () => {
       <StellarAnalysisDetails
         astronomyData={{
           id: 'Vega',
-          spectroscopy: { selfDeterminedSpectralType: 'A1', spectralTypeRange: null, classProbability: null, features: [] },
+          spectroscopy: { self_determined_spectral_type: 'A1', spectral_type_range: null, class_probability: null, features: [] },
         }}
       />
     );
@@ -153,7 +153,7 @@ describe('StellarAnalysisDetails values from the new records', () => {
       <StellarAnalysisDetails
         astronomyData={{
           id: 'Reddened',
-          spectroscopy: { selfDeterminedSpectralType: 'B5', selfDeterminedSpectralTypeNote: note, features: [] },
+          spectroscopy: { self_determined_spectral_type: 'B5', self_determined_spectral_type_note: note, features: [] },
         }}
       />
     );
@@ -166,7 +166,7 @@ describe('StellarAnalysisDetails values from the new records', () => {
   it('shows no note when a type has none', () => {
     render(
       <StellarAnalysisDetails
-        astronomyData={{ id: 'Vega', spectroscopy: { selfDeterminedSpectralType: 'A1', features: [] } }}
+        astronomyData={{ id: 'Vega', spectroscopy: { self_determined_spectral_type: 'A1', features: [] } }}
       />
     );
 
@@ -180,11 +180,11 @@ describe('StellarAnalysisDetails values from the new records', () => {
       <StellarAnalysisDetails
         astronomyData={{
           id: 'Faint',
-          hasSpectra: true,
+          has_spectra: true,
           spectroscopy: {
-            selfDeterminedSpectralType: '',
-            selfDeterminedSpectralTypeNote: 'The spectrum is too faint to classify.',
-            wavelengthsAngstrom: [4000, 5000],
+            self_determined_spectral_type: '',
+            self_determined_spectral_type_note: 'The spectrum is too faint to classify.',
+            wavelengths_angstrom: [4000, 5000],
             features: [],
           },
         }}
@@ -201,7 +201,7 @@ describe('StellarAnalysisDetails values from the new records', () => {
       <StellarAnalysisDetails
         astronomyData={{
           id: 'Quasar',
-          spectroscopy: { isEmissionLineSource: true, redshift: 0.1583, redshiftErr: 0.0012, features: [] },
+          spectroscopy: { is_emission_line_source: true, redshift: 0.1583, redshift_err: 0.0012, features: [] },
         }}
       />
     );
@@ -216,10 +216,10 @@ describe('StellarAnalysisDetails values from the new records', () => {
       <StellarAnalysisDetails
         astronomyData={{
           id: 'Vega',
-          spectralType: 'A0V',
+          spectral_type: 'A0V',
           spectroscopy: {
-            selfDeterminedSpectralType: 'F2',
-            catalogComparison: { spectralTypeNote: 'The type is 9 steps from the catalog type.', colourNote: '' },
+            self_determined_spectral_type: 'F2',
+            catalog_comparison: { spectral_type_note: 'The type is 9 steps from the catalog type.', colour_note: '' },
             features: [],
           },
         }}
@@ -235,7 +235,7 @@ describe('StellarAnalysisDetails values from the new records', () => {
   it('shows no variability by setup section', () => {
     const photometry = {
       timestamps: ['2026-01-01T00:00:00Z', '2026-01-01T00:01:00Z'],
-      setups: [{ configurationId: 'ZWO', filter: 'L', pointCount: 120, pValue: 0.004, qValue: 0.03, brightnessChanges: true, notes: [] }],
+      setups: [{ configuration_id: 'ZWO', filter: 'L', point_count: 120, p_value: 0.004, q_value: 0.03, brightness_changes: true, notes: [] }],
     };
     render(<StellarAnalysisDetails astronomyData={{ id: 'Vega', photometry }} />);
 
@@ -253,11 +253,11 @@ describe('StellarAnalysisDetails summary rows', () => {
       <StellarAnalysisDetails
         astronomyData={{
           id: 'Arcturus',
-          spectralType: 'K2II',
+          spectral_type: 'K2II',
           spectroscopy: {
-            selfDeterminedSpectralType: 'K',
-            classProbability: 0.88,
-            catalogComparison: { spectralTypeNote: '', colourNote: '' },
+            self_determined_spectral_type: 'K',
+            class_probability: 0.88,
+            catalog_comparison: { spectral_type_note: '', colour_note: '' },
             features: [],
           },
         }}
@@ -276,10 +276,10 @@ describe('StellarAnalysisDetails summary rows', () => {
       { ...detectedLine, name: 'Sodium D doublet', verdict: 'possible' },
       { ...detectedLine, name: 'Magnesium b triplet', verdict: 'not_seen' },
       { ...detectedLine, name: 'Calcium II H & K', verdict: 'not_measurable' },
-      { ...detectedLine, name: 'H-alpha', lineType: 'emission', verdict: 'detected' },
-      { ...detectedLine, name: 'H-beta', lineType: 'emission', verdict: 'nebula_light' },
+      { ...detectedLine, name: 'H-alpha', line_type: 'emission', verdict: 'detected' },
+      { ...detectedLine, name: 'H-beta', line_type: 'emission', verdict: 'nebula_light' },
     ];
-    render(<StellarAnalysisDetails astronomyData={{ id: 'Vega', spectroscopy: { selfDeterminedSpectralType: 'A', features } }} />);
+    render(<StellarAnalysisDetails astronomyData={{ id: 'Vega', spectroscopy: { self_determined_spectral_type: 'A', features } }} />);
 
     expect(screen.queryByText('Features Found')).toBeNull();
     expect(summaryRows('Emission Features')).toEqual(['Hydrogen (Hα) | Found · 20%']);
@@ -296,7 +296,7 @@ describe('StellarAnalysisDetails summary rows', () => {
   /** A kind whose tested features were all not seen shows one row saying none were found; a kind not tested has no section. */
   it('says none found for a tested kind and hides an untested kind', () => {
     const features = [{ ...detectedLine, verdict: 'not_seen' }];
-    render(<StellarAnalysisDetails astronomyData={{ id: 'Vega', spectroscopy: { selfDeterminedSpectralType: 'A', features } }} />);
+    render(<StellarAnalysisDetails astronomyData={{ id: 'Vega', spectroscopy: { self_determined_spectral_type: 'A', features } }} />);
 
     expect(summaryRows('Absorption Features')).toEqual(['Features | None found']);
     expect(screen.queryByText('Emission Features')).toBeNull();
@@ -304,10 +304,10 @@ describe('StellarAnalysisDetails summary rows', () => {
 
   /** A glowing-gas object shows only the emission section. */
   it('shows only emission features for a glowing-gas object', () => {
-    const features = [{ ...detectedLine, name: 'H-alpha', lineType: 'emission', verdict: 'detected' }];
+    const features = [{ ...detectedLine, name: 'H-alpha', line_type: 'emission', verdict: 'detected' }];
     render(
       <StellarAnalysisDetails
-        astronomyData={{ id: 'M 42', spectroscopy: { isEmissionLineSource: true, selfDeterminedSpectralType: '', features } }}
+        astronomyData={{ id: 'M 42', spectroscopy: { is_emission_line_source: true, self_determined_spectral_type: '', features } }}
       />
     );
 
@@ -319,16 +319,16 @@ describe('StellarAnalysisDetails summary rows', () => {
   it('describes the brightness of a star with only a light curve', () => {
     const photometry = {
       timestamps: ['2026-01-01T00:00:00Z', '2026-01-04T00:00:00Z', '2026-01-07T00:00:00Z'],
-      setups: [{ configurationId: 'ZWO', filter: 'L', pointCount: 3, score: 2.4, pValue: 0.0001, qValue: 0.002, brightnessChanges: true, notes: [] }],
-      periodogram: { verdict: 'detected', bestPeriodDays: 3.1, falseAlarmProbability: 0.0001, cyclesObserved: 2 },
-      transitCandidate: {
+      setups: [{ configuration_id: 'ZWO', filter: 'L', point_count: 3, score: 2.4, p_value: 0.0001, q_value: 0.002, brightness_changes: true, notes: [] }],
+      periodogram: { verdict: 'detected', best_period_days: 3.1, false_alarm_probability: 0.0001, cycles_observed: 2 },
+      transit_candidate: {
         verdict: 'possible',
-        periodDays: 2.5,
-        transitDepthMag: 0.01,
-        transitDurationHours: 2,
-        transitCount: 2,
-        pointsInTransit: 4,
-        falseAlarmProbability: 0.02,
+        period_days: 2.5,
+        transit_depth_mag: 0.01,
+        transit_duration_hours: 2,
+        transit_count: 2,
+        points_in_transit: 4,
+        false_alarm_probability: 0.02,
       },
     };
     render(<StellarAnalysisDetails astronomyData={{ id: 'Algol', photometry }} />);
@@ -351,8 +351,8 @@ describe('StellarAnalysisDetails summary rows', () => {
   it('says a steady star stays within the noise and found no pattern', () => {
     const photometry = {
       timestamps: ['2026-01-01T00:00:00Z', '2026-01-01T02:00:00Z'],
-      setups: [{ configurationId: 'ZWO', filter: 'L', pointCount: 2, score: 0.6, pValue: 0.4, qValue: 0.9, brightnessChanges: false, notes: [] }],
-      periodogram: { verdict: 'not_detected', bestPeriodDays: 0.1, falseAlarmProbability: 0.5 },
+      setups: [{ configuration_id: 'ZWO', filter: 'L', point_count: 2, score: 0.6, p_value: 0.4, q_value: 0.9, brightness_changes: false, notes: [] }],
+      periodogram: { verdict: 'not_detected', best_period_days: 0.1, false_alarm_probability: 0.5 },
     };
     render(<StellarAnalysisDetails astronomyData={{ id: 'Steady', photometry }} />);
 
@@ -370,8 +370,8 @@ describe('StellarAnalysisDetails summary rows', () => {
           id: 'A',
           photometry: {
             timestamps,
-            periodogram: { verdict: 'not_detected', bestPeriodDays: 0.1, falseAlarmProbability: 0.5 },
-            transitCandidate: { verdict: 'not_detected' },
+            periodogram: { verdict: 'not_detected', best_period_days: 0.1, false_alarm_probability: 0.5 },
+            transit_candidate: { verdict: 'not_detected' },
           },
         }}
       />
@@ -385,8 +385,8 @@ describe('StellarAnalysisDetails summary rows', () => {
           id: 'B',
           photometry: {
             timestamps,
-            periodogram: { verdict: 'detected', bestPeriodDays: 3.1, falseAlarmProbability: 0.0001, cyclesObserved: 2 },
-            transitCandidate: { verdict: 'insufficient_data' },
+            periodogram: { verdict: 'detected', best_period_days: 3.1, false_alarm_probability: 0.0001, cycles_observed: 2 },
+            transit_candidate: { verdict: 'insufficient_data' },
           },
         }}
       />
@@ -398,8 +398,8 @@ describe('StellarAnalysisDetails summary rows', () => {
   it('adds no cycle or dip rows when the searches found nothing', () => {
     const photometry = {
       timestamps: ['2026-01-01T00:00:00Z', '2026-01-01T02:00:00Z'],
-      periodogram: { verdict: 'not_detected', bestPeriodDays: 0.1, falseAlarmProbability: 0.5 },
-      transitCandidate: { verdict: 'not_detected' },
+      periodogram: { verdict: 'not_detected', best_period_days: 0.1, false_alarm_probability: 0.5 },
+      transit_candidate: { verdict: 'not_detected' },
     };
     render(<StellarAnalysisDetails astronomyData={{ id: 'Quiet', photometry }} />);
 
@@ -410,9 +410,9 @@ describe('StellarAnalysisDetails summary rows', () => {
   it('says no type was found when only unseen lines were tested', () => {
     const features = [
       { ...detectedLine, verdict: 'not_seen' },
-      { ...detectedLine, name: 'H-alpha', lineType: 'emission', verdict: 'not_seen' },
+      { ...detectedLine, name: 'H-alpha', line_type: 'emission', verdict: 'not_seen' },
     ];
-    render(<StellarAnalysisDetails astronomyData={{ id: 'Plain', spectroscopy: { selfDeterminedSpectralType: '', features } }} />);
+    render(<StellarAnalysisDetails astronomyData={{ id: 'Plain', spectroscopy: { self_determined_spectral_type: '', features } }} />);
 
     expect(summaryRows('Star Classification')).toEqual(['Probable type | Not found']);
     expect(summaryRows('Emission Features')).toEqual(['Features | None found']);
@@ -422,8 +422,8 @@ describe('StellarAnalysisDetails summary rows', () => {
   it('shows a too-short search with no hover text', () => {
     const photometry = {
       timestamps: ['2026-01-01T00:00:00Z', '2026-01-01T02:00:00Z'],
-      setups: [{ configurationId: 'Nikon', filter: '', pointCount: 2, pValue: null, qValue: null, reason: 'Too few points.', notes: [] }],
-      periodogram: { verdict: 'insufficient_data', bestPeriodDays: null, falseAlarmProbability: null },
+      setups: [{ configuration_id: 'Nikon', filter: '', point_count: 2, p_value: null, q_value: null, reason: 'Too few points.', notes: [] }],
+      periodogram: { verdict: 'insufficient_data', best_period_days: null, false_alarm_probability: null },
     };
     render(<StellarAnalysisDetails astronomyData={{ id: 'Short', photometry }} />);
 
@@ -438,7 +438,7 @@ describe('StellarAnalysisDetails summary rows', () => {
   it('offers the period analysis under Brightness', () => {
     const onAnalyze = vi.fn();
     const photometry = { timestamps: ['2026-01-01T00:00:00Z', '2026-01-01T02:00:00Z'] };
-    render(<StellarAnalysisDetails astronomyData={{ id: 'Star', photometry, canRunPeriodSearch: true }} onAnalyze={onAnalyze} />);
+    render(<StellarAnalysisDetails astronomyData={{ id: 'Star', photometry, can_run_period_search: true }} onAnalyze={onAnalyze} />);
 
     expect(screen.getByText('The period analysis has not been run yet.')).toBeInTheDocument();
     screen.getByRole('button', { name: 'Run period analysis' }).click();

@@ -23,12 +23,12 @@ import socket
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
 
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from backend.launch_contract import choice_file_path
+from backend.rpc_answers import PhoneAccess
 from backend.services.infrastructure import session_auth
 from backend.services.infrastructure.host_check import detect_lan_ip, is_lan_mode
 
@@ -146,7 +146,7 @@ def is_key_valid(supplied: str | None, environ: Mapping[str, str] | None = None)
     return secrets.compare_digest(normalize_key(supplied).encode(), key.encode())
 
 
-def create_key(environ: Mapping[str, str] | None = None) -> str:
+def create_key(environ: Mapping[str, str] | None = None) -> PhoneAccess:
     """Make a new key and save it, replacing any key there was.
 
     The file is written beside its final place and then moved there, so a
@@ -178,7 +178,7 @@ def create_key(environ: Mapping[str, str] | None = None) -> str:
     return key
 
 
-def remove_key(environ: Mapping[str, str] | None = None) -> None:
+def remove_key(environ: Mapping[str, str] | None = None) -> PhoneAccess:
     """Delete the key, so that every phone is refused.
 
     Parameters
@@ -268,14 +268,14 @@ class OutsideCallerGate:
 class PhoneAccessService:
     """Answer the app's questions about phone access (the ``phone:`` calls)."""
 
-    def get_access(self) -> dict[str, Any]:
+    def get_access(self) -> PhoneAccess:
         """Say what a phone needs to connect.
 
         Returns
         -------
         access : `dict`
             ``key`` (``XXXX-XXXX-XXXX``, or `None` when there is none),
-            ``hostName`` (this computer's ``.local`` name), ``address`` (its
+            ``host_name`` (this computer's ``.local`` name), ``address`` (its
             address on the local network, or `None`) and ``port`` (the
             backend's port).
         """
@@ -283,12 +283,12 @@ class PhoneAccessService:
         address = detect_lan_ip()
         return {
             "key": format_key(key) if key else None,
-            "hostName": f"{socket.gethostname().split('.')[0]}.local",
+            "host_name": f"{socket.gethostname().split('.')[0]}.local",
             "address": None if address.startswith("127.") else address,
             "port": int(os.environ.get("ASTROMETRICS_PORT", "5000")),
         }
 
-    def create_key(self) -> dict[str, Any]:
+    def create_key(self) -> PhoneAccess:
         """Make or replace the key.
 
         Returns
@@ -299,7 +299,7 @@ class PhoneAccessService:
         create_key()
         return self.get_access()
 
-    def remove_key(self) -> dict[str, Any]:
+    def remove_key(self) -> PhoneAccess:
         """Delete the key, which drops the phones within a second.
 
         Returns

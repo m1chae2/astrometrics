@@ -20,18 +20,18 @@ export interface JobKind {
 export function toProcessingJob(job: JobSummary & JobKind): ProcessingJob & JobKind {
     return {
         id: job.id,
-        targetId: job.target_id ?? '',
-        jobType: job.job_type,
+        target_id: job.target_id ?? '',
+        job_type: job.job_type,
         status: job.status,
-        progressCurrent: job.progress_done,
-        progressTotal: job.progress_total,
+        progress_current: job.progress_done,
+        progress_total: job.progress_total,
         message: job.message ?? null,
-        logFilePath: job.log_file_path ?? null,
-        createdAt: job.created_at ?? null,
-        updatedAt: job.updated_at ?? null,
-        completedAt: job.completed_at ?? null,
-        inputMetrics: job.input_metrics ?? null,
-        outputMetrics: job.output_metrics ?? null,
+        log_file_path: job.log_file_path ?? null,
+        created_at: job.created_at ?? null,
+        updated_at: job.updated_at ?? null,
+        completed_at: job.completed_at ?? null,
+        input_metrics: job.input_metrics ?? null,
+        output_metrics: job.output_metrics ?? null,
         kind: job.kind ?? null,
     };
 }

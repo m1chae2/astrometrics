@@ -18,7 +18,7 @@ export const TARGET_DEFAULT_SIZE_ARCMIN = 18;
  * @returns {number} The size in degrees.
  */
 export function targetExtentDegrees(target: PlanetariumTarget): number {
-  const majorAxisArcmin = target.majorAxisArcmin;
+  const majorAxisArcmin = target.major_axis_arcmin;
   if (typeof majorAxisArcmin === 'number' && Number.isFinite(majorAxisArcmin) && majorAxisArcmin > 0) {
     return majorAxisArcmin / 60.0;
   }

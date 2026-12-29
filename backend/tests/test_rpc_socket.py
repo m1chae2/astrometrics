@@ -71,8 +71,8 @@ def test_unknown_method_gives_same_error_info_as_http(client: TestClient) -> Non
     expected = dict(http["error"]["data"])
     actual = dict(reply["error"])
     # Each call has its own request id.
-    expected.pop("requestId", None)
-    actual.pop("requestId", None)
+    expected.pop("request_id", None)
+    actual.pop("request_id", None)
     assert actual == expected
     assert actual["code"] == "not_found"
 

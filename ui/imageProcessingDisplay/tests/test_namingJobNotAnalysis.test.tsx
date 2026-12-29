@@ -5,8 +5,9 @@
  * Analyze Target run: no result fetch and no "Analysis failed" when it ends.
  * A real Analyze Target run that ends without a result still shows its error.
  */
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { announceJobEnded } from '../../common/services/imaging/followJob';
 import { useAnalysisJob } from '../hooks/useAnalysisJob';
 import { cancelAnalysis } from '../../common/services/imaging/processingService';
 
@@ -26,11 +27,11 @@ vi.mock('../../common/context/AstrometricsContext', () => ({
 }));
 
 const namingJob = {
-    id: 'job-naming', targetId: 'NGC 7331', jobType: 'analysis', status: 'running',
+    id: 'job-naming', target_id: 'NGC 7331', job_type: 'analysis', status: 'running',
     kind: 'stack_naming',
 };
 const analysisJob = {
-    id: 'job-analysis', targetId: 'NGC 7331', jobType: 'analysis', status: 'running',
+    id: 'job-analysis', target_id: 'NGC 7331', job_type: 'analysis', status: 'running',
     kind: null,
 };
 
@@ -52,6 +53,7 @@ describe('analysis jobs in Image Processing', () => {
         expect(cancelAnalysis).toHaveBeenCalledWith('NGC 7331');
         mockActiveJobs = [];
         rerender();
+        act(() => announceJobEnded({ ...namingJob, status: 'completed' } as never));
         await new Promise((resolve) => setTimeout(resolve, 20));
         expect(fetchAnalysisResultsMock).toHaveBeenCalledTimes(1);
         expect(onLog).not.toHaveBeenCalled();
@@ -62,10 +64,10 @@ describe('analysis jobs in Image Processing', () => {
     it('still reports an analysis run that ends without a result', async () => {
         const onLog = vi.fn();
         mockActiveJobs = [analysisJob];
-        const { result, rerender } = renderHook(() => useAnalysisJob('NGC 7331', true, onLog));
+        const { result } = renderHook(() => useAnalysisJob('NGC 7331', true, onLog));
         await waitFor(() => expect(result.current.isAnalyzing).toBe(true));
-        mockActiveJobs = [];
-        rerender();
+        act(() => announceJobEnded({ ...analysisJob, status: 'failed' } as never));
+        expect(result.current.isAnalyzing).toBe(false);
         await waitFor(() => expect(onLog).toHaveBeenCalledWith(expect.stringContaining('ERROR: Analysis failed')));
     });
 });

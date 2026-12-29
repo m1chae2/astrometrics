@@ -20,7 +20,7 @@ vi.mock('../../common/services/backendApi', () => ({ callBackend: () => Promise.
 import { GuidingTargetPlot, GuidingTrendsPlot } from '../panels/GuidingStatusPanel';
 
 /** Builds one stored sample. */
-const sample = (time: number) => ({ time, dra: 1.5, ddec: -0.5, pulseRa: -200, pulseDec: 100, snr: 57.3 });
+const sample = (time: number) => ({ time, dra: 1.5, ddec: -0.5, pulse_ra: -200, pulse_dec: 100, snr: 57.3 });
 
 /** Two readings, a pause of a minute, and two more. */
 const history = [sample(100), sample(102), sample(162), sample(164)];

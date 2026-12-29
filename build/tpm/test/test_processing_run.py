@@ -160,7 +160,7 @@ def test_plan_counts_frames_missing_files_and_hashes_the_input(tmp_path: Path) -
         {"path": str(tmp_path / "gone.fits"), "camera": "C", "exposureS": 30, "date": "2026-10-02 21:00:00"},
     ]
     plan = processing_run.describe_plan(
-        "M 31", "C", files, {"files": files, "stacks": [{"stackedImage": "/s.fits"}]}
+        "M 31", "C", files, {"files": files, "stacks": [{"stacked_image": "/s.fits"}]}
     )
     assert plan["frame_count"] == 2
     assert plan["missing_files"] == 1
@@ -213,7 +213,7 @@ class FakeBackend:
         self.calls.append(method)
         now = self.clock.now
         if method == "processing:stack":
-            return {"status": "started", "jobId": "stack-1"}
+            return {"status": "started", "job_id": "stack-1"}
         if method == "jobs:query" and params.get("detail") == "full":
             done = now >= self.stack_done_at
             return {

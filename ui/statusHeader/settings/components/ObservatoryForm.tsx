@@ -40,7 +40,7 @@ export const ObservatoryForm: React.FC<ObservatoryFormProps> = ({
     configPatch = {},
 }) => {
     // The telescope was told where it is when the session began, so the location waits for the session to end.
-    const isSessionOn = !!useAstrometrics().session?.controlsLocked;
+    const isSessionOn = !!useAstrometrics().session?.controls_locked;
     const locationErrors = siteErrors(configData, configPatch);
     return (
         <div className="settings__form">

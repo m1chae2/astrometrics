@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from astrometricslib import Target
 from astrometricslib.exceptions import AstrometricsError, NotFoundError
+from backend.rpc_answers import LogSync, TelescopeSync
 from backend.services.infrastructure import thread_management
 from backend.services.infrastructure.background_logging import background_log_context
 
@@ -58,7 +59,6 @@ class SyncService:
         suggestion_trigger: Callable[[list[str]], None] | None = None,
         socket_manager: Any = None,
         targets: Any = None,
-        review_trigger: Callable[[list[str]], None] | None = None,
     ) -> None:
         """Keep the observatory.
 
@@ -81,14 +81,7 @@ class SyncService:
         targets : `TargetCatalog`, optional
             ``astrometrics.targets``, which turns the id the UI sends into
             the `Target` the library copies frames for.
-        review_trigger : `Callable` [[`list` [`str`]], `None`], optional
-            Called when a sync added frames, so the Image Processing reviews
-            are read again in the background (`TargetReviewRewarmer.request`).
-            A target sync names its target; a calibration folder sync names
-            none, which re-reads only the targets the app asked about last.
-            It must not raise; a failure is logged at debug level here too.
         """
-        self._review_trigger = review_trigger
         self._targets = targets
         self._observatory = observatory_api
         self._measurement_announcer = measurement_announcer
@@ -124,7 +117,7 @@ class SyncService:
         object_id: str,
         on_finished: Callable[[str, Any], None] | None = None,
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> TelescopeSync:
         """Start copying one target's (or calibration folder's) new frames.
 
         The copy is recorded as a ``remote_sync`` job for the target, so it
@@ -171,7 +164,6 @@ class SyncService:
                 added = getattr(result, "transferred", None) or 0
                 if added:
                     self._announce_frames_updated(object_id, added)
-                    self._trigger_review_rewarm(object_id)
                 self._announce_measurements(object_id, result)
                 self._trigger_suggestions(object_id)
             except NotFoundError as error:
@@ -223,9 +215,9 @@ class SyncService:
             self._socket_manager.broadcast_ui_event_sync(
                 "library:frames_updated",
                 {
-                    "targetId": object_id,
-                    "framesAdded": int(frames_added),
-                    "isCalibration": object_id.strip().lower() in CALIBRATION_FOLDER_NAMES,
+                    "target_id": object_id,
+                    "frames_added": int(frames_added),
+                    "is_calibration": object_id.strip().lower() in CALIBRATION_FOLDER_NAMES,
                 },
             )
         except Exception:  # an announcement must never fail the sync: log it
@@ -248,25 +240,6 @@ class SyncService:
             self._suggestion_trigger([object_id])
         except Exception:  # a refresh trigger must never fail the sync: log it
             logger.exception("Could not ask for a suggestion refresh after the %s sync", object_id)
-
-    def _trigger_review_rewarm(self, object_id: str) -> None:
-        """Ask for the Image Processing reviews to be read again after a sync.
-
-        A failure is logged at debug level and never changes the sync's
-        result.
-
-        Parameters
-        ----------
-        object_id : `str`
-            The target (or calibration folder) that was synced.
-        """
-        if self._review_trigger is None:
-            return
-        is_calibration = object_id.strip().lower() in CALIBRATION_FOLDER_NAMES
-        try:
-            self._review_trigger([] if is_calibration else [object_id])
-        except Exception:  # background re-read only: a failure means a slower visit
-            logger.debug("Could not ask for a review re-read after the %s sync", object_id, exc_info=True)
 
     def _announce_measurements(self, object_id: str, sync_result: Any) -> None:
         """Tell the app which quality rows the sync stored.
@@ -389,12 +362,12 @@ class SyncService:
             return
         try:
             self._socket_manager.broadcast_ui_event_sync(
-                "library:guiding_updated", {"nightIds": night_ids, "samplesStored": int(samples)}
+                "library:guiding_updated", {"night_ids": night_ids, "samples_stored": int(samples)}
             )
         except Exception:  # an announcement must never fail the sync: log it
             logger.exception("Could not announce the new guiding data")
 
-    def sync_telescope_logs(self, dry_run: bool = False) -> dict[str, Any]:
+    def sync_telescope_logs(self, dry_run: bool = False) -> LogSync:
         """Copy the new guide and Ekos logs and store their guiding samples.
 
         The pointing errors of plate-solved frames are recorded when the
@@ -411,10 +384,11 @@ class SyncService:
         Returns
         -------
         summary : `dict` [`str`, `Any`]
-            ``status``, ``guideLogsDownloaded``, ``guidingSamplesIngested``,
-            ``fitsSolvesRecorded`` (always 0 here) and ``message``. A dry run
-            gives ``status`` ``"plan"`` and ``plan``, the library's plan as
-            plain data.
+            ``status``, ``guide_logs_downloaded``,
+            ``guiding_samples_ingested``, ``fits_solves_recorded``
+            (always 0 here) and ``message``. A dry run gives ``status``
+            ``"plan"`` and ``plan``, the library's plan as plain
+            data.
         """
         if dry_run:
             plan = self._observatory.remote.download_logs(dry_run=True)
@@ -429,9 +403,9 @@ class SyncService:
             self._announce_guiding_updated(nights, samples)
         return {
             "status": "success",
-            "guideLogsDownloaded": downloaded,
-            "guidingSamplesIngested": samples,
-            "fitsSolvesRecorded": 0,
+            "guide_logs_downloaded": downloaded,
+            "guiding_samples_ingested": samples,
+            "fits_solves_recorded": 0,
             "message": (
                 f"Synced {downloaded} guide logs ({samples} samples). Plate-solve pointing errors are "
                 "recorded when frames are synced."

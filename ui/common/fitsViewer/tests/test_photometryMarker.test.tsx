@@ -10,10 +10,10 @@ import { StarLabelLayer } from '../StarLabelLayer';
 import type { AstrometryOverlayStar } from '../../services/astronomyService';
 
 const withPhotometry = {
-  id: 'd0', name: 'V* XY Peg', x: 10, y: 10, libraryId: 'Gaia DR3 1', hasPhotometry: true, matchKind: 'matched',
+  id: 'd0', name: 'V* XY Peg', x: 10, y: 10, library_id: 'Gaia DR3 1', has_photometry: true, match_kind: 'matched',
 } as AstrometryOverlayStar;
 const withoutPhotometry = {
-  id: 'd1', name: 'HD 214181', x: 20, y: 20, libraryId: 'Gaia DR3 2', hasPhotometry: false, matchKind: 'matched',
+  id: 'd1', name: 'HD 214181', x: 20, y: 20, library_id: 'Gaia DR3 2', has_photometry: false, match_kind: 'matched',
 } as AstrometryOverlayStar;
 
 /** Draws the two stars, both labeled. */

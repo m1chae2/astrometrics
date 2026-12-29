@@ -109,12 +109,12 @@ def test_list_pictures_is_newest_first_across_both_stackings_and_reads_the_kind(
         ("M_57_S_processed.fits", "black and white"),
     ]
     first = pictures[0]
-    assert first["configurationKey"] == "ASI533@1000mm"
+    assert first["configuration_key"] == "ASI533@1000mm"
     assert first["camera"] == "ASI533"
-    assert first["focalLengthMm"] == pytest.approx(1000.0)
-    assert first["stackPath"] == imaging.stacked_image
-    assert first["modifiedTime"] == pytest.approx(3000.0)
-    assert first["madeTime"] == pytest.approx(3000.0)
+    assert first["focal_length_mm"] == pytest.approx(1000.0)
+    assert first["stack_path"] == imaging.stacked_image
+    assert first["modified_time"] == pytest.approx(3000.0)
+    assert first["made_time"] == pytest.approx(3000.0)
 
 
 def test_list_pictures_orders_by_header_date_not_file_time(tmp_path: Path) -> None:
@@ -129,8 +129,8 @@ def test_list_pictures_orders_by_header_date_not_file_time(tmp_path: Path) -> No
     pictures = _service(target).list_pictures("M 57")
 
     assert [Path(p["path"]).name for p in pictures] == ["M_57_S_processed.fits", "M_57_L_processed.fits"]
-    assert pictures[0]["madeTime"] == pytest.approx(datetime(2026, 6, 1, tzinfo=UTC).timestamp())
-    assert pictures[1]["modifiedTime"] == pytest.approx(9000.0)
+    assert pictures[0]["made_time"] == pytest.approx(datetime(2026, 6, 1, tzinfo=UTC).timestamp())
+    assert pictures[1]["modified_time"] == pytest.approx(9000.0)
 
 
 def test_list_pictures_is_empty_when_no_picture_file_exists(tmp_path: Path) -> None:
@@ -155,7 +155,7 @@ def test_list_pictures_marks_the_pictures_of_the_default_configuration(tmp_path:
 
     pictures = _service(target, default_configuration_id="asi533-1000").list_pictures("M 57")
 
-    flags = {Path(picture["path"]).name: picture["isDefaultConfiguration"] for picture in pictures}
+    flags = {Path(picture["path"]).name: picture["is_default_configuration"] for picture in pictures}
     assert flags == {"M_57_RGB_processed.fits": False, "M_57_L_processed.fits": True}
 
 
@@ -167,4 +167,4 @@ def test_list_pictures_marks_none_when_there_is_no_default_configuration(tmp_pat
 
     pictures = _service(target).list_pictures("M 57")
 
-    assert [picture["isDefaultConfiguration"] for picture in pictures] == [False]
+    assert [picture["is_default_configuration"] for picture in pictures] == [False]

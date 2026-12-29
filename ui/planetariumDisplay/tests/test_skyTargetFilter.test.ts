@@ -16,7 +16,7 @@ const LIBRARY_KEYS = new Set(['m 31', 'm 81', 'ngc 7000']);
  * @returns A picture with no grid.
  */
 const picture = (targetId: string): StackSkyPicture => ({
-  targetId, picturePath: `/${targetId}.png`, width: 1, height: 1, gridSize: 2, grid: [],
+  target_id: targetId, picture_path: `/${targetId}.png`, picture_version: '', width: 1, height: 1, grid_size: 2, grid: [],
 });
 
 describe('buildSkyVisibleTargetKeys', () => {
@@ -52,7 +52,7 @@ describe('isSkyTargetShown and filterSkyPictures', () => {
   /** Pictures of hidden targets are left out, so they are never loaded. */
   it('drops the pictures of hidden targets', () => {
     const kept = filterSkyPictures([picture('M 31'), picture('M 81')], visible, LIBRARY_KEYS, []);
-    expect(kept.map((entry) => entry.targetId)).toEqual(['M 81']);
+    expect(kept.map((entry) => entry.target_id)).toEqual(['M 81']);
     expect(filterSkyPictures([picture('M 31')], null, LIBRARY_KEYS, [])).toHaveLength(1);
   });
 });

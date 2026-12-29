@@ -41,20 +41,20 @@ export const StatusHeader: React.FC = () => {
 
   const { open: settingsOpen, closing: settingsClosing, handleOpen: handleOpenSettings, handleClose: handleCloseSettings } = useSettingsModal();
   const { altitude, azimuth, temperature, humidity, ra, dec, cameraTemperature, cameraStatus } = telemetry;
-  const targetName = telescope?.targetName;
+  const targetName = telescope?.target_name;
   // The backend says the total error and whether it is high; the newest sample gives the split.
-  const guidingTotal = connected && telescopeConnection ? telescope?.guidingRmsTotal ?? null : null;
-  const newestSample = telescope?.guidingHistory?.[telescope.guidingHistory.length - 1];
-  const guidingSplit = newestSample?.rmsRa != null && newestSample?.rmsDec != null
-    ? `, RA ${newestSample.rmsRa.toFixed(2)}″ · Dec ${newestSample.rmsDec.toFixed(2)}″` : '';
+  const guidingTotal = connected && telescopeConnection ? telescope?.guiding_rms_total ?? null : null;
+  const newestSample = telescope?.guiding_history?.[telescope.guiding_history.length - 1];
+  const guidingSplit = newestSample?.rms_ra != null && newestSample?.rms_dec != null
+    ? `, RA ${newestSample.rms_ra.toFixed(2)}″ · Dec ${newestSample.rms_dec.toFixed(2)}″` : '';
   // A guider that calibrates, settles or has lost its star has no error to show.
-  const guidingWord = connected && telescopeConnection ? guidingStateWord(telescope?.guidingState) : null;
+  const guidingWord = connected && telescopeConnection ? guidingStateWord(telescope?.guiding_state) : null;
   const guidingValueText = guidingWord ?? (guidingTotal === null ? '—' : `${guidingTotal.toFixed(2)}″`);
-  const guidingIsHigh = guidingTotal !== null && telescope?.guidingLevel === 'high';
+  const guidingIsHigh = guidingTotal !== null && telescope?.guiding_level === 'high';
 
   // New frames are copied to this computer after each exposure. Show that
   // next to the camera state.
-  const frameCopy = describeFrameCopy(telescope?.frameCopy, targetName);
+  const frameCopy = describeFrameCopy(telescope?.frame_copy, targetName);
 
   // Real-time camera exposure countdown clock
   const [displayCameraStatus, setDisplayCameraStatus] = useState<string>(cameraStatus || 'Idle');

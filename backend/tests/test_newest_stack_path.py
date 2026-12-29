@@ -68,8 +68,8 @@ def test_a_target_with_no_entry_has_no_newest_stack() -> None:
     """Verify an old record's main stack is not a stack."""
     target = Target.model_validate({
         "id": "Old",
-        "stacking": {"stackedImage": "/lib/old_main.fits"},
-        "spectralStacking": {"stackedImage": "/lib/old_spec.fits"},
+        "stacking": {"stacked_image": "/lib/old_main.fits"},
+        "spectral_stacking": {"stacked_image": "/lib/old_spec.fits"},
     })
 
     assert newest_stack_path(target, spectral=False) is None

@@ -34,7 +34,7 @@ def mount_library_files(app: FastAPI, configuration: AppConfiguration) -> None:
     """
     roots_by_prefix: dict[str, list[str]] = {}
     for mount in static_mounts(configuration):
-        roots_by_prefix.setdefault(mount["urlPrefix"], []).append(mount["root"])
+        roots_by_prefix.setdefault(mount["url_prefix"], []).append(mount["root"])
     # The longer prefix goes first: a mount at "/static" would otherwise
     # answer every "/static/frames/..." request.
     for prefix in sorted(roots_by_prefix, key=len, reverse=True):

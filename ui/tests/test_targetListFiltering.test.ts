@@ -22,7 +22,7 @@ import {
 import type { TargetCameraIndex } from '../common/services/backendApi';
 import { TargetObjectType } from '../common/types/backendTypes';
 
-const processed = { stacks: [{ stackedImage: 'a.fits' }] };
+const processed = { stacks: [{ stacked_image: 'a.fits' }] };
 
 /**
  * Builds a list entry with the kind the library would give its name.
@@ -33,14 +33,14 @@ const processed = { stacks: [{ stackedImage: 'a.fits' }] };
  * @return {object} The entry.
  */
 const entry = (id: string, objectType: TargetObjectType, withImage = true) =>
-    withImage ? { id, objectType, ...processed } : { id, objectType };
+    withImage ? { id, object_type: objectType, ...processed } : { id, object_type: objectType };
 const T = TargetObjectType;
 const cameraIndex: TargetCameraIndex = {
-    cameras: [{ name: 'ZWO', targetCount: 2 }],
+    cameras: [{ name: 'ZWO', target_count: 2 }],
     targets: {
-        'M 2': { lastFrameTime: 100, cameras: { ZWO: { frameCount: 3, lastFrameTime: 100 } } },
-        'M 10': { lastFrameTime: 300, cameras: { Nikon: { frameCount: 1, lastFrameTime: 300 } } },
-        Vega: { lastFrameTime: 200, cameras: { ZWO: { frameCount: 2, lastFrameTime: 200 } } },
+        'M 2': { last_frame_time: 100, cameras: { ZWO: { frame_count: 3, last_frame_time: 100 } } },
+        'M 10': { last_frame_time: 300, cameras: { Nikon: { frame_count: 1, last_frame_time: 300 } } },
+        Vega: { last_frame_time: 200, cameras: { ZWO: { frame_count: 2, last_frame_time: 200 } } },
     },
 };
 
@@ -127,28 +127,28 @@ describe('formatLastImaged', () => {
 
 describe('hasProcessedImage', () => {
     it('is true when any stack names a stacked file, an image or a spectrum', () => {
-        expect(hasProcessedImage({ stacks: [{ stackedImage: '' }, { stackedImage: '/s/spectrum.fits' }] })).toBe(true);
+        expect(hasProcessedImage({ stacks: [{ stacked_image: '' }, { stacked_image: '/s/spectrum.fits' }] })).toBe(true);
     });
 
     it('is false for no stacks, or stacks with no file', () => {
         expect(hasProcessedImage({})).toBe(false);
         expect(hasProcessedImage({ stacks: [] })).toBe(false);
-        expect(hasProcessedImage({ stacks: [{ stackedImage: '  ' }, {}] })).toBe(false);
+        expect(hasProcessedImage({ stacks: [{ stacked_image: '  ' }, {}] })).toBe(false);
     });
 });
 
 describe('newestStack', () => {
-    const made = (stackedImage: string, createdAt?: string) => ({
-        stackedImage, createdAt,
+    const made = (stacked_image: string, createdAt?: string) => ({
+        stacked_image, created_at: createdAt,
     });
 
     it('takes the stack whose stacking summary is the latest', () => {
         const stacks = [made('/a.fits', '2026-11-30T00:00:00Z'), made('/b.fits', '2026-12-02T00:00:00Z'), made('/c.fits')];
-        expect(newestStack(stacks)?.stackedImage).toBe('/b.fits');
+        expect(newestStack(stacks)?.stacked_image).toBe('/b.fits');
     });
 
     it('counts a stack with no summary as the oldest, and gives null for no stack', () => {
-        expect(newestStack([made('/a.fits'), made('/b.fits', '2026-11-30T00:00:00Z')])?.stackedImage).toBe('/b.fits');
+        expect(newestStack([made('/a.fits'), made('/b.fits', '2026-11-30T00:00:00Z')])?.stacked_image).toBe('/b.fits');
         expect(newestStack([])).toBeNull();
         expect(newestStack(undefined)).toBeNull();
     });

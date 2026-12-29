@@ -5,9 +5,13 @@ frequent UI polling, plus richer health/introspection models used by
 the maintenance and scripting endpoints.
 """
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from astrometricslib import JobSummary
+from backend.rpc_answers import TelescopeStatus
+from backend.services.observatory.session_rules import SessionState
 
 if TYPE_CHECKING:
     from backend.services.infrastructure.astrometrics_service import AstrometricsService
@@ -16,10 +20,10 @@ if TYPE_CHECKING:
 class FrameCopyPulse(BaseModel):
     """Progress of copying new frames of a target to this computer."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(extra="forbid")
 
     active: bool = False
-    target_id: str | None = Field(default=None, alias="targetId")
+    target_id: str | None = Field(default=None)
     measured: int | None = None
     total: int | None = None
 
@@ -40,43 +44,27 @@ class SystemAlert(BaseModel):
     """When the trouble began, as an ISO 8601 time in UTC."""
 
 
-class TelescopePulse(BaseModel):
-    """Lightweight snapshot of current telescope state for polling."""
+class LibraryClaimStatus(TypedDict):
+    """Who may write the library: this backend, or another program."""
 
-    ra: str = "Unknown"
-    dec: str = "Unknown"
-    altitude: str = "Unknown"
-    azimuth: str = "Unknown"
-    tracking_status: str = Field("Unknown", alias="trackingStatus")
-    connection_status: str = Field("Disconnected", alias="connectionStatus")
-    temperature: str = "Unknown"
-    humidity: str = "Unknown"
-    filter: str | None = None
-    focuser_position: int = Field(0, alias="focuserPosition")
-    guiding_history: list[dict[str, Any]] = Field(default_factory=list, alias="guidingHistory")
-    guiding_rms_total: float | None = Field(None, alias="guidingRmsTotal")
-    guiding_limit_arcsec: float | None = Field(None, alias="guidingLimitArcsec")
-    guiding_level: str | None = Field(None, alias="guidingLevel")
-    guiding_state: str | None = Field(None, alias="guidingState")
-    """``"calibrating"``, ``"settling"``, ``"guiding"``, ``"lost"``, or `None`
-    when not guiding or not known."""
-    alignment_attempts: list[Any] = Field(default_factory=list, alias="alignmentAttempts")
-    alignment_active: bool = Field(default=False, alias="alignmentActive")
-    polar_alignment: dict[str, Any] | None = Field(default=None, alias="polarAlignment")
-    camera_temperature: str | None = Field(default=None, alias="cameraTemperature")
-    camera_status: str | None = Field(default=None, alias="cameraStatus")
-    target_name: str | None = Field(default=None, alias="targetName")
-    frame_copy: FrameCopyPulse | None = Field(default=None, alias="frameCopy")
+    read_only: bool
+    """Another program holds the library, so this backend can only read."""
+    holder_process_id: int | None
+    holder_command: str
 
 
-class ProcessingJobPulse(BaseModel):
-    """Lightweight snapshot of a single background processing job."""
+class SystemState(TypedDict):
+    """What the ``system_state_update`` event carries, always whole."""
 
-    target_id: str
-    job_id: str
-    status: str
-
-    # Future: Add camera, safety, storage status here
+    telescope: TelescopeStatus
+    processing: list[JobSummary]
+    """The jobs that run now."""
+    health: dict[str, Any]
+    library: LibraryClaimStatus
+    alerts: list[SystemAlert] | None
+    """What the user must act on now. `None` until the telescope was read."""
+    session: SessionState | None
+    """The observing session. `None` until it was read."""
 
 
 class SystemStatusService:
@@ -157,14 +145,14 @@ class IndiStatus(BaseModel):
     wayfindinglib.
     """
 
-    model_config = ConfigDict(populate_by_name=True)
-    status: str = Field(default="UNKNOWN", alias="status")
+    model_config = ConfigDict(extra="forbid")
+    status: str = Field(default="UNKNOWN")
 
 
 class SystemHealth(BaseModel):
     """Aggregates health and resource status of the hardware bus and system."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(extra="forbid")
 
-    resources: dict[str, Any] = Field(default_factory=dict, alias="resources")
-    indi: IndiStatus = Field(default_factory=IndiStatus, alias="indi")
+    resources: dict[str, Any] = Field(default_factory=dict)
+    indi: IndiStatus = Field(default_factory=IndiStatus)

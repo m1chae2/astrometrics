@@ -15,17 +15,12 @@ const defaultStatus: TelescopeStatus = {
     azimuth: 'Unknown',
     temperature: 'Unknown',
     humidity: 'Unknown',
-    connectionStatus: 'Disconnected',
-    trackingStatus: 'Not Tracking',
-    focuserPosition: 0,
+    connection_status: 'Disconnected',
+    tracking_status: 'Not Tracking',
+    focuser_position: 0,
     filter: '',
-    guidingHistory: [],
-    alignmentAttempts: [],
+    guiding_history: [],
 };
-
-function mapTelescopeStatus(data: Record<string, unknown>): TelescopeStatus {
-    return data as unknown as TelescopeStatus;
-}
 
 /**
  * Fetches the current telescope telemetry and connection status.
@@ -35,7 +30,7 @@ export async function fetchTelescopeStatus(): Promise<TelescopeStatus> {
     try {
         const data = await callBackend("telescope:status", {});
         if (data) {
-            return mapTelescopeStatus(data as Record<string, unknown>);
+            return data;
         }
         return defaultStatus;
     } catch (err: unknown) {

@@ -26,13 +26,13 @@ export interface ProcessingHeader {
 const RUNNING_JOB_STATUSES = ['running', 'started', 'pending', 'queued'];
 
 /**
- * Chooses the header of the log panel. The job's own status decides when the job record is known;
- * the log text is used only when there is no record (for example a job started outside the app).
+ * Chooses the header of the log panel from the job's own status. Without a job's record it only says
+ * whether something runs or a log is shown.
  */
 export function chooseProcessingHeader(
     isProcessing: boolean,
     jobStatus: string | null | undefined,
-    logLines: string[],
+    hasLog: boolean,
 ): ProcessingHeader {
     const status = jobStatus?.toLowerCase();
     if (status && RUNNING_JOB_STATUSES.includes(status)) {
@@ -44,18 +44,8 @@ export function chooseProcessingHeader(
     if (status === 'failed') return { title: 'Processing Failed', isRunning: isProcessing, isSuccess: false };
     if (status === 'cancelled') return { title: 'Cancelled', isRunning: isProcessing, isSuccess: false };
 
-    const isSuccess = !isProcessing && logLines.some(l =>
-        l.includes('status: success stack') ||
-        l.includes('analysis complete') ||
-        l.includes('Analysis complete') ||
-        l.includes('analysis finished') ||
-        l.includes('Analysis finished')
-    );
-    const isIdle = !isProcessing && logLines.length === 0;
-    const title = isProcessing
-        ? 'Processing Active'
-        : (isIdle ? 'Idle' : (isSuccess ? 'Processing Successful' : 'Processing Complete'));
-    return { title, isRunning: isProcessing, isSuccess };
+    if (isProcessing) return { title: 'Processing Active', isRunning: true, isSuccess: false };
+    return { title: hasLog ? 'Processing Complete' : 'Idle', isRunning: false, isSuccess: false };
 }
 
 export const ProcessingStatus: React.FC<ProcessingStatusProps> = ({
@@ -82,7 +72,7 @@ export const ProcessingStatus: React.FC<ProcessingStatusProps> = ({
     // selected, shows the tail of a job selected from Recent Jobs, or
     // streams live output for whichever job is currently active
     // (including one started outside the UI, e.g. from a script).
-    const { title, isRunning, isSuccess } = chooseProcessingHeader(isProcessing, jobStatus, logLines);
+    const { title, isRunning, isSuccess } = chooseProcessingHeader(isProcessing, jobStatus, logLines.length > 0);
 
     return (
         <div className={`processing-status-panel ${isSuccess ? 'processing-status-panel--success' : ''}`}>

@@ -14,7 +14,7 @@ vi.mock('../../common/services/imaging/processingService', () => ({
 
 /** Builds a minimal job. */
 const job = (id: string, createdAt: string, status = 'completed') => ({
-    id, targetId: 'M 31', jobType: 'stacking', status, createdAt,
+    id, target_id: 'M 31', job_type: 'stacking', status, created_at: createdAt,
 });
 
 // "Now" is Thursday Nov 5, 2026 at 22:00, so tonight began at noon on Nov 5.
@@ -84,7 +84,7 @@ describe('JobHistoryList', () => {
         render(<JobHistoryList targetId="M 31" now={NOW} jobs={[] as never} />);
         fireEvent.click(screen.getByRole('button', { name: /Earlier nights/ }));
         const more = await screen.findByRole('button', { name: /Show more/ });
-        const oldest = fullPage.map((entry) => entry.createdAt).sort()[0];
+        const oldest = fullPage.map((entry) => entry.created_at).sort()[0];
         fireEvent.click(more);
         await waitFor(() => expect(fetchJobsMock).toHaveBeenCalledTimes(2));
         expect(fetchJobsMock).toHaveBeenLastCalledWith('M 31', undefined, { before: oldest, limit: 30 });

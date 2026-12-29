@@ -37,6 +37,7 @@ from astrometricslib.jobs import (
     report_started_jobs,
     run_as_background_job,
 )
+from astrometricslib.reports import StackSummary
 from backend.services.data.stack_kinds import (
     find_stack,
     is_spectrum,
@@ -162,7 +163,7 @@ class _QuickReads:
     _astrometrics: Any
     _subjects: SubjectResolver
 
-    def get_stack_summary(self, target: str, stack_path: str) -> Any:
+    def get_stack_summary(self, target: str, stack_path: str) -> StackSummary:
         """Summarize one stack of a target (``processing:stack_summary``).
 
         Parameters
@@ -235,9 +236,9 @@ class StackReviewService(_QuickReads):
             return StackReviewStart(status="cancelled")
         if "result" in outcome:
             return StackReviewStart(
-                status="completed", job_id=outcome["jobId"], result=_plain(outcome["result"])
+                status="completed", job_id=outcome["job_id"], result=_plain(outcome["result"])
             )
-        return StackReviewStart(status="running", job_id=outcome.get("jobId"))
+        return StackReviewStart(status="running", job_id=outcome.get("job_id"))
 
     def start_preview_remake(
         self,

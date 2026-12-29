@@ -9,7 +9,7 @@ import { render, screen } from '@testing-library/react';
 import { ObservatoryForm } from '../settings/components/ObservatoryForm';
 import { shownSiteValue, siteErrors } from '../settings/utils/siteLocation';
 
-const app = vi.hoisted(() => ({ session: null as { controlsLocked: boolean } | null }));
+const app = vi.hoisted(() => ({ session: null as { controls_locked: boolean } | null }));
 vi.mock('../../common/context/AstrometricsContext', () => ({ useAstrometrics: () => ({ session: app.session }) }));
 vi.mock('../settings/components/ObservatorySourceControl', () => ({ ObservatorySourceControl: () => null }));
 vi.mock('../settings/components/UseCurrentLocation', () => ({ UseCurrentLocation: () => null }));
@@ -70,7 +70,7 @@ describe('ObservatoryForm location', () => {
     });
 
     it('turns them off while a session runs or is paused', () => {
-        app.session = { controlsLocked: true };
+        app.session = { controls_locked: true };
         draw();
         for (const name of ['Latitude (°)', 'Longitude (°)', 'Elevation (m)']) {
             expect(screen.getByRole('textbox', { name })).toBeDisabled();

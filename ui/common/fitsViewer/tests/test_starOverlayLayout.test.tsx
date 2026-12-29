@@ -46,8 +46,8 @@ function makeGridStars() {
     for (let column = 0; column < 40; column++) {
       stars.push({
         id: `S${row}_${column}`, name: `Star ${row}-${column}`, x: column * 100 + 50, y: row * 100 + 50,
-        spectralType: 'G2V', isCatalogIdentified: true, referenceWidth: 4000, referenceHeight: 5000,
-        libraryId: `S${row}_${column}` as string | null
+        spectral_type: 'G2V', is_catalog_identified: true, reference_width: 4000, reference_height: 5000,
+        library_id: `S${row}_${column}` as string | null
       });
     }
   }
@@ -96,7 +96,7 @@ describe('chooseLabeledStarIds', () => {
       for (let column = 0; column < 100; column++) {
         stars.push({
           id: `D${row}_${column}`, name: `Pul -3 ${row * 100 + column}`, x: column * 6 + 1, y: row * 6 + 1,
-          spectralType: 'G2V', isCatalogIdentified: true, referenceWidth: 600, referenceHeight: 600, libraryId: null
+          spectral_type: 'G2V', is_catalog_identified: true, reference_width: 600, reference_height: 600, library_id: null
         });
       }
     }
@@ -190,7 +190,7 @@ describe('FitsRenderer star overlay', () => {
   it('labels only the stars with a catalog name', async () => {
     const stars = makeGridStars().map((star, index) => ({
       ...star,
-      matchKind: index === 0 ? 'matched' as const : index % 2 ? 'unmatched' as const : 'catalog_only' as const,
+      match_kind: index === 0 ? 'matched' as const : index % 2 ? 'unmatched' as const : 'catalog_only' as const,
     }));
     const { container } = await renderOverlay(stars);
     const labeled = Array.from(container.querySelectorAll('.fits-renderer__star-group'))
@@ -240,7 +240,7 @@ describe('FitsRenderer star overlay', () => {
    */
   it('opens the pressed star when the release lands on the container', async () => {
     const onStarClick = vi.fn();
-    const stars = makeGridStars().map((star, index) => (index === 0 ? star : { ...star, libraryId: null }));
+    const stars = makeGridStars().map((star, index) => (index === 0 ? star : { ...star, library_id: null }));
     const { container } = await renderOverlay(stars, onStarClick);
     const viewer = container.querySelector('.fits-renderer__canvas-container') as HTMLElement;
     const group = container.querySelector(`[data-star-id="${stars[0].id}"]`) as HTMLElement;
@@ -281,7 +281,7 @@ describe('FitsRenderer star overlay', () => {
    */
   it('does not open or promise to open a star with no library record', async () => {
     const onStarClick = vi.fn();
-    const stars = makeGridStars().map((star) => ({ ...star, name: 'Gaia DR3 123456', libraryId: null, matchKind: 'matched' as const }));
+    const stars = makeGridStars().map((star) => ({ ...star, name: 'Gaia DR3 123456', library_id: null, match_kind: 'matched' as const }));
     const { container } = await renderOverlay(stars, onStarClick);
     const viewer = container.querySelector('.fits-renderer__canvas-container') as HTMLElement;
     fireEvent.pointerDown(viewer, { clientX: 770.5, clientY: 965.5 });

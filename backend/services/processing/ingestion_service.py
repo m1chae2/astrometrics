@@ -2,6 +2,7 @@
 
 import logging
 import os
+from collections.abc import Callable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -14,6 +15,7 @@ from astrometricslib.exceptions import (
     NotFoundError,
 )
 from astrometricslib.jobs import run_as_background_job
+from backend.rpc_answers import IngestionProgress, RemoteFiles, RemoteFolderCount, RemoteFolders, StartedJob
 from backend.services.infrastructure.base_service import BaseBackgroundService
 from wayfindinglib import Wayfinder
 
@@ -41,8 +43,9 @@ class IngestionService(BaseBackgroundService):
         job_service: JobService | None = None,
         wayfinder: Wayfinder | None = None,
         quality_measurement_service: QualityMeasurementPort | None = None,
+        on_jobs_changed: Callable[[], None] | None = None,
     ) -> None:
-        super().__init__(job_service=job_service)
+        super().__init__(job_service=job_service, on_jobs_changed=on_jobs_changed)
         self._quality_measurement_service = quality_measurement_service
         self._target_service = target_service
         self._config_service = config_service
@@ -81,7 +84,7 @@ class IngestionService(BaseBackgroundService):
         """
         return list(self._wayfinder.observatory.remote.query_folders(kind="all"))
 
-    def scan_remote_targets_rpc(self) -> dict:
+    def scan_remote_targets_rpc(self) -> RemoteFolders:
         """RPC wrapper for scanning remote targets.
 
         Returns
@@ -128,15 +131,15 @@ class IngestionService(BaseBackgroundService):
                 files_by_folder[remote_folder] = files
         return files_by_folder
 
-    def get_remote_stats(self, folder: str) -> dict[str, Any]:
+    def get_remote_stats(self, folder: str) -> RemoteFolderCount:
         """Return file count for a remote folder resolving the name first.
 
         Returns
         -------
         stats : `dict`
-            A dict with ``"fileCount"``, ``"resolvedFolder"`` and
+            A dict with ``"file_count"``, ``"resolved_folder"`` and
         ``"reachable"`` keys. When the observatory computer cannot be
-        reached, ``reachable`` is `False` and ``fileCount`` is 0: that
+        reached, ``reachable`` is `False` and ``file_count`` is 0: that
         is a status, not an error.
         """
         try:
@@ -144,7 +147,7 @@ class IngestionService(BaseBackgroundService):
                 total_count = sum(len(files) for files in self._list_calibration_files().values())
                 # Use "Calibration" as the resolved folder name so
                 # frontend keeps it
-                return {"fileCount": total_count, "resolvedFolder": "Calibration", "reachable": True}
+                return {"file_count": total_count, "resolved_folder": "Calibration", "reachable": True}
 
             folder_name = self._resolve_remote_folder(folder)
             if not folder_name:
@@ -153,16 +156,16 @@ class IngestionService(BaseBackgroundService):
             count = len(self._wayfinder.observatory.remote.query_files(folder_name))
         except ExternalServiceError as error:
             logger.debug("Remote folder stats unavailable: %s", error)
-            return {"fileCount": 0, "resolvedFolder": folder, "reachable": False}
-        return {"fileCount": count, "resolvedFolder": folder_name, "reachable": True}
+            return {"file_count": 0, "resolved_folder": folder, "reachable": False}
+        return {"file_count": count, "resolved_folder": folder_name, "reachable": True}
 
-    def list_remote_files(self, folder: str) -> dict:
+    def list_remote_files(self, folder: str) -> RemoteFiles:
         """List individual FITS filenames in a remote target folder.
 
         Returns
         -------
         result : `dict`
-            A dict with ``"files"``, ``"resolvedFolder"`` and ``"reachable"``
+            A dict with ``"files"``, ``"resolved_folder"`` and ``"reachable"``
         keys. When the observatory computer cannot be reached,
         ``reachable`` is `False` and ``files`` is empty: that is a status,
         not an error.
@@ -171,7 +174,7 @@ class IngestionService(BaseBackgroundService):
             return self._list_remote_files(folder)
         except ExternalServiceError as error:
             logger.debug("Remote file list unavailable: %s", error)
-            return {"files": [], "resolvedFolder": folder, "reachable": False}
+            return {"files": [], "resolved_folder": folder, "reachable": False}
 
     def _list_remote_files(self, folder: str) -> dict:
         """List the remote files, raising if the computer cannot be reached.
@@ -179,7 +182,7 @@ class IngestionService(BaseBackgroundService):
         Returns
         -------
         result : `dict`
-            A dict with ``"files"``, ``"resolvedFolder"`` and
+            A dict with ``"files"``, ``"resolved_folder"`` and
             ``"reachable"`` keys.
         """
         if folder and folder.lower() == "calibration":
@@ -192,7 +195,7 @@ class IngestionService(BaseBackgroundService):
                 for folder_name, folder_files in self._list_calibration_files().items()
                 for file_path in folder_files
             ]
-            return {"files": files, "resolvedFolder": "Calibration", "reachable": True}
+            return {"files": files, "resolved_folder": "Calibration", "reachable": True}
 
         folder_name = self._resolve_remote_folder(folder)
         if not folder_name:
@@ -200,7 +203,7 @@ class IngestionService(BaseBackgroundService):
         files = [
             remote_file.path for remote_file in self._wayfinder.observatory.remote.query_files(folder_name)
         ]
-        return {"files": files, "resolvedFolder": folder_name, "reachable": True}
+        return {"files": files, "resolved_folder": folder_name, "reachable": True}
 
     def _as_job(self, job_id: str, job_type: str, target_id: str) -> Any:
         """Make this ingestion job the current job for library work.
@@ -228,7 +231,7 @@ class IngestionService(BaseBackgroundService):
             return contextlib.nullcontext()
         return running_as_job(job_id, self._job_service.repository, job_type=job_type, target_id=target_id)
 
-    def get_ingestion_status(self, job_id: str) -> dict:
+    def get_ingestion_status(self, job_id: str) -> IngestionProgress:
         """Return ingestion job status, progress, and tail of log lines.
 
         Returns
@@ -268,23 +271,23 @@ class IngestionService(BaseBackgroundService):
         target_name: str | None = None,
         telescope: str | None = None,
         selected_files: list[str] | None = None,
-    ) -> dict:
+    ) -> StartedJob:
         """Start ingestion from structured arguments.
 
         Returns
         -------
         result : `dict`
-            A dict with a ``"jobId"`` key for the submitted job.
+            A dict with a ``"job_id"`` key for the submitted job.
         """
         payload = {
             "type": type,
-            "sourcePath": source_path,
-            "targetName": target_name,
+            "source_path": source_path,
+            "target_name": target_name,
             "telescope": telescope,
-            "selectedFiles": selected_files,
+            "selected_files": selected_files,
         }
         job_id = self.start_ingestion(payload)
-        return {"jobId": job_id}
+        return {"job_id": job_id}
 
     def start_ingestion(self, payload: dict[str, Any]) -> str:
         """Start an ingestion background task.
@@ -294,7 +297,7 @@ class IngestionService(BaseBackgroundService):
         job_id : `str`
             The id of the active or newly submitted job.
         """
-        target_name = payload.get("targetName") or "unknown"
+        target_name = payload.get("target_name") or "unknown"
         if self._job_service:
             for job in self.get_live_jobs_for_target(target_name, "ingestion"):
                 return job.id
@@ -566,8 +569,8 @@ class IngestionService(BaseBackgroundService):
         """
         measurement_results: list[dict[str, Any]] = []
         ingest_type = payload.get("type", "local")
-        target_name = payload.get("targetName")
-        selected_files = payload.get("selectedFiles", None)
+        target_name = payload.get("target_name")
+        selected_files = payload.get("selected_files", None)
 
         if target_name and self._target_service:
             # Create target immediately so it appears in UI during
@@ -580,7 +583,7 @@ class IngestionService(BaseBackgroundService):
         source_dir = ""
 
         if ingest_type == "remote":
-            provided_source = payload.get("sourcePath")
+            provided_source = payload.get("source_path")
 
             # Check for special 'Calibration' meta-target
             if target_name and target_name.lower() == "calibration":
@@ -679,7 +682,7 @@ class IngestionService(BaseBackgroundService):
                     self._log(job_id, f"Download failed: {e}")
                     raise ExternalServiceError(f"Download failed: {e}") from e
         else:
-            source_dir = payload.get("sourcePath")
+            source_dir = payload.get("source_path")
             if not os.path.exists(source_dir):
                 self._log(job_id, f"Source directory not found: {source_dir}")
                 raise NotFoundError(f"Source directory not found: {source_dir}", details={"path": source_dir})

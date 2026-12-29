@@ -60,12 +60,12 @@ def build_target_camera_index(
     -------
     index : `dict`
         ``cameras`` lists each configured camera as
-        ``{"name", "targetCount"}``.
-        ``targets`` maps a target id to ``{"lastFrameTime", "cameras"}``, where
-        ``lastFrameTime`` is the newest light-frame time (seconds since 1970,
+        ``{"name", "target_count"}``.
+        ``targets`` maps a target id to ``{"last_frame_time", "cameras"}``.
+        ``last_frame_time`` is the newest light-frame time (seconds since 1970,
         or `None` when no frame has a time) and ``cameras`` maps a camera name
-        to ``{"frameCount", "lastFrameTime"}``. Frames from a camera that is
-        not configured count toward ``lastFrameTime`` but not ``cameras``.
+        to ``{"frame_count", "last_frame_time"}``. Frames from a camera that is
+        not configured count toward ``last_frame_time`` but not ``cameras``.
     """
     # The frames share a few camera names, so each is looked up once.
     camera_identity = functools.cache(camera_identity)
@@ -86,16 +86,16 @@ def build_target_camera_index(
             configured_name = configured_name_by_identity.get(camera_identity(frame.capture.camera))
             if configured_name is None:
                 continue
-            camera_entry = per_camera.setdefault(configured_name, {"frameCount": 0, "lastFrameTime": None})
-            camera_entry["frameCount"] += 1
-            previous_time = camera_entry["lastFrameTime"]
+            camera_entry = per_camera.setdefault(configured_name, {"frame_count": 0, "last_frame_time": None})
+            camera_entry["frame_count"] += 1
+            previous_time = camera_entry["last_frame_time"]
             if frame_time is not None and (previous_time is None or frame_time > previous_time):
-                camera_entry["lastFrameTime"] = frame_time
+                camera_entry["last_frame_time"] = frame_time
         for configured_name in per_camera:
             target_count_by_camera[configured_name] += 1
-        targets_summary[str(target.id)] = {"lastFrameTime": newest_time, "cameras": per_camera}
+        targets_summary[str(target.id)] = {"last_frame_time": newest_time, "cameras": per_camera}
 
     return {
-        "cameras": [{"name": name, "targetCount": target_count_by_camera[name]} for name in camera_names],
+        "cameras": [{"name": name, "target_count": target_count_by_camera[name]} for name in camera_names],
         "targets": targets_summary,
     }

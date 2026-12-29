@@ -25,9 +25,9 @@ export type SortChoice = typeof SORT_ALPHABETICAL | typeof SORT_NEWEST;
 /** The slice of one stack of a target that the list rules read. */
 export interface StackListEntry {
     /** The stacked FITS file. */
-    stackedImage?: string;
+    stacked_image?: string;
     /** When the stack was made, or null when it is not known. */
-    createdAt?: string | null;
+    created_at?: string | null;
 }
 
 /** The slice of a target the list rules read. */
@@ -35,7 +35,7 @@ export interface TargetListEntry {
     id?: string;
     name?: string;
     /** The kind of sky object, read from the name by the library (`Target.object_type`). */
-    objectType?: TargetObjectType | `${TargetObjectType}`;
+    object_type?: TargetObjectType | `${TargetObjectType}`;
     /** Every stack of the target (images and spectra); each names its stacked file. */
     stacks?: ReadonlyArray<StackListEntry>;
 }
@@ -82,7 +82,7 @@ export const isTargetInList = (targets: readonly (TargetListEntry | string)[], t
  */
 export const hasProcessedImage = (target: TargetListEntry): boolean =>
     (target.stacks ?? []).some(
-        (stack) => typeof stack.stackedImage === 'string' && stack.stackedImage.trim() !== '',
+        (stack) => typeof stack.stacked_image === 'string' && stack.stacked_image.trim() !== '',
     );
 
 /**
@@ -97,8 +97,8 @@ export const newestStack = <T extends StackListEntry>(stacks: ReadonlyArray<T> |
     let newest: T | null = null;
     let newestTime = Number.NEGATIVE_INFINITY;
     for (const stack of stacks ?? []) {
-        if (!stack.stackedImage || stack.stackedImage.trim() === '') continue;
-        const parsed = Date.parse(stack.createdAt ?? '');
+        if (!stack.stacked_image || stack.stacked_image.trim() === '') continue;
+        const parsed = Date.parse(stack.created_at ?? '');
         const time = Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed;
         if (newest === null || time > newestTime) {
             newest = stack;
@@ -132,7 +132,7 @@ export const matchesCatalog = (target: TargetListEntry, catalog: string): boolea
     if (catalog === CATALOG_NO_IMAGE) return !isProcessed;
     if (!isProcessed) return false;
     const kinds = CATALOG_OBJECT_TYPES[catalog];
-    return kinds === undefined || kinds.includes(String(target.objectType ?? ''));
+    return kinds === undefined || kinds.includes(String(target.object_type ?? ''));
 };
 
 /**
@@ -168,8 +168,8 @@ export const lastImagedTime = (
 ): number | null => {
     const targetEntry = cameraIndex?.targets[targetListId(target)];
     if (!targetEntry) return null;
-    if (camera === CAMERA_ALL) return targetEntry.lastFrameTime;
-    return targetEntry.cameras[camera]?.lastFrameTime ?? null;
+    if (camera === CAMERA_ALL) return targetEntry.last_frame_time;
+    return targetEntry.cameras[camera]?.last_frame_time ?? null;
 };
 
 /**

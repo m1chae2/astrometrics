@@ -77,7 +77,7 @@ const LiveMountPanel: React.FC = () => {
     });
 
     // A mount that is not connected reports placeholder zeros, which are not where it points.
-    const isConnected = !!telescope && telescope.connectionStatus !== 'Disconnected';
+    const isConnected = !!telescope && telescope.connection_status !== 'Disconnected';
     const altitude = isConnected ? parseSexagesimal(telescope.altitude ?? '') : null;
     const rightAscension = isConnected ? parseSexagesimal(telescope.ra ?? '') : null;
     // -90 is how an empty minimum altitude is saved: there is no limit to have room above.
@@ -89,7 +89,7 @@ const LiveMountPanel: React.FC = () => {
         .find((value) => value !== null);
     const flipHourAngle = optics?.flip_hour_angle_deg;
     const timeToFlip = rightAscension != null && longitude != null && flipHourAngle != null
-        && telescope?.trackingStatus !== 'Parked'
+        && telescope?.tracking_status !== 'Parked'
         ? secondsToFlip(hourAngleDegrees(calculateLST(new Date(), 0, longitude), rightAscension), flipHourAngle)
         : null;
 

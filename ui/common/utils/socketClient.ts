@@ -267,7 +267,7 @@ class RpcSocket {
                 message: reply.error.message ?? 'RPC error',
                 details: reply.error.details,
                 retryable: reply.error.retryable,
-                requestId: reply.error.requestId,
+                request_id: reply.error.request_id,
                 report: reply.error.report,
             }));
         } else {

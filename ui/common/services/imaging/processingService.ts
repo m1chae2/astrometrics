@@ -3,7 +3,7 @@
  */
 
 import { callBackend, CancelAnalysisResult, CancelProcessingResult } from '../backendApi';
-import { ProcessStatus, AnalysisResult, ProcessingJob } from '../../types/backendTypes';
+import { AnalysisStart, ProcessStatus, AnalysisResult, ProcessingJob } from '../../types/backendTypes';
 import { formatJobLogLine, toProcessingJob, type JobKind } from './jobRecords';
 
 /**
@@ -24,27 +24,8 @@ export async function processTarget(
     }
 }
 
-/** Most unfinished jobs one `jobs:query` call lists for the active-jobs feed. */
-const ACTIVE_JOBS_LIMIT = 50;
-
 /** How many jobs a job list asks for when the caller names no limit. */
 const DEFAULT_JOBS_LIMIT = 50;
-
-/**
- * Fetches the jobs running now anywhere in the app, with their progress.
- *
- * Reads the job history (`jobs:query` with `active_only`). A job left at
- * "started" or "running" by a program that stopped is not listed: the
- * history marks it as stale after an hour without an update.
- */
-export async function fetchAllProcesses(): Promise<(ProcessingJob & JobKind)[]> {
-    try {
-        const answer = await callBackend('jobs:query', { active_only: true, limit: ACTIVE_JOBS_LIMIT });
-        return (answer?.jobs ?? []).filter((job) => job.is_active).map(toProcessingJob);
-    } catch {
-        return [];
-    }
-}
 
 /**
  * Checks if a processing job is active for a target.
@@ -114,7 +95,7 @@ export async function analyzeImage(
     type: string = 'photometry',
     stages?: AnalysisStageName[],
     stackPath?: string
-): Promise<AnalysisResult | null> {
+): Promise<AnalysisStart | null> {
     try {
         const result = await callBackend('analysis:analyze_image', {
             target_id: objectId,
@@ -226,67 +207,33 @@ export async function fetchJobLogTail(jobId: string, lines: number = 100): Promi
     }
 }
 
+/** How often the log of a running job is read again, in milliseconds. */
+const LOG_READ_INTERVAL_MS = 1500;
+
 /**
- * Streams the tail of logs for a specific job ID by polling the job's log in the
- * job history, which is scoped strictly to this job_id and cannot be
- * cross-contaminated by unrelated logging elsewhere in the process.
+ * Follows the log of a running job until the caller stops it.
+ * @param jobId The job.
+ * @param onChunk Called with each new line, oldest first.
+ * @return A function that stops reading.
  */
 export async function streamJobLog(
     jobId: string,
     onChunk: (line: string) => void
 ): Promise<() => void> {
     let cancelled = false;
-    let lastSeenLine = '';
+    let lastSeenLine: string | null = null;
 
-    const poll = async () => {
+    const read = async () => {
+        const lines = await fetchJobLogTail(jobId, 2000);
         if (cancelled) return;
-        let isTerminal = false;
-        try {
-            const lines = await fetchJobLogTail(jobId, 2000);
-            if (!cancelled && lines.length > 0) {
-                if (!lastSeenLine) {
-                    for (const line of lines) {
-                        onChunk(line);
-                        if (
-                            line.includes('analysis complete') ||
-                            line.includes('Analysis complete') ||
-                            line.includes('Stacking complete') ||
-                            line.includes('status: success stack') ||
-                            line.includes('FATAL ERROR')
-                        ) {
-                            isTerminal = true;
-                        }
-                    }
-                    lastSeenLine = lines[lines.length - 1];
-                } else {
-                    const idx = lines.lastIndexOf(lastSeenLine);
-                    const newLines = idx !== -1 ? lines.slice(idx + 1) : lines;
-                    for (const line of newLines) {
-                        onChunk(line);
-                        if (
-                            line.includes('analysis complete') ||
-                            line.includes('Analysis complete') ||
-                            line.includes('Stacking complete') ||
-                            line.includes('status: success stack') ||
-                            line.includes('FATAL ERROR')
-                        ) {
-                            isTerminal = true;
-                        }
-                    }
-                    if (lines.length > 0) {
-                        lastSeenLine = lines[lines.length - 1];
-                    }
-                }
-            }
-        } catch {
-            // Silently ignore log fetch failure during transient state
-        }
-        if (!cancelled && !isTerminal) {
-            setTimeout(poll, 1500);
-        }
+        // -1 when no line was seen yet, or when the last one is no longer in the tail.
+        const seen = lastSeenLine === null ? -1 : lines.lastIndexOf(lastSeenLine);
+        for (const line of lines.slice(seen + 1)) onChunk(line);
+        if (lines.length > 0) lastSeenLine = lines[lines.length - 1];
+        setTimeout(() => { if (!cancelled) void read(); }, LOG_READ_INTERVAL_MS);
     };
 
-    poll();
+    void read();
 
     return (): void => {
         cancelled = true;

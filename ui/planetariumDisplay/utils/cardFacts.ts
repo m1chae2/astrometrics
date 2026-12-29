@@ -9,7 +9,7 @@ export interface KeptFrame {
   /** Short filter name such as "L" or "SPEC", or "None" for no filter. */
   filter?: string;
   /** How long the frame was exposed, in seconds. */
-  exposureS?: number;
+  exposure_s?: number;
 }
 
 /** The kept pictures of one filter and one exposure time: a row of the card's table. */
@@ -49,7 +49,7 @@ export function pictureRows(frames: KeptFrame[]): PictureRow[] {
   const byFilter = new Map<string, Map<number, number>>();
   for (const frame of frames) {
     const filter = !frame.filter || frame.filter === 'None' ? 'No filter' : frame.filter;
-    const exposureS = Number((frame.exposureS || 0).toFixed(2));
+    const exposureS = Number((frame.exposure_s || 0).toFixed(2));
     const counts = byFilter.get(filter) ?? new Map<number, number>();
     counts.set(exposureS, (counts.get(exposureS) ?? 0) + 1);
     byFilter.set(filter, counts);

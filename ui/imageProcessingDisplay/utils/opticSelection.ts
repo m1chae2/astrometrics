@@ -11,7 +11,7 @@
 export interface OpticFrame {
   path: string;
   camera?: string;
-  focalLengthMm?: number | null;
+  focal_length_mm?: number | null;
 }
 
 /** One choice in the Optic picker. */
@@ -50,7 +50,7 @@ export const roundFocalLength = (focalLengthMm: number | null | undefined): numb
 const countFramesByFocalLength = (files: OpticFrame[]): Map<number, number> => {
   const counts = new Map<number, number>();
   files.forEach(file => {
-    const focalLength = roundFocalLength(file.focalLengthMm);
+    const focalLength = roundFocalLength(file.focal_length_mm);
     if (focalLength !== null) counts.set(focalLength, (counts.get(focalLength) ?? 0) + 1);
   });
   return counts;
@@ -85,7 +85,7 @@ export const buildOpticOptions = (files: OpticFrame[]): OpticOption[] => {
 export const filterFilesByOptic = <T extends OpticFrame>(files: T[], selectedOptic: string): T[] => {
   if (!selectedOptic) return files;
   const wanted = Number(selectedOptic);
-  return files.filter(file => roundFocalLength(file.focalLengthMm) === wanted);
+  return files.filter(file => roundFocalLength(file.focal_length_mm) === wanted);
 };
 
 /**

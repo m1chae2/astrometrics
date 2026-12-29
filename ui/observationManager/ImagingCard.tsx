@@ -16,7 +16,7 @@ import { StatusChip } from '../common/components/StatusChip';
 import { Observation } from '../common/types/backendTypes';
 import type { ObservingSession } from '../common/hooks/useObservingSession';
 import {
-    exposureLines, hasExposures, isPlanFixed, lightSeconds, pictureCounts, problemStatus, problemText, statusDisplay,
+    chipText, exposureLines, hasExposures, lightSeconds, pictureCounts,
     timeRangeText, clockTime, shownRows, MOST_ROWS,
 } from './observationModel';
 import { ExposureRows, exposureRowsClass } from './ExposureRows';
@@ -63,9 +63,9 @@ interface Props extends React.HTMLAttributes<HTMLDivElement> {
  * @return The line, or an empty string when the session says nothing.
  */
 export function liveText(session: ObservingSession): string {
-    const { stepLabel, exposure, remainingS } = session;
+    const { step_label: stepLabel, exposure, remaining_s: remainingS } = session;
     const parts = stepLabel ? [stepLabel] : [];
-    if (exposure) parts.push(`${exposure.framesTaken} of ${exposure.framesPlanned} pictures`);
+    if (exposure) parts.push(`${exposure.frames_taken} of ${exposure.frames_planned} pictures`);
     if (typeof remainingS === 'number') parts.push(`${formatTimeLeft(remainingS)} left`);
     return parts.join(' · ');
 }
@@ -312,31 +312,18 @@ export const ImagingCard: React.FC<Props> = ({
         if (!showConfirm) onEdit();
     };
 
-    const isFixed = isPlanFixed(observation);
+    const isFixed = observation.is_plan_fixed;
     const { captured, requested } = pictureCounts(observation);
-    // One chip, the most important first: why it was left behind, what happens now, a warning, done.
-    const shownStatus = statusDisplay(observation);
-    const step = live?.controlsLocked ? live.stepLabel : null;
-    const problem = problemText(observation, queue);
-    let chip: CardChip | null = null;
+    // One chip: why it was left behind, else what the run does now, else what the backend says of it.
+    const step = live?.controls_locked ? live.step_label : null;
+    const said = observation.chip;
+    let chip: CardChip | null = said ? { status: said.tone, word: chipText(said) } : null;
+    // Another card is the one being taken.
+    if (said?.code === 'running' && !isImagingNow) chip = null;
     if (isAdding) chip = { status: 'neutral', word: 'Adding' };
-    else if (observation.left_out_label || observation.status === 'incomplete') chip = shownStatus;
-    else if (mark === 'paused' || (live?.controlsLocked && live.state === 'paused')) {
-        chip = { status: 'warning', word: 'Paused' };
-    }
-    else if (step) chip = { status: 'info', word: step };
-    else if (isImagingNow) chip = shownStatus;
-    else if (problem && problemStatus(observation) === 'error') chip = { status: 'error', word: problem };
-    else if (isEmpty) chip = { status: 'warning', word: 'No exposures' };
-    else if (problem) chip = { status: 'warning', word: problem };
-    // Shorter than the row's words, so a name keeps its place beside it.
-    else if (observation.calibration_label) {
-        chip = { status: 'warning', word: observation.calibration_label.replace('darks or flats', 'darks/flats') };
-    }
-    else if (observation.status === 'complete') chip = { status: 'ok', word: 'Done' };
-    // Such as "Waiting for download"; a planned one needs no chip.
-    else if (shownStatus.word !== 'Planned' && observation.status !== 'running') {
-        chip = { ...shownStatus, word: shownStatus.word.replace('Waiting for download', 'Not downloaded') };
+    else if (observation.status !== 'incomplete') {
+        if (mark === 'paused' || (live?.controls_locked && live.state === 'paused')) chip = { status: 'warning', word: 'Paused' };
+        else if (step) chip = { status: 'info', word: step };
     }
 
     /** Enter or Space on the card itself shows it in the editor, as a click does. */
@@ -359,7 +346,7 @@ export const ImagingCard: React.FC<Props> = ({
             {...divProps}
             mark={mark}
             isDone={observation.status === 'complete'}
-            isPast={!!observation.left_out_label || observation.status === 'incomplete'}
+            isPast={observation.status === 'incomplete'}
             name={observation.target_id}
             chip={chip}
             timeText={timeText}

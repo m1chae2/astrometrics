@@ -53,11 +53,12 @@ function flatProjection(turnDeg = 0, scale = SCALE): ProjectionContext['projectC
 
 /** A 3 x 3 grid picture one degree across around RA 10, Dec 20. */
 const picture: StackSkyPicture = {
-  targetId: 'M 81',
-  picturePath: '/stacks/M_81_preview.jpg',
+  target_id: 'M 81',
+  picture_path: '/stacks/M_81_preview.jpg',
+  picture_version: '',
   width: 200,
   height: 100,
-  gridSize: 3,
+  grid_size: 3,
   grid: [0, 1, 2].flatMap((row) => [0, 1, 2].map((column) => [10.5 - column * 0.5, 20.25 - row * 0.25] as [number, number])),
 };
 
@@ -86,7 +87,7 @@ describe('target marker choice', () => {
   it('keeps the marker for a target with a shown picture, and adds the outline when selected', () => {
     expect(chooseTargetMarker(input({}, { shownPicture: picture }))).toEqual(chooseTargetMarker(input({})));
     expect(chooseTargetMarker(input({}, { shownPicture: picture })).kind).toBe('ring');
-    expect(chooseTargetMarker(input({ majorAxisArcmin: 30 }, { shownPicture: picture })).kind).toBe('ellipse');
+    expect(chooseTargetMarker(input({ major_axis_arcmin: 30 }, { shownPicture: picture })).kind).toBe('ellipse');
     const selected = input({}, { shownPicture: picture, isSelected: true });
     expect(chooseTargetMarker(selected)).toEqual(chooseTargetMarker(input({}, { isSelected: true })));
     expect(chooseFootprintOutline(selected)?.length).toBeGreaterThan(0);
@@ -111,8 +112,8 @@ describe('target marker choice', () => {
 
   /** A target without a catalog size is drawn at the default size. */
   it('sizes a target without a catalog size at 18 arcminutes', () => {
-    expect(targetExtentDegrees({ id: 'A', ra: 1, dec: 1, majorAxisArcmin: 12 })).toBeCloseTo(0.2);
-    expect(targetExtentDegrees({ id: 'A', ra: 1, dec: 1, majorAxisArcmin: null })).toBeCloseTo(18 / 60);
+    expect(targetExtentDegrees({ id: 'A', ra: 1, dec: 1, major_axis_arcmin: 12 })).toBeCloseTo(0.2);
+    expect(targetExtentDegrees({ id: 'A', ra: 1, dec: 1, major_axis_arcmin: null })).toBeCloseTo(18 / 60);
   });
 
   /** A target off the visible side of the sky gets no marker. */
@@ -123,7 +124,7 @@ describe('target marker choice', () => {
 });
 
 describe('catalog shape ellipse', () => {
-  const galaxy = { majorAxisArcmin: 30, minorAxisArcmin: 12, positionAngleDeg: 0 };
+  const galaxy = { major_axis_arcmin: 30, minor_axis_arcmin: 12, position_angle_deg: 0 };
 
   /** Position angle 0 points north, which is up on an unturned sky. */
   it('points a position angle of 0 north', () => {
@@ -137,7 +138,7 @@ describe('catalog shape ellipse', () => {
 
   /** Position angle 90 points east, which is left on an unturned sky. */
   it('points a position angle of 90 east', () => {
-    const marker = chooseTargetMarker(input({ ...galaxy, positionAngleDeg: 90 }));
+    const marker = chooseTargetMarker(input({ ...galaxy, position_angle_deg: 90 }));
     if (marker.kind !== 'ellipse') throw new Error(`expected an ellipse, got ${marker.kind}`);
     expect(Math.abs(marker.rotationRad)).toBeCloseTo(Math.PI, 2);
   });
@@ -151,7 +152,7 @@ describe('catalog shape ellipse', () => {
 
   /** A tiny ellipse keeps its shape at the smallest size that shows; a selected one is larger. */
   it('grows a tiny ellipse to the smallest size, keeping its shape', () => {
-    const tiny = { majorAxisArcmin: 1, minorAxisArcmin: 0.5, positionAngleDeg: 45 };
+    const tiny = { major_axis_arcmin: 1, minor_axis_arcmin: 0.5, position_angle_deg: 45 };
     const faint = chooseTargetMarker(input(tiny));
     if (faint.kind !== 'ellipse') throw new Error(`expected an ellipse, got ${faint.kind}`);
     expect(faint.semiMajorPx).toBeCloseTo(SMALL_MARKER_RADIUS_PX, 3);
@@ -164,7 +165,7 @@ describe('catalog shape ellipse', () => {
 
   /** With only a major axis the marker is a circle of that size, like the Image Processing overlay's. */
   it('draws a circle of the major axis when the minor axis and angle are missing', () => {
-    const marker = chooseTargetMarker(input({ majorAxisArcmin: 30 }));
+    const marker = chooseTargetMarker(input({ major_axis_arcmin: 30 }));
     if (marker.kind !== 'ellipse') throw new Error(`expected an ellipse, got ${marker.kind}`);
     expect(marker.semiMajorPx).toBeCloseTo(25, 0);
     expect(marker.semiMinorPx).toBeCloseTo(marker.semiMajorPx, 6);
@@ -172,15 +173,15 @@ describe('catalog shape ellipse', () => {
 
   /** A width without an angle has no direction, so it is a circle too. */
   it('draws a circle when only the angle is missing', () => {
-    const marker = chooseTargetMarker(input({ majorAxisArcmin: 30, minorAxisArcmin: 12 }));
+    const marker = chooseTargetMarker(input({ major_axis_arcmin: 30, minor_axis_arcmin: 12 }));
     if (marker.kind !== 'ellipse') throw new Error(`expected an ellipse, got ${marker.kind}`);
     expect(marker.semiMinorPx).toBeCloseTo(marker.semiMajorPx, 6);
   });
 
   /** An unselected target with a size gets its ellipse, not the fixed ring. */
   it('draws an unselected target with a size as an ellipse', () => {
-    expect(chooseTargetMarker(input({ majorAxisArcmin: 30 })).kind).toBe('ellipse');
-    expect(chooseTargetMarker(input({ majorAxisArcmin: null })).kind).toBe('ring');
+    expect(chooseTargetMarker(input({ major_axis_arcmin: 30 })).kind).toBe('ellipse');
+    expect(chooseTargetMarker(input({ major_axis_arcmin: null })).kind).toBe('ring');
   });
 
   /** The ellipse grows in step with the zoom (pixels per degree). */
@@ -207,7 +208,7 @@ describe('picture outline', () => {
   it('follows the grid edge through the projection', () => {
     const projection = flatProjection();
     const outline = footprintOutline(picture, projection);
-    expect(outline).toHaveLength(4 * (picture.gridSize - 1) + 1);
+    expect(outline).toHaveLength(4 * (picture.grid_size - 1) + 1);
     const expectedIndices = [0, 1, 2, 5, 8, 7, 6, 3, 0];
     expectedIndices.forEach((gridIndex, position) => {
       const [ra, dec] = picture.grid[gridIndex];
@@ -287,13 +288,13 @@ describe('marker colors', () => {
 describe('target click test', () => {
   /** A click inside a large target's marker, away from its center, still picks it. */
   it('picks a target anywhere inside its catalog size', () => {
-    const target = { id: 'M 31', ra: 10.68, dec: 41.27, majorAxisArcmin: 180, type: 'target' } as unknown as PlanetariumTarget;
+    const target = { id: 'M 31', ra: 10.68, dec: 41.27, major_axis_arcmin: 180, type: 'target' } as unknown as PlanetariumTarget;
     const base = {
       sources: [], targets: [target], showStars: true, showMyStars: true, showEnvironment: false,
       canvasWidth: 800, canvasHeight: 600, fov: 10, lst: 10.68, observerLat: 41.27, centerAlt: 90, centerAz: 0,
     };
     expect(findNearestSource({ ...base, clickX: 400, clickY: 300 })?.id).toBe('M 31');
-    const smaller = { ...target, majorAxisArcmin: undefined };
+    const smaller = { ...target, major_axis_arcmin: undefined };
     const farClick = { ...base, clickX: 400 + 80, clickY: 300 };
     expect(findNearestSource({ ...farClick })?.id).toBe('M 31');
     expect(findNearestSource({ ...farClick, targets: [smaller] })).toBeNull();

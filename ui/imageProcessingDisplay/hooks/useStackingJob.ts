@@ -3,7 +3,7 @@
  * @description Hook for managing image stacking jobs and frame summaries.
  */
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { processTarget, cancelProcessing, fetchAllProcesses, fetchJobs, openSiril } from '../../common/services/imaging/processingService';
+import { processTarget, cancelProcessing, fetchJobs, openSiril } from '../../common/services/imaging/processingService';
 import {
     ProcessStatus,
     ProcessingJob
@@ -16,6 +16,7 @@ import { useOnValueChange } from './useOnValueChange';
 import { useAstrometrics } from '../../common/context/AstrometricsContext';
 import { useJobLog } from './useJobLog';
 import { useJobEndWatcher } from '../../common/fitsViewer/hooks/useJobEndWatcher';
+import { onJobEnded } from '../../common/services/imaging/followJob';
 import { announceFinishedStack } from '../utils/announceFinishedStack';
 
 /** One light-frame group: its gain (null when not known), exposure in seconds and frame count. */
@@ -71,7 +72,7 @@ export function useStackingJob(
     // one signal that a job started or finished. Jobs of any type for this
     // target that are running right now are shown at the top of the list.
     const targetActiveJobs = useMemo(
-        () => activeJobs.filter((job) => job.targetId === selectedTarget),
+        () => activeJobs.filter((job) => job.target_id === selectedTarget),
         [activeJobs, selectedTarget]
     );
     const targetActiveJobIds = useMemo(
@@ -88,10 +89,6 @@ export function useStackingJob(
     /** Shows the log of the job on screen: live while it runs, whole when it is over. */
     const jobLog = useJobLog(activeJobId, followedJobIsRunning);
     const setLogLines = (lines: string[]) => { if (lines.length === 0) jobLog.clear(); };
-    const prevIsProcessing = useRef<boolean>(false);
-    /** The id of the stacking job the running-jobs feed showed last, to announce it when it ends. */
-    const lastFeedJobId = useRef<string | null>(null);
-    const isProcessingRef = useRef<boolean>(false);
     /** The running-job ids seen last time, to notice when one starts or finishes. */
     const previousActiveJobIds = useRef<string>('');
     /** Ids of running jobs already seen for this target, so each new one is followed once. */
@@ -106,8 +103,6 @@ export function useStackingJob(
         setIsProcessing(false);
         setProcessingError(null);
         setWatchedJobId(null);
-        prevIsProcessing.current = false;
-        lastFeedJobId.current = null;
         previousActiveJobIds.current = '';
         followedStartedJobIds.current = new Set();
         historyLoadedForTarget.current = null;
@@ -129,7 +124,7 @@ export function useStackingJob(
             // stacking so an in-flight analysis job for this target
             // isn't mistaken for a stacking job (see Global Process
             // Monitoring below for why that scoping matters).
-            const latestJob = jobs.find(j => j.jobType === 'stacking');
+            const latestJob = jobs.find(j => j.job_type === 'stacking');
             // When the display is shown again, only the list is refreshed. The log the
             // user picked and the job being followed stay as they are.
             if (historyLoadedForTarget.current === selectedTarget) return;
@@ -155,15 +150,11 @@ export function useStackingJob(
     const groupedFrames = useGroupedFrameStats(selectedTarget, shouldFetch);
     const isLoadingFrames = groupedFrames.isLoading;
     const lightFrames = useMemo<LightFrameRow[]>(
-        () => (groupedFrames.groups ?? []).map((group) => [group.gain ?? null, group.exposureS, group.count]),
+        () => (groupedFrames.groups ?? []).map((group) => [group.gain ?? null, group.exposure_s, group.count]),
         [groupedFrames.groups]
     );
 
-    // Global Process Monitoring: derived from AstrometricsContext's shared
-    // active-jobs feed (one poll for the whole app) instead of this hook
-    // running its own competing poll against the same backend data. Still
-    // catches jobs started out-of-band (e.g. a standalone script), since the
-    // context's feed isn't scoped to jobs this hook itself started.
+    // The app-wide list of running jobs also holds those started elsewhere, such as by a script.
     useEffect(() => {
         if (!selectedTarget) return;
 
@@ -172,21 +163,8 @@ export function useStackingJob(
         // in-flight analysis job must not also flip stacking's isProcessing
         // (which would start a second, redundant poller against the same
         // job's log).
-        const activeJob = activeJobs.find((j) => j.targetId === selectedTarget && j.jobType === 'stacking');
-        const currentlyProcessing = !!activeJob;
-
-        // Detect transition from processing to finished to trigger a refresh
-        // of frames and job history (a one-off fetch, not a recurring poll).
-        if (prevIsProcessing.current && !currentlyProcessing) {
-            // Only the restacked target's kept reads are read again.
-            invalidate('frames', [selectedTarget]);
-            // Tell the viewers to read the restacked picture (once per job, whoever sees the end).
-            if (lastFeedJobId.current) void announceFinishedStack(selectedTarget, lastFeedJobId.current);
-        }
-        if (activeJob) lastFeedJobId.current = activeJob.id;
-
-        setIsProcessing(currentlyProcessing);
-        prevIsProcessing.current = currentlyProcessing;
+        const activeJob = activeJobs.find((j) => j.target_id === selectedTarget && j.job_type === 'stacking');
+        setIsProcessing(!!activeJob);
 
         if (activeJob) {
             setActiveJobId(activeJob.id);
@@ -194,14 +172,14 @@ export function useStackingJob(
             // A job of another kind (preview, check-stack, analysis) that has just started is
             // followed too, once, so its log shows live without a click.
             const started = activeJobs.find(
-                (j) => j.targetId === selectedTarget && !followedStartedJobIds.current.has(j.id)
+                (j) => j.target_id === selectedTarget && !followedStartedJobIds.current.has(j.id)
             );
             if (started) setActiveJobId(started.id);
         }
         for (const job of activeJobs) {
-            if (job.targetId === selectedTarget) followedStartedJobIds.current.add(job.id);
+            if (job.target_id === selectedTarget) followedStartedJobIds.current.add(job.id);
         }
-    }, [selectedTarget, invalidate, activeJobs]);
+    }, [selectedTarget, activeJobs]);
 
 
     // Reload the history whenever the set of running jobs changes: a new id
@@ -223,25 +201,25 @@ export function useStackingJob(
         return () => { mounted = false; };
     }, [selectedTarget, targetActiveJobIds, historyWanted]);
 
+    // Any stacking job of this target that ends, whoever started it, may have made a new stack.
     useEffect(() => {
-        isProcessingRef.current = isProcessing;
-    }, [isProcessing]);
+        if (!selectedTarget) return undefined;
+        return onJobEnded((job) => {
+            if (job.target_id !== selectedTarget || job.job_type !== 'stacking') return;
+            // Only the restacked target's kept reads are read again.
+            invalidate('frames', [selectedTarget]);
+            void announceFinishedStack(job);
+        });
+    }, [selectedTarget, invalidate]);
 
-    // A job that fails at once never shows in the running-jobs feed, so the effect above cannot
-    // see it end. Watch the job itself, and show why it failed.
+    // The job started here: leave the busy state, and show why it failed.
     useJobEndWatcher(watchedJobId, (job) => {
         setWatchedJobId(null);
         if (job.status === 'failed') {
             setProcessingError(job.message || 'The stacking job failed.');
         }
-        if (prevIsProcessing.current || isProcessingRef.current) {
-            invalidate('frames', [selectedTarget]);
-        }
-        void announceFinishedStack(selectedTarget, job.id, job);
-        prevIsProcessing.current = false;
         setIsProcessing(false);
     });
-
 
     const startProcessing = async (imageFiles?: string[]) => {
         if (!selectedTarget) return;
@@ -253,9 +231,9 @@ export function useStackingJob(
         setIsProcessing(true);
         try {
             const result = await processTarget(selectedTarget, imageFiles);
-            if (result && result.jobId) {
-                setActiveJobId(result.jobId);
-                setWatchedJobId(result.jobId);
+            if (result && result.job_id) {
+                setActiveJobId(result.job_id);
+                setWatchedJobId(result.job_id);
             }
         } catch (err) {
             setIsProcessing(false);

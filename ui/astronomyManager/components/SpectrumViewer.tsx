@@ -328,7 +328,7 @@ export const SpectrumViewer: React.FC<Props> = ({
     }, [probableSpectralFeatures, astronomyData]);
 
     const referenceSpectra = useMemo<StarReferenceSpectrumTransfer[]>(
-        () => astronomyData?.spectroscopy?.referenceSpectra ?? [],
+        () => astronomyData?.spectroscopy?.reference_spectra ?? [],
         [astronomyData]
     );
 
@@ -341,7 +341,7 @@ export const SpectrumViewer: React.FC<Props> = ({
     const rootRef = useRef<HTMLDivElement | null>(null);
 
     const resolutionElement =
-        astronomyData?.spectroscopy?.resolutionElementAngstrom || DEFAULT_RESOLUTION_ELEMENT_ANGSTROM;
+        astronomyData?.spectroscopy?.resolution_element_angstrom || DEFAULT_RESOLUTION_ELEMENT_ANGSTROM;
 
     const plotData: PlotlyTrace[] = useMemo(() => {
         if (!astronomyData) return [];
@@ -362,13 +362,13 @@ export const SpectrumViewer: React.FC<Props> = ({
         }
 
         // Thin dashed reference spectra on the same scale as the star's own, each in its own color.
-        const catalogType = String(astronomyData.spectralType ?? '');
+        const catalogType = String(astronomyData.spectral_type ?? '');
         for (const curve of referenceSpectra) {
             traces.push({
-                x: curve.wavelengthsAngstrom ?? [],
+                x: curve.wavelengths_angstrom ?? [],
                 y: scaleFlux(
                     curve.flux ?? [],
-                    normalizationFactor(curve.wavelengthsAngstrom ?? [], curve.flux ?? [])
+                    normalizationFactor(curve.wavelengths_angstrom ?? [], curve.flux ?? [])
                 ),
                 mode: 'lines',
                 line: {
@@ -458,7 +458,7 @@ export const SpectrumViewer: React.FC<Props> = ({
         const labelTexts = markedSpectralFeatures.map((f) => {
             // The label shows what the resolution cannot separate: it names every line this one is blended
             // with, whether or not that line is drawn (a blend partner that was not seen still blurs this one).
-            const name = featureLabelWithPartners(String(f.name), f.blendedWith, hiddenFeatureNames);
+            const name = featureLabelWithPartners(String(f.name), f.blended_with, hiddenFeatureNames);
             return { plain: name, shown: f.verdict === 'detected' ? `<b>${name}</b>` : name };
         });
         const wavelengths = (astronomyData?.wavelength ?? []).filter((value: number) => Number.isFinite(value));

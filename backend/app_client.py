@@ -57,6 +57,9 @@ FINISHED_JOB_STATUSES = ("completed", "failed", "cancelled")
 DEFAULT_TIMEOUT_SECONDS = 60.0
 """How long `AstrometricsApp.call` waits for a reply unless told otherwise."""
 
+RESULT_READS = 20
+"""How often the result of an ended job is asked for, twice a second."""
+
 _ANY_ADDRESS_HOSTS = ("0.0.0.0", "::", "")  # ruff: ignore[hardcoded-bind-all-interfaces]
 """Bind addresses that mean "listen everywhere". A client cannot connect to
 them, so it uses the local address instead."""
@@ -192,7 +195,11 @@ class AstrometricsApp:
             The same object every time.
         """
         if library not in self._proxies:
-            self._proxies[library] = LibraryProxy(self.call_library, library)
+            self._proxies[library] = LibraryProxy(
+                self.call_library,
+                library,
+                app_folders=lambda: self.call("system:get_config")["Image Library"],
+            )
         return self._proxies[library]
 
     def call_library(
@@ -218,17 +225,40 @@ class AstrometricsApp:
         -------
         result : `object`
             The method's result as plain data. A call that runs as a
-            background job answers ``{"status", "jobId", "result"}``.
+            background job is waited for.
+
+        Raises
+        ------
+        AppRpcError
+            If a call that ran as a background job failed.
 
         Notes
         -----
         Raises the same errors as `call`. The backend refuses a path that is
         not a public library call with an `AppRpcError`.
         """
-        return self.call(
+        answer = self.call(
             "library:call",
             {"library": library, "path": path, "args": args or [], "kwargs": kwargs or {}},
         )
+        if not isinstance(answer, dict) or not {"status", "job_id"} <= set(answer):
+            return answer
+        if "result" in answer:
+            return answer["result"]
+        if answer["job_id"] is None:
+            raise AppRpcError(
+                str(answer.get("message") or "The call is still running, with no job to follow.")
+            )
+        self.wait_for_job(answer["job_id"])
+        # The result is stored a moment after the job ends.
+        for _attempt in range(RESULT_READS):
+            job = self.call("jobs:query", {"job_id": answer["job_id"], "detail": "full"})["job"]
+            if job["status"] != "completed" or "result" in (job["output_metrics"] or {}):
+                break
+            time.sleep(0.5)
+        if job["status"] != "completed":
+            raise AppRpcError(job["message"] or f"The job ended as {job['status']}.")
+        return (job["output_metrics"] or {}).get("result")
 
     def wait_for_job(
         self, job_id: str, poll_seconds: float = 2.0, timeout_seconds: float | None = None

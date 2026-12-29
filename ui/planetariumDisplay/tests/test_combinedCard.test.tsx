@@ -19,18 +19,18 @@ import { ToastContext } from '../../common/hooks/useToast';
 import type { PlacedAlignment } from '../../common/types/planetariumTypes';
 
 const session = {
-  id: 'sess-m31', targetName: 'M 31', meanRaDeg: 10.7, meanDecDeg: 41.3, frameCount: 1103,
-  initialErrorArcsec: 40, rmsRaArcsec: 1, rmsDecArcsec: 1, rmsTotalArcsec: 1.4,
-  driftRaArcsecPerMin: 0, driftDecArcsecPerMin: 0.2, elapsedS: 3600,
-  timeSeries: [
-    { elapsedS: 0, deltaRaArcsec: 0.5, deltaDecArcsec: 0.2 },
-    { elapsedS: 60, deltaRaArcsec: -0.5, deltaDecArcsec: -0.2 },
+  id: 'sess-m31', target_name: 'M 31', mean_ra_deg: 10.7, mean_dec_deg: 41.3, frame_count: 1103,
+  initial_error_arcsec: 40, rms_ra_arcsec: 1, rms_dec_arcsec: 1, rms_total_arcsec: 1.4,
+  drift_ra_arcsec_per_min: 0, drift_dec_arcsec_per_min: 0.2, elapsed_s: 3600,
+  time_series: [
+    { elapsed_s: 0, delta_ra_arcsec: 0.5, delta_dec_arcsec: 0.2 },
+    { elapsed_s: 60, delta_ra_arcsec: -0.5, delta_dec_arcsec: -0.2 },
   ],
 } as unknown as PlacedAlignment;
 
 const object = {
   id: 'M 31', name: 'M 31', ra: 10.7, dec: 41.3, altitude: 50, azimuth: 120, type: 'target',
-  hasSpectra: false, hasPhotometry: false,
+  has_spectra: false, has_photometry: false,
 };
 
 /** Renders with a query client, as the cards use one. */

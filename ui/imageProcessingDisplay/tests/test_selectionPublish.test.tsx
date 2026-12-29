@@ -23,7 +23,7 @@ vi.mock('../../common/context/TargetContext', () => ({
     useTargetContext: () => ({
         selectedTarget: 'M 81', pendingTarget: 'M 81', setPendingTarget: () => undefined,
         setSelectedTarget: () => undefined, reloadKey: 0, framesReloadKey: 0, forceReload: () => undefined,
-        invalidate: () => undefined, commonName: '', catalogId: '',
+        invalidate: () => undefined, common_name: '', catalogId: '',
     }),
 }));
 vi.mock('../../common/context/RemoteStatusContext', () => ({ useRemoteStatusContext: () => ({ remoteTargets: new Set() }) }));
@@ -65,26 +65,26 @@ import type { AstrometryOverlayStar } from '../../common/services/astronomyServi
 
 /** Two raw frames; the second has the longer exposure. */
 const RAW_FILES = [
-    { path: '/raw/a.fits', name: 'a.fits', camera: 'cam', gain: null, exposureS: 10, filter: 'L', date: '' },
-    { path: '/raw/b.fits', name: 'b.fits', camera: 'cam', gain: null, exposureS: 60, filter: 'L', date: '' },
+    { path: '/raw/a.fits', name: 'a.fits', camera: 'cam', gain: null, exposure_s: 10, filter: 'L', date: '' },
+    { path: '/raw/b.fits', name: 'b.fits', camera: 'cam', gain: null, exposure_s: 60, filter: 'L', date: '' },
 ];
 
 /** One named star of the stack, with photometry under the library id "HD 1". */
-const STACK_STAR = { id: 'det-1', name: 'HD 1', libraryId: 'HD 1', hasPhotometry: true, x: 250, y: 100, raDeg: 148.9, decDeg: 69.1, referenceWidth: 1000, referenceHeight: 500 };
+const STACK_STAR = { id: 'det-1', name: 'HD 1', library_id: 'HD 1', has_photometry: true, x: 250, y: 100, ra_deg: 148.9, dec_deg: 69.1, reference_width: 1000, reference_height: 500 };
 
 /** Sets what the backend returns: the target's files, the stack's star names (each marked when it has photometry). */
 function answerBackend() {
     callBackendMock.mockImplementation(async (method: string) => {
         if (method === 'target:get_files') {
             return {
-                files: RAW_FILES, totalExposure: 70,
-                stacks: [{ configurationKey: 'ZWO@405mm', stackedImage: '/stack/M81.fits', isSpectrum: false }],
+                files: RAW_FILES, total_exposure: 70,
+                stacks: [{ configuration_key: 'ZWO@405mm', stacked_image: '/stack/M81.fits', is_spectrum: false }],
             };
         }
         if (method === 'analysis:get_stack_identification') {
             return {
-                running: false, jobId: null, progress: null, message: null, error: null,
-                identification: { stars: [STACK_STAR], namedCount: 1, photometryCount: 1, notes: [] },
+                running: false, job_id: null, progress: null, message: null, error: null,
+                identification: { stars: [STACK_STAR], named_count: 1, photometry_count: 1, notes: [] },
             };
         }
         if (method === 'target:get_frames_grouped') return [];
@@ -126,7 +126,7 @@ describe('Image Processing selection for scripts and the AI', () => {
     });
 
     it('sends the shown stack, then the clicked star, then the picked raw frame with no star', async () => {
-        postHandoff('Image Processing', 'targetSelected', { targetId: 'M 81', enableAstrometry: true });
+        postHandoff('Image Processing', 'targetSelected', { target_id: 'M 81', enableAstrometry: true });
         renderDisplay();
         await waitFor(() => expect(sentSelections()).toContainEqual(
             { target: 'M 81', path: '/stack/M81.fits', kind: 'stack', star: null }

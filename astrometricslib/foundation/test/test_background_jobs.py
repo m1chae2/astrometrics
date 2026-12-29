@@ -76,13 +76,13 @@ class TestRunAsBackgroundJob:
         from astrometricslib.foundation.jobs.store import JobStore
 
         outcome = run_as_background_job(
-            _stack_vega({"stackedImage": "Vega_Stacked.fits"}), grace_period_seconds=FINISHES_IN_TIME_S
+            _stack_vega({"stacked_image": "Vega_Stacked.fits"}), grace_period_seconds=FINISHES_IN_TIME_S
         )
 
-        assert outcome["result"] == {"stackedImage": "Vega_Stacked.fits"}
-        stored = JobStore(isolated_logs).get_job(outcome["jobId"])
+        assert outcome["result"] == {"stacked_image": "Vega_Stacked.fits"}
+        stored = JobStore(isolated_logs).get_job(outcome["job_id"])
         assert stored.target_id == "Vega"
-        assert stored.output_metrics["result"] == {"stackedImage": "Vega_Stacked.fits"}
+        assert stored.output_metrics["result"] == {"stacked_image": "Vega_Stacked.fits"}
 
     def test_slow_work_returns_a_job_id_and_keeps_running(self, isolated_logs: str) -> None:
         """A call that outlasts the grace period hands back a job id.
@@ -93,22 +93,22 @@ class TestRunAsBackgroundJob:
         from astrometricslib.foundation.jobs.store import JobStore
 
         outcome = run_as_background_job(
-            _stack_vega({"stackedImage": "Vega_Stacked.fits"}, delay_seconds=0.3), grace_period_seconds=0.1
+            _stack_vega({"stacked_image": "Vega_Stacked.fits"}, delay_seconds=0.3), grace_period_seconds=0.1
         )
 
         assert outcome["status"] == "running"
-        assert outcome["jobId"] is not None
-        assert outcome["logFilePath"] is not None
+        assert outcome["job_id"] is not None
+        assert outcome["log_file_path"] is not None
 
         job_store = JobStore(isolated_logs)
         deadline = time.monotonic() + 2.0
-        stored = job_store.get_job(outcome["jobId"])
+        stored = job_store.get_job(outcome["job_id"])
         while stored is not None and not stored.output_metrics and time.monotonic() < deadline:
             time.sleep(0.02)
-            stored = job_store.get_job(outcome["jobId"])
+            stored = job_store.get_job(outcome["job_id"])
 
         assert stored is not None and stored.status == "completed", "background work should keep running"
-        assert stored.output_metrics["result"] == {"stackedImage": "Vega_Stacked.fits"}
+        assert stored.output_metrics["result"] == {"stacked_image": "Vega_Stacked.fits"}
 
     def test_job_recorded_after_the_grace_period_still_gets_its_id(self, isolated_logs: str) -> None:
         """A job that is recorded late (slow disk) is still handed back.
@@ -134,11 +134,12 @@ class TestRunAsBackgroundJob:
         outcome = run_as_background_job(slow_to_record, grace_period_seconds=0.1)
 
         assert outcome["status"] == "running"
-        assert outcome["jobId"] is not None
-        assert outcome["logFilePath"] is not None
+        assert outcome["job_id"] is not None
+        assert outcome["log_file_path"] is not None
 
     def test_failing_work_reports_the_error(self, isolated_logs: str) -> None:
         """A quick failure is raised to the caller, not swallowed."""
+        from astrometricslib.foundation.jobs.store import JobStore
 
         def broken_work() -> None:
             """Fail inside a recorded job.
@@ -148,17 +149,21 @@ class TestRunAsBackgroundJob:
             RuntimeError
                 Always.
             """
-            with registered_job(job_type="stacking", target_id="Vega"):
+            with registered_job(job_type="stacking", target_id="Vega") as job:
+                job.mark("running", 40, message="Aligning the frames")
                 raise RuntimeError("stacking blew up")
 
         with pytest.raises(RuntimeError, match="stacking blew up"):
             run_as_background_job(broken_work, grace_period_seconds=FINISHES_IN_TIME_S)
+        # Who follows the job reads the reason too, not the last step.
+        (job,) = JobStore(isolated_logs).get_recent_jobs(limit=1)
+        assert (job.status, job.message) == ("failed", "stacking blew up")
 
     def test_work_that_records_no_job_still_returns_its_result(self, isolated_logs: str) -> None:
         """Without a job of its own, the result comes back with no job id."""
         outcome = run_as_background_job(lambda: {"success": True}, grace_period_seconds=FINISHES_IN_TIME_S)
 
-        assert outcome == {"jobId": None, "result": {"success": True}}
+        assert outcome == {"job_id": None, "result": {"success": True}}
 
 
 def test_background_work_with_a_job_type_records_one_job(isolated_logs: str) -> None:
@@ -179,5 +184,5 @@ def test_background_work_with_a_job_type_records_one_job(isolated_logs: str) -> 
     outcome = run_as_background_job(
         work, grace_period_seconds=FINISHES_IN_TIME_S, job_type="stacking", target_id="Vega"
     )
-    assert outcome["result"] == {"done": True} and outcome["jobId"]
-    assert [job.id for job in JobStore(isolated_logs).get_jobs_by_target("Vega")] == [outcome["jobId"]]
+    assert outcome["result"] == {"done": True} and outcome["job_id"]
+    assert [job.id for job in JobStore(isolated_logs).get_jobs_by_target("Vega")] == [outcome["job_id"]]

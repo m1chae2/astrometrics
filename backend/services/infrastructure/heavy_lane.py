@@ -5,14 +5,13 @@ the heavy RPC methods and the start-up warm-ups. Python lets one thread run
 Python code at a time (the global interpreter lock), so every extra busy
 thread slows the event loop and the light calls. All heavy work therefore
 shares `HEAVY_LANE_SLOTS` places. The RPC router uses `run_heavy`. The
-background warm-ups (after the first one) and the review re-reads use
-`run_background` instead: a separate lane of `BACKGROUND_LANE_SLOTS` place.
+warm-ups after the first one use `run_background` instead: a separate lane
+of `BACKGROUND_LANE_SLOTS` place.
 Before this, a warm-up step of 12 to 18 s held one of the two heavy places,
 and after the quiet-wait limit it started even while the app was loading, so
 the Planetarium, Target and Astronomy Manager requests queued behind it past
 the UI's 30 s limit (backend log 2026-12-17). Now a warm-up never holds a
-place an interactive request needs. Background work that can wait also asks
-`heavy_lane_has_room` first, so it does not start while a user call waits.
+place an interactive request needs.
 
 The start-up warm-ups that follow the first one also wait for a quiet lane
 (`wait_for_quiet_heavy_lane`): the app asks for its first screens in bursts,
@@ -39,7 +38,7 @@ import anyio
 #: leaving the lock mostly free for light calls.
 HEAVY_LANE_SLOTS = 2
 
-#: How many background steps (warm-ups, review re-reads) may run at once.
+#: How many background steps (warm-ups) may run at once.
 #: One: they only prepare caches, so they may take their time, and a single
 #: thread adds the least delay to the user's calls (global interpreter lock).
 BACKGROUND_LANE_SLOTS = 1
@@ -144,22 +143,6 @@ async def run_background(function: Callable[..., Any], *args: Any, **kwargs: Any
     return await anyio.to_thread.run_sync(
         functools.partial(function, *args, **kwargs), limiter=background_lane_limiter()
     )
-
-
-def heavy_lane_has_room() -> bool:
-    """Say whether heavy work could start now without making anyone wait.
-
-    Background work that can wait (`target_review_rewarm`) asks this before
-    it takes a place, so it never queues in front of a user's heavy request.
-    Call it on the event loop thread.
-
-    Returns
-    -------
-    has_room : `bool`
-        `True` when a place is free and no call is waiting for one.
-    """
-    statistics = heavy_lane_limiter().statistics()
-    return statistics.tasks_waiting == 0 and statistics.borrowed_tokens < statistics.total_tokens
 
 
 def note_lane_ready() -> None:

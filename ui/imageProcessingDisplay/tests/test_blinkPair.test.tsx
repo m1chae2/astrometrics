@@ -26,8 +26,8 @@ const BAD = '/lib/_excluded/Light_M81_0123.fits';
 const TYPICAL = '/lib/Light_M81_0079.fits';
 
 const pair: BlinkPair = {
-    found: true, path: BAD, typicalPath: TYPICAL, starX: 400, starY: 300, typicalStarX: 410, typicalStarY: 296,
-    turned: true, votes: 40, sessionFrameCount: 90, width: 800, height: 600,
+    found: true, path: BAD, typical_path: TYPICAL, star_x: 400, star_y: 300, typical_star_x: 410, typical_star_y: 296,
+    turned: true, votes: 40, session_frame_count: 90, width: 800, height: 600,
 };
 
 const setAside: FrameStatusInfo = {

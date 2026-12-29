@@ -15,8 +15,8 @@ const mapProps: { current: Record<string, any> } = { current: {} };
 const callBackendMock = vi.fn();
 const targetListLogic: { current: Record<string, any> } = { current: {} };
 const sessionState: { selected: string | null } = { selected: null };
-const otherSession = { id: 'sess-x', targetName: 'Unknown', meanRaDeg: 100, meanDecDeg: 5, frameCount: 2, attempts: [] };
-const m31Session = { id: 'sess-m31', targetName: 'M 31', meanRaDeg: 10.7, meanDecDeg: 41.3, frameCount: 5, attempts: [] };
+const otherSession = { id: 'sess-x', target_name: 'Unknown', mean_ra_deg: 100, mean_dec_deg: 5, frame_count: 2, attempts: [] };
+const m31Session = { id: 'sess-m31', target_name: 'M 31', mean_ra_deg: 10.7, mean_dec_deg: 41.3, frame_count: 5, attempts: [] };
 
 vi.mock('../../common/queries/usePlanetariumCountsQuery', () => ({
   usePlanetariumCountsQuery: () => ({ data: undefined, isLoading: false }),
@@ -113,8 +113,8 @@ vi.mock('../hooks/useStackPictures', () => ({
   useStackPictures: () => ({
     showImages: false, setShowImages: vi.fn(), opacity: 0.8, setOpacity: vi.fn(),
     pictures: [
-      { targetId: 'M 31', picturePath: '/m31.png', width: 1, height: 1, gridSize: 2, grid: [] },
-      { targetId: 'M 81', picturePath: '/m81.png', width: 1, height: 1, gridSize: 2, grid: [] },
+      { target_id: 'M 31', picture_path: '/m31.png', width: 1, height: 1, grid_size: 2, grid: [] },
+      { target_id: 'M 81', picture_path: '/m81.png', width: 1, height: 1, grid_size: 2, grid: [] },
     ],
     getDrawable: () => null, loadedVersion: 0,
   }),
@@ -138,7 +138,7 @@ function pick(source: Record<string, unknown>) {
   act(() => mapProps.current.onSelectSource(source));
 }
 
-const picked = { id: 'M 31', name: 'M 31', ra: 10.7, dec: 41.3, type: 'target', hasSpectra: false, hasPhotometry: false };
+const picked = { id: 'M 31', name: 'M 31', ra: 10.7, dec: 41.3, type: 'target', has_spectra: false, has_photometry: false };
 
 describe('Planetarium alignment content follows the Night menu', () => {
   beforeEach(() => {

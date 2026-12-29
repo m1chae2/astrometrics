@@ -237,7 +237,10 @@ def check_inputs(method: str, function: Callable[..., Any], params: dict[str, An
             try:
                 values[name] = declared.adapter.validate_python(params[name])
             except ValidationError as error:
-                reason = error.errors()[0]["msg"]
+                first = error.errors()[0]
+                # Where in the value, such as "0.exposure_s" in a list.
+                place = ".".join(str(part) for part in first["loc"])
+                reason = f"{place}: {first['msg']}" if place else first["msg"]
                 raise InvalidArgumentError(
                     f"The parameter {name!r} of '{method}' does not fit: {reason}.",
                     details={"parameter": name, "method": method},

@@ -46,6 +46,12 @@ def test_a_wrong_input_is_refused_by_name(params: dict[str, Any], name: str) -> 
     assert refusal.value.details == {"parameter": name, "method": "test:method"}
 
 
+def test_a_wrong_value_inside_an_input_is_named() -> None:
+    """The message says where in the input the fault is."""
+    with pytest.raises(InvalidArgumentError, match=r"'dither'.* enabled: "):
+        check_inputs("test:method", _handler, {"target_id": "M 13", "dither": {"enabled": "maybe"}})
+
+
 def test_right_inputs_arrive_as_their_types() -> None:
     """An input left out is left to the handler's default."""
     values = check_inputs("test:method", _handler, {"target_id": "M 13", "dither": {"enabled": True}})

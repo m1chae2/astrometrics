@@ -171,9 +171,9 @@ The star record is drawn with its three parts: Measured, Quality (checks and cat
 | Rule | Enforced by |
 | --- | --- |
 | Section structure, one place and one name per page; links in `llms.txt` resolve; textbook links name a real section; every pipeline page shows its diagram before its first section, every SVG is used and renders, diagram labels match the page, diagram text has no code names | `astrometricslib/test/test_documentation_site.py` |
-| README layout, glossary line, relative links and anchors, matching `.claude` and `.agent` skill copies | `astrometricslib/test/test_documentation_style.py` |
-| Spelling, terms, units, voice, reading level | Vale (`.vale.ini`, `build/documentation/vale/`) |
-| Markdown mechanics | markdownlint (`.markdownlint-cli2.jsonc`) |
+| README layout, glossary line, relative links and anchors | `astrometricslib/test/test_documentation_style.py` |
+| Spelling, terms, units, voice, reading level | Vale (`build/documentation/.vale.ini`, `build/documentation/vale/`) |
+| Markdown mechanics | markdownlint (`build/documentation/.markdownlint-cli2.jsonc`) |
 | Docs site builds with no warnings | `build/linux/build_docs.sh` (`sphinx-build -W`) |
 
 `build/documentation/lint_docs.sh` runs both linters locally and reports page growth.

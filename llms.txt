@@ -50,7 +50,7 @@ Paths are relative to the repository root. The documentation site has seven grou
 - [Using the libraries](documentation/api/using_the_libraries.md): the public entry points of both libraries, with examples.
 - API reference: the fields of each result are in documentation/api/astrometricslib.rst and documentation/api/wayfindinglib.rst.
 - Parameters: each `TunedParameter` is declared in the code next to the calculation that uses it; `collect_parameters` in the public module `astrometricslib.parameters` lists them.
-- [Contributing](CONTRIBUTING.md): commit messages, issues, branches and pull requests.
+- [Contributing](.github/CONTRIBUTING.md): commit messages, issues, branches and pull requests.
 
 ## Glossary
 

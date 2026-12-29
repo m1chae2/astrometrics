@@ -24,14 +24,13 @@ on:
       - 'build/linux/build_docs.sh'
       - 'build/documentation/**'
       - '.github/workflows/docs.yml'
-      - '.vale.ini'
-      - '.markdownlint-cli2.jsonc'
+      - 'build/documentation/.vale.ini'
+      - 'build/documentation/.markdownlint-cli2.jsonc'
       # Every README is checked here.
       - '**/*.md'
       # Read by the tests of the documentation.
       - 'llms.txt'
       - '.claude/skills/**'
-      - '.agent/skills/**'
   pull_request:
     branches: [ main, master ]
     paths: *paths
@@ -100,8 +99,8 @@ jobs:
         run: uv sync --locked --only-group dev
 
       - name: Lint Documentation
-        # Rules: .claude/skills/documentation-style/CONVENTIONS.md, .vale.ini,
-        # .markdownlint-cli2.jsonc and build/documentation/vale/styles/.
+        # Rules: .claude/skills/documentation-style/CONVENTIONS.md, and the
+        # settings and styles in build/documentation/.
         run: bash build/documentation/lint_docs.sh
 
   build-docs:

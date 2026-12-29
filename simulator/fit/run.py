@@ -52,6 +52,7 @@ from simulator.fit.results import (
 )
 from simulator.fit.saved import read_saved, write_saved
 from simulator.fit.world_setup import WorldSetup, world_setup_from_settings
+from simulator.settings import SIMULATOR_INSTRUMENT_NAME
 from simulator.simulated_calibration import check_library_is_simulators, record_simulated_calibrations
 
 if TYPE_CHECKING:
@@ -194,6 +195,33 @@ def run_fit(
     return result
 
 
+def with_recorded_cameras(configuration: Any) -> Any:
+    """Take the simulated camera's name out of the camera profiles.
+
+    A world gives its camera the profile of the user's own, as one more
+    name. No recorded night has that name. Without it the settings are the
+    user's own, so the results the app stored for the nights are read and not
+    worked out again.
+
+    Parameters
+    ----------
+    configuration : `AppConfiguration`
+        The settings of this process. They are changed, and not saved.
+
+    Returns
+    -------
+    configuration : `AppConfiguration`
+        The same settings.
+    """
+    settings = configuration.app_config
+    for section in settings.sections():
+        names = settings.get(section, "name_aliases", fallback="")
+        kept = [name.strip() for name in names.split(",") if name.strip() != SIMULATOR_INSTRUMENT_NAME]
+        if SIMULATOR_INSTRUMENT_NAME in names:
+            settings.set(section, "name_aliases", ", ".join(kept))
+    return configuration
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the fit from the command line.
 
@@ -239,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     results_path = arguments.root / RESULTS_FILE_NAME
     report: dict[str, Any] = {}
     failures: list[str] = []
-    wayfinder = Wayfinder(get_configuration())
+    wayfinder = Wayfinder(with_recorded_cameras(get_configuration()))
     try:
         try:
             if arguments.reuse_results:

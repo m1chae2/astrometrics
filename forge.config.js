@@ -63,7 +63,6 @@ export default {
       /^\/\.git($|\/)/,
       /^\/\.github($|\/)/,
       /^\/\.husky($|\/)/,
-      /^\/\.agent($|\/)/,
       /^\/\.claude($|\/)/,
       /^\/\.vscode($|\/)/,
       /^\/ui($|\/)/,
@@ -104,8 +103,7 @@ export default {
       /eslint\.config\.js$/,
       /tsconfig.*\.json$/,
       /vite\.config\.js$/,
-      /vitest\.config\.ts$/,
-      /playwright\.config\.ts$/
+      /vitest\.config\.ts$/
     ],
     // OS Integration: File Associations
     fileAssociations: [

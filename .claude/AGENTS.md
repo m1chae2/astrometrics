@@ -55,10 +55,10 @@ The MCP servers give an AI tools that look things up, calculate and measure. An 
 Stop. Do not look for a workaround: do not chain tools to imitate a missing one, do not use `curl`, `sqlite3` or `python -c` against the live backend or databases, and do not write a script that touches the live databases or the telescope. Call `report_capability_gap` on the `astrometrics-gaps` server (call `list_capability_gaps` first so you do not report the same gap twice). Say what you tried and what tool would help. Then tell the person you cannot do it with the current tools. The person decides what to build, and reviews the reports with `.venv/bin/python -m mcp_servers.gaps.review list`.
 
 ### Two ways to run
-- **Companion**: `build/linux/run_ai_companion.sh` starts Claude as the `investigator` agent. It has only MCP tools, no shell and no file access. For Gemini, `.gemini/settings.json` lists the same tools in `includeTools`.
+- **Companion**: `build/linux/run_ai_companion.sh` starts Claude as the `investigator` agent. It has only MCP tools, no shell and no file access.
 - **Developer**: a normal session that edits the repo. It uses `.mcp.json`. It still cannot write data or command devices through MCP. Test code against a scratch configuration (`ASTROMETRICS_CONFIG_PATH`), never the live library.
 
-Run `.venv/bin/python build/mcp/generate_client_configs.py` after a tool manifest changes. It writes `.mcp.json`, `.claude/companion.mcp.json`, `.claude/agents/investigator.md`, `.gemini/settings.json` and `ui/mcp/src/profileRules.ts`. Do not edit those files by hand. `.venv/bin/python -m mcp_servers.inventory --write-runtime-manifests` writes the manifests from the table in `mcp_servers/inventory/tool_dispositions.py`. A new public library method needs a row in that table, or `mcp_servers/inventory/test/test_served_tools.py` fails.
+Run `.venv/bin/python build/mcp/generate_client_configs.py` after a tool manifest changes. It writes `.mcp.json`, `.claude/companion.mcp.json`, `.claude/agents/investigator.md` and `ui/mcp/src/profileRules.ts`. Do not edit those files by hand. `.venv/bin/python -m mcp_servers.inventory --write-runtime-manifests` writes the manifests from the table in `mcp_servers/inventory/tool_dispositions.py`. A new public library method needs a row in that table, or `mcp_servers/inventory/test/test_served_tools.py` fails.
 
 ### Server Selection Hierarchy
 - `astrometricslib-core`: Read-only lookups and calculations on targets, stars, calibration, stacks and frames.

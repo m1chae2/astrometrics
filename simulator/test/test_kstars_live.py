@@ -94,7 +94,7 @@ def observatory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Sim
         pytest.skip(f"The simulator with KStars cannot run: {reason}")
     home = tmp_path / "home"
     home.mkdir()
-    with private_bus(tmp_path) as address:
+    with private_bus() as address:
         monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", address)
         observatory = SimulatedObservatory(
             tmp_path / "world",

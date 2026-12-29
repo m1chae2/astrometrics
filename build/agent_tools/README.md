@@ -74,4 +74,4 @@ The top of the output says whether PHD2 is installed, set up and chosen in Ekos,
 ## Related pages
 
 - [Linux scripts](../linux/README.md)
-- [Contributing](../../CONTRIBUTING.md)
+- [Contributing](../../.github/CONTRIBUTING.md)

@@ -1,13 +1,12 @@
 # The .claude folder
 
-This folder sets up Claude Code for this repository. It holds the rules Claude follows, its skills and agents, two hooks (scripts that run by themselves) and its permissions. The [`.agent/` folder](../.agent/README.md) does the same for Gemini.
+This folder sets up Claude Code for this repository. It holds the rules Claude follows, its skills and agents, two hooks (scripts that run by themselves) and its permissions.
 
 Follow the rules for working on the code in [`CLAUDE.md`](CLAUDE.md) and [`AGENTS.md`](AGENTS.md). Run every script with the project's virtual environment, for example `.venv/bin/python script.py`.
 
 ## Rules for this folder
 
-- **Keep the shared files the same.** `AGENTS.md`, the three skills marked as shared and the two workflows also exist in `.agent/`. When you edit one, make the same edit in the other folder. Tests fail when the copies differ.
-- **Do not edit generated files.** A script writes the files marked as generated, and also `.mcp.json`, `mcp_servers.json`, `.gemini/settings.json` and `ui/mcp/src/profileRules.ts`.
+- **Do not edit generated files.** A script writes the files marked as generated, and also `.mcp.json`, `mcp_servers.json` and `ui/mcp/src/profileRules.ts`.
 - **Read a workflow before you run it.** When a workflow is named, such as `/manage_mcp`, read the whole file first.
 - **Do not commit** `worktrees/` or `.cc-writes/`, which Claude Code creates for its own use.
 
@@ -47,5 +46,4 @@ The command `/change-control-board` reviews a plan, a document, a branch or a pu
 ## Links
 
 - [MCP servers](../mcp_servers/README.md)
-- [The .agent folder](../.agent/README.md)
-- [Contributing](../CONTRIBUTING.md)
+- [Contributing](../.github/CONTRIBUTING.md)

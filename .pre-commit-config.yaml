@@ -77,7 +77,7 @@ repos:
         entry: build/documentation/lint_docs.sh
         language: system
         pass_filenames: false
-        files: ^(documentation/.*\.md|astrometricslib/.*README\.md|\.vale\.ini|\.markdownlint-cli2\.jsonc|build/documentation/vale/)
+        files: ^(documentation/.*\.md|astrometricslib/.*README\.md|build/documentation/(\.vale\.ini|\.markdownlint-cli2\.jsonc|vale/))
       - id: generate-types
         name: Generate Types
         entry: ./build/codegen/generate-types.sh
@@ -88,7 +88,7 @@ repos:
         # Rewrites the AI clients' MCP settings and the investigator agent
         # from the tool manifests. A tracked file it changes fails the commit;
         # stage the new file and commit again. It runs in write mode, not
-        # --check, because the Gemini and local files are not tracked.
+        # --check, because the local file is not tracked.
         entry: .venv/bin/python build/mcp/generate_client_configs.py
         language: system
         pass_filenames: false

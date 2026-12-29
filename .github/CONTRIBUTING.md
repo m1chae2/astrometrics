@@ -4,7 +4,7 @@ Thank you for helping. This page covers how to set up, check and submit a change
 
 ## Set up
 
-Astrometrics needs Python 3.15 or newer. The setup script installs it with [uv](https://docs.astral.sh/uv/). The [installation guide](documentation/Installation.md) lists the system packages. Then create the environment:
+Astrometrics needs Python 3.15 or newer. The setup script installs it with [uv](https://docs.astral.sh/uv/). The [installation guide](../documentation/Installation.md) lists the system packages. Then create the environment:
 
 ```bash
 ./build/linux/setup_venv.sh
@@ -66,7 +66,7 @@ Build every screen from the components in `ui/common/components/` (`Button`, `Te
 
 ## Performance measures (TPMs)
 
-`build/tpm/run_tpm.sh` measures how fast the app is and how many resources it uses (display switch times, blocking time, memory, CPU and backend calls) and compares the result with `build/tpm/tpm_baseline.json`. It runs only against a throwaway library and a throwaway backend on a random port, never your real backend or hardware. Run it before and after a change that could make the app slower or heavier. A **breached** TPM needs a fix or a stated reason in the pull request. Update the baseline only on purpose, with `--update-baseline`. [`build/tpm/README.md`](build/tpm/README.md) explains a run, and `build/tpm/tpm_catalog.json` explains each measure.
+`build/tpm/run_tpm.sh` measures how fast the app is and how many resources it uses (display switch times, blocking time, memory, CPU and backend calls) and compares the result with `build/tpm/tpm_baseline.json`. It runs only against a throwaway library and a throwaway backend on a random port, never your real backend or hardware. Run it before and after a change that could make the app slower or heavier. A **breached** TPM needs a fix or a stated reason in the pull request. Update the baseline only on purpose, with `--update-baseline`. [`build/tpm/README.md`](../build/tpm/README.md) explains a run, and `build/tpm/tpm_catalog.json` explains each measure.
 
 ## Moving a script function into the library
 
@@ -106,7 +106,7 @@ The driver lines stay in the script. The steps:
 2. Move the function into `astrometricslib/pipelines/shared/` when several pipelines need it, or else into the package of the stage it serves, such as `pipelines/stacking/post_processing/`. Replace each public call with the owner named on its `Owner:` line.
 3. Make each number you chose a `TunedParameter`. List a plain constant in the parameter inventory.
 4. Write the tests and the docstrings: a description at the top of each file and a docstring on every function and test. Update the README of the package the function joins.
-5. If a public method is wanted, add a thin wrapper on the sub-API whose work it matches, in `astrometricslib/api/`, whose docstring names the new function as its owner. It returns a typed result model with plain Python numbers. `astrometricslib/test/test_public_surface.py` checks its name, arguments and owner; describe it in `astrometricslib/api/README.md`. The [design guide](astrometricslib/api/DESIGN_GUIDE.md) says how a name is chosen and approved.
+5. If a public method is wanted, add a thin wrapper on the sub-API whose work it matches, in `astrometricslib/api/`, whose docstring names the new function as its owner. It returns a typed result model with plain Python numbers. `astrometricslib/test/test_public_surface.py` checks its name, arguments and owner; describe it in `astrometricslib/api/README.md`. The [design guide](../astrometricslib/api/DESIGN_GUIDE.md) says how a name is chosen and approved.
 6. Decide what the AI tools do with a new public method in `mcp_servers/inventory/tool_dispositions.py`. A public method with no decision fails a test. Then run `.venv/bin/python -m mcp_servers.inventory --write-runtime-manifests` and `.venv/bin/python build/mcp/generate_client_configs.py`.
 
 ## Documentation

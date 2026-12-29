@@ -37,7 +37,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
     root = tmp_path_factory.mktemp("run")
     with (
         pytest.MonkeyPatch.context() as patch,
-        private_bus(root) as bus_address,
+        private_bus() as bus_address,
         running_telescope(root, root, bus_address),
         support.running_simulators(root, support.MOUNT_DRIVER) as port,
     ):

@@ -62,6 +62,16 @@ They hold the camera profiles (gain, read noise), the equipment items and
 the site, and the settings of the analyses."""
 
 
+SETTINGS_WITHOUT_EFFECT = {
+    "Observatory.Telescope": frozenset({"hostname", "indi_port", "remote_pictures_path"}),
+    "Observatory.Guiding": frozenset({"phd2_location", "phd2_port"}),
+    "Observatory.RemoteTransfer": frozenset({"auto_download"}),
+}
+"""Settings of those sections that say how the telescope is reached or when
+files are copied. No result rests on them, so they are left out of the
+version: another host name or the simulator then keeps every stored night."""
+
+
 def library_counter(astrometrics: Any, kind: str) -> str | None:
     """Read how often one kind of the science library's data was written.
 
@@ -124,7 +134,8 @@ def config_signs(config: Any) -> str:
     -------
     fingerprint : `str`
         A hash of the text of every section whose name starts with one of
-        `CONFIG_SECTION_PREFIXES`. Empty when the sections cannot be read.
+        `CONFIG_SECTION_PREFIXES`, without `SETTINGS_WITHOUT_EFFECT`. Empty
+        when the sections cannot be read.
     """
     try:
         source = getattr(config, "app_config", config)
@@ -133,7 +144,11 @@ def config_signs(config: Any) -> str:
             if str(name).startswith(CONFIG_SECTION_PREFIXES):
                 table = source[name]
                 unwrap = getattr(table, "unwrap", None)
-                sections[str(name)] = unwrap() if callable(unwrap) else dict(table)
+                values = unwrap() if callable(unwrap) else dict(table)
+                left_out = SETTINGS_WITHOUT_EFFECT.get(str(name), frozenset())
+                kept = {key: value for key, value in values.items() if key not in left_out}
+                if kept:
+                    sections[str(name)] = kept
         text = json.dumps(sections, sort_keys=True, default=str)
     except Exception:
         # A setting that cannot be read leaves the fingerprint empty.

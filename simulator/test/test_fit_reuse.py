@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from astrometricslib import AppConfiguration
 from simulator.fit.refit import FitPlan, copy_for_next_fit, keep_next_fit, plan_fit
 from simulator.fit.results import (
     RESULTS_FILE_NAME,
@@ -16,8 +17,10 @@ from simulator.fit.results import (
     stamp_equipment,
     stored_results,
 )
+from simulator.fit.run import with_recorded_cameras
 from simulator.fit.saved import equipment_key
 from simulator.real_folders import real_folders
+from simulator.settings import SIMULATOR_INSTRUMENT_NAME
 
 #: One value as the fit writes it.
 VALUE = {
@@ -147,3 +150,14 @@ def test_only_equipment_settings_change_the_equipment_key(tmp_path: Path) -> Non
 
     assert key(405, "dark") == key(405, "light")
     assert key(405, "dark") != key(300, "dark")
+
+
+def test_the_fit_reads_the_nights_with_the_recorded_cameras() -> None:
+    """The simulated camera's name goes, the user's own names stay."""
+    configuration = AppConfiguration()
+    settings = configuration.app_config
+    section = "Observatory.Camera.Test camera"
+    settings.add_section(section)
+    settings.set(section, "name_aliases", f"ZWO CCD ASI533MM Pro, {SIMULATOR_INSTRUMENT_NAME}")
+    assert with_recorded_cameras(configuration) is configuration
+    assert settings.get(section, "name_aliases") == "ZWO CCD ASI533MM Pro"

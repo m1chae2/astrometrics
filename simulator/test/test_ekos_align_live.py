@@ -72,7 +72,7 @@ def telescope(
     (home / place).mkdir(parents=True)
     for index in indexes:
         shutil.copy2(index, home / place)
-    with private_bus(tmp_path) as address:
+    with private_bus() as address:
         monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", address)
         observatory = SimulatedObservatory(
             tmp_path / "world",
@@ -154,6 +154,13 @@ def test_ekos_centers_the_target_and_a_stop_ends_it(
     """Each try is a row with its offset, and none is stored twice."""
     observatory, wayfinder = telescope
     mount = wayfinder.observatory.mount
+    # The first slew comes from the parked position with the tracking off, and
+    # takes 15 s. INDI's simulator lands where the target was when it began,
+    # so it is late by 15 s of the sky's turn. From here on the mount tracks.
+    context = wayfinder.observatory._context
+    stops_before = context.motion_stop.count
+    mount.slew(beside(observatory, 0.5))
+    hardware_operations.wait_for_slew_end(context, stops_before=stops_before)
     target = beside(observatory, 1.5)
     shift = "CCD Simulator.SIM_POINTING_OFFSET.SIM_OFFSET_RA;SIM_OFFSET_DE"
     support.set_property(observatory.indi_port, f"{shift}=0;{OFFSET_ARCSEC / 3600.0}")
@@ -172,6 +179,7 @@ def test_ekos_centers_the_target_and_a_stop_ends_it(
     solved = [row for row in rows if row.status != "failed"]
     assert [row.status for row in solved] == ["warning", "aligned"]
     assert solved[0].delta_dec_arcsec == pytest.approx(OFFSET_ARCSEC, abs=30.0)
+    assert solved[0].delta_ra_arcsec == pytest.approx(0.0, abs=60.0)
     assert solved[0].pointing_error_arcsec == pytest.approx(OFFSET_ARCSEC, abs=30.0)
     assert solved[1].pointing_error_arcsec <= EKOS_OPTIONS["Align"]["alignAccuracyThreshold"]
     status = wayfinder.observatory.get_status()

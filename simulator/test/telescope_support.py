@@ -8,6 +8,7 @@ simulator, reads ``~/.ssh`` or uses the user's desktop bus.
 """
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -90,8 +91,22 @@ class Telescope:
         return processes
 
 
+def is_attached(folder: Path) -> bool:
+    """Say whether a file system is attached at a folder, also a dead one.
+
+    Returns
+    -------
+    attached : `bool`
+        Read from the system's list, because asking a dead one fails.
+    """
+    mounts = Path("/proc/mounts")
+    return mounts.exists() and any(
+        line.split()[1] == str(folder) for line in mounts.read_text(encoding="utf-8").splitlines()
+    )
+
+
 @contextmanager
-def private_bus(folder: Path) -> Generator[str]:
+def private_bus() -> Generator[str]:
     """Run a D-Bus with nothing on it, as when KStars is closed.
 
     Yields
@@ -99,18 +114,31 @@ def private_bus(folder: Path) -> Generator[str]:
     address : `str`
         The bus address.
     """
-    address = f"unix:path={folder}/bus"
+    # Not below the test's folder: a socket's path has a length limit.
+    runtime = Path(tempfile.mkdtemp(prefix="astro-bus-"))
+    address = f"unix:path={runtime}/bus"
     try:
-        daemon = subprocess.Popen(["dbus-daemon", "--session", "--nofork", f"--address={address}"])
+        # Flatpak starts the desktop's file service on this bus. In the user's
+        # own runtime folder it would take the place of the real one, and no
+        # Flatpak program of the user could start afterwards.
+        daemon = subprocess.Popen(
+            ["dbus-daemon", "--session", "--nofork", f"--address={address}"],
+            env={**os.environ, "XDG_RUNTIME_DIR": str(runtime)},
+        )
     except FileNotFoundError:
         pytest.skip("dbus-daemon is not installed")
     try:
-        if not wait_until((folder / "bus").exists):
+        if not wait_until((runtime / "bus").exists):
             pytest.fail("The private D-Bus did not start.")
         yield address
     finally:
         daemon.terminate()
         daemon.wait(timeout=5)
+        # The file service ends with its bus and leaves its folder attached.
+        attached = runtime / "doc"
+        if not wait_until(lambda: not is_attached(attached), 1.0):
+            subprocess.run(["fusermount3", "-u", "-z", str(attached)], check=False, capture_output=True)
+        shutil.rmtree(runtime, ignore_errors=True)
 
 
 @contextmanager
@@ -161,7 +189,7 @@ def bus(tmp_path: Path) -> Iterator[str]:
         The bus address.
     """
     pytest.importorskip("jeepney")
-    with private_bus(tmp_path) as address:
+    with private_bus() as address:
         service = subprocess.Popen(
             [sys.executable, str(Path(__file__).with_name("fake_ekos.py"))],
             env={

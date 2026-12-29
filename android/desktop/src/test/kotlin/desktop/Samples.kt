@@ -25,6 +25,7 @@ import org.astrometrics.remote.desktop.wire.RemainingTime
 import org.astrometrics.remote.desktop.wire.SafetyStatus
 import org.astrometrics.remote.desktop.wire.SessionActions as WireActions
 import org.astrometrics.remote.desktop.wire.SessionState
+import org.astrometrics.remote.desktop.wire.SimulatorSetup
 import org.astrometrics.remote.desktop.wire.StackTransfer
 import org.astrometrics.remote.desktop.wire.SystemAlert
 import org.astrometrics.remote.desktop.wire.SystemState
@@ -157,7 +158,8 @@ internal fun safety(vararg parts: String) = SafetyStatus(
 internal fun sourceState(isReady: Boolean = true, launch: Map<String, JsonElement>? = null) = ObservatorySourceState(
     source = "live", chosen = "live", label = "", restartPending = false, starting = !isReady, step = "", ready = isReady,
     running = false, error = null, missingPrograms = emptyList(), notes = emptyList(), available = true,
-    unavailableReason = "", libraryCopy = emptyMap(), failed = false, reason = "", commands = null, launch = launch,
+    unavailableReason = "", libraryCopy = emptyMap(), failed = false, reason = "", commands = null,
+    setup = SimulatorSetup(state = "unavailable", text = ""), launch = launch,
 )
 
 /** The workspace with this picked target. */

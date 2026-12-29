@@ -178,7 +178,8 @@ def _group_row(match: Any) -> dict[str, Any]:
     group : `dict` [`str`, `Any`]
         The group's settings, its frame count, the dark count as text (or
         ``"Missing"``) and the ``darkMatch``, ``flatMatch`` and
-        ``biasMatch`` records.
+        ``biasMatch`` records. The screens show no file names, so the
+        records leave out the lists of files.
     """
     return {
         "filter": match.filter_name,
@@ -189,9 +190,9 @@ def _group_row(match: Any) -> dict[str, Any]:
         "darks": f"{match.dark.count}" if match.dark.count else "Missing",
         "camera": match.camera,
         "focalLengthMm": match.focal_length_mm,
-        "darkMatch": match.dark.model_dump(by_alias=True),
-        "flatMatch": match.flat.model_dump(by_alias=True),
-        "biasMatch": match.bias.model_dump(by_alias=True),
+        "darkMatch": match.dark.model_dump(by_alias=True, exclude={"files"}),
+        "flatMatch": match.flat.model_dump(by_alias=True, exclude={"files"}),
+        "biasMatch": match.bias.model_dump(by_alias=True, exclude={"files"}),
         "binning": match.binning,
     }
 

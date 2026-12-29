@@ -96,7 +96,7 @@ Open Settings with the Open settings button in the status header. Four settings 
 | Library Path | General | Set the folder for raw and calibration frames. Use a folder on the local disk |
 | astrometry.net API Key | Processing | Enter the key. Only an image with no position in its header uses it |
 | Siril Executable | Processing | The default applies to an Ubuntu install. For a Flathub install, enter the Flatpak command given in the settings reference |
-| Stack Weight | Advanced | Leave blank for an Ubuntu install. For a Flathub install, a weighting option makes sharper frames count more |
+| Stack Weight | Advanced | Leave blank. The app then decides how much each frame counts |
 
 :::{warning}
 Stacking must use the `-cli` command of Siril, because the plain `siril` command starts the graphical build. The Ubuntu package does not support weighted stacking, which fails with `Unexpected argument to stacking`.

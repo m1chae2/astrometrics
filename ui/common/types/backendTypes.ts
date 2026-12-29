@@ -264,6 +264,7 @@ export interface CalibrationGroupMatch {
   count?: number;
   fallbacks?: string[];
   problem?: string;
+  files?: string[];
 }
 
 /**

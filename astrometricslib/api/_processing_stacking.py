@@ -2,8 +2,9 @@
 
 Description: `StackingPipeline` is ``Astrometrics.processing.stacking``. It
 stacks a target's frames (`run`), says what a stack would do without stacking
-and what more exposure would do (`check_frames`), compares a stack with the
-one before (`compare`), and measures and saves a camera's noise
+and what more exposure would do (`check_frames`), measures how much each
+doubling of the frames helped (`measure_noise_curve`), compares a stack with
+the one before (`compare`), and measures and saves a camera's noise
 (`record_sensor_noise`). Each method is a thin wrapper of one owner function,
 which it names. A stacking run makes only the stack; the enhancement pipeline
 (`processing.enhancement.run`) makes its picture.
@@ -17,7 +18,7 @@ from astrometricslib.api._target_frames import _check_target
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.jobs.runner import background_job
 from astrometricslib.models.observatory_configuration import ObservatoryConfiguration
-from astrometricslib.models.processing_results import FrameCheck, PlannedExposures, RunResult
+from astrometricslib.models.processing_results import FrameCheck, NoiseCurve, PlannedExposures, RunResult
 from astrometricslib.models.quality.quality_reports import StackQualityReport
 from astrometricslib.models.sensor_noise_measurement import SensorNoiseMeasurement
 from astrometricslib.models.target import Target
@@ -165,6 +166,65 @@ class StackingPipeline:
             calibration=lambda: pipelines._calibration._calibration_library,
             config=pipelines._config,
             planned=planned,
+        )
+
+    @background_job("diagnostics", grace_period_seconds=20.0)
+    def measure_noise_curve(self, target: Target, frames: FrameChoice | None = None) -> NoiseCurve:
+        """Measure how much clearer faint stars get as frames are added.
+
+        Shows whether more frames still help a target. The frames are lined
+        up once, and then all of them, half, a quarter and so on are stacked
+        and measured, in mixed order so that a change of the sky during the
+        night does not look like a gain. The stacks are made in a temporary
+        folder and removed: the target, its stack and its files stay as they
+        are. It took about a minute and a half for 94 frames of 9 million
+        pixels, and needs about 0.2 GB of free disk space for each such
+        frame. `check_frames` with ``planned`` gives a forecast at once, from
+        stored numbers.
+
+        Owner:
+            astrometricslib.pipelines.stacking.noise_curve.measure_target_noise_curve
+
+        Parameters
+        ----------
+        target : `Target`
+            The target.
+        frames : `FrameChoice`, optional
+            The frames, in any form `run` takes. Left out, every imaging
+            light frame of the target. Frames of several cameras, optics or
+            filters are refused. Of several exposures, gains, offsets or
+            binnings, only the largest group is used, and ``notes`` says so.
+
+        Returns
+        -------
+        curve : `NoiseCurve`
+            ``points`` lists the stacks, fewest frames first, each with its
+            ``frame_count``, ``exposure_s`` and ``relative_signal_to_noise``.
+            That last value is relative: it is 1 for the first point, and 2
+            means faint stars are twice as clear as there. Its error,
+            ``relative_signal_to_noise_err``, is `None` for the first point.
+            It covers which stars and patches of sky were measured, not
+            which frames happen to be in the smallest stacks.
+            ``last_doubling_gain`` is what the last doubling of the frames
+            gave (0.31 is 31% clearer; 0.41 is the most when all noise is
+            random), and ``last_doubling_gain_err`` its error. ``notes`` says
+            what was left out or fits only roughly.
+
+        Notes
+        -----
+        Raises `InvalidArgumentError` for spectra, a color camera or fewer
+        than four frames, and `ProcessingError` if Siril fails or does not
+        answer in time, or the field has too few stars or too little empty
+        sky. The other errors are those of `run`.
+        """
+        from astrometricslib.pipelines.stacking.noise_curve import measure_target_noise_curve
+
+        pipelines = self._pipelines
+        return measure_target_noise_curve(
+            _check_target(target),
+            frames,
+            calibration=lambda: pipelines._calibration._calibration_library,
+            config=pipelines._config,
         )
 
     @background_job("diagnostics", grace_period_seconds=20.0)

@@ -246,6 +246,11 @@ DECISIONS = {
         "Reads every frame of the target and takes minutes, so the app runs it as a background job;"
         " an AI lists set-aside frames with target_frames_query.",
     ),
+    "processing_stacking_measure_noise_curve": ToolDecision(
+        "drop",
+        "Stacks parts of a target's frames for minutes and needs much disk space, so a person starts it"
+        " from a script.",
+    ),
     "docs_get": ToolDecision("keep"),
     "ui_run_tests": ToolDecision("keep"),
     "ui_diagnose_code": ToolDecision("keep"),

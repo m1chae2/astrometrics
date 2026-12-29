@@ -607,8 +607,8 @@ def _selection_to_match(selection: Any, kind: str, setting_text: str) -> Calibra
     Returns
     -------
     match : `CalibrationGroupMatch`
-        The count, the fallbacks and the problem. A blocking flag or an
-        empty choice gives a ``problem``.
+        The count, the files, the fallbacks and the problem. A blocking flag
+        or an empty choice gives a ``problem``.
     """
     count = len(selection.frames)
     blocking = list(selection.blocking_flags)
@@ -618,7 +618,10 @@ def _selection_to_match(selection: Any, kind: str, setting_text: str) -> Calibra
     elif count == 0:
         problem = f"no {kind} frames at {setting_text}"
     return CalibrationGroupMatch(
-        count=count, fallbacks=[] if problem else list(selection.flags), problem=problem
+        count=count,
+        fallbacks=[] if problem else list(selection.flags),
+        problem=problem,
+        files=list(selection.frames),
     )
 
 

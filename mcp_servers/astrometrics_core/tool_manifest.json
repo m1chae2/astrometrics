@@ -156,6 +156,13 @@
       "interim_block": "",
       "note": ""
     },
+    "processing_stacking_measure_noise_curve": {
+      "tool_class": "unclassified",
+      "category": "image-processing",
+      "disposition": "drop",
+      "interim_block": "",
+      "note": "Stacks parts of a target's frames for minutes and needs much disk space, so a person starts it from a script."
+    },
     "processing_stacking_record_sensor_noise": {
       "tool_class": "compute",
       "category": "image-processing",

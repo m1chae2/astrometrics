@@ -88,6 +88,7 @@ class Container:
         self.analysis_orchestrator = None
         self.job_repository = None
         self.job_service = None
+        self.job_watch = None
         self.maintenance_service = None
         self.target_review_rewarmer = None
         self.library_backup_service = None
@@ -300,6 +301,10 @@ class Container:
 
         self.astrometrics_service = AstrometricsService(self.socket_manager)
 
+        from backend.services.processing.job_watch import JobWatch
+
+        self.job_watch = JobWatch(self.astrometrics, self.astrometrics_service)
+
         # The queue is kept in the user's state folder, which is writable even
         # when the code folder is read-only.
         notification_path = os.path.join(str(self.config_service.get_state_path()), "notifications.json")
@@ -346,7 +351,7 @@ class Container:
             config_service=self.config_service,
             notification_service=self.notification_service,
             job_service=self.job_service,
-            astrometrics_service=self.astrometrics_service,
+            on_jobs_changed=self.job_watch.look,
             review_trigger=self.target_review_rewarmer.request,
         )
 
@@ -356,6 +361,7 @@ class Container:
             target_service=self.target_service,
             notification_service=self.notification_service,
             job_service=self.job_service,
+            on_jobs_changed=self.job_watch.look,
             astrometrics=self.astrometrics,
         )
 
@@ -483,6 +489,7 @@ class Container:
             job_service=self.job_service,
             wayfinder=self.wayfinder,
             quality_measurement_service=self.quality_measurement_service,
+            on_jobs_changed=self.job_watch.look,
         )
 
         from backend.services.infrastructure.system_status_service import SystemStatusService

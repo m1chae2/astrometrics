@@ -199,6 +199,16 @@ class AstrometricsService:
 
         self._broadcast_event("system_state_update", state_to_send)
 
+    def announce_job_ended(self, job: dict[str, Any]) -> None:
+        """Tell every app that a job ended. It is sent once for each job.
+
+        Parameters
+        ----------
+        job : `dict` [`str`, `Any`]
+            The job's full record, with how it ended.
+        """
+        self._broadcast_event("job:ended", job)
+
     def broadcast_library_changed(self, domain: str, reason: str) -> None:
         """Tell every app window that library data changed.
 
@@ -206,10 +216,10 @@ class AstrometricsService:
         ----------
         domain : `str`
             The kind of data: ``targets``, ``stars``, ``settings`` or
-            ``jobs`` (a job ended; any of the data may be new).
+            ``jobs`` (any of the data may be new).
         reason : `str`
             What changed it: the RPC method of the write, or a short name
-            such as ``job:ended``.
+            such as ``library:claimed``.
         """
         self._broadcast_event("library:changed", {"domain": domain, "reason": reason})
 

@@ -4,7 +4,7 @@
  * the Image Viewer. It reads the saved names (only the stars the detector found and a catalog named);
  * when there are none, `start` asks the backend to run astrometry on the stack as a job of the analysis
  * type (so the Analyze Target button shows it as running, and its Cancel button stops it). While the
- * job runs, the state is read again every two seconds for its progress. `useJobEndWatcher` follows the
+ * job runs, the state is read again for its progress as the app-wide list of running jobs changes. `useJobEndWatcher` follows the
  * job, and the names are read once more when it ends.
  */
 import { useCallback, useEffect, useState } from 'react';
@@ -18,10 +18,8 @@ import {
   type StackIdentificationState,
 } from '../../services/astronomyService';
 import { reportError } from '../../utils/reportError';
+import { useAstrometrics } from '../../context/AstrometricsContext';
 import { useJobEndWatcher } from './useJobEndWatcher';
-
-/** How often the state is read while a job is naming the stars, in milliseconds. */
-const RUNNING_POLL_MS = 2000;
 
 /** The shared empty list, so an unchanged answer gives an unchanged `objects`. */
 const NO_OBJECTS: AstrometryOverlayObject[] = [];
@@ -141,10 +139,16 @@ export function useStackIdentification(
     queryKey,
     queryFn: () => fetchStackIdentification(targetId as string, stackPath as string, onStack),
     enabled: Boolean(targetId && stackPath) && enabled,
-    refetchInterval: (current) => (current.state.data?.running || jobId ? RUNNING_POLL_MS : false),
     staleTime: 10_000,
   });
   const state = query.data;
+
+  // The progress is read again as the app-wide list of running jobs changes.
+  const { activeJobs } = useAstrometrics();
+  const isFollowing = Boolean(state?.running) || jobId !== null;
+  useEffect(() => {
+    if (isFollowing) void queryClient.invalidateQueries({ queryKey: ['stackIdentification', targetId, stackPath] });
+  }, [activeJobs, isFollowing, targetId, stackPath, queryClient]);
 
   // When the job ends, read the names once more and stop following it.
   useJobEndWatcher(jobId, () => {

@@ -22,7 +22,6 @@ vi.mock('../../common/services/imaging/stackReviewService', () => ({ fetchJob: v
 vi.mock('../../common/services/imaging/processingService', () => ({
     processTarget: vi.fn(async () => { throw refusal; }),
     cancelProcessing: vi.fn(),
-    fetchAllProcesses: vi.fn(),
     fetchJobs: vi.fn(async () => []),
     fetchJobLogTail: vi.fn(async () => []),
     streamJobLog: vi.fn(async () => vi.fn()),

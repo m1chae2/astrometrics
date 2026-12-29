@@ -27,7 +27,6 @@ vi.mock('../common/context/AstrometricsContext', () => ({
 vi.mock('../common/services/imaging/processingService', () => ({
     processTarget: vi.fn(),
     cancelProcessing: vi.fn(),
-    fetchAllProcesses: vi.fn(),
     fetchJobs: vi.fn().mockResolvedValue([]),
     fetchJobLogTail: vi.fn().mockResolvedValue([]),
     streamJobLog: vi.fn(),

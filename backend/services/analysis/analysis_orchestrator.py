@@ -39,6 +39,7 @@ from backend.services.data.stack_kinds import (
 from backend.services.infrastructure.base_service import BaseBackgroundService
 from backend.services.processing.equipment_choice import stack_for_equipment
 from backend.services.processing.job_kinds import STACK_IDENTIFICATION_LOG_PREFIX, is_identification_job
+from backend.services.rpc_protocol import with_python_names
 
 if TYPE_CHECKING:
     from backend.services.data.stellar_service import StellarService
@@ -524,8 +525,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
         notification_service: NotificationService | None = None,
         job_service: JobService | None = None,
         astrometrics: Astrometrics | None = None,
+        on_jobs_changed: Callable[[], None] | None = None,
     ) -> None:
-        super().__init__(job_service=job_service)
+        super().__init__(job_service=job_service, on_jobs_changed=on_jobs_changed)
         self._config_service = config_service
         self._stellar_service = stellar_service
         self._target_service = target_service
@@ -915,7 +917,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
                     # (see `_store_job_result`), so it survives a restart.
                     stored_result = (job.output_metrics or {}).get("result")
                     if isinstance(stored_result, dict):
-                        return stored_result
+                        return with_python_names(stored_result)
                     return {"status": "finished", "job_id": job.id}
                 elif job.status == "failed":
                     return {"status": "failed", "job_id": job.id, "error": job.message}

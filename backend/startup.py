@@ -62,10 +62,6 @@ program started shows in the app within this time.
 """
 
 
-#: The ids of the jobs `publish_running_jobs` saw running last time.
-_running_job_ids: set[str] = set()
-
-
 def check_library_claim(on_claimed: Callable[[], None] | None = None) -> None:
     """Tell the app who holds the library, and take the claim when it is free.
 
@@ -120,32 +116,9 @@ def _become_library_writer(on_claimed: Callable[[], None] | None) -> None:
 
 
 def publish_running_jobs() -> None:
-    """Send the app the jobs that are running now, read from the job list.
-
-    The job list is one table that every program shares: this backend, the
-    MCP servers and console scripts all record their jobs in it. The app
-    learns that a job started or ended from the ``processing`` part of the
-    ``system_state_update`` event. A backend service updates that part when
-    it starts or ends one of its own jobs, but a job recorded by another
-    path (a library call that records its own job, another program) would
-    not reach it. Reading the table here covers every job. The event goes
-    out only when the running jobs changed.
-    """
-    if not container.initialized or container.job_service is None or container.astrometrics_service is None:
-        return
-    running = container.job_service.get_active_jobs()
-    # A job that was running and is not now has ended, and what it wrote
-    # (stacks, quality rows, star names, calibration) is new to every screen.
-    # This covers the jobs of other programs too.
-    running_ids = {str(job.id) for job in running}
-    ended = _running_job_ids - running_ids
-    _running_job_ids.clear()
-    _running_job_ids.update(running_ids)
-    if ended:
-        container.astrometrics_service.broadcast_library_changed("jobs", "job:ended")
-    container.astrometrics_service.update_processing_jobs([
-        {"target_id": job.target_id, "job_id": job.id, "status": job.status} for job in running
-    ])
+    """Tell the apps which jobs run and which ended (`JobWatch`)."""
+    if container.initialized and container.job_watch is not None:
+        container.job_watch.look()
 
 
 def _log_session_failure(read: asyncio.Task) -> None:

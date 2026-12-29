@@ -12,6 +12,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const callBackendMock = vi.fn();
+const NO_JOBS: never[] = [];
+vi.mock('../../common/context/AstrometricsContext', () => ({ useAstrometrics: () => ({ activeJobs: NO_JOBS }) }));
 vi.mock('../../common/services/backendApi', () => ({ callBackend: (...args: unknown[]) => callBackendMock(...args) }));
 vi.mock('../../common/services/imaging/stackReviewService', () => ({ fetchJob: async () => ({ id: 'j1', status: 'started' }) }));
 vi.mock('../../common/components/SwitchDisplayButton', () => ({ SwitchDisplayButton: () => null }));

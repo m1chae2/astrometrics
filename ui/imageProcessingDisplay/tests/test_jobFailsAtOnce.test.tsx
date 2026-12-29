@@ -23,7 +23,6 @@ vi.mock('../../common/services/imaging/processingService', () => ({
     analyzeTarget: vi.fn(async () => ({ job_id: 'job-1' })),
     fetchAnalysisResults: vi.fn(async () => null),
     cancelProcessing: vi.fn(),
-    fetchAllProcesses: vi.fn(),
     fetchJobs: vi.fn(async () => []),
     fetchJobLogTail: vi.fn(async () => []),
     streamJobLog: vi.fn(async () => vi.fn()),

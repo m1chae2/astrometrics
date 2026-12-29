@@ -9,6 +9,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AstrometryOverlayObject, StackIdentificationState } from '../../services/astronomyService';
 
 const fetchStackIdentification = vi.fn();
+const NO_JOBS: never[] = [];
+vi.mock('../../context/AstrometricsContext', () => ({ useAstrometrics: () => ({ activeJobs: NO_JOBS }) }));
 vi.mock('../../services/astronomyService', () => ({
   fetchStackIdentification: (...args: unknown[]) => fetchStackIdentification(...args),
   startStackIdentification: vi.fn(),

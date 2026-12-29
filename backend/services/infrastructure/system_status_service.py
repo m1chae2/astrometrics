@@ -69,16 +69,6 @@ class TelescopePulse(BaseModel):
     frame_copy: FrameCopyPulse | None = Field(default=None)
 
 
-class ProcessingJobPulse(BaseModel):
-    """Lightweight snapshot of a single background processing job."""
-
-    target_id: str
-    job_id: str
-    status: str
-
-    # Future: Add camera, safety, storage status here
-
-
 class SystemStatusService:
     """Service responsible for aggregating system-wide status."""
 

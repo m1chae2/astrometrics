@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOnValueChange } from './useOnValueChange';
-import { JOB_END_POLL_INTERVAL_MS, useJobEndWatcher, type JobLookup } from '../../common/fitsViewer/hooks/useJobEndWatcher';
+import { useJobEndWatcher, type JobLookup } from '../../common/fitsViewer/hooks/useJobEndWatcher';
 import { fetchJobs } from '../../common/services/imaging/processingService';
 import type { ProcessingJob, StackReviewStart } from '../../common/types/backendTypes';
 
@@ -31,6 +31,9 @@ export interface ReviewJobOptions<T> {
     /** Reads the result out of a finished job. */
     readResult: (job: ProcessingJob) => T | null;
 }
+
+/** How far before the click a job may be recorded and still be its job, in milliseconds. */
+const CLOCK_SLACK_MS = 2000;
 
 const IDLE = { phase: 'idle', result: null, message: null } as const;
 
@@ -62,7 +65,7 @@ export function useReviewJob<T>(options: ReviewJobOptions<T>) {
             const jobs = await fetchJobs(optionsRef.current.targetId, optionsRef.current.jobType);
             return jobs.find((candidate) => {
                 const created = candidate.created_at ? Date.parse(candidate.created_at) : NaN;
-                return !Number.isNaN(created) && created >= watch.startedAt - JOB_END_POLL_INTERVAL_MS;
+                return !Number.isNaN(created) && created >= watch.startedAt - CLOCK_SLACK_MS;
             });
         };
     }, [watch]);

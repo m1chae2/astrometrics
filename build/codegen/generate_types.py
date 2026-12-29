@@ -128,7 +128,6 @@ from backend.services.data.target_transfer import SetAsideFrameTransfer, TargetT
 from backend.services.infrastructure.system_status_service import (
     FrameCopyPulse,
     IndiStatus,
-    ProcessingJobPulse,
     SystemAlert,
     SystemHealth,
     TelescopePulse,
@@ -870,7 +869,6 @@ def render_types() -> str:
         generate_interface(FrameStatusReport, "FrameStatusReport"),
         generate_interface(TelescopePulse, "TelescopePulse"),
         generate_interface(GuidingVerdict, "GuidingVerdict"),
-        generate_interface(ProcessingJobPulse, "ProcessingJobPulse"),
         generate_interface(SystemAlert, "SystemAlert"),
         generate_interface(SessionExposure, "SessionExposure"),
         generate_interface(SessionActions, "SessionActions"),

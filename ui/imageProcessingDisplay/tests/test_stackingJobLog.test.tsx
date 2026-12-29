@@ -20,7 +20,6 @@ const olderJob = { id: 'older', job_type: 'stacking', status: 'completed' };
 vi.mock('../../common/services/imaging/processingService', () => ({
     processTarget: vi.fn(() => new Promise((resolve) => { resolveStart = resolve; })),
     cancelProcessing: vi.fn(),
-    fetchAllProcesses: vi.fn(),
     fetchJobs: vi.fn(async () => [oldJob, olderJob]),
     fetchJobLogTail: vi.fn(async (jobId: string) => [`${jobId} line`]),
     streamJobLog: vi.fn(async (jobId: string, onChunk: LineHandler) => {

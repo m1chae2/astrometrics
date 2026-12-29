@@ -6,19 +6,12 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef, ReactNode } from 'react';
 import { socketClient } from '../utils/socketClient';
-import { SystemHealth, TelescopePulse, ProcessingJobPulse, ProcessingJob, SystemAlert } from '../types/backendTypes';
+import { UI_EVENTS, SystemHealth, TelescopePulse, ProcessingJob, SystemAlert } from '../types/backendTypes';
 import { getSystemConfig } from '../services/systemService';
 import { emit as emitEvent } from '../utils/eventBus';
-import { endedJobTargets } from '../utils/endedJobTargets';
 import { useObservingSession, type ObservingSession } from '../hooks/useObservingSession';
-import { fetchAllProcesses } from '../services/imaging/processingService';
-import type { JobKind } from '../services/imaging/jobRecords';
-
-/** Job statuses that still count as "in progress" (mirrors JobService.get_active_jobs on the backend). */
-const ACTIVE_JOB_STATUSES = new Set(['started', 'running']);
-
-/** How often to poll for job progress while at least one job is active. */
-const JOB_PROGRESS_POLL_MS = 2000;
+import { announceJobEnded } from '../services/imaging/followJob';
+import { toProcessingJob, type JobKind } from '../services/imaging/jobRecords';
 
 /**
  * Deep-equality check for plain JSON-shaped telemetry payloads (arrays and
@@ -51,8 +44,6 @@ const defaultLibraryClaimStatus: LibraryClaimStatus = { readOnly: false, holderP
 export interface AstrometricsContextValue {
     /** Telecope pulse status */
     telescope: TelescopePulse;
-    /** Background processing jobs queue pulse */
-    processing: ProcessingJobPulse[];
     /**
      * Full detail (including progress) for jobs currently active anywhere in
      * the app, shared so feature hooks (stacking, analysis, ...) can read
@@ -109,7 +100,6 @@ interface AstrometricsProviderProps {
 
 export const AstrometricsProvider: React.FC<AstrometricsProviderProps> = ({ children }) => {
     const [telescope, setTelescope] = useState<TelescopePulse>(defaultTelescopeState);
-    const [processing, setProcessing] = useState<ProcessingJobPulse[]>([]);
     const [activeJobs, setActiveJobs] = useState<(ProcessingJob & JobKind)[]>([]);
     const [health, setHealth] = useState<SystemHealth>(defaultHealthState);
     const [library, setLibrary] = useState<LibraryClaimStatus>(defaultLibraryClaimStatus);
@@ -138,8 +128,15 @@ export const AstrometricsProvider: React.FC<AstrometricsProviderProps> = ({ chil
         window.addEventListener('astrometrics:configChange', handleConfigChange);
 
         // Handle WebSocket connection states
-        const onConnected = () => setConnected(true);
+        let hasLostConnection = false;
+        const onConnected = () => {
+            setConnected(true);
+            // A job may have ended meanwhile, and its message is not sent again.
+            if (hasLostConnection) emitEvent('targetsUpdated', {});
+            hasLostConnection = false;
+        };
         const onDisconnected = () => {
+            hasLostConnection = true;
             setConnected(false);
             setHasSystemState(false);
         };
@@ -156,6 +153,12 @@ export const AstrometricsProvider: React.FC<AstrometricsProviderProps> = ({ chil
 
         // Listen for unified backend telemetry updates
         const onAction = (action: string, payload: any) => {
+            if (action === UI_EVENTS['job:ended'] && payload) {
+                // The one message that a job is over. An open view of its target reads its data again.
+                announceJobEnded(payload);
+                if (payload.target_id) emitEvent('targetsUpdated', { id: payload.target_id });
+                return;
+            }
             if (action === 'system_state_update' && payload) {
                 setHasSystemState(true);
                 // The backend rebroadcasts the whole state every tick regardless of
@@ -166,7 +169,8 @@ export const AstrometricsProvider: React.FC<AstrometricsProviderProps> = ({ chil
                     setTelescope((prev) => (isEqualPulse(prev, payload.telescope) ? prev : payload.telescope));
                 }
                 if (payload.processing) {
-                    setProcessing((prev) => (isEqualPulse(prev, payload.processing) ? prev : payload.processing));
+                    const jobs = payload.processing.map(toProcessingJob);
+                    setActiveJobs((prev) => (isEqualPulse(prev, jobs) ? prev : jobs));
                 }
                 if (payload.library) {
                     setLibrary((prev) => (isEqualPulse(prev, payload.library) ? prev : payload.library));
@@ -194,73 +198,26 @@ export const AstrometricsProvider: React.FC<AstrometricsProviderProps> = ({ chil
         // exhaustive-deps rule without altering subscription behaviour.
     }, [refetchConfig]);
 
-    // A job that ends leaves the list of running jobs. Tell the screens its target changed
-    // (`targetsUpdated`), so an open view of that target reads its data again. This also covers
-    // a job started outside the app, such as by an AI tool.
-    const previousProcessingRef = useRef<ProcessingJobPulse[]>([]);
+    // The taskbar or dock shows how far the running jobs are.
     useEffect(() => {
-        const ended = endedJobTargets(previousProcessingRef.current, processing);
-        previousProcessingRef.current = processing;
-        for (const targetId of ended) emitEvent('targetsUpdated', { id: targetId });
-    }, [processing]);
-
-    // Every pipeline (stacking, astrometry, photometry, spectroscopy, asteroid
-    // detection, ingestion, ...) registers through the same job service, whose
-    // pulses land here. This is the ONLY poll for full job detail (including
-    // progress) anywhere in the app: it drives the OS taskbar/dock progress
-    // indicator directly, and feature hooks read `activeJobs` from context
-    // instead of each running their own competing poll against the same data.
-    const activeJobIds = useMemo(
-        () => processing
-            .filter((job) => ACTIVE_JOB_STATUSES.has(job.status))
-            .map((job) => job.job_id)
-            .sort()
-            .join(','),
-        [processing]
-    );
-
-    useEffect(() => {
-        if (!activeJobIds) {
-            setActiveJobs((prev) => (prev.length === 0 ? prev : []));
-            window.astrometrics?.app?.setProgress(0, 'none');
+        const app = window.astrometrics?.app;
+        if (activeJobs.length === 0) {
+            app?.setProgress(0, 'none');
             return;
         }
-
-        let cancelled = false;
-
-        const updateActiveJobs = async () => {
-            const jobs = await fetchAllProcesses();
-            if (cancelled) return;
-
-            setActiveJobs((prev) => (isEqualPulse(prev, jobs) ? prev : jobs));
-            if (jobs.length === 0) return;
-
-            const fractions = jobs
-                .filter((job) => typeof job.progress_total === 'number' && job.progress_total > 0)
-                .map((job) => Math.min(1, Math.max(0, (job.progress_current ?? 0) / (job.progress_total as number))));
-
-            if (fractions.length === 0) {
-                // Jobs are active but haven't reported a progress fraction yet.
-                window.astrometrics?.app?.setProgress(1, 'indeterminate');
-                return;
-            }
-
-            const averageFraction = fractions.reduce((sum, fraction) => sum + fraction, 0) / fractions.length;
-            window.astrometrics?.app?.setProgress(averageFraction, 'normal');
-        };
-
-        updateActiveJobs();
-        const interval = setInterval(updateActiveJobs, JOB_PROGRESS_POLL_MS);
-
-        return () => {
-            cancelled = true;
-            clearInterval(interval);
-        };
-    }, [activeJobIds]);
+        const fractions = activeJobs
+            .filter((job) => typeof job.progress_total === 'number' && job.progress_total > 0)
+            .map((job) => Math.min(1, Math.max(0, (job.progress_current ?? 0) / (job.progress_total as number))));
+        if (fractions.length === 0) {
+            // Jobs are active but haven't reported a progress fraction yet.
+            app?.setProgress(1, 'indeterminate');
+            return;
+        }
+        app?.setProgress(fractions.reduce((sum, fraction) => sum + fraction, 0) / fractions.length, 'normal');
+    }, [activeJobs]);
 
     const value: AstrometricsContextValue = useMemo(() => ({
         telescope,
-        processing,
         activeJobs,
         health,
         library,
@@ -270,7 +227,7 @@ export const AstrometricsProvider: React.FC<AstrometricsProviderProps> = ({ chil
         hasSystemState,
         config,
         refetchConfig,
-    }), [telescope, processing, activeJobs, health, library, alerts, connected, session, hasSystemState, config,
+    }), [telescope, activeJobs, health, library, alerts, connected, session, hasSystemState, config,
         refetchConfig]);
 
     return (

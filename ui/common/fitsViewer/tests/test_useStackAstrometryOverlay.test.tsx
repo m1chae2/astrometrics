@@ -11,6 +11,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStackAstrometryOverlay } from '../hooks/useStackAstrometryOverlay';
 
 const callBackendMock = vi.fn();
+const NO_JOBS: never[] = [];
+vi.mock('../../context/AstrometricsContext', () => ({ useAstrometrics: () => ({ activeJobs: NO_JOBS }) }));
 vi.mock('../../services/backendApi', () => ({
   callBackend: async (...args: unknown[]) => callBackendMock(...args),
 }));

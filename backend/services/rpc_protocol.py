@@ -7,6 +7,7 @@ here: the app's CORS middleware decides them.
 
 import json
 import logging
+import re
 from typing import Any
 
 from fastapi.responses import JSONResponse
@@ -34,6 +35,33 @@ class RPCMethodNotFoundError(NotFoundError):
     `NotFoundError`, so a caller outside the router, such as the MCP proxy,
     reports it as ``not_found``.
     """
+
+
+def with_python_names(value: Any) -> Any:
+    """Give a result stored by an older version the names used now.
+
+    Results stored before December 2026 name a field like ``targetId``.
+
+    Parameters
+    ----------
+    value : `Any`
+        The stored result.
+
+    Returns
+    -------
+    value : `Any`
+        The same data, with a field named like ``target_id``.
+    """
+    if isinstance(value, dict):
+        return {
+            re.sub(r"(?<=[a-z0-9])([A-Z])", lambda part: f"_{part[1].lower()}", key)
+            if re.fullmatch(r"[a-z]+[A-Za-z0-9]*", key)
+            else key: with_python_names(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [with_python_names(item) for item in value]
+    return value
 
 
 def serialize_rpc_result(obj: Any) -> Any:

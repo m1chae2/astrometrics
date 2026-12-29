@@ -7,7 +7,9 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStackingJob } from '../hooks/useStackingJob';
 import { useViewerState } from '../hooks/useViewerState';
-import { resetAnnouncedStackJobs } from '../utils/announceFinishedStack';
+import { announceJobEnded } from '../../common/services/imaging/followJob';
+import { announceFinishedStack } from '../utils/announceFinishedStack';
+import type { JobSummary, ProcessingJob } from '../../common/types/backendTypes';
 import { on } from '../../common/utils/eventBus';
 import { createQueryClientTestWrapper } from '../../tests/queryClientTestWrapper';
 
@@ -29,7 +31,6 @@ vi.mock('../../common/services/imaging/imageService', () => ({
 vi.mock('../../common/services/imaging/processingService', () => ({
     processTarget: vi.fn(async () => ({ job_id: 'job-1' })),
     cancelProcessing: vi.fn(),
-    fetchAllProcesses: vi.fn(),
     fetchJobs: vi.fn(async () => []),
     fetchJobLogTail: vi.fn(async () => []),
     streamJobLog: vi.fn(async () => vi.fn()),
@@ -51,56 +52,60 @@ vi.mock('../../common/context/AstrometricsContext', () => ({
     useAstrometrics: () => ({ activeJobs: [] }),
 }));
 
-const jobWith = (status: string) => ({ id: 'job-1', target_id: 'M 81', job_type: 'stacking', status });
+const jobWith = (status: string, target = 'M 81') =>
+    ({ id: 'job-1', target_id: target, job_type: 'stacking', status }) as unknown as JobSummary & ProcessingJob;
 
 describe('a stacking job that ends', () => {
     let remade: unknown[];
-    let updated: unknown[];
 
     beforeEach(() => {
-        resetAnnouncedStackJobs();
         remade = [];
-        updated = [];
         on('stackPictureRemade', (payload) => remade.push(payload));
-        on('targetsUpdated', (payload) => updated.push(payload));
         callBackendMock.mockReset();
+        invalidateStable.mockReset();
         fetchTargetFilesMock.mockReset();
         fetchTargetFilesMock.mockResolvedValue({ stacks: [{ stacked_image: '/s/M_81_Stacked.fits' }] });
     });
 
-    /** A completed job announces its stack once. */
-    it('announces the stack path once when the job completed', async () => {
-        fetchJobMock.mockResolvedValue(jobWith('completed'));
-        const { result } = renderHook(() => useStackingJob('M 81', true, false), { wrapper: createQueryClientTestWrapper().wrapper });
-        await act(async () => { await result.current.startProcessing(); });
+    /** Whoever started the job. */
+    it('makes the viewers read the stack again when the job completed', async () => {
+        renderHook(() => useStackingJob('M 81', true, false), { wrapper: createQueryClientTestWrapper().wrapper });
+        act(() => announceJobEnded(jobWith('completed')));
         await waitFor(() => expect(remade).toHaveLength(1));
         expect(remade[0]).toEqual({ targetId: 'M 81', stackPath: '/s/M_81_Stacked.fits' });
-        expect(updated).toHaveLength(1);
+        expect(invalidateStable).toHaveBeenCalledWith('frames', ['M 81']);
     });
 
-    /** A failed job announces nothing. */
-    it('announces nothing when the job failed', async () => {
-        fetchJobMock.mockResolvedValue(jobWith('failed'));
+    /** Neither made a new stack of the target on screen. */
+    it('does nothing for a failed job or another target', async () => {
+        renderHook(() => useStackingJob('M 81', true, false), { wrapper: createQueryClientTestWrapper().wrapper });
+        await act(async () => {
+            announceJobEnded(jobWith('failed'));
+            announceJobEnded(jobWith('completed', 'M 13'));
+        });
+        expect(remade).toHaveLength(0);
+    });
+
+    /** It can end before the app knows its id, so its record is read once. */
+    it('leaves the busy state when the job it started is over already', async () => {
+        fetchJobMock.mockResolvedValue({ ...jobWith('failed'), message: 'No frames.' });
         const { result } = renderHook(() => useStackingJob('M 81', true, false), { wrapper: createQueryClientTestWrapper().wrapper });
         await act(async () => { await result.current.startProcessing(); });
         await waitFor(() => expect(result.current.isProcessing).toBe(false));
-        expect(remade).toHaveLength(0);
-        expect(updated).toHaveLength(0);
+        expect(result.current.processingError).toBe('No frames.');
     });
 });
 
 describe('a viewer showing the restacked file', () => {
     /** The announcement makes the viewer fetch the same path again. */
     it('reads the stack again when the job is announced', async () => {
-        resetAnnouncedStackJobs();
         fetchTargetFilesMock.mockResolvedValue({ stacks: [{ stacked_image: '/s/M_81_Stacked.fits' }] });
         fetchJobMock.mockResolvedValue(jobWith('completed'));
         fetchImageByPathMock.mockResolvedValue({ image_data: 'data:image/jpeg;base64,AAAA', min: 0, max: 1 });
         const { result } = renderHook(() => useViewerState('M 81', [], '/s/M_81_Stacked.fits'));
         await waitFor(() => expect(result.current.imageUrl).toBe('data:image/jpeg;base64,AAAA'));
         fetchImageByPathMock.mockResolvedValue({ image_data: 'data:image/jpeg;base64,BBBB', min: 0, max: 1 });
-        const { announceFinishedStack } = await import('../utils/announceFinishedStack');
-        await act(async () => { await announceFinishedStack('M 81', 'job-1'); });
+        await act(async () => { await announceFinishedStack(jobWith('completed')); });
         await waitFor(() => expect(result.current.imageUrl).toBe('data:image/jpeg;base64,BBBB'));
     });
 });

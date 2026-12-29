@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Any
 from astrometricslib.jobs import current_process_identity, process_is_alive
 
 if TYPE_CHECKING:
-    from backend.services.infrastructure.astrometrics_service import AstrometricsService
     from backend.services.processing.job_service import JobService
 
 logger = logging.getLogger(__name__)
@@ -28,7 +27,7 @@ class BaseBackgroundService:
         self,
         max_workers: int | None = None,
         job_service: JobService | None = None,
-        astrometrics_service: AstrometricsService | None = None,
+        on_jobs_changed: Callable[[], None] | None = None,
     ) -> None:
         self._executor = ThreadPoolExecutor(max_workers=max_workers or os.cpu_count() or 4)
         # Unified job tracking: {job_id: {"future": Future, "type": str,
@@ -36,16 +35,12 @@ class BaseBackgroundService:
         self._jobs: dict[str, dict[str, Any]] = {}
         self._lock = threading.Lock()
         self._job_service = job_service
-        self._astrometrics_service = astrometrics_service
+        self._on_jobs_changed = on_jobs_changed
 
-    def _update_central_processing_jobs(self) -> None:
-        """Update high-level interfaceservice with active jobs."""
-        if self._astrometrics_service and self._job_service:
-            active = self._job_service.get_active_jobs()
-            jobs_payload = []
-            for j in active:
-                jobs_payload.append({"target_id": j.target_id, "job_id": j.id, "status": j.status})
-            self._astrometrics_service.update_processing_jobs(jobs_payload)
+    def _tell_jobs_changed(self) -> None:
+        """Have the job list read now, not at the next look (`JobWatch`)."""
+        if self._on_jobs_changed is not None:
+            self._on_jobs_changed()
 
     def _submit_job(
         self,
@@ -103,7 +98,7 @@ class BaseBackgroundService:
                 # A job the user cancelled stays cancelled.
                 if not self._was_cancelled(jid):
                     self._job_service.update_job(jid, status=status, progress=100.0)
-                self._update_central_processing_jobs()
+                self._tell_jobs_changed()
                 return result
             except Exception as e:
                 import traceback
@@ -115,7 +110,7 @@ class BaseBackgroundService:
                 if log_file_path and os.path.exists(log_file_path):
                     with open(log_file_path, "a") as f:
                         f.write(f"\nFATAL ERROR: {error_msg}\n")
-                self._update_central_processing_jobs()
+                self._tell_jobs_changed()
                 raise
 
         future = self._executor.submit(job_wrapper, job_id, target_id, *args, **kwargs)
@@ -128,7 +123,7 @@ class BaseBackgroundService:
                 "log_file": log_file_path,
             }
 
-        self._update_central_processing_jobs()
+        self._tell_jobs_changed()
         return job_id
 
     def _was_cancelled(self, job_id: str) -> bool:

@@ -1,8 +1,8 @@
 /**
  * @fileoverview What the app does when the backend sends `library:changed`.
  *
- * The backend sends it after a write through its RPC methods (a target or star edit, a setting) and
- * when a job ends (its own or another program's), so the screens showing that data read it again.
+ * The backend sends it after a write through its RPC methods (a target or star edit, a setting), so the
+ * screens showing that data read it again. A job that ended counts as a change of any data.
  * The payload names the kind of data (`domain`). This module lists which cached reads each kind
  * makes old; `App.tsx` calls `handleLibraryChanged` for the event.
  */
@@ -15,9 +15,9 @@ import { bumpCatalogVersion } from './catalogVersionStore';
 
 /** The payload of the `library:changed` event. */
 export interface LibraryChangedPayload {
-    /** The kind of data: `targets`, `stars`, `settings` or `jobs` (a job ended, so any data may be new). */
+    /** The kind of data: `targets`, `stars`, `settings` or `jobs` (any data may be new). */
     domain?: string;
-    /** The RPC method of the write, or `job:ended`. */
+    /** The RPC method of the write, or a short name such as `library:claimed`. */
     reason?: string;
 }
 

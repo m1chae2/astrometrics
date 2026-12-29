@@ -152,7 +152,7 @@ def _parameter_defaults(job: Any) -> list[str]:
     return [str(notice) for notice in (job.output_metrics or {}).get(PARAMETER_DEFAULTS_KEY, [])]
 
 
-def _job_reply(job: Any, full: bool) -> dict[str, Any]:
+def job_reply(job: Any, full: bool) -> dict[str, Any]:
     """Shape one library job the way the job list shows it.
 
     Parameters
@@ -284,7 +284,7 @@ class JobHistoryService:
             count=len(page),
             offset=offset,
             truncated=page.next_offset is not None,
-            jobs=[_job_reply(job, full) for job in page],
+            jobs=[job_reply(job, full) for job in page],
             note=UNTRUSTED_TEXT_NOTE,
         )
 
@@ -307,9 +307,7 @@ class JobHistoryService:
         answer : `JobQueryResult`
             The job's summary plus the extra the detail asks for.
         """
-        answer = JobQueryResult(
-            detail=detail, job=_job_reply(job, detail == "full"), note=UNTRUSTED_TEXT_NOTE
-        )
+        answer = JobQueryResult(detail=detail, job=job_reply(job, detail == "full"), note=UNTRUSTED_TEXT_NOTE)
         if detail == "log_tail":
             log = self._astrometrics.jobs.get_log(job, limit=lines)
             answer.log_lines = [
@@ -350,7 +348,7 @@ class JobHistoryService:
             warnings.append(shown)
         return JobQueryResult(
             detail="warnings",
-            job=_job_reply(job, full=False),
+            job=job_reply(job, full=False),
             warnings=warnings,
             check_count=checks.total,
             checks_not_run_count=sum(1 for check in checks if check.outcome == "not_checked"),

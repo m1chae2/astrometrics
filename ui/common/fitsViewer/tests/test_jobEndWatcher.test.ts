@@ -4,9 +4,11 @@
  * final states the backend writes, and `useJobEndWatcher` follows a job by its id or by a finder
  * (for a job that has no id yet) and calls back once when it ends.
  */
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { isJobEnded } from '../utils/jobStatus';
+import { announceJobEnded } from '../../services/imaging/followJob';
+import { socketClient } from '../../utils/socketClient';
 import { useJobEndWatcher } from '../hooks/useJobEndWatcher';
 
 const fetchJobMock = vi.fn();
@@ -44,22 +46,38 @@ describe('useJobEndWatcher', () => {
         expect(onEnded.mock.calls[0][0].status).toBe('failed');
     });
 
-    /** A finder is used for a job with no id yet; nothing found yet means look again later. */
+    /** The backend's one message ends the watch; other jobs' ends do not. */
+    it('takes the end from the message, without asking again', async () => {
+        fetchJobMock.mockResolvedValue({ id: 'j1', status: 'started' });
+        const onEnded = vi.fn();
+        renderHook(() => useJobEndWatcher('j1', onEnded));
+        await act(async () => announceJobEnded({ id: 'j9', job_type: 'stacking', status: 'completed' } as never));
+        expect(onEnded).not.toHaveBeenCalled();
+        const ended = { id: 'j1', job_type: 'stacking', status: 'completed' } as never;
+        act(() => { announceJobEnded(ended); announceJobEnded(ended); });
+        expect(onEnded).toHaveBeenCalledTimes(1);
+        expect(fetchJobMock).toHaveBeenCalledTimes(1);
+    });
+
+    /** The message is lost while the connection is down. */
+    it('reads the job again when the connection is back', async () => {
+        fetchJobMock.mockResolvedValueOnce({ id: 'j1', status: 'started' }).mockResolvedValue({ id: 'j1', status: 'failed' });
+        const onEnded = vi.fn();
+        renderHook(() => useJobEndWatcher('j1', onEnded));
+        await act(async () => { (socketClient as unknown as { emit: (name: string) => void }).emit('connected'); });
+        await waitFor(() => expect(onEnded).toHaveBeenCalledTimes(1));
+    });
+
+    /** A finder is used for a job with no id yet; it looks again when a job ends. */
     it('follows a job found by a finder', async () => {
         const finder = vi.fn()
             .mockResolvedValueOnce(undefined)
             .mockResolvedValue({ id: 'j2', status: 'completed' });
         const onEnded = vi.fn();
-        vi.useFakeTimers({ shouldAdvanceTime: true });
-        try {
-            renderHook(() => useJobEndWatcher(finder, onEnded));
-            await vi.advanceTimersByTimeAsync(2100);
-            await waitFor(() => expect(onEnded).toHaveBeenCalledTimes(1));
-        } finally {
-            vi.useRealTimers();
-        }
+        renderHook(() => useJobEndWatcher(finder, onEnded));
+        await act(async () => announceJobEnded({ id: 'j2', job_type: 'preview', status: 'completed' } as never));
+        await waitFor(() => expect(onEnded).toHaveBeenCalledTimes(1));
         expect(fetchJobMock).not.toHaveBeenCalled();
-        expect(finder).toHaveBeenCalledTimes(2);
     });
 
     /** Nothing to watch reads nothing. */

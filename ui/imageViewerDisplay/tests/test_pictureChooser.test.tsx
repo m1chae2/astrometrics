@@ -11,6 +11,8 @@ import { cleanup, fireEvent, render as renderBare, screen, within } from '@testi
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 let measurePathFinder: (() => Promise<string | null>) | undefined;
+const NO_JOBS: never[] = [];
+vi.mock('../../common/context/AstrometricsContext', () => ({ useAstrometrics: () => ({ activeJobs: NO_JOBS }) }));
 vi.mock('../../common/fitsViewer/FitsViewerManager', () => ({
   FitsViewerManager: (props: { resolveMeasurePath?: () => Promise<string | null> }) => {
     measurePathFinder = props.resolveMeasurePath;

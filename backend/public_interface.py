@@ -404,15 +404,21 @@ UI_EVENTS: tuple[UiEvent, ...] = (
     ),
     UiEvent(
         "library:changed",
-        "Library data changed: a write through the backend (a target, star or setting edit), or a job "
-        "ended. The payload is {domain, reason}. The domain is targets, stars, "
-        "settings or jobs (a job ended, so any data may be new); the reason is the RPC method or "
-        "job:ended. The views showing that data read it again.",
+        "Library data changed through a write of the backend, such as a target, star or setting edit. The "
+        "payload is {domain, reason}. The domain is targets, stars, settings or jobs (any data may be "
+        "new); the reason is the RPC method, or library:claimed. The views showing that data read it again.",
+    ),
+    UiEvent(
+        "job:ended",
+        "A job ended, whichever program ran it. It is sent once for each job, and nothing else tells of "
+        "it. The payload is the job's full record, as jobs:query gives it. Any library data may be new, "
+        "above all that of the job's target.",
     ),
     UiEvent(
         "system_state_update",
         "The mount, processing jobs, health status, library claim, alerts or observing session changed. "
-        "The session part is what sequencer:status answers. The library part "
+        "The processing part lists the running jobs, as "
+        "jobs:query gives them. The session part is what sequencer:status answers. The library part "
         "says whether another program holds the library (the backend can then only read) and who. "
         "The alerts part lists {id, kind, message, since} for what the user must act on now. It is null "
         "until the telescope was read once after a start of the backend; the apps then change nothing.",

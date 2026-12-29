@@ -16,11 +16,13 @@
  */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { followJob } from '../services/imaging/followJob';
 import { fetchIngestStatus } from '../services/imaging/ingestionService';
 import { createTarget, fetchTargetObject } from '../services/targetService';
 import { emit as emitEvent } from '../utils/eventBus';
 import { reportError } from '../utils/reportError';
 import { emitToast } from '../utils/emitToast';
+import { useAstrometrics } from './AstrometricsContext';
 import { useTargetContext } from './TargetContext';
 import { invalidateTargetReads } from '../queries/targetReadQueryKeys';
 
@@ -30,9 +32,6 @@ export const OBSERVATORY_INGESTION_CHANNEL = 'observatory';
 export const CALIBRATION_INGESTION_CHANNEL = 'calibration';
 /** The name that stands for dark, bias and flat frames in place of a target, in lower case. */
 const CALIBRATION_TARGET_NAME = 'calibration';
-
-/** How often a running download is checked, in milliseconds. */
-const INGESTION_POLL_INTERVAL_MS = 1000;
 
 /** What the app knows about one download. */
 export interface IngestionJob {
@@ -71,7 +70,7 @@ interface IngestionJobsContextValue {
 const IngestionJobsContext = createContext<IngestionJobsContextValue | undefined>(undefined);
 
 /** Tells whether a status means the job is over. */
-const isFinished = (status: string): boolean => status === 'completed' || status === 'failed';
+const isFinished = (status: string): boolean => ['completed', 'failed', 'cancelled'].includes(status);
 
 /**
  * Provider that follows every frame download and finishes it.
@@ -94,19 +93,12 @@ export const IngestionJobsProvider: React.FC<{ children: React.ReactNode }> = ({
         selectedTargetRef.current = selectedTarget ?? '';
     });
     const selectionAtStartRef = useRef<Map<string, string>>(new Map());
-    /** Job ids that already failed or logged a polling problem, so each is reported once. */
-    const failedJobIds = useRef<Set<string>>(new Set());
-    const pollingWarnedJobIds = useRef<Set<string>>(new Set());
-
     // Keep the newest target actions in a ref so the finish step below always
     // uses the current ones without restarting the polling.
     const targetActionsRef = useRef({ setSelectedTarget, setPendingTarget });
     useEffect(() => {
         targetActionsRef.current = { setSelectedTarget, setPendingTarget };
     });
-    /** Job ids whose finish step already ran, so each runs once. */
-    const finishedJobIds = useRef<Set<string>>(new Set());
-
     const trackJob = useCallback((channel: string, jobId: string, targetName: string, status = 'running') => {
         selectionAtStartRef.current.set(jobId, selectedTargetRef.current);
         setJobs((previous) => ({
@@ -194,55 +186,51 @@ export const IngestionJobsProvider: React.FC<{ children: React.ReactNode }> = ({
         [queryClient]
     );
 
-    // Check every running download once a second, whichever display is shown.
+    /** Reads the progress and the log of a download. */
+    const readProgress = useCallback(async (channel: string, jobId: string) => {
+        try {
+            const { progress, logs } = await fetchIngestStatus(jobId);
+            setJobs((previous) => {
+                const current = previous[channel];
+                // The channel was reset or restarted while we waited.
+                if (!current || current.jobId !== jobId) return previous;
+                return { ...previous, [channel]: { ...current, progress, logs: logs || [] } };
+            });
+        } catch (error) {
+            // A short network blip is normal, and the next change of the job reads again.
+            console.debug('Download progress not read', error);
+        }
+    }, []);
+
+    // The app-wide list of running jobs changes as a download gets on.
+    const { activeJobs } = useAstrometrics();
+    useEffect(() => {
+        for (const [channel, job] of Object.entries(jobsRef.current)) {
+            if (activeJobs.some((active) => active.id === job.jobId)) void readProgress(channel, job.jobId as string);
+        }
+    }, [activeJobs, readProgress]);
+
+    // Follow every download to its end, whichever display is shown.
     const activeSignature = Object.entries(jobs)
         .filter(([, job]) => job.jobId && !isFinished(job.status))
         .map(([channel, job]) => `${channel}:${job.jobId}`)
         .join('|');
     useEffect(() => {
-        if (!activeSignature) return undefined;
-        const interval = setInterval(async () => {
-            const active = Object.entries(jobsRef.current).filter(
-                ([, job]) => job.jobId && !isFinished(job.status)
-            );
-            for (const [channel, job] of active) {
-                try {
-                    const statusResponse = await fetchIngestStatus(job.jobId as string);
-                    if (!statusResponse) continue;
-                    setJobs((previous) => {
-                        const current = previous[channel];
-                        // The channel was reset or restarted while we waited.
-                        if (!current || current.jobId !== job.jobId) return previous;
-                        return {
-                            ...previous,
-                            [channel]: {
-                                ...current,
-                                status: statusResponse.status,
-                                progress: statusResponse.progress,
-                                logs: statusResponse.logs || [],
-                            },
-                        };
-                    });
-                    if (statusResponse.status === 'failed' && !failedJobIds.current.has(job.jobId as string)) {
-                        failedJobIds.current.add(job.jobId as string);
-                        // A download that fails during a night needs the user.
-                        emitToast(`Frame download for ${job.targetName} failed`, 'error', 'download', { notify: true });
-                    }
-                    if (statusResponse.status === 'completed' && !finishedJobIds.current.has(job.jobId as string)) {
-                        finishedJobIds.current.add(job.jobId as string);
-                        void finishJob(channel, job.targetName, job.jobId as string);
-                    }
-                } catch (error) {
-                    // A short network blip is normal; say so once per job, as a warning.
-                    if (!pollingWarnedJobIds.current.has(job.jobId as string)) {
-                        pollingWarnedJobIds.current.add(job.jobId as string);
-                        console.warn('Download status check failed; will keep trying', error);
-                    }
+        const stops = Object.entries(jobsRef.current)
+            .filter(([, job]) => job.jobId && !isFinished(job.status))
+            .map(([channel, { jobId, targetName }]) => followJob(jobId as string, (ended) => {
+                setJobs((previous) => (previous[channel]?.jobId === jobId
+                    ? { ...previous, [channel]: { ...previous[channel], status: ended.status } }
+                    : previous));
+                void readProgress(channel, ended.id);
+                if (ended.status === 'completed') void finishJob(channel, targetName, ended.id);
+                // A download that fails during a night needs the user.
+                if (ended.status === 'failed') {
+                    emitToast(`Frame download for ${targetName} failed`, 'error', 'download', { notify: true });
                 }
-            }
-        }, INGESTION_POLL_INTERVAL_MS);
-        return () => clearInterval(interval);
-    }, [activeSignature, finishJob]);
+            }));
+        return () => stops.forEach((stop) => stop());
+    }, [activeSignature, finishJob, readProgress]);
 
     const value = useMemo(
         () => ({ jobs, trackJob, resetJob, appendLog }),

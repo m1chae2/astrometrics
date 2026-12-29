@@ -11,7 +11,6 @@ import { callBackend } from '../common/services/backendApi';
 import { BackendError } from '../common/services/backendError';
 import { fetchJobLogTail, fetchJobs } from '../common/services/imaging/processingService';
 import { fetchJob } from '../common/services/imaging/stackReviewService';
-import { getIngestionJobStatus } from '../common/services/ingestionService';
 
 /** One job as `jobs:query` sends it with `detail: 'full'`. */
 const fullJob = {
@@ -63,15 +62,5 @@ describe('job history reads', () => {
         expect(callBackend).toHaveBeenCalledWith(
             'jobs:query', { job_id: 'job-1', detail: 'log_tail', lines: 5000, max_line_chars: null }, { silent: true });
         expect(lines).toEqual(['10:00 - INFO - Stage 1 of 7']);
-    });
-
-    it('gives the reindex progress as numbers and text', async () => {
-        vi.mocked(callBackend).mockResolvedValue({
-            detail: 'full', job: { ...fullJob, job_type: 'reindex', status: 'running', progress_done: 3, progress_total: 9 },
-        } as never);
-
-        const status = await getIngestionJobStatus('job-1');
-
-        expect(status).toMatchObject({ status: 'running', progress: '3/9', progress_current: 3, type: 'reindex' });
     });
 });

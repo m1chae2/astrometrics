@@ -65,7 +65,7 @@ class ImageProcessingService(BaseBackgroundService):
         config_service: Any = None,
         notification_service: Any = None,
         job_service: Any = None,
-        astrometrics_service: Any = None,
+        on_jobs_changed: Callable[[], None] | None = None,
         review_trigger: Callable[[list[str]], None] | None = None,
     ) -> None:
         """Initialize the image processing orchestration service.
@@ -85,8 +85,8 @@ class ImageProcessingService(BaseBackgroundService):
             Pushes toast notifications to the frontend.
         job_service : `Any`, optional
             Manages persistent state for long-running stacking jobs.
-        astrometrics_service : `Any`, optional
-            Maintains the global event bus.
+        on_jobs_changed : callable, optional
+            Called when a job starts or ends.
         review_trigger : `Callable` [[`list` [`str`]], `None`], optional
             Called with the target id when a stacking job ends, so the
             target's Image Processing reviews (frame states, grouped frames)
@@ -94,7 +94,7 @@ class ImageProcessingService(BaseBackgroundService):
             (`TargetReviewRewarmer.request`). It
             must not raise; a failure is logged at debug level here too.
         """
-        super().__init__(job_service=job_service, astrometrics_service=astrometrics_service)
+        super().__init__(job_service=job_service, on_jobs_changed=on_jobs_changed)
         self._review_trigger = review_trigger
         self._processing_api = processing_api
         self._job_repository = job_repository

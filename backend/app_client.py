@@ -222,7 +222,7 @@ class AstrometricsApp:
 
         Raises
         ------
-        ProcessingError
+        AppRpcError
             If a call that ran as a background job failed.
 
         Notes
@@ -244,9 +244,7 @@ class AstrometricsApp:
         self.wait_for_job(answer["job_id"])
         job = self.call("jobs:query", {"job_id": answer["job_id"], "detail": "full"})["job"]
         if job["status"] != "completed":
-            from astrometricslib.exceptions import ProcessingError
-
-            raise ProcessingError(job["message"] or f"The job ended as {job['status']}.")
+            raise AppRpcError(job["message"] or f"The job ended as {job['status']}.")
         return (job["output_metrics"] or {}).get("result")
 
     def wait_for_job(

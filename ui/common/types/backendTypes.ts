@@ -746,15 +746,6 @@ export interface GuidingVerdict {
 }
 
 /**
- * Lightweight snapshot of a single background processing job.
- */
-export interface ProcessingJobPulse {
-  target_id: string;
-  job_id: string;
-  status: string;
-}
-
-/**
  * Something the user must act on, decided by the backend.
  *
  * The system state lists the alerts that are raised now, so the desktop app
@@ -5122,9 +5113,11 @@ export const UI_EVENTS = {
   "plan:changed": "plan:changed",
   /** A write created, edited, deleted, dismissed, brought back or planned an observation, or a suggestion refresh ran. The payload is {observation_id, target_id, kind, revision}; kind says which. After a refresh, kind is "refreshed", observation_id and target_id are null, and the payload adds the counts added, updated, deleted, recorded and checklist_items_added, and deleted_observation_ids (the suggestions removed). */
   "observations:changed": "observations:changed",
-  /** Library data changed: a write through the backend (a target, star or setting edit), or a job ended. The payload is {domain, reason}. The domain is targets, stars, settings or jobs (a job ended, so any data may be new); the reason is the RPC method or job:ended. The views showing that data read it again. */
+  /** Library data changed through a write of the backend, such as a target, star or setting edit. The payload is {domain, reason}. The domain is targets, stars, settings or jobs (any data may be new); the reason is the RPC method, or library:claimed. The views showing that data read it again. */
   "library:changed": "library:changed",
-  /** The mount, processing jobs, health status, library claim, alerts or observing session changed. The session part is what sequencer:status answers. The library part says whether another program holds the library (the backend can then only read) and who. The alerts part lists {id, kind, message, since} for what the user must act on now. It is null until the telescope was read once after a start of the backend; the apps then change nothing. */
+  /** A job ended, whichever program ran it. It is sent once for each job, and nothing else tells of it. The payload is the job's full record, as jobs:query gives it. Any library data may be new, above all that of the job's target. */
+  "job:ended": "job:ended",
+  /** The mount, processing jobs, health status, library claim, alerts or observing session changed. The processing part lists the running jobs, as jobs:query gives them. The session part is what sequencer:status answers. The library part says whether another program holds the library (the backend can then only read) and who. The alerts part lists {id, kind, message, since} for what the user must act on now. It is null until the telescope was read once after a start of the backend; the apps then change nothing. */
   "system_state_update": "system_state_update",
   /** A backend log line, for the app's log panel. */
   "log": "log",

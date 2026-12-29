@@ -2,6 +2,7 @@
 
 import logging
 import os
+from collections.abc import Callable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -42,8 +43,9 @@ class IngestionService(BaseBackgroundService):
         job_service: JobService | None = None,
         wayfinder: Wayfinder | None = None,
         quality_measurement_service: QualityMeasurementPort | None = None,
+        on_jobs_changed: Callable[[], None] | None = None,
     ) -> None:
-        super().__init__(job_service=job_service)
+        super().__init__(job_service=job_service, on_jobs_changed=on_jobs_changed)
         self._quality_measurement_service = quality_measurement_service
         self._target_service = target_service
         self._config_service = config_service

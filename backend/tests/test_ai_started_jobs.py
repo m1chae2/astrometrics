@@ -20,11 +20,9 @@ import pytest
 
 from astrometricslib import FrameRecord, Target
 from astrometricslib.exceptions import InvalidArgumentError
-from astrometricslib.jobs import JobStore, ProcessingJob
+from astrometricslib.jobs import JobStore
 from astrometricslib.models.target import FrameCapture
-from backend import startup
 from backend.services.infrastructure import thread_management
-from backend.services.infrastructure.astrometrics_service import AstrometricsService
 from backend.services.infrastructure.sync_service import SyncService
 from backend.services.processing import image_processing_service
 from backend.services.processing.image_processing_service import (
@@ -234,35 +232,3 @@ def test_a_log_sync_records_a_job_and_its_dry_run_does_not() -> None:
     assert plan == {"status": "plan", "plan": {"guide_logs": {"to_download": 1}}}
     assert summary["status"] == "success"
     assert remote.log_calls == [{"dry_run": True}, {}]
-
-
-def test_the_app_hears_about_a_job_another_program_recorded(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A row another process wrote reaches the app's running jobs once."""
-    store = JobStore(str(tmp_path / "jobs.db"))
-    store.upsert_job(
-        ProcessingJob(
-            id="other-process-job",
-            target_id="M 13",
-            job_type="diagnostics",
-            status="running",
-            created_at="2026-11-21T20:00:00",
-            updated_at="2026-11-21T20:00:00",
-            owner_pid=999999,
-        )
-    )
-    state = AstrometricsService(socket_manager=None)
-    sent: list[Any] = []
-    monkeypatch.setattr(state, "_broadcast_event", lambda action, payload: sent.append(payload["processing"]))
-    fake_container = SimpleNamespace(
-        initialized=True, job_service=JobService(store), astrometrics_service=state
-    )
-    monkeypatch.setattr(startup, "container", fake_container)
-
-    startup.publish_running_jobs()
-    startup.publish_running_jobs()
-
-    expected = [{"target_id": "M 13", "job_id": "other-process-job", "status": "running"}]
-    assert state.get_state()["processing"] == expected
-    assert sent == [expected]

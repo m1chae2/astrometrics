@@ -17,8 +17,7 @@ import { socketClient } from '../../common/utils/socketClient';
 import { UI_EVENTS } from '../../common/types/backendTypes';
 import { useFrameStatuses } from '../hooks/useFrameStatuses';
 import { useGroupedFrameStats } from '../hooks/useGroupedFrameStats';
-import { announceFinishedStack, resetAnnouncedStackJobs } from '../utils/announceFinishedStack';
-import type { ProcessingJob } from '../../common/types/backendTypes';
+import { AstrometricsProvider } from '../../common/context/AstrometricsContext';
 
 const callBackendMock = vi.fn();
 vi.mock('../../common/services/backendApi', () => ({
@@ -77,10 +76,12 @@ async function renderBothTargets(): Promise<void> {
     const queryClient = new QueryClient();
     render(
         <QueryClientProvider client={queryClient}>
-            <TargetProvider>
-                <TargetReads targetId="M 13" />
-                <TargetReads targetId="M 31" />
-            </TargetProvider>
+            <AstrometricsProvider>
+                <TargetProvider>
+                    <TargetReads targetId="M 13" />
+                    <TargetReads targetId="M 31" />
+                </TargetProvider>
+            </AstrometricsProvider>
         </QueryClientProvider>,
     );
     await waitFor(() => {
@@ -99,7 +100,6 @@ async function settle(): Promise<void> {
 
 beforeEach(() => {
     callBackendMock.mockReset();
-    resetAnnouncedStackJobs();
     callBackendMock.mockImplementation(async (method: string) => {
         if (method === 'target:get_frame_statuses') return { stacked_at: 1, frames: [] };
         if (method === 'target:get_frames_grouped') return [{ gain: 100, exposure_s: 60, count: 3 }];
@@ -149,8 +149,8 @@ describe('a change to one target reads only that target again', () => {
     /** A finished restack of M 31 reads M 31 again and leaves M 13 alone. */
     it('reads M 31 again, not M 13, when a restack of M 31 finishes', async () => {
         await renderBothTargets();
-        const finishedJob = { id: 'job-31', status: 'completed' } as unknown as ProcessingJob;
-        await act(async () => { await announceFinishedStack('M 31', 'job-31', finishedJob); });
+        const ended = { id: 'job-31', target_id: 'M 31', job_type: 'stacking', status: 'completed' };
+        act(() => sendAction(UI_EVENTS['job:ended'], ended));
         await waitFor(() => expect(countReads('M 31')).toEqual([2, 2]));
         await settle();
         expect(countReads('M 13')).toEqual([1, 1]);

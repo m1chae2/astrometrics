@@ -167,23 +167,3 @@ def test_the_start_up_loop_tells_the_app_and_takes_the_claim_once_free(
     assert statuses.call_args.args[0] == {"read_only": False, "holder_process_id": None, "holder_command": ""}
     assert initialized_container.job_repository.read_only is False
     announce.assert_called_once_with("jobs", "library:claimed")
-
-
-def test_a_job_that_ends_sends_the_change_event(
-    initialized_container: Container, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A job that was running and is not now announces that data changed."""
-    announce = MagicMock()
-    monkeypatch.setattr(initialized_container.astrometrics_service, "broadcast_library_changed", announce)
-    monkeypatch.setattr(initialized_container.astrometrics_service, "update_processing_jobs", MagicMock())
-    job = MagicMock(id="job-1", target_id="M 31", status="running")
-    monkeypatch.setattr(startup, "_running_job_ids", set())
-    monkeypatch.setattr(
-        initialized_container.job_service, "get_active_jobs", MagicMock(side_effect=[[job], [job], []])
-    )
-
-    startup.publish_running_jobs()
-    startup.publish_running_jobs()
-    announce.assert_not_called()
-    startup.publish_running_jobs()
-    announce.assert_called_once_with("jobs", "job:ended")

@@ -16,8 +16,7 @@ import pytest
 from astropy.coordinates import SkyCoord
 
 from astrometricslib import Astrometrics, StellarObject, Target
-from astrometricslib.exceptions import ProcessingError
-from backend.app_client import AstrometricsApp
+from backend.app_client import AppRpcError, AstrometricsApp
 from backend.library_proxy import LibraryProxy, to_json_value
 from backend.services.infrastructure.library_call_service import LibraryCallService
 from backend.services.rpc_protocol import serialize_rpc_result
@@ -134,5 +133,5 @@ def test_a_long_run_gives_its_result_like_the_library(monkeypatch: pytest.Monkey
 def test_a_long_run_that_fails_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     """The error says why."""
     app = _app(monkeypatch, status="failed", output_metrics=None, message="No frames.")
-    with pytest.raises(ProcessingError, match="No frames"):
+    with pytest.raises(AppRpcError, match="No frames"):
         app.astrometrics.processing.stacking.run("M 13")

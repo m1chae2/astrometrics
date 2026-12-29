@@ -17,8 +17,9 @@ refuses a path that is not a public library call (`backend.library_paths`).
 
 A script gives a call the same arguments as the library itself takes, and gets
 the same kind of result. The answer comes as JSON and is built again as the
-type the library's method declares. A target or star is read again from the
-library, so its frames, light curve and spectra can be read as usual. A
+type the library's method declares. When the script uses the same library as
+the app, a target or star is read again from it, so its light curve and
+spectra can be read as usual. A
 picture (a Matplotlib figure) cannot be sent: make it with the library
 itself. A call that runs long, such as a stack, returns when it is done.
 
@@ -107,11 +108,15 @@ class _RealObjects:
     ----------
     library : `str`
         ``"astrometrics"`` or ``"wayfinder"``.
+    app_folder : `~collections.abc.Callable`, optional
+        Gives the folder of the library that the app uses.
     """
 
-    def __init__(self, library: str) -> None:
+    def __init__(self, library: str, app_folder: Callable[[], str] | None = None) -> None:
         """Remember which library; nothing is built yet."""
         self._library = library
+        self._app_folder = app_folder
+        self._same_library: bool | None = None
         self._root: Any = None
         self._tried = False
 
@@ -138,6 +143,28 @@ class _RealObjects:
             except Exception:  # ruff: ignore[blind-except] -- help only: a failure leaves no names
                 self._root = None
         return self._root
+
+    def shared_library(self) -> Any:
+        """Give the local library when it is the one the app uses.
+
+        With the simulator the app works on a copy, so a script must not
+        read its own library in place of it.
+
+        Returns
+        -------
+        library : `~astrometricslib.Astrometrics` or `None`
+            `None` when the app uses another library.
+        """
+        root = self.root()
+        library = getattr(root, "astrometrics", root)
+        if self._same_library is None:
+            self._same_library = (
+                library is not None
+                and self._app_folder is not None
+                and os.path.realpath(self._app_folder())
+                == os.path.realpath(library.config.get_library_path())
+            )
+        return library if self._same_library else None
 
 
 class _Documentation:
@@ -178,10 +205,17 @@ class LibraryProxy:
         The dotted path so far. Empty for the library's own object.
     objects : `_RealObjects`, optional
         Shared by every step of one library; builds the help source once.
+    app_folder : `~collections.abc.Callable`, optional
+        Gives the folder of the library that the app uses.
     """
 
     def __init__(
-        self, call: Callable[..., Any], library: str, path: str = "", objects: _RealObjects | None = None
+        self,
+        call: Callable[..., Any],
+        library: str,
+        path: str = "",
+        objects: _RealObjects | None = None,
+        app_folder: Callable[[], str] | None = None,
     ) -> None:
         """Keep the sender and the path so far.
 
@@ -195,7 +229,7 @@ class LibraryProxy:
         self._send = call
         self._library = library
         self._path = path
-        self._objects = objects or _RealObjects(library)
+        self._objects = objects or _RealObjects(library, app_folder)
 
     def __getattr__(self, name: str) -> LibraryProxy:
         """Step to a child of this path.
@@ -257,7 +291,12 @@ class LibraryProxy:
         -------
         result : `object`
             The result, as the type the library's method declares. The data
-            as it is when the method or its type cannot be found here.
+            as it is when the method cannot be found here.
+
+        Raises
+        ------
+        TypeError
+            If the result is a picture.
         """
         if answer is None or isinstance(answer, bool | int | float):
             return answer
@@ -273,16 +312,18 @@ class LibraryProxy:
 
         try:
             result = TypeAdapter(typing.get_type_hints(method)["return"]).validate_python(answer)
-        except PydanticSchemaGenerationError:
-            return answer
-        library = self._objects.root()
-        library = getattr(library, "astrometrics", library)
+        except PydanticSchemaGenerationError as error:
+            raise TypeError(
+                f"{self._path} makes a picture, which cannot come through the app. "
+                "Make it with the library itself."
+            ) from error
+        library = self._objects.shared_library() if isinstance(result, Target | StellarObject) else None
+        if library is None:
+            return result
         # These two read their frames, light curve and spectra when asked.
         if isinstance(result, Target):
             return library.targets.get(result.id) or result
-        if isinstance(result, StellarObject):
-            return library.stars.get(result.id) or result
-        return result
+        return library.stars.get(result.id) or result
 
     def _real(self) -> Any:
         """Find the real library object or method this path names.

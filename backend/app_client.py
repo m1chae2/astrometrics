@@ -192,7 +192,11 @@ class AstrometricsApp:
             The same object every time.
         """
         if library not in self._proxies:
-            self._proxies[library] = LibraryProxy(self.call_library, library)
+            self._proxies[library] = LibraryProxy(
+                self.call_library,
+                library,
+                app_folder=lambda: self.call("system:get_config")["Image Library"]["path"],
+            )
         return self._proxies[library]
 
     def call_library(

@@ -56,7 +56,8 @@ def through_the_app(library: Astrometrics) -> LibraryProxy:
         sent = json.loads(json.dumps({"args": args, "kwargs": kwargs}))
         return json.loads(json.dumps(serialize_rpc_result(service.call(name, path, **sent))))
 
-    proxy = LibraryProxy(call, "astrometrics")
+    folder = str(library.config.get_library_path())
+    proxy = LibraryProxy(call, "astrometrics", app_folder=lambda: folder)
     proxy._objects._root, proxy._objects._tried = library, True
     return proxy
 
@@ -86,6 +87,35 @@ def test_an_object_of_the_library_can_be_given(through_the_app: LibraryProxy, li
     target = library.targets.get("M 15")
     changed = through_the_app.targets.update(target, name="Hercules Cluster")
     assert (changed.id, changed.name) == ("M 15", "Hercules Cluster")
+
+
+def test_a_list_can_hold_objects(through_the_app: LibraryProxy, library: Astrometrics) -> None:
+    """Each one arrives as the backend's own record."""
+    target = library.targets.create("M 16", sky=SkyCoord(274.7 * u.deg, -13.8 * u.deg))
+    service = LibraryCallService(library, MagicMock())
+    (made,) = service._convert(
+        "path", "objects", list[Target | StellarObject] | None, [to_json_value(target)]
+    )
+    assert isinstance(made, Target)
+    assert made.id == "M 16"
+
+
+def test_a_target_of_another_library_is_not_looked_up_here(through_the_app: LibraryProxy) -> None:
+    """With the simulator the app uses a copy, which a script must not mix."""
+    through_the_app.targets.create("M 17", sky=SkyCoord(275.2 * u.deg, -16.2 * u.deg))
+    through_the_app._objects._app_folder = lambda: "/somewhere/else"
+    through_the_app._objects._same_library = None
+    read = through_the_app.targets.get("M 17")
+    assert through_the_app._objects.shared_library() is None
+    assert (type(read), read.id) == (Target, "M 17")
+
+
+def test_a_picture_is_refused_in_words(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Matplotlib figure cannot be sent."""
+    app = AstrometricsApp()
+    monkeypatch.setattr(app, "call", lambda *_args, **_kwargs: "Figure(640x480)")
+    with pytest.raises(TypeError, match="with the library itself"):
+        app.astrometrics.visualization.plot_target("M 13")
 
 
 def test_a_star_is_sent_as_a_star() -> None:

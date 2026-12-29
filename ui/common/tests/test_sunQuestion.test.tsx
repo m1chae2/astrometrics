@@ -67,7 +67,7 @@ describe('the questions about the Sun', () => {
 
     it.each([
         ['coordinates', () => slewTelescope(5, 20), { ra: 5, dec: 20 }],
-        ['a target', () => slewToTarget('Sun'), { target_name: 'Sun' }],
+        ['a target', () => slewToTarget('Sun'), { target_id: 'Sun' }],
     ])('asks only the filter question before a slew to %s near the Sun', async (_, slew, params) => {
         vi.mocked(callBackend).mockRejectedValueOnce(refusal({ confirm: 'solar_filter' }));
         const moved = slew();

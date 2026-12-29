@@ -44,10 +44,10 @@ class ImagingService:
         self,
         target_id: str,
         exposure_s: float,
-        count: int,
+        count: int = 1,
         image_type: str = "LIGHT",
-        filter_name: str | None = None,
-        delay_seconds: float = 0.0,
+        filter: str | None = None,
+        delay_s: float = 0.0,
         dither: bool = False,
     ) -> str:
         """Start a capture run in the background.
@@ -63,10 +63,10 @@ class ImagingService:
         image_type : `str`, optional
             Frame type (``"LIGHT"``, ``"DARK"``, ``"FLAT"``, ``"BIAS"``).
             Written to the job log; the camera sets the frame type itself.
-        filter_name : `str`, optional
+        filter : `str`, optional
             Filter to select before the run starts. `None` (default)
             leaves the wheel where it is.
-        delay_seconds : `float`, optional
+        delay_s : `float`, optional
             Settling pause between frames. Not applied after the last one.
         dither : `bool`, optional
             Shift the pointing slightly between frames.
@@ -98,9 +98,9 @@ class ImagingService:
                     self._observatory.imaging.capture(
                         exposure_s,
                         count=count,
-                        filter=filter_name,
+                        filter=filter,
                         dither=DitherConfig(enabled=True) if dither else None,
-                        delay_s=delay_seconds,
+                        delay_s=delay_s,
                     )
             except AstrometricsError as error:
                 if started.is_set():

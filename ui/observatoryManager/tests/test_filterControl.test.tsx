@@ -51,9 +51,9 @@ beforeEach(() => {
     answer = async () => true;
     emitToastMock.mockReset();
     callBackendMock.mockReset();
-    callBackendMock.mockImplementation(async (method: string, params: { device_name: string }) => {
+    callBackendMock.mockImplementation(async (method: string, params: { device: string }) => {
         if (method === 'telescope:indi_devices') return Object.keys(devices);
-        return method === 'telescope:indi_properties' ? devices[params.device_name] : answer();
+        return method === 'telescope:indi_properties' ? devices[params.device] : answer();
     });
 });
 
@@ -70,7 +70,7 @@ describe('FilterControl', () => {
     it('sends a new pick once', async () => {
         draw();
         await pick('SPEC', 'L');
-        await waitFor(() => expect(sent()).toEqual([{ filter_name: 'L' }]));
+        await waitFor(() => expect(sent()).toEqual([{ filter: 'L' }]));
         await waitFor(() => expect(callBackendMock.mock.calls.filter(([method]) => method === 'telescope:indi_devices')).toHaveLength(2));
         expect(emitToastMock).not.toHaveBeenCalled();
     });

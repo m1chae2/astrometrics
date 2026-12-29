@@ -798,10 +798,10 @@ export interface SessionActions {
  * The session as every app shows it.
  */
 export interface SessionState {
-  state?: any;
+  state?: "idle" | "running" | "pausing" | "paused" | "stopping" | "done" | "offline";
   targetId?: string | null;
   targetName?: string | null;
-  step?: any | null;
+  step?: "moving" | "aligning" | "focusing" | "guiding" | "imaging" | "dithering" | "waiting" | "parking" | null;
   exposure?: SessionExposure | null;
   remainingS?: number | null;
   nextTargetName?: string | null;
@@ -1519,7 +1519,7 @@ export interface SkySource {
   /** A star: true when it has a light curve. A target: true when it has a stacked or processed image. */
   hasPhotometry?: boolean;
   /** Whether this is a star or a target. */
-  type: any;
+  type: "star" | "target";
   /** True when it came from an online catalog, not from the user's own library. */
   global?: boolean;
   /** The online catalog driver that found it, such as 'deep_stars'. None for the library. */
@@ -2217,7 +2217,7 @@ export interface StarDetection {
  * The number of stars (the length of ``stars``).
  */
 export interface FoundStars {
-  finder: any;
+  finder: "astrometry" | "daofind";
   sky_level: number | null;
   noise: number;
   kernel_fwhm_px: number;
@@ -2844,7 +2844,7 @@ export interface CalibrationQueryResult {
  * For a flat set, the blur the stacker would apply to its master.
  */
 export interface CalibrationSet {
-  kind: any;
+  kind: "dark" | "bias" | "flat";
   camera: string;
   telescope?: string | null;
   filter?: FilterType | null;
@@ -2854,7 +2854,7 @@ export interface CalibrationSet {
   exposure_s?: number | null;
   sensor_temperature_c?: number | null;
   frame_count: number;
-  status: any;
+  status: "good" | "warning" | "not_checked";
   reason: string;
   unique_frame_count: number;
   measured_frame_count?: number;
@@ -3092,7 +3092,7 @@ export interface JobMeasurement {
  */
 export interface StackSummary {
   target_id: string;
-  kind?: any;
+  kind?: "imaging" | "spectral";
   stack_path?: string | null;
   job_id?: string | null;
   made_at: string;
@@ -3121,7 +3121,7 @@ export interface PreviewRemakeResult {
  */
 export interface FrameCheck {
   target_id: string;
-  kind: any;
+  kind: "imaging" | "spectral";
   camera?: string | null;
   frames_selected: number;
   frames_kept: number;
@@ -3277,7 +3277,7 @@ export interface BlinkPair {
  * ``ZWO ASI 533MM Pro@405mm``), when one was chosen that way.
  */
 export interface StackReviewStart {
-  status: any;
+  status: "completed" | "running" | "cancelled";
   job_id?: string | null;
   result?: Record<string, any> | null;
   configuration?: string | null;
@@ -3442,6 +3442,37 @@ export interface FrameTransfer {
 }
 
 /**
+ * How often and how far to shift the pointing between exposures.
+ */
+export interface DitherConfig {
+  enabled?: boolean;
+  everyNFrames?: number;
+  pixels?: number;
+}
+
+/**
+ * When an observation is to run.
+ */
+export enum ObservationTiming {
+  SOONEST = "SOONEST",
+  START_AT = "START_AT",
+  FINISH_BY = "FINISH_BY"
+}
+
+/**
+ * Where the camera points and how it is turned, with any mosaic panels.
+ *
+ * The rotation is in degrees east of north, the way Ekos and KStars give
+ * it. The first version shows the numbers only.
+ */
+export interface Framing {
+  centerRaDeg: number;
+  centerDecDeg: number;
+  rotationDeg?: number;
+  panels?: MosaicPanel[];
+}
+
+/**
  * One fix the user means to try, kept with the night's schedule.
  *
  * The rule name and capture setting say what the fix is about. Ticking
@@ -3516,8 +3547,8 @@ export interface DarkRow {
  * One thing the night holds, in running order.
  */
 export interface NightEvent {
-  kind: any;
-  state: any;
+  kind: "setup" | "target" | "gap" | "dark" | "darks";
+  state: "done" | "running" | "next";
   start_utc?: string | null;
   end_utc?: string | null;
   /** How long it takes, in seconds. */
@@ -4005,37 +4036,6 @@ export interface StarReferenceSpectrumTransfer {
 }
 
 /**
- * How often and how far to shift the pointing between exposures.
- */
-export interface DitherConfig {
-  enabled?: boolean;
-  everyNFrames?: number;
-  pixels?: number;
-}
-
-/**
- * When an observation is to run.
- */
-export enum ObservationTiming {
-  SOONEST = "SOONEST",
-  START_AT = "START_AT",
-  FINISH_BY = "FINISH_BY"
-}
-
-/**
- * Where the camera points and how it is turned, with any mosaic panels.
- *
- * The rotation is in degrees east of north, the way Ekos and KStars give
- * it. The first version shows the numbers only.
- */
-export interface Framing {
-  centerRaDeg: number;
-  centerDecDeg: number;
-  rotationDeg?: number;
-  panels?: MosaicPanel[];
-}
-
-/**
  * What is left of one row of a plan.
  */
 export interface RemainingExposure {
@@ -4386,3 +4386,313 @@ export const BACKEND_ROUTES = {
   /** Serves files by their path in the library folder. */
   staticLibrary: "/static",
 } as const;
+
+/** What each RPC method takes, read from its handler in the backend. */
+export interface RpcInputs {
+  /** Aggregate hardware and system health status. */
+  "system:health": Record<string, never>;
+  /** Say which offline catalogs are on this computer. */
+  "system:catalog_status": Record<string, never>;
+  /** Tell a client which folders the backend serves and at which URL. */
+  "system:static_mounts": Record<string, never>;
+  /** Write a message from the browser app to the backend log. */
+  "system:frontend_log": { level: string; message: string; stack?: string | null; [key: string]: any };
+  /** Return the entire configuration as a dictionary of sections. */
+  "system:get_config": Record<string, never>;
+  /** Say whether a position can be asked for, and if not, why. */
+  "system:can_locate": Record<string, never>;
+  /** Find the position now. */
+  "system:locate": Record<string, never>;
+  /** Save new settings. */
+  "system:save_config": { config: Record<string, any> };
+  /** Return a list of available camera names from configuration. */
+  "system:cameras": Record<string, never>;
+  /** List the filters you can plan with. */
+  "system:filters": Record<string, never>;
+  /** Retrieve notifications. */
+  "system:notifications": { unread_only?: boolean };
+  /** Answer the app's "save" request; there is nothing left to save. */
+  "system:save": Record<string, never>;
+  /** Run one public library method. */
+  "library:call": { library: "astrometrics" | "wayfinder"; path: string; args?: any[] | null; kwargs?: Record<string, any> | null };
+  /** Retrieve markdown content for a documentation topic. */
+  "docs:get_topic": { topic_id: string };
+  /** Ask every open app window to open a screen and select on it. */
+  "ui:show": { view: string; target?: string | null; star?: string | null; fov_deg?: number | null };
+  /** Give the names of the app's displays, in screen order. */
+  "ui:get_displays": Record<string, never>;
+  /** Return what the user has selected in the app (``ui:get_selection``). */
+  "ui:get_selection": Record<string, never>;
+  /** Save a picture of the desktop app's main window. */
+  "ui:save_screenshot": { path?: string | null };
+  /** Store what Image Processing has picked now. */
+  "ui:set_selection": { target?: string | null; path?: string | null; kind?: "stack" | "frame" | null; star?: Record<string, any> | null };
+  /** Ask the desktop app to save a picture of its main window. */
+  "ui:capture_window": { name: string; folder?: "docs" | "scratch"; timeout_seconds?: number };
+  /** Return the current active workspace state. */
+  "handoff:get_state": Record<string, never>;
+  /** Update active state fields and broadcast changes to all devices. */
+  "handoff:update_state": { active_mode?: string | null; selected_target?: string | null; coordinates?: Record<string, any> | null; telemetry?: Record<string, any> | null; origin_device?: string; planning_time?: string | null; clear_planning_time?: boolean };
+  /** Say what a phone needs to connect. */
+  "phone:get_access": Record<string, never>;
+  /** Make or replace the key. */
+  "phone:create_key": Record<string, never>;
+  /** Delete the key, which drops the phones within a second. */
+  "phone:remove_key": Record<string, never>;
+  /** Report the guiding going on now. */
+  "guiding:status": Record<string, never>;
+  /** Start guiding, and return when the guider guides. */
+  "guiding:start": { exposure_s?: number | null; gain?: number | null };
+  /** Stop the guide loop and wait for it to end. */
+  "guiding:stop": Record<string, never>;
+  /** Take one exposure with the guide camera. */
+  "guiding:capture_frame": { exposure_s?: number; gain?: number | null };
+  /** Abort all telescope mount motion immediately via astrometrics. */
+  "telescope:abort_motion": Record<string, never>;
+  /** Move focuser via the high-level interface. */
+  "telescope:focus_move": { steps: number };
+  /** Get current focuser position via the high-level interface. */
+  "telescope:get_focuser_position": Record<string, never>;
+  /** Start or stop manual movement via the high-level interface. */
+  "telescope:manual_move": { direction: string; start?: boolean };
+  /** Answer the plain park command: end a running session, then park. */
+  "telescope:park": Record<string, never>;
+  /** Have the telescope focus now. A running session allows this. */
+  "telescope:refocus": Record<string, never>;
+  /** Set the active filter on the filterwheel. */
+  "telescope:set_filter": { filter: string };
+  /** Set slew rate (0-3) via the high-level interface. */
+  "telescope:set_slew_rate": { rate_index: number };
+  /** Set tracking state via the high-level interface. */
+  "telescope:set_tracking": { enabled: boolean };
+  /** Command the telescope to slew to the specified coordinates. */
+  "telescope:slew_coordinates": { ra: number; dec: number; solar_filter_attached?: boolean };
+  /** Resolve a target name from the library and slew to it. */
+  "telescope:slew_target": { target_id: string; solar_filter_attached?: boolean };
+  /** Return the last polled status when it is fresh, else poll now. */
+  "telescope:status": Record<string, never>;
+  /** Start copying one target's (or calibration folder's) new frames. */
+  "telescope:sync": { object_id: string; dry_run?: boolean };
+  /** Return whether `object_id` has a sync running. */
+  "telescope:is_syncing": { object_id: string };
+  /** Command the telescope to unpark via the high-level interface. */
+  "telescope:unpark": Record<string, never>;
+  /** List connected INDI device names. */
+  "telescope:indi_devices": Record<string, never>;
+  /** List all registered properties for an INDI device. */
+  "telescope:indi_properties": { device: string };
+  /** Modify a property element on an INDI device. */
+  "telescope:set_indi_property": { device: string; name: string; value: any; element?: string | null };
+  /** Start centering the mount on a sky position, in the background. */
+  "telescope:alignment_start": { target_ra: string; target_dec: string };
+  /** Stop the current centering run. */
+  "telescope:alignment_stop": Record<string, never>;
+  /** Copy the new guide and Ekos logs and store their guiding samples. */
+  "telescope:sync_logs": { dry_run?: boolean };
+  /** List the camera profiles the configuration knows. */
+  "observatory:list_cameras": Record<string, never>;
+  /** Report the active telescope and camera and what they can see. */
+  "observatory:get_equipment_configuration": Record<string, never>;
+  /** List the stored configurations and say which is the default. */
+  "observatory:list_configurations": Record<string, never>;
+  /** Make a stored configuration the default one. */
+  "observatory:set_default_configuration": { configuration_id: string };
+  /** Make a camera the active one. */
+  "observatory:set_active_camera": { camera_name: string };
+  /** Read the active telescope with its safety limits. */
+  "observatory:get_active_telescope": Record<string, never>;
+  /** Choose the active telescope, and optionally save its safety limits. */
+  "observatory:set_active_telescope": { telescope_id: string; limits?: Record<string, number | boolean> | null };
+  /** Describe the observatory source for the settings and the header. */
+  "observatory:get_source": Record<string, never>;
+  /** Save a new source and end the backend for the launcher. */
+  "observatory:set_source": { source: string };
+  /** Hand every capability back to the outside software, to watch only. */
+  "observatory:enter_monitoring_mode": { reason?: string };
+  /** Let this app drive every capability it is allowed to drive. */
+  "observatory:enter_controller_mode": { reason?: string; shadow_first?: boolean };
+  /** Start ingestion from structured arguments. */
+  "ingestion:start": { type: "local" | "remote"; source_path: string; target_name?: string | null; telescope?: string | null; selected_files?: string[] | null };
+  /** Return ingestion job status, progress, and tail of log lines. */
+  "ingestion:status": { job_id: string };
+  /** RPC wrapper for scanning remote targets. */
+  "ingestion:scan": Record<string, never>;
+  /** Return file count for a remote folder resolving the name first. */
+  "ingestion:stats": { folder: string };
+  /** List individual FITS filenames in a remote target folder. */
+  "ingestion:list_files": { folder: string };
+  /** Start a full library re-indexing background task. */
+  "ingestion:reindex": Record<string, never>;
+  /** Start a background stacking job for a target. */
+  "processing:stack": { target_id: string; image_files?: string[] | null; kind?: "imaging" | "spectral" | null; filter_name?: string | null; first_file?: string | null; last_file?: string | null; since?: string | null; until?: string | null; camera_id?: string | null; focal_length_mm?: number | null; force?: boolean; denoise?: boolean | null; denoise_strength?: number | null; star_toning?: boolean | null };
+  /** Open the Siril GUI for the specified target's stacked image. */
+  "processing:siril_open": { target_id: string };
+  /** Cancel active stacking jobs and picture remakes for a target. */
+  "processing:cancel": { target_id: string };
+  /** Verify if a target has any running stacking jobs. */
+  "processing:status": { target_id: string };
+  /** Summarize one stack of a target (``processing:stack_summary``). */
+  "processing:stack_summary": { target: string; stack_path: string };
+  /** Make a target's preview picture again, as a background job. */
+  "processing:remake_preview": { target_id: string; kind?: "imaging" | "spectral"; denoise?: boolean | null; denoise_strength?: number | null; star_toning?: boolean | null; stack_path?: string | null; camera_id?: string | null; focal_length_mm?: number | null };
+  /** Check what a stack would do with its frames, as a background job. */
+  "processing:check_stack": { target_id: string; image_files?: string[] | null; kind?: "imaging" | "spectral" | null; filter_name?: string | null; first_file?: string | null; last_file?: string | null; since?: string | null; until?: string | null; camera_id?: string | null; focal_length_mm?: number | null };
+  /** List the frames the stacker set aside for a target, with reasons. */
+  "quality:set_aside_frames": { target: string };
+  /** Pick a typical frame and a reference star to blink a frame against. */
+  "quality:choose_blink_pair": { target: string; path: string };
+  /** Compare one of a target's stacks with the previous one, as a job. */
+  "quality:measure_stack": { target_id: string; stack_path?: string | null };
+  /** Read the newest stored measurements of a target, as a plain list. */
+  "quality:query": { target_id: string; level?: string | null };
+  /** List jobs, read one job or its warnings, or tail its log. */
+  "jobs:query": { job_id?: string | null; target_id?: string | null; job_type?: string | null; status?: string | null; active_only?: boolean; detail?: "summary" | "full" | "log_tail" | "result" | "warnings"; lines?: number; limit?: number; offset?: number; before?: string | null; max_line_chars?: number | null };
+  /** Start a background analysis job. */
+  "analysis:analyze_image": { target_id: string; image_files?: string[] | null; filter_name?: string | null; type?: string; stages?: ("astrometry" | "photometry" | "spectroscopy")[] | null; camera_id?: string | null; focal_length_mm?: number | null; force?: boolean; stack_path?: string | null };
+  /** Get the results of the analysis job if complete. */
+  "analysis:get_results": { target_id: string; filter_name?: string | null };
+  /** Cancel an active analysis job, or say why it cannot be cancelled. */
+  "analysis:cancel": { target_id: string; filter_name?: string | null };
+  /** Start the astrometry run on a target's stack, as a job. */
+  "analysis:identify_stack": { target_id: string; stack_path: string; force?: boolean };
+  /** Read the star names of a stack, and whether a job is making them. */
+  "analysis:get_stack_identification": { target_id: string; stack_path: string; on_stack?: boolean };
+  /** Return a summarized catalog list of all registered targets. */
+  "target:list": Record<string, never>;
+  /** Answer ``target:get``: one target, or all, as the app reads them. */
+  "target:get": { target_id?: string | null; detail?: "full" | "summary" };
+  /** Answer ``target:create``: make a target and send it. */
+  "target:create": { target_id: string; ra?: string | null; dec?: string | null };
+  /** Say which library target a name means, or whether it is known. */
+  "target:lookup": { name: string };
+  /** Update specific attributes on a target by ID. */
+  "target:update": { target_id: string; updates: Record<string, any> };
+  /** Delete a target with its results, or list what would go with it. */
+  "target:delete": { target_id: string; token?: string | null };
+  /** Add a captured frame file to a target, and measure it. */
+  "target:add_data": { target_id: string; image_file: string };
+  /** Send the JPEG that goes with a chosen picture to the user's phone. */
+  "target:send_to_phone": { target_id: string; picture_path?: string | null };
+  /** RPC wrapper to trigger frame scans on a target. */
+  "target:refresh": { target_id: string; prune_missing?: boolean };
+  /** Return a formatted catalog file list with all frame details. */
+  "target:get_files": { target_id: string };
+  /** Say what state each frame of a target is in, for the File Browser. */
+  "target:get_frame_statuses": { target_id: string };
+  /** Move set-aside frames back into a target, where they stay. */
+  "target:put_back_frames": { target_id: string; paths: string[] };
+  /** Summarize which camera took each target's frames, and when. */
+  "target:get_camera_index": Record<string, never>;
+  /** Calculate exposure specs grouped by filter, with calibration status. */
+  "target:get_frames_grouped": { target_id: string; camera?: string | null };
+  /** Read a frame's FITS header and the turn that shows it as the stack. */
+  "target:get_frame_header": { frame_path: string; target_id?: string | null };
+  /** List one page of star summaries for the Astronomy Manager. */
+  "astronomy:list": { target_id?: string | null; limit?: number | null; offset?: number | null; search?: string | null; filter_type?: string | null };
+  /** Count the stars a scoped, filtered listing would return. */
+  "astronomy:count": { target_id?: string | null; search?: string | null; filter_type?: string | null };
+  /** Say how many stars each target has, and what data they have. */
+  "astronomy:target_data_availability": Record<string, never>;
+  /** RPC wrapper to resolve an astronomy object using fuzzy matching. */
+  "astronomy:get": { star_id?: string | null; search_term?: string | null };
+  /** Delete a star, or list what would go with it. */
+  "astronomy:delete": { star_id: string; token?: string | null };
+  /** Search a star's light curve for a repeating pattern, and save it. */
+  "astronomy:analyze_periodicity": { star_id: string };
+  /** Place a target's catalog stars on an image, remembering answers. */
+  "astronomy:get_overlay_stars": { target_id: string; limit?: number; image_path?: string | null };
+  /** List the library targets above the horizon now, highest first. */
+  "astronomy:visible": { all_targets?: boolean };
+  /** List the library targets and stars to draw in a sky region. */
+  "planetarium:get_sources": { ra_deg: number; dec_deg: number; radius_deg: number; include_catalog?: boolean; magnitude_max?: number | null; include_stars_without_catalog_magnitude?: boolean };
+  /** List every library target that has coordinates, for the sky map. */
+  "planetarium:get_targets": Record<string, never>;
+  /** Say where objects are in the sky, for the Planetarium's details. */
+  "planetarium:get_visibility": { objects: Record<string, any>[]; time?: string | null; until?: string | null; include?: string[] | null };
+  /** Return where the observatory is. */
+  "planetarium:get_observer_location": Record<string, never>;
+  /** List the stars the enabled online catalog drivers find in a region. */
+  "planetarium:get_catalog_sources": { ra_deg: number; dec_deg: number; radius_deg: number; catalog_drivers: string[]; magnitude_max?: number | null };
+  /** Say how much of the downloaded deep-star catalog is installed. */
+  "planetarium:get_deep_catalog_status": Record<string, never>;
+  /** Return all bundled constellation stick-figure line segments. */
+  "planetarium:get_constellation_lines": Record<string, never>;
+  /** Count the stars and galaxies the Planetarium's chips show. */
+  "planetarium:get_counts": { target?: string | null; target_ids?: string[] | null };
+  /** List the library targets that are, or show, a galaxy. */
+  "planetarium:get_galaxy_targets": Record<string, never>;
+  /** List every galaxy, nebula and group the library's image stacks show. */
+  "planetarium:get_detected_field_objects": Record<string, never>;
+  /** List the stars that match every filter chip that is on. */
+  "stars:query_filtered": { target?: string | null; spectral_class?: string | null; variable?: boolean | null; emission?: boolean | null; measured?: boolean | null; feature?: string | null; text?: string | null; limit?: number | null; offset?: number; target_ids?: string[] | null };
+  /** List each target's stack picture with where it lies on the sky. */
+  "planetarium:get_stack_pictures": Record<string, never>;
+  /** Start a capture run in the background. */
+  "imaging:capture": { target_id: string; exposure_s: number; count?: number; image_type?: string; filter?: string | null; delay_s?: number; dither?: boolean };
+  /** Stop the capture run the app started, keeping the frames taken. */
+  "imaging:stop_capture": Record<string, never>;
+  /** List every stretched FITS picture of a target, newest made first. */
+  "images:list_pictures": { target_id: string };
+  /** Find the path of a target's frame by gain, exposure and order. */
+  "images:get_target_frame": { target_id: string; gain: number | null; exposure_s: number; index?: number };
+  /** Draw one of a target's frames, chosen by gain, exposure and order. */
+  "images:get_light_frame_data": { target_id: string; gain: number | null; exposure_s: number; index?: number; stretch?: boolean };
+  /** Draw a FITS file, named by its path, for the viewer. */
+  "images:convert_fits": { path: string; maxdim?: number; stretch?: boolean };
+  /** Measure the profile of the star at a clicked position. */
+  "images:measure_star_profile": { path: string; x: number; y: number; radius_px?: number | null; cut_angle_deg?: number; cut_half_length_px?: number | null; search_radius_px?: number | null };
+  /** Find where a pixel of one image is on another image. */
+  "images:map_position": { from_path: string; x: number; y: number; to_path: string };
+  /** List the stars the astrometry run's star finder detects in an image. */
+  "images:measure_detections": { path: string };
+  /** Delete frame files of a target, or list what would go. */
+  "images:delete": { paths: string[]; target_id: string; token?: string | null };
+  /** Find the most recently created FITS file and draw it. */
+  "images:last": { stretch?: boolean };
+  /** Say how good the newest picture is, the one `get_last_image` draws. */
+  "images:last_quality": Record<string, never>;
+  /** Measure a camera setting's gain and read noise; save it if asked. */
+  "calibration:measure_sensor_noise": { camera_id: string; gain: number; offset: number; binning?: string; temperature_c?: number | null; exposure_s?: number | null; telescope?: string | null; filter_name?: string | null; save?: boolean };
+  /** Work out the panel centers of a grid around a point. */
+  "mosaic:preview": { center_ra: number; center_dec: number; grid: Record<string, any>; rotation_deg?: number };
+  /** Read tonight's schedule for the apps, at once after a start. */
+  "plan:current_schedule": Record<string, never>;
+  /** Reorder a schedule, or take observations out, and announce it. */
+  "plan:edit_schedule": { night: string; observation_ids: string[]; expected_revision?: number | null };
+  /** Put an observation at the end of tonight's schedule. */
+  "plan:add_to_tonight": { observation_id: string };
+  /** Sort tonight's schedule for the least air mass, or build it. */
+  "plan:arrange_schedule": Record<string, never>;
+  /** Give the cloud of each hour from sunset to sunrise. */
+  "plan:get_clouds": Record<string, never>;
+  /** List observations for the apps, at once after a start. */
+  "plan:list_observations": { status?: string | string[] | null; target?: string | null; night?: string | null; order_by?: "newest" | "time" | "gain" | null; limit?: number | null };
+  /** Plan a target and announce it. */
+  "plan:create_observation": { target: string; exposures?: ExposureRequest[] | null; dither?: DitherConfig | null; minimum_altitude_deg?: number | null; timing?: ObservationTiming | null; timing_at?: string | null; framing?: Framing | null; notes?: string | null };
+  /** Plan a target again, with the plan of an earlier observation. */
+  "plan:plan_again": { observation_id: string };
+  /** Change or delete an observation and announce it. */
+  "plan:edit_observation": { observation_id: string; exposures?: ExposureRequest[] | null; dither?: DitherConfig | null; minimum_altitude_deg?: number | null; timing?: ObservationTiming | null; timing_at?: string | null; framing?: Framing | null; notes?: string | null; status?: "planned" | "dismissed" | "suggested" | null; delete?: boolean; expected_revision?: number | null };
+  /** List the newest nights, without the points of their alignments. */
+  "performance:query": { limit?: number };
+  /** Read one night. */
+  "performance:get": { night: string };
+  /** Read the newest alignment of each target, from every night. */
+  "performance:query_newest_alignments": Record<string, never>;
+  /** Read what the equipment normally manages. */
+  "performance:get_limits": Record<string, never>;
+  /** Read who is in control of the equipment. */
+  "observatory:safety_status": Record<string, never>;
+  /** Report on the calibration library. Nothing is written. */
+  "calibration:query": { kind?: "dark" | "bias" | "flat" | null; detail?: "counts" | "target_match" | "target_frames"; target?: string | null; camera_id?: string | null };
+  /** Start tonight's schedule, or go on with it after a pause. */
+  "sequencer:begin": { in_daylight?: boolean; solar_filter_attached?: boolean };
+  /** Pause after the picture being taken. */
+  "sequencer:pause": Record<string, never>;
+  /** End the current target for good and go on with the next one. */
+  "sequencer:skip": { target_id?: string | null };
+  /** End the session now, and park the telescope if asked. */
+  "sequencer:stop": { park?: boolean };
+  /** Give the state of the session without waiting for the telescope. */
+  "sequencer:status": Record<string, never>;
+}

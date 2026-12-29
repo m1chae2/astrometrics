@@ -11,14 +11,12 @@ import { formatJobLogLine, toProcessingJob, type JobKind } from './jobRecords';
  */
 export async function processTarget(
     objectId: string,
-    imageFiles?: string[],
-    logFile?: string
+    imageFiles?: string[]
 ): Promise<ProcessStatus | null> {
     try {
         const result = await callBackend('processing:stack', {
             target_id: objectId,
-            image_files: imageFiles,
-            log_file: logFile
+            image_files: imageFiles
         });
         return result as ProcessStatus;
     } catch {

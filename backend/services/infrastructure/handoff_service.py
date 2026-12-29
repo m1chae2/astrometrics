@@ -18,7 +18,7 @@ import threading
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from astrometricslib.drivers import network_is_offline, scratch_directory
 from astrometricslib.exceptions import (
@@ -361,7 +361,10 @@ class HandoffService:
             self._socket_manager.broadcast_ui_event_sync("navigate-mode", payload)
 
     def capture_window(
-        self, name: str, folder: str = "docs", timeout_seconds: float = CAPTURE_TIMEOUT_SECONDS
+        self,
+        name: str,
+        folder: Literal["docs", "scratch"] = "docs",
+        timeout_seconds: float = CAPTURE_TIMEOUT_SECONDS,
     ) -> dict[str, Any]:
         """Ask the desktop app to save a picture of its main window.
 

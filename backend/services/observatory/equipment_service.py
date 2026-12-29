@@ -291,12 +291,12 @@ class EquipmentService:
         """
         return self._observatory.get_status(parts=["safety"]).safety
 
-    def enter_monitoring_mode(self, evidence_note: str = "") -> dict[str, dict[str, str]]:
+    def enter_monitoring_mode(self, reason: str = "") -> dict[str, dict[str, str]]:
         """Hand every capability back to the outside software, to watch only.
 
         Parameters
         ----------
-        evidence_note : `str`, optional
+        reason : `str`, optional
             Why the change was made, kept with the record.
 
         Returns
@@ -305,16 +305,16 @@ class EquipmentService:
             ``{"applied": {capability: state}, "rejected": {capability:
             reason}}``.
         """
-        return _outcome_as_dict(self._observatory.safety.set_mode("monitor", reason=evidence_note))
+        return _outcome_as_dict(self._observatory.safety.set_mode("monitor", reason=reason))
 
     def enter_controller_mode(
-        self, evidence_note: str = "", shadow_first: bool = False
+        self, reason: str = "", shadow_first: bool = False
     ) -> dict[str, dict[str, str]]:
         """Let this app drive every capability it is allowed to drive.
 
         Parameters
         ----------
-        evidence_note : `str`, optional
+        reason : `str`, optional
             Why the change was made, kept with the record.
         shadow_first : `bool`, optional
             Move the capabilities that need it to the shadowed state first,
@@ -334,11 +334,9 @@ class EquipmentService:
             states = {entry.capability: str(entry.state) for entry in policy.capability_delegations}
             watched = [name for name in CORRECTIONS if states.get(name, "DELEGATED") == "DELEGATED"]
             if watched:
-                shadowed = _outcome_as_dict(
-                    safety.set_mode("shadow", capabilities=watched, reason=evidence_note)
-                )
+                shadowed = _outcome_as_dict(safety.set_mode("shadow", capabilities=watched, reason=reason))
                 shadow_problems = shadowed["rejected"]
-        outcome = _outcome_as_dict(safety.set_mode("control", reason=evidence_note))
+        outcome = _outcome_as_dict(safety.set_mode("control", reason=reason))
         # Why a correction could not be shadowed says more than "not shadowed".
         outcome["rejected"] = {
             name: shadow_problems.get(name, problem) for name, problem in outcome["rejected"].items()

@@ -35,9 +35,7 @@ from collections import Counter
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any
-
-from pydantic import ValidationError
+from typing import Any, Literal
 
 from astrometricslib import Target
 from astrometricslib.arguments import observing_night_id
@@ -52,7 +50,14 @@ from backend.services.observatory.plan_views import (
 )
 from backend.services.observatory.target_facts import TargetFacts
 from backend.services.subject_resolver import SubjectResolver
-from wayfindinglib import DitherConfig, ExposureRequest, Framing, Observation, ObservationSchedule
+from wayfindinglib import (
+    DitherConfig,
+    ExposureRequest,
+    Framing,
+    Observation,
+    ObservationSchedule,
+    ObservationTiming,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -81,34 +86,6 @@ TOLD_AGAIN_S = 60.0
 
 PLANNED_STATUSES = ("planned", "running", "complete", "incomplete")
 """The statuses of a schedule the user made. The library also suggests one."""
-
-
-def _model_list(model: type, items: list[Any] | None, message: str) -> list[Any]:
-    """Build input models from the JSON the app sent.
-
-    Parameters
-    ----------
-    model : `type`
-        The pydantic model class.
-    items : `list` or `None`
-        The JSON objects (or models).
-    message : `str`
-        The error message for a value that does not fit.
-
-    Returns
-    -------
-    models : `list`
-        One model per item; empty for `None`.
-
-    Raises
-    ------
-    InvalidArgumentError
-        If an item does not fit the model.
-    """
-    try:
-        return [model.model_validate(item) for item in items or []]
-    except ValidationError as error:
-        raise InvalidArgumentError(message, details={"error": str(error)}) from error
 
 
 _EXPECTED_TIMES = (
@@ -220,7 +197,7 @@ class PlanService:
         status: str | list[str] | None = None,
         target: str | None = None,
         night: str | None = None,
-        order_by: str | None = None,
+        order_by: Literal["newest", "time", "gain"] | None = None,
         limit: int | None = None,
     ) -> list[Observation]:
         """List observations for the apps, at once after a start.
@@ -559,7 +536,7 @@ class PlanService:
         status: str | list[str] | None = None,
         target: str | None = None,
         night: str | None = None,
-        order_by: str | None = None,
+        order_by: Literal["newest", "time", "gain"] | None = None,
         limit: int | None = None,
     ) -> list[Observation]:
         """List observations.
@@ -598,28 +575,28 @@ class PlanService:
 
     def _plan_values(
         self,
-        exposures: list[dict[str, Any]] | None,
-        dither: dict[str, Any] | None,
+        exposures: list[ExposureRequest] | None,
+        dither: DitherConfig | None,
         minimum_altitude_deg: float | None,
-        timing: str | None,
+        timing: ObservationTiming | None,
         timing_at: str | None,
-        framing: dict[str, Any] | None,
+        framing: Framing | None,
     ) -> dict[str, Any]:
-        """Turn the parts of a plan the app sent into the library's models.
+        """Collect the parts of a plan that were given.
 
         Parameters
         ----------
-        exposures : `list` [`dict`] or `None`
+        exposures : `list` [`ExposureRequest`] or `None`
             The exposure rows.
-        dither : `dict` or `None`
+        dither : `DitherConfig` or `None`
             How to dither.
         minimum_altitude_deg : `float` or `None`
             The lowest altitude.
-        timing : `str` or `None`
+        timing : `ObservationTiming` or `None`
             ``"SOONEST"``, ``"START_AT"`` or ``"FINISH_BY"``.
         timing_at : `str` or `None`
             The time of ``START_AT`` or ``FINISH_BY``, as ISO 8601.
-        framing : `dict` or `None`
+        framing : `Framing` or `None`
             The field center, camera rotation and mosaic panels.
 
         Returns
@@ -627,31 +604,26 @@ class PlanService:
         values : `dict` [`str`, `Any`]
             The parts that were given, by name.
         """
-        message = "A value of the plan is not valid."
-        values: dict[str, Any] = {}
-        if exposures is not None:
-            values["exposures"] = _model_list(ExposureRequest, exposures, message)
-        if dither is not None:
-            values["dither"] = _model_list(DitherConfig, [dither], message)[0]
-        if minimum_altitude_deg is not None:
-            values["minimum_altitude_deg"] = minimum_altitude_deg
-        if timing is not None:
-            values["timing"] = timing
-        if timing_at is not None:
-            values["timing_at"] = timing_at
-        if framing is not None:
-            values["framing"] = _model_list(Framing, [framing], message)[0]
+        given = {
+            "exposures": exposures,
+            "dither": dither,
+            "minimum_altitude_deg": minimum_altitude_deg,
+            "timing": timing,
+            "timing_at": timing_at,
+            "framing": framing,
+        }
+        values = {name: value for name, value in given.items() if value is not None}
         return values
 
     def create_observation(
         self,
         target: str,
-        exposures: list[dict[str, Any]] | None = None,
-        dither: dict[str, Any] | None = None,
+        exposures: list[ExposureRequest] | None = None,
+        dither: DitherConfig | None = None,
         minimum_altitude_deg: float | None = None,
-        timing: str | None = None,
+        timing: ObservationTiming | None = None,
         timing_at: str | None = None,
-        framing: dict[str, Any] | None = None,
+        framing: Framing | None = None,
         notes: str | None = None,
     ) -> Observation:
         """Plan a target and announce it.
@@ -663,17 +635,17 @@ class PlanService:
         ----------
         target : `str`
             The target's name.
-        exposures : `list` [`dict`], optional
+        exposures : `list` [`ExposureRequest`], optional
             The exposure rows. Left out, the plan has none yet.
-        dither : `dict`, optional
+        dither : `DitherConfig`, optional
             How to dither.
         minimum_altitude_deg : `float`, optional
             The lowest altitude to photograph the target at.
-        timing : `str`, optional
+        timing : `ObservationTiming`, optional
             ``"SOONEST"``, ``"START_AT"`` or ``"FINISH_BY"``.
         timing_at : `str`, optional
             The time to start at or to finish by, as ISO 8601.
-        framing : `dict`, optional
+        framing : `Framing`, optional
             The field center, camera rotation and mosaic panels.
         notes : `str`, optional
             Free text.
@@ -729,14 +701,14 @@ class PlanService:
     def edit_observation(
         self,
         observation_id: str,
-        exposures: list[dict[str, Any]] | None = None,
-        dither: dict[str, Any] | None = None,
+        exposures: list[ExposureRequest] | None = None,
+        dither: DitherConfig | None = None,
         minimum_altitude_deg: float | None = None,
-        timing: str | None = None,
+        timing: ObservationTiming | None = None,
         timing_at: str | None = None,
-        framing: dict[str, Any] | None = None,
+        framing: Framing | None = None,
         notes: str | None = None,
-        status: str | None = None,
+        status: Literal["planned", "dismissed", "suggested"] | None = None,
         delete: bool = False,
         expected_revision: int | None = None,
     ) -> Observation:
@@ -746,17 +718,17 @@ class PlanService:
         ----------
         observation_id : `str`
             The observation to change.
-        exposures : `list` [`dict`], optional
+        exposures : `list` [`ExposureRequest`], optional
             The new full list of exposure rows.
-        dither : `dict`, optional
+        dither : `DitherConfig`, optional
             The new dithering.
         minimum_altitude_deg : `float`, optional
             The new lowest altitude.
-        timing : `str`, optional
+        timing : `ObservationTiming`, optional
             The new ``"SOONEST"``, ``"START_AT"`` or ``"FINISH_BY"``.
         timing_at : `str`, optional
             The new time to start at or to finish by, as ISO 8601.
-        framing : `dict`, optional
+        framing : `Framing`, optional
             The new field center, camera rotation and mosaic panels.
         notes : `str`, optional
             The new free text.

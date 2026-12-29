@@ -26,7 +26,7 @@ export async function fetchIndiDevices(): Promise<string[]> {
  */
 export async function fetchIndiProperties(deviceName: string): Promise<Record<string, unknown>> {
     try {
-        const data = await callBackend("telescope:indi_properties", { device_name: deviceName });
+        const data = await callBackend("telescope:indi_properties", { device: deviceName });
         return (data as Record<string, unknown>) || {};
     } catch {
         return {};
@@ -49,8 +49,8 @@ export async function setIndiProperty(
 ): Promise<boolean> {
     try {
         return await callBackend("telescope:set_indi_property", {
-            device_name: deviceName,
-            property_name: propertyName,
+            device: deviceName,
+            name: propertyName,
             value,
             element
         });

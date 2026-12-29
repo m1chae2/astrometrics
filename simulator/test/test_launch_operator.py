@@ -70,7 +70,7 @@ def test_the_operator_takes_command_with_shadow_first() -> None:
     outcome = run_operator_step(5100, TARGETS, recorder)
     methods = [method for method, _ in recorder.calls if method.startswith("observatory:")]
     assert methods == ["observatory:enter_controller_mode"]
-    assert recorder.calls[-1][1] == {"evidence_note": OPERATOR_EVIDENCE_NOTE, "shadow_first": True}
+    assert recorder.calls[-1][1] == {"reason": OPERATOR_EVIDENCE_NOTE, "shadow_first": True}
     assert outcome == {"allowed": ["AUTOFOCUS", "MOUNT_CONTROL"], "off": {}, "error": None}
 
 

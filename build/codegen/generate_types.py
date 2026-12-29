@@ -3,16 +3,19 @@
 Enforces synchronization between backend data models and frontend
 TypeScript contracts. It also writes the backend's public interface from
 `backend.public_interface`: the list of RPC method names (`RPC_METHODS`,
-`RpcMethod`) and the paths of the other routes (`BACKEND_ROUTES`), so the
-UI can only name methods and routes the backend serves.
+`RpcMethod`), what each method takes (`RpcInputs`) and the paths of the other
+routes (`BACKEND_ROUTES`), so the UI can only name methods and routes the
+backend serves, and send them what they take.
 """
 
+import inspect
+import json
 import os
 import re
 import sys
 from datetime import date, datetime
 from enum import Enum
-from typing import Annotated, Any, Union, get_args, get_origin, get_type_hints
+from typing import Annotated, Any, Literal, Union, get_args, get_origin, get_type_hints
 
 from pydantic import BaseModel
 
@@ -96,6 +99,8 @@ from astrometricslib.models.wavelength_scale import (
     WavelengthZeroPointRecord,
 )
 from backend.public_interface import DISPLAYS, ROUTES, RPC_METHODS, UI_EVENTS
+from backend.routers.rpc_router import HANDLERS
+from backend.rpc_inputs import describe_inputs, handler_function
 from backend.services.data.delete_answer import DeleteAnswer, DeleteCount, DeleteFailure
 from backend.services.data.image_quality import ImageQuality
 from backend.services.data.image_service import TargetPicture, ViewerImage
@@ -244,6 +249,9 @@ def get_ts_type(py_type: Any) -> str:
         # A field type with a validator attached, such as `SettingNumber`:
         # the type it holds is what the JSON carries.
         return get_ts_type(args[0])
+
+    if origin is Literal:
+        return " | ".join("null" if value is None else json.dumps(value) for value in args)
 
     if origin is Union:
         # Resolve all arguments of the Union to map properly to TS
@@ -551,6 +559,52 @@ def generate_public_interface() -> str:
     return "\n".join(lines)
 
 
+def input_types() -> list[Any]:
+    """List the type of every input of every RPC method.
+
+    Returns
+    -------
+    types : `list`
+        The Python types.
+    """
+    return [
+        declared.type
+        for handler in HANDLERS.values()
+        for declared in describe_inputs(handler_function(handler)).named.values()
+    ]
+
+
+def generate_rpc_inputs() -> str:
+    """Generate the TypeScript types of what each RPC method takes.
+
+    Returns
+    -------
+    text : `str`
+        The ``RpcInputs`` interface, with one entry for each method. Its
+        comments are the first lines of the handlers' docstrings.
+    """
+    lines = [
+        "/** What each RPC method takes, read from its handler in the backend. */",
+        "export interface RpcInputs {",
+    ]
+    for method in RPC_METHODS:
+        function = handler_function(HANDLERS[method])
+        inputs = describe_inputs(function)
+        fields = []
+        for name, declared in inputs.named.items():
+            optional = "" if declared.required else "?"
+            fields.append(f"{name}{optional}: {get_ts_type(declared.type)}")
+        if inputs.takes_others:
+            fields.append("[key: string]: any")
+        summary = (inspect.getdoc(function) or "").split("\n\n")[0].replace("\n", " ")
+        if summary:
+            lines.append(f"  /** {summary} */")
+        payload = "{ " + "; ".join(fields) + " }" if fields else "Record<string, never>"
+        lines.append(f'  "{method}": {payload};')
+    lines.append("}")
+    return "\n".join(lines)
+
+
 def render_types() -> str:
     """Render the TypeScript text for every backend model the UI uses.
 
@@ -708,12 +762,14 @@ def render_types() -> str:
                 # models and enums its fields name follow here.
                 *nested_types(StarTransfer),
                 *nested_types(TargetTransfer),
+                *(kind for hint in input_types() for kind in referenced_types(hint)),
             ],
             written,
         )
     )
     interfaces.extend(render_astropy_shapes())
     interfaces.append(generate_public_interface())
+    interfaces.append(generate_rpc_inputs())
 
     content = header + "\n" + "\n\n".join(interfaces) + "\n"
 

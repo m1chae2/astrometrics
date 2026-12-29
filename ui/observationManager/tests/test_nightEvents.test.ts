@@ -7,12 +7,12 @@ import { describe, expect, it } from 'vitest';
 import { beforeTargets } from '../nightEvents';
 import type { NightEvent } from '../../common/types/backendTypes';
 
-const event = (kind: string, state: string, id?: string, duration = 60): NightEvent => (
+const event = (kind: NightEvent['kind'], state: NightEvent['state'], id?: string, duration = 60): NightEvent => (
     { kind, state, observation_id: id, duration_s: duration }
 );
 
 describe('a target that another one interrupts', () => {
-    const night = (first: string, other: string, second: string) => [
+    const night = (first: NightEvent['state'], other: NightEvent['state'], second: NightEvent['state']) => [
         event('setup', first === 'next' ? 'next' : 'done', 'a', 100), event('target', first, 'a'),
         event('setup', other === 'next' ? 'next' : 'done', 'b'), event('target', other, 'b'),
         event('setup', second === 'running' ? 'done' : 'next', 'a', 200), event('target', second, 'a'),

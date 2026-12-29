@@ -11,6 +11,7 @@ import { ExecutionQueue } from '../ExecutionQueue';
 import { SESSION_REFRESH_MS, useTonightPackage } from '../hooks/useTonightPackage';
 import {
     FilterType, FrameType, Observation, ObservationSchedule, RemainingExposure,
+  NightEvent,
 } from '../../common/types/backendTypes';
 
 const callBackendMock = vi.fn();
@@ -162,7 +163,7 @@ describe('Execution Queue time left', () => {
 
     it('draws the gap and the setup before their target from the night\'s events', () => {
         const at = (minute: number) => new Date(2026, 11, 24, 23, minute).toISOString();
-        const night_events = [
+        const night_events: NightEvent[] = [
             { kind: 'setup', state: 'done', start_utc: at(0), end_utc: at(5), duration_s: 300, observation_id: 'gone' },
             { kind: 'target', state: 'done', duration_s: 60, observation_id: 'gone' },
             { kind: 'gap', state: 'next', start_utc: at(5), end_utc: at(42), duration_s: 2220 },
@@ -193,7 +194,7 @@ describe('Execution Queue time left', () => {
 
     it('shows the darkness left as a card, alone in an empty queue', () => {
         const night_events = [{
-            kind: 'dark', state: 'next' as const, duration_s: 27900,
+            kind: 'dark' as const, state: 'next' as const, duration_s: 27900,
             start_utc: new Date(2026, 11, 24, 22, 27).toISOString(), end_utc: new Date(2026, 11, 25, 6, 15).toISOString(),
         }];
         renderQueue({ ...packageOf(), night_events });

@@ -112,7 +112,7 @@ def mount_command_in_request(method: str, params: dict[str, Any]) -> bool | None
     if method == "telescope:set_tracking":
         return not params.get("enabled")
     if method == "telescope:set_indi_property":
-        name = str(params.get("property_name"))
+        name = str(params.get("name"))
     elif method == "library:call" and params.get("library") == "wayfinder":
         path = params.get("path")
         if path == "observatory.mount.set_tracking":

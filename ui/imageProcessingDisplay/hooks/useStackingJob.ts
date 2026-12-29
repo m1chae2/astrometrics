@@ -29,7 +29,7 @@ export interface StackingJobResult {
     isProcessing: boolean;
     /** Why the last stacking job failed (its own message), or `null`. */
     processingError: string | null;
-    startProcessing: (imageFiles?: string[], logFile?: string) => Promise<void>;
+    startProcessing: (imageFiles?: string[]) => Promise<void>;
     cancelProcessingJob: () => Promise<void>;
     clearLogs: () => void;
     appendLog: (line: string) => void;
@@ -243,7 +243,7 @@ export function useStackingJob(
     });
 
 
-    const startProcessing = async (imageFiles?: string[], logFile?: string) => {
+    const startProcessing = async (imageFiles?: string[]) => {
         if (!selectedTarget) return;
         setLogLines([]);
         // Forget the previous job so its log is not streamed while we wait
@@ -252,7 +252,7 @@ export function useStackingJob(
         setProcessingError(null);
         setIsProcessing(true);
         try {
-            const result = await processTarget(selectedTarget, imageFiles, logFile);
+            const result = await processTarget(selectedTarget, imageFiles);
             if (result && result.jobId) {
                 setActiveJobId(result.jobId);
                 setWatchedJobId(result.jobId);

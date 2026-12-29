@@ -33,7 +33,7 @@ import inspect
 import logging
 import typing
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, TypeAdapter
 from pydantic.errors import PydanticSchemaGenerationError
@@ -105,7 +105,7 @@ class LibraryCallService:
 
     def call(
         self,
-        library: str,
+        library: Literal["astrometrics", "wayfinder"],
         path: str,
         args: list[Any] | None = None,
         kwargs: dict[str, Any] | None = None,

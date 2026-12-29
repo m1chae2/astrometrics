@@ -85,7 +85,7 @@ def test_start_runs_the_library_loop_and_stop_ends_it() -> None:
     guiding = _Guiding()
     service = GuidingService(observatory_api=_observatory(guiding))
 
-    assert service.start_guiding(exposure=2.0, gain=5) is True
+    assert service.start_guiding(exposure_s=2.0, gain=5) is True
     assert guiding.arguments == {"exposure_s": 2.0, "gain": 5}
     with pytest.raises(ConflictError):
         service.start_guiding()

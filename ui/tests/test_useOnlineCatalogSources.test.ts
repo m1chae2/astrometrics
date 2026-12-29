@@ -87,7 +87,7 @@ describe('useOnlineCatalogSources', () => {
     await flushPromises();
 
     expect(mockedCallBackend).toHaveBeenCalledTimes(1);
-    expect(mockedCallBackend.mock.calls[0][1]).toMatchObject({ ra: 20 });
+    expect(mockedCallBackend.mock.calls[0][1]).toMatchObject({ ra_deg: 20 });
   });
 
   it('cancels an in-flight request when the view changes, without reporting an error', async () => {
@@ -146,7 +146,7 @@ describe('useOnlineCatalogSources', () => {
     });
     await flushPromises();
 
-    expect(mockedCallBackend.mock.calls[0][1]).toMatchObject({ limiting_magnitude: 14 });
+    expect(mockedCallBackend.mock.calls[0][1]).toMatchObject({ magnitude_max: 14 });
   });
 
   it('refetches when the view needs stars fainter than the cached region holds', async () => {
@@ -203,7 +203,7 @@ describe('useOnlineCatalogSources', () => {
     await flushPromises();
 
     expect(mockedCallBackend).toHaveBeenCalledTimes(2);
-    expect(mockedCallBackend.mock.calls[1][1]).toMatchObject({ radius: 2 });
+    expect(mockedCallBackend.mock.calls[1][1]).toMatchObject({ radius_deg: 2 });
   });
 
   it('sends no request for a zoom-in after a complete result', async () => {
@@ -345,7 +345,7 @@ describe('useOnlineCatalogSources', () => {
     rerender({ ra: 50 });
     await advance(CATALOG_QUERY_DEBOUNCE_MS);
     expect(mockedCallBackend).toHaveBeenCalledTimes(2);
-    expect(mockedCallBackend.mock.calls[1][1]).toMatchObject({ ra: 50 });
+    expect(mockedCallBackend.mock.calls[1][1]).toMatchObject({ ra_deg: 50 });
 
     // The old query's retry never fires.
     await advance(CATALOG_RETRY_DELAYS_MS[3] * 2);

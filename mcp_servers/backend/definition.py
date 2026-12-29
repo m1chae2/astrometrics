@@ -787,7 +787,7 @@ async def _indi_properties(device: str, property_names: list[str] | None) -> dic
     ExternalServiceError
         If the backend sends no property list.
     """
-    properties = _unwrap(await execute_rpc("telescope:indi_properties", {"device_name": device}))
+    properties = _unwrap(await execute_rpc("telescope:indi_properties", {"device": device}))
     if not isinstance(properties, dict):
         raise ExternalServiceError(f"The backend did not send the properties of {device}.")
     total = len(properties)

@@ -25,6 +25,7 @@ import { SessionState,
     NightPerformance,
     EquipmentLimits,
     ObjectVisibility,
+    RpcInputs,
     RpcMethod,
     DeleteAnswer,
     BACKEND_ROUTES
@@ -164,7 +165,8 @@ export interface HandoffState {
 }
 
 /**
- * The payload and response of every RPC method the backend serves.
+ * The response of every RPC method the backend serves. What a method takes is
+ * generated from the backend (`RpcInputs`).
  *
  * The keys must be exactly the generated `RpcMethod` names from
  * backend/public_interface.py; `ActionRegistryMatchesBackend` below fails to
@@ -172,114 +174,108 @@ export interface HandoffState {
  */
 export interface ActionRegistry {
     // Targets
-    "target:list": { payload: Record<string, never>; response: TargetObject[] };
-    "target:get": { payload: { target_id?: string; detail?: "full" | "summary" }; response: TargetObject[] | TargetObject | null };
-    "target:create": { payload: { target_id: string; ra?: string; dec?: string }; response: TargetObject | null };
-    "target:lookup": { payload: { name: string }; response: import('../types/backendTypes').TargetLookup };
-    "target:update": { payload: { target_id: string; updates: Partial<TargetObject> }; response: TargetObject | null };
-    "target:delete": { payload: { target_id: string; token?: string }; response: DeleteAnswer | null };
-    "target:get_files": { payload: { target_id: string }; response: TargetFileList };
-    "target:get_frame_statuses": { payload: { target_id: string }; response: import('../types/backendTypes').FrameStatusReport };
-    "target:put_back_frames": { payload: { target_id: string; paths: string[] }; response: { restored: string[] } };
-    "target:get_camera_index": { payload: Record<string, never>; response: TargetCameraIndex };
-    "target:get_frames_grouped": { payload: { target_id: string; camera?: string }; response: GroupedFrameStat[] };
-    "target:add_data": { payload: { target_id: string; image_file: string }; response: boolean };
-    "target:send_to_phone": { payload: { target_id: string; picture_path?: string }; response: { path: string; method: string; device?: string } };
-    "target:refresh": { payload: { target_id: string; prune_missing?: boolean }; response: void };
-    "target:get_frame_header": { payload: { frame_path: string; target_id?: string }; response: FrameHeaderAnswer };
+    "target:list": { response: TargetObject[] };
+    "target:get": { response: TargetObject[] | TargetObject | null };
+    "target:create": { response: TargetObject | null };
+    "target:lookup": { response: import('../types/backendTypes').TargetLookup };
+    "target:update": { response: TargetObject | null };
+    "target:delete": { response: DeleteAnswer | null };
+    "target:get_files": { response: TargetFileList };
+    "target:get_frame_statuses": { response: import('../types/backendTypes').FrameStatusReport };
+    "target:put_back_frames": { response: { restored: string[] } };
+    "target:get_camera_index": { response: TargetCameraIndex };
+    "target:get_frames_grouped": { response: GroupedFrameStat[] };
+    "target:add_data": { response: boolean };
+    "target:send_to_phone": { response: { path: string; method: string; device?: string } };
+    "target:refresh": { response: void };
+    "target:get_frame_header": { response: FrameHeaderAnswer };
 
     // Astronomy & Stellar Library
-    "astronomy:visible": { payload: { all_targets?: boolean }; response: ObjectVisibility[] };
-    "astronomy:list": { payload: { target_id?: string; limit?: number; search?: string; filter_type?: string }; response: Spectrum[] };
-    "astronomy:count": { payload: { target_id?: string; search?: string; filter_type?: string }; response: number };
-    "astronomy:get": { payload: { star_id: string }; response: Spectrum | null };
-    "astronomy:analyze_periodicity": { payload: { star_id: string }; response: Spectrum | null };
-    "astronomy:delete": { payload: { star_id: string; token?: string }; response: DeleteAnswer | null };
-    "astronomy:get_overlay_stars": { payload: { target_id: string; limit?: number; image_path?: string }; response: { stars: any[]; reason: string | null } };
-    "astronomy:target_data_availability": { payload: Record<string, never>; response: Record<string, { hasSpectra: boolean; hasPhotometry: boolean; starCount: number }> };
-    "planetarium:get_sources": { payload: { ra: number; dec: number; radius: number; limiting_magnitude?: number; include_stars_without_catalog_magnitude?: boolean }; response: PlanetariumSource[] };
-    "planetarium:get_targets": { payload: Record<string, never>; response: PlanetariumTarget[] };
-    "planetarium:get_visibility": { payload: { objects: Array<{ id: string; type?: string; ra?: number; dec?: number }>; time?: string; end?: string; include?: string[] }; response: ObjectVisibility[] };
-    "planetarium:get_observer_location": { payload: Record<string, never>; response: ObserverLocation | null };
-    "planetarium:get_catalog_sources": { payload: { ra: number; dec: number; radius: number; enabled_drivers: string[]; limiting_magnitude?: number }; response: CatalogSourcesResult };
-    "planetarium:get_deep_catalog_status": { payload: Record<string, never>; response: DeepCatalogStatus };
-    "planetarium:get_constellation_lines": { payload: Record<string, never>; response: ConstellationLineSegment[] };
-    "planetarium:get_counts": { payload: { target?: string; target_ids?: string[] }; response: PlanetariumCounts };
-    "planetarium:get_galaxy_targets": { payload: Record<string, never>; response: string[] };
-    "planetarium:get_detected_field_objects": { payload: Record<string, never>; response: DetectedFieldObjectsAnswer };
-    "stars:query_filtered": { payload: { target?: string; target_ids?: string[]; spectral_class?: string; variable?: boolean; emission?: boolean; measured?: boolean; feature?: string; text?: string; limit?: number; offset?: number }; response: FilteredStarsAnswer };
-    "planetarium:get_stack_pictures": { payload: Record<string, never>; response: StackSkyPicture[] };
+    "astronomy:visible": { response: ObjectVisibility[] };
+    "astronomy:list": { response: Spectrum[] };
+    "astronomy:count": { response: number };
+    "astronomy:get": { response: Spectrum | null };
+    "astronomy:analyze_periodicity": { response: Spectrum | null };
+    "astronomy:delete": { response: DeleteAnswer | null };
+    "astronomy:get_overlay_stars": { response: { stars: any[]; reason: string | null } };
+    "astronomy:target_data_availability": { response: Record<string, { hasSpectra: boolean; hasPhotometry: boolean; starCount: number }> };
+    "planetarium:get_sources": { response: PlanetariumSource[] };
+    "planetarium:get_targets": { response: PlanetariumTarget[] };
+    "planetarium:get_visibility": { response: ObjectVisibility[] };
+    "planetarium:get_observer_location": { response: ObserverLocation | null };
+    "planetarium:get_catalog_sources": { response: CatalogSourcesResult };
+    "planetarium:get_deep_catalog_status": { response: DeepCatalogStatus };
+    "planetarium:get_constellation_lines": { response: ConstellationLineSegment[] };
+    "planetarium:get_counts": { response: PlanetariumCounts };
+    "planetarium:get_galaxy_targets": { response: string[] };
+    "planetarium:get_detected_field_objects": { response: DetectedFieldObjectsAnswer };
+    "stars:query_filtered": { response: FilteredStarsAnswer };
+    "planetarium:get_stack_pictures": { response: StackSkyPicture[] };
 
     // Equipment Configuration
-    "observatory:list_cameras": { payload: Record<string, never>; response: EquipmentCameraProfile[] };
-    "observatory:get_equipment_configuration": { payload: Record<string, never>; response: EquipmentConfigurationResult | null };
-    "telescope:slew_target": { payload: { target_name: string; solar_filter_attached?: boolean }; response: boolean };
-    "observatory:list_configurations": { payload: Record<string, never>; response: ObservatoryConfigurationChoices };
-    "observatory:set_default_configuration": { payload: { configuration_id: string }; response: boolean };
-    "observatory:set_active_camera": { payload: { camera_name: string }; response: boolean };
-    "observatory:get_active_telescope": { payload: Record<string, never>; response: import('../types/backendTypes').Telescope | null };
-    "observatory:set_active_telescope": { payload: { telescope_id: string; limits?: Record<string, number | boolean> }; response: boolean };
-    "observatory:get_source": { payload: Record<string, never>; response: import('./observatoryService').ObservatorySourceState };
-    "observatory:set_source": {
-        payload: { source: string };
-        response: { restarting: boolean; source: string };
+    "observatory:list_cameras": { response: EquipmentCameraProfile[] };
+    "observatory:get_equipment_configuration": { response: EquipmentConfigurationResult | null };
+    "telescope:slew_target": { response: boolean };
+    "observatory:list_configurations": { response: ObservatoryConfigurationChoices };
+    "observatory:set_default_configuration": { response: boolean };
+    "observatory:set_active_camera": { response: boolean };
+    "observatory:get_active_telescope": { response: import('../types/backendTypes').Telescope | null };
+    "observatory:set_active_telescope": { response: boolean };
+    "observatory:get_source": { response: import('./observatoryService').ObservatorySourceState };
+    "observatory:set_source": { response: { restarting: boolean; source: string };
     };
-    "observatory:enter_monitoring_mode": {
-        payload: { evidence_note?: string };
-        response: SafetyModeResult;
+    "observatory:enter_monitoring_mode": { response: SafetyModeResult;
     };
-    "observatory:enter_controller_mode": {
-        payload: { evidence_note?: string; shadow_first?: boolean };
-        response: SafetyModeResult;
+    "observatory:enter_controller_mode": { response: SafetyModeResult;
     };
 
     // System
-    "system:save": { payload: Record<string, never>; response: void };
-    "system:catalog_status": { payload: Record<string, never>; response: OfflineCatalogReport };
-    "system:health": { payload: Record<string, never>; response: SystemHealth };
-    "system:static_mounts": { payload: Record<string, never>; response: StaticMount[] };
-    "system:can_locate": { payload: Record<string, never>; response: { available: boolean; reason: 'offline' | 'no_service' | null } };
-    "system:locate": { payload: Record<string, never>; response: { found: boolean; latitude?: number; longitude?: number; elevation?: number } };
-    "system:get_config": { payload: Record<string, never>; response: Record<string, Record<string, any>> };
-    "system:save_config": { payload: { config: Record<string, Record<string, any>> }; response: boolean };
-    "system:cameras": { payload: Record<string, never>; response: string[] };
-    "system:filters": { payload: Record<string, never>; response: string[] };
-    "system:notifications": { payload: { unread_only?: boolean }; response: Record<string, any>[] };
-    "system:frontend_log": { payload: { level: string; message: string; stack?: string; componentStack?: string }; response: void };
+    "system:save": { response: void };
+    "system:catalog_status": { response: OfflineCatalogReport };
+    "system:health": { response: SystemHealth };
+    "system:static_mounts": { response: StaticMount[] };
+    "system:can_locate": { response: { available: boolean; reason: 'offline' | 'no_service' | null } };
+    "system:locate": { response: { found: boolean; latitude?: number; longitude?: number; elevation?: number } };
+    "system:get_config": { response: Record<string, Record<string, any>> };
+    "system:save_config": { response: boolean };
+    "system:cameras": { response: string[] };
+    "system:filters": { response: string[] };
+    "system:notifications": { response: Record<string, any>[] };
+    "system:frontend_log": { response: void };
 
 
     // Telescope
-    "telescope:status": { payload: Record<string, never>; response: TelescopeStatus };
-    "telescope:slew_coordinates": { payload: { ra: number; dec: number; solar_filter_attached?: boolean }; response: boolean };
-    "telescope:park": { payload: Record<string, never>; response: boolean };
-    "telescope:unpark": { payload: Record<string, never>; response: boolean };
-    "telescope:set_tracking": { payload: { enabled: boolean }; response: boolean };
-    "telescope:manual_move": { payload: { direction: string; start?: boolean }; response: boolean };
-    "telescope:set_slew_rate": { payload: { rate_index: number }; response: boolean };
-    "telescope:abort_motion": { payload: Record<string, never>; response: boolean };
-    "telescope:focus_move": { payload: { steps: number }; response: boolean };
-    "telescope:get_focuser_position": { payload: Record<string, never>; response: number };
-    "telescope:refocus": { payload: Record<string, never>; response: boolean };
-    "telescope:set_filter": { payload: { filter_name: string }; response: boolean };
-    "telescope:indi_devices": { payload: Record<string, never>; response: string[] };
-    "telescope:indi_properties": { payload: { device_name: string }; response: Record<string, any> };
-    "telescope:set_indi_property": { payload: { device_name: string; property_name: string; value: string; element?: string }; response: boolean };
-    "telescope:sync": { payload: { object_id: string }; response: boolean };
-    "telescope:is_syncing": { payload: { object_id: string }; response: boolean };
-    "telescope:alignment_start": { payload: { target_ra: string; target_dec: string }; response: boolean };
-    "telescope:alignment_stop": { payload: Record<string, never>; response: boolean };
-    "telescope:sync_logs": { payload: Record<string, never>; response: { status: string; guideLogsDownloaded: number; guidingSamplesIngested: number; fitsSolvesRecorded: number; message: string } };
+    "telescope:status": { response: TelescopeStatus };
+    "telescope:slew_coordinates": { response: boolean };
+    "telescope:park": { response: boolean };
+    "telescope:unpark": { response: boolean };
+    "telescope:set_tracking": { response: boolean };
+    "telescope:manual_move": { response: boolean };
+    "telescope:set_slew_rate": { response: boolean };
+    "telescope:abort_motion": { response: boolean };
+    "telescope:focus_move": { response: boolean };
+    "telescope:get_focuser_position": { response: number };
+    "telescope:refocus": { response: boolean };
+    "telescope:set_filter": { response: boolean };
+    "telescope:indi_devices": { response: string[] };
+    "telescope:indi_properties": { response: Record<string, any> };
+    "telescope:set_indi_property": { response: boolean };
+    "telescope:sync": { response: boolean };
+    "telescope:is_syncing": { response: boolean };
+    "telescope:alignment_start": { response: boolean };
+    "telescope:alignment_stop": { response: boolean };
+    "telescope:sync_logs": { response: { status: string; guideLogsDownloaded: number; guidingSamplesIngested: number; fitsSolvesRecorded: number; message: string } };
 
     // A phone's access
-    "phone:get_access": { payload: Record<string, never>; response: import('./phoneAccessService').PhoneAccess };
-    "phone:create_key": { payload: Record<string, never>; response: import('./phoneAccessService').PhoneAccess };
-    "phone:remove_key": { payload: Record<string, never>; response: import('./phoneAccessService').PhoneAccess };
+    "phone:get_access": { response: import('./phoneAccessService').PhoneAccess };
+    "phone:create_key": { response: import('./phoneAccessService').PhoneAccess };
+    "phone:remove_key": { response: import('./phoneAccessService').PhoneAccess };
 
     // Guiding
-    "guiding:status": { payload: Record<string, never>; response: LiveGuidingStatus };
-    "guiding:start": { payload: { exposure: number; gain: number }; response: boolean };
-    "guiding:stop": { payload: Record<string, never>; response: boolean };
-    "guiding:capture_frame": { payload: { exposure?: number; gain?: number }; response: boolean };
+    "guiding:status": { response: LiveGuidingStatus };
+    "guiding:start": { response: boolean };
+    "guiding:stop": { response: boolean };
+    "guiding:capture_frame": { response: boolean };
 
     // Observation Execution (wayfindinglib). Covers the operations whose
     // inputs are plain data; session advancement, meridian flips, and fault
@@ -289,130 +285,112 @@ export interface ActionRegistry {
     // A write to the package sends the `plan:changed` event, a write to an observation
     // `observations:changed`. A write answers with the `conflict` error (current revision in its
     // details) when `expected_revision` is out of date.
-    "plan:current_schedule": { payload: Record<string, never>; response: import('../types/backendTypes').ObservationSchedule | null };
-    "plan:edit_schedule": { payload: { night: string; observation_ids: string[]; expected_revision?: number }; response: import('../types/backendTypes').ObservationSchedule };
-    "plan:arrange_schedule": { payload: Record<string, never>; response: import('../types/backendTypes').ObservationSchedule };
-    "plan:get_clouds": { payload: Record<string, never>; response: import('../types/backendTypes').CloudForecast };
-    "plan:add_to_tonight": { payload: { observation_id: string }; response: import('../types/backendTypes').ObservationSchedule };
-    "plan:list_observations": { payload: { status?: string | string[]; target?: string; night?: string; order_by?: 'newest' | 'time' | 'gain'; limit?: number }; response: import('../types/backendTypes').Observation[] };
-    "plan:create_observation": { payload: { target: string; exposures?: import('../types/backendTypes').ExposureRequest[]; dither?: import('../types/backendTypes').DitherConfig; minimum_altitude_deg?: number; timing?: import('../types/backendTypes').ObservationTiming; timing_at?: string; framing?: import('../types/backendTypes').Framing; notes?: string }; response: import('../types/backendTypes').Observation };
-    "plan:plan_again": { payload: { observation_id: string }; response: import('../types/backendTypes').Observation };
-    "plan:edit_observation": { payload: { observation_id: string; exposures?: import('../types/backendTypes').ExposureRequest[]; dither?: import('../types/backendTypes').DitherConfig; minimum_altitude_deg?: number; timing?: import('../types/backendTypes').ObservationTiming; timing_at?: string; framing?: import('../types/backendTypes').Framing; notes?: string; status?: 'planned' | 'dismissed' | 'suggested'; delete?: boolean; expected_revision?: number }; response: import('../types/backendTypes').Observation };
+    "plan:current_schedule": { response: import('../types/backendTypes').ObservationSchedule | null };
+    "plan:edit_schedule": { response: import('../types/backendTypes').ObservationSchedule };
+    "plan:arrange_schedule": { response: import('../types/backendTypes').ObservationSchedule };
+    "plan:get_clouds": { response: import('../types/backendTypes').CloudForecast };
+    "plan:add_to_tonight": { response: import('../types/backendTypes').ObservationSchedule };
+    "plan:list_observations": { response: import('../types/backendTypes').Observation[] };
+    "plan:create_observation": { response: import('../types/backendTypes').Observation };
+    "plan:plan_again": { response: import('../types/backendTypes').Observation };
+    "plan:edit_observation": { response: import('../types/backendTypes').Observation };
 
     // Ingestion
-    "ingestion:start": { payload: { type: 'local' | 'remote'; sourcePath: string; targetName?: string; telescope?: string; selectedFiles?: string[] }; response: { jobId: string } };
-    "ingestion:status": { payload: { job_id: string }; response: { status: string; progress: string; logs: string[] } };
-    "ingestion:scan": { payload: Record<string, never>; response: { folders: string[]; reachable?: boolean } };
-    "ingestion:stats": { payload: { folder: string }; response: { fileCount: number; resolvedFolder?: string } };
-    "ingestion:list_files": { payload: { folder: string }; response: { files: string[]; resolvedFolder?: string } };
-    "ingestion:reindex": { payload: Record<string, never>; response: string };
+    "ingestion:start": { response: { jobId: string } };
+    "ingestion:status": { response: { status: string; progress: string; logs: string[] } };
+    "ingestion:scan": { response: { folders: string[]; reachable?: boolean } };
+    "ingestion:stats": { response: { fileCount: number; resolvedFolder?: string } };
+    "ingestion:list_files": { response: { files: string[]; resolvedFolder?: string } };
+    "ingestion:reindex": { response: string };
 
     // Processing
-    "processing:stack": {
-        payload: {
-            target_id: string; image_files?: string[]; log_file?: string;
-            camera_id?: string; focal_length_mm?: number; filter_name?: string;
-        };
-        response: ProcessStatus;
+    "processing:stack": { response: ProcessStatus;
     };
-    "processing:siril_open": { payload: { target_id: string }; response: boolean };
-    "processing:cancel": { payload: { target_id: string }; response: CancelProcessingResult };
-    "processing:status": { payload: { target_id: string }; response: { processing: boolean } };
+    "processing:siril_open": { response: boolean };
+    "processing:cancel": { response: CancelProcessingResult };
+    "processing:status": { response: { processing: boolean } };
     // Stack some of a target's frames apart from its library stack and measure the noise of each result.
-    "processing:stack_summary": { payload: { target: string; stack_path: string }; response: import('../types/backendTypes').StackSummary };
+    "processing:stack_summary": { response: import('../types/backendTypes').StackSummary };
     // Makes a stack's preview picture again (a background job): the answer is the result, or the job to follow.
-    "processing:remake_preview": { payload: { target_id: string; kind?: 'imaging' | 'spectral'; denoise?: boolean; denoise_strength?: number; star_toning?: boolean; stack_path?: string; camera_id?: string; focal_length_mm?: number }; response: import('../types/backendTypes').StackReviewStart };
+    "processing:remake_preview": { response: import('../types/backendTypes').StackReviewStart };
     // What a stack would do with its frames (a background job that stacks nothing): the answer is the
     // prediction, or the job to follow. `image_files` are the frames the Stack Frames click would send.
-    "processing:check_stack": { payload: { target_id: string; image_files?: string[]; kind?: 'imaging' | 'spectral'; filter_name?: string; camera_id?: string; focal_length_mm?: number }; response: import('../types/backendTypes').StackReviewStart };
+    "processing:check_stack": { response: import('../types/backendTypes').StackReviewStart };
     // Compares a stack with the previous one (a background job): the answer is the report, or the job to follow.
-    "quality:measure_stack": { payload: { target_id: string; stack_path?: string }; response: import('../types/backendTypes').StackReviewStart };
+    "quality:measure_stack": { response: import('../types/backendTypes').StackReviewStart };
     // The frames the stacker set aside for a target, each with the reason it has on record.
-    "quality:set_aside_frames": { payload: { target: string }; response: import('../types/backendTypes').SetAsideFrameTransfer[] };
+    "quality:set_aside_frames": { response: import('../types/backendTypes').SetAsideFrameTransfer[] };
     // A typical frame of a frame's night and one reference star in both, for the Blink button (a read; nothing is stored).
-    "quality:choose_blink_pair": { payload: { target: string; path: string }; response: import('../types/backendTypes').BlinkPair };
+    "quality:choose_blink_pair": { response: import('../types/backendTypes').BlinkPair };
 
-    // The stored measurements of a target. Parameter names are snake_case (target_id, not targetId);
-    // the router drops names it does not know.
-    "quality:query": { payload: { target_id: string; level?: import('../types/backendTypes').SubjectLevel }; response: import('../types/backendTypes').QualityMeasurement[] };
+    // The stored measurements of a target.
+    "quality:query": { response: import('../types/backendTypes').QualityMeasurement[] };
     // The job history, read-only, the app's one job read. detail 'full' adds each job's stored input and
     // output numbers; 'warnings' lists the warnings one job detected (job_id required). `limit` is 1 to 500,
     // `lines` 1 to 100000; `before` pages back by creation time; `max_line_chars: null` keeps log lines whole.
-    "jobs:query": { payload: { job_id?: string; target_id?: string; job_type?: string; status?: string; active_only?: boolean; detail?: 'summary' | 'full' | 'log_tail' | 'result' | 'warnings'; lines?: number; limit?: number; offset?: number; before?: string; max_line_chars?: number | null }; response: import('../types/backendTypes').JobQueryResult };
+    "jobs:query": { response: import('../types/backendTypes').JobQueryResult };
 
     // Analysis
-    "analysis:analyze_image": { payload: { target_id: string; filter_name?: string; image_files?: string[]; type?: string; stages?: ('astrometry' | 'photometry' | 'spectroscopy')[]; camera_id?: string; focal_length_mm?: number; force?: boolean; stack_path?: string }; response: AnalysisResult };
-    "analysis:get_results": { payload: { target_id: string }; response: AnalysisResult | null };
-    "analysis:cancel": { payload: { target_id: string }; response: CancelAnalysisResult };
+    "analysis:analyze_image": { response: AnalysisResult };
+    "analysis:get_results": { response: AnalysisResult | null };
+    "analysis:cancel": { response: CancelAnalysisResult };
     // Runs astrometry on a stack, which names its detected stars (a job of the analysis type), and reads the saved names.
-    "analysis:identify_stack": { payload: { target_id: string; stack_path: string; force?: boolean }; response: { status: string; jobId: string } };
-    "analysis:get_stack_identification": { payload: { target_id: string; stack_path: string; on_stack?: boolean }; response: import('./astronomyService').StackIdentificationState };
+    "analysis:identify_stack": { response: { status: string; jobId: string } };
+    "analysis:get_stack_identification": { response: import('./astronomyService').StackIdentificationState };
 
     // Imaging
-    // Matches ImagingService.capture_sequence. An earlier declaration listed
-    // exposure/iso/filter/camera/delay/prefix, none of which the handler accepts;
-    // a call typed against it failed on a missing target_id.
-    "imaging:capture": { payload: { target_id: string; exposure_s: number; count: number; image_type?: string; filter_name?: string; delay_seconds?: number; dither?: boolean }; response: string };
-    "imaging:stop_capture": { payload: Record<string, never>; response: boolean };
+    "imaging:capture": { response: string };
+    "imaging:stop_capture": { response: boolean };
 
     // Images
-    "images:list_pictures": { payload: { target_id: string }; response: TargetPicture[] };
-    "images:get_target_frame": { payload: { target_id: string; gain: number | null; exposure_s: number; index?: number }; response: string };
-    "images:get_light_frame_data": { payload: { target_id: string; gain: number | null; exposure_s: number; index?: number; stretch?: boolean }; response: RenderedImage };
-    "images:convert_fits": { payload: { path: string; stretch?: boolean }; response: RenderedImage };
-    "images:measure_star_profile": { payload: { path: string; x: number; y: number; radius_px?: number; cut_angle_deg?: number; cut_half_length_px?: number; search_radius_px?: number }; response: import('../types/backendTypes').StarProfileMeasurement };
-    "images:map_position": { payload: { from_path: string; x: number; y: number; to_path: string }; response: { x: number | null; y: number | null; method: string; note: string } };
-    "images:measure_detections": { payload: { path: string }; response: import('../types/backendTypes').FoundStars };
-    "images:delete": { payload: { paths: string[]; target_id: string; token?: string }; response: DeleteAnswer };
-    "images:last": { payload: { stretch?: boolean }; response: { id: string; min: number; max: number; image_data: string; path: string } | null };
-    "images:last_quality": { payload: Record<string, never>; response: import('../types/backendTypes').ImageQuality | null };
+    "images:list_pictures": { response: TargetPicture[] };
+    "images:get_target_frame": { response: string };
+    "images:get_light_frame_data": { response: RenderedImage };
+    "images:convert_fits": { response: RenderedImage };
+    "images:measure_star_profile": { response: import('../types/backendTypes').StarProfileMeasurement };
+    "images:map_position": { response: { x: number | null; y: number | null; method: string; note: string } };
+    "images:measure_detections": { response: import('../types/backendTypes').FoundStars };
+    "images:delete": { response: DeleteAnswer };
+    "images:last": { response: { id: string; min: number; max: number; image_data: string; path: string } | null };
+    "images:last_quality": { response: import('../types/backendTypes').ImageQuality | null };
 
     // Calibration
-    "calibration:measure_sensor_noise": { payload: { camera_id: string; gain: number; offset: number; binning?: string; temperature_c?: number; exposure_s?: number; telescope?: string; filter_name?: string; save?: boolean }; response: import('../types/backendTypes').SensorNoiseMeasurement };
+    "calibration:measure_sensor_noise": { response: import('../types/backendTypes').SensorNoiseMeasurement };
 
 
 
     // Mosaic
-    "mosaic:preview": { payload: { center_ra: number; center_dec: number; grid: any; rotation_deg?: number }; response: MosaicPanel[] };
+    "mosaic:preview": { response: MosaicPanel[] };
 
     // The observing session, the run of tonight's package
-    "sequencer:begin": { payload: { in_daylight?: boolean; solar_filter_attached?: boolean }; response: SessionState };
-    "sequencer:pause": { payload: Record<string, never>; response: SessionState };
-    "sequencer:skip": { payload: { target_id?: string }; response: SessionState };
-    "sequencer:stop": { payload: { park: boolean }; response: SessionState };
-    "sequencer:status": { payload: Record<string, never>; response: SessionState };
+    "sequencer:begin": { response: SessionState };
+    "sequencer:pause": { response: SessionState };
+    "sequencer:skip": { response: SessionState };
+    "sequencer:stop": { response: SessionState };
+    "sequencer:status": { response: SessionState };
 
     // A script's call of a public library method, run in the backend (the app's window never sends it).
-    "library:call": { payload: { library: 'astrometrics' | 'wayfinder'; path: string; args?: unknown[]; kwargs?: Record<string, unknown> }; response: unknown };
+    "library:call": { response: unknown };
 
     // Documentation
-    "docs:get_topic": { payload: { topic_id: string }; response: { id: string; title: string; content: string } };
+    "docs:get_topic": { response: { id: string; title: string; content: string } };
     /** Opens a screen and selects a target (and, in Image Processing or the Astronomy Manager, a star by its library record id) there. */
-    "ui:show": { payload: { view: string; target?: string | null; star?: string | null; fov_deg?: number }; response: void };
+    "ui:show": { response: void };
     /** The names of the app's displays, in screen order. */
-    "ui:get_displays": { payload: Record<string, never>; response: string[] };
+    "ui:get_displays": { response: string[] };
     /** What the user has selected now: the open screen, the target and the star. */
-    "ui:get_selection": {
-        payload: Record<string, never>;
-        response: {
+    "ui:get_selection": { response: {
             view: string | null;
             target: { id: string; name: string } | null;
             star: { id: string | null; name: string | null; library_id: string | null; ra: number | null; dec: number | null } | null;
         };
     };
     /** Saves a picture of the desktop app's main window and gives its path. With `path`, the picture is also copied there. */
-    "ui:save_screenshot": { payload: { path?: string | null }; response: { path: string; width: number; height: number } };
+    "ui:save_screenshot": { response: { path: string; width: number; height: number } };
     /** Saves a picture of the desktop app's main window as `<name>.png`, in the user guides' picture folder (`docs`) or the scratch folder. */
-    "ui:capture_window": { payload: { name: string; folder?: 'docs' | 'scratch' }; response: { path: string; width: number; height: number } };
+    "ui:capture_window": { response: { path: string; width: number; height: number } };
     /** Image Processing tells the backend what is picked now, for scripts and the AI (`ui:get_selection`). The star's `x` and `y` count pixels from 1, on the picture shown. */
-    "ui:set_selection": {
-        payload: {
-            target?: string | null;
-            path?: string | null;
-            kind?: 'stack' | 'frame' | null;
-            star?: { id?: string | null; name?: string | null; library_id?: string | null; ra?: number | null; dec?: number | null; x?: number | null; y?: number | null } | null;
-        };
-        response: {
+    "ui:set_selection": { response: {
             target: string | null;
             path: string | null;
             kind: 'stack' | 'frame' | null;
@@ -423,18 +401,18 @@ export interface ActionRegistry {
 
     // How the equipment did on past nights, and what it normally manages (reads).
     // The list of nights leaves out the measured points (`timeSeries`) of each alignment.
-    "performance:query": { payload: { limit?: number }; response: (NightPerformance & GuidingVerdict)[] };
-    "performance:get": { payload: { night: string }; response: (NightPerformance & GuidingVerdict) | null };
-    "performance:query_newest_alignments": { payload: Record<string, never>; response: Alignment[] };
-    "performance:get_limits": { payload: Record<string, never>; response: EquipmentLimits | null };
+    "performance:query": { response: (NightPerformance & GuidingVerdict)[] };
+    "performance:get": { response: (NightPerformance & GuidingVerdict) | null };
+    "performance:query_newest_alignments": { response: Alignment[] };
+    "performance:get_limits": { response: EquipmentLimits | null };
 
     // Quality advice (reads)
-    "observatory:safety_status": { payload: Record<string, never>; response: import('../types/backendTypes').SafetyStatus };
-    "calibration:query": { payload: { kind?: 'dark' | 'bias' | 'flat'; detail?: 'counts' | 'target_match' | 'target_frames'; target?: string; camera_id?: string }; response: import('../types/backendTypes').CalibrationQueryResult };
+    "observatory:safety_status": { response: import('../types/backendTypes').SafetyStatus };
+    "calibration:query": { response: import('../types/backendTypes').CalibrationQueryResult };
 
     // Hand-off of the workspace to a paired phone
-    "handoff:get_state": { payload: Record<string, never>; response: HandoffState };
-    "handoff:update_state": { payload: { active_mode?: string; selected_target?: string; coordinates?: Record<string, any>; telemetry?: Record<string, any>; origin_device?: string; planning_time?: string; clear_planning_time?: boolean }; response: HandoffState };
+    "handoff:get_state": { response: HandoffState };
+    "handoff:update_state": { response: HandoffState };
 }
 
 /** `true` when the two key unions are exactly the same. */
@@ -660,7 +638,7 @@ export interface CallBackendOptions {
  */
 async function executeRpcAttempt<A extends keyof ActionRegistry>(
     action: A,
-    params: ActionRegistry[A]["payload"],
+    params: RpcInputs[A],
     timeoutMs: number,
     signal?: AbortSignal
 ): Promise<ActionRegistry[A]["response"]> {
@@ -846,7 +824,7 @@ export function waitForBackendReady(): Promise<void> {
  */
 async function callBackendInternal<A extends keyof ActionRegistry>(
     action: A,
-    params: ActionRegistry[A]["payload"],
+    params: RpcInputs[A],
     options?: CallBackendOptions
 ): Promise<ActionRegistry[A]["response"]> {
     const isIdempotent = IDEMPOTENT_READ_ACTIONS.has(action);
@@ -952,7 +930,7 @@ async function postRpc(url: string, body: string, signal: AbortSignal): Promise<
  */
 export async function callBackend<A extends keyof ActionRegistry>(
     action: A,
-    params: ActionRegistry[A]["payload"],
+    params: RpcInputs[A],
     options?: CallBackendOptions
 ): Promise<ActionRegistry[A]["response"]> {
     const isIdempotent = IDEMPOTENT_READ_ACTIONS.has(action);

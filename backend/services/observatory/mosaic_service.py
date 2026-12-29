@@ -24,7 +24,7 @@ class MosaicService:
         self.wayfinder = wayfinder
 
     def preview_mosaic(
-        self, center_ra: float, center_dec: float, grid: dict, rotation_deg: float = 0.0
+        self, center_ra: float, center_dec: float, grid: dict[str, Any], rotation_deg: float = 0.0
     ) -> list[Any]:
         """Work out the panel centers of a grid around a point.
 

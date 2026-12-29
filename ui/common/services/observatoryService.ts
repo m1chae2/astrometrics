@@ -14,7 +14,7 @@ import { callBackend, SafetyModeResult, ObservatoryConfigurationChoices } from '
  * @return Which capabilities reached DELEGATED (always all of them).
  */
 export async function enterMonitoringMode(evidenceNote = ''): Promise<SafetyModeResult> {
-    return callBackend('observatory:enter_monitoring_mode', { evidence_note: evidenceNote });
+    return callBackend('observatory:enter_monitoring_mode', { reason: evidenceNote });
 }
 
 /**
@@ -29,7 +29,7 @@ export async function enterMonitoringMode(evidenceNote = ''): Promise<SafetyMode
  *     didn't were rejected.
  */
 export async function enterControllerMode(evidenceNote = ''): Promise<SafetyModeResult> {
-    return callBackend('observatory:enter_controller_mode', { evidence_note: evidenceNote });
+    return callBackend('observatory:enter_controller_mode', { reason: evidenceNote });
 }
 
 /** Where the app gets its observatory from. */

@@ -5,7 +5,7 @@ import os
 import threading
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from astrometricslib import FrameRecord
 from astrometricslib.arguments import check_frame_choice
@@ -262,7 +262,7 @@ class ImageProcessingService(BaseBackgroundService):
         self,
         target_id: str,
         image_files: list[str] | None = None,
-        kind: str | None = None,
+        kind: Literal["imaging", "spectral"] | None = None,
         filter_name: str | None = None,
         first_file: str | None = None,
         last_file: str | None = None,

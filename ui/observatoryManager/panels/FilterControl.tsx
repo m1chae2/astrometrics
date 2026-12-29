@@ -61,7 +61,7 @@ export const FilterControl: React.FC<FilterControlProps> = ({ disabled = false }
         if (disabled || changing || name === null || name === current) return;
         setChanging(true);
         try {
-            const accepted = await callBackend('telescope:set_filter', { filter_name: name });
+            const accepted = await callBackend('telescope:set_filter', { filter: name });
             if (!accepted) emitToast('The filter did not change', 'error');
         } catch {
             // callBackend has already shown the error message, so no second one is added here.

@@ -219,8 +219,8 @@ RPC_METHODS: tuple[str, ...] = (
     # (a background job; it records a job and writes no quality rows).
     "quality:measure_stack",
     # The stored measurements of a target. Parameter names are the library's
-    # snake_case names (target_id, not targetId); the router drops names it
-    # does not know.
+    # snake_case names (target_id, not targetId); the router refuses a
+    # name it does not know.
     "quality:query",
     # The job history. `detail="warnings"` lists the warnings one job detected.
     "jobs:query",

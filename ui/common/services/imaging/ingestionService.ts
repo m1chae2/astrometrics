@@ -34,10 +34,10 @@ export const startIngestion = async (
     try {
         const result = await callBackend('ingestion:start', {
             type,
-            sourcePath,
-            targetName,
+            source_path: sourcePath,
+            target_name: targetName,
             telescope,
-            selectedFiles
+            selected_files: selectedFiles
         });
         return result || { jobId: '' };
     } catch {

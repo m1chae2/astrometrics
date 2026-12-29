@@ -55,8 +55,8 @@ export async function startCaptureSequence(request: CaptureRequest): Promise<str
             exposure_s: request.exposureS,
             count: request.count,
             image_type: request.imageType,
-            filter_name: request.filterName,
-            delay_seconds: request.delaySeconds,
+            filter: request.filterName,
+            delay_s: request.delaySeconds,
         });
     } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);

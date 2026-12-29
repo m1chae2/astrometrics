@@ -643,14 +643,14 @@ class TelescopeService:
         self.wayfinder.observatory.mount.slew(position, solar_filter_attached=solar_filter_attached)
         return True
 
-    def slew_target(self, target_name: str, solar_filter_attached: bool = False) -> bool:
+    def slew_target(self, target_id: str, solar_filter_attached: bool = False) -> bool:
         """Resolve a target name from the library and slew to it.
 
         The Sun, the Moon and the planets need not be in the library.
 
         Parameters
         ----------
-        target_name : `str`
+        target_id : `str`
             The target's name.
         solar_filter_attached : `bool`, optional
             As for `slew_coordinates`.
@@ -663,24 +663,24 @@ class TelescopeService:
         Raises
         ------
         InvalidArgumentError
-            If ``target_name`` is empty.
+            If ``target_id`` is empty.
         NotFoundError
             If no library target has that name, and it is no body of the
             solar system.
         """
-        if not target_name or not target_name.strip():
-            raise InvalidArgumentError("target_name must not be empty")
+        if not target_id or not target_id.strip():
+            raise InvalidArgumentError("target_id must not be empty")
         mount = self.wayfinder.observatory.mount
-        target = self.wayfinder.astrometrics.targets.get(target_name)
+        target = self.wayfinder.astrometrics.targets.get(target_id)
         if target is not None:
             mount.slew(target, solar_filter_attached=solar_filter_attached)
             return True
         try:
             # The library works out where the Sun, the Moon or a planet is.
-            mount.slew(Target(id=target_name), solar_filter_attached=solar_filter_attached)
+            mount.slew(Target(id=target_id), solar_filter_attached=solar_filter_attached)
         except InvalidArgumentError as error:
             raise NotFoundError(
-                f"Target '{target_name}' not found in library", details={"target": target_name}
+                f"Target '{target_id}' not found in library", details={"target": target_id}
             ) from error
         return True
 
@@ -850,7 +850,7 @@ class TelescopeService:
         except ValueError as e:
             raise InvalidArgumentError(str(e)) from e
 
-    def set_filter(self, filter_name: str) -> bool:
+    def set_filter(self, filter: str) -> bool:
         """Set the active filter on the filterwheel.
 
         Resolves requested filter names using. fuzzy matching rules in the
@@ -864,14 +864,14 @@ class TelescopeService:
         Raises
         ------
         InvalidArgumentError
-            If ``filter_name`` is empty. A name the filter wheel does not
+            If ``filter`` is empty. A name the filter wheel does not
             know is refused by `observatory.imaging.set_filter` with
             `NotFoundError`.
         """
-        if not filter_name or not filter_name.strip():
-            raise InvalidArgumentError("filter_name must not be empty")
+        if not filter or not filter.strip():
+            raise InvalidArgumentError("filter must not be empty")
 
-        self.wayfinder.observatory.imaging.set_filter(filter_name)
+        self.wayfinder.observatory.imaging.set_filter(filter)
         return True
 
     def _refocus_limit_c(self, filter_name: str | None) -> float | None:

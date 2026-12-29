@@ -43,8 +43,8 @@ describe('useSourceMerging without the deep-star catalog', () => {
   });
 
   it('still returns the bundled bright stars when the deep-star query finds nothing', async () => {
-    mockedCallBackend.mockImplementation((async (_action: string, params: { enabled_drivers: string[] }) => {
-      const sources = params.enabled_drivers.includes('hipparcos') ? [brightStar] : [];
+    mockedCallBackend.mockImplementation((async (_action: string, params: { catalog_drivers: string[] }) => {
+      const sources = params.catalog_drivers.includes('hipparcos') ? [brightStar] : [];
       return { sources, starsTruncated: false };
     }) as never);
 

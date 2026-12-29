@@ -96,7 +96,6 @@ export default [
       'documentation/_build/**', // generated Sphinx HTML and its bundled JS
       'coverage/**',           // generated coverage reports
       '.claude/**',            // agent scratch space, including git worktrees
-      '.agent/**',
     ],
   },
   {

@@ -10,7 +10,7 @@ export default defineConfig({
     // Run tests in jsdom environment to support React components
     environment: 'jsdom',
     globals: true,
-    // Only include the unit tests folder pattern. Exclude Playwright specs.
+    // Only include the unit tests folder pattern.
     include: ['build/stylelint/*.test.mjs', 'tests/unit/**/*.test.{ts,tsx,js}', 'ui/**/tests/test_*.{ts,tsx}'],
     exclude: ['**/node_modules/**', '**/dist/**', '**/*.spec.{ts,tsx}', '**/.venv/**'],
     globalSetup: ['./ui/globalSetup.ts'],

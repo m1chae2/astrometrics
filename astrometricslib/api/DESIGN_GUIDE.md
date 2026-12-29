@@ -89,4 +89,4 @@ The owner of the project approves each public name before it is built. This cove
 
 - [Public interface of the image library](README.md) and [of the observatory library](../../wayfindinglib/api/README.md)
 - [Using the libraries](../../documentation/api/using_the_libraries.md)
-- [Moving a script function into the library](../../CONTRIBUTING.md#moving-a-script-function-into-the-library)
+- [Moving a script function into the library](../../.github/CONTRIBUTING.md#moving-a-script-function-into-the-library)

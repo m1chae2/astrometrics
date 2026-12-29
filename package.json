@@ -25,7 +25,6 @@
     "build:backend": ".venv/bin/pyinstaller backend/backend.spec --noconfirm --clean",
     "electron-forge:make": "npm run build && npm run build:backend && electron-forge make",
     "package:devflow": "cd .vscode/devflow && npx -y vsce package -o astrometrics-devflow.vsix && echo 'packaged at .vscode/devflow/astrometrics-devflow.vsix'",
-    "install-playwright": "npx playwright install chromium",
     "tpm": "bash build/tpm/run_tpm.sh",
     "docs:screenshots": "electron build/documentation/take_screenshots.cjs",
     "prepare": "command -v pre-commit >/dev/null 2>&1 && pre-commit install || true"
@@ -64,7 +63,6 @@
     "@electron-forge/maker-deb": "^8.0.1",
     "@electron-forge/maker-zip": "^8.0.1",
     "@eslint/js": "^10.0.1",
-    "@playwright/test": "^1.65.2",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",

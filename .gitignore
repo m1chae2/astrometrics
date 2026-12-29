@@ -65,13 +65,10 @@ astrometricslib/library/frames/
 # API key. Seeded from astrometrics.config.example.toml by setup_venv.sh.
 astrometricslib/astrometrics.config.toml
 # MCP client config: absolute interpreter paths, per-clone. See
-# mcp_servers.example.json.
+# mcp_servers/mcp_servers.example.json.
 mcp_servers.json
 # Agent local overrides (the ".local." convention is per-machine by design).
-.agent/settings.local.json
 .claude/settings.local.json
-# Scheduler lock: holds a live session id and pid, rewritten every run.
-.agent/scheduled_tasks.lock
 logs/
 .ruff_cache/
 
@@ -227,9 +224,6 @@ backend/notifications.json
 backend/notifications.json.corrupt-*
 library/targets/TEST_TARGET.json
 
-# Gemini CLI settings: absolute paths, per-clone. Written by
-# build/mcp/generate_client_configs.py.
-.gemini/settings.json
 .import_linter_cache/
 
 .venv-win/

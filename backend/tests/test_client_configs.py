@@ -1,6 +1,6 @@
 """Purpose: Tests for the generated MCP client configurations.
 
-Description: The Claude and Gemini configs, and the investigator agent, are
+Description: The Claude configs and the investigator agent are
 written by ``build/mcp/generate_client_configs.py`` from the tool manifests.
 These tests check that the committed files match what the script would
 write, and that the companion gets no shell, no file access, no UI test
@@ -65,8 +65,6 @@ def _agent_tools() -> list[str]:
 def test_committed_file_matches_the_generator(relative_path: str) -> None:
     """A generated file is current, so a manifest change is not missed."""
     path = PROJECT_ROOT / relative_path
-    if relative_path == ".gemini/settings.json" and not path.is_file():
-        pytest.skip("The Gemini settings file is per-clone and may not exist.")
     if relative_path == "mcp_servers.json" and not path.is_file():
         pytest.skip("mcp_servers.json is per-clone and may not exist.")
     assert path.read_text(encoding="utf-8") == generator.render_all()[relative_path]
@@ -138,18 +136,6 @@ def test_python_servers_start_through_the_launcher_not_a_system_specific_path() 
     assert (PROJECT_ROOT / generator.PYTHON_LAUNCHER).is_file()
 
 
-def test_gemini_settings_list_the_same_tools_and_trust_none() -> None:
-    """Gemini gets the same allowlist as Claude, and trusts no server."""
-    settings = generator.build_gemini_settings()
-    gemini_tools = {
-        f"mcp__{name}__{tool}"
-        for name, entry in settings["mcpServers"].items()
-        for tool in entry["includeTools"]
-    }
-    assert gemini_tools == set(_agent_tools())
-    assert all(entry["trust"] is False for entry in settings["mcpServers"].values())
-
-
 def test_every_investigator_tool_is_actually_served() -> None:
     """Every allowlisted tool exists in its manifest."""
     for spec in generator.SERVERS:
@@ -158,18 +144,3 @@ def test_every_investigator_tool_is_actually_served() -> None:
         manifest = json.loads((PROJECT_ROOT / spec.manifest).read_text(encoding="utf-8"))
         for tool in generator.investigator_tools(spec):
             assert tool in manifest["tools"], tool
-
-
-def test_gemini_settings_exclude_the_built_in_shell_file_and_web_tools() -> None:
-    """Gemini's own shell, file and web tools are removed by name."""
-    tools = generator.build_gemini_settings()["tools"]
-    assert {"run_shell_command", "write_file", "replace", "read_file", "web_fetch"} <= set(tools["exclude"])
-    assert tools["shell"]["enableInteractiveShell"] is False
-
-
-def test_gemini_settings_load_the_context_file_from_the_agent_folder() -> None:
-    """Gemini is pointed at ``.agent`` so it finds ``.agent/GEMINI.md``."""
-    context = generator.build_gemini_settings()["context"]
-    assert context["includeDirectories"] == [str(generator.PROJECT_ROOT / ".agent")]
-    assert context["loadMemoryFromIncludeDirectories"] is True
-    assert (generator.PROJECT_ROOT / ".agent" / "GEMINI.md").is_file()

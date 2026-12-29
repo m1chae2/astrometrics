@@ -30,5 +30,5 @@ The server does not offer the tool that can call every backend method, because t
 
 - [Working with the running app](../../documentation/api/using_the_libraries.md#working-with-the-running-app)
 - [MCP servers](../README.md), which explain the rules for offering a tool
-- [Moving a script function into the library](../../CONTRIBUTING.md#moving-a-script-function-into-the-library)
+- [Moving a script function into the library](../../.github/CONTRIBUTING.md#moving-a-script-function-into-the-library)
 - [Backend services](../../backend/services/README.md)

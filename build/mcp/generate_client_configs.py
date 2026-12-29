@@ -1,8 +1,7 @@
 """Purpose: Write every AI client's MCP configuration from one list of servers.
 
-Description: Claude and Gemini each read their own settings files, and the
-project used to keep three copies of the server list that could drift apart.
-This script holds the list once and writes:
+Description: The AI clients read their own settings files, and copies of the
+server list could drift apart. This script holds the list once and writes:
 
 * ``.mcp.json``: the servers for a normal Claude session.
 * ``.claude/companion.mcp.json``: only the servers a companion session may
@@ -11,14 +10,8 @@ This script holds the list once and writes:
 * ``.claude/agents/investigator.md``: a Claude agent that may use only the
   MCP tools the servers offer to the one profile. It has no shell,
   no file access and no code runner.
-* ``.gemini/settings.json``: the Gemini CLI settings, with the same tools
-  listed in ``includeTools``. Paths are absolute, so the file is not tracked.
-  It also adds the ``.agent`` folder to ``context.includeDirectories`` and
-  turns on ``context.loadMemoryFromIncludeDirectories``, so Gemini loads
-  ``.agent/GEMINI.md`` (it only looks for ``GEMINI.md`` in the working
-  folder and its parents on its own).
-* ``mcp_servers.example.json`` and ``mcp_servers.json``: the same server list
-  for other clients.
+* ``mcp_servers/mcp_servers.example.json`` and ``mcp_servers.json``: the same
+  server list for other clients.
 * ``ui/mcp/src/profileRules.ts``: the profile rules from
   ``mcp_servers/common/profile.py``, copied into TypeScript for the UI MCP
   server.
@@ -29,13 +22,6 @@ root::
 
     .venv/bin/python build/mcp/generate_client_configs.py          # write
     .venv/bin/python build/mcp/generate_client_configs.py --check   # compare
-
-Only documented settings are written. The Gemini CLI documents
-``tools.exclude``,
-a list of built-in tool names to remove. It documents no "disable every
-built-in" switch, so the script excludes the shell, file and web tools by name
-(`GEMINI_EXCLUDED_BUILT_IN_TOOLS`). A built-in tool added in a later Gemini
-version is not covered until it is added to that list.
 """
 
 import argparse
@@ -143,8 +129,7 @@ CLAUDE_OUTPUT_PATHS = {
     "companion": ".claude/companion.mcp.json",
     "agent": ".claude/agents/investigator.md",
     "local": "mcp_servers.json",
-    "example": "mcp_servers.example.json",
-    "gemini": ".gemini/settings.json",
+    "example": "mcp_servers/mcp_servers.example.json",
     "profile_rules": "ui/mcp/src/profileRules.ts",
 }
 """Role -> output file, relative to the project."""
@@ -297,61 +282,6 @@ def build_claude_config(companion: bool, root_text: str = CLAUDE_ROOT_VARIABLE) 
     return {"mcpServers": servers}
 
 
-GEMINI_EXCLUDED_BUILT_IN_TOOLS = (
-    "run_shell_command",
-    "read_file",
-    "read_many_files",
-    "write_file",
-    "replace",
-    "glob",
-    "grep_search",
-    "list_directory",
-    "web_fetch",
-    "google_web_search",
-)
-"""Gemini built-in tools removed for the companion (names from the Gemini
-CLI tools reference): the shell, file reading and writing, searching, and
-the web. The companion gets its data only from the MCP tools."""
-
-
-def build_gemini_settings(root: Path = PROJECT_ROOT) -> dict[str, Any]:
-    """Build the Gemini CLI settings for a read-only companion.
-
-    Parameters
-    ----------
-    root : `pathlib.Path`, optional
-        The project folder. Gemini gets absolute paths.
-
-    Returns
-    -------
-    settings : `dict` [`str`, `Any`]
-        An ``mcpServers`` table whose entries list only the offered
-        tools in ``includeTools`` and are not trusted, and ``tools.exclude``
-        naming the built-in shell, file and web tools. The interactive
-        shell is also switched off. A ``context`` table points Gemini at the
-        ``.agent`` folder so it loads ``.agent/GEMINI.md``.
-    """
-    servers = {}
-    for spec in SERVERS:
-        if not spec.companion:
-            continue
-        entry = server_entry(spec, str(root))
-        entry["includeTools"] = investigator_tools(spec, root)
-        entry["trust"] = False
-        servers[spec.name] = entry
-    return {
-        "mcpServers": servers,
-        "tools": {
-            "exclude": list(GEMINI_EXCLUDED_BUILT_IN_TOOLS),
-            "shell": {"enableInteractiveShell": False},
-        },
-        "context": {
-            "includeDirectories": [str(root / ".agent")],
-            "loadMemoryFromIncludeDirectories": True,
-        },
-    }
-
-
 AGENT_PROMPT = (
     "You are a companion for the Astrometrics observatory app. You look things up, calculate and "
     "measure through the app's MCP tools, and you explain what you find.\n\n"
@@ -491,7 +421,6 @@ def render_all(root: Path = PROJECT_ROOT) -> dict[str, str]:
         CLAUDE_OUTPUT_PATHS["example"]: as_json(build_claude_config(companion=False, root_text=EXAMPLE_ROOT)),
         CLAUDE_OUTPUT_PATHS["companion"]: as_json(build_claude_config(companion=True)),
         CLAUDE_OUTPUT_PATHS["agent"]: build_agent_markdown(root).rstrip("\n") + "\n",
-        CLAUDE_OUTPUT_PATHS["gemini"]: as_json(build_gemini_settings(root)),
         CLAUDE_OUTPUT_PATHS["profile_rules"]: build_profile_rules_typescript(),
     }
 

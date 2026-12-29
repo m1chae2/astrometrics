@@ -8,8 +8,7 @@ script can check exactly:
 - pipeline and stage READMEs have a table of files, and each file it names
   exists;
 - no document uses a status word other than the three defined labels;
-- every relative link and anchor in the documentation resolves;
-- each shared agent skill has the same files under ``.claude`` and ``.agent``.
+- every relative link and anchor in the documentation resolves.
 
 Prose style (spelling, terms, units, sentence length) is checked by Vale and
 Markdown mechanics by markdownlint; see ``build/documentation/lint_docs.sh``.
@@ -176,19 +175,3 @@ def test_relative_links_and_anchors_resolve() -> None:
                 if anchor not in anchor_cache[destination]:
                     problems.append(f"{where}: no anchor #{anchor} in {destination.name}")
     assert not problems, f"Broken documentation links: {problems}"
-
-
-@pytest.mark.parametrize("skill", ["documentation-style", "code-documentation-style", "answer-from-docs"])
-def test_agent_skill_copies_match(skill: str) -> None:
-    """Each shared skill's ``.agent`` files equal its ``.claude`` files."""
-    original_dir = REPO_ROOT / ".claude" / "skills" / skill
-    copy_dir = REPO_ROOT / ".agent" / "skills" / skill
-    names = sorted(path.name for path in original_dir.glob("*.md"))
-    assert names == sorted(path.name for path in copy_dir.glob("*.md")), (
-        f"{copy_dir.relative_to(REPO_ROOT)} and {original_dir.relative_to(REPO_ROOT)} hold different files"
-    )
-    for name in names:
-        original, copy = original_dir / name, copy_dir / name
-        assert copy.read_bytes() == original.read_bytes(), (
-            f"{copy.relative_to(REPO_ROOT)} differs from {original.relative_to(REPO_ROOT)}; copy it over"
-        )

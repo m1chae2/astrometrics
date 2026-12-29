@@ -26,7 +26,7 @@ Ubuntu is the main supported system. Windows 11 works for frames already on disk
 
 ## Learn more
 
-Read the documentation at [astrometrics.readthedocs.io](https://astrometrics.readthedocs.io/). To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md).
+Read the documentation at [astrometrics.readthedocs.io](https://astrometrics.readthedocs.io/). To contribute, read [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 ## License
 

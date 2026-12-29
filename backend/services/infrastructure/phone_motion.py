@@ -2,7 +2,7 @@
 
 Description: A phone is on a wireless network, so its calls can be late, and
 it can vanish while an arrow is held. `PhoneMotion`, one per connection,
-makes three rules hold:
+makes these rules hold:
 
 * Calls that move the mount or the focuser, or run the night's plan, go one
   at a time, in the order received.
@@ -14,14 +14,20 @@ makes three rules hold:
   same stop is sent again once the start returns.
 * A held arrow is a lease that each repeat renews. When it runs out, or the
   connection ends, the stop is sent from here, and an abort if that fails.
+* A stop from anywhere else (the desktop, a script, another phone) counts like
+  the phone's own. An arrow that was held then moves nothing until the phone
+  lets go of it and presses it again.
 
-The desktop's own calls do not pass through this module.
+The desktop's own calls do not pass through this module. `note_request` only
+tells it of a stop among them.
 """
 
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Coroutine
+from contextvars import ContextVar
 from typing import Any
+from weakref import WeakSet
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +84,15 @@ SUPERSEDED = "superseded"
 #: the function that encodes the result.
 Dispatch = Callable[[str, dict[str, Any], Callable[[Any], Any] | None], Awaitable[Any]]
 
+#: The library call with which a script stops the mount.
+_LIBRARY_STOP = "observatory.mount.stop"
+
+#: Every phone connected now.
+_phones: WeakSet[PhoneMotion] = WeakSet()
+
+#: The phone whose motion call is being dispatched, if it is a phone's.
+_sender: ContextVar[PhoneMotion | None] = ContextVar("sender", default=None)
+
 #: Calls that go on even if the connection that asked for them is gone.
 _running: set[asyncio.Task] = set()
 
@@ -102,6 +117,25 @@ async def finish_stops() -> None:
         await asyncio.wait(set(_running), timeout=FINISH_SECONDS)
 
 
+def note_request(method: str, params: dict[str, Any]) -> None:
+    """Tell the phones of a stop that somebody else asked for.
+
+    Every RPC request passes here before it runs.
+
+    Parameters
+    ----------
+    method : `str`
+        The RPC method about to run.
+    params : `dict`
+        Its parameters.
+    """
+    is_library_stop = method == "library:call" and params.get("path") == _LIBRARY_STOP
+    if method == _ABORT or is_library_stop:
+        for phone in list(_phones):
+            if phone is not _sender.get():
+                phone.stopped_by_another()
+
+
 class PhoneMotion:
     """Order one phone connection's motion calls and watch its arrows."""
 
@@ -113,7 +147,7 @@ class PhoneMotion:
         dispatch : callable
             Runs one backend call.
         """
-        self._dispatch = dispatch
+        self._send = dispatch
         # Waiters take an asyncio lock in the order they asked for it.
         self._order = asyncio.Lock()
         self._aborts = 0
@@ -123,7 +157,11 @@ class PhoneMotion:
         self._leases: dict[str, asyncio.TimerHandle] = {}
         # The arrows whose start waits or runs, with the stop count then.
         self._starting: dict[str, tuple[int, int, int]] = {}
+        # The arrows held when somebody else stopped the mount, until the
+        # phone lets go of them.
+        self._ended: set[str] = set()
         self._closed = False
+        _phones.add(self)
 
     async def call(
         self, method: str, params: dict[str, Any], encode: Callable[[Any], Any] | None = None
@@ -150,6 +188,8 @@ class PhoneMotion:
             return SUPERSEDED
         if method == _ABORT:
             self._aborts += 1
+            # The phone lets go of its arrows itself, without a release.
+            self._ended.clear()
             held = dict(self._leases)
             return await asyncio.shield(_spawn(self._abort(params, encode, held)))
         if method == _ALIGN_STOP:
@@ -168,8 +208,11 @@ class PhoneMotion:
         params = {"direction": params.get("direction"), "start": bool(params.get("start", True))}
         if not params["start"]:
             self._stops[direction] = self._stops.get(direction, 0) + 1
+            self._ended.discard(direction)
             lease = self._leases.get(direction)
             return await asyncio.shield(_spawn(self._stop_arrow(direction, params, encode, lease)))
+        if direction in self._ended:
+            return SUPERSEDED
         if direction not in self._leases and len(self._leases) >= MAXIMUM_LEASES:
             return SUPERSEDED
         self._hold(direction)
@@ -184,6 +227,31 @@ class PhoneMotion:
         self._closed = True
         for direction in list(self._leases):
             self._expire(direction)
+
+    def stopped_by_another(self) -> None:
+        """End the held arrows and drop what waits.
+
+        The leases go on, so each arrow still gets its own stop, also when
+        the other stop fails.
+        """
+        self._aborts += 1
+        self._ended.update(self._leases)
+
+    async def _dispatch(
+        self, method: str, params: dict[str, Any], encode: Callable[[Any], Any] | None
+    ) -> Any:
+        """Run a backend call as this phone's own.
+
+        Returns
+        -------
+        outcome : `object`
+            The outcome.
+        """
+        token = _sender.set(self)
+        try:
+            return await self._send(method, params, encode)
+        finally:
+            _sender.reset(token)
 
     def _mark(self, subject: str) -> tuple[int, int, int]:
         """Count the stops that apply to a subject so far.

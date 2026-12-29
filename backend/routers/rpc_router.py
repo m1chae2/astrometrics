@@ -20,7 +20,7 @@ from astrometricslib.exceptions import ConfigurationError, ErrorInfo, InvalidArg
 from astrometricslib.jobs import log_context, new_request_id
 from backend.container import container
 from backend.public_interface import RPC_METHODS
-from backend.services.infrastructure import session_auth
+from backend.services.infrastructure import phone_motion, session_auth
 from backend.services.infrastructure.frontend_log import log_frontend_message
 from backend.services.infrastructure.heavy_lane import run_heavy, user_call
 from backend.services.infrastructure.rpc_timing import RpcTiming
@@ -661,6 +661,8 @@ async def dispatch_rpc(
         session_id=_text_param(params, "session_id"),
     ):
         try:
+            # Before any check: a stop also ends an arrow held on a phone.
+            phone_motion.note_request(method, params)
             _refuse_library_write_if_read_only(method)
             # While a session runs, only Park and Stop command the equipment.
             if container.target_imaging_executor is not None:

@@ -539,6 +539,84 @@ def test_a_press_after_an_abort_keeps_its_lease(
     _wait_for(lambda: _moves(desktop) == [True, "abort", False])
 
 
+def _stop_from_the_desktop() -> None:
+    """Send Stop the way the desktop's UI does."""
+    with TestClient(_app, client=("127.0.0.1", 50001), base_url="http://127.0.0.1:5000") as client:
+        reply = client.post(
+            "/api/rpc",
+            json={"jsonrpc": "2.0", "id": 1, "method": "telescope:abort_motion", "params": {}},
+            headers=_bearer(session_auth.SESSION_TOKEN),
+        )
+    assert reply.json()["result"]["data"] is True
+
+
+def test_a_stop_from_the_desktop_ends_a_held_arrow(desktop: SimpleNamespace, rpc: object) -> None:
+    """The arrow moves the mount again only after a release and a new press."""
+    assert _ask(rpc, 1, "telescope:manual_move", LEFT)["result"] is True
+    _stop_from_the_desktop()
+    for call_id in (2, 3):
+        refused = _ask(rpc, call_id, "telescope:manual_move", LEFT)["error"]
+        assert refused["details"] == {"superseded": True}
+    assert _moves(desktop) == [True, "abort"]
+    _ask(rpc, 4, "telescope:manual_move", RELEASE)
+    assert _ask(rpc, 5, "telescope:manual_move", LEFT)["result"] is True
+    assert _moves(desktop) == [True, "abort", False, True]
+
+
+def test_a_stopped_arrow_stays_stopped_when_its_lease_ends(
+    desktop: SimpleNamespace, rpc: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A repeat that comes late is no new press."""
+    monkeypatch.setattr(phone_motion, "LEASE_SECONDS", 0.2)
+    _ask(rpc, 1, "telescope:manual_move", LEFT)
+    _stop_from_the_desktop()
+    _wait_for(lambda: _moves(desktop) == [True, "abort", False])
+    assert "error" in _ask(rpc, 2, "telescope:manual_move", LEFT)
+
+
+def test_a_stop_from_another_phone_ends_a_held_arrow(desktop: SimpleNamespace, rpc: object, key: str) -> None:
+    """The phone that sent the stop can press an arrow at once."""
+    _ask(rpc, 1, "telescope:manual_move", LEFT)
+    with _client() as client, client.websocket_connect("/ws/rpc", headers=_bearer(key)) as other:
+        _ask(other, 1, "telescope:abort_motion")
+        assert "error" in _ask(rpc, 2, "telescope:manual_move", LEFT)
+        assert _ask(other, 2, "telescope:manual_move", LEFT)["result"] is True
+        _ask(other, 3, "telescope:manual_move", RELEASE)
+    assert _moves(desktop) == [True, "abort", True, False]
+
+
+def test_a_stop_from_a_script_ends_a_held_arrow(rpc: object) -> None:
+    """Only its call that stops the mount does so."""
+    call = {"library": "wayfinder", "args": [], "kwargs": {}}
+    _ask(rpc, 1, "telescope:manual_move", LEFT)
+    phone_motion.note_request("library:call", call | {"path": "observatory.get_status"})
+    assert _ask(rpc, 2, "telescope:manual_move", LEFT)["result"] is True
+    phone_motion.note_request("library:call", call | {"path": "observatory.mount.stop"})
+    assert "error" in _ask(rpc, 3, "telescope:manual_move", LEFT)
+
+
+def test_a_press_after_the_desktops_stop_is_carried_out(desktop: SimpleNamespace, rpc: object) -> None:
+    """A phone that held nothing is not refused."""
+    _stop_from_the_desktop()
+    assert _ask(rpc, 1, "telescope:manual_move", LEFT)["result"] is True
+    assert _moves(desktop) == ["abort", True]
+
+
+def test_a_move_that_lands_after_the_desktops_stop_is_stopped_again(
+    desktop: SimpleNamespace, rpc: object
+) -> None:
+    """The late start does not win, and a park that waits is dropped."""
+    release = _slow_move(desktop)
+    _send(rpc, 1, "telescope:manual_move", LEFT)
+    _send(rpc, 2, "telescope:park")
+    _wait_for(lambda: desktop.telescope.manual_move.called)
+    _stop_from_the_desktop()
+    release.set()
+    assert set(_replies(rpc, 2)) == {1, 2}
+    assert _moves(desktop) == ["abort", True, "abort"]
+    desktop.telescope.park_telescope.assert_not_called()
+
+
 def _slow_call(desktop: SimpleNamespace, method: str, name: str) -> threading.Event:
     """Make a telescope call wait until the test releases it.
 

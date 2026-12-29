@@ -142,11 +142,12 @@ fi
 # rest: `dev` holds the test tools and the tools the pre-commit hooks run
 # (ruff, pyrefly, pre-commit, Vale), `docs` builds the documentation site,
 # and `notebooks` runs the example notebooks and Jupyter.
-# uv sync removes packages that uv.lock does not list, so the optional
-# packages below are installed again after it on every run.
+# The `hardware` group is left out here: its packages are installed below, one
+# by one, so that one this computer cannot build is only a warning. uv sync
+# removes them, so that happens on every run.
 log "Installing the project from uv.lock (editable, with the mcp extra and the dev, docs and notebooks groups)..."
 "$UV" sync --locked --managed-python --python "$PYTHON_VERSION" \
-  --extra mcp --group dev --group docs --group notebooks \
+  --extra mcp --group dev --group docs --group notebooks --no-group hardware \
   || die "uv sync failed. If pyproject.toml changed, run 'uv lock' and try again."
 
 VENV_PYTHON="$VENV_DIR/bin/python"

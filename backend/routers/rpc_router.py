@@ -16,10 +16,11 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
-from astrometricslib.exceptions import ConfigurationError, ErrorInfo, InvalidArgumentError, to_error_info
+from astrometricslib.exceptions import ConfigurationError, ErrorInfo, to_error_info
 from astrometricslib.jobs import log_context, new_request_id
 from backend.container import container
 from backend.public_interface import RPC_METHODS
+from backend.rpc_inputs import check_inputs, handler_function
 from backend.services.infrastructure import phone_motion, session_auth
 from backend.services.infrastructure.frontend_log import log_frontend_message
 from backend.services.infrastructure.heavy_lane import run_heavy, user_call
@@ -42,7 +43,7 @@ _DECLARED_METHODS = frozenset(RPC_METHODS)
 #: The handler of each RPC method. A pair names a container service (a
 #: dotted name reaches a nested object, such as
 #: ``wayfinder.planner.schedules``) and the method to call on it.
-_HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
+HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # System, settings and notifications
     "system:health": ("maintenance_service", "check_health"),
     "system:catalog_status": ("stellar_service", "offline_catalog_status"),
@@ -378,7 +379,7 @@ class RPCHandlerRegistry:
 
     def _register_handlers(self) -> None:
         """Register the handler of every declared method."""
-        for method, handler in _HANDLERS.items():
+        for method, handler in HANDLERS.items():
             self.register(method, handler)
 
     async def execute(self, method: str, params: dict[str, Any]) -> Any:
@@ -405,10 +406,13 @@ class RPCHandlerRegistry:
         ConfigurationError
             If the service or method a registration names is not set up
             in the container.
-        InvalidArgumentError
-            If a required parameter for the handler is missing.
         RPCMethodNotFoundError
             If no handler is registered for `method`.
+
+        Notes
+        -----
+        Raises `InvalidArgumentError` if a parameter is unknown, missing or
+        of a wrong type (`check_inputs`).
         """
         # First, try to resolve via explicitly registered handlers
         handler = None
@@ -432,30 +436,7 @@ class RPCHandlerRegistry:
         if not handler:
             raise RPCMethodNotFoundError(f"Method '{method}' not found in RPC registry")
 
-        # Build kwargs using signature analysis
-        kwargs = {}
-        sig = inspect.signature(handler)
-
-        for name, param in sig.parameters.items():
-            if name == "self":
-                continue
-            if name in params:
-                kwargs[name] = params[name]
-            elif param.default == inspect.Parameter.empty:
-                # If param has VAR_KEYWORD or VAR_POSITIONAL, it handles
-                # arbitrary args
-                if param.kind not in (inspect.Parameter.VAR_KEYWORD, inspect.Parameter.VAR_POSITIONAL):
-                    raise InvalidArgumentError(
-                        f"Required parameter '{name}' is missing for method '{method}'",
-                        details={"parameter": name, "method": method},
-                    )
-
-        # If method accepts **kwargs, pass remaining params
-        has_var_keyword = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
-        if has_var_keyword:
-            for k, v in params.items():
-                if k not in kwargs:
-                    kwargs[k] = v
+        kwargs = check_inputs(method, handler_function(self._handlers[method]), params)
 
         if inspect.iscoroutinefunction(handler):
             result = await RpcTiming(method, "event-loop").run_coroutine(handler(**kwargs))

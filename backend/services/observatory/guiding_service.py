@@ -66,12 +66,12 @@ class GuidingService:
         self._observatory = observatory_api
         self._is_aligning = is_aligning
 
-    def start_guiding(self, exposure: float | None = None, gain: float | None = None) -> bool:
+    def start_guiding(self, exposure_s: float | None = None, gain: float | None = None) -> bool:
         """Start guiding, and return when the guider guides.
 
         Parameters
         ----------
-        exposure : `float`, optional
+        exposure_s : `float`, optional
             Guide exposure length in seconds. The last one when omitted.
         gain : `float`, optional
             Guide camera gain, for the test telescope only.
@@ -93,8 +93,8 @@ class GuidingService:
         """
         if self._is_aligning():
             raise ConflictError(ALIGNING)
-        self._observatory.guiding.start(exposure_s=exposure, gain=gain)
-        logger.info("Started guiding: Exp=%ss, Gain=%s", exposure, gain)
+        self._observatory.guiding.start(exposure_s=exposure_s, gain=gain)
+        logger.info("Started guiding: Exp=%ss, Gain=%s", exposure_s, gain)
         return True
 
     def stop_guiding(self) -> bool:
@@ -115,7 +115,7 @@ class GuidingService:
         logger.info("Stopped guiding loop")
         return True
 
-    def capture_frame(self, exposure: float = 1.0, gain: float | None = None) -> bool:
+    def capture_frame(self, exposure_s: float = 1.0, gain: float | None = None) -> bool:
         """Take one exposure with the guide camera.
 
         This is a single picture, not the continuous loop `start_guiding`
@@ -123,7 +123,7 @@ class GuidingService:
 
         Parameters
         ----------
-        exposure : `float`, optional
+        exposure_s : `float`, optional
             Exposure time in seconds. Defaults to 1.0.
         gain : `float`, optional
             Guide-camera gain. `None` (default) keeps the camera's current
@@ -135,7 +135,7 @@ class GuidingService:
             `True` once the camera accepted the exposure command. A refusal
             raises instead.
         """
-        self._observatory.guiding.capture(exposure, gain=gain)
+        self._observatory.guiding.capture(exposure_s, gain=gain)
         return True
 
     def get_status(self) -> dict[str, Any]:

@@ -47,8 +47,8 @@ pytestmark = pytest.mark.anyio
 SERVICE_COMMANDS: dict[str, dict[str, Any]] = {
     "telescope:park": {},
     "telescope:set_indi_property": {
-        "device_name": "Telescope Simulator",
-        "property_name": "TELESCOPE_TRACK_MODE",
+        "device": "Telescope Simulator",
+        "name": "TELESCOPE_TRACK_MODE",
         "value": True,
         "element": "TRACK_SIDEREAL",
     },
@@ -59,11 +59,11 @@ SERVICE_COMMANDS: dict[str, dict[str, Any]] = {
     "telescope:set_slew_rate": {"rate_index": 1},
     "telescope:focus_move": {"steps": 10},
     "telescope:refocus": {},
-    "telescope:set_filter": {"filter_name": "L"},
+    "telescope:set_filter": {"filter": "L"},
     "guiding:start": {},
     "telescope:slew_coordinates": {"ra": 1.0, "dec": 20.0},
-    "telescope:slew_target": {"target_name": "M 81"},
-    "guiding:capture_frame": {"exposure": 1.0},
+    "telescope:slew_target": {"target_id": "M 81"},
+    "guiding:capture_frame": {"exposure_s": 1.0},
     "imaging:capture": {"target_id": "M 81", "exposure_s": 1.0, "count": 1},
     "guiding:stop": {},
     "imaging:stop_capture": {},
@@ -297,7 +297,7 @@ def test_no_rpc_method_calls_a_library_command_directly() -> None:
     """Every command goes through a service; `SERVICE_COMMANDS` covers it."""
     direct = [
         method
-        for method, handler in rpc_router._HANDLERS.items()
+        for method, handler in rpc_router.HANDLERS.items()
         if isinstance(handler, tuple) and handler[0].startswith("wayfinder.observatory")
     ]
     assert direct == []
@@ -346,7 +346,7 @@ async def test_background_command_rpcs_send_nothing_in_monitor_mode(
 
 def test_the_named_allowed_rpc_methods_exist_in_the_rpc_table() -> None:
     """The allowed list names real RPC methods, so a rename cannot hide one."""
-    assert support.ALLOWED_RPC_IN_MONITOR_MODE <= set(rpc_router._HANDLERS)
+    assert support.ALLOWED_RPC_IN_MONITOR_MODE <= set(rpc_router.HANDLERS)
 
 
 def test_every_rpc_method_is_classified() -> None:
@@ -364,7 +364,7 @@ def test_every_rpc_method_is_classified() -> None:
         "allowed": set(support.ALLOWED_RPC_IN_MONITOR_MODE),
         "command tested": command_tested,
     }
-    served = set(rpc_router._HANDLERS)
+    served = set(rpc_router.HANDLERS)
 
     classified = set().union(*buckets.values())
     assert sorted(served - classified) == [], "RPC methods in no list: say whether they can send a command"

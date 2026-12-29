@@ -27,8 +27,8 @@ describe('captureService open-ended capture', () => {
       exposure_s: 60,
       count: OPEN_ENDED_CAPTURE_FRAME_COUNT,
       image_type: 'LIGHT',
-      filter_name: 'L',
-      delay_seconds: undefined,
+      filter: 'L',
+      delay_s: undefined,
     });
   });
 

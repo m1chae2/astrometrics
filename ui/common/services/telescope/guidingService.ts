@@ -16,7 +16,7 @@ import { reportError } from '../../utils/reportError';
  */
 export async function startGuiding(exposure: number, gain: number): Promise<boolean> {
     try {
-        return await callBackend("guiding:start", { exposure, gain }, { timeoutMs: GUIDING_START_TIMEOUT_MS });
+        return await callBackend("guiding:start", { exposure_s: exposure, gain }, { timeoutMs: GUIDING_START_TIMEOUT_MS });
     } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         reportError(new Error(`Failed to start guiding: ${msg}`), 'backend');
@@ -46,7 +46,7 @@ export async function stopGuiding(): Promise<boolean> {
  */
 export async function captureGuideFrame(exposure: number, gain?: number): Promise<boolean> {
     try {
-        return await callBackend("guiding:capture_frame", { exposure, gain });
+        return await callBackend("guiding:capture_frame", { exposure_s: exposure, gain });
     } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         reportError(new Error(`Failed to capture guide frame: ${msg}`), 'backend');

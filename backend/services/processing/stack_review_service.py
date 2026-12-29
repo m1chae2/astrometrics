@@ -242,7 +242,7 @@ class StackReviewService(_QuickReads):
     def start_preview_remake(
         self,
         target_id: str,
-        kind: str = "imaging",
+        kind: Literal["imaging", "spectral"] = "imaging",
         denoise: bool | None = None,
         denoise_strength: float | None = None,
         star_toning: bool | None = None,
@@ -404,7 +404,7 @@ class StackReviewService(_QuickReads):
         self,
         target_id: str,
         image_files: list[str] | None = None,
-        kind: str | None = None,
+        kind: Literal["imaging", "spectral"] | None = None,
         filter_name: str | None = None,
         first_file: str | None = None,
         last_file: str | None = None,

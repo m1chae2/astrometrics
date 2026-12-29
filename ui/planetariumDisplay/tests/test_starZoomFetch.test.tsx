@@ -32,9 +32,9 @@ const FIELD = Array.from({ length: 600 }, (_, index) => ({
  */
 function answer(params: Record<string, number | boolean>) {
   return FIELD.filter((star) =>
-    Math.hypot((star.ra - (params.ra as number)) * Math.cos((22.7 * Math.PI) / 180), star.dec - (params.dec as number))
-      <= (params.radius as number)
-    && star.magnitude <= (params.limiting_magnitude as number));
+    Math.hypot((star.ra - (params.ra_deg as number)) * Math.cos((22.7 * Math.PI) / 180), star.dec - (params.dec_deg as number))
+      <= (params.radius_deg as number)
+    && star.magnitude <= (params.magnitude_max as number));
 }
 
 describe('library stars fetched while zooming in', () => {

@@ -142,7 +142,7 @@ class AppSelectionService:
         self,
         target: str | None = None,
         path: str | None = None,
-        kind: str | None = None,
+        kind: Literal["stack", "frame"] | None = None,
         star: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Store what Image Processing has picked now.

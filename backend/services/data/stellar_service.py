@@ -1580,26 +1580,26 @@ class StellarService:
 
     def get_sources(
         self,
-        ra: float,
-        dec: float,
-        radius: float,
+        ra_deg: float,
+        dec_deg: float,
+        radius_deg: float,
         include_catalog: bool = False,
-        limiting_magnitude: float | None = None,
+        magnitude_max: float | None = None,
         include_stars_without_catalog_magnitude: bool = True,
     ) -> list[dict]:
         """List the library targets and stars to draw in a sky region.
 
         Parameters
         ----------
-        ra : float
+        ra_deg : float
             Center Right Ascension in degrees.
-        dec : float
+        dec_deg : float
             Center Declination in degrees.
-        radius : float
+        radius_deg : float
             Viewport radius in degrees.
         include_catalog : bool
             Also add SIMBAD's objects that the library does not hold.
-        limiting_magnitude : float, optional
+        magnitude_max : float, optional
             Faintest catalog magnitude worth returning. `None` disables the
             filter. Targets are never filtered.
         include_stars_without_catalog_magnitude : bool
@@ -1614,11 +1614,11 @@ class StellarService:
             keys.
         """
         result = self.wayfinder.planner.catalogs.query_sources(
-            ra,
-            dec,
-            radius,
+            ra_deg,
+            dec_deg,
+            radius_deg,
             source=["targets", "stars", "simbad"] if include_catalog else ["targets", "stars"],
-            magnitude_max=limiting_magnitude,
+            magnitude_max=magnitude_max,
             include_stars_without_catalog_magnitude=include_stars_without_catalog_magnitude,
         )
         return [source.model_dump(by_alias=True) for source in result.sources]
@@ -1653,11 +1653,11 @@ class StellarService:
 
     def get_online_catalog_sources(
         self,
-        ra: float,
-        dec: float,
-        radius: float,
-        enabled_drivers: list[str],
-        limiting_magnitude: float | None = None,
+        ra_deg: float,
+        dec_deg: float,
+        radius_deg: float,
+        catalog_drivers: list[str],
+        magnitude_max: float | None = None,
     ) -> dict[str, Any]:
         """List the stars the enabled online catalog drivers find in a region.
 
@@ -1666,15 +1666,15 @@ class StellarService:
 
         Parameters
         ----------
-        ra : float
+        ra_deg : float
             Center Right Ascension in degrees.
-        dec : float
+        dec_deg : float
             Center Declination in degrees.
-        radius : float
+        radius_deg : float
             Search radius in degrees.
-        enabled_drivers : List[str]
+        catalog_drivers : List[str]
             Registry keys of drivers to query, e.g. ['deep_stars'].
-        limiting_magnitude : float, optional
+        magnitude_max : float, optional
             Faintest star magnitude the map can draw at the current zoom
             (the same value the UI sends to get_sources). Drivers that can
             use it fetch fewer stars.
@@ -1691,12 +1691,12 @@ class StellarService:
             an empty ``sources`` list is not mistaken for empty sky.
         """
         result = self.wayfinder.planner.catalogs.query_sources(
-            ra,
-            dec,
-            radius,
+            ra_deg,
+            dec_deg,
+            radius_deg,
             source=["catalogs"],
-            catalog_drivers=enabled_drivers,
-            magnitude_max=limiting_magnitude,
+            catalog_drivers=catalog_drivers,
+            magnitude_max=magnitude_max,
         )
         return {
             "sources": [source.model_dump(by_alias=True) for source in result.sources],
@@ -1788,9 +1788,9 @@ class StellarService:
 
     def get_visibility(
         self,
-        objects: list[dict],
+        objects: list[dict[str, Any]],
         time: str | None = None,
-        end: str | None = None,
+        until: str | None = None,
         include: list[str] | None = None,
     ) -> list[dict]:
         """Say where objects are in the sky, for the Planetarium's details.
@@ -1806,7 +1806,7 @@ class StellarService:
             SIMBAD.
         time : `str`, optional
             ISO 8601 moment. Defaults to now.
-        end : `str`, optional
+        until : `str`, optional
             ISO 8601 end of a span. With it the library reports over the
             whole span instead of one moment.
         include : `list` [`str`], optional
@@ -1838,7 +1838,7 @@ class StellarService:
             return []
         try:
             report = self.wayfinder.planner.sky.get_visibility(
-                resolved, time=time, until=end, include=include if include is not None else ["meridian"]
+                resolved, time=time, until=until, include=include if include is not None else ["meridian"]
             )
         except ConfigurationError as error:
             self._note_no_values(error)

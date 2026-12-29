@@ -29,7 +29,7 @@ class IndiDiagnosticsService:
         """
         return self._observatory.get_status(parts=["equipment"]).equipment.indi_devices or []
 
-    def get_properties(self, device_name: str) -> dict[str, Any]:
+    def get_properties(self, device: str) -> dict[str, Any]:
         """List all registered properties for an INDI device.
 
         Returns
@@ -39,11 +39,9 @@ class IndiDiagnosticsService:
             an empty dict if the active mount protocol isn't ``"indi"``.
         """
         status = self._observatory.get_status(parts=["device_properties"])
-        return (status.device_properties or {}).get(device_name, {})
+        return (status.device_properties or {}).get(device, {})
 
-    def set_property(
-        self, device_name: str, property_name: str, value: Any, element: str | None = None
-    ) -> bool:
+    def set_property(self, device: str, name: str, value: Any, element: str | None = None) -> bool:
         """Modify a property element on an INDI device.
 
         Returns
@@ -54,9 +52,7 @@ class IndiDiagnosticsService:
             or element is not there.
         """
         try:
-            self._observatory.equipment.set_device_property(
-                device_name, property_name, value, element=element
-            )
+            self._observatory.equipment.set_device_property(device, name, value, element=element)
         except ConfigurationError, NotFoundError:
             return False
         return True

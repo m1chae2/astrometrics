@@ -18,7 +18,7 @@ export interface UseImageProcessingResult {
     isLoadingFrames: boolean;
     logLines: string[];
     isProcessing: boolean;
-    startProcessing: (imageFiles?: string[], logFile?: string) => Promise<void>;
+    startProcessing: (imageFiles?: string[]) => Promise<void>;
     cancelProcessingJob: () => Promise<void>;
     /** Stops the running analysis job (not the stacking job). */
     cancelAnalysisJob: () => Promise<void>;

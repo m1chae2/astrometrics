@@ -92,8 +92,8 @@ describe('IndiStatusPanel', () => {
         fireEvent.change(screen.getByPlaceholderText('New Value'), { target: { value: '0.9' } });
         fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
         await waitFor(() => expect(sent().map(([, params]) => params)).toEqual([
-            { device_name: 'Mount', property_name: 'CONNECTION', value: 'On', element: 'CONNECT' },
-            { device_name: 'Mount', property_name: 'GUIDE_RATE', value: '0.9', element: 'RATE' },
+            { device: 'Mount', name: 'CONNECTION', value: 'On', element: 'CONNECT' },
+            { device: 'Mount', name: 'GUIDE_RATE', value: '0.9', element: 'RATE' },
         ]));
     });
 
@@ -104,9 +104,9 @@ describe('IndiStatusPanel', () => {
             Focuser: { CONNECTION: { elements: { CONNECT: 'Off' }, state: 'Idle' } },
             Camera: { CONNECTION: { elements: { CONNECT: 'On' }, state: 'Ok' }, CCD_TEMPERATURE: { elements: {}, state: 'Alert' } },
         };
-        callBackendMock.mockImplementation(async (method: string, params: { device_name: string }) => {
+        callBackendMock.mockImplementation(async (method: string, params: { device: string }) => {
             if (method === 'telescope:indi_devices') return Object.keys(properties);
-            return method === 'telescope:indi_properties' ? properties[params.device_name] : null;
+            return method === 'telescope:indi_properties' ? properties[params.device] : null;
         });
         draw();
         await screen.findByRole('button', { name: 'Mount' });

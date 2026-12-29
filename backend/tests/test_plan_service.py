@@ -111,10 +111,10 @@ def test_the_methods_and_the_events_are_declared_and_served() -> None:
         "plan:edit_observation",
     }
     assert {name for name in RPC_METHODS if name.startswith("plan:")} == methods
-    assert {name for name in rpc_router._HANDLERS if name.startswith("plan:")} == methods
+    assert {name for name in rpc_router.HANDLERS if name.startswith("plan:")} == methods
     # The cloud forecast has a service of its own.
     of_the_plan = methods - {"plan:get_clouds"}
-    assert all(hasattr(PlanService, rpc_router._HANDLERS[name][1]) for name in of_the_plan)
+    assert all(hasattr(PlanService, rpc_router.HANDLERS[name][1]) for name in of_the_plan)
     assert {"plan:changed", "observations:changed"} <= {event.name for event in UI_EVENTS}
 
 

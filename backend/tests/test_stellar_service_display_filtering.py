@@ -847,7 +847,11 @@ def test_sky_map_sources_pass_the_limits_and_use_the_planetarium_keys() -> None:
     service.wayfinder.planner.catalogs.query_sources.return_value = _found([_sky_source("Vega")])
 
     (source,) = service.get_sources(
-        ra=10.0, dec=20.0, radius=2.0, limiting_magnitude=6.0, include_stars_without_catalog_magnitude=False
+        ra_deg=10.0,
+        dec_deg=20.0,
+        radius_deg=2.0,
+        magnitude_max=6.0,
+        include_stars_without_catalog_magnitude=False,
     )
 
     service.wayfinder.planner.catalogs.query_sources.assert_called_once_with(
@@ -868,7 +872,7 @@ def test_sky_map_sources_with_the_global_catalog_ask_for_online_objects() -> Non
     service = _service()
     service.wayfinder.planner.catalogs.query_sources.return_value = _found([])
 
-    service.get_sources(ra=10.0, dec=20.0, radius=2.0, include_catalog=True)
+    service.get_sources(ra_deg=10.0, dec_deg=20.0, radius_deg=2.0, include_catalog=True)
 
     assert service.wayfinder.planner.catalogs.query_sources.call_args.kwargs["source"] == [
         "targets",
@@ -927,7 +931,11 @@ def test_online_catalog_sources_pass_the_limiting_magnitude_to_the_drivers() -> 
     service.wayfinder.planner.catalogs.query_sources.return_value = _found([online])
 
     answer = service.get_online_catalog_sources(
-        ra=250.0, dec=36.0, radius=2.0, enabled_drivers=["deep_stars"], limiting_magnitude=14.0
+        ra_deg=250.0,
+        dec_deg=36.0,
+        radius_deg=2.0,
+        catalog_drivers=["deep_stars"],
+        magnitude_max=14.0,
     )
     (source,) = answer["sources"]
     assert answer["starsTruncated"] is False
@@ -954,7 +962,11 @@ def test_online_catalog_sources_report_when_a_driver_cut_the_answer_short() -> N
     )
 
     answer = service.get_online_catalog_sources(
-        ra=250.0, dec=36.0, radius=2.0, enabled_drivers=["deep_stars"], limiting_magnitude=14.0
+        ra_deg=250.0,
+        dec_deg=36.0,
+        radius_deg=2.0,
+        catalog_drivers=["deep_stars"],
+        magnitude_max=14.0,
     )
 
     assert answer["starsTruncated"] is True
@@ -968,7 +980,11 @@ def test_online_catalog_sources_name_the_drivers_that_failed() -> None:
     )
 
     answer = service.get_online_catalog_sources(
-        ra=250.0, dec=36.0, radius=2.0, enabled_drivers=["deep_stars"], limiting_magnitude=14.0
+        ra_deg=250.0,
+        dec_deg=36.0,
+        radius_deg=2.0,
+        catalog_drivers=["deep_stars"],
+        magnitude_max=14.0,
     )
 
     assert answer["sources"] == []

@@ -113,7 +113,7 @@ describe('Start Guiding and Stop Guiding', () => {
         await waitFor(() => expect(button('Start Guiding').disabled).toBe(false));
         await act(async () => { fireEvent.click(button('Start Guiding')); });
         // Calibrating takes minutes, so the call is given longer than usual.
-        expect(callBackendMock).toHaveBeenCalledWith('guiding:start', { exposure: 2.5, gain: 55 }, { timeoutMs: 600_000 });
+        expect(callBackendMock).toHaveBeenCalledWith('guiding:start', { exposure_s: 2.5, gain: 55 }, { timeoutMs: 600_000 });
     });
 
     /** Only one of the two can be pressed at a time. */

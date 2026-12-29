@@ -7,7 +7,7 @@ Astrometrics library.
 import logging
 import os
 import sqlite3
-from typing import Any
+from typing import Any, Literal
 
 from astropy import units as u
 from astropy.coordinates import SkyCoord
@@ -398,7 +398,7 @@ class TargetService:
         return target_to_transfer(target, known_configurations(self.astrometrics))
 
     def send_targets(
-        self, target_id: str | None = None, detail: str = "full"
+        self, target_id: str | None = None, detail: Literal["full", "summary"] = "full"
     ) -> TargetTransfer | list[TargetTransfer] | None:
         """Answer ``target:get``: one target, or all, as the app reads them.
 
@@ -454,7 +454,7 @@ class TargetService:
         """
         return self._transfer(self.create_target(target_id, ra, dec))
 
-    def add_target_data(self, target_id: str, image_file: Any) -> dict[str, Any]:
+    def add_target_data(self, target_id: str, image_file: str) -> dict[str, Any]:
         """Add a captured frame file to a target, and measure it.
 
         The library decides what the file is. A FITS file is added as a
@@ -555,7 +555,7 @@ class TargetService:
         except (AstrometricsError, sqlite3.Error, OSError) as e:
             logger.warning("Failed to refresh images for %s: %s", target.id, e)
 
-    def update_target(self, target_id: str, updates: dict) -> TargetTransfer | None:
+    def update_target(self, target_id: str, updates: dict[str, Any]) -> TargetTransfer | None:
         """Update specific attributes on a target by ID.
 
         Returns

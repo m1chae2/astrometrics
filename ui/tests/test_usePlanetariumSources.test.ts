@@ -75,7 +75,7 @@ describe('usePlanetariumSources', () => {
     await flushPromises();
 
     expect(mockedCallBackend).toHaveBeenCalledTimes(1);
-    expect(mockedCallBackend.mock.calls[0][1]).toMatchObject({ radius: 14 });
+    expect(mockedCallBackend.mock.calls[0][1]).toMatchObject({ radius_deg: 14 });
   });
 
   it('cancels a request in flight when the view changes again', async () => {

@@ -87,10 +87,10 @@ export const usePlanetariumSources = (
         const data = await callBackend(
           'planetarium:get_sources',
           {
-            ra,
-            dec,
-            radius,
-            limiting_magnitude: limitingMagnitude,
+            ra_deg: ra,
+            dec_deg: dec,
+            radius_deg: radius,
+            magnitude_max: limitingMagnitude,
             include_stars_without_catalog_magnitude: includeStarsWithoutCatalogMagnitude,
           },
           {

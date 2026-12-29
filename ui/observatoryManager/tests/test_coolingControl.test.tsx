@@ -42,11 +42,11 @@ beforeEach(() => {
     callBackendMock.mockImplementation(async (method: string, params: Record<string, string>) => {
         // The camera takes a setting at once, so the next read shows it.
         if (method === 'telescope:set_indi_property') {
-            const camera = devices[params.device_name] as Record<string, { elements: Record<string, unknown> }>;
-            camera[params.property_name].elements[params.element] = params.value;
+            const camera = devices[params.device] as Record<string, { elements: Record<string, unknown> }>;
+            camera[params.name].elements[params.element] = params.value;
         }
         if (method === 'telescope:indi_devices') return Object.keys(devices);
-        return method === 'telescope:indi_properties' ? devices[params.device_name] : true;
+        return method === 'telescope:indi_properties' ? devices[params.device] : true;
     });
 });
 
@@ -63,8 +63,8 @@ describe('CoolingControl', () => {
         await waitFor(() => expect(button('Cooler Off').disabled).toBe(false));
         fireEvent.click(button('Cooler Off'));
         await waitFor(() => expect(sent()).toEqual([
-            { device_name: 'Main Camera', property_name: 'CCD_TEMPERATURE', value: '-15', element: 'CCD_TEMPERATURE_VALUE' },
-            { device_name: 'Main Camera', property_name: 'CCD_COOLER', value: 'On', element: 'COOLER_OFF' },
+            { device: 'Main Camera', name: 'CCD_TEMPERATURE', value: '-15', element: 'CCD_TEMPERATURE_VALUE' },
+            { device: 'Main Camera', name: 'CCD_COOLER', value: 'On', element: 'COOLER_OFF' },
         ]));
     });
 

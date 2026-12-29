@@ -8,7 +8,7 @@ import threading
 from collections.abc import Callable
 from datetime import datetime
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from astropy.io import fits
 
@@ -543,7 +543,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         image_files: list[str] | None = None,
         filter_name: str | None = None,
         type: str = "photometry",
-        stages: list[str] | None = None,
+        stages: list[Literal["astrometry", "photometry", "spectroscopy"]] | None = None,
         camera_id: str | None = None,
         focal_length_mm: float | None = None,
         force: bool = False,

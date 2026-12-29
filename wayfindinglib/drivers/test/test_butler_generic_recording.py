@@ -8,13 +8,17 @@ model_dump(mode="json"), and that `change_plan` stores a change to the
 observations and schedules as one step.
 """
 
+import contextlib
+import sqlite3
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from astrometricslib.exceptions import InvalidArgumentError
+from wayfindinglib.drivers import butler
 from wayfindinglib.drivers.butler import DiskButler, PlanRecords
 from wayfindinglib.models.equipment_and_site.enclosure import Enclosure, EnclosureType
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
@@ -247,3 +251,38 @@ def test_every_write_adds_one_to_the_table_counter(isolated_butler: DiskButler) 
         # The second time the same observation is stored: nothing changed.
         isolated_butler.change_plan(add)
         assert records.data_versions(["observations"]) == {"observations": 1}
+
+
+def test_reads_at_the_same_time_rename_an_old_table_once(
+    isolated_butler: DiskButler, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A read that finds the table already renamed carries on."""
+    isolated_butler.change_plan(lambda records: None)
+    path = isolated_butler.library_path / "wayfinding.db"
+    with contextlib.closing(sqlite3.connect(path)) as database:
+        database.execute("ALTER TABLE night_schedules RENAME TO night_packages")
+        database.commit()
+    # Both reads look at the names before either changes them.
+    both_looked = threading.Barrier(2, timeout=10)
+    connect = butler.connect_db
+
+    def connect_together(database_path: str) -> sqlite3.Connection:
+        """Wait for the other read, then connect.
+
+        Returns
+        -------
+        connection : `sqlite3.Connection`
+            The connection.
+        """
+        both_looked.wait()
+        return connect(database_path)
+
+    monkeypatch.setattr(butler, "connect_db", connect_together)
+    with ThreadPoolExecutor(2) as pool:
+        reads = [pool.submit(isolated_butler._rename_old_table) for _ in range(2)]
+        for read in reads:
+            read.result(timeout=20)
+    with contextlib.closing(sqlite3.connect(path)) as database:
+        names = {row[0] for row in database.execute("SELECT name FROM sqlite_master")}
+    assert "night_schedules" in names
+    assert "night_packages" not in names

@@ -17,6 +17,7 @@ import numpy as np
 
 from astrometricslib._internal.drivers.fits_access import read_data, read_header, write_image
 from astrometricslib._internal.drivers.siril.core.lock import siril_process_lock
+from astrometricslib.foundation.offline import without_network
 from astrometricslib.foundation.run_abandonment import run_registered
 from astrometricslib.foundation.system import split_program_command
 from astrometricslib.pipelines.stacking.post_processing.background_gradient import BackgroundGradientOutcome
@@ -107,6 +108,9 @@ def flatten_background(graxpert_executable: str, input_path: str, output_stem: s
     without CUDA still works. GraXpert's own model of the background is not
     asked for: nothing uses it. The sky gradient that is stored is measured on
     the stack's own sky bins (see `sky_plane` and `background_gradient`).
+    GraXpert looks online for newer models each time it starts. In an offline
+    launch, such as the simulator, it gets no network and uses the model that
+    is already on the computer.
 
     Parameters
     ----------
@@ -139,7 +143,7 @@ def flatten_background(graxpert_executable: str, input_path: str, output_stem: s
         input_path,
     ]
     with siril_process_lock():
-        completed = run_registered(arguments, GRAXPERT_TIMEOUT_SECONDS)
+        completed = run_registered(without_network(arguments), GRAXPERT_TIMEOUT_SECONDS)
     return completed.returncode == 0
 
 

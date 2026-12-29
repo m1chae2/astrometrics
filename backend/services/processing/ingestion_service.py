@@ -3,7 +3,7 @@
 import logging
 import os
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from astrometricslib import AppConfiguration
 from astrometricslib.arguments import observing_night_id
@@ -263,11 +263,11 @@ class IngestionService(BaseBackgroundService):
 
     def start_ingestion_by_args(
         self,
-        type: str,
-        sourcePath: str,  # ruff: ignore[invalid-argument-name] -- must match the RPC param name dispatched by rpc_router.py
-        targetName: str | None = None,  # ruff: ignore[invalid-argument-name] -- must match the RPC param name dispatched by rpc_router.py
+        type: Literal["local", "remote"],
+        source_path: str,
+        target_name: str | None = None,
         telescope: str | None = None,
-        selectedFiles: list | None = None,  # ruff: ignore[invalid-argument-name] -- must match the RPC param name dispatched by rpc_router.py
+        selected_files: list[str] | None = None,
     ) -> dict:
         """Start ingestion from structured arguments.
 
@@ -278,10 +278,10 @@ class IngestionService(BaseBackgroundService):
         """
         payload = {
             "type": type,
-            "sourcePath": sourcePath,
-            "targetName": targetName,
+            "sourcePath": source_path,
+            "targetName": target_name,
             "telescope": telescope,
-            "selectedFiles": selectedFiles,
+            "selectedFiles": selected_files,
         }
         job_id = self.start_ingestion(payload)
         return {"jobId": job_id}

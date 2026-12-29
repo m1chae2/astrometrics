@@ -682,7 +682,7 @@ def _replies(connection: object, count: int) -> dict:
 def test_a_slew_aborted_while_running_is_aborted_again(desktop: SimpleNamespace, rpc: object) -> None:
     """A slew that lands after the abort does not win."""
     release = _slow_call(desktop, "slew_target", "slew")
-    _send(rpc, 1, "telescope:slew_target", {"target_name": "M 27"})
+    _send(rpc, 1, "telescope:slew_target", {"target_id": "M 27"})
     _wait_for(lambda: desktop.telescope.slew_target.called)
     assert _ask(rpc, 2, "telescope:abort_motion")["result"] is True
     release.set()
@@ -702,7 +702,7 @@ def test_a_waiting_slew_is_dropped_by_a_stop(
     _night(desktop, initialized_container, monkeypatch)
     release = _slow_move(desktop)
     _send(rpc, 1, "telescope:manual_move", LEFT)
-    _send(rpc, 2, "telescope:slew_target", {"target_name": "M 27"})
+    _send(rpc, 2, "telescope:slew_target", {"target_id": "M 27"})
     assert "error" not in _ask(rpc, 3, stop)
     release.set()
     assert _replies(rpc, 2)[2]["error"]["details"] == {"superseded": True}

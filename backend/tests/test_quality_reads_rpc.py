@@ -139,7 +139,7 @@ def test_visibility_passes_end_and_include() -> None:
     service.get_visibility(
         [{"id": "M 81", "type": "target"}, {"id": "Vega", "type": "target"}],
         time="2026-10-24T20:00:00+00:00",
-        end="2026-10-25T10:00:00+00:00",
+        until="2026-10-25T10:00:00+00:00",
         include=["twilight"],
     )
     arguments = wayfinder.planner.sky.get_visibility.call_args

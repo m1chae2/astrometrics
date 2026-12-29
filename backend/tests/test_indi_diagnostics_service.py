@@ -52,7 +52,7 @@ def test_telescope_indi_properties_returns_data_through_the_full_chain(client: T
         json={
             "jsonrpc": "2.0",
             "method": "telescope:indi_properties",
-            "params": {"device_name": devices[0] if devices else "Telescope Simulator"},
+            "params": {"device": devices[0] if devices else "Telescope Simulator"},
             "id": "2",
         },
     )
@@ -74,8 +74,8 @@ def _set_connection(client: TestClient) -> dict[str, Any]:
             "jsonrpc": "2.0",
             "method": "telescope:set_indi_property",
             "params": {
-                "device_name": "Telescope Simulator",
-                "property_name": "CONNECTION",
+                "device": "Telescope Simulator",
+                "name": "CONNECTION",
                 "value": "On",
                 "element": "CONNECT",
             },

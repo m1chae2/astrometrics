@@ -182,11 +182,11 @@ export const useOnlineCatalogSources = (
         const data = await callBackend(
           'planetarium:get_catalog_sources',
           {
-            ra,
-            dec,
-            radius,
-            enabled_drivers: enabledDrivers,
-            limiting_magnitude: limitingMagnitude,
+            ra_deg: ra,
+            dec_deg: dec,
+            radius_deg: radius,
+            catalog_drivers: enabledDrivers,
+            magnitude_max: limitingMagnitude,
           },
           { signal: abortController.signal },
         );

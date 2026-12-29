@@ -77,7 +77,7 @@ def test_stop_capture_with_nothing_running_returns_false() -> None:
 
 def test_the_stop_method_is_registered_and_declared() -> None:
     """`imaging:stop_capture` is in the RPC table and the public interface."""
-    assert rpc_router._HANDLERS["imaging:stop_capture"] == ("imaging_service", "stop_capture")
+    assert rpc_router.HANDLERS["imaging:stop_capture"] == ("imaging_service", "stop_capture")
     assert "imaging:stop_capture" in public_interface.RPC_METHODS
 
 
@@ -92,7 +92,7 @@ def test_a_started_capture_gives_its_job_id_while_it_runs() -> None:
     """The call returns with the library's own job, not at the end."""
     imaging = _Imaging()
     try:
-        job_id = _service(imaging).capture_sequence("M 31", 10.0, 3, filter_name="L", dither=True)
+        job_id = _service(imaging).capture_sequence("M 31", 10.0, 3, filter="L", dither=True)
         assert job_id
         assert not imaging.finish.is_set()
         ((exposure_s, options),) = imaging.captures

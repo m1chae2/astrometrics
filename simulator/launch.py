@@ -784,7 +784,7 @@ def run_operator_step(
         result = call(
             port,
             "observatory:enter_controller_mode",
-            {"evidence_note": OPERATOR_EVIDENCE_NOTE, "shadow_first": True},
+            {"reason": OPERATOR_EVIDENCE_NOTE, "shadow_first": True},
         )
     except (RuntimeError, OSError, ValueError) as error:
         logger.warning("OPERATOR STEP: the app could not take command of the simulator.", exc_info=True)

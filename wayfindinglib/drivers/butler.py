@@ -351,7 +351,12 @@ class DiskButler(AbstractButler):
         if "night_packages" not in names or "night_schedules" in names:
             return
         with contextlib.closing(connect_db(str(path))) as connection:
-            connection.execute("ALTER TABLE night_packages RENAME TO night_schedules")
+            # Several reads come at once after a start. Look again while no
+            # other one can write: the first of them has done the rename.
+            connection.execute("BEGIN IMMEDIATE")
+            names = {row[0] for row in connection.execute("SELECT name FROM sqlite_master")}
+            if "night_packages" in names:
+                connection.execute("ALTER TABLE night_packages RENAME TO night_schedules")
             connection.commit()
 
     def read_plan(self) -> PlanRecords:

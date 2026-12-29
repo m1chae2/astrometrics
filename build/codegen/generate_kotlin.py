@@ -3,15 +3,14 @@
 Description: The phone app lives in a repository of its own. This writes one
 Kotlin file for it from the same descriptions as the desktop's TypeScript
 (`generate_types`): the answers of the methods the phone calls, and the
-events it listens to. A field that is always sent has no default, so an answer
-without it is an error on the phone.
+events it listens to. The backend sends every field, so an answer without
+one is an error on the phone.
 
 Run it with the file to write::
 
     python build/codegen/generate_kotlin.py <phone app>/DesktopTypes.kt
 """
 
-import json
 import sys
 import types
 from datetime import date, datetime
@@ -30,7 +29,6 @@ from typing import (
 
 import generate_types as desktop
 from pydantic import BaseModel
-from pydantic_core import PydanticUndefined
 from typing_extensions import is_typeddict
 
 from backend.rpc_answers import FromLibrary
@@ -131,51 +129,29 @@ def _property_name(name: str) -> str:
     return f"`{joined}`" if joined in _KEYWORDS else joined
 
 
-def _default(kotlin: str, default: Any) -> str | None:
-    """Write a field's default value.
-
-    Returns
-    -------
-    text : `str` or `None`
-        `None` when the default cannot be written, so the field is required.
-    """
-    if default is None:
-        return "null" if kotlin.endswith("?") else None
-    if isinstance(default, Enum):
-        default = default.value
-    if isinstance(default, str | bool):
-        return json.dumps(default).replace("$", "\\$")
-    if isinstance(default, int | float):
-        return repr(float(default)) if kotlin.startswith("Double") else str(default)
-    if default == [] or default == ():
-        return "emptyList()"
-    return "emptyMap()" if default == {} else None
-
-
-def _fields(kind: Any) -> list[tuple[str, Any, str | None, str]]:
+def _fields(kind: Any) -> list[tuple[str, Any, bool, str]]:
     """List a class's fields.
 
     Returns
     -------
     fields : `list` [`tuple`]
-        Each field's name, type, default as text and comment.
+        Each field's name, type, whether it is always sent, and comment. The
+        backend sends every field of a model, also one with a default.
     """
     hints = get_type_hints(kind, include_extras=True) | desktop.FIELD_TYPE_OVERRIDES.get(kind.__name__, {})
     if is_typeddict(kind):
         comments = desktop._field_comments(kind)
         return [
-            (name, hint, "null" if get_origin(hint) is NotRequired else None, comments.get(name, ""))
+            (name, hint, get_origin(hint) is not NotRequired, comments.get(name, ""))
             for name, hint in hints.items()
         ]
     found = []
     for name, field in kind.model_fields.items():
         if field.exclude is True:
             continue
-        default = field.default_factory() if field.default_factory is not None else field.default
-        text = None if default is PydanticUndefined else _default(kotlin_type(hints[name]), default)
-        found.append((name, hints[name], text, field.description or ""))
+        found.append((name, hints[name], True, field.description or ""))
     for name, computed in kind.model_computed_fields.items():
-        found.append((name, computed.return_type, None, computed.description or ""))
+        found.append((name, computed.return_type, True, computed.description or ""))
     return found
 
 
@@ -211,15 +187,15 @@ def generate_class(kind: Any) -> str:
     """
     summary = " ".join((kind.__doc__ or kind.__name__).strip().split("\n\n")[0].split())
     lines = [f"/** {summary} */", "@Serializable", f"data class {kind.__name__}("]
-    for name, hint, default, comment in _fields(kind):
+    for name, hint, is_sent, comment in _fields(kind):
         kotlin = kotlin_type(hint)
-        if default == "null" and not kotlin.endswith("?"):
+        if not is_sent and not kotlin.endswith("?"):
             kotlin += "?"
         if comment:
             lines.append(f"    /** {' '.join(comment.split()).replace('*/', '* /')} */")
         property_name = _property_name(name)
         serial = "" if property_name == name else f'@SerialName("{name}") '
-        end = "" if default is None else f" = {default}"
+        end = "" if is_sent else " = null"
         lines.append(f"    {serial}val {property_name}: {kotlin}{end},")
     lines.append(")")
     return "\n".join(lines)
@@ -241,9 +217,7 @@ def render() -> str:
         if kind.__name__ in written:
             continue
         written[kind.__name__] = generate_class(kind)
-        pending.extend(
-            found for _name, hint, _default_text, _comment in _fields(kind) for found in _nested(hint)
-        )
+        pending.extend(found for _name, hint, _is_sent, _comment in _fields(kind) for found in _nested(hint))
     return "\n\n".join([HEADER.rstrip(), *(written[name] for name in sorted(written))]) + "\n"
 
 

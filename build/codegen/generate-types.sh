@@ -1,7 +1,8 @@
 #!/bin/bash
 # scripts/generate-types.sh
 #
-# Generates TypeScript interfaces from Pydantic models in the backend.
+# Generates the TypeScript types of the backend's calls and events. The phone
+# app's Kotlin types come from build/codegen/generate_kotlin.py <file>.
 
 # Ensure we're in the project root
 cd "$(dirname "$0")/../.."

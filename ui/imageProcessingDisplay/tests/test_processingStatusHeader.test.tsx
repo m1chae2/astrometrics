@@ -36,8 +36,8 @@ describe('ProcessingStatus header', () => {
         expect(screen.getByText('Cancelled')).toBeInTheDocument();
     });
 
-    it('falls back to the log text when there is no job record', () => {
+    it('never takes success from the log text', () => {
         render(<ProcessingStatus isProcessing={false} jobStatus={null} logLines={successfulLog} />);
-        expect(screen.getByText('Processing Successful')).toBeInTheDocument();
+        expect(screen.getByText('Processing Complete')).toBeInTheDocument();
     });
 });

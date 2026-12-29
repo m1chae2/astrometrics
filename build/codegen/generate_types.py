@@ -508,7 +508,7 @@ FIELD_TYPE_OVERRIDES: dict[str, dict[str, Any]] = {
 """Fields whose TypeScript type is richer than the backend model's annotation.
 
 The backend may only use the libraries' public names, so its reply models hold
-library records as plain dictionaries: `TelescopePulse` the grouped alignment
+library records as plain dictionaries: `TelescopeStatus` the grouped alignment
 sessions, the viewer's picture (`ViewerImage`, sent as ``RenderedImage``) its
 header cards and stretch, and `JobQueryResult` its jobs, log lines and
 warnings. The replies carry those records, and the UI wants their types.

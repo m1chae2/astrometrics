@@ -51,7 +51,6 @@ logger = logging.getLogger(__name__)
 
 # The words in an astrometry run's note when its stars were not named because
 # the stack has no real plate solution.
-NO_PLATE_SOLUTION = "no plate solution"
 
 # How photometry's reason starts for a frame whose brightness was far from
 # the other frames'.
@@ -549,9 +548,6 @@ class AnalysisOrchestrator(BaseBackgroundService):
         # version they were read at, by target id. See `_photometry_index`.
         self._photometry_indexes: dict[tuple[str, str], tuple[str | None, _PhotometryIndex]] = {}
         self._photometry_indexes_lock = threading.Lock()
-        # What the last naming run said about each stack, by target id and
-        # real path: ``no plate solution`` and the like.
-        self._last_naming_reasons: dict[tuple[str, str], str] = {}
 
     def run_analysis(
         self,
@@ -1224,9 +1220,8 @@ class AnalysisOrchestrator(BaseBackgroundService):
             payload = _label_payload(labels, place, index, seen, spectra_index)
             payload["no_plate_solution"] = False
             return payload
-        reason = self._last_naming_reasons.get((target_id, os.path.realpath(stack_path)), "")
         payload = _label_payload([], (0, 0, 0, 0), None)
-        payload["no_plate_solution"] = reason == NO_PLATE_SOLUTION or entry.wcs is None
+        payload["no_plate_solution"] = entry.wcs is None
         return payload
 
     def _checked_stack_path(self, stack_path: str) -> str:
@@ -1292,15 +1287,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
                     raise NotFoundError(
                         f"No target {target_id!r} in the library.", details={"target": target_id}
                     )
-                run = _run_on_stack(
-                    target, stack_path, self.astrometrics.processing.astrometry.run, force=force
-                )
-                # A skipped run (unchanged stack) says nothing new.
-                if run.outcome == "ran":
-                    unsolved = any(NO_PLATE_SOLUTION in note for note in run.notes)
-                    self._last_naming_reasons[target_id, os.path.realpath(stack_path)] = (
-                        NO_PLATE_SOLUTION if unsolved else ""
-                    )
+                _run_on_stack(target, stack_path, self.astrometrics.processing.astrometry.run, force=force)
                 result = {"status": "finished", "kind": "stack_identification"}
                 self._store_job_result(job_id, result)
                 return result

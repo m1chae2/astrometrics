@@ -21,7 +21,7 @@ A message appears inside the app. It also goes to the desktop only when the user
 | Files | What they do |
 | --- | --- |
 | `displayHandoffStore`, `displayCoordinator`, `navigateTarget`, `lastFocusedWindow` | Open an item in another display or window |
-| `eventBus`, `libraryChanged`, `planChanged`, `targetsUpdatedVersion`, `catalogVersionStore`, `endedJobTargets` | Tell the displays that data changed |
+| `eventBus`, `libraryChanged`, `planChanged`, `targetsUpdatedVersion`, `catalogVersionStore` | Tell the displays that data changed |
 | `socketClient` | Keeps the live connections to the backend open |
 | `emitToast`, `presence`, `reportError`, `remoteLogger`, `guidingStopIntent` | Show messages, tell whether the user is at the app, and report errors |
 | `appBootReadiness`, `runWhenIdle` | Track start-up, and run work when the app is idle |

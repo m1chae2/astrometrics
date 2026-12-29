@@ -517,7 +517,6 @@ forbidden_modules = [
     "backend.services.infrastructure.frontend_log",
     "backend.services.infrastructure.handoff_service",
     "backend.services.infrastructure.heavy_lane",
-    "backend.services.infrastructure.heavy_read_limiter",
     "backend.services.infrastructure.host_check",
     "backend.services.infrastructure.library_backup_service",
     "backend.services.infrastructure.library_call_service",
@@ -532,7 +531,6 @@ forbidden_modules = [
     "backend.services.infrastructure.static_mounts",
     "backend.services.infrastructure.sync_service",
     "backend.services.infrastructure.system_status_service",
-    "backend.services.infrastructure.target_review_rewarm",
     "backend.services.infrastructure.thread_management",
 ]
 

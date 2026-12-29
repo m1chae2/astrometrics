@@ -16,6 +16,7 @@ USUAL_SECONDS = 15
 
 SLOW_TESTS = {
     "test_no_sequence_of_allowed_calls_goes_below_the_horizon": 133,
+    "test_kstars_runs_the_simulated_telescope_and_its_scripts": 105,
     "test_tracking_is_turned_off_when_the_target_sets[True]": 131,
     "test_tracking_is_turned_off_when_the_target_sets[False]": 86,
     "test_monitor_mode_ends_a_hand_move_and_then_sends_nothing": 65,

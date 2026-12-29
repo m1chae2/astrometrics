@@ -10,6 +10,7 @@ import { useAstrometrics } from '../../../common/context/AstrometricsContext';
 import { isTrackingStatus } from '../../../common/utils/isTrackingStatus';
 import { useObservatorySource } from '../../hooks/useObservatorySource';
 import { SettingsRow } from './SettingsRow';
+import { SimulatorSetupControl } from './SimulatorSetupControl';
 import { isGuidingState } from '../../../common/utils/guidingState';
 
 /** The two sources the user can pick, with the word shown in the question. */
@@ -91,6 +92,7 @@ export const ObservatorySourceControl: React.FC<ObservatorySourceControlProps> =
                 </div>
             </SettingsRow>
             {error && <div className="settings__help" role="alert">{error}</div>}
+            <SimulatorSetupControl state={state} />
             {active === 'simulated' && (state?.notes ?? []).map((note) => (
                 <div key={note} className="settings__help">{note}</div>
             ))}

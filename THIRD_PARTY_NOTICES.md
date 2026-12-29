@@ -54,7 +54,7 @@ The packaged Linux app (`build/linux/build_astrometrics.sh`) is different from t
 
 ## Programs the app runs that you install yourself
 
-The app runs these when you set their paths in `astrometrics.config.toml`, or reads their files. No setup script installs them, except that `setup_wsl_simulator.sh` installs PHD2 ([ppa:pch/phd2](https://launchpad.net/~pch/+archive/ubuntu/phd2)), KStars (Flathub), rsync and fuse-overlayfs in WSL.
+The app runs these when you set their paths in `astrometrics.config.toml`, or reads their files. No setup script installs them, except that `setup_wsl_simulator.sh`, started from Settings on Windows, installs PHD2 ([ppa:pch/phd2](https://launchpad.net/~pch/+archive/ubuntu/phd2)), KStars (Flathub), rsync and fuse-overlayfs in WSL.
 
 | Item | Source | License | Open source | Notes |
 | --- | --- | --- | --- | --- |

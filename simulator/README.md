@@ -103,9 +103,9 @@ The INDI programs, `rsync` and an SSH server (`sudo apt install openssh-server`)
 
 ## On Windows
 
-The simulator needs Linux programs, so on Windows it runs in WSL (Windows Subsystem for Linux). `build/windows/setup_simulator.ps1` sets it up once. The app itself stays a Windows program.
+The simulator needs Linux programs, so on Windows it runs in WSL (Windows Subsystem for Linux). `build/windows/setup_simulator.ps1` sets it up once, when the user asks for it in Settings. It makes a Linux system of its own, called Astrometrics. The app itself stays a Windows program.
 
-- **WSL starts only for the simulator.** A small launcher on Windows reads the choice of observatory. For the real one it starts the Windows backend. For the simulator it runs the usual launcher in WSL, from the same folder, so both sides have the same version.
+- **WSL starts only for the simulator.** A small launcher on Windows reads the choice of observatory. For the real one it starts the Windows backend. For the simulator it runs the usual launcher in WSL, from the same folder, so both sides have the same version. The installed app brings a copy of that folder and has the launcher as a program, `launcher.exe`.
 - **It stops with the app.** The simulator runs as long as its link to the Windows launcher is open. The link closes when the app ends, also when it is ended by force.
 - **It has a library of its own.** The simulator uses the settings and the library of the Linux user, which are empty at first.
 - **Its log** is with the other logs of the backend, and in WSL in `~/.local/state/astrometrics/logs/run`.

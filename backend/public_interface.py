@@ -46,6 +46,8 @@ from backend.launch_contract import (
     REAL_DATA_HOME_VARIABLE,
     REAL_STATE_HOME_VARIABLE,
     RESTART_EXIT_CODE,
+    SETUP_COMMAND_VARIABLE,
+    SETUP_RESTART_EXIT_CODE,
     SIMULATED,
     SOURCES,
     SourceChoice,
@@ -73,6 +75,8 @@ __all__ = [
     "RESTART_EXIT_CODE",
     "ROUTES",
     "RPC_METHODS",
+    "SETUP_COMMAND_VARIABLE",
+    "SETUP_RESTART_EXIT_CODE",
     "SIMULATED",
     "SOURCES",
     "UI_EVENTS",
@@ -109,6 +113,7 @@ RPC_METHODS: tuple[str, ...] = (
     # System, settings and notifications
     "system:health",
     "system:catalog_status",
+    "system:programs",
     "system:static_mounts",
     "system:frontend_log",
     "system:get_config",
@@ -184,6 +189,7 @@ RPC_METHODS: tuple[str, ...] = (
     "observatory:set_active_telescope",
     "observatory:get_source",
     "observatory:set_source",
+    "observatory:set_up_simulator",
     "observatory:enter_monitoring_mode",
     "observatory:enter_controller_mode",
     # Ingestion of new frames

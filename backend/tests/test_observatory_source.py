@@ -302,9 +302,9 @@ def test_on_windows_the_simulator_needs_wsl_and_not_indi(
     service = _service(environment)
     state = service.get_source()
     assert state["available"] is False
-    assert "setup_simulator.ps1" in state["unavailable_reason"]
+    assert "WSL" in state["unavailable_reason"]
     with pytest.raises(ConfigurationError, match="WSL"):
         service.set_source(SIMULATED)
 
     del environment[LAUNCHER_VARIABLE]
-    assert "installed app has no simulator" in _service(environment).get_source()["unavailable_reason"]
+    assert "not started by the launcher" in _service(environment).get_source()["unavailable_reason"]

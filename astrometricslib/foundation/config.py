@@ -6,6 +6,7 @@ import logging
 import math
 import os
 import shutil
+import sys
 import threading
 import time
 from collections.abc import Callable, Generator
@@ -29,6 +30,7 @@ from astrometricslib.foundation.paths import (
     resolve_mounted_path,
     state_directory,
 )
+from astrometricslib.foundation.system import on_windows
 from astrometricslib.foundation.unsaved_run import unsaved_run_configuration
 from astrometricslib.models.observatory_configuration import Camera, GuideScope, Telescope
 from astrometricslib.models.tuned_parameter import (
@@ -54,6 +56,9 @@ DEFAULT_SIMBAD_SERVER = "simbad.harvard.edu"
 # astroquery takes the host name as `Vizier(vizier_server=...)`.
 VIZIER_SERVER_CHOICES = ("vizier.cds.unistra.fr", "vizier.cfa.harvard.edu")
 DEFAULT_VIZIER_SERVER = "vizier.cfa.harvard.edu"
+
+PROGRAM_OFF = "off"
+"""The value of a program setting that turns its step off for good."""
 
 # Defaults of the processing settings below. Each is a `TunedParameter`
 # whose value comes from the config file; the default is used when the
@@ -178,6 +183,26 @@ CONFIG_RECHECK_SECONDS = 1.0
 CONFIG_FILE_NAME = "astrometrics.config.toml"
 
 reload_logger = logging.getLogger(__name__)
+
+
+def _installed_template() -> Path | None:
+    """Find the settings template that the installed Windows app carries.
+
+    A source install gets its first settings file from the setup script. The
+    installed app has no such script, and the defaults in the code hold no
+    camera profiles.
+
+    Returns
+    -------
+    template : `pathlib.Path` or `None`
+        `None` when the program is not the installed Windows app.
+    """
+    bundle = getattr(sys, "_MEIPASS", None)
+    if not on_windows() or bundle is None:
+        return None
+    template = Path(bundle) / "astrometrics.config.example.toml"
+    return template if template.is_file() else None
+
 
 # Writers of the config file take turns. The thread lock keeps two threads of
 # one process apart, and the file lock (a lock file beside the config) keeps
@@ -776,6 +801,12 @@ class AppConfiguration:
 
         logger = logging.getLogger(__name__)
 
+        template = _installed_template()
+        if template is not None and not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(template, path)
+            logger.info("Made the settings file from the app's template.")
+
         if path.is_file():
             if self.app_config.read(str(path), encoding="utf-8"):
                 logger.info("Loaded configuration from: %s", path)
@@ -807,15 +838,18 @@ class AppConfiguration:
         """Retrieve the command that starts GraXpert, if one is set.
 
         GraXpert removes the sky gradient from a stack before its preview
-        picture is stretched. A blank setting turns that step off.
+        picture is stretched. A blank setting turns that step off. So does
+        `PROGRAM_OFF`, which also keeps a start on Windows from filling the
+        setting with the GraXpert that Siril uses.
 
         Returns
         -------
         executable : `str` or `None`
             The command (a path, or a command with arguments), or `None` if
-            the setting is blank or missing.
+            the setting is blank, missing or off.
         """
-        return self.get_value("Processing.GraXpert", "graxpert_executable", fallback="") or None
+        value = self.get_value("Processing.GraXpert", "graxpert_executable", fallback="") or ""
+        return None if value.strip().lower() in ("", PROGRAM_OFF) else value
 
     def get_cosmic_clarity_denoise_executable(self) -> str | None:
         """Retrieve the path of Cosmic Clarity's denoise program, if set.

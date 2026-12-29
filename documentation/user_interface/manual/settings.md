@@ -22,7 +22,8 @@ The dialog has six tabs on the left: General, Observatory, Equipment, Processing
 
 | Control | Action |
 | --- | --- |
-| Observatory source | Real or Simulated. Simulated runs the app on a temporary copy of the library with a simulated telescope. A SIMULATOR chip then shows in the status header. Choosing Real deletes the temporary copy. On Windows it needs the [setup of the simulated observatory](../../Installation.md#simulated-observatory), and it has a library of its own |
+| Observatory source | Real or Simulated. Simulated runs the app on a temporary copy of the library with a simulated telescope. A SIMULATOR chip then shows in the status header. Choosing Real deletes the temporary copy. On Windows it needs the one-time [setup of the simulated observatory](../../Installation.md#simulated-observatory), and it has a library of its own |
+| Set Up Simulator | Shown on Windows until the simulator is set up. It asks first, then shows the step that runs |
 | Mount Hostname | The computer name or address where the INDI server runs, as [Monitoring, control and planning](../../observatory/planning_control_review.md#equipment-connection) describes |
 | INDI Port | The port of the INDI server |
 | Remote Pictures Path | The folder on the telescope computer that holds captured frames |
@@ -49,7 +50,8 @@ Each camera also shows read-only Calibration Data from calibration runs: Clip Ce
 | Control | Action |
 | --- | --- |
 | astrometry.net API Key | Key for the online plate solver at astrometry.net. Only an image with no position in its header uses it. Siril solves every other image with its own star catalog |
-| Siril Executable | The Siril command: `siril-cli` for an Ubuntu install, or `flatpak run --command=siril-cli org.siril.Siril` for a Flathub install. Stacking needs the `-cli` command, because the plain `siril` command opens the graphical program |
+| Siril Executable | The Siril command: `siril-cli` for an Ubuntu install, or `flatpak run --command=siril-cli org.siril.Siril` for a Flathub install. Stacking needs the `-cli` command, because the plain `siril` command opens the graphical program. On Windows the app fills it in with the Siril it finds, and keeps a program you set yourself |
+| Siril, GraXpert, StarNet | Whether each program was found, with a link to the download page of one that is missing. On Windows, GraXpert and StarNet come from Siril's preferences |
 
 ## Phone tab
 

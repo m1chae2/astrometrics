@@ -15,8 +15,9 @@ import math
 import random
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -260,16 +261,20 @@ def reason_of(action: Callable[[], object]) -> str:
     return caught.value.details["reason"]
 
 
-@pytest.fixture(scope="module")
-def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
+@contextmanager
+def running_world(root: Path) -> Generator[World]:
     """Run the simulators, with the app in command of them.
+
+    Parameters
+    ----------
+    root : `pathlib.Path`
+        A temporary folder.
 
     Yields
     ------
     world : `World`
         The mount is connected, and still has the site it starts with.
     """
-    root = tmp_path_factory.mktemp("gate")
     with pytest.MonkeyPatch.context() as patch:
         with support.running_simulators(root, support.MOUNT_DRIVER, support.DOME_DRIVER) as port:
             config_path = support.write_settings(root, port)
@@ -303,14 +308,57 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
                 time.sleep(0.3)
 
 
+@pytest.fixture(scope="module")
+def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
+    """Run the simulators that the tests of this file share.
+
+    Yields
+    ------
+    world : `World`
+        See `running_world`.
+    """
+    with running_world(tmp_path_factory.mktemp("gate")) as shared:
+        yield shared
+
+
 @pytest.fixture
 def ready(world: World) -> Iterator[World]:
-    """Give the world with an open dome and the mount high in the east.
+    """Give the shared world, made ready (see `make_ready`).
 
     Yields
     ------
     world : `World`
         The mount tracks at 3 hours east, declination 40.
+    """
+    make_ready(world)
+    yield world
+    world.wayfinder.observatory.mount.stop()
+
+
+@pytest.fixture
+def fresh(tmp_path: Path) -> Iterator[World]:
+    """Give a world of its own to a test that a sync before it would change.
+
+    A mount that was synced parks where the sync says level is, which can be
+    a degree below the real horizon.
+
+    Yields
+    ------
+    world : `World`
+        Just started, and made ready (see `make_ready`).
+    """
+    with running_world(tmp_path) as own:
+        make_ready(own)
+        yield own
+
+
+def make_ready(world: World) -> None:
+    """Open the dome and bring the mount high in the east.
+
+    Parameters
+    ----------
+    world : `World`
+        Its mount then tracks at 3 hours east, declination 40.
     """
     equipment = world.wayfinder.observatory.equipment
     site = world.listener.getDevice(support.MOUNT_DEVICE).getNumber("GEOGRAPHIC_COORD")
@@ -335,8 +383,6 @@ def ready(world: World) -> Iterator[World]:
     if is_low or coordinates[1].getValue() > support.NEAR_POLE_DEC + 0.5:
         world.slew(-3.0, support.NEAR_POLE_DEC)
     world.slew(-3.0, 40.0)
-    yield world
-    world.wayfinder.observatory.mount.stop()
 
 
 def test_only_simulators_on_a_free_port_are_used(tmp_path: Path) -> None:
@@ -784,15 +830,15 @@ def test_a_park_below_the_horizon_is_refused_and_stops_the_mount(ready: World) -
         support.set_property(ready.port, position + "-6;0")
 
 
-def test_no_sequence_of_allowed_calls_goes_below_the_horizon(ready: World) -> None:
+def test_no_sequence_of_allowed_calls_goes_below_the_horizon(fresh: World) -> None:
     """Sixty random commands, most of them aimed low, some left running.
 
     Commands that are refused are part of the test. The listener's lowest
     altitude over the whole run is what counts. Only a park may end level.
     """
-    mount = ready.wayfinder.observatory.mount
+    mount = fresh.wayfinder.observatory.mount
     chance = random.Random(185)
-    start = len(ready.listener.positions)
+    start = len(fresh.listener.positions)
     refused = 0
     commands: list[tuple[float, str]] = []
     for _ in range(60):
@@ -800,9 +846,9 @@ def test_no_sequence_of_allowed_calls_goes_below_the_horizon(ready: World) -> No
         sent_at = time.time()
         try:
             if action == "slew":
-                ready.slew(chance.uniform(-8.0, 8.0), chance.uniform(-50.0, 85.0), wait=chance.random() < 0.7)
+                fresh.slew(chance.uniform(-8.0, 8.0), chance.uniform(-50.0, 85.0), wait=chance.random() < 0.7)
             elif action == "jog":
-                ready.raw("TELESCOPE_SLEW_RATE", chance.choice(["2x", "3x", "4x"]))
+                fresh.raw("TELESCOPE_SLEW_RATE", chance.choice(["2x", "3x", "4x"]))
                 mount.move(chance.choice(["N", "S", "E", "W", "NE", "SE", "SW", "NW"]))
                 time.sleep(chance.uniform(0.2, 6.0))
                 if chance.random() < 0.7:
@@ -812,13 +858,13 @@ def test_no_sequence_of_allowed_calls_goes_below_the_horizon(ready: World) -> No
             elif action == "stop":
                 mount.stop()
             elif action == "raw":
-                ready.raw("EQUATORIAL_EOD_COORD", "DEC", chance.uniform(-60.0, 60.0))
+                fresh.raw("EQUATORIAL_EOD_COORD", "DEC", chance.uniform(-60.0, 60.0))
             elif action == "park":
                 # Sometimes the next command comes while it still parks.
                 mount.park()
                 time.sleep(chance.uniform(0.0, 20.0))
             else:
-                _, ra_hours, dec_deg = ready.listener.positions[-1]
+                _, ra_hours, dec_deg = fresh.listener.positions[-1]
                 # Up to a bit more than what is taken over.
                 dec_deg = max(-90.0, min(90.0, dec_deg + chance.uniform(-11.0, 11.0)))
                 ra_hours = (ra_hours + chance.uniform(-0.7, 0.7)) % 24.0
@@ -829,7 +875,7 @@ def test_no_sequence_of_allowed_calls_goes_below_the_horizon(ready: World) -> No
             refused += 1
     time.sleep(5.0)
     mount.stop()
-    readings = ready.listener.positions[start:]
+    readings = fresh.listener.positions[start:]
     heights = altitudes(readings)
     lowest = min(heights)
     print(f"allowed {len(commands)}, refused {refused}, lowest altitude {lowest:.4f} degrees")

@@ -11,7 +11,8 @@ source, as `simulator.launch` does, and starts one of two things:
 
 ``build/windows/setup_simulator.ps1`` prepares WSL and leaves a small note file
 that names the Linux distribution. Without that note this launcher never
-starts WSL, and the settings page says what is missing.
+starts WSL. The settings page then offers to run the script, which this
+launcher names for the backend (`setup_command`).
 
 The WSL side runs until its input closes. The launcher holds that input open,
 so the simulator stops when the launcher ends, also when it is ended by force.
@@ -19,6 +20,10 @@ When the user chooses Real, the WSL side ends with `RESTART_EXIT_CODE`, and
 this launcher saves the choice and starts the Windows backend. When the
 simulator cannot start, the backend runs on Windows with no telescope at all;
 it never falls back to the real one.
+
+The installed app has no Python of its own to run a module with. There this
+module is ``launcher.exe``, beside ``backend.exe``, and the source that WSL
+runs is the folder ``simulator-source``, which the installer brings along.
 
 Every start of the app on Windows goes through this module, so it imports only
 the launcher contract and the standard library. `simulator.launch`, which
@@ -40,6 +45,7 @@ from backend.public_interface import (
     MISSING_PROGRAMS_VARIABLE,
     REAL,
     RESTART_EXIT_CODE,
+    SETUP_COMMAND_VARIABLE,
     SIMULATED,
     AstrometricsApp,
     SourceChoice,
@@ -68,8 +74,17 @@ POLL_SECONDS = 0.25
 READY_CHECK_SECONDS = 2.0
 #: Seconds the WSL side gets to take the simulator down.
 STOP_SECONDS = 60.0
-#: The repository folder.
-REPOSITORY = Path(__file__).resolve().parents[1]
+#: The backend's token for its own app (`backend.services.infrastructure`).
+#: The installed app makes it, and the backend in WSL must have the same one.
+SESSION_TOKEN_VARIABLE = "ASTROMETRICS_SESSION_TOKEN"  # ruff: ignore[hardcoded-password-string] -- a name
+#: Whether this is ``launcher.exe`` of the installed app.
+IS_INSTALLED = bool(getattr(sys, "frozen", False))
+#: The folder with the source: the repository, or the installer's copy of it.
+REPOSITORY = (
+    Path(sys.executable).resolve().parents[1] / "simulator-source"
+    if IS_INSTALLED
+    else Path(__file__).resolve().parents[1]
+)
 
 
 def read_wsl_distribution(environ: dict[str, str]) -> str | None:
@@ -95,6 +110,18 @@ def read_wsl_distribution(environ: dict[str, str]) -> str | None:
     return name if isinstance(name, str) and name else None
 
 
+def setup_command() -> list[str]:
+    """Give the command that sets the simulator up.
+
+    Returns
+    -------
+    command : `list` [`str`]
+        See `backend.launch_contract.SETUP_COMMAND_VARIABLE`.
+    """
+    script = REPOSITORY / "build" / "windows" / "setup_simulator.ps1"
+    return ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)]
+
+
 def start_failure_reason(status: int) -> str:
     """Say why the simulator did not start in WSL.
 
@@ -111,10 +138,7 @@ def start_failure_reason(status: int) -> str:
     if status == LOCKED_EXIT_CODE:
         return "Another simulator is already running in WSL."
     if status == SETUP_EXIT_CODE:
-        return (
-            "The simulator in WSL is not set up for this version. "
-            "Run build\\windows\\setup_simulator.ps1 again."
-        )
+        return "The simulator in WSL is not set up for this version. Set it up again in Settings."
     return f"The simulator did not start in WSL (exit code {status}). The backend's log says why."
 
 
@@ -152,13 +176,19 @@ class WindowsLauncher:
         self.environ = dict(os.environ if environ is None else environ)
         self.port = port or int(self.environ.get("ASTROMETRICS_PORT", "5000"))
         self.environ["ASTROMETRICS_PORT"] = str(self.port)
-        self.environ["PYTHONPATH"] = f"{REPOSITORY}{os.pathsep}{self.environ.get('PYTHONPATH', '')}"
+        if not IS_INSTALLED:
+            self.environ["PYTHONPATH"] = f"{REPOSITORY}{os.pathsep}{self.environ.get('PYTHONPATH', '')}"
+        self.environ[SETUP_COMMAND_VARIABLE] = json.dumps(setup_command())
         self.allow_cloud_forecast = allow_cloud_forecast
         self.ready_check = ready_check or (
             lambda port: AstrometricsApp(host="127.0.0.1", port=port).is_ready(2.0)
         )
-        self.backend_command = [sys.executable, "-u", "-m", "backend.main_backend"]
-        self.offline_command = [sys.executable, "-u", "-m", "simulator.launch", "--no-telescope-because"]
+        if IS_INSTALLED:
+            self.backend_command = [str(Path(sys.executable).with_name("backend.exe"))]
+            self.offline_command = [sys.executable, "--no-telescope-because"]
+        else:
+            self.backend_command = [sys.executable, "-u", "-m", "backend.main_backend"]
+            self.offline_command = [sys.executable, "-u", "-m", "simulator.launch", "--no-telescope-because"]
         self.wsl_program = ["wsl.exe"]
 
     def run(self) -> int:
@@ -199,7 +229,7 @@ class WindowsLauncher:
         """
         distribution = read_wsl_distribution(self.environ)
         if distribution is None:
-            reason = "The simulator needs WSL. Run build\\windows\\setup_simulator.ps1 to set it up."
+            reason = "The simulator is not set up. You can set it up in Settings."
         else:
             answered, status = self._run_in_wsl(distribution)
             if status == RESTART_EXIT_CODE:
@@ -246,9 +276,12 @@ class WindowsLauncher:
         status : `int`
             The exit code.
         """
+        # WSL passes on only the variables that WSLENV names.
+        shared = [name for name in (self.environ.get("WSLENV"), SESSION_TOKEN_VARIABLE) if name]
+        environment = {**self.environ, "WSLENV": ":".join(shared)}
         try:
             session = subprocess.Popen(
-                self.wsl_command(distribution), stdin=subprocess.PIPE, env=self.environ, cwd=REPOSITORY
+                self.wsl_command(distribution), stdin=subprocess.PIPE, env=environment, cwd=REPOSITORY
             )
         except OSError:
             logger.exception("WSL could not be started.")
@@ -294,10 +327,25 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Let the simulator ask Open-Meteo for the cloud forecast.",
     )
+    parser.add_argument(
+        "--no-telescope-because",
+        metavar="REASON",
+        help="Used by the installed launcher itself: run once with no telescope, for this reason.",
+    )
     arguments = parser.parse_args(argv)
     logging.basicConfig(  # ruff: ignore[banned-api]
         level=logging.INFO, format="%(asctime)s [launcher] %(levelname)s %(message)s"
     )
+    if arguments.no_telescope_because is not None:
+        from simulator import launch
+
+        backend = str(Path(sys.executable).with_name("backend.exe"))
+        launcher = launch.Launcher(
+            backend_command=[backend] if IS_INSTALLED else None,
+            no_telescope_reason=arguments.no_telescope_because,
+        )
+        launch.install_signal_handlers(launcher)
+        return launcher.run()
     try:
         return WindowsLauncher(port=arguments.port, allow_cloud_forecast=arguments.cloud_forecast).run()
     except KeyboardInterrupt:

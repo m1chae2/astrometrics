@@ -160,6 +160,7 @@ READ_ONLY_METHODS = frozenset({
     "system:catalog_status",
     "system:health",
     "system:notifications",
+    "system:programs",
     "system:static_mounts",
     "target:get",
     "target:get_camera_index",
@@ -202,6 +203,7 @@ LOCAL_WRITE_METHODS = frozenset({
     # Saves the observatory source choice and restarts the backend; no device
     # command (a simulator source starts only local stand-ins).
     "observatory:set_source",
+    "observatory:set_up_simulator",
     # Saves the telescope's safety limits to the config file; no device
     # command. The screen greys Apply while Ekos controls, but that is a
     # screen rule (user decision), not a backend one.

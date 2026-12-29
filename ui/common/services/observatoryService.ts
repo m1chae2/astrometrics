@@ -92,6 +92,14 @@ export async function setObservatorySource(source: ObservatorySource): Promise<{
     return callBackend('observatory:set_source', { source });
 }
 
+/**
+ * Starts the setup of the simulator, which goes on in the background. The source report says how far it is.
+ * @return How far the setup is.
+ */
+export async function setUpSimulator(): Promise<ObservatorySourceState['setup']> {
+    return callBackend('observatory:set_up_simulator', {});
+}
+
 /** Seconds between looks at the backend while it restarts. */
 const RESTART_POLL_MS = 1000;
 /** Longest wait for the backend to come back, in milliseconds. */

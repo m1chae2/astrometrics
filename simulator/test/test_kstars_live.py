@@ -30,6 +30,8 @@ from wayfindinglib.drivers.ekos.dbus_client import Call, SshTransport
 
 EKOS = ("/KStars/Ekos", "org.kde.kstars.Ekos")
 SCHEDULER = ("/KStars/Ekos/Scheduler", "org.kde.kstars.Ekos.Scheduler")
+SCHEDULER_IDLE = 0
+"""The scheduler's ``status`` when no night runs."""
 
 
 class Login:
@@ -186,6 +188,20 @@ def test_kstars_runs_the_simulated_telescope_and_its_scripts(observatory: Simula
         )
         return "\n".join(transport.run([call])[0].value or [])
 
+    def status() -> Any:
+        """Read what the scheduler does.
+
+        Returns
+        -------
+        status : `object`
+            Ekos's number for it, `SCHEDULER_IDLE` when no night runs.
+        """
+        place, interface = SCHEDULER
+        call = Call(
+            "org.kde.kstars", place, "org.freedesktop.DBus.Properties", "Get", "ss", (interface, "status")
+        )
+        return transport.run([call])[0].value
+
     window = Call("org.kde.kstars", "/KStars", "org.kde.KMainWindow", "activateAction", "s", ("show_ekos",))
     assert transport.run([window])[0].value is True
     wait_until(lambda: ekos_options.PROFILE_NAME in (ask(EKOS, "getProfiles") or []), 30, "Ekos")
@@ -203,6 +219,9 @@ def test_kstars_runs_the_simulated_telescope_and_its_scripts(observatory: Simula
     transport.write_files({str(waiting): "released"})
     wait_until(lambda: not holding.exists(), 20, "The end of the wait")
     wait_until(lambda: "queue completed successfully" in log().split("Starting task queue")[0], 90, log())
+
+    # KStars ends the night after the queue. A start before that is lost.
+    wait_until(lambda: status() == SCHEDULER_IDLE, 60, f"The end of the first night: {log()}")
 
     # The simulator ends while a night waits.
     schedule, folder = write_night(observatory, "second")

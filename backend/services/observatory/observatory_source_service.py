@@ -38,7 +38,8 @@ from backend.launch_contract import (
     read_choice,
     write_choice,
 )
-from backend.rpc_answers import ObservatorySourceState, SourceChange
+from backend.rpc_answers import ObservatorySourceState, SimulatorSetup, SourceChange
+from backend.services.observatory.simulator_setup import SimulatorSetupRunner
 
 logger = logging.getLogger(__name__)
 
@@ -66,10 +67,7 @@ def missing_programs_reason(missing: list[str]) -> str:
     """
     listed = ", ".join(missing)
     if WSL_PROGRAM in missing:
-        return (
-            "On Windows the simulator runs in WSL, which is not set up for it. "
-            "Run build\\windows\\setup_simulator.ps1, then start Astrometrics again."
-        )
+        return "On Windows the simulator runs in WSL, which is not set up for it yet."
     if INDI_SERVER_PROGRAM in missing:
         return "The simulator needs INDI, which is not on this computer."
     return f"The simulator needs these programs: {listed}."
@@ -78,10 +76,6 @@ def missing_programs_reason(missing: list[str]) -> str:
 #: Why the source cannot change when no launcher runs the backend.
 NOT_LAUNCHED_REASON = (
     "This backend was not started by the launcher, so the observatory source cannot change here."
-)
-#: The same on Windows, where only the installed app has no launcher.
-NOT_LAUNCHED_ON_WINDOWS_REASON = (
-    "The installed app has no simulator. On Windows it needs WSL and Astrometrics run from its source code."
 )
 
 
@@ -111,6 +105,7 @@ class ObservatorySourceService:
         self._launch_reader = launch_reader or (lambda: get_configuration().get_launch_identity())
         self._busy_probe: Callable[[], list[str]] = list
         self._shutdown_hook: Callable[[], None] | None = None
+        self._setup = SimulatorSetupRunner(self._environ)
 
     def set_busy_probe(self, probe: Callable[[], list[str]]) -> None:
         """Say how to find out what the backend is busy with.
@@ -145,8 +140,11 @@ class ObservatorySourceService:
         Returns
         -------
         missing : `list` [`str`]
-            Program names; empty when the launcher reported none.
+            Program names; empty when the launcher reported none, or when
+            they were set up since.
         """
+        if self._setup.status["state"] == "done":
+            return []
         return [name for name in self._environ.get(MISSING_PROGRAMS_VARIABLE, "").split(",") if name]
 
     def _launch_notes(self) -> list[str]:
@@ -185,7 +183,7 @@ class ObservatorySourceService:
         if self._lacks_indi():
             return missing_programs_reason([INDI_SERVER_PROGRAM])
         if not observatory_source.launched_by_launcher(self._environ):
-            return NOT_LAUNCHED_ON_WINDOWS_REASON if sys.platform == "win32" else NOT_LAUNCHED_REASON
+            return NOT_LAUNCHED_REASON
         missing = self._missing_programs()
         if missing:
             return missing_programs_reason(missing)
@@ -212,7 +210,8 @@ class ObservatorySourceService:
             they never stop a source change), ``available`` and
             ``unavailable_reason`` (whether the source can change from
             here, and why not),
-            ``library_copy`` (empty), ``commands`` (`None`) and ``launch``.
+            ``library_copy`` (empty), ``commands`` (`None`), ``setup`` (how
+            far the setup of the simulator is) and ``launch``.
             ``launch`` is the launch identity from the ``[Launch]`` section
             of the settings in use: ``label`` (`str`), ``live_hardware``,
             ``disposable_library`` and ``offline`` (`bool`), and
@@ -243,6 +242,7 @@ class ObservatorySourceService:
             "failed": failed,
             "reason": error or "",
             "commands": None,
+            "setup": self._setup.status,
             "launch": launch,
         }
 
@@ -256,6 +256,16 @@ class ObservatorySourceService:
         """
         identity = self._launch_reader()
         return None if identity is None else identity.as_dict()
+
+    def set_up_simulator(self) -> SimulatorSetup:
+        """Start the setup of the simulator, which goes on in the background.
+
+        Returns
+        -------
+        setup : `dict`
+            How far it is. `get_source` tells the rest.
+        """
+        return self._setup.start()
 
     def set_source(self, source: str) -> SourceChange:
         """Save a new source and end the backend for the launcher.
@@ -284,10 +294,10 @@ class ObservatorySourceService:
         if source == SIMULATED and self._lacks_indi():
             raise ConfigurationError(missing_programs_reason([INDI_SERVER_PROGRAM]))
         if not observatory_source.launched_by_launcher(self._environ):
-            raise ConfigurationError(
-                NOT_LAUNCHED_ON_WINDOWS_REASON if sys.platform == "win32" else NOT_LAUNCHED_REASON
-            )
+            raise ConfigurationError(NOT_LAUNCHED_REASON)
         busy = self._busy_probe()
+        if self._setup.status["state"] == "running":
+            busy = [*busy, "the setup of the simulator"]
         if busy:
             raise ConfigurationError(
                 "Wait until this finishes before changing the observatory source: " + "; ".join(busy) + "."

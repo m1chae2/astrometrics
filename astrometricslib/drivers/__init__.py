@@ -19,7 +19,9 @@ answers first and asks SIMBAD only when it must, and `get_gaia_archive`, the
 ESA Gaia archive connection (``launch_job`` and ``launch_job_async``),
 `get_cloud_cover`, the hourly cloud forecast for a place from Open-Meteo, and
 `get_stacking_driver`, the built-in stacking program (Siril), which opens a
-stack in Siril's window and stops the Siril runs this program started. The
+stack in Siril's window and stops the Siril runs this program started, and
+`use_installed_programs` and `read_outside_programs`, which find the user's
+own Siril, GraXpert and StarNet and report which are there. The
 SIMBAD driver and the Gaia archive send every request through the
 outside-service gateway, which applies one rate limit and one pause rule to
 each service host. `header_is_plate_solved` says
@@ -34,6 +36,10 @@ Each name here is imported from the module where its code lives today.
 from astrometricslib._internal.drivers.cached_simbad_driver import get_simbad_driver
 from astrometricslib._internal.drivers.driver_set import get_stacking_driver
 from astrometricslib._internal.drivers.fits_access import header_is_plate_solved
+from astrometricslib._internal.drivers.installed_programs import (
+    read_outside_programs,
+    use_installed_programs,
+)
 from astrometricslib._internal.drivers.outside_services import get_cloud_cover, get_gaia_archive
 from astrometricslib._internal.drivers.sky_tiles import (
     build_pixel_query,
@@ -93,10 +99,12 @@ __all__ = [
     "pixel_source_id_range",
     "pixels_near_circles",
     "read_data_versions",
+    "read_outside_programs",
     "require_local_host",
     "require_mounted_storage",
     "require_online",
     "resolve_mounted_path",
     "scratch_directory",
     "stop_process_group",
+    "use_installed_programs",
 ]

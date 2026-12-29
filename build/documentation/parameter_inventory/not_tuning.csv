@@ -29,6 +29,7 @@ astrometricslib/_internal/drivers/frame_prefetch.py,PROGRESS_FRACTION,"Plumbing:
 astrometricslib/_internal/drivers/frame_prefetch.py,PROGRESS_MINIMUM_FILES,"Plumbing: backups, geometry margin, progress, timeouts"
 astrometricslib/_internal/drivers/gaia_cone_driver.py,_OUTLINE_OFFSETS,Sample points around a tile; structure
 astrometricslib/_internal/drivers/gaia_cone_driver.py,_TILE_CIRCLE_PADDING,Geometry margin so the cone circle covers the whole tile; only widens the download
+astrometricslib/_internal/drivers/installed_programs.py,OLDEST_SIRIL,Oldest version of an outside program whose commands the app can use
 astrometricslib/_internal/drivers/interfaces/plate_solve_driver.py,PlateSolveDriver.solve.image_height,Fallback image size used only when the caller gives none
 astrometricslib/_internal/drivers/interfaces/plate_solve_driver.py,PlateSolveDriver.solve.image_width,Fallback image size used only when the caller gives none
 astrometricslib/_internal/drivers/job_ownership.py,find_expired_jobs.days,How long the job list keeps a job that owns no results; housekeeping

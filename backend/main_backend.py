@@ -44,7 +44,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from astrometricslib import configure_logging, get_configuration
-from astrometricslib.drivers import require_mounted_storage
+from astrometricslib.drivers import require_mounted_storage, use_installed_programs
 from astrometricslib.exceptions import AstrometricsError, ErrorInfo, StorageNotMountedError, to_error_info
 from astrometricslib.jobs import DbLogHandler, SkipJobStoredRecords, close_interrupted_jobs, new_request_id
 from backend import startup
@@ -171,6 +171,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     None
         Control, while the server runs.
     """
+    use_installed_programs(app_configuration)
     container.init_resources()
     attach_log_handlers()
     app_configuration.watch_for_changes()

@@ -103,14 +103,35 @@ if ($SkipBackend) {
     if (-not (Test-Path $BackendExe)) { Stop-Build "PyInstaller did not produce $BackendExe." }
 }
 
-# 6. Start the bundled backend once and wait for it to answer, so a program that cannot start is
+# 5b. The source that the simulator runs in WSL, when the user sets it up. Only files that Git
+# tracks, without the tests.
+Write-Log "Copying the simulator's source..."
+$SourceDir = Join-Path $Root "dist\simulator-source"
+if (Test-Path $SourceDir) { Remove-Item -Recurse -Force $SourceDir }
+$SourceFiles = @(& git ls-files -- astrometricslib wayfindinglib backend simulator mcp_servers build/linux/setup_wsl_simulator.sh `
+    build/windows/setup_simulator.ps1 build/packaging/build_extractor_c.py pyproject.toml uv.lock .tool-versions LICENSE README.md |
+    Where-Object { $_ -notmatch '/tests?/' })
+if ($LASTEXITCODE -ne 0 -or $SourceFiles.Count -lt 100) { Stop-Build "The simulator's source could not be listed with Git." }
+foreach ($file in $SourceFiles) {
+    $target = Join-Path $SourceDir $file
+    New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+    # Linux cannot run a script with Windows line endings, which Git may have written.
+    if ($file -match '\.(sh|py|toml|lock|json)$|tool-versions$') {
+        $text = [System.IO.File]::ReadAllText((Join-Path $Root $file)).Replace("`r`n", "`n")
+        [System.IO.File]::WriteAllText($target, $text)
+    } else {
+        Copy-Item -LiteralPath (Join-Path $Root $file) $target
+    }
+}
+
+# 6. Start the bundled backend once, as the app does, with its launcher, and wait for it to answer, so a program that cannot start is
 # caught here and not on a user's computer.
 Write-Log "[6/7] Checking that the bundled backend starts..."
 $CheckPort = 5005
 $env:ASTROMETRICS_PORT = "$CheckPort"
 $CheckLog = Join-Path $Root "out\backend-check.log"
 New-Item -ItemType Directory -Force (Split-Path $CheckLog) | Out-Null
-$backend = Start-Process $BackendExe -PassThru -WindowStyle Hidden `
+$backend = Start-Process (Join-Path (Split-Path $BackendExe) "launcher.exe") -PassThru -WindowStyle Hidden `
     -RedirectStandardOutput $CheckLog -RedirectStandardError "$CheckLog.err"
 $started = $false
 try {

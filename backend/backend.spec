@@ -125,6 +125,36 @@ check_exe = EXE(
     console=True,
 )
 
+# On Windows a third program starts the backend, or the simulator in WSL
+# (simulator/windows_launch.py). Its own fallback, a backend with no telescope,
+# is imported only when it is needed, so PyInstaller must be told of it.
+launcher_parts = []
+if os.name == 'nt':
+    launcher_analysis = Analysis(
+        [os.path.join(ROOT, 'simulator', 'windows_launch.py')],
+        pathex=[ROOT],
+        binaries=[],
+        datas=collect_data_files('astropy') + collect_data_files('simulator'),
+        hiddenimports=['simulator.launch'],
+        hookspath=[],
+        hooksconfig={},
+        runtime_hooks=[],
+        excludes=[],
+        noarchive=False,
+    )
+    launcher_exe = EXE(
+        PYZ(launcher_analysis.pure),
+        launcher_analysis.scripts,
+        [],
+        exclude_binaries=True,
+        name='launcher',
+        debug=False,
+        strip=False,
+        upx=True,
+        console=True,
+    )
+    launcher_parts = [launcher_exe, launcher_analysis.binaries, launcher_analysis.datas]
+
 exe = EXE(
     pyz,
     a.scripts,
@@ -149,6 +179,7 @@ coll = COLLECT(
     check_exe,
     check_analysis.binaries,
     check_analysis.datas,
+    *launcher_parts,
     strip=False,
     upx=True,
     upx_exclude=[],

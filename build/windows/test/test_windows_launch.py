@@ -7,6 +7,7 @@ start WSL. Every test has a settings folder of its own. The setup is in
 """
 
 import json
+import os
 import shutil
 import sys
 import tomllib
@@ -20,6 +21,7 @@ from backend.public_interface import (
     MISSING_PROGRAMS_VARIABLE,
     REAL,
     RESTART_EXIT_CODE,
+    SETUP_COMMAND_VARIABLE,
     SIMULATED,
     SourceChoice,
     read_choice,
@@ -118,7 +120,7 @@ def test_the_simulator_runs_from_this_folder_in_the_named_distribution(tmp_path:
 
 
 @pytest.mark.parametrize(
-    ("code", "text"), [(73, "already running"), (78, "setup_simulator"), (1, "exit code 1")]
+    ("code", "text"), [(73, "already running"), (78, "Set it up again"), (1, "exit code 1")]
 )
 def test_a_simulator_that_does_not_start_leaves_no_telescope(tmp_path: Path, code: int, text: str) -> None:
     """It never falls back to the real telescope."""
@@ -210,3 +212,28 @@ def test_the_guard_on_windows_lists_only_what_leaves_this_computer(monkeypatch: 
     found.append(connection(6001, "192.0.2.1"))
     [line] = connection_guard.non_loopback_connections(7, listen_port=5000)
     assert "192.0.2.1:443" in line
+
+
+def test_the_backend_is_told_how_to_set_the_simulator_up(tmp_path: Path) -> None:
+    """Settings runs the command, so its script must be there."""
+    command = json.loads(WindowsLauncher({}).environ[SETUP_COMMAND_VARIABLE])
+    assert command[0] == "powershell.exe"
+    assert Path(command[-1]).name == "setup_simulator.ps1" and Path(command[-1]).is_file()
+
+
+def test_the_backend_in_wsl_gets_the_token_of_the_app(tmp_path: Path) -> None:
+    """The installed app makes the token, and WSL passes on only named ones."""
+    show = "import os, sys; sys.exit(9 if os.environ['WSLENV'] == 'MINE:ASTROMETRICS_SESSION_TOKEN' else 1)"
+    launcher = WindowsLauncher({**os.environ, "WSLENV": "MINE"}, ready_check=lambda port: False)
+    launcher.wsl_program = [sys.executable, "-c", show]
+    assert launcher._run_in_wsl("Ubuntu") == (False, 9)
+
+
+def test_the_installed_launcher_starts_the_programs_beside_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The installed app has no Python to run a module with."""
+    monkeypatch.setattr(windows_launch, "IS_INSTALLED", True)
+    monkeypatch.setattr(windows_launch.sys, "executable", str(Path("app") / "launcher.exe"))
+    launcher = WindowsLauncher({})
+    assert launcher.backend_command == [str(Path("app") / "backend.exe")]
+    assert launcher.offline_command == [str(Path("app") / "launcher.exe"), "--no-telescope-because"]
+    assert "PYTHONPATH" not in launcher.environ

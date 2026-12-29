@@ -175,11 +175,65 @@ jobs:
             exit 1
           fi
 
-  # One result for the four parts. It also passes when no part had to run, but
+  # The live tests that need the Flatpak KStars. The driver of the real mount
+  # comes with it, and KStars itself runs a night on simulated devices. They
+  # have runners of their own, because the download is large.
+  kstars-part:
+    name: Live KStars Tests, part ${{ matrix.part }} of 3
+    needs: changes
+    if: needs.changes.outputs.live == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [ 1, 2, 3 ]
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: true
+
+      - name: Setup Python Environment
+        uses: ./.github/actions/setup-python-env
+
+      - name: Install KStars
+        run: |
+          sudo apt-get install -y flatpak xvfb xauth rsync gsc fuse-overlayfs fuse3 dbus-user-session
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.kde.kstars
+
+      # A skipped test fails the job, as in the parts above. The long KStars
+      # test takes six minutes and is started by hand.
+      - name: Run This Part of the Live KStars Tests
+        env:
+          PYTHONPATH: .
+          ASTROMETRICS_TESTING: "1"
+          PART: ${{ matrix.part }}
+        run: |
+          set -o pipefail
+          .venv/bin/python -m pytest -o addopts="" --collect-only -q \
+            simulator/test/test_real_mount_live.py \
+            simulator/test/test_kstars_live.py > collected.txt
+          grep '::' collected.txt | grep -v test_a_broken_off_target_is_finished_by_its_copy > all_tests.txt
+          .venv/bin/python -m simulator.test.share_live_tests "$PART" 3 < all_tests.txt > my_tests.txt
+          echo "$(wc -l < my_tests.txt) of $(wc -l < all_tests.txt) tests"
+          mapfile -t tests < my_tests.txt
+          .venv/bin/python -m pytest -o addopts="" -v -rfEs --durations=15 \
+            "${tests[@]}" | tee live_tests.log
+          if grep -q '^SKIPPED' live_tests.log; then
+            echo "::error::A live test was skipped, so the mount was not fully checked."
+            exit 1
+          fi
+
+  # One result for all the parts. It also passes when no part had to run, but
   # not when it is unknown whether one had to.
   live:
     name: Run Live Mount Tests
-    needs: [ changes, live-part ]
+    needs: [ changes, live-part, kstars-part ]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
@@ -189,6 +243,7 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           NEEDED: ${{ needs.changes.outputs.live == 'true' || github.event_name == 'workflow_dispatch' }}
           RESULT: ${{ needs.live-part.result }}
+          KSTARS_RESULT: ${{ needs.kstars-part.result }}
         run: |
           test "$CHANGES" = "success"
-          if [ "$NEEDED" = "true" ]; then test "$RESULT" = "success"; fi
+          if [ "$NEEDED" = "true" ]; then test "$RESULT" = "success" && test "$KSTARS_RESULT" = "success"; fi

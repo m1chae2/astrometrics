@@ -587,6 +587,7 @@ data class ObservatorySourceState(
     val failed: Boolean,
     val reason: String,
     val commands: SourceCommands?,
+    val setup: SimulatorSetup,
     val launch: Map<String, JsonElement>?,
 )
 
@@ -701,6 +702,15 @@ data class SessionState(
     @SerialName("night_setup_s") val nightSetupS: Double?,
     @SerialName("night_ends_at") val nightEndsAt: String?,
     @SerialName("aligned_targets") val alignedTargets: List<String>,
+)
+
+/** How far the setup of the simulator is. */
+@Serializable
+data class SimulatorSetup(
+    /** ``unavailable``: this start of the app has no setup to run. ``restart``: Windows must restart, and the setup must then be started again. */
+    val state: String,
+    /** The step that runs, or why it failed. */
+    val text: String,
 )
 
 /** One corner of a panel, as a point on the sky. */

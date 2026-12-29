@@ -137,6 +137,16 @@ class StaticMount(TypedDict):
     url_prefix: str
 
 
+class OutsideProgram(TypedDict):
+    """A program the app starts, such as Siril, and whether it is there."""
+
+    name: str
+    path: str
+    is_found: bool
+    purpose: str
+    download_url: str
+
+
 class DocumentationTopic(TypedDict):
     """One page of the documentation."""
 
@@ -380,6 +390,16 @@ class SourceCommands(TypedDict):
     error: str | None
 
 
+class SimulatorSetup(TypedDict):
+    """How far the setup of the simulator is."""
+
+    state: Literal["unavailable", "offered", "running", "restart", "failed", "done"]
+    """``unavailable``: this start of the app has no setup to run. ``restart``:
+    Windows must restart, and the setup must then be started again."""
+    text: str
+    """The step that runs, or why it failed."""
+
+
 class ObservatorySourceState(TypedDict):
     """Which telescope the backend runs with, real or simulated."""
 
@@ -402,6 +422,7 @@ class ObservatorySourceState(TypedDict):
     failed: bool
     reason: str
     commands: SourceCommands | None
+    setup: SimulatorSetup
     launch: dict[str, Any] | None
 
 

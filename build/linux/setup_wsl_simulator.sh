@@ -18,6 +18,8 @@ install_packages() {
   export DEBIAN_FRONTEND=noninteractive
   dpkg -s openssh-server >/dev/null 2>&1 && ssh_was_installed=1
 
+  # A setup that was cut short can leave a package half installed.
+  dpkg --configure -a
   apt-get update -q
   # INDI's packages call adduser while they install.
   apt-get install -y -q software-properties-common curl ca-certificates adduser

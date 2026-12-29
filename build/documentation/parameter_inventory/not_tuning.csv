@@ -983,6 +983,7 @@ wayfindinglib/observatory/control/park_watch.py,_POLL_SECONDS,Time between two l
 wayfindinglib/observatory/control/park_watch.py,_LONGEST_PARK_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observatory/control/park_watch.py,_TRIES,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observatory/control/external_alignment.py,LATE_SYNC_SECONDS,Recognizes a sync that the INDI session records late
+wayfindinglib/observatory/performance/nights/stored_results.py,NIGHT_RESULTS_VERSION,version number of the method behind stored results; no effect on a result
 astrometricslib/_internal/drivers/siril/stacking/partial_stacks.py,_BASE_TIMEOUT_SECONDS,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/_internal/drivers/siril/stacking/partial_stacks.py,_TIMEOUT_SECONDS_PER_FRAME,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/pipelines/stacking/noise_curve.py,_ERROR_DRAWS,Number of random draws for an error estimate; does not move the result

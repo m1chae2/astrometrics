@@ -11,9 +11,10 @@ pipelines use:
 * Post-processing turns those measurements into statements (`TargetStatement`),
   each tied to the evidence and the equipment-derived limit it rests on.
 
-Every result is computed on demand from stored samples and the equipment's
-current limits, and none is stored. A stored recommendation would go stale as
-soon as the equipment, and so every limit, changed.
+Every result is computed from stored samples and the equipment's current
+limits. That of a finished night is stored with a fingerprint of both, because
+a recommendation goes stale as soon as the equipment, and so every limit,
+changes (see ``stored_results`` in the performance folder).
 """
 
 from datetime import UTC, datetime

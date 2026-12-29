@@ -243,7 +243,10 @@ def test_replacing_guiding_samples_does_not_duplicate_a_reread_log(store: Contro
     ]
 
     assert store.replace_guiding_samples(batch) == 0
+    counters = store.data_versions()
     assert store.replace_guiding_samples(batch) == 2
+    # Nothing changed, so nothing is worked out again because of it.
+    assert store.data_versions() == counters
 
     assert [row["timestamp"] for row in store.get_guiding_samples()] == [100.0, 101.0]
 

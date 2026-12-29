@@ -55,11 +55,11 @@ NIGHT_LIST_TABLES = ("guiding_runs", "ekos_session_contexts")
 """The ``wayfinding.db`` tables that say which nights are recorded."""
 
 
-CONFIG_SECTION_PREFIX = "Observatory"
-"""Configuration sections that start with this are part of the version.
+CONFIG_SECTION_PREFIXES = ("Observatory", "Wayfinding.")
+"""Configuration sections that start with one of these are part of the version.
 
 They hold the camera profiles (gain, read noise), the equipment items and
-the site."""
+the site, and the settings of the analyses."""
 
 
 def library_counter(astrometrics: Any, kind: str) -> str | None:
@@ -111,8 +111,9 @@ def config_signs(config: Any) -> str:
     """Make a stable fingerprint of the configuration a result reads.
 
     The equipment items, the camera profiles and the site are in the
-    ``[Observatory.*]`` sections. Changing one of them changes the answer, so
-    the fingerprint is part of the version.
+    ``[Observatory.*]`` sections, and the settings of the analyses in the
+    ``[Wayfinding.*]`` ones. Changing one of them changes the answer, so the
+    fingerprint is part of the version.
 
     Parameters
     ----------
@@ -122,14 +123,14 @@ def config_signs(config: Any) -> str:
     Returns
     -------
     fingerprint : `str`
-        A hash of the text of every section whose name starts with
-        `CONFIG_SECTION_PREFIX`. Empty when the sections cannot be read.
+        A hash of the text of every section whose name starts with one of
+        `CONFIG_SECTION_PREFIXES`. Empty when the sections cannot be read.
     """
     try:
         source = getattr(config, "app_config", config)
         sections = {}
         for name in sorted(source.sections()):
-            if str(name).startswith(CONFIG_SECTION_PREFIX):
+            if str(name).startswith(CONFIG_SECTION_PREFIXES):
                 table = source[name]
                 unwrap = getattr(table, "unwrap", None)
                 sections[str(name)] = unwrap() if callable(unwrap) else dict(table)

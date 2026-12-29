@@ -139,7 +139,7 @@ dev = [
     { include-group = "build" },
     { include-group = "package" },
     # CI (.github/workflows/lint.yml) and the pre-commit hook run this version from .venv.
-    "ruff==0.17.6",
+    "ruff==0.17.8",
     # Type checker configured by pyrefly.toml.
     "pyrefly>=1.2.0",
     # Checks the layer contracts in [tool.importlinter] (`lint-imports`, run by .github/workflows/lint.yml).
@@ -151,7 +151,7 @@ dev = [
     "pre-commit>=4.0.0",
     # Prose linter run by build/documentation/lint_docs.sh and the
     # documentation-lint pre-commit hook. CI (.github/workflows/docs.yml) runs this version.
-    "vale==3.29.0.0",
+    "vale==3.31.0.0",
     # uv builds .venv without pip. pip is kept so that `.venv/bin/pip` and
     # `python -m pip` still work.
     "pip",

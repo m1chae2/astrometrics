@@ -19,11 +19,18 @@ reports as a status, and also a `ConnectionError`, so the code that already
 handles "the service cannot be reached" (the tuple ``ONLINE_QUERY_ERRORS``,
 for example) treats it as the service being unavailable. That is a status,
 not an error in the log.
+
+A program of somebody else's asks none of this. `without_network` starts such
+a program so that it has no network at all.
 """
 
+import functools
 import ipaddress
 import logging
 import os
+import shutil
+import subprocess  # ruff: ignore[suspicious-subprocess-import] -- asks `unshare` whether it works here
+from collections.abc import Sequence
 
 from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.errors import ExternalServiceError
@@ -85,6 +92,54 @@ def network_is_offline() -> bool:
         return True
     identity = get_configuration().get_launch_identity()
     return identity is not None and identity.offline
+
+
+#: Runs the rest of the command line in a network of its own with nothing in
+#: it. The user stays the same, so the files it writes are the user's.
+_NO_NETWORK_COMMAND = ("unshare", "--user", "--map-current-user", "--net", "--")
+
+
+@functools.cache
+def _can_cut_off_the_network() -> bool:
+    """Say whether this computer lets a user start a program without network.
+
+    Returns
+    -------
+    can_cut_off : `bool`
+        `True` on a Linux system with ``unshare`` that allows it.
+    """
+    if shutil.which(_NO_NETWORK_COMMAND[0]) is None:
+        return False
+    try:
+        tried = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- a fixed command
+            [*_NO_NETWORK_COMMAND, "true"], capture_output=True, timeout=10, check=False
+        )
+    except OSError, subprocess.TimeoutExpired:
+        return False
+    return tried.returncode == 0
+
+
+def without_network(arguments: Sequence[str]) -> list[str]:
+    """Give the command line that starts a program as this launch allows.
+
+    Parameters
+    ----------
+    arguments : `~collections.abc.Sequence` [`str`]
+        The program and its arguments.
+
+    Returns
+    -------
+    arguments : `list` [`str`]
+        The same in an online launch. In an offline one, a command line that
+        starts the program with no network. Where the system cannot do that,
+        the program is started as it is, and a line in the log says so.
+    """
+    if not network_is_offline():
+        return list(arguments)
+    if not _can_cut_off_the_network():
+        logger.info("%s could not be started without a network.", os.path.basename(arguments[0]))
+        return list(arguments)
+    return [*_NO_NETWORK_COMMAND, *arguments]
 
 
 def is_loopback_host(host: str) -> bool:

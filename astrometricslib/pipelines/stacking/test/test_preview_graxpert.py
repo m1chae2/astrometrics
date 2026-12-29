@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
+from astrometricslib.foundation import offline
 from astrometricslib.pipelines.stacking.post_processing import preview_graxpert, stack_preview
 from astrometricslib.pipelines.stacking.post_processing.preview_graxpert import (
     flatten_background,
@@ -45,6 +46,33 @@ def test_graxpert_is_asked_for_a_subtracted_ai_background(monkeypatch: pytest.Mo
     assert arguments[arguments.index("-correction") + 1] == "Subtraction"
     assert arguments[-3:] == ["-output", "/work/flat", "/work/stack.fits"]
     assert "-bg" not in arguments
+
+
+def test_graxpert_gets_no_network_in_an_offline_launch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It looks online for newer models, which would end the simulator."""
+    started: list[list[str]] = []
+
+    def fake_run(arguments: list[str], _timeout_seconds: float) -> stack_preview.subprocess.CompletedProcess:
+        """Record the command line.
+
+        Returns
+        -------
+        completed : `subprocess.CompletedProcess`
+            A successful result.
+        """
+        started.append(arguments)
+        return stack_preview.subprocess.CompletedProcess(arguments, 0, "", "")
+
+    monkeypatch.setattr(preview_graxpert, "run_registered", fake_run)
+    monkeypatch.setattr(preview_graxpert, "siril_process_lock", nullcontext)
+    monkeypatch.setattr(offline, "_can_cut_off_the_network", lambda: True)
+    for value in ("0", "cloud-forecast"):
+        monkeypatch.setenv(offline.OFFLINE_VARIABLE, value)
+        flatten_background("/opt/graxpert-gpu.sh", "/work/stack.fits", "/work/flat")
+
+    online, cut_off = started
+    assert online[0] == "/opt/graxpert-gpu.sh"
+    assert cut_off == [*offline._NO_NETWORK_COMMAND, *online]
 
 
 def _write(path: Path, data: np.ndarray) -> None:

@@ -8,7 +8,10 @@ must refuse with the error its callers already handle as "unavailable".
 Nothing in these tests uses the network.
 """
 
+import os
 import socket
+import subprocess  # ruff: ignore[suspicious-subprocess-import] -- starts this Python without a network
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -159,3 +162,22 @@ def test_the_drive_scripts_refuse(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
     with pytest.raises(RuntimeError, match="Google Drive"):
         check_drive_integrity.fetch_manifest("rclone", "drive", "Library")
     assert upload_library.main(["--library", str(tmp_path), "--no-notify"]) == 2
+
+
+@pytest.mark.skipif(not offline._can_cut_off_the_network(), reason="needs unshare")
+def test_a_program_started_without_a_network_has_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It sees no network device but its own, and stays the same user."""
+    monkeypatch.setenv(offline.OFFLINE_VARIABLE, "1")
+    look = "import os, socket; print([name for _, name in socket.if_nameindex()], os.getuid())"
+    command = offline.without_network([sys.executable, "-c", look])
+    seen = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- the test's own command
+        command, capture_output=True, text=True, check=True, timeout=30
+    ).stdout
+    assert seen.strip() == f"['lo'] {os.getuid()}"
+
+
+def test_a_system_that_cannot_cut_off_the_network_starts_it_as_it_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The preview is still made."""
+    monkeypatch.setenv(offline.OFFLINE_VARIABLE, "1")
+    monkeypatch.setattr(offline, "_can_cut_off_the_network", lambda: False)
+    assert offline.without_network(["graxpert", "-cli"]) == ["graxpert", "-cli"]

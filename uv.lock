@@ -171,7 +171,7 @@ wheels = [
 name = "astrometrics"
 version = "0.2.0"
 source = { editable = "." }
-default-groups = ["dev", "docs", "notebooks"]
+default-groups = ["dev", "docs", "hardware", "mcp", "notebooks"]
 dependencies = [
     { name = "astroalign" },
     { name = "astropy" },
@@ -211,6 +211,7 @@ build = [
 dev = [
     { name = "coverage" },
     { name = "datamodel-code-generator" },
+    { name = "httpx2" },
     { name = "import-linter" },
     { name = "lxml" },
     { name = "pip" },
@@ -241,6 +242,13 @@ docs = [
     { name = "sphinx-sitemap" },
     { name = "sphinxcontrib-mermaid" },
 ]
+hardware = [
+    { name = "nifty-ls", marker = "sys_platform != 'win32'" },
+    { name = "pyindi-client", marker = "sys_platform != 'win32'" },
+]
+mcp = [
+    { name = "astrometrics", extra = ["mcp"] },
+]
 notebooks = [
     { name = "ipykernel" },
     { name = "ipympl" },
@@ -252,6 +260,7 @@ package = [
 ]
 test = [
     { name = "coverage" },
+    { name = "httpx2" },
     { name = "lxml" },
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -294,6 +303,7 @@ build = [{ name = "setuptools" }]
 dev = [
     { name = "coverage" },
     { name = "datamodel-code-generator" },
+    { name = "httpx2" },
     { name = "import-linter" },
     { name = "lxml" },
     { name = "pip" },
@@ -324,6 +334,11 @@ docs = [
     { name = "sphinx-sitemap", specifier = ">=2.9.0" },
     { name = "sphinxcontrib-mermaid", specifier = ">=0.9.0" },
 ]
+hardware = [
+    { name = "nifty-ls", marker = "sys_platform == 'linux'" },
+    { name = "pyindi-client", marker = "sys_platform == 'linux'", specifier = ">=2.0" },
+]
+mcp = [{ name = "astrometrics", extras = ["mcp"] }]
 notebooks = [
     { name = "ipykernel", specifier = ">=7.0.0" },
     { name = "ipympl", specifier = ">=0.10.0" },
@@ -333,6 +348,7 @@ notebooks = [
 package = [{ name = "pyinstaller" }]
 test = [
     { name = "coverage" },
+    { name = "httpx2" },
     { name = "lxml" },
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -446,6 +462,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/fd/9f/b5fa29866e48c2de98bb408c85763348e4bc3a23cf86afcbff0b7e98f39a/black-26.12.0-cp315-cp315-win_amd64.whl", hash = "sha256:a741c10ff8cae5c7226c9bf644e7d966c84572c7287e88eafae53a00b2bb4a69", size = 1658711, upload-time = "2026-12-06T03:39:50.526Z" },
     { url = "https://files.pythonhosted.org/packages/a9/1c/1abb0b9ef3cd4be2dc6b7186d75c65a70051e4064be497cfad996b68d083/black-26.12.0-cp315-cp315-win_arm64.whl", hash = "sha256:24cc2479970b9350de36091a99de6b6300df39ec2e9aca272a67f4be7e0e590a", size = 1509749, upload-time = "2026-12-06T03:39:51.934Z" },
     { url = "https://files.pythonhosted.org/packages/20/47/de6871305f4636f4be813066347f3f3413a66060d821086f67a5f9c0d5e2/black-26.12.0-py3-none-any.whl", hash = "sha256:d32b0d93fc87c254d8e6697eb17d1704ccd15447694f1391b2c27795de7c6192", size = 257876, upload-time = "2026-12-06T03:35:52.918Z" },
+]
+
+[[package]]
+name = "bottle"
+version = "0.13.5"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/cb/b3/cf9aa592b30d1cea2de9da692a527666df4ede5d6839cbc8b9ccd395bb76/bottle-0.13.5.tar.gz", hash = "sha256:1c19bde4f7a8ec51d797cc01686c2f410d7d9cba694b000a1e99d1facf9d548f", size = 99473, upload-time = "2026-11-28T10:53:41.006Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e2/6c/8c8b179c5056c278d83fa087cb1b0eec264ee3c9b8dfe374038ea75b79fb/bottle-0.13.5-py2.py3-none-any.whl", hash = "sha256:34b4b21ca35a387d7870a5d05550620eb4eedc19210b8746040f809358f7ffa8", size = 104846, upload-time = "2026-11-28T10:53:39.814Z" },
 ]
 
 [[package]]
@@ -724,6 +749,12 @@ wheels = [
 ]
 
 [[package]]
+name = "dbus-python"
+version = "1.5.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/f3/cc/23f24bc7cbfec3a0ab508b7e11bc98837d77a91445d5f666a8545353a147/dbus_python-1.5.1.tar.gz", hash = "sha256:57423cf87d09b7d084f420b55b737fe654c33339b06df77945620d97795c6ac4", size = 205464, upload-time = "2026-10-23T13:47:13.997Z" }
+
+[[package]]
 name = "debugpy"
 version = "1.8.22"
 source = { registry = "https://pypi.org/simple" }
@@ -824,6 +855,21 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/fd/31/6a97257d2f6c287adae314ac5cdaf20fd89d700497daacbb16b9fa415b73/filelock-4.7.0.tar.gz", hash = "sha256:e8bd243a446fc6d5b72beaf66ea9c8fe861b9c9282cd22866c41e9899182c076", size = 776112, upload-time = "2026-12-18T23:46:05.467Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/98/67/9a25620cfe8714d1cbc824dfa137726f51c3f96907d03481d59dc4b9a826/filelock-4.7.0-py3-none-any.whl", hash = "sha256:4683ff145006a0a568ae9ebcacedab5b7c36974ff1852beb8d24eb543b68769b", size = 250968, upload-time = "2026-12-18T23:46:03.958Z" },
+]
+
+[[package]]
+name = "finufft"
+version = "2.6.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "packaging" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e6/df/c6bcefbec31d8b25705c9e01e5ab5cc8944c0749a86ce0e491b29751b29d/finufft-2.6.0-py3-none-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:723b19a6b7e3b431af6d9728caabf3d1bae35dd7f6ca96fbc651012d08424817", size = 2254582, upload-time = "2026-12-02T20:31:31.144Z" },
+    { url = "https://files.pythonhosted.org/packages/16/e2/496b02f220b510ad577023595b814180622c85917c0c2279087087916f5b/finufft-2.6.0-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:94613d185c5e394e46914c260ceb5299f6ceea815353cc47260df76ee11d7e14", size = 4078441, upload-time = "2026-12-02T20:31:32.354Z" },
+    { url = "https://files.pythonhosted.org/packages/8d/99/7e3ace26be553822545cad19aa3697417cafef7db49fd0320fd4882d8b47/finufft-2.6.0-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:804d1b5c3954147b24be3ed4d40cd5cedd5b5eb5e946c5c81fedb25a292fbef4", size = 3309032, upload-time = "2026-12-02T20:31:33.752Z" },
+    { url = "https://files.pythonhosted.org/packages/7e/bc/379eba2d52380c3f7c6f80a680bc12029b0bd39a745fdb7a25d80017f428/finufft-2.6.0-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:831ab0e961309c027bc670656da67d15109ae0a9049c02955cb43c3d7c072411", size = 5159459, upload-time = "2026-12-02T20:31:35.071Z" },
 ]
 
 [[package]]
@@ -1729,6 +1775,19 @@ wheels = [
 ]
 
 [[package]]
+name = "nifty-ls"
+version = "1.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "finufft" },
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/0a/ea/65a9a8134c09bf09f54cd0724c0a66e7b59be8ad306c30760191c0509bdf/nifty_ls-1.1.0.tar.gz", hash = "sha256:84d730ebdf9cba62e7cd4185f7997802ab8ad408c1246f44817c87fd69c1485c", size = 346188, upload-time = "2025-08-02T02:08:10.584Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a8/9b/646e80103d9a8588336b5038498129debf0a4d11aaa51084f14bf15abbbc/nifty_ls-1.1.0-cp312-abi3-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:98ce65b4175d112cff89f91102c68f594b9bc042db657be99bc8b2693fa0a0e7", size = 408249, upload-time = "2025-08-02T02:07:53.922Z" },
+]
+
+[[package]]
 name = "nodeenv"
 version = "1.12.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2088,6 +2147,17 @@ sdist = { url = "https://files.pythonhosted.org/packages/49/2e/ced460408999b33da
 wheels = [
     { url = "https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl", hash = "sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9", size = 1250147, upload-time = "2026-08-17T08:02:44.912Z" },
 ]
+
+[[package]]
+name = "pyindi-client"
+version = "2.3.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "bottle" },
+    { name = "dbus-python" },
+    { name = "requests" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/69/1c/0c895872b206ffa21575edec4d9ee643b6b2dde5ede5ead60ab3b7ef53ad/pyindi_client-2.3.0.tar.gz", hash = "sha256:131d42cb15f81912917cf1a333e9480eecd1f82d467c5f0d65a3b17551389bb9", size = 196511, upload-time = "2026-09-24T06:48:46.426Z" }
 
 [[package]]
 name = "pyinstaller"

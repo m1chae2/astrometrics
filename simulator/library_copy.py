@@ -37,6 +37,7 @@ import argparse
 import json
 import logging
 import math
+import os
 import re
 import shutil
 import sqlite3
@@ -614,6 +615,35 @@ def is_mounted(path: Path) -> bool:
     )
 
 
+def is_on_windows_drive(path: Path, mounts: Path = Path("/proc/mounts")) -> bool:
+    """Say whether a folder is on a Windows drive that WSL shows.
+
+    Parameters
+    ----------
+    path : `pathlib.Path`
+        The folder.
+    mounts : `pathlib.Path`, optional
+        The system's list of mounts.
+
+    Returns
+    -------
+    windows : `bool`
+        `True` when the mount that holds the folder is one of WSL's ``9p``
+        or ``drvfs`` mounts.
+    """
+    target = path.resolve()
+    try:
+        lines = [line.split() for line in mounts.read_text(encoding="utf-8").splitlines()]
+    except OSError:
+        return False
+    holders = [
+        (len(folder.parts), fields[2])
+        for fields in lines
+        if len(fields) > 2 and target.is_relative_to(folder := Path(fields[1].replace("\\040", " ")))
+    ]
+    return bool(holders) and max(holders, key=lambda holder: holder[0])[1] in {"9p", "drvfs"}
+
+
 def mount_overlay(lowers: Sequence[Path], upper: Path, work: Path, mountpoint: Path) -> None:
     """Mount a copy-on-write overlay of real folders.
 
@@ -643,6 +673,10 @@ def mount_overlay(lowers: Sequence[Path], upper: Path, work: Path, mountpoint: P
     for folder in (upper, work, mountpoint):
         folder.mkdir(parents=True, exist_ok=True)
     options = f"lowerdir={':'.join(str(path) for path in lowers)},upperdir={upper},workdir={work}"
+    if any(is_on_windows_drive(path) for path in lowers):
+        # WSL refuses the ownership change that the overlay makes for a new or
+        # changed file, so the overlay shows every file as this user's.
+        options += f",squash_to_uid={os.getuid()},squash_to_gid={os.getgid()}"
     result = subprocess.run(
         ["fuse-overlayfs", "-o", options, str(mountpoint)],
         capture_output=True,

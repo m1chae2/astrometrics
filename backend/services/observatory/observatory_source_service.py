@@ -17,6 +17,7 @@ service
 import logging
 import os
 import shutil
+import sys
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -43,6 +44,8 @@ logger = logging.getLogger(__name__)
 
 #: The INDI server program. When it is missing, INDI is not installed.
 INDI_SERVER_PROGRAM = "indiserver"
+#: What the Windows launcher reports missing when WSL is not set up.
+WSL_PROGRAM = "WSL"
 
 
 def missing_programs_reason(missing: list[str]) -> str:
@@ -56,21 +59,29 @@ def missing_programs_reason(missing: list[str]) -> str:
     Returns
     -------
     reason : `str`
-        Plain text for the settings tooltip and the error. When INDI's server
-        program is missing, it says so and that INDI has no Windows version,
-        so one short sentence fits a Linux computer without INDI (install
-        it) and a Windows computer (the simulator cannot run there).
-        Otherwise it lists the missing programs.
+        Plain text for the settings tooltip and the error. On Windows the
+        simulator runs in WSL, so there it names the setup script. When
+        INDI's server program is missing, it says so. Otherwise it lists the
+        missing programs.
     """
     listed = ", ".join(missing)
+    if WSL_PROGRAM in missing:
+        return (
+            "On Windows the simulator runs in WSL, which is not set up for it. "
+            "Run build\\windows\\setup_simulator.ps1, then start Astrometrics again."
+        )
     if INDI_SERVER_PROGRAM in missing:
-        return "The simulator needs INDI, which is not on this computer (INDI has no Windows version)."
+        return "The simulator needs INDI, which is not on this computer."
     return f"The simulator needs these programs: {listed}."
 
 
 #: Why the source cannot change when no launcher runs the backend.
 NOT_LAUNCHED_REASON = (
     "This backend was not started by the launcher, so the observatory source cannot change here."
+)
+#: The same on Windows, where only the installed app has no launcher.
+NOT_LAUNCHED_ON_WINDOWS_REASON = (
+    "The installed app has no simulator. On Windows it needs WSL and Astrometrics run from its source code."
 )
 
 
@@ -149,6 +160,17 @@ class ObservatorySourceService:
         """
         return [line for line in self._environ.get(LAUNCH_NOTES_VARIABLE, "").splitlines() if line.strip()]
 
+    @staticmethod
+    def _lacks_indi() -> bool:
+        """Say whether this computer needs INDI for the simulator and lacks it.
+
+        Returns
+        -------
+        lacks : `bool`
+            Always `False` on Windows, where INDI is inside WSL.
+        """
+        return sys.platform != "win32" and shutil.which(INDI_SERVER_PROGRAM) is None
+
     def _unavailable_reason(self) -> str | None:
         """Say why the source cannot change here, if it cannot.
 
@@ -156,15 +178,14 @@ class ObservatorySourceService:
         -------
         reason : `str` or `None`
             `None` when a launcher runs the backend and the simulator's
-            programs are present. INDI is checked first, on this computer
-            itself: where it is not installed (Windows, or a Linux computer
-            without it), that is the reason, even when no launcher started
-            the backend.
+            programs are present. On Linux, INDI is checked first, on this
+            computer itself: where it is not installed, that is the reason,
+            even when no launcher started the backend.
         """
-        if shutil.which(INDI_SERVER_PROGRAM) is None:
+        if self._lacks_indi():
             return missing_programs_reason([INDI_SERVER_PROGRAM])
         if not observatory_source.launched_by_launcher(self._environ):
-            return NOT_LAUNCHED_REASON
+            return NOT_LAUNCHED_ON_WINDOWS_REASON if sys.platform == "win32" else NOT_LAUNCHED_REASON
         missing = self._missing_programs()
         if missing:
             return missing_programs_reason(missing)
@@ -260,10 +281,12 @@ class ObservatorySourceService:
         """
         if source not in SOURCES:
             raise InvalidArgumentError(f"The observatory source must be one of {SOURCES}.")
-        if source == SIMULATED and shutil.which(INDI_SERVER_PROGRAM) is None:
+        if source == SIMULATED and self._lacks_indi():
             raise ConfigurationError(missing_programs_reason([INDI_SERVER_PROGRAM]))
         if not observatory_source.launched_by_launcher(self._environ):
-            raise ConfigurationError(NOT_LAUNCHED_REASON)
+            raise ConfigurationError(
+                NOT_LAUNCHED_ON_WINDOWS_REASON if sys.platform == "win32" else NOT_LAUNCHED_REASON
+            )
         busy = self._busy_probe()
         if busy:
             raise ConfigurationError(

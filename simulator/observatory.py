@@ -69,7 +69,14 @@ from simulator import (
     telescope_ssh,
     trouble,
 )
-from simulator.device_settings import GUIDE_CAMERA, MAIN_CAMERA, load_world_settings
+from simulator.device_settings import (
+    DEFAULT_GUIDE_APERTURE_MM,
+    DEFAULT_GUIDE_FOCAL_LENGTH_MM,
+    DEFAULT_GUIDE_PIXEL_SIZE_UM,
+    GUIDE_CAMERA,
+    MAIN_CAMERA,
+    load_world_settings,
+)
 from simulator.errors import SimulationUnavailableError, SimulatorStartStoppedError
 from simulator.exposure_driver import site_from_world
 from simulator.fit.measurements import meridian_ra_degrees
@@ -91,8 +98,6 @@ logger = logging.getLogger(__name__)
 #: in place of the one in the settings.
 SITE_VARIABLE = "ASTROMETRICS_SIMULATOR_SITE"
 
-#: The guide telescope's aperture when the settings do not name one.
-DEFAULT_GUIDE_APERTURE_MM = 32.0
 #: The programs the INDI side needs.
 REQUIRED_PROGRAMS = (
     "indiserver",
@@ -284,7 +289,9 @@ def offline_environment(root: Path) -> dict[str, str]:
     """Give the environment variables of an offline world.
 
     The refusing ``ssh`` stand-in comes first on the path, so nothing in the
-    app can start the real ``ssh`` and reach a telescope computer.
+    app can start the real ``ssh`` and reach a telescope computer. Windows
+    cannot run the stand-in, so there every folder with an ``ssh`` leaves the
+    path instead.
 
     Parameters
     ----------
@@ -296,6 +303,13 @@ def offline_environment(root: Path) -> dict[str, str]:
     variables : `dict` [`str`, `str`]
         ``PATH`` with the stand-in first.
     """
+    if sys.platform == "win32":
+        folders = [
+            folder
+            for folder in os.environ.get("PATH", "").split(os.pathsep)
+            if folder and not (Path(folder) / "ssh.exe").exists()
+        ]
+        return {"PATH": os.pathsep.join(folders)}
     return {"PATH": f"{root / 'standin' / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"}
 
 
@@ -458,13 +472,14 @@ def _make_folders(root: Path) -> None:
     (indi_home(root) / ".indi").mkdir(parents=True, exist_ok=True)
     bin_directory = root / "standin" / "bin"
     bin_directory.mkdir(parents=True, exist_ok=True)
-    link = bin_directory / "ssh"
-    link.unlink(missing_ok=True)
-    link.symlink_to(REFUSING_SSH_SCRIPT)
-    catalog = bin_directory / STAR_CATALOG_PROGRAM
-    catalog.unlink(missing_ok=True)
-    if shutil.which(STAR_CATALOG_PROGRAM) is not None:
-        catalog.symlink_to(STANDIN_GSC_SCRIPT)
+    if sys.platform != "win32":  # Windows runs neither script (see `offline_environment`)
+        link = bin_directory / "ssh"
+        link.unlink(missing_ok=True)
+        link.symlink_to(REFUSING_SSH_SCRIPT)
+        catalog = bin_directory / STAR_CATALOG_PROGRAM
+        catalog.unlink(missing_ok=True)
+        if shutil.which(STAR_CATALOG_PROGRAM) is not None:
+            catalog.symlink_to(STANDIN_GSC_SCRIPT)
     (root / "library" / "frames").mkdir(parents=True, exist_ok=True)
     (root / "wayfinding").mkdir(parents=True, exist_ok=True)
 
@@ -1285,8 +1300,8 @@ class SimulatedObservatory:
             The active guide scope's focal length and the guide camera's
             pixel size. A value the settings lack is PHD2 launch's default.
         """
-        focal_length = phd2_launch.DEFAULT_GUIDE_FOCAL_LENGTH_MM
-        pixel_size = phd2_launch.DEFAULT_GUIDE_PIXEL_SIZE_UM
+        focal_length = DEFAULT_GUIDE_FOCAL_LENGTH_MM
+        pixel_size = DEFAULT_GUIDE_PIXEL_SIZE_UM
         try:
             settings = tomllib.loads(self.config_path.read_text(encoding="utf-8"))
         except OSError, tomllib.TOMLDecodeError:

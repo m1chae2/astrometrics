@@ -3,7 +3,7 @@
 This page covers the installation of the Astrometrics desktop app from source on Ubuntu Linux, and the Windows installer. For the Python libraries, see [Using the libraries](api/using_the_libraries.md). This page explains the requirements, the installation steps, the configuration, the check of the installation, updates, removal and troubleshooting.
 
 :::{note}
-Ubuntu is the main supported system. Windows 11 runs the app for frames already on disk: viewing, stacking and quality measurements. Use the [Windows installer](#windows-installer), or install from source: run `build\windows\setup_windows.ps1` once in PowerShell. It needs Node.js and the Visual Studio C++ Build Tools, and installs uv, Python 3.15, the Python and Node packages, Siril and GraXpert without administrator rights. Start the app with `build\windows\run_astrometrics.ps1`. Keep the frames on the same drive as `%LOCALAPPDATA%`, usually `C:`, because Siril reads them through links that work only within one drive. The setup script warns when Windows long paths are off and prints the command that turns them on. Telescope control, the simulated observatory and downloading frames from the telescope computer do not work on Windows.
+Ubuntu is the main supported system. Windows 11 runs the app for frames already on disk: viewing, stacking and quality measurements. Use the [Windows installer](#windows-installer), or install from source: run `build\windows\setup_windows.ps1` once in PowerShell. It needs Node.js and the Visual Studio C++ Build Tools, and installs uv, Python 3.15, the Python and Node packages, Siril and GraXpert without administrator rights. Start the app with `build\windows\run_astrometrics.ps1`. Keep the frames on the same drive as `%LOCALAPPDATA%`, usually `C:`, because Siril reads them through links that work only within one drive. The setup script warns when Windows long paths are off and prints the command that turns them on. Telescope control and downloading frames from the telescope computer do not work on Windows. The [simulated observatory](#simulated-observatory) works after one more setup step.
 :::
 
 ## Windows installer
@@ -109,6 +109,24 @@ On a Linux laptop with an Intel card and an NVIDIA card, the settings file `~/.c
 ### Simulated observatory
 
 To run the app without a telescope, set Observatory source to Simulated in the Observatory tab of Settings. The [settings reference](user_interface/manual/settings.md#observatory-tab) describes the choice.
+
+On Windows, the simulated observatory needs WSL (Windows Subsystem for Linux), which runs Linux programs inside Windows. Nothing else in the app needs it. The setup takes about 9 GB of disk space and needs an installation from source.
+
+1. Install Ubuntu in WSL, and restart the computer if Windows asks for it. Then open Ubuntu once from the Start menu and choose a user name.
+
+   ```powershell
+   wsl --install -d Ubuntu-26.04
+   ```
+
+2. In the project folder, set up the simulator. Run this step again after an update that changes the Python packages.
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File build\windows\setup_simulator.ps1
+   ```
+
+3. Start the app again with `build\windows\run_astrometrics.ps1`, and set Observatory source to Simulated.
+
+The simulated observatory on Windows starts with an empty library of its own and does not show the frames of the Windows app.
 
 ## Verify
 

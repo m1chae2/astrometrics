@@ -11,10 +11,12 @@ mode unmounts and deletes only what the simulator made.
 
 import hashlib
 import json
+import os
 import shutil
 import sqlite3
 import tomllib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from astropy import units as u
@@ -570,3 +572,40 @@ def test_the_kept_frame_checks_are_copied_when_there_are_any(tmp_path: Path, pre
     if present:
         with sqlite3.connect(copy) as connection:
             assert connection.execute("SELECT method FROM frame_checks").fetchall() == [("0:old",)]
+
+
+@pytest.mark.parametrize(
+    ("folder", "expected"),
+    [("/mnt/c/Users/me/My Frames", True), ("/home/me/frames", False), ("/mnt/copy", False)],
+)
+def test_a_windows_drive_is_recognized_by_its_mount(tmp_path: Path, folder: str, expected: bool) -> None:
+    """The mount that holds the folder decides, not the name of the folder."""
+    mounts = tmp_path / "mounts"
+    mounts.write_text("/dev/sdd / ext4 rw 0 0\nC:\\134 /mnt/c 9p rw 0 0\n")
+    assert library_copy.is_on_windows_drive(Path(folder), mounts) is expected
+
+
+def test_the_overlay_of_a_windows_drive_shows_the_files_as_the_users(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only there does the overlay map the owner of the files."""
+    commands: list[list[str]] = []
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(library_copy, "is_mounted", lambda path: True)
+
+    def run(command: list[str], **_options: object) -> SimpleNamespace:
+        """Note the command and say it worked.
+
+        Returns
+        -------
+        result : `types.SimpleNamespace`
+            A finished command.
+        """
+        commands.append(command)
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(library_copy.subprocess, "run", run)
+    for on_windows in (True, False):
+        monkeypatch.setattr(library_copy, "is_on_windows_drive", lambda path, answer=on_windows: answer)
+        library_copy.mount_overlay([tmp_path], tmp_path / "u", tmp_path / "w", tmp_path / "m")
+    assert [f"squash_to_uid={os.getuid()}" in command[2] for command in commands] == [True, False]

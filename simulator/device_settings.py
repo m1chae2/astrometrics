@@ -64,6 +64,13 @@ from simulator.fit import driver_model
 from simulator.recorded_telescope import EMPTY_SLOT_NAME, FILTER_WHEEL_NAMES, FOCUSER_BACKLASH_STEPS
 
 LOGGER = logging.getLogger(__name__)
+#: The guide telescope and guide camera when the settings give none. The focal
+#: length and the pixel size are those of the recording of PHD2's answers
+#: (``test_phd2_contract.py``).
+DEFAULT_GUIDE_FOCAL_LENGTH_MM = 400.0
+DEFAULT_GUIDE_APERTURE_MM = 32.0
+DEFAULT_GUIDE_PIXEL_SIZE_UM = 3.75
+DEFAULT_GUIDE_SENSOR_PX = (1280, 960)
 MAIN_CAMERA = "CCD Simulator"
 GUIDE_CAMERA = "Guide Simulator"
 FOCUSER = "Focuser Simulator"
@@ -566,6 +573,52 @@ def _star_brightness(
     )
 
 
+def with_guide_telescope(settings: Mapping[str, Any]) -> dict[str, Any]:
+    """Fill in the guide telescope and camera that the settings lack.
+
+    A camera simulator with no focal length draws no stars, so PHD2 finds
+    nothing to guide on. PHD2 itself is started with the same made-up values
+    (`simulator.phd2_launch`), so the two agree on the size of the sky.
+
+    Parameters
+    ----------
+    settings : `~collections.abc.Mapping`
+        The parsed settings of the world. They are not changed.
+
+    Returns
+    -------
+    filled : `dict` [`str`, `~typing.Any`]
+        The settings, in which the active guide scope has a focal length and
+        an aperture, and the guide camera a sensor. Values the settings give
+        are kept.
+    """
+    filled = dict(settings)
+
+    def fill(group: str, role: str, defaults: Mapping[str, float]) -> None:
+        """Give one piece of equipment the values it lacks."""
+        name = str(settings.get(group, {}).get(role, "")).strip() or "Simulated guide"
+        given = settings.get(f"{group}.{name}", {})
+        missing = {key: value for key, value in defaults.items() if _number(given.get(key)) is None}
+        filled[group] = {**settings.get(group, {}), role: name}
+        filled[f"{group}.{name}"] = {**given, **missing}
+
+    fill(
+        "Observatory.GuideScope",
+        "active_guide_scope",
+        {"focal_length_mm": DEFAULT_GUIDE_FOCAL_LENGTH_MM, "aperture_mm": DEFAULT_GUIDE_APERTURE_MM},
+    )
+    fill(
+        "Observatory.Camera",
+        "default_guide_camera",
+        {
+            "pixel_size_\u03bcm": DEFAULT_GUIDE_PIXEL_SIZE_UM,
+            "sensor_width_px": DEFAULT_GUIDE_SENSOR_PX[0],
+            "sensor_height_px": DEFAULT_GUIDE_SENSOR_PX[1],
+        },
+    )
+    return filled
+
+
 def device_settings_from_world(settings: Mapping[str, Any]) -> list[DeviceSetting]:
     """List the INDI properties that make the simulators match the settings.
 
@@ -580,8 +633,10 @@ def device_settings_from_world(settings: Mapping[str, Any]) -> list[DeviceSettin
     Returns
     -------
     properties : `list` [`DeviceSetting`]
-        What to set. A setting with no source in the file is left out.
+        What to set. A setting with no source in the file is left out,
+        except for the guide telescope (see `with_guide_telescope`).
     """
+    settings = with_guide_telescope(settings)
     result: list[DeviceSetting] = _filter_settings(settings)
     primary = _camera_profile(settings, "default_primary_camera")
     guide = _camera_profile(settings, "default_guide_camera")

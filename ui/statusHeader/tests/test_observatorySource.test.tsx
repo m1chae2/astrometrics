@@ -125,7 +125,7 @@ describe('Observatory source', () => {
 
   /** When the backend says the simulator cannot run (INDI is not installed), the button is off. */
   it('turns SIMULATED off when the backend cannot simulate', async () => {
-    const reason = 'The simulator needs INDI, which is not on this computer (INDI has no Windows version).';
+    const reason = 'The simulator needs INDI, which is not on this computer.';
     vi.mocked(getObservatorySource).mockResolvedValue(
       report('real', { available: false, unavailable_reason: reason }) as never,
     );

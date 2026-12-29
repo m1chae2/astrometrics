@@ -1004,3 +1004,53 @@ def test_the_backend_is_told_the_port(tmp_path: Path) -> None:
     launcher = Launcher(environ={"ASTROMETRICS_PORT": "5000"}, root=tmp_path, port=5100)
 
     assert launcher.environ["ASTROMETRICS_PORT"] == "5100"
+
+
+def test_hand_back_ends_when_the_real_telescope_is_chosen(tmp_path: Path) -> None:
+    """In WSL the launcher runs only the simulator, whatever was saved."""
+    rig = Rig(tmp_path, "switch:real", REAL)
+    launcher = rig.launcher(hand_back=True)
+    assert launcher.run() == RESTART_EXIT_CODE
+    assert launcher.sessions == [SIMULATED]
+    assert rig.events == ["built", "stopped", "removed"]
+    assert len(rig.starts()) == 1
+
+
+def test_hand_back_starts_the_simulator_again_when_it_is_chosen_again(tmp_path: Path) -> None:
+    """After a failed start the user may choose Simulated once more."""
+    rig = Rig(tmp_path, "switch:simulated;exit:0")
+    assert rig.launcher(hand_back=True).run() == 0
+    assert len(rig.starts()) == 2
+
+
+def test_no_telescope_reason_runs_one_session_without_a_world(tmp_path: Path) -> None:
+    """The Windows launcher's reason reaches the backend; no world is built."""
+    rig = Rig(tmp_path, "switch:real", SIMULATED)
+    assert rig.launcher(no_telescope_reason="WSL is not there").run() == RESTART_EXIT_CODE
+    assert rig.events == []
+    environment = rig.starts()[0]["environment"]
+    assert environment[ACTIVE_SOURCE_VARIABLE] == NO_TELESCOPE
+    assert environment[LAUNCH_ERROR_VARIABLE] == "WSL is not there"
+
+
+def test_hand_back_waits_for_the_launcher_before_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The app may be started again while the last simulator cleans up."""
+    rig = Rig(tmp_path, "exit:0", SIMULATED)
+    refusals = [True] * 3
+
+    def acquire(root: Path) -> object:
+        """Refuse the lock a few times, as if another launcher held it.
+
+        Returns
+        -------
+        lock : `object`
+            The lock, or `None`.
+        """
+        return None if refusals and refusals.pop() else acquire_world_lock(root)
+
+    monkeypatch.setattr(launch, "acquire_world_lock", acquire)
+    assert rig.launcher(hand_back=True).run() == 0
+    assert rig.events == ["built", "stopped", "removed"]
+
+    refusals.append(True)
+    assert rig.launcher().run() == LOCKED_EXIT_CODE  # on Linux it does not wait

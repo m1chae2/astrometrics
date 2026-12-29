@@ -24,7 +24,8 @@ Run these as your own user, except the two that need `sudo`.
 | Command | Purpose |
 | --- | --- |
 | `sudo build/linux/install_ubuntu_deps.sh` | Installs the system packages, Siril and INDI |
-| `sudo build/linux/setup_wsl.sh` | Installs the system packages in Ubuntu on Windows |
+| `sudo build/linux/setup_wsl.sh` | Installs Node.js and build tools in Ubuntu on Windows, to develop there |
+| `setup_wsl_simulator.sh` | Installs the simulator in Ubuntu on Windows. `build/windows/setup_simulator.ps1` runs it |
 | `setup_venv.sh [--force]` | Makes the Python environment; `--force` starts again |
 | `setup_siril_catalog.sh [--check]` | Downloads the star catalog for plate solving |
 | `setup_offline_catalogs.sh [--check]` | Downloads the lists of star names, star types, variable stars, galaxies and nebulae |

@@ -220,7 +220,7 @@ exclude = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["astrometricslib", "wayfindinglib", "backend/tests", "mcp_servers", "simulator", "build/tpm/test", "build/linux/siril_gpu/test"]
+testpaths = ["astrometricslib", "wayfindinglib", "backend/tests", "mcp_servers", "simulator", "build/tpm/test", "build/linux/siril_gpu/test", "build/windows/test"]
 pythonpath = ["."]
 addopts = "-v -m 'not trio'"
 markers = [

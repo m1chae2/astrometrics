@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from simulator import observatory_guard
+from simulator.device_settings import DEFAULT_GUIDE_FOCAL_LENGTH_MM, DEFAULT_GUIDE_PIXEL_SIZE_UM
 from simulator.recorded_telescope import GUIDE_EXPOSURE_MS
 
 __all__ = [
@@ -88,10 +89,6 @@ MOUNT_DEVICE = "Telescope Simulator"
 #: simulated guide camera draws the sky when an exposure begins, so without a
 #: gap the picture misses the correction just made and PHD2 makes it twice.
 FRAME_GAP_MS = 600
-#: Guide scope focal length and guide camera pixel size when the settings give
-#: none. The values are those of the contract recording.
-DEFAULT_GUIDE_FOCAL_LENGTH_MM = 400.0
-DEFAULT_GUIDE_PIXEL_SIZE_UM = 3.75
 #: How far the guide star must travel in each calibration direction, in
 #: pixels. PHD2's calibration distance default
 #: (``CalstepDialog::DEFAULT_DISTANCE``).

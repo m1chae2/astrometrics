@@ -256,10 +256,11 @@ def library_settings_text(root: Path, frames: Path | None = None, stacks: Path |
     """
     frames = frames or root / "library" / "frames"
     stacks = stacks or frames
+    # Written with "/" on Windows too, because a backslash is special in TOML.
     return (
-        f'["Image Library"]\npath = "{root / "library"}"\nframes_path = "{frames}"\n'
-        f'stacks_path = "{stacks}"\n\n'
-        f'["Wayfinding Library"]\npath = "{root / "wayfinding"}"\n'
+        f'["Image Library"]\npath = "{(root / "library").as_posix()}"\nframes_path = "{frames.as_posix()}"\n'
+        f'stacks_path = "{stacks.as_posix()}"\n\n'
+        f'["Wayfinding Library"]\npath = "{(root / "wayfinding").as_posix()}"\n'
     )
 
 

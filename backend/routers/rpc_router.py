@@ -287,6 +287,7 @@ HEAVY_METHODS = frozenset({
     "target:get_frames_grouped",
     "planetarium:get_sources",
     "planetarium:get_catalog_sources",
+    "stars:query_filtered",
 })
 
 #: Heavy methods that are light when they name one record: the parameter

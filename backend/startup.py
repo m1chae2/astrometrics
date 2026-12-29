@@ -15,24 +15,14 @@ functions. They:
   needs them (`warm_start_up_caches`). The ``/api/ready`` route reports
   `sky_catalog_warmup_finished`, and the desktop shell keeps its splash
   screen up until it is set;
-* read the frame states and the grouped frame list of the targets most
-  likely to be opened first (`choose_targets_to_warm`), so the Image
-  Processing panels of the first target open from warm caches
-  (`warm_target_reviews`). This and the step after it start only once the
-  app has stopped asking for heavy work for a short while
-  (`wait_for_quiet_heavy_lane`), so they do not make the app's first screens
-  queue. They still run when no app is connected;
-* work out how the equipment did on each night once the screens have stopped
-  asking for heavy work, so
-  the Observatory Manager opens at once (`warm_night_performance`);
-* read those Image Processing reviews again in the background after a
-  target's data changes during the night (`keep_target_reviews_warm`).
+* read how the equipment did on each night and the plan, once the screens have
+  stopped asking for heavy work for a short while
+  (`wait_for_quiet_heavy_lane`), so the Observatory Manager opens at once
+  (`warm_night_performance`).
 """
 
 import asyncio
-import contextlib
 import ctypes
-import functools
 import logging
 import sys
 import threading
@@ -40,7 +30,6 @@ import time
 from collections.abc import Callable
 
 from backend.container import container
-from backend.services.data.stack_kinds import newest_stack_path
 from backend.services.infrastructure.background_logging import background_log_context
 from backend.services.observatory.performance_service import MAXIMUM_NIGHTS
 
@@ -296,150 +285,6 @@ def warm_night_performance() -> None:
             logger.debug("The plan was not read at start-up", exc_info=True)
         # Only now, so that the start is not slowed; then as each night begins.
         container.suggestion_refresh_worker.watch_nights(container.target_imaging_executor.is_session_going)
-
-
-TARGET_WARMUP_COUNT = 3
-"""How many targets `choose_targets_to_warm` chooses.
-
-Design estimate: the target the
-telescope points at, plus the most recently imaged targets. The Image
-Processing screen opens on the most recently imaged target that has a
-picture, and the user usually looks at that one or the one before. Three
-targets keep the background work to a few seconds.
-"""
-
-
-def _likely_first_targets(count: int) -> list[str]:
-    """List the targets that are most likely to be opened first.
-
-    The target the telescope points at comes first (when the telemetry loop
-    already knows it). The others are the targets with a picture, newest
-    imaged first, which is how the Image Processing screen chooses the target
-    it opens on. A target appears once.
-
-    Parameters
-    ----------
-    count : `int`
-        The most targets to return.
-
-    Returns
-    -------
-    targets : `list` [`str`]
-        Target ids, at most ``count``, in the order to warm them.
-    """
-    chosen: list[str] = []
-    telescope_state = container.astrometrics_service.get_state().get("telescope", {})
-    pointed_at = telescope_state.get("target_name")
-    if pointed_at:
-        # The telescope reports a name; the library may spell the id otherwise.
-        pointed_target = container.target_service.get_targets(str(pointed_at))
-        if pointed_target is not None:
-            chosen.append(str(pointed_target.id))
-        else:
-            logger.debug("Warm-up: %r is not a library target; skipped", pointed_at)
-
-    imaged_at = container.target_service.get_camera_index()["targets"]
-    with_picture = {
-        str(target.id)
-        for target in container.target_service.get_targets()
-        if newest_stack_path(target, spectral=False)
-    }
-    newest_first = sorted(
-        (target_id for target_id in imaged_at if target_id in with_picture),
-        key=lambda target_id: imaged_at[target_id]["last_frame_time"] or float("-inf"),
-        reverse=True,
-    )
-    for target_id in newest_first:
-        if target_id not in chosen:
-            chosen.append(target_id)
-    return chosen[:count]
-
-
-def choose_targets_to_warm(target_count: int = TARGET_WARMUP_COUNT) -> list[str]:
-    """Choose the targets whose reviews `warm_target_reviews` warms.
-
-    Parameters
-    ----------
-    target_count : `int`, optional
-        The most targets to choose. Defaults to `TARGET_WARMUP_COUNT`.
-
-    Returns
-    -------
-    targets : `list` [`str`]
-        The targets, in the order to warm them. Empty when none could be
-        chosen, which is logged at debug level: the only cost is a slower
-        first visit.
-    """
-    with background_log_context("target-review-warmup"):
-        try:
-            return _likely_first_targets(target_count)
-        except Exception:
-            logger.debug("The warm-up could not choose targets", exc_info=True)
-            return []
-
-
-def warm_target_reviews(target_id: str, log_level: int = logging.INFO) -> None:
-    """Read one target's Image Processing reviews so their caches are warm.
-
-    This runs once for each target `choose_targets_to_warm` chose, and
-    again after a target's data changes (`keep_target_reviews_warm`). Each
-    target is its own step in the heavy lane, so a user's request waits for
-    at most one target. It makes the same two calls the Image Processing
-    screen makes when it opens a target:
-
-    * the frame states (``target:get_frame_statuses``), which lists the
-      frames that were set aside;
-    * the frames grouped by filter (``target:get_frames_grouped``), which
-      fills the dark-frame temperature cache.
-
-    It only reads. A call that fails is logged at debug level and the others
-    still run, since the only cost is a slower first visit. The reads are
-    marked as background reads, so they do not count as the app asking about
-    the target (`TargetReviewRewarmer.note_requested`).
-
-    Parameters
-    ----------
-    target_id : `str`
-        The target's id.
-    log_level : `int`, optional
-        The level of the "warmed" line. The night-time re-reads log it at
-        debug level, so they do not fill the log.
-    """
-    rewarmer = container.target_review_rewarmer
-    background = rewarmer.background_reads() if rewarmer is not None else contextlib.nullcontext()
-    with background_log_context("target-review-warmup"), background:
-        started_at = time.monotonic()
-        calls = (
-            ("frame states", lambda: container.target_service.get_frame_statuses(target_id)),
-            ("grouped frames", lambda: container.target_service.get_frame_stats_grouped(target_id)),
-        )
-        for name, call in calls:
-            try:
-                call()
-            except Exception:
-                logger.debug("Target review warm-up skipped the %s of %s", name, target_id, exc_info=True)
-        elapsed = time.monotonic() - started_at
-        logger.log(log_level, "Target reviews warmed for %s in %.1fs", target_id, elapsed)
-
-
-async def keep_target_reviews_warm() -> None:
-    """Run the night-time re-reads of the target reviews until cancelled.
-
-    The services tell the container's `TargetReviewRewarmer` when a target's
-    data changes (new frames, new quality rows, a finished stack, frames put
-    back). This runs its loop, which waits for `sky_catalog_warmup_finished`
-    and then calls `warm_target_reviews` for each changed target, one target
-    per background-lane step and only when the heavy lane has room. The app's
-    lifespan
-    starts it and cancels it at shutdown. Without a rewarmer (a container
-    that was not built) it returns at once.
-    """
-    rewarmer = container.target_review_rewarmer
-    if rewarmer is None:
-        return
-    await rewarmer.run(
-        functools.partial(warm_target_reviews, log_level=logging.DEBUG), sky_catalog_warmup_finished
-    )
 
 
 # Windows job object limit flag: end every process in the job when the last

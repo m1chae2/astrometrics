@@ -66,7 +66,6 @@ class ImageProcessingService(BaseBackgroundService):
         notification_service: Any = None,
         job_service: Any = None,
         on_jobs_changed: Callable[[], None] | None = None,
-        review_trigger: Callable[[list[str]], None] | None = None,
     ) -> None:
         """Initialize the image processing orchestration service.
 
@@ -87,15 +86,8 @@ class ImageProcessingService(BaseBackgroundService):
             Manages persistent state for long-running stacking jobs.
         on_jobs_changed : callable, optional
             Called when a job starts or ends.
-        review_trigger : `Callable` [[`list` [`str`]], `None`], optional
-            Called with the target id when a stacking job ends, so the
-            target's Image Processing reviews (frame states, grouped frames)
-            are read again in the background
-            (`TargetReviewRewarmer.request`). It
-            must not raise; a failure is logged at debug level here too.
         """
         super().__init__(job_service=job_service, on_jobs_changed=on_jobs_changed)
-        self._review_trigger = review_trigger
         self._processing_api = processing_api
         self._job_repository = job_repository
 
@@ -406,7 +398,6 @@ class ImageProcessingService(BaseBackgroundService):
             notification_service=self._notification_service,
             stack_options=stack_options,
         )
-        self._rewarm_reviews_when_done(job_id, target_id)
 
         return {
             "status": "started",
@@ -414,37 +405,6 @@ class ImageProcessingService(BaseBackgroundService):
             "expected_output": f"processed_{target_id}.png",
             "log_file": log_file,
         }
-
-    def _rewarm_reviews_when_done(self, job_id: str, target_id: str) -> None:
-        """Ask for the target's reviews to be read again after its stack job.
-
-        A stack sets frames aside and writes a new stack file, so the frame
-        states change. The ask is made however the job
-        ends; a failure is logged at debug level.
-
-        Parameters
-        ----------
-        job_id : `str`
-            The stacking job.
-        target_id : `str`
-            The target being stacked.
-        """
-        if self._review_trigger is None:
-            return
-        with self._lock:
-            future = self._jobs.get(job_id, {}).get("future")
-        if future is None:
-            return
-        review_trigger = self._review_trigger
-
-        def on_done(_future: Any) -> None:
-            """Send the ask; runs on the job's thread when the job ends."""
-            try:
-                review_trigger([target_id])
-            except Exception:  # background re-read only: a failure means a slower visit
-                logger.debug("Could not ask for a review re-read after stacking %s", target_id, exc_info=True)
-
-        future.add_done_callback(on_done)
 
 
 def _log_what_the_saved_record_names(

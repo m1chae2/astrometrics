@@ -6,13 +6,10 @@ it ends. The lifespan test replaces the real work with mocks.
 """
 
 import asyncio
-import logging
 import os
 import subprocess  # ruff: ignore[suspicious-subprocess-import]
 import sys
-import threading
 import time
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -61,10 +58,6 @@ def test_the_lifespan_starts_the_services_and_stops_them(monkeypatch: pytest.Mon
     monkeypatch.setattr(startup, "periodic_telemetry_loop", idle_loop)
     monkeypatch.setattr(startup, "warm_start_up_caches", lambda: calls.append("warm"))
     monkeypatch.setattr(startup, "warm_night_performance", lambda: calls.append("warm_nights"))
-    monkeypatch.setattr(startup, "choose_targets_to_warm", lambda: calls.append("choose_targets") or ["M 31"])
-    monkeypatch.setattr(
-        startup, "warm_target_reviews", lambda target_id: calls.append(f"warm_reviews {target_id}")
-    )
     # The lifespan also touches the shared settings, the job database and the
     # storage mount. Those depend on what earlier tests left behind (settings
     # paths, locked or removed folders), so they are stood in for here.
@@ -77,134 +70,12 @@ def test_the_lifespan_starts_the_services_and_stops_them(monkeypatch: pytest.Mon
         assert "shutdown" not in calls
 
     # The warm-up steps run on worker threads and may finish after shutdown.
-    # The choice of targets, then their reviews, must come before the nights.
     warm_calls = [call for call in calls if call.startswith("warm")]
-    order = ["warm", "choose_targets", "warm_reviews M 31", "warm_nights"]
+    order = ["warm", "warm_nights"]
     # Leaving the app cancels the warm-up, so it may have run only part way.
     assert warm_calls in [order[:count] for count in range(len(order) + 1)]
     stopping = [call for call in calls if call in ("detach", "shutdown")]
     assert stopping == ["detach", "shutdown"]
-
-
-def _warm_up_container(
-    pointed_at: str | None, imaged: dict[str, float | None], with_picture: set[str]
-) -> MagicMock:
-    """Make a stand-in container for the warm-up tests.
-
-    Parameters
-    ----------
-    pointed_at : `str` or `None`
-        The target name in the telescope state.
-    imaged : `dict` [`str`, `float` or `None`]
-        Each target's newest light-frame time.
-    with_picture : `set` [`str`]
-        The targets that have a stacked picture.
-
-    Returns
-    -------
-    fake_container : `MagicMock`
-        The stand-in container.
-    """
-    fake_container = MagicMock()
-    fake_container.astrometrics_service.get_state.return_value = {"telescope": {"target_name": pointed_at}}
-    fake_container.target_service.get_camera_index.return_value = {
-        "targets": {name: {"last_frame_time": time} for name, time in imaged.items()}
-    }
-    targets = [
-        MagicMock(
-            id=name,
-            stacks=[
-                SimpleNamespace(
-                    stacked_image="a.fits",
-                    filter="Luminance",
-                    configuration_id=None,
-                    created_at=None,
-                )
-            ]
-            if name in with_picture
-            else [],
-        )
-        for name in imaged
-    ]
-
-    def get_targets(target_id: str | None = None) -> object:
-        """Answer like the target service.
-
-        Returns
-        -------
-        found : `object`
-            One target (or `None`) for an id, else all targets.
-        """
-        if target_id is None:
-            return targets
-        return next((target for target in targets if target.id == target_id), None)
-
-    fake_container.target_service.get_targets.side_effect = get_targets
-    return fake_container
-
-
-@pytest.mark.parametrize(
-    ("pointed_at", "imaged", "expected"),
-    [
-        ("M 57", {"M 13": 10.0, "M 57": 30.0, "M 81": 20.0, "M 27": 40.0}, ["M 57", "M 27", "M 81"]),
-        (None, {"A": 1.0, "B": 3.0, "C": 2.0, "D": None}, ["B", "C", "A"]),
-        ("Unknown field", {"A": 1.0}, ["A"]),
-        (None, {}, []),
-    ],
-)
-def test_the_pointed_target_then_the_newest_are_warmed(
-    monkeypatch: pytest.MonkeyPatch,
-    pointed_at: str | None,
-    imaged: dict[str, float | None],
-    expected: list[str],
-) -> None:
-    """At most three are chosen, and only targets of the library."""
-    monkeypatch.setattr(startup, "container", _warm_up_container(pointed_at, imaged, set(imaged)))
-    assert startup.choose_targets_to_warm() == expected
-
-
-def test_a_target_without_a_picture_is_not_warmed(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Image Processing does not open on it."""
-    monkeypatch.setattr(startup, "container", _warm_up_container(None, {"Dark": 50.0, "M 13": 1.0}, {"M 13"}))
-    assert startup.choose_targets_to_warm() == ["M 13"]
-
-
-def test_an_unreadable_library_warms_nothing_quietly(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    """The first visit is slower, which is no reason for a warning."""
-    fake_container = _warm_up_container(None, {}, set())
-    fake_container.target_service.get_camera_index.side_effect = RuntimeError("library closed")
-    monkeypatch.setattr(startup, "container", fake_container)
-    with caplog.at_level("DEBUG"):
-        assert startup.choose_targets_to_warm() == []
-    assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
-
-
-def test_target_review_warm_up_makes_the_image_processing_calls(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The target's frame states and grouped frames are read."""
-    fake_container = MagicMock()
-    monkeypatch.setattr(startup, "container", fake_container)
-
-    startup.warm_target_reviews("M 31")
-
-    fake_container.target_service.get_frame_statuses.assert_called_once_with("M 31")
-    fake_container.target_service.get_frame_stats_grouped.assert_called_once_with("M 31")
-
-
-def test_target_review_warm_up_swallows_failures_quietly(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    """A failing call is skipped, the others run, and nothing warns."""
-    fake_container = MagicMock()
-    fake_container.target_service.get_frame_statuses.side_effect = RuntimeError("drive not mounted")
-    monkeypatch.setattr(startup, "container", fake_container)
-
-    with caplog.at_level("DEBUG"):
-        startup.warm_target_reviews("M 31")
-
-    fake_container.target_service.get_frame_stats_grouped.assert_called_once_with("M 31")
-    assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
 
 
 def test_start_up_warm_up_builds_the_target_list(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -250,13 +121,11 @@ def test_the_lifespan_cancels_the_warm_up_task_and_runs_it_in_the_heavy_lane(
         Returns
         -------
         answer : `object`
-            Two chosen targets for the choice of targets, else `None`.
+            `None`.
         """
         lane_calls.append(" ".join([function.__name__, *map(str, args)]))
         if function.__name__ == "warm_night_performance":
             await asyncio.sleep(60)
-        if function.__name__ == "choose_targets_to_warm":
-            return ["M 31", "M 81"]
         return None
 
     async def no_wait() -> bool:
@@ -293,81 +162,10 @@ def test_the_lifespan_cancels_the_warm_up_task_and_runs_it_in_the_heavy_lane(
         assert not task.done()
 
     assert task.cancelled()
-    # Each target's reviews are their own heavy-lane step, after the depth
-    # goals and before the nights.
     assert lane_calls == [
         "warm_start_up_caches",
-        "choose_targets_to_warm",
-        "warm_target_reviews M 31",
-        "warm_target_reviews M 81",
         "warm_night_performance",
     ]
-
-
-def test_the_lifespan_starts_the_review_re_reads_and_cancels_them_at_shutdown(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The re-read loop runs while the app runs and is cancelled after."""
-    started = threading.Event()
-
-    async def endless_re_reads() -> None:
-        """Stand in for the re-read loop: note the start, then wait."""
-        started.set()
-        await asyncio.sleep(60)
-
-    async def idle_loop(**_unused: object) -> None:
-        """Stand in for the telemetry loop and the warm-up."""
-
-    monkeypatch.setattr(main_backend, "container", MagicMock())
-    monkeypatch.setattr(main_backend, "attach_log_handlers", lambda: None)
-    monkeypatch.setattr(main_backend, "attach_database_log_handler", lambda: None)
-    monkeypatch.setattr(main_backend, "detach_log_handlers", lambda: None)
-    monkeypatch.setattr(main_backend, "_warm_up_in_order", idle_loop)
-    monkeypatch.setattr(startup, "periodic_telemetry_loop", idle_loop)
-    monkeypatch.setattr(startup, "keep_target_reviews_warm", endless_re_reads)
-    monkeypatch.setattr(main_backend, "close_interrupted_jobs", lambda configuration: None)
-    monkeypatch.setattr(main_backend, "require_mounted_storage", lambda *arguments: None)
-    monkeypatch.setattr(main_backend.app_configuration, "watch_for_changes", lambda: None)
-
-    with TestClient(main_backend.app):
-        time.sleep(0.2)
-        task = main_backend.app.state.review_rewarm_task
-        assert started.is_set()
-        assert not task.done()
-
-    assert task.cancelled()
-
-
-def test_the_review_re_read_loop_waits_for_the_start_up_warm_up(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The loop gets the quiet target warm-up and the start-up flag."""
-    fake_container = MagicMock()
-    calls: list[tuple[object, object]] = []
-
-    async def fake_run(warm_target: object, ready: object) -> None:
-        """Record what the loop was given."""
-        calls.append((warm_target, ready))
-        await asyncio.sleep(0)
-
-    fake_container.target_review_rewarmer.run = fake_run
-    monkeypatch.setattr(startup, "container", fake_container)
-
-    asyncio.run(startup.keep_target_reviews_warm())
-
-    [(warm_target, ready)] = calls
-    assert ready is startup.sky_catalog_warmup_finished
-    assert warm_target.func is startup.warm_target_reviews
-    assert warm_target.keywords == {"log_level": logging.DEBUG}
-
-
-def test_the_review_re_read_loop_does_nothing_without_a_built_container(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A container that was never built has no rewarmer: the loop returns."""
-    fake_container = MagicMock()
-    fake_container.target_review_rewarmer = None
-    monkeypatch.setattr(startup, "container", fake_container)
-
-    asyncio.run(startup.keep_target_reviews_warm())
 
 
 def test_binding_helper_programs_does_nothing_off_windows() -> None:
@@ -397,11 +195,11 @@ def test_each_warm_up_step_after_the_first_waits_for_a_quiet_lane(
         Returns
         -------
         answer : `object`
-            Two targets for the choice of targets, else `None`.
+            `None`.
         """
         await asyncio.sleep(0)
         events.append(function.__name__)
-        return ["M 31", "M 81"] if function.__name__ == "choose_targets_to_warm" else None
+        return None
 
     async def fake_wait() -> bool:
         """Note a wait for a quiet lane.
@@ -425,12 +223,6 @@ def test_each_warm_up_step_after_the_first_waits_for_a_quiet_lane(
     assert events == [
         "warm_start_up_caches",
         "ready",
-        "wait",
-        "choose_targets_to_warm",
-        "wait",
-        "warm_target_reviews",
-        "wait",
-        "warm_target_reviews",
         "wait",
         "warm_night_performance",
     ]

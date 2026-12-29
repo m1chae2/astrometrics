@@ -90,7 +90,6 @@ class Container:
         self.job_service = None
         self.job_watch = None
         self.maintenance_service = None
-        self.target_review_rewarmer = None
         self.library_backup_service = None
         self.target_imaging_executor = None
         self.stellar_service = None
@@ -171,8 +170,6 @@ class Container:
         """
         if self.maintenance_service is not None:
             self.maintenance_service.stop()
-        if self.target_review_rewarmer is not None:
-            self.target_review_rewarmer.stop()
         if self.library_backup_service is not None:
             # Stops the schedule and makes one last backup if one is set up.
             try:
@@ -242,15 +239,7 @@ class Container:
             open_port_forwards=not testing,
         )
 
-        # Reads a changed target's Image Processing reviews again in the
-        # background. Its loop is started in the app's lifespan
-        # (`startup.keep_target_reviews_warm`); the services only call it.
-        from backend.services.infrastructure.target_review_rewarm import TargetReviewRewarmer
-
-        self.target_review_rewarmer = TargetReviewRewarmer()
-        self.target_service = TargetService(
-            self.config_service, astrometrics=self.astrometrics, review_rewarmer=self.target_review_rewarmer
-        )
+        self.target_service = TargetService(self.config_service, astrometrics=self.astrometrics)
         self.stellar_object_service = StellarService(
             self.config_service, astrometrics=self.astrometrics, wayfinder=self.wayfinder
         )
@@ -352,7 +341,6 @@ class Container:
             notification_service=self.notification_service,
             job_service=self.job_service,
             on_jobs_changed=self.job_watch.look,
-            review_trigger=self.target_review_rewarmer.request,
         )
 
         self.analysis_orchestrator = AnalysisOrchestrator(
@@ -389,7 +377,6 @@ class Container:
             astrometrics=self.astrometrics,
             socket_manager=self.socket_manager,
             suggestion_trigger=self.suggestion_refresh_worker.request,
-            review_trigger=self.target_review_rewarmer.request,
         )
         self.sync_service = SyncService(
             observatory_api=self.wayfinder.observatory,
@@ -397,7 +384,6 @@ class Container:
             suggestion_trigger=self.suggestion_refresh_worker.request,
             socket_manager=self.socket_manager,
             targets=self.astrometrics.targets,
-            review_trigger=self.target_review_rewarmer.request,
         )
 
         # A phone's access: its key and how to reach this computer.

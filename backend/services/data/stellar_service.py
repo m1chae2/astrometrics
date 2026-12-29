@@ -63,7 +63,6 @@ from backend.services.data.star_transfer import (
     star_to_transfer,
 )
 from backend.services.data.target_transfer import drawn_axes
-from backend.services.infrastructure.heavy_read_limiter import DEFAULT_SHARED_WAIT_SECONDS, HeavyReadLimiter
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +89,10 @@ _MAXIMUM_CONCURRENT_PERIOD_SEARCHES = 2
 # fallback: how long an answer may be served for a version already confirmed
 # current, in case a write was made by raw SQL that did not count itself.
 _CATALOG_ANSWER_CACHE_FALLBACK_MAX_AGE_SECONDS = 300.0
+
+SHARED_WAIT_SECONDS = 40.0
+"""How long a request waits for the same answer that is being worked out. It is
+just under the 45 seconds after which the app gives up."""
 
 # How many overlay answers are remembered (see
 # `get_astrometry_overlay_stars`).
@@ -335,9 +338,6 @@ class StellarService:
         # make one scan between them instead of racing two.
         self._catalog_compute_locks: dict[str, threading.Lock] = {}
         self._announced_catalog_version: int | None = None
-        # Caps slow catalog reads so abandoned requests cannot use every
-        # RPC worker thread, and shares identical concurrent ones.
-        self._heavy_reads = HeavyReadLimiter()
         self._socket_manager = None
 
     def set_socket_manager(self, socket_manager: Any) -> None:
@@ -415,7 +415,7 @@ class StellarService:
         # waits here, then finds the finished answer in the cache.
         # Wait for a running scan of the same answer only as long as a client
         # would; after that the request is refused so it frees its thread.
-        if not compute_lock.acquire(timeout=DEFAULT_SHARED_WAIT_SECONDS):
+        if not compute_lock.acquire(timeout=SHARED_WAIT_SECONDS):
             logger.info("Catalog answer %r refused: the scan is still running", key)
             raise ConflictError(
                 "The star catalog is busy with other large reads. Try again in a moment.",
@@ -435,7 +435,7 @@ class StellarService:
                     ):
                         return answer
 
-            answer = self._heavy_reads.run(("catalog_answer", key), compute)
+            answer = compute()
 
             if not answer:
                 # An empty answer is cheap to compute again and often wrong,
@@ -609,10 +609,7 @@ class StellarService:
             no target. A scoped, searched or filtered listing is sorted most
             useful first; a plain browse is in id order.
         """
-        return self._heavy_reads.run(
-            ("listing", target_id, search, filter_type, limit, offset),
-            lambda: self._run_listing_query(target_id, search, filter_type, limit, offset),
-        )
+        return self._run_listing_query(target_id, search, filter_type, limit, offset)
 
     def _run_listing_query(
         self,
@@ -716,10 +713,7 @@ class StellarService:
         """
         capped_limit = min(limit, _LISTING_PAGE_CAP) if limit is not None and limit > 0 else _LISTING_PAGE_CAP
         capped_offset = max(0, offset or 0)
-        rows = self._heavy_reads.run(
-            ("summaries", target_id, search, filter_type, capped_limit, capped_offset),
-            lambda: self._run_summary_listing(target_id, search, filter_type, capped_limit, capped_offset),
-        )
+        rows = self._run_summary_listing(target_id, search, filter_type, capped_limit, capped_offset)
         return [dict(row) for row in rows]
 
     def _run_summary_listing(
@@ -1117,48 +1111,19 @@ class StellarService:
         needle = text.strip() if text and text.strip() else None
         if target_ids is not None:
             scope_ids = tuple(sorted(set(target_ids)))
-            return self._heavy_reads.run(
-                (
-                    "filtered_in_targets",
-                    scope_ids,
-                    spectral_class,
-                    variable,
-                    emission,
-                    measured,
-                    feature,
-                    needle,
-                    wanted,
-                    capped_offset,
-                ),
-                lambda: self._run_filtered_query_in_targets(
-                    scope_ids,
-                    spectral_class,
-                    variable,
-                    emission,
-                    measured,
-                    feature,
-                    needle,
-                    wanted,
-                    capped_offset,
-                ),
+            return self._run_filtered_query_in_targets(
+                scope_ids,
+                spectral_class,
+                variable,
+                emission,
+                measured,
+                feature,
+                needle,
+                wanted,
+                capped_offset,
             )
-        key = (
-            "filtered",
-            target,
-            spectral_class,
-            variable,
-            emission,
-            measured,
-            feature,
-            needle,
-            wanted,
-            capped_offset,
-        )
-        return self._heavy_reads.run(
-            key,
-            lambda: self._run_filtered_query(
-                target, spectral_class, variable, emission, measured, feature, needle, wanted, capped_offset
-            ),
+        return self._run_filtered_query(
+            target, spectral_class, variable, emission, measured, feature, needle, wanted, capped_offset
         )
 
     def _run_filtered_query_in_targets(

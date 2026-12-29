@@ -51,10 +51,11 @@ from astrometricslib.foundation.config import AppConfiguration, get_configuratio
 from astrometricslib.foundation.errors import AstrometricsError, InvalidArgumentError
 from astrometricslib.foundation.jobs.runner import JobHandle, registered_child_job
 from astrometricslib.foundation.jobs.store import write_job_inputs
+from astrometricslib.foundation.saved_stars import noting_saved_stars
 from astrometricslib.foundation.storage.process_locks import acquire_resource_slot
 from astrometricslib.foundation.unsaved_run import in_unsaved_run
 from astrometricslib.foundation.version import __version__ as library_version
-from astrometricslib.models.processing_results import RunResult
+from astrometricslib.models.processing_results import RunPlace, RunResult
 from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines.pipeline_base import RERUN_REASON_KEY
 from astrometricslib.pipelines.shared.camera_passes import ProcessingFrameSelection, resolve_processing_frames
@@ -343,17 +344,24 @@ def run_as_job(
         failed_message=failed_message,
     ) as job:
         holding = nullcontext() if slot is None else job.holding_slot(slot, working_message=working_message)
-        with holding:
+        with holding, noting_saved_stars() as star_ids:
             done = steps(job)
             save()
             _record_inputs(job, target, pipeline, done, earlier)
-    return RunResult(
-        job=summarize_handle(get_configuration(), job, job_type, target.id),
+    config = get_configuration()
+    result = RunResult(
+        job=summarize_handle(config, job, job_type, target.id),
         outcome="skipped" if done.skip_reason else "ran",
         stack=stack_entry_for_path(target, done.stack_path) if done.stack_path else None,
         reason=done.skip_reason,
         notes=list(done.notes),
     )
+    result._place = RunPlace(
+        star_ids=list(star_ids),
+        library_folder=str(config.get_library_path()),
+        stacks_folder=str(config.get_stacks_path()),
+    )
+    return result
 
 
 def stack_choice_path(stack: StackChoice | None) -> str | None:

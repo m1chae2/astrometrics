@@ -387,7 +387,16 @@ print(solved.stack.quality)
 - `result.notes` lists the checks that failed.
 - A stack made this way can go into the next pipeline, also with `save=False`. A run that saves refuses it.
 - A run always does its work, even when nothing changed since the last one.
-- `astrometrics.stars` reads the library, so it does not show the light curves and spectra of such a run.
+- `result.stars` lists the stars the run measured, with their new light curves and spectra. `astrometrics.stars` does not show them, because it reads the library.
+
+```python
+measured = astrometrics.processing.photometry.run(solved.stack, save=False)
+for star in measured.stars[:5]:
+    if star.light_curve is not None:
+        print(star.id, len(star.light_curve))
+```
+
+`result.stars` is filled after a run that saves too. It is empty for a pipeline that measures no stars, such as stacking, and for a run that was skipped.
 
 ## Working with the running app
 

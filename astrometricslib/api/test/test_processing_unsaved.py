@@ -10,6 +10,7 @@ refusal to save a result of one, and the storage layer's own refusal.
 """
 
 import hashlib
+import json
 import os
 import sqlite3
 from collections.abc import Generator
@@ -294,6 +295,10 @@ def library(library_folder: Path, monkeypatch: pytest.MonkeyPatch) -> Astrometri
     return _open(library_folder, monkeypatch)
 
 
+MEASURE_STARS = ("astrometry", "photometry", "spectroscopy")
+"""The pipelines whose result has stars."""
+
+
 def _field_center() -> Any:
     """Give the center of the made-up field.
 
@@ -443,6 +448,18 @@ def test_an_unsaved_run_gives_the_result_and_changes_nothing(
     assert getattr(result.stack._runs, summary) is not None
     job = library.jobs.get(result.job.id)
     assert (job.job_type, job.status) == ("diagnostics", "completed")
+    # The new light curves and spectra are read from the copy.
+    assert bool(result.stars) == (pipeline in MEASURE_STARS)
+    if pipeline == "photometry":
+        assert any(star.light_curve is not None and len(star.light_curve) for star in result.stars)
+    if pipeline == "spectroscopy":
+        assert any(star.spectra for star in result.stars)
+    # As a script gets the result through the open app.
+    sent = RunResult.model_validate(json.loads(json.dumps(result.model_dump(mode="json"))))
+    assert [star.id for star in sent.stars] == [star.id for star in result.stars]
+    assert sent.stack.frames_stacked == result.stack.frames_stacked
+    assert sent.stack.quality == result.stack.quality
+    assert _listing(folder) == files
 
 
 def test_a_run_that_saves_is_still_refused_while_another_program_holds_the_library(
@@ -561,7 +578,11 @@ def test_storage_refuses_a_library_write_of_an_unsaved_run(
     with unsaved_library(library.config) as config:
         # A linked file: the link may be replaced, its target not written.
         link = next(Path(config.get_stacks_path()).glob("lights/*/spectra/*.fits"))
-        assert link.is_symlink() or not is_scratch_path(link)
+        assert not is_scratch_path(link)
+        # Windows makes hard links, whose other name is the library's file.
+        hard = link.with_name("hard_link.fits")
+        os.link(os.path.realpath(link), hard)
+        assert not is_scratch_path(hard)
         for write in (
             lambda: save_run_target(library.targets, held),
             lambda: connect_db(database),
@@ -576,4 +597,5 @@ def test_storage_refuses_a_library_write_of_an_unsaved_run(
             with pytest.raises(sqlite3.OperationalError, match="readonly"):
                 connection.execute("DELETE FROM targets")
         library_files.delete_file(link)
+        library_files.delete_file(hard)
     assert _listing(folder) == files

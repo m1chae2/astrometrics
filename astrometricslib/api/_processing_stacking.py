@@ -117,7 +117,9 @@ class StackingPipeline:
                 # The save gives each stack a reader of the copied library.
                 stack._detection_reader = None
             return pipelines._run_unsaved(
-                None, lambda copied, _stack: copied.stacking.run(target, frames, force=True)
+                None,
+                lambda copied, _stack: copied.stacking.run(target, frames, force=True),
+                target_id=target.id,
             )
         return stack_target(
             _check_target(target),

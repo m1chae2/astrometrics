@@ -992,9 +992,10 @@ def _recorded_job(
         # its owner's decision, so `_ChildJobHandle.mark` is not used here.
         try:
             yield handle
-        except Exception:
+        except Exception as error:
             if not joined:
-                JobHandle.mark(handle, "failed", 0)
+                # The reason takes the place of the last progress line.
+                JobHandle.mark(handle, "failed", 0, message=str(error) or None)
             if failed_message:
                 handle.error(failed_message)
             raise

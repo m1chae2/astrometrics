@@ -31,6 +31,7 @@ from astrometricslib._internal.drivers.library_tables import coerce_float as _co
 from astrometricslib._internal.drivers.library_tables import split_target_ids as _split_target_ids
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import InvalidArgumentError
+from astrometricslib.foundation.saved_stars import note_saved_stars
 from astrometricslib.foundation.storage.butler import Butler as _GenericButler
 from astrometricslib.foundation.storage.butler import DatasetSpec
 from astrometricslib.foundation.storage.data_versions import (
@@ -1108,6 +1109,7 @@ class CatalogAccess(AbstractCatalogAccess):
             return
         if dataset_type == "stellar_catalog":
             self._stars().save(objects, merge_function)
+            note_saved_stars(star.id for star in objects)
         else:
             self._targets().save(objects, merge_function)
 

@@ -139,6 +139,7 @@ class TestRunAsBackgroundJob:
 
     def test_failing_work_reports_the_error(self, isolated_logs: str) -> None:
         """A quick failure is raised to the caller, not swallowed."""
+        from astrometricslib.foundation.jobs.store import JobStore
 
         def broken_work() -> None:
             """Fail inside a recorded job.
@@ -148,11 +149,15 @@ class TestRunAsBackgroundJob:
             RuntimeError
                 Always.
             """
-            with registered_job(job_type="stacking", target_id="Vega"):
+            with registered_job(job_type="stacking", target_id="Vega") as job:
+                job.mark("running", 40, message="Aligning the frames")
                 raise RuntimeError("stacking blew up")
 
         with pytest.raises(RuntimeError, match="stacking blew up"):
             run_as_background_job(broken_work, grace_period_seconds=FINISHES_IN_TIME_S)
+        # Who follows the job reads the reason too, not the last step.
+        (job,) = JobStore(isolated_logs).get_recent_jobs(limit=1)
+        assert (job.status, job.message) == ("failed", "stacking blew up")
 
     def test_work_that_records_no_job_still_returns_its_result(self, isolated_logs: str) -> None:
         """Without a job of its own, the result comes back with no job id."""

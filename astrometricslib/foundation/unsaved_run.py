@@ -136,6 +136,9 @@ def is_scratch_path(path: str | os.PathLike[str], *, follow_link: bool = True) -
         `True` if what would change is inside the cache folder.
     """
     text = os.path.abspath(os.fspath(path))
+    if follow_link and os.path.isfile(text) and os.stat(text).st_nlink > 1:
+        # A hard link, as Windows makes. Its other name can be the library's.
+        return False
     real = (
         os.path.realpath(text)
         if follow_link

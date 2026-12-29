@@ -39,18 +39,20 @@ import psutil
 
 from astrometricslib._internal.drivers.file_staging import stage_file
 from astrometricslib._internal.drivers.frame_check_store import DATABASE_NAME as FRAME_CHECK_DATABASE
-from astrometricslib.foundation.config import AppConfiguration
+from astrometricslib.foundation.config import AppConfiguration, get_configuration
 from astrometricslib.foundation.errors import ConfigurationError, NotFoundError
 from astrometricslib.foundation.unsaved_run import (
     bind_unsaved_run,
     unsaved_run_folder_of,
     unsaved_runs_directory,
 )
+from astrometricslib.models.processing_results import RunPlace
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines.shared.provenance_recording import stacked_image_entity_id
 from astrometricslib.pipelines.shared.stack_entries import check_stack, owner_of_stack
 
-__all__ = ["UnsavedRunConfiguration", "bring_stack", "unsaved_library"]
+__all__ = ["UnsavedRunConfiguration", "bring_stack", "read_run_stack", "read_run_stars", "unsaved_library"]
 
 _DATABASES = ("astrometrics.db", FRAME_CHECK_DATABASE)
 
@@ -75,11 +77,14 @@ class UnsavedRunConfiguration(AppConfiguration):
         The settings.
     library : `pathlib.Path`
         The run's own library folder.
+    stacks : `pathlib.Path`, optional
+        The folder of the stacks and spectra. Default: the library folder.
     """
 
-    def __init__(self, base: AppConfiguration, library: Path) -> None:
+    def __init__(self, base: AppConfiguration, library: Path, stacks: Path | None = None) -> None:
         self.__dict__.update(base.__dict__)
         self._library = library
+        self._stacks = stacks or library
         # Found now: without a setting, both lie in the library folder.
         self._frames = base.get_frames_path()
         self._logs_database = base.get_logs_db_path()
@@ -100,9 +105,9 @@ class UnsavedRunConfiguration(AppConfiguration):
         Returns
         -------
         stacks_path : `pathlib.Path`
-            The run's own library folder.
+            The run's own library folder, unless another was given.
         """
-        return self._library
+        return self._stacks
 
     def get_frames_path(self) -> Path:
         """Give the folder of the real frames, which the run only reads.
@@ -201,6 +206,72 @@ def bring_stack(catalog: Any, stack: Stack) -> Stack:
             _bring_files(target, each, folder, position)
     save_run_target(catalog, target)
     return entry
+
+
+def read_run_stars(place: RunPlace) -> list[StellarObject]:
+    """Read the stars a run saved, from the library it saved them in.
+
+    Parameters
+    ----------
+    place : `RunPlace`
+        The stars' ids and the library's folders.
+
+    Returns
+    -------
+    stars : `list` [`StellarObject`]
+        The stars. Each reads its light curve and spectra on first use.
+
+    Raises
+    ------
+    NotFoundError
+        If the run saved nothing in the library and its temporary files are
+        gone.
+    """
+    from astrometricslib.pipelines.shared.star_catalog_queries import read_stars
+
+    if not Path(place.library_folder).is_dir():
+        raise NotFoundError(
+            "The stars of this run are gone. A run with save=False keeps them only until the program that "
+            "made the run ends.",
+            details={"library": place.library_folder},
+        )
+    return read_stars(_storage_of(place), place.star_ids)
+
+
+def read_run_stack(place: RunPlace, stack: Stack) -> Stack:
+    """Read the stack of a run from the library the run saved it in.
+
+    Parameters
+    ----------
+    place : `RunPlace`
+        The library's folders.
+    stack : `Stack`
+        The stack as it was written with the result.
+
+    Returns
+    -------
+    stack : `Stack`
+        The library's entry, or the one given when the library has none.
+    """
+    if not Path(place.library_folder).is_dir():
+        return stack
+    targets = _storage_of(place).get_by_ids("target_catalog", [stack.target_id])
+    entries = [entry for target in targets for entry in target.stacks]
+    return next((entry for entry in entries if entry.stacked_image == stack.stacked_image), stack)
+
+
+def _storage_of(place: RunPlace) -> Any:
+    """Open the library a run saved its results in.
+
+    Returns
+    -------
+    storage : `CatalogAccess`
+        Its storage.
+    """
+    from astrometricslib._internal.drivers.catalog_access import CatalogAccess
+
+    folders = Path(place.library_folder), Path(place.stacks_folder)
+    return CatalogAccess(UnsavedRunConfiguration(get_configuration(), *folders))
 
 
 def _bring_files(target: Target, entry: Stack, folder: str, position: int) -> None:

@@ -15,7 +15,7 @@ import astropy.units as u
 import pytest
 from astropy.coordinates import SkyCoord
 
-from astrometricslib import Astrometrics, StellarObject, Target
+from astrometricslib import Astrometrics, Stack, StellarObject, Target
 from backend.app_client import AppRpcError, AstrometricsApp
 from backend.library_proxy import LibraryProxy, to_json_value
 from backend.services.infrastructure.library_call_service import LibraryCallService
@@ -56,17 +56,21 @@ def through_the_app(library: Astrometrics) -> LibraryProxy:
         sent = json.loads(json.dumps({"args": args, "kwargs": kwargs}))
         return json.loads(json.dumps(serialize_rpc_result(service.call(name, path, **sent))))
 
-    folder = str(library.config.get_library_path())
-    proxy = LibraryProxy(call, "astrometrics", app_folder=lambda: folder)
+    folders = {
+        "path": str(library.config.get_library_path()),
+        "frames_path": str(library.config.get_frames_path()),
+        "stacks_path": str(library.config.get_stacks_path()),
+    }
+    proxy = LibraryProxy(call, "astrometrics", app_folders=lambda: folders)
     proxy._objects._root, proxy._objects._tried = library, True
     return proxy
 
 
 def test_a_target_comes_back_as_the_librarys_own(through_the_app: LibraryProxy) -> None:
     """A position is given as in the library, and the fields read the same."""
-    made = through_the_app.targets.create("M 13", sky=SkyCoord(250.42 * u.deg, 36.46 * u.deg))
+    made = through_the_app.targets.create("M 12", sky=SkyCoord(250.42 * u.deg, 36.46 * u.deg))
     assert isinstance(made, Target)
-    read = through_the_app.targets.get("M 13")
+    read = through_the_app.targets.get("M 12")
     assert isinstance(read, Target)
     assert read.sky.ra.deg == pytest.approx(250.42)
     assert through_the_app.targets.get("nothing here") is None
@@ -100,14 +104,26 @@ def test_a_list_can_hold_objects(through_the_app: LibraryProxy, library: Astrome
     assert made.id == "M 16"
 
 
-def test_a_target_of_another_library_is_not_looked_up_here(through_the_app: LibraryProxy) -> None:
-    """With the simulator the app uses a copy, which a script must not mix."""
-    through_the_app.targets.create("M 17", sky=SkyCoord(275.2 * u.deg, -16.2 * u.deg))
-    through_the_app._objects._app_folder = lambda: "/somewhere/else"
-    through_the_app._objects._same_library = None
+def test_a_stack_shows_the_same_as_in_the_library(
+    through_the_app: LibraryProxy, library: Astrometrics
+) -> None:
+    """It is read from the app's library, whatever the script's own is."""
+    library.targets.create("M 17", sky=SkyCoord(275.2 * u.deg, -16.2 * u.deg))
+    # The script's own settings name another library.
+    through_the_app._objects._root = Astrometrics()
     read = through_the_app.targets.get("M 17")
-    assert through_the_app._objects.shared_library() is None
-    assert (type(read), read.id) == (Target, "M 17")
+    assert read.sky.ra.deg == pytest.approx(275.2)
+    opened = through_the_app._objects.app_library().config
+    assert opened.get_library_path() == library.config.get_library_path()
+    assert opened.get_stacks_path() == library.config.get_stacks_path()
+
+
+def test_a_stack_that_was_not_saved_is_passed_on(library: Astrometrics) -> None:
+    """Its file and target are enough for the pipelines to find it."""
+    service = LibraryCallService(library, MagicMock())
+    sent = to_json_value(Stack(target_id="M 13", stacked_image="/tmp/run/M_13_L_Stacked.fits"))
+    made = service._convert("path", "stack", Stack, sent)
+    assert (type(made), made.target_id, made.stacked_image) == (Stack, "M 13", sent["id"])
 
 
 def test_a_picture_is_refused_in_words(monkeypatch: pytest.MonkeyPatch) -> None:

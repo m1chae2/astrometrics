@@ -17,9 +17,9 @@ refuses a path that is not a public library call (`backend.library_paths`).
 
 A script gives a call the same arguments as the library itself takes, and gets
 the same kind of result. The answer comes as JSON and is built again as the
-type the library's method declares. When the script uses the same library as
-the app, a target or star is read again from it, so its light curve and
-spectra can be read as usual. A
+type the library's method declares. A target or star is read from the
+library the app uses, so its frames, light curve and spectra can be read as
+usual. A
 picture (a Matplotlib figure) cannot be sent: make it with the library
 itself. A call that runs long, such as a stack, returns when it is done.
 
@@ -81,7 +81,10 @@ def to_json_value(value: Any) -> Any:
         return value
     id_field = _SUBJECT_IDS.get(type(value).__name__)
     if id_field is not None and hasattr(value, "model_dump"):
-        return {"subject": type(value).__name__, "id": getattr(value, id_field)}
+        marked = {"subject": type(value).__name__, "id": getattr(value, id_field)}
+        # A stack made with ``save=False`` is in no library, so its target is
+        # needed too.
+        return marked | ({"target_id": value.target_id} if type(value).__name__ == "Stack" else {})
     if hasattr(value, "model_dump"):
         return value.model_dump(mode="json")
     if hasattr(value, "icrs"):  # an astropy SkyCoord
@@ -108,15 +111,16 @@ class _RealObjects:
     ----------
     library : `str`
         ``"astrometrics"`` or ``"wayfinder"``.
-    app_folder : `~collections.abc.Callable`, optional
-        Gives the folder of the library that the app uses.
+    app_folders : `~collections.abc.Callable`, optional
+        Gives the folders of the library that the app uses, by the name of
+        their setting.
     """
 
-    def __init__(self, library: str, app_folder: Callable[[], str] | None = None) -> None:
+    def __init__(self, library: str, app_folders: Callable[[], dict[str, str]] | None = None) -> None:
         """Remember which library; nothing is built yet."""
         self._library = library
-        self._app_folder = app_folder
-        self._same_library: bool | None = None
+        self._app_folders = app_folders
+        self._app_library: Any = None
         self._root: Any = None
         self._tried = False
 
@@ -144,27 +148,26 @@ class _RealObjects:
                 self._root = None
         return self._root
 
-    def shared_library(self) -> Any:
-        """Give the local library when it is the one the app uses.
+    def app_library(self) -> Any:
+        """Give the library that the app uses, to read results from.
 
-        With the simulator the app works on a copy, so a script must not
-        read its own library in place of it.
+        With the simulator the app works on a copy, so this opens the app's
+        own folders and not those of the script's settings. The folders are
+        changed for this object only and never saved.
 
         Returns
         -------
         library : `~astrometricslib.Astrometrics` or `None`
-            `None` when the app uses another library.
+            `None` when the app's folders are not known.
         """
-        root = self.root()
-        library = getattr(root, "astrometrics", root)
-        if self._same_library is None:
-            self._same_library = (
-                library is not None
-                and self._app_folder is not None
-                and os.path.realpath(self._app_folder())
-                == os.path.realpath(library.config.get_library_path())
-            )
-        return library if self._same_library else None
+        if self._app_library is None and self._app_folders is not None:
+            from astrometricslib import AppConfiguration, Astrometrics
+
+            configuration = AppConfiguration()
+            for name, folder in self._app_folders().items():
+                configuration.app_config.set("Image Library", name, folder)
+            self._app_library = Astrometrics(configuration)
+        return self._app_library
 
 
 class _Documentation:
@@ -205,8 +208,9 @@ class LibraryProxy:
         The dotted path so far. Empty for the library's own object.
     objects : `_RealObjects`, optional
         Shared by every step of one library; builds the help source once.
-    app_folder : `~collections.abc.Callable`, optional
-        Gives the folder of the library that the app uses.
+    app_folders : `~collections.abc.Callable`, optional
+        Gives the folders of the library that the app uses, by the name of
+        their setting.
     """
 
     def __init__(
@@ -215,7 +219,7 @@ class LibraryProxy:
         library: str,
         path: str = "",
         objects: _RealObjects | None = None,
-        app_folder: Callable[[], str] | None = None,
+        app_folders: Callable[[], dict[str, str]] | None = None,
     ) -> None:
         """Keep the sender and the path so far.
 
@@ -229,7 +233,7 @@ class LibraryProxy:
         self._send = call
         self._library = library
         self._path = path
-        self._objects = objects or _RealObjects(library, app_folder)
+        self._objects = objects or _RealObjects(library, app_folders)
 
     def __getattr__(self, name: str) -> LibraryProxy:
         """Step to a child of this path.
@@ -317,7 +321,7 @@ class LibraryProxy:
                 f"{self._path} makes a picture, which cannot come through the app. "
                 "Make it with the library itself."
             ) from error
-        library = self._objects.shared_library() if isinstance(result, Target | StellarObject) else None
+        library = self._objects.app_library() if isinstance(result, Target | StellarObject) else None
         if library is None:
             return result
         # These two read their frames, light curve and spectra when asked.

@@ -234,8 +234,8 @@ class PhotometryPipeline(_Pipeline):
         are beside it. They are removed when the program that made them ends,
         so copy what you want to keep. ``result.notes`` lists the checks that
         failed.
-        ``astrometrics.stars`` reads the library, so it does not hold the new
-        light curves.
+        The new light curves are in ``result.stars``, because
+        ``astrometrics.stars`` reads the library.
         """
         from astrometricslib.pipelines.pipeline_runs import run_photometry
 
@@ -319,8 +319,8 @@ class SpectroscopyPipeline(_Pipeline):
         are beside it. They are removed when the program that made them ends,
         so copy what you want to keep. ``result.notes`` lists the checks that
         failed.
-        ``astrometrics.stars`` reads the library, so it does not hold the new
-        spectra.
+        The new spectra are in ``result.stars``, because
+        ``astrometrics.stars`` reads the library.
         """
         from astrometricslib.pipelines.pipeline_runs import run_spectroscopy
 

@@ -42,7 +42,7 @@ from pydantic import BaseModel, TypeAdapter
 from pydantic.errors import PydanticSchemaGenerationError
 
 from astrometricslib import Camera, JobSummary, Stack, StellarObject, Target
-from astrometricslib.exceptions import InvalidArgumentError, PermissionDeniedError
+from astrometricslib.exceptions import InvalidArgumentError, NotFoundError, PermissionDeniedError
 from astrometricslib.jobs import run_as_background_job
 from backend.library_paths import LIBRARIES, LibraryPathError, resolve_public_method
 from backend.services.subject_resolver import SubjectResolver
@@ -330,14 +330,26 @@ class LibraryCallService:
         made : `~typing.Any`
             The library's record of a target, stack, star or job, a number
             with its unit, or a sky position. Any other value as it is.
+
+        Raises
+        ------
+        NotFoundError
+            If the library has no such record.
         """
         if not isinstance(value, dict):
             return value
         keys = set(value)
-        if keys == {"subject", "id"}:
+        if keys in ({"subject", "id"}, {"subject", "id", "target_id"}):
             kind = next((kind for kind in _SUBJECT_KINDS if kind.__name__ == value["subject"]), None)
             if kind in kinds:
-                return self._subjects.resolve(kind, value["id"])
+                try:
+                    return self._subjects.resolve(kind, value["id"])
+                except NotFoundError:
+                    if kind is not Stack:
+                        raise
+                    # One made with ``save=False`` is in no library. The
+                    # pipelines find it by its file, or say it is gone.
+                    return Stack(target_id=value["target_id"], stacked_image=value["id"])
         if keys == {"value", "unit"} and Quantity in kinds:
             return Quantity(value["value"], value["unit"])
         if keys == {"ra_deg", "dec_deg"} and SkyCoord in kinds:

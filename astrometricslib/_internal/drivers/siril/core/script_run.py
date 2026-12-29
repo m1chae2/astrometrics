@@ -23,6 +23,7 @@ import contextlib
 import contextvars
 import logging
 import os
+import re
 import subprocess
 
 from astrometricslib._internal.drivers.siril.core.lock import siril_process_lock
@@ -91,12 +92,16 @@ def run_siril_script(
     succeeded : `bool`
         `True` if Siril exited without an error code.
 
+    Raises
+    ------
+    OSError
+        If Siril cannot be started, also when Flatpak could not start it.
+
     Notes
     -----
-    `OSError` comes back to the caller if Siril cannot be started, and
-    `SirilScriptTimeout` (`subprocess.TimeoutExpired`) if the script ran
-    longer than ``timeout_seconds``. A caller that runs Siril for an answer
-    catches both and turns them into "not solved" with a reason.
+    `SirilScriptTimeout` (`subprocess.TimeoutExpired`) comes back if the
+    script ran longer than ``timeout_seconds``. A caller that runs Siril for an
+    answer catches both and turns them into "not solved" with a reason.
     """
     script_path = os.path.join(directory, f"{script_name}{os.getpid()}.ssf")
     with open(script_path, "w", encoding="utf-8") as script_file:
@@ -115,6 +120,10 @@ def run_siril_script(
     _last_siril_output.set(output)
     _last_siril_messages.set(output + errors)
     if completed.returncode != 0:
+        # Flatpak itself runs, so the system reports no error of its own.
+        flatpak_says = re.search(r"^(?:bwrap|error): .*", errors, re.MULTILINE)
+        if flatpak_says is not None and not output.strip():
+            raise OSError(f"Flatpak did not start it ({flatpak_says[0].strip()}).")
         logger.debug(
             "Siril exited with code %s; the end of its output: %s",
             completed.returncode,

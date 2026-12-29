@@ -57,6 +57,9 @@ FINISHED_JOB_STATUSES = ("completed", "failed", "cancelled")
 DEFAULT_TIMEOUT_SECONDS = 60.0
 """How long `AstrometricsApp.call` waits for a reply unless told otherwise."""
 
+RESULT_READS = 20
+"""How often the result of an ended job is asked for, twice a second."""
+
 _ANY_ADDRESS_HOSTS = ("0.0.0.0", "::", "")  # ruff: ignore[hardcoded-bind-all-interfaces]
 """Bind addresses that mean "listen everywhere". A client cannot connect to
 them, so it uses the local address instead."""
@@ -195,7 +198,7 @@ class AstrometricsApp:
             self._proxies[library] = LibraryProxy(
                 self.call_library,
                 library,
-                app_folder=lambda: self.call("system:get_config")["Image Library"]["path"],
+                app_folders=lambda: self.call("system:get_config")["Image Library"],
             )
         return self._proxies[library]
 
@@ -243,10 +246,16 @@ class AstrometricsApp:
         if "result" in answer:
             return answer["result"]
         if answer["job_id"] is None:
-            # Work that records no job has nothing to follow.
-            return None
+            raise AppRpcError(
+                str(answer.get("message") or "The call is still running, with no job to follow.")
+            )
         self.wait_for_job(answer["job_id"])
-        job = self.call("jobs:query", {"job_id": answer["job_id"], "detail": "full"})["job"]
+        # The result is stored a moment after the job ends.
+        for _attempt in range(RESULT_READS):
+            job = self.call("jobs:query", {"job_id": answer["job_id"], "detail": "full"})["job"]
+            if job["status"] != "completed" or "result" in (job["output_metrics"] or {}):
+                break
+            time.sleep(0.5)
         if job["status"] != "completed":
             raise AppRpcError(job["message"] or f"The job ended as {job['status']}.")
         return (job["output_metrics"] or {}).get("result")

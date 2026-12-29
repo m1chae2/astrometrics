@@ -5,6 +5,8 @@ The stacking stage stores these sentences as the reasons of its notice rows
 are the one place that writes them.
 """
 
+from astrometricslib.foundation.unsaved_run import in_unsaved_run
+
 __all__ = [
     "exposure_group_flux_warning_reason",
     "exposure_group_left_out_reason",
@@ -34,6 +36,8 @@ def frames_moved_to_excluded_reason(frame_count: int) -> str:
     reason : `str`
         The sentence.
     """
+    if in_unsaved_run():
+        return f"{frame_count} frame(s) with clouds or trailed stars left out; their files were not moved"
     return f"{frame_count} frame(s) with clouds or trailed stars moved to the _excluded folder"
 
 

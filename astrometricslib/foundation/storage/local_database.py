@@ -23,6 +23,7 @@ from typing import Any
 
 from astrometricslib.foundation.paths import scratch_directory
 from astrometricslib.foundation.storage.process_locks import claim_library, library_holder
+from astrometricslib.foundation.unsaved_run import in_unsaved_run
 
 logger = logging.getLogger(__name__)
 
@@ -131,8 +132,9 @@ def connect_db(db_path: str, timeout: float = 30.0) -> sqlite3.Connection:
 def connect_db_for_read(db_path: str, timeout: float = 30.0) -> sqlite3.Connection:
     """Connect to a library database to read it, without taking the claim.
 
-    When another process holds the library claim, the database opens
-    read-only, so this process cannot change it. Otherwise the connection is
+    When another process holds the library claim, or the calling work is a run
+    made with ``save=False``, the database opens read-only, so it cannot be
+    changed here. Otherwise the connection is
     the same as `connect_db` gives, but nothing is claimed.
 
     Parameters
@@ -147,7 +149,7 @@ def connect_db_for_read(db_path: str, timeout: float = 30.0) -> sqlite3.Connecti
     connection : `sqlite3.Connection`
         A connection with named-column rows.
     """
-    if _is_in_cache_folder(db_path) or library_holder() is None:
+    if _is_in_cache_folder(db_path) or (library_holder() is None and not in_unsaved_run()):
         return _open_connection(db_path, timeout)
     conn = sqlite3.connect(f"{Path(db_path).resolve().as_uri()}?mode=ro", uri=True, timeout=timeout)
     conn.row_factory = sqlite3.Row

@@ -19,6 +19,7 @@ from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import AstrometricsError, ConflictError
 from astrometricslib.foundation.jobs.runner import current_job_id
 from astrometricslib.foundation.run_abandonment import raise_if_abandoned
+from astrometricslib.foundation.unsaved_run import in_unsaved_run
 from astrometricslib.models.quality.gate_result import GateResult
 from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines.shared.filter_selection import frame_filter_name
@@ -622,6 +623,9 @@ def _count_set_aside_frames(run: StackRun) -> int | None:
     """
     from astrometricslib.pipelines.shared.frame_grouping import frame_configuration_key
     from astrometricslib.pipelines.stacking.frame_status import list_set_aside_frames_with_reasons
+    from astrometricslib.pipelines.stacking.pre_processing.assess_input_quality import (
+        SET_ASIDE_EXCLUSION_REASON_PREFIX,
+    )
 
     try:
         set_aside = list_set_aside_frames_with_reasons(run.target, get_configuration())
@@ -629,7 +633,13 @@ def _count_set_aside_frames(run: StackRun) -> int | None:
         logger.warning("The set-aside frames of '%s' could not be counted: %s", run.target.id, error)
         return None
     stacked_with = {(frame_configuration_key(frame), frame.capture.filter) for frame in run.target_frames}
-    return sum((frame_configuration_key(frame), frame.capture.filter) in stacked_with for frame in set_aside)
+    count = sum((frame_configuration_key(frame), frame.capture.filter) in stacked_with for frame in set_aside)
+    if in_unsaved_run():
+        # The frames this run left out were not moved, so add them.
+        count += sum(
+            frame.reason.startswith(SET_ASIDE_EXCLUSION_REASON_PREFIX) for frame in run.excluded_frames
+        )
+    return count
 
 
 def _finish_made_stack(run: StackRun, stacked_path: str, summary: StackQualitySummary) -> None:

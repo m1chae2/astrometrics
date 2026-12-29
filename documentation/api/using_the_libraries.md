@@ -93,7 +93,7 @@ if solution is not None:
     print(solution.ra_deg, solution.dec_deg, solution.pixel_scale_arcsec)
 ```
 
-The call returns `None` when the image has too few stars to try a solve. It raises `PlateSolveFailedError` when the star pattern does not match. To solve a whole stack and name its stars, call `astrometrics.processing.astrometry.run(stack)`, where `stack` is an entry of `target.stacks`. Every pipeline run saves its own results.
+The call returns `None` when the image has too few stars to try a solve. It raises `PlateSolveFailedError` when the star pattern does not match. To solve a whole stack and name its stars, call `astrometrics.processing.astrometry.run(stack)`, where `stack` is an entry of `target.stacks`. Every pipeline run saves its own results, unless you ask it not to (see [Trying a run without saving](#trying-a-run-without-saving)).
 
 ## Galaxies and nebulae in a stack
 
@@ -369,6 +369,26 @@ except ConflictError:
 
 Learn more: [*Introduction to Python Programming*, 14.4 Handling exceptions](https://openstax.org/books/introduction-python-programming/pages/14-4-handling-exceptions).
 
+## Trying a run without saving
+
+Every pipeline takes the option `save=False`. The run does the same work and returns the same result, but the library stays as it was. This is useful for comparing two choices of frames, and it also works while the desktop app is open.
+
+```python
+frames = astrometrics.targets.frames.query(target, filter="L")
+trial = astrometrics.processing.stacking.run(target, frames.items[:20], save=False)
+solved = astrometrics.processing.astrometry.run(trial.stack, save=False)
+
+print(trial.stack.stacked_image, trial.notes)
+print(solved.stack.quality)
+```
+
+- The run works on a temporary copy of the library, so it needs free disk space for that copy. A frame that fails a check is left out of the stack, and its file is not moved.
+- `result.stack` names the new file, and the files made with it are in the same folder. They are deleted when your program ends, or in a notebook when its session ends. Copy a file you want to keep.
+- `result.notes` lists the checks that failed.
+- A stack made this way can go into the next pipeline, also with `save=False`. A run that saves refuses it.
+- A run always does its work, even when nothing changed since the last one.
+- `astrometrics.stars` reads the library, so it does not show the light curves and spectra of such a run.
+
 ## Working with the running app
 
 While the desktop app is open, it is the only program that changes the library or controls the telescope. A script can still read and compute. The class `AstrometricsApp` connects a script to the open app.
@@ -396,7 +416,7 @@ status = app.wayfinder.observatory.get_status(parts=["mount"])
 print(status["mount"])
 ```
 
-A target or star is passed to these calls by its id. A script that changes the library or connects to the telescope on its own, while the app is open, raises `LibraryInUseError`. Its message names the program that holds the library. There are two ways forward: make the same call through `app.astrometrics` or `app.wayfinder`, or close the app and run the script again. With the app closed, the examples on this page that change the library or control the telescope run as written.
+A target or star is passed to these calls by its id. A script that changes the library or connects to the telescope on its own, while the app is open, raises `LibraryInUseError`. Its message names the program that holds the library. There are two ways forward: make the same call through `app.astrometrics` or `app.wayfinder`, or close the app and run the script again. To only try a pipeline, use `save=False`. With the app closed, the examples on this page that change the library or control the telescope run as written.
 
 ## Reference
 

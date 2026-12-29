@@ -52,6 +52,7 @@ from astrometricslib.foundation.errors import AstrometricsError, InvalidArgument
 from astrometricslib.foundation.jobs.runner import JobHandle, registered_child_job
 from astrometricslib.foundation.jobs.store import write_job_inputs
 from astrometricslib.foundation.storage.process_locks import acquire_resource_slot
+from astrometricslib.foundation.unsaved_run import in_unsaved_run
 from astrometricslib.foundation.version import __version__ as library_version
 from astrometricslib.models.processing_results import RunResult
 from astrometricslib.models.target import Stack, Target
@@ -305,7 +306,8 @@ def run_as_job(
     steps : `Callable` [[`JobHandle`], `RunSteps`]
         The pipeline's own work.
     job_type : `str`
-        The kind of job to record.
+        The kind of job to record. A run made with ``save=False`` is
+        recorded as ``"diagnostics"``, like other work that saves no result.
     pipeline : `str`
         The pipeline, such as ``"astrometry"``.
     save : `Callable`
@@ -326,6 +328,10 @@ def run_as_job(
     result : `RunResult`
         The job, the outcome and the stack.
     """
+    if in_unsaved_run():
+        # Nothing in the library came of it, so no program that looks for new
+        # stacks and results may take its job for one of those.
+        job_type = "diagnostics"
     # The job is recorded first, so a run waiting for a slot shows in the job
     # list and has its job id. The stages it runs join this job.
     earlier = _summaries(target, pipeline)

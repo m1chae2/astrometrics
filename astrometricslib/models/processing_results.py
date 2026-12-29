@@ -39,7 +39,10 @@ __all__ = [
 
 
 class RunResult(BaseModel):
-    """What one pipeline ``run`` did. Every run has saved its own results.
+    """What one pipeline ``run`` did.
+
+    A run has saved its own results in the library, unless it was made with
+    ``save=False``. The stack is then a copy in a temporary folder.
 
     Attributes
     ----------
@@ -50,12 +53,14 @@ class RunResult(BaseModel):
         Whether the run did its work. A run that fails raises an error
         instead.
     stack : `Stack` or `None`
-        The entry of ``target.stacks`` the run made or worked on. `None`
+        The entry of ``target.stacks`` the run made or worked on. With
+        ``save=False`` it is not one of the library's. `None`
         when the image named is not a stack in the library.
     reason : `str`
         Why the run was skipped. Empty when it ran.
     notes : `list` [`str`]
-        Short remarks for the user.
+        Short remarks for the user. With ``save=False`` they include the
+        checks that failed.
     """
 
     model_config = ConfigDict(frozen=True)

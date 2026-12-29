@@ -9,6 +9,9 @@ and nothing on disk changes.
 Use these for every file under the library folder or the stacks folder.
 Scratch and cache files (Siril work folders, downloads, catalog caches) do
 not use them, so those stay writable while another program has the library.
+A run made with ``save=False`` works on a copy of the library in the cache
+folder. There a helper takes no claim, and it refuses any path outside the
+cache folder (see `astrometricslib.foundation.unsaved_run`).
 A static test (`test_library_files.py`) lists the modules that may call the
 standard writing functions directly.
 """
@@ -21,6 +24,7 @@ from typing import IO, Any
 from astropy.io import fits
 
 from astrometricslib.foundation.storage.process_locks import claim_library
+from astrometricslib.foundation.unsaved_run import in_unsaved_run, is_scratch_path
 
 __all__ = [
     "copy_file",
@@ -40,6 +44,31 @@ __all__ = [
 ]
 
 
+def _claim_for_writing(path: str | os.PathLike[str]) -> None:
+    """Check that the contents of a file may be changed.
+
+    Parameters
+    ----------
+    path : `str` or `os.PathLike`
+        The file or folder. A symbolic link counts as the file it names.
+    """
+    if not (in_unsaved_run() and is_scratch_path(path)):
+        claim_library()
+
+
+def _claim_for_renaming(*paths: str | os.PathLike[str]) -> None:
+    """Check that files may be deleted, replaced or renamed.
+
+    Parameters
+    ----------
+    *paths : `str` or `os.PathLike`
+        The files or folders. A symbolic link counts as itself, because only
+        the link goes away.
+    """
+    if not (in_unsaved_run() and all(is_scratch_path(path, follow_link=False) for path in paths)):
+        claim_library()
+
+
 def open_for_writing(path: str | os.PathLike[str], mode: str = "w", **options: Any) -> IO[Any]:
     """Open a library file for writing, as `open` does.
 
@@ -57,7 +86,7 @@ def open_for_writing(path: str | os.PathLike[str], mode: str = "w", **options: A
     handle : file object
         The open file. Use it in a ``with`` block.
     """
-    claim_library()
+    _claim_for_writing(path)
     return open(path, mode, **options)
 
 
@@ -71,7 +100,7 @@ def replace(source: str | os.PathLike[str], destination: str | os.PathLike[str])
     destination : `str` or `os.PathLike`
         Its new path. A file there is replaced.
     """
-    claim_library()
+    _claim_for_renaming(source, destination)
     os.replace(source, destination)
 
 
@@ -90,7 +119,7 @@ def move(source: str, destination: str) -> str:
     new_path : `str`
         Where it now is.
     """
-    claim_library()
+    _claim_for_renaming(source, destination)
     return shutil.move(source, destination)
 
 
@@ -109,7 +138,7 @@ def copy_file(source: str, destination: str) -> str:
     new_path : `str`
         The copy.
     """
-    claim_library()
+    _claim_for_writing(destination)
     return shutil.copy(source, destination)
 
 
@@ -128,7 +157,7 @@ def copy_file_with_metadata(source: str, destination: str) -> str:
     new_path : `str`
         The copy.
     """
-    claim_library()
+    _claim_for_writing(destination)
     return shutil.copy2(source, destination)
 
 
@@ -140,7 +169,7 @@ def delete_file(path: str | os.PathLike[str]) -> None:
     path : `str` or `os.PathLike`
         The file.
     """
-    claim_library()
+    _claim_for_renaming(path)
     os.remove(path)
 
 
@@ -155,7 +184,7 @@ def delete_folder_tree(path: str, ignore_errors: bool = False) -> None:
         If `True`, errors from the disk are ignored. A refused claim is
         still raised.
     """
-    claim_library()
+    _claim_for_renaming(path)
     shutil.rmtree(path, ignore_errors=ignore_errors)
 
 
@@ -167,7 +196,7 @@ def delete_empty_folder(path: str) -> None:
     path : `str`
         The folder.
     """
-    claim_library()
+    _claim_for_renaming(path)
     os.rmdir(path)
 
 
@@ -181,7 +210,7 @@ def make_folder(path: str, exist_ok: bool = False) -> None:
     exist_ok : `bool`, optional
         If `True`, a folder that is already there is not an error.
     """
-    claim_library()
+    _claim_for_writing(path)
     os.makedirs(path, exist_ok=exist_ok)
 
 
@@ -202,7 +231,7 @@ def make_temporary_file(folder: str, prefix: str, suffix: str) -> tuple[int, str
     path : `str`
         The file.
     """
-    claim_library()
+    _claim_for_writing(folder)
     return tempfile.mkstemp(dir=folder, prefix=prefix, suffix=suffix)
 
 
@@ -216,7 +245,7 @@ def truncate_file(path: str, length: int) -> None:
     length : `int`
         The length in bytes to keep.
     """
-    claim_library()
+    _claim_for_writing(path)
     os.truncate(path, length)
 
 
@@ -232,7 +261,7 @@ def write_fits(hdu: Any, path: str, **options: Any) -> None:
     **options
         Passed to ``writeto``, such as ``overwrite``.
     """
-    claim_library()
+    _claim_for_writing(path)
     hdu.writeto(path, **options)
 
 
@@ -250,7 +279,7 @@ def open_fits_for_update(path: str) -> fits.HDUList:
         The file opened with ``mode="update"`` and without memory mapping.
         Use it in a ``with`` block.
     """
-    claim_library()
+    _claim_for_writing(path)
     return fits.open(path, mode="update", memmap=False)
 
 
@@ -266,5 +295,5 @@ def save_picture(picture: Any, path: str, **options: Any) -> None:
     **options
         Passed to ``save``, such as ``quality``.
     """
-    claim_library()
+    _claim_for_writing(path)
     picture.save(path, **options)

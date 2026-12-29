@@ -29,9 +29,10 @@ from collections.abc import Generator
 import filelock
 import psutil
 
-from astrometricslib.foundation.errors import ConflictError
+from astrometricslib.foundation.errors import ConflictError, ProcessingError
 from astrometricslib.foundation.paths import locks_directory
 from astrometricslib.foundation.run_abandonment import raise_if_abandoned
+from astrometricslib.foundation.unsaved_run import in_unsaved_run
 
 logger = logging.getLogger(__name__)
 
@@ -584,7 +585,12 @@ def claim_library() -> None:
     LibraryInUseError
         If another process holds the claim. The message names its command
         and process id.
+    ProcessingError
+        If the calling work is a run made with ``save=False``, which must
+        leave the library as it is.
     """
+    if in_unsaved_run():
+        raise ProcessingError("A run with save=False tried to change the library. Nothing was changed.")
     lock_path = _library_claim_path()
     with _library_claims_guard:
         if lock_path in _library_claims:

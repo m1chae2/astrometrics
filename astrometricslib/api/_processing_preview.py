@@ -37,6 +37,7 @@ class EnhancementPipeline:
         settings: EnhancementSettings | None = None,
         *,
         force: bool = False,
+        save: bool = True,
     ) -> RunResult:
         """Make a stack's preview picture.
 
@@ -66,6 +67,12 @@ class EnhancementPipeline:
             values.
         force : `bool`, optional
             Make the picture even when it is up to date.
+        save : `bool`, optional
+            `False` does the same work and saves nothing: the library, its
+            files and ``stack`` stay as they were. It also works while the
+            app or another program is using the library, and on a stack made
+            with ``save=False``, which a run that saves refuses. The work is
+            always done, as with ``force``. See the notes.
 
         Returns
         -------
@@ -79,9 +86,20 @@ class EnhancementPipeline:
         Raises `InvalidArgumentError` if a setting is out of range,
         `NotFoundError` if the stack is not in the library or its file is
         missing, and `ProcessingError` if no picture was made.
+
+        With ``save=False`` the run works on a temporary copy of the library,
+        which needs free disk space for its database and the target's stacks.
+        ``result.stack`` is the copy of the stack, and the files the run made
+        are beside it. They are removed when the program that made them ends,
+        so copy what you want to keep. ``result.notes`` lists the checks that
+        failed.
         """
         from astrometricslib.pipelines.stacking.post_processing.preview_remake import enhance_target
 
+        if not save:
+            return self._pipelines._run_unsaved(
+                stack, lambda copied, stack: copied.enhancement.run(stack, settings, force=True)
+            )
         target, stack = self._pipelines._owner_of(stack)
         return enhance_target(
             target,

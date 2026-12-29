@@ -27,7 +27,7 @@ import {
  * @returns {number} The score, 0 to 1.
  */
 export function scoreAt(riskMap: TrackingRiskMap, haDeg: number, decDeg: number): number {
-  const { haDeg: has, decDeg: decs, scores } = riskMap;
+  const { ha_deg: has, dec_deg: decs, scores } = riskMap;
   const haStep = has[1] - has[0];
   const decStep = decs[1] - decs[0];
   const x = Math.min(has.length - 1, Math.max(0, (haDeg - has[0]) / haStep));
@@ -49,7 +49,7 @@ export function scoreAt(riskMap: TrackingRiskMap, haDeg: number, decDeg: number)
  * @returns {string} RGBA color string.
  */
 function getRiskColor(risk: number, riskMap: TrackingRiskMap): string {
-  const { cautionScore, highScore } = riskMap;
+  const { caution_score: cautionScore, high_score: highScore } = riskMap;
   if (risk < cautionScore) {
     return `rgba(16, 185, 129, ${0.12 + risk * 0.15})`;
   }
@@ -145,11 +145,11 @@ export class TrackingRiskOverlay implements PlanetariumOverlay {
 
     context.fillStyle = '#bae6fd';
     context.font = 'bold 11px system-ui, sans-serif';
-    const measuredTargets = trackingRisk?.measuredTargetCount ?? 0;
+    const measuredTargets = trackingRisk?.measured_target_count ?? 0;
     const badgeTitle = !trackingRisk
       ? 'Tracking Heatmap (no active telescope and camera)'
       : measuredTargets > 0
-        ? `Tracking Heatmap (${measuredTargets} targets · ${trackingRisk.solveCount ?? 0} solves)`
+        ? `Tracking Heatmap (${measuredTargets} targets · ${trackingRisk.solve_count ?? 0} solves)`
         : 'Mount Tracking Heatmap (Prior)';
     context.fillText(badgeTitle, badgeX + 10, badgeY + 17);
 
@@ -158,12 +158,12 @@ export class TrackingRiskOverlay implements PlanetariumOverlay {
       context.fillStyle = 'rgba(16, 185, 129, 0.85)';
       context.fillRect(badgeX + 10, badgeY + 28, 10, 10);
       context.fillStyle = '#94a3b8';
-      context.fillText(`≤${trackingRisk.idealRmsArcsec.toFixed(1)}" / Round`, badgeX + 24, badgeY + 37);
+      context.fillText(`≤${trackingRisk.ideal_rms_arcsec.toFixed(1)}" / Round`, badgeX + 24, badgeY + 37);
 
       context.fillStyle = 'rgba(239, 68, 68, 0.85)';
       context.fillRect(badgeX + 145, badgeY + 28, 10, 10);
       context.fillStyle = '#94a3b8';
-      context.fillText(`>${trackingRisk.trailingRmsArcsec.toFixed(1)}" / Trailing`, badgeX + 159, badgeY + 37);
+      context.fillText(`>${trackingRisk.trailing_rms_arcsec.toFixed(1)}" / Trailing`, badgeX + 159, badgeY + 37);
     }
 
     context.restore();

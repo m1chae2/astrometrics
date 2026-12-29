@@ -8,8 +8,8 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 
 /** Make a frame record the backend would send for M 27. */
 const frame = (name: string, camera: string, focalLengthMm: number) => ({
-    path: `/lib/${name}.fits`, name: `${name}.fits`, camera, gain: null, exposureS: 60, filter: 'L',
-    date: '2026-11-04', focalLengthMm,
+    path: `/lib/${name}.fits`, name: `${name}.fits`, camera, gain: null, exposure_s: 60, filter: 'L',
+    date: '2026-11-04', focal_length_mm: focalLengthMm,
 });
 
 // M 27: the Nikon shot 3 frames at 300 mm and 5 at 405 mm; the ZWO shot 2 at 405 mm.

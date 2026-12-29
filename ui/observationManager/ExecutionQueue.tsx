@@ -81,11 +81,11 @@ function queueTimeText(
         const asOfTime = formatAsOfTime(readAt);
         return asOfTime ? `as of ${asOfTime}` : null;
     }
-    if (session?.nightEndsAt) {
-        const doneAt = new Date(session.nightEndsAt);
+    if (session?.night_ends_at) {
+        const doneAt = new Date(session.night_ends_at);
         return `Done about ${doneAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
     }
-    return session?.nightLeftS ? `${formatTotalTime(session.nightLeftS)} planned` : null;
+    return session?.night_left_s ? `${formatTotalTime(session.night_left_s)} planned` : null;
 }
 
 /**
@@ -113,17 +113,17 @@ export const ExecutionQueue: React.FC<Props> = ({
     const can = session?.can ?? { start: false, pause: false, skip: false, stop: true, park: true };
     const timeText = queueTimeText(observations, readAt, session);
     /** While a session runs or is paused, tonight's order and exposures cannot change. */
-    const isLocked = !!session?.controlsLocked;
+    const isLocked = !!session?.controls_locked;
     /** The target shown when Next target was pressed, so a late confirm cannot end another one. */
     const [skipTargetId, setSkipTargetId] = useState<string | null>(null);
     const darks = tonight?.night_darks ?? [];
     /** What the session does with the darks: it names them "Darks". */
     let darkState: 'waiting' | 'taking' | null = null;
-    const isDarks = session?.targetName === 'Darks';
+    const isDarks = session?.target_name === 'Darks';
     // Named with nothing going on, the darks were not taken.
     if (isDarks && session.state !== 'idle') darkState = session.state === 'paused' ? 'waiting' : 'taking';
     /** The id of the card under way, if any. None while the dark frames are taken. */
-    const liveId = darkState ? undefined : liveCardId(observations, tonight?.night_events, session?.targetId);
+    const liveId = darkState ? undefined : liveCardId(observations, tonight?.night_events, session?.target_id);
     // Takes the plan's order, except while a card is being dragged. A change that was not saved takes
     // it again.
     React.useEffect(() => {
@@ -308,7 +308,7 @@ export const ExecutionQueue: React.FC<Props> = ({
                     >
                         {session?.state === 'pausing' ? 'Pausing after this picture' : 'Pause'}
                     </Button>
-                    <Button size="small" onClick={() => { setSkipTargetId(session?.targetId ?? null); setAsking('skip'); }} disabled={!can.skip}>
+                    <Button size="small" onClick={() => { setSkipTargetId(session?.target_id ?? null); setAsking('skip'); }} disabled={!can.skip}>
                         Next target
                     </Button>
                     <Button variant="danger" size="small" onClick={() => setAsking('stop')} disabled={!can.stop}>
@@ -329,7 +329,7 @@ export const ExecutionQueue: React.FC<Props> = ({
             <ConfirmDialog
                 open={asking === 'skip'}
                 title="Next target"
-                message={`${session?.targetName ?? 'This target'} ends for tonight, and ${session?.nextTargetName ?? 'the next target'} starts.`}
+                message={`${session?.target_name ?? 'This target'} ends for tonight, and ${session?.next_target_name ?? 'the next target'} starts.`}
                 confirmLabel="Next target"
                 cancelLabel="Keep imaging"
                 onConfirm={() => send(() => skipImagingTarget(skipTargetId), 'Could not go to the next target')}
@@ -376,7 +376,7 @@ export const ExecutionQueue: React.FC<Props> = ({
                                 target={item.target_id}
                                 step={before.get(item.id)!.setup!.state !== 'running' ? null
                                     : session?.state === 'paused' ? 'Paused'
-                                        : session?.stepLabel ?? before.get(item.id)!.setup!.step}
+                                        : session?.step_label ?? before.get(item.id)!.setup!.step}
                             />
                         )}
                         <ImagingCard

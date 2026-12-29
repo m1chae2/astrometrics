@@ -144,7 +144,7 @@ class TestAnalysisFailures:
 
         result = orchestrator.get_analysis_results("FailedTarget")
 
-        assert result == {"status": "failed", "jobId": "job9", "error": "Plate solve failed"}
+        assert result == {"status": "failed", "job_id": "job9", "error": "Plate solve failed"}
 
 
 class TestResultSurvivesRestart:
@@ -177,10 +177,10 @@ class TestResultSurvivesRestart:
         job_service = self._make_job_service(tmp_path)
         summary = {
             "status": "finished",
-            "totalImages": 12,
-            "rejectedCount": 7,
-            "rejectedFiles": ["/lib/a.fits"],
-            "variableCandidates": [{"starId": 3, "score": 1.5}],
+            "total_images": 12,
+            "rejected_count": 7,
+            "rejected_files": ["/lib/a.fits"],
+            "variable_candidates": [{"star_id": 3, "score": 1.5}],
         }
         first = self._make_orchestrator_with(job_service)
         job = job_service.create_job(target_id="M 31", job_type="analysis", log_file=None)
@@ -199,7 +199,7 @@ class TestResultSurvivesRestart:
 
         result = self._make_orchestrator_with(job_service).get_analysis_results("M 31")
 
-        assert result == {"status": "finished", "jobId": job.id}
+        assert result == {"status": "finished", "job_id": job.id}
 
 
 def _target_with_a_stack(folder: Path, target_id: str = "M 31") -> Target:
@@ -557,7 +557,7 @@ class TestChosenStages:
 
         pipelines.spectroscopy.run.assert_called_once_with(target.stacks[1])
         pipelines.astrometry.run.assert_not_called()
-        assert result["stagesRun"] == ["spectroscopy"]
+        assert result["stages_run"] == ["spectroscopy"]
         assert result["message"] == "Spectroscopy"
         orchestrator._job_service.update_job.assert_any_call("job1", status_message=result["message"])
 
@@ -574,9 +574,9 @@ class TestChosenStages:
 
         for pipeline in vars(pipelines).values():
             pipeline.run.assert_not_called()
-        assert result["stagesRun"] == []
-        assert set(result["stagesSkipped"]) == {"astrometry", "photometry", "spectroscopy"}
-        assert all(reason.startswith("needs a stack") for reason in result["stagesSkipped"].values())
+        assert result["stages_run"] == []
+        assert set(result["stages_skipped"]) == {"astrometry", "photometry", "spectroscopy"}
+        assert all(reason.startswith("needs a stack") for reason in result["stages_skipped"].values())
 
     def test_skipped_stages_are_reported_with_their_reasons(self, tmp_path: Path) -> None:
         """Verify the job message and result name each skipped stage.
@@ -593,9 +593,9 @@ class TestChosenStages:
 
         result = orchestrator._run_chosen_stages("job1", "SkippedTarget", "L", ["photometry"])
 
-        assert result["stagesSkipped"] == {"photometry": reason}
+        assert result["stages_skipped"] == {"photometry": reason}
         assert result["message"] == "Photometry (skipped: needs astrometry)"
-        assert result["stagesRun"] == []
+        assert result["stages_run"] == []
 
     def test_the_worker_routes_chosen_stages_to_the_library_call(self, tmp_path: Path) -> None:
         """Verify `_start_analysis_task` takes the `stages` path when given."""
@@ -692,7 +692,7 @@ class TestPhotometryReply:
 
         reply = orchestrator._run_photometry_analysis("job-1", "M 31")
 
-        assert reply == {"status": "finished", "framesProcessed": 4, "rejectedFiles": ["/lib/a.fits"]}
+        assert reply == {"status": "finished", "frames_processed": 4, "rejected_files": ["/lib/a.fits"]}
 
     @pytest.mark.parametrize(
         ("reason", "level"),

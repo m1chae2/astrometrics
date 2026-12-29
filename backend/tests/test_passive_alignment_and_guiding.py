@@ -219,7 +219,7 @@ def test_telescope_service_prioritizes_driver_target_name() -> None:
         altitude_deg=None,
         azimuth_deg=None,
         last_alignment_at=None,
-        model_dump=lambda **_: {"ra": "00 42 44", "dec": "+41 16 09", "targetName": "IC 1396"},
+        model_dump=lambda **_: {"ra": "00 42 44", "dec": "+41 16 09", "target_name": "IC 1396"},
     )
     wayfinder_mock.observatory.get_status.return_value.imaging = SimpleNamespace(
         camera_status="Idle", current_filter="L", focuser_position=0, camera_temperature="-"
@@ -233,7 +233,7 @@ def test_telescope_service_prioritizes_driver_target_name() -> None:
     )
 
     status = service.get_status()
-    assert status.get("targetName") == "IC 1396"
+    assert status.get("target_name") == "IC 1396"
     # TargetService coordinate matching should not even be called
     target_service_mock.get_targets.assert_not_called()
 

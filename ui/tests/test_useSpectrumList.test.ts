@@ -35,25 +35,21 @@ describe('useSpectrumList Filtering Suite', () => {
         const mockStars: Spectrum[] = [
             {
                 id: 'star-1',
-                label: 'Star 1 (Spectra Only)',
-                hasSpectra: true,
-                hasPhotometry: false,
+                has_spectra: true,
+                has_photometry: false,
             },
             {
                 id: 'star-2',
-                label: 'Star 2 (Photometry Only)',
                 has_spectra: false,
                 has_photometry: true,
                 photometry: { timestamps: ['2026-01-01'], magnitudes: [12.5], fluxes: [100.0] },
             },
             {
                 id: 'star-3',
-                label: 'Star 3 (Neither Flag but has spectroscopy data)',
-                spectroscopy: { wavelengthsAngstrom: [5000, 5010], intensities: [1.0, 0.9] },
+                spectroscopy: { wavelengths_angstrom: [5000, 5010], intensities: [1.0, 0.9] },
             },
             {
                 id: 'star-4',
-                label: 'Star 4 (No Data)',
             },
         ];
 
@@ -68,10 +64,10 @@ describe('useSpectrumList Filtering Suite', () => {
 
         expect(result.current.items).toHaveLength(4);
         const byId = Object.fromEntries(result.current.items.map((i) => [i.id, i]));
-        expect(byId['star-1']).toMatchObject({ hasSpectra: true, hasPhotometry: false });
-        expect(byId['star-2']).toMatchObject({ hasSpectra: false, hasPhotometry: true });
-        expect(byId['star-3']).toMatchObject({ hasSpectra: true, hasPhotometry: false });
-        expect(byId['star-4']).toMatchObject({ hasSpectra: false, hasPhotometry: false });
+        expect(byId['star-1']).toMatchObject({ has_spectra: true, has_photometry: false });
+        expect(byId['star-2']).toMatchObject({ has_spectra: false, has_photometry: true });
+        expect(byId['star-3']).toMatchObject({ has_spectra: true, has_photometry: false });
+        expect(byId['star-4']).toMatchObject({ has_spectra: false, has_photometry: false });
     });
 
     /**
@@ -81,8 +77,8 @@ describe('useSpectrumList Filtering Suite', () => {
     it('carries magnitude, catalog verdict and spectral type on each row', () => {
         vi.mocked(useAstronomyListQuery).mockReturnValue({
             data: [
-                { id: 'Albireo', name: 'Albireo', ra: 292.68, dec: 27.96, magnitude: 3.08, hasCatalogMagnitude: true, spectralType: 'K3II+B9.5V' },
-                { id: 'HD 1', name: 'HD 1', ra: 1, dec: 2, magnitude: 0, hasCatalogMagnitude: false, spectralType: 'Unknown' },
+                { id: 'Albireo', name: 'Albireo', ra: 292.68, dec: 27.96, magnitude: 3.08, has_catalog_magnitude: true, spectral_type: 'K3II+B9.5V' },
+                { id: 'HD 1', name: 'HD 1', ra: 1, dec: 2, magnitude: 0, has_catalog_magnitude: false, spectral_type: 'Unknown' },
             ] as Spectrum[],
             isLoading: false,
             error: null,
@@ -92,9 +88,9 @@ describe('useSpectrumList Filtering Suite', () => {
         const { result } = renderHook(() => useSpectrumList());
 
         const byId = Object.fromEntries(result.current.items.map((i) => [i.id, i]));
-        expect(byId['Albireo']).toMatchObject({ magnitude: 3.08, hasCatalogMagnitude: true, spectralType: 'K3II+B9.5V' });
-        expect(byId['HD 1'].hasCatalogMagnitude).toBe(false);
-        expect(byId['HD 1'].spectralType).toBeUndefined();
+        expect(byId['Albireo']).toMatchObject({ magnitude: 3.08, has_catalog_magnitude: true, spectral_type: 'K3II+B9.5V' });
+        expect(byId['HD 1'].has_catalog_magnitude).toBe(false);
+        expect(byId['HD 1'].spectral_type).toBeUndefined();
     });
 
     /**
@@ -107,7 +103,6 @@ describe('useSpectrumList Filtering Suite', () => {
          */
         const manyStars: Spectrum[] = Array.from({ length: 150 }, (_, i) => ({
             id: `hd-${i}`,
-            label: `HD ${i}`,
             name: `HD ${i}`,
         }));
 
@@ -176,7 +171,6 @@ describe('useSpectrumList Filtering Suite', () => {
          */
         const manyStars: Spectrum[] = Array.from({ length: 100 }, (_, i) => ({
             id: `star-${i}`,
-            label: `Star ${i}`,
         }));
 
         vi.mocked(useAstronomyListQuery).mockReturnValue({
@@ -342,10 +336,10 @@ describe('useSpectrumList coordinates', () => {
     it('converts text coordinates to degrees and keeps numeric ones', () => {
         vi.mocked(useAstronomyListQuery).mockReturnValue({
             data: [
-                { id: 'M 27', label: 'M 27', ra: '19 59 36.36', dec: '22 43 16.31' },
-                { id: 'num', label: 'num', ra: 299.9, dec: -12.5 },
-                { id: 'none', label: 'none' },
-                { id: 'south', label: 'south', ra: '05 00 00', dec: '-05 30 00' },
+                { id: 'M 27', ra: '19 59 36.36', dec: '22 43 16.31' },
+                { id: 'num', ra: 299.9, dec: -12.5 },
+                { id: 'none' },
+                { id: 'south', ra: '05 00 00', dec: '-05 30 00' },
             ] as Spectrum[],
             isLoading: false,
             error: null,

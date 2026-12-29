@@ -21,9 +21,9 @@ vi.mock('../../common/components/IngestFramesModal', () => ({ IngestFramesModal:
 vi.mock('../../common/hooks/useIngestionManager', () => ({ useIngestionManager: () => ({ isActive: false }) }));
 vi.mock('../IndiStatusPanel', () => ({ IndiStatusPanel: () => <div>Devices</div> }));
 vi.mock('../../common/hooks/useTelescopeStatus', () => ({
-    useTelescopeStatus: () => ({ trackingStatus: 'Idle', telemetry: { alignmentAttempts: [], guidingHistory: [] } }),
+    useTelescopeStatus: () => ({ tracking_status: 'Idle', telemetry: { alignment_attempts: [], guiding_history: [] } }),
 }));
-const app = vi.hoisted(() => ({ session: null as { controlsLocked: boolean } | null }));
+const app = vi.hoisted(() => ({ session: null as { controls_locked: boolean } | null }));
 vi.mock('../../common/context/AstrometricsContext', () => ({
     useAstrometrics: () => ({ connected: true, activeJobs: [], session: app.session }),
     useOptionalAstrometrics: () => undefined,
@@ -46,7 +46,7 @@ vi.mock('../panels/GuidingStatusPanel', () => ({
 vi.mock('../../common/hooks/useEquipmentConfiguration', () => ({
     useEquipmentConfiguration: () => ({
         configuration: null,
-        availableCameras: [{ name: 'ZWO ASI533MM Pro', pixelSizeUm: 3.76, sensorWidthPx: 3008, sensorHeightPx: 3008 }],
+        availableCameras: [{ name: 'ZWO ASI533MM Pro', pixel_size_um: 3.76, sensor_width_px: 3008, sensor_height_px: 3008 }],
         loading: false, error: null, reload: () => undefined, setActiveCamera: () => undefined,
     }),
 }));
@@ -227,7 +227,7 @@ describe('ObservatoryManager layout', () => {
 
     /** While a session runs or is paused, only Park and STOP command the mount. */
     it('leaves only Park and STOP on while a session locks the controls', async () => {
-        app.session = { controlsLocked: true };
+        app.session = { controls_locked: true };
         renderDisplay();
         const off = (name: string) => (screen.getByRole('button', { name }) as HTMLButtonElement).disabled;
         expect(off('Park')).toBe(false);

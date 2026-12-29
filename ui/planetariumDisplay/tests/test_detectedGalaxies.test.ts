@@ -23,9 +23,9 @@ import type { ProjectionContext } from '../layers/overlayTypes';
  */
 function detected(changes: Partial<DetectedFieldObject> = {}): DetectedFieldObject {
   return {
-    name: 'NGC 7335', simbadId: 'NGC  7335', kind: 'galaxy', ra: 10, dec: 20,
-    majorAxisArcmin: 4, minorAxisArcmin: 2, positionAngleDeg: 90, shapeAssumed: false,
-    members: [], seenIn: ['NGC 7331'], ...changes,
+    name: 'NGC 7335', simbad_id: 'NGC  7335', kind: 'galaxy', ra: 10, dec: 20,
+    major_axis_arcmin: 4, minor_axis_arcmin: 2, position_angle_deg: 90, shape_assumed: false,
+    members: [], seen_in: ['NGC 7331'], ...changes,
   };
 }
 
@@ -74,11 +74,11 @@ describe('detected galaxy markers', () => {
   /** Only galaxies are drawn: a group's members are galaxies of their own, and a nebula is not one. */
   it('keeps galaxies and leaves out nebulae and groups', () => {
     const markers = detectedGalaxyMarkers(
-      [detected(), detected({ name: 'M 57', simbadId: 'M  57', kind: 'nebula' }), detected({ name: 'Quintet', simbadId: 'Q', kind: 'group' })],
+      [detected(), detected({ name: 'M 57', simbad_id: 'M  57', kind: 'nebula' }), detected({ name: 'Quintet', simbad_id: 'Q', kind: 'group' })],
       [],
     );
 
-    expect(markers.map((marker) => marker.commonName)).toEqual(['NGC 7335']);
+    expect(markers.map((marker) => marker.common_name)).toEqual(['NGC 7335']);
     expect(markers[0].id).toBe(`${DETECTED_GALAXY_ID_PREFIX}NGC  7335`);
   });
 
@@ -96,10 +96,10 @@ describe('detected galaxy markers', () => {
   /** The catalog shape reaches the marker as axes and angle; an assumed shape is a circle. */
   it('passes the axes and angle, and drops them when the shape was assumed', () => {
     const [shaped] = detectedGalaxyMarkers([detected()], []);
-    const [circle] = detectedGalaxyMarkers([detected({ shapeAssumed: true })], []);
+    const [circle] = detectedGalaxyMarkers([detected({ shape_assumed: true })], []);
 
-    expect([shaped.majorAxisArcmin, shaped.minorAxisArcmin, shaped.positionAngleDeg]).toEqual([4, 2, 90]);
-    expect([circle.majorAxisArcmin, circle.minorAxisArcmin, circle.positionAngleDeg]).toEqual([4, null, null]);
+    expect([shaped.major_axis_arcmin, shaped.minor_axis_arcmin, shaped.position_angle_deg]).toEqual([4, 2, 90]);
+    expect([circle.major_axis_arcmin, circle.minor_axis_arcmin, circle.position_angle_deg]).toEqual([4, null, null]);
   });
 });
 
@@ -149,7 +149,7 @@ describe('drawing detected galaxies', () => {
 
   /** A galaxy too small to see is drawn at the smallest marker size, keeping its shape ratio. */
   it('draws a small galaxy at the smallest size, keeping its shape', () => {
-    const [galaxy] = detectedGalaxyMarkers([detected({ majorAxisArcmin: 1, minorAxisArcmin: 0.5 })], []);
+    const [galaxy] = detectedGalaxyMarkers([detected({ major_axis_arcmin: 1, minor_axis_arcmin: 0.5 })], []);
 
     const { ellipse } = drawGalaxies([galaxy], 100, 4);
 
@@ -161,7 +161,7 @@ describe('drawing detected galaxies', () => {
 
   /** Names show from the closer view only, unless the true outline is large enough on screen. */
   it('names a grown galaxy only in the closer view, and a large outline at any zoom', () => {
-    const small = detectedGalaxyMarkers([detected({ majorAxisArcmin: 1, minorAxisArcmin: 0.5 })], [])[0];
+    const small = detectedGalaxyMarkers([detected({ major_axis_arcmin: 1, minor_axis_arcmin: 0.5 })], [])[0];
     const large = detectedGalaxyMarkers([detected()], [])[0];
     const farSmall = drawGalaxies([small], 100, 4).overlay;
     const nearSmall = drawGalaxies([small], 100, DETECTED_GALAXY_LABEL_MAX_FOV_DEG).overlay;
@@ -186,20 +186,20 @@ describe('drawing detected galaxies', () => {
 describe('library targets that are detected galaxies', () => {
   /** Such a target gets the galaxy's real shape (and keeps its id, so it stays clickable). */
   it('gives the target the galaxy shape and keeps its id', () => {
-    const target: PlanetariumTarget = { id: 'NGC 7331', ra: 10.01, dec: 20.01, majorAxisArcmin: 10 };
+    const target: PlanetariumTarget = { id: 'NGC 7331', ra: 10.01, dec: 20.01, major_axis_arcmin: 10 };
     const other: PlanetariumTarget = { id: 'M 13', ra: 200, dec: 36 };
 
     const [shaped, untouched] = withDetectedGalaxyShapes([target, other], [detected()]);
 
     expect(shaped.id).toBe('NGC 7331');
-    expect([shaped.majorAxisArcmin, shaped.minorAxisArcmin, shaped.positionAngleDeg]).toEqual([4, 2, 90]);
+    expect([shaped.major_axis_arcmin, shaped.minor_axis_arcmin, shaped.position_angle_deg]).toEqual([4, 2, 90]);
     expect(untouched).toBe(other);
   });
 
   /** The library's own shape wins, so every screen draws the target the same way. */
   it('keeps the shape the target already has', () => {
     const target: PlanetariumTarget = {
-      id: 'NGC 7331', ra: 10, dec: 20, majorAxisArcmin: 9.27, minorAxisArcmin: 3.76, positionAngleDeg: 170,
+      id: 'NGC 7331', ra: 10, dec: 20, major_axis_arcmin: 9.27, minor_axis_arcmin: 3.76, position_angle_deg: 170,
     };
 
     expect(withDetectedGalaxyShapes([target], [detected()])[0]).toBe(target);
@@ -209,22 +209,22 @@ describe('library targets that are detected galaxies', () => {
   it('leaves the target alone when the galaxy shape was assumed', () => {
     const target: PlanetariumTarget = { id: 'NGC 7335', ra: 10, dec: 20 };
 
-    expect(withDetectedGalaxyShapes([target], [detected({ shapeAssumed: true })])[0]).toBe(target);
+    expect(withDetectedGalaxyShapes([target], [detected({ shape_assumed: true })])[0]).toBe(target);
   });
 });
 
 describe('what the map draws with the Galaxies chip off', () => {
   /** The target keeps its real ellipse chip on or off; galaxies that are not targets show only chip on. */
   it('shapes the target but hides the other galaxies until the chip is on', () => {
-    const target: PlanetariumTarget = { id: 'NGC 7331', ra: 10.01, dec: 20.01, majorAxisArcmin: 10 };
-    const objects = [detected(), detected({ name: 'NGC 7335', simbadId: 'NGC 7335', ra: 50, dec: 10 })];
+    const target: PlanetariumTarget = { id: 'NGC 7331', ra: 10.01, dec: 20.01, major_axis_arcmin: 10 };
+    const objects = [detected(), detected({ name: 'NGC 7335', simbad_id: 'NGC 7335', ra: 50, dec: 10 })];
 
     const off = detectedGalaxyLayers(objects, [target], [target], false);
     const on = detectedGalaxyLayers(objects, [target], [target], true);
 
-    expect(off.mapTargets[0].positionAngleDeg).toBe(90);
+    expect(off.mapTargets[0].position_angle_deg).toBe(90);
     expect(off.detectedGalaxies).toHaveLength(0);
-    expect(on.mapTargets[0].positionAngleDeg).toBe(90);
-    expect(on.detectedGalaxies.map((galaxy) => galaxy.commonName)).toEqual(['NGC 7335']);
+    expect(on.mapTargets[0].position_angle_deg).toBe(90);
+    expect(on.detectedGalaxies.map((galaxy) => galaxy.common_name)).toEqual(['NGC 7335']);
   });
 });

@@ -239,7 +239,7 @@ export const CalibrationLibraryPanel: React.FC<CalibrationLibraryPanelProps> = (
             />
         );
     } else {
-        let noise: React.ReactNode = <NoiseTable settings={selectedProfile?.sensorNoise ?? []} />;
+        let noise: React.ReactNode = <NoiseTable settings={selectedProfile?.sensor_noise ?? []} />;
         if (camerasLoading) noise = <QualityPanelState state="loading" loadingShape="rows" subject="camera noise" />;
         else if (camerasError) noise = <QualityPanelState state="error" subject="camera noise" onRetry={onReloadCameras} />;
         body = (

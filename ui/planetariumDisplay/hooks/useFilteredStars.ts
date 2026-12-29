@@ -65,14 +65,14 @@ export const useFilteredStars = (
       id: row.id,
       value: row.id,
       label: formatStarListLabel(row.name || row.id),
-      subtitle: formatClassSubtitle(row.spectralType, row.classProbability, row.emission),
-      hasSpectra: row.hasSpectra,
-      hasPhotometry: row.hasPhotometry,
+      subtitle: formatClassSubtitle(row.spectral_type, row.class_probability, row.emission),
+      has_spectra: row.has_spectra,
+      has_photometry: row.has_photometry,
       ra: row.ra ?? undefined,
       dec: row.dec ?? undefined,
       magnitude: row.magnitude ?? undefined,
-      hasCatalogMagnitude: row.hasCatalogMagnitude,
-      spectralType: row.spectralType || undefined,
+      has_catalog_magnitude: row.has_catalog_magnitude,
+      spectral_type: row.spectral_type || undefined,
     }));
   }, [rows, filterText]);
 
@@ -84,13 +84,13 @@ export const useFilteredStars = (
         ra: row.ra as number,
         dec: row.dec as number,
         name: row.name || row.id,
-        spectralType: row.spectralType || undefined,
+        spectral_type: row.spectral_type || undefined,
         magnitude: row.magnitude ?? undefined,
-        hasCatalogMagnitude: row.hasCatalogMagnitude,
-        hasSpectra: !!row.hasSpectra,
-        hasPhotometry: !!row.hasPhotometry,
+        has_catalog_magnitude: row.has_catalog_magnitude,
+        has_spectra: !!row.has_spectra,
+        has_photometry: !!row.has_photometry,
         type: 'star',
-        colorClass: starColorClass({ ownSpectralType: row.spectralType }),
+        colorClass: starColorClass({ ownSpectralType: row.spectral_type }),
       }));
     // A short list is drawn whole at any zoom, so none of its few stars is missed.
     return drawn.length <= ALWAYS_SHOW_FILTERED_MAX_STARS

@@ -20,7 +20,7 @@ class _LoopStartingTelescopeService:
         Returns
         -------
         status : `dict`
-            A status with a ``"connectionStatus"`` entry.
+            A status with a ``"connection_status"`` entry.
         """
 
         async def _read() -> str:
@@ -34,7 +34,7 @@ class _LoopStartingTelescopeService:
             await asyncio.sleep(0)
             return "Connected"
 
-        return {"connectionStatus": asyncio.run(_read())}
+        return {"connection_status": asyncio.run(_read())}
 
 
 def test_check_health_runs_the_status_read_off_the_event_loop() -> None:

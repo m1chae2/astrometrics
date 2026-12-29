@@ -51,7 +51,7 @@ export const PlanetariumContextMenu: React.FC<Props> = ({ source, x, y, observer
   // The app never commands the mount while another program is in control (or while that is unknown),
   // or while a session runs or is paused.
   const availability = useCommandAvailability();
-  const isSessionRunning = !!useOptionalAstrometrics()?.session?.controlsLocked;
+  const isSessionRunning = !!useOptionalAstrometrics()?.session?.controls_locked;
   // The height is that of this moment, also when the map shows another time: a slew happens now.
   const altitude = observerLocation
     ? getAltAz(source.ra, source.dec, calculateLST(new Date(), 0, observerLocation.longitude), observerLocation.latitude).alt

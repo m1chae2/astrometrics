@@ -19,10 +19,10 @@ import {
 } from '../../common/services/observatoryService';
 
 const CHOICES = {
-  defaultId: 'zwo',
+  default_id: 'zwo',
   configurations: [
-    { id: 'zwo', name: 'ASI533 on Apertura', camera: 'ZWO ASI 533MM Pro', telescope: 'Apertura 75Q', focalLengthMm: 405 },
-    { id: 'nikon', name: 'D5300 on Nikkor', camera: 'Nikon D5300', telescope: 'Nikkor 300mm', focalLengthMm: 300 },
+    { id: 'zwo', name: 'ASI533 on Apertura', camera: 'ZWO ASI 533MM Pro', telescope: 'Apertura 75Q', focal_length_mm: 405 },
+    { id: 'nikon', name: 'D5300 on Nikkor', camera: 'Nikon D5300', telescope: 'Nikkor 300mm', focal_length_mm: 300 },
   ],
 };
 

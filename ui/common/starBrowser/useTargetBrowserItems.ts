@@ -46,14 +46,14 @@ export const useTargetBrowserItems = () => {
             const availability = targetDataAvailability[name];
             const subtitle = isAvailabilityLoading
                 ? '\u00a0'
-                : `${availability?.starCount ?? 0} star${(availability?.starCount ?? 0) === 1 ? '' : 's'}`;
+                : `${availability?.star_count ?? 0} star${(availability?.star_count ?? 0) === 1 ? '' : 's'}`;
             return {
                 id: name,
                 value: name,
                 label: name,
                 subtitle,
-                hasSpectra: !!availability?.hasSpectra,
-                hasPhotometry: !!availability?.hasPhotometry,
+                has_spectra: !!availability?.has_spectra,
+                has_photometry: !!availability?.has_photometry,
             };
         });
     }, [targets, targetDataAvailability, isAvailabilityLoading, filterText]);

@@ -68,11 +68,11 @@ def test_the_overlay_comes_from_the_library_with_camel_case_keys(tmp_path: Path)
             "name": "HD 1",
             "x": 10.0,
             "y": 20.0,
-            "spectralType": "K2",
-            "isCatalogIdentified": True,
-            "referenceWidth": 60,
-            "referenceHeight": 40,
-            "radiusPx": 2.5,
+            "spectral_type": "K2",
+            "is_catalog_identified": True,
+            "reference_width": 60,
+            "reference_height": 40,
+            "radius_px": 2.5,
         }
     ]
 

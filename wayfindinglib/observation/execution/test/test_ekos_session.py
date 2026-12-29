@@ -3054,7 +3054,7 @@ def test_a_start_near_the_sun_asks_once_for_both_leaves(rig: Rig, monkeypatch: p
         rig.observatory.start(tonight)
 
     assert str(refusal.value) == schedule_run.NEAR_THE_SUN
-    assert refusal.value.details == {"daylight": True, "solarFilter": True, "nearSun": ["M 106", "M 57"]}
+    assert refusal.value.details == {"daylight": True, "solar_filter": True, "near_sun": ["M 106", "M 57"]}
     assert rig.ekos.files == {}
 
 

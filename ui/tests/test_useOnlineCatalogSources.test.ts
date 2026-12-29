@@ -24,13 +24,13 @@ import {
 
 const mockedCallBackend = vi.mocked(callBackend);
 
-const star = (id: string) => ({ id, ra: 10, dec: 10, name: id, hasSpectra: false, hasPhotometry: false, type: 'star' });
+const star = (id: string) => ({ id, ra: 10, dec: 10, name: id, has_spectra: false, has_photometry: false, type: 'star' });
 
 /** Wraps stars the way the backend replies. */
 const reply = (sources: ReturnType<typeof star>[], starsTruncated: boolean, failedCatalogs: string[] = []) => ({
   sources,
-  starsTruncated,
-  failedCatalogs,
+  stars_truncated: starsTruncated,
+  failed_catalogs: failedCatalogs,
 });
 
 /** A reply the backend did not cut short. */

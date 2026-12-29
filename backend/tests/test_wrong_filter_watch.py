@@ -97,7 +97,7 @@ def test_both_alerts_are_published_together() -> None:
     """The poll sends lost guiding and the wrong filter in one list."""
     state = AstrometricsService(socket_manager=None)
     service = TelescopeService(wayfinder=MagicMock(), astrometrics_service=state)
-    service.get_status = MagicMock(return_value={"connectionStatus": "Connected"})
+    service.get_status = MagicMock(return_value={"connection_status": "Connected"})
     service._guiding_watch = MagicMock()
     service._guiding_watch.alerts.return_value = [{"id": "g", "kind": "guiding_lost"}]
     night = Night()

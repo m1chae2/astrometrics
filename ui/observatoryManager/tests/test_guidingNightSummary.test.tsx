@@ -21,7 +21,7 @@ vi.mock('../../common/components/plotting/ScatterPlot', () => ({ ScatterPlot: ()
 import { GuidingTrendsPlot } from '../panels/GuidingStatusPanel';
 import { ObservatoryNightContext, liveOnlyReasonForNight, LIVE_NIGHT_VALUE_OBJECT } from '../ObservatoryNightContext';
 
-const liveSample = { time: 1, dra: 0.1, ddec: 0.2, snr: 30, rmsRa: 0.3, rmsDec: 0.3, pulseRa: 0, pulseDec: 0 };
+const liveSample = { time: 1, dra: 0.1, ddec: 0.2, snr: 30, rms_ra: 0.3, rms_dec: 0.3, pulse_ra: 0, pulse_dec: 0 };
 
 /**
  * Renders the panel for Live or for one night.
@@ -68,10 +68,10 @@ describe('Guiding Trends for a chosen night', () => {
     /** A night is read by id and drawn as bars in place of the plot, the worst run picked. */
     it('charts the chosen night and picks the worst run', async () => {
         const run = (id: string, at: string, total: number, level: string, extra = {}) => ({
-            id, started_at: at, ended_at: null, guidingRmsTotal: total, guidingLevel: level, written_by_ekos: true, ...extra,
+            id, started_at: at, ended_at: null, guiding_rms_total: total, guiding_level: level, written_by_ekos: true, ...extra,
         });
         answerWith({
-            guidingRmsTotal: 1.77, guidingLimitArcsec: 1.91, guiding_lost_fraction: 0.002,
+            guiding_rms_total: 1.77, guiding_limit_arcsec: 1.91, guiding_lost_fraction: 0.002,
             guiding_runs: [
                 run('a', '2026-11-05T02:00:00Z', 1.2, 'good', { target_id: 'M_27' }),
                 run('b', '2026-11-05T03:00:00Z', 2.4, 'high', { altitude_deg: 55.4, pier_side: 'East' }),
@@ -94,7 +94,7 @@ describe('Guiding Trends for a chosen night', () => {
     /** A backend that sends no totals: the runs show, and nothing is set against the limit. */
     it('draws no limit and no comparison without the totals', async () => {
         answerWith({
-            guiding_rms_arcsec: 0.9, guidingLimitArcsec: 1.91,
+            guiding_rms_arcsec: 0.9, guiding_limit_arcsec: 1.91,
             guiding_runs: [{ id: 'a', started_at: '2026-11-05T02:00:00Z', guiding_rms_arcsec: 0.9, written_by_ekos: true }],
         });
         const { container } = renderPanel('2026-11-04');
@@ -122,8 +122,8 @@ describe('Guiding Trends for a chosen night', () => {
             }
             if (method === 'performance:get') {
                 return Promise.resolve({
-                    night: '2026-11-04', guidingRmsTotal: 0.7,
-                    guiding_runs: [{ id: 'a', started_at: '2026-11-05T02:00:00Z', guidingRmsTotal: 0.7 }],
+                    night: '2026-11-04', guiding_rms_total: 0.7,
+                    guiding_runs: [{ id: 'a', started_at: '2026-11-05T02:00:00Z', guiding_rms_total: 0.7 }],
                 });
             }
             return Promise.resolve(null);

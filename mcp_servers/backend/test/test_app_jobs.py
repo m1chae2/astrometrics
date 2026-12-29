@@ -80,7 +80,7 @@ async def test_stack_starts_the_stack_buttons_job_with_the_frame_choice(
 ) -> None:
     """The frame choice goes to ``processing:stack``; left-out ones do not."""
     requests = fake_backend(
-        monkeypatch, {"processing:stack": {"status": "started", "jobId": "job-7", "logFile": "/logs/x.log"}}
+        monkeypatch, {"processing:stack": {"status": "started", "job_id": "job-7", "log_file": "/logs/x.log"}}
     )
 
     reply = await app_jobs.tool_processing_stacking_run(
@@ -95,14 +95,14 @@ async def test_stack_starts_the_stack_buttons_job_with_the_frame_choice(
             "id": "mcp-proxy",
         }
     ]
-    assert reply["jobId"] == "job-7"
+    assert reply["job_id"] == "job-7"
     assert "jobs_get" in reply["follow"]
 
 
 @pytest.mark.anyio
 async def test_stack_sends_exact_frames_as_the_buttons_frame_list(monkeypatch: pytest.MonkeyPatch) -> None:
     """``frames`` becomes ``image_files``, the Stack button's frame list."""
-    requests = fake_backend(monkeypatch, {"processing:stack": {"status": "started", "jobId": "job-8"}})
+    requests = fake_backend(monkeypatch, {"processing:stack": {"status": "started", "job_id": "job-8"}})
 
     await app_jobs.tool_processing_stacking_run(
         "M 13", frames=["/lights/a.fits", "/lights/b.fits"], force=True
@@ -120,7 +120,7 @@ async def test_astrometry_run_passes_force_to_the_analysis_job(monkeypatch: pyte
     """``force`` reaches the analysis job; left out, it is not sent."""
     requests = fake_backend(
         monkeypatch,
-        {"analysis:analyze_image": {"status": "started", "jobId": "job-9", "stages": ["astrometry"]}},
+        {"analysis:analyze_image": {"status": "started", "job_id": "job-9", "stages": ["astrometry"]}},
     )
 
     await app_jobs.tool_processing_astrometry_run("M 13", "/lib/M_13_L.fits", force=True)
@@ -139,7 +139,7 @@ async def test_astrometry_run_passes_force_to_the_analysis_job(monkeypatch: pyte
     }
 
 
-STARTED = {"status": "started", "jobId": "job-12", "logFile": "/logs/analysis.log"}
+STARTED = {"status": "started", "job_id": "job-12", "log_file": "/logs/analysis.log"}
 """The backend's answer when the analysis job starts."""
 
 
@@ -166,7 +166,7 @@ async def test_each_pipeline_tool_starts_the_analysis_job_with_its_one_stage(
         "stages": [stage],
         "stack_path": "/lib/M_13_stack.fits",
     }
-    assert reply["jobId"] == "job-12"
+    assert reply["job_id"] == "job-12"
     assert "jobs_get" in reply["follow"]
 
 
@@ -189,7 +189,7 @@ async def test_a_pipeline_tool_without_a_stack_is_refused_with_the_targets_stack
             "target:get": {
                 "id": "M 27",
                 "stacks": [
-                    {"configurationKey": "ZWO@405mm", "filter": "Luminance", "stackedImage": "/lib/L.fits"}
+                    {"configuration_key": "ZWO@405mm", "filter": "Luminance", "stacked_image": "/lib/L.fits"}
                 ],
             }
         },
@@ -206,13 +206,13 @@ async def test_a_pipeline_tool_passes_an_already_running_answer_through(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The already_running answer reaches the caller with the job's id."""
-    running = {"status": "already_running", "jobId": "job-3", "logFile": "/logs/analysis.log"}
+    running = {"status": "already_running", "job_id": "job-3", "log_file": "/logs/analysis.log"}
     fake_backend(monkeypatch, {"analysis:analyze_image": running})
 
     reply = await app_jobs.tool_processing_astrometry_run("M 13", "/lib/M_13_L.fits")
 
     assert reply["status"] == "already_running"
-    assert reply["jobId"] == "job-3"
+    assert reply["job_id"] == "job-3"
 
 
 @pytest.mark.anyio

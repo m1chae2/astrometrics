@@ -38,7 +38,7 @@ function makeProjection(framingPanels: ProjectionContext['framingPanels'], visib
 const squarePanel = {
   name: 'P1',
   corners: [
-    { raDeg: 10, decDeg: 20 }, { raDeg: 12, decDeg: 20 }, { raDeg: 12, decDeg: 22 }, { raDeg: 10, decDeg: 22 },
+    { ra_deg: 10, dec_deg: 20 }, { ra_deg: 12, dec_deg: 20 }, { ra_deg: 12, dec_deg: 22 }, { ra_deg: 10, dec_deg: 22 },
   ],
 };
 

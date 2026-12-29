@@ -27,7 +27,7 @@ export function describeFrameCopy(
   targetName: string | null | undefined
 ): FrameCopyDisplay | null {
   if (!frameCopy?.active) return null;
-  const name = frameCopy.targetId ?? targetName ?? 'target';
+  const name = frameCopy.target_id ?? targetName ?? 'target';
   // No measured count yet means the files are still copying.
   if (typeof frameCopy.measured !== 'number') {
     return { text: 'Copying frames', description: `Copying new ${name} frames to this computer` };

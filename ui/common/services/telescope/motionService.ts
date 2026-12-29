@@ -11,35 +11,6 @@ import { reportError } from '../../utils/reportError';
 import { emitToast } from '../../utils/emitToast';
 
 /**
- * Initiates a light frame synchronization task from a remote observatory source.
- * @param objectId The identifier of the astronomical target to sync.
- * @return True if sync was successfully initiated.
- */
-export async function syncLightFrames(objectId: string): Promise<boolean> {
-    try {
-        return await callBackend("telescope:sync", { object_id: objectId });
-    } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        reportError(new Error(`Failed to start sync for ${objectId}: ${msg}`), 'backend');
-        throw new Error(`Failed to start sync for ${objectId}: ${msg}`, { cause: err });
-    }
-}
-
-
-/**
- * Checks if a synchronization job is actively running for a target.
- * @param objectId The identifier of the target.
- * @return True if sync is active, false otherwise.
- */
-export async function isSyncing(objectId: string): Promise<boolean> {
-    try {
-        return await callBackend("telescope:is_syncing", { object_id: objectId });
-    } catch {
-        return false;
-    }
-}
-
-/**
  * Sends a slew. One refused near the Sun asks about the solar filter and, on a yes, is sent again.
  * @param method The slew to call.
  * @param params What to slew to.

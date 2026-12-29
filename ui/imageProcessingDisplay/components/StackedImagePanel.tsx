@@ -96,8 +96,8 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
     stacks = [],
     onChooseStack,
 }) => {
-    const path = stack && !stack.isSpectrum ? stack.stackedImage : '';
-    const spectralPath = stack?.isSpectrum ? stack.stackedImage : '';
+    const path = stack && !stack.is_spectrum ? stack.stacked_image : '';
+    const spectralPath = stack?.is_spectrum ? stack.stacked_image : '';
     const finalHeader = useStackHeaderInfo(path, targetId);
     const spectralHeader = useStackHeaderInfo(spectralPath, targetId);
 
@@ -213,7 +213,7 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
                         <PopoverSelect
                             label="Stack to show"
                             options={stackChoiceOptions(stacks)}
-                            selectedId={stack?.stackedImage ?? null}
+                            selectedId={stack?.stacked_image ?? null}
                             onSelect={(id) => { if (id && onChooseStack) onChooseStack(id); }}
                             size="compact"
                         />

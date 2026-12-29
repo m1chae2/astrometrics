@@ -218,17 +218,36 @@ class AstrometricsApp:
         -------
         result : `object`
             The method's result as plain data. A call that runs as a
-            background job answers ``{"status", "jobId", "result"}``.
+            background job is waited for.
+
+        Raises
+        ------
+        ProcessingError
+            If a call that ran as a background job failed.
 
         Notes
         -----
         Raises the same errors as `call`. The backend refuses a path that is
         not a public library call with an `AppRpcError`.
         """
-        return self.call(
+        answer = self.call(
             "library:call",
             {"library": library, "path": path, "args": args or [], "kwargs": kwargs or {}},
         )
+        if not isinstance(answer, dict) or not {"status", "job_id"} <= set(answer):
+            return answer
+        if "result" in answer:
+            return answer["result"]
+        if answer["job_id"] is None:
+            # Work that records no job has nothing to follow.
+            return None
+        self.wait_for_job(answer["job_id"])
+        job = self.call("jobs:query", {"job_id": answer["job_id"], "detail": "full"})["job"]
+        if job["status"] != "completed":
+            from astrometricslib.exceptions import ProcessingError
+
+            raise ProcessingError(job["message"] or f"The job ended as {job['status']}.")
+        return (job["output_metrics"] or {}).get("result")
 
     def wait_for_job(
         self, job_id: str, poll_seconds: float = 2.0, timeout_seconds: float | None = None

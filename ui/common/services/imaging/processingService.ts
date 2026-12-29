@@ -3,7 +3,7 @@
  */
 
 import { callBackend, CancelAnalysisResult, CancelProcessingResult } from '../backendApi';
-import { ProcessStatus, AnalysisResult, ProcessingJob } from '../../types/backendTypes';
+import { AnalysisStart, ProcessStatus, AnalysisResult, ProcessingJob } from '../../types/backendTypes';
 import { formatJobLogLine, toProcessingJob, type JobKind } from './jobRecords';
 
 /**
@@ -114,7 +114,7 @@ export async function analyzeImage(
     type: string = 'photometry',
     stages?: AnalysisStageName[],
     stackPath?: string
-): Promise<AnalysisResult | null> {
+): Promise<AnalysisStart | null> {
     try {
         const result = await callBackend('analysis:analyze_image', {
             target_id: objectId,

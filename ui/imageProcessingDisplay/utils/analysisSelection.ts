@@ -35,7 +35,7 @@ export interface AnalysisSelectionInput {
     /** Whether the chosen stack is a spectrum (its filter is a grating). */
     stackIsSpectrum: boolean;
     /** The stacks of the target: the path of each and whether it is a spectrum. */
-    stacks: ReadonlyArray<{ stackedImage: string; isSpectrum?: boolean }>;
+    stacks: ReadonlyArray<{ stacked_image: string; is_spectrum?: boolean }>;
     /** Paths the user ticked in the file list. */
     checkedFiles: ReadonlySet<string>;
     /** Paths of every file in the current view. */
@@ -106,7 +106,7 @@ export function chooseSource(input: AnalysisSelectionInput, kind: AnalysisFrameK
  */
 function reasonForNoSource(input: AnalysisSelectionInput, kind: AnalysisFrameKind, noSourceReason: string): string {
     const wantSpectrum = kind === 'spectral';
-    const hasStackOfKind = input.stacks.some((stack) => Boolean(stack.isSpectrum) === wantSpectrum);
+    const hasStackOfKind = input.stacks.some((stack) => Boolean(stack.is_spectrum) === wantSpectrum);
     if (input.stackPath && input.stackIsSpectrum !== wantSpectrum && hasStackOfKind) {
         return wantSpectrum ? IMAGE_STACK_CHOSEN_REASON : SPECTRUM_STACK_CHOSEN_REASON;
     }
@@ -126,7 +126,7 @@ export function describeStageAvailability(input: AnalysisSelectionInput): Record
     const canRunAstrometry = chooseSource(input, 'imaging') !== null;
     const hasSpectralSource = chooseSource(input, 'spectral') !== null;
     // Spectroscopy takes its astrometry from an image stack.
-    const hasImagingSource = input.stacks.some((stack) => !stack.isSpectrum);
+    const hasImagingSource = input.stacks.some((stack) => !stack.is_spectrum);
     const imagingState: StageAvailability = canRunAstrometry
         ? { enabled: true, reason: '' }
         : { enabled: false, reason: reasonForNoSource(input, 'imaging', NO_IMAGING_SOURCE_REASON) };

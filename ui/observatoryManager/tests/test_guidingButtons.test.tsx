@@ -17,7 +17,7 @@ vi.mock('../../common/services/backendApi', () => ({
 
 vi.mock('../../common/context/AstrometricsContext', async (importActual) => ({
     ...await importActual<Record<string, unknown>>(),
-    useOptionalAstrometrics: () => ({ telescope: { guidingState: guiding ? 'guiding' : null, guidingStartRefusal: refusal } }),
+    useOptionalAstrometrics: () => ({ telescope: { guiding_state: guiding ? 'guiding' : null, guidingStartRefusal: refusal } }),
 }));
 
 import { useIsGuiding } from '../hooks/useIsGuiding';

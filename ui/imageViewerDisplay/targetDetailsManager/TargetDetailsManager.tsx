@@ -74,12 +74,12 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
     setCamera(stack?.camera ?? '');
     setTelescope(stack?.telescope ?? '');
     setKind(obj.kind ?? null);
-    setKindLink(obj.kindLink ?? null);
+    setKindLink(obj.kind_link ?? null);
     setRa(obj.ra ?? '');
     setDec(obj.dec ?? '');
 
     const idVal = (obj.id ?? obj.ID ?? obj.name ?? selectedTarget ?? '') as string;
-    const commonVal = (obj.common_name ?? obj.commonName ?? obj.common ?? '') as string;
+    const commonVal = (obj.common_name ?? obj.common ?? '') as string;
 
     onCatalogIdChange?.(idVal);
     onCommonNameChange?.(commonVal);
@@ -101,7 +101,7 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
           filterName = 'Light';
         }
 
-        const exp = typeof frame.exposureS === 'number' ? frame.exposureS : parseFloat(String(frame.exposureS));
+        const exp = typeof frame.exposure_s === 'number' ? frame.exposure_s : parseFloat(String(frame.exposure_s));
         if (!isNaN(exp) && exp > 0) {
           const roundedExp = Math.round(exp);
           if (!groupsMap[filterName]) {
@@ -139,7 +139,7 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
 
     setFilterGroups(parsedFilterGroups);
 
-    const processedPath = stack?.stackedImage;
+    const processedPath = stack?.stacked_image;
 
     let exptimeSec: number | null = null;
     const isFits = typeof processedPath === 'string' && (processedPath.toLowerCase().endsWith('.fits') || processedPath.toLowerCase().endsWith('.fit'));
@@ -162,7 +162,7 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
     }
 
     if (exptimeSec === null || exptimeSec === 0) {
-      const exp = obj.exposureS ?? obj.totalExposure ?? 0;
+      const exp = obj.exposure_s ?? obj.total_exposure ?? 0;
       exptimeSec = typeof exp === 'number' ? exp : parseFloat(String(exp)) || 0;
     }
 

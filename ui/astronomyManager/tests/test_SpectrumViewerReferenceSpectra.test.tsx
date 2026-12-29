@@ -21,15 +21,15 @@ function starWithReferences(): any {
     return {
         wavelength: [4200, 5000, 6000, 7600],
         spectrumFlux: [1, 0.8, 0.9, 1.1],
-        spectralType: 'F7V',
+        spectral_type: 'F7V',
         spectroscopy: {
             features: [
-                { name: 'Hydrogen Balmer series (H-delta)', restWavelength: 4102, lineType: 'absorption', measuredWavelength: 4210, verdict: 'detected' },
-                { name: 'Magnesium b triplet', restWavelength: 5175, lineType: 'absorption', measuredWavelength: 5180, verdict: 'possible' },
+                { name: 'Hydrogen Balmer series (H-delta)', rest_wavelength: 4102, line_type: 'absorption', measured_wavelength: 4210, verdict: 'detected' },
+                { name: 'Magnesium b triplet', rest_wavelength: 5175, line_type: 'absorption', measured_wavelength: 5180, verdict: 'possible' },
             ],
-            referenceSpectra: [
-                { role: 'best_match', type: 'F6V', wavelengthsAngstrom: [4300, 7000], flux: [1, 1] },
-                { role: 'catalog', type: 'F8V', wavelengthsAngstrom: [4300, 7000], flux: [0.9, 1] },
+            reference_spectra: [
+                { role: 'best_match', type: 'F6V', wavelengths_angstrom: [4300, 7000], flux: [1, 1] },
+                { role: 'catalog', type: 'F8V', wavelengths_angstrom: [4300, 7000], flux: [0.9, 1] },
             ],
         },
     };
@@ -100,10 +100,10 @@ describe('SpectrumViewer reference spectra', () => {
     it('draws detected lines solid, expected possible lines dashed and other possible lines dotted', async () => {
         const star = starWithReferences();
         star.spectroscopy.features = [
-            { name: 'Hydrogen Balmer series (H-delta)', restWavelength: 4102, lineType: 'absorption', measuredWavelength: 4210, verdict: 'detected', expectedByBestFit: false },
-            { name: 'Magnesium b triplet', restWavelength: 5175, lineType: 'absorption', measuredWavelength: 5180, verdict: 'possible', expectedByBestFit: true },
-            { name: 'Sodium D doublet', restWavelength: 5893, lineType: 'absorption', measuredWavelength: 5890, verdict: 'possible', expectedByBestFit: false },
-            { name: 'Hydrogen Balmer series (H-alpha)', restWavelength: 6563, lineType: 'absorption', measuredWavelength: 6560, verdict: 'possible', expectedByBestFit: null },
+            { name: 'Hydrogen Balmer series (H-delta)', rest_wavelength: 4102, line_type: 'absorption', measured_wavelength: 4210, verdict: 'detected', expected_by_best_fit: false },
+            { name: 'Magnesium b triplet', rest_wavelength: 5175, line_type: 'absorption', measured_wavelength: 5180, verdict: 'possible', expected_by_best_fit: true },
+            { name: 'Sodium D doublet', rest_wavelength: 5893, line_type: 'absorption', measured_wavelength: 5890, verdict: 'possible', expected_by_best_fit: false },
+            { name: 'Hydrogen Balmer series (H-alpha)', rest_wavelength: 6563, line_type: 'absorption', measured_wavelength: 6560, verdict: 'possible', expected_by_best_fit: null },
         ];
         render(<SpectrumViewer astronomyData={star} loading={false} />);
         const plot = await lastPlot();
@@ -122,7 +122,7 @@ describe('SpectrumViewer reference spectra', () => {
     /** A star with no reference curves has no legend. */
     it('shows no legend without reference curves', async () => {
         const star = starWithReferences();
-        star.spectroscopy.referenceSpectra = [];
+        star.spectroscopy.reference_spectra = [];
         render(<SpectrumViewer astronomyData={star} loading={false} />);
         const plot = await lastPlot();
 
@@ -145,7 +145,7 @@ describe('SpectrumViewer labels and axis', () => {
     it('names a blend partner that is not drawn', async () => {
         const star = starWithReferences();
         star.spectroscopy.features = [
-            { name: 'He I 5876', restWavelength: 5876, lineType: 'absorption', measuredWavelength: 5877, verdict: 'possible', blendedWith: 'Sodium D doublet' },
+            { name: 'He I 5876', rest_wavelength: 5876, line_type: 'absorption', measured_wavelength: 5877, verdict: 'possible', blended_with: 'Sodium D doublet' },
         ];
         render(<SpectrumViewer astronomyData={star} loading={false} />);
         const plot = await lastPlot();
@@ -170,9 +170,9 @@ describe('SpectrumViewer feature markers', () => {
     /** A line outside the observed samples is not drawn, and does not stretch the x-axis. */
     it('leaves out a line that lies outside the observed samples', async () => {
         const star = starWithReferences();
-        star.spectroscopy.referenceSpectra = [];
+        star.spectroscopy.reference_spectra = [];
         star.spectroscopy.features.push({
-            name: 'Calcium II H & K', restWavelength: 3950, lineType: 'absorption', measuredWavelength: 3950, verdict: 'detected',
+            name: 'Calcium II H & K', rest_wavelength: 3950, line_type: 'absorption', measured_wavelength: 3950, verdict: 'detected',
         });
         render(<SpectrumViewer astronomyData={star} loading={false} />);
         const plot = await lastPlot();

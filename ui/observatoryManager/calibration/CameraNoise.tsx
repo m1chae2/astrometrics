@@ -14,16 +14,15 @@ import type { CameraProfile } from '../../common/hooks/useEquipmentConfiguration
 import { callBackend } from '../../common/services/backendApi';
 import {
     MeasurementStatus,
-    NoiseEvidenceStatus,
-    type CameraNoiseSetting,
+    type CameraNoise,
     type SensorNoiseMeasurement,
 } from '../../common/types/backendTypes';
 
 /** The word and the chip look for how well a value is known. */
-const EVIDENCE: Record<NoiseEvidenceStatus, { word: string; chip: StatusChipStatus }> = {
-    [NoiseEvidenceStatus.MEASURED]: { word: 'Measured', chip: 'ok' },
-    [NoiseEvidenceStatus.PARTLY_MEASURED]: { word: 'Partly measured', chip: 'info' },
-    [NoiseEvidenceStatus.DESIGN_ESTIMATE]: { word: 'Tentative', chip: 'warning' },
+const EVIDENCE: Record<CameraNoise['status'], { word: string; chip: StatusChipStatus }> = {
+    measured: { word: 'Measured', chip: 'ok' },
+    partly_measured: { word: 'Partly measured', chip: 'info' },
+    design_estimate: { word: 'Tentative', chip: 'warning' },
 };
 
 /** The binning of frames taken without any. */
@@ -63,10 +62,10 @@ function formatNumber(value: number | null | undefined, digits: number): string 
  * @param props.settings The recorded settings.
  * @return The table, or a short line when nothing is recorded.
  */
-export const NoiseTable: React.FC<{ settings: CameraNoiseSetting[] }> = ({ settings }) => {
+export const NoiseTable: React.FC<{ settings: CameraNoise[] }> = ({ settings }) => {
     if (settings.length === 0) return <div className="calibration-no-data">Not measured yet</div>;
     const hasOffset = settings.some((setting) => Boolean(setting.offset));
-    const hasTemperature = settings.some((setting) => setting.temperatureC != null);
+    const hasTemperature = settings.some((setting) => setting.temperature_c != null);
     const hasBinning = settings.some((setting) => String(setting.binning) !== NO_BINNING);
     const rows = [...settings].sort((first, second) => (first.gain ?? 0) - (second.gain ?? 0) || (first.offset ?? 0) - (second.offset ?? 0));
     return (
@@ -85,15 +84,15 @@ export const NoiseTable: React.FC<{ settings: CameraNoiseSetting[] }> = ({ setti
                 </thead>
                 <tbody>
                     {rows.map((setting) => (
-                        <tr key={`${setting.gain}-${setting.offset}-${setting.binning}-${setting.temperatureC}`}>
+                        <tr key={`${setting.gain}-${setting.offset}-${setting.binning}-${setting.temperature_c}`}>
                             <td>{setting.gain ?? '—'}</td>
                             {hasOffset && <td className="data-table-cell-right">{setting.offset ?? '—'}</td>}
                             {hasBinning && <td className="data-table-cell-right">{setting.binning}</td>}
                             {hasTemperature && (
-                                <td className="data-table-cell-right">{setting.temperatureC == null ? '—' : `${Number(setting.temperatureC.toFixed(1))} °C`}</td>
+                                <td className="data-table-cell-right">{setting.temperature_c == null ? '—' : `${Number(setting.temperature_c.toFixed(1))} °C`}</td>
                             )}
-                            <td className="data-table-cell-right">{formatNumber(setting.gainEPerAdu?.value, 3)}</td>
-                            <td className="data-table-cell-right">{formatNumber(setting.readNoise?.value, 2)}</td>
+                            <td className="data-table-cell-right">{formatNumber(setting.gain_e_per_adu?.value, 3)}</td>
+                            <td className="data-table-cell-right">{formatNumber(setting.read_noise?.value, 2)}</td>
                             <td><StatusChip status={EVIDENCE[setting.status].chip} label={EVIDENCE[setting.status].word} /></td>
                         </tr>
                     ))}
@@ -188,7 +187,7 @@ export const MeasureNoiseModal: React.FC<MeasureNoiseModalProps> = ({ cameraName
                 {measurement && !error && (
                     <p role="status" data-testid="noise-measurement">
                         {measurement.status === MeasurementStatus.MEASURED
-                            ? `${formatNumber(measurement.gainEPerAdu, 3)} e⁻/ADU, read noise ${formatNumber(measurement.readNoiseE, 2)} e⁻`
+                            ? `${formatNumber(measurement.gain_e_per_adu, 3)} e⁻/ADU, read noise ${formatNumber(measurement.read_noise_e, 2)} e⁻`
                             : `Not measured${measurement.reason ? `: ${measurement.reason}` : ''}`}
                     </p>
                 )}

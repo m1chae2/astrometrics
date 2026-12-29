@@ -37,6 +37,7 @@ from backend.launch_contract import (
     read_choice,
     write_choice,
 )
+from backend.rpc_answers import ObservatorySourceState, SourceChange
 
 logger = logging.getLogger(__name__)
 
@@ -169,7 +170,7 @@ class ObservatorySourceService:
             return missing_programs_reason(missing)
         return None
 
-    def get_source(self) -> dict[str, Any]:
+    def get_source(self) -> ObservatorySourceState:
         """Describe the observatory source for the settings and the header.
 
         Returns
@@ -235,7 +236,7 @@ class ObservatorySourceService:
         identity = self._launch_reader()
         return None if identity is None else identity.as_dict()
 
-    def set_source(self, source: str) -> dict[str, Any]:
+    def set_source(self, source: str) -> SourceChange:
         """Save a new source and end the backend for the launcher.
 
         Parameters

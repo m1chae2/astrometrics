@@ -8,6 +8,7 @@ stored.
 from typing import Any
 
 from astrometricslib import SkyPosition
+from wayfindinglib import MosaicPanel
 
 
 class MosaicService:
@@ -25,7 +26,7 @@ class MosaicService:
 
     def preview_mosaic(
         self, center_ra: float, center_dec: float, grid: dict[str, Any], rotation_deg: float = 0.0
-    ) -> list[Any]:
+    ) -> list[MosaicPanel]:
         """Work out the panel centers of a grid around a point.
 
         Parameters

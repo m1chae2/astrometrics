@@ -104,8 +104,8 @@ def test_the_file_list_sends_each_frames_focal_length() -> None:
     ]
     files = _service_with(target).get_file_list("M 27")["files"]
 
-    assert [file["focalLengthMm"] for file in files] == [300.0, 405.2, None]
-    assert all(value is None or type(value) is float for value in (file["focalLengthMm"] for file in files))
+    assert [file["focal_length_mm"] for file in files] == [300.0, 405.2, None]
+    assert all(value is None or type(value) is float for value in (file["focal_length_mm"] for file in files))
 
 
 def test_file_list_reports_only_stacks_that_exist(tmp_path: Path) -> None:
@@ -118,11 +118,11 @@ def test_file_list_reports_only_stacks_that_exist(tmp_path: Path) -> None:
         "stacks": [
             {
                 "filter": "Star Analyzer 200",
-                "stackedImage": str(tmp_path / "lights" / "Mars" / "Mars_SPEC_Stacked.fits"),
+                "stacked_image": str(tmp_path / "lights" / "Mars" / "Mars_SPEC_Stacked.fits"),
             },
             {
                 "filter": "Luminance",
-                "stackedImage": str(tmp_path / "lights" / "Mars" / "Mars_L_Stacked.fits"),
+                "stacked_image": str(tmp_path / "lights" / "Mars" / "Mars_L_Stacked.fits"),
             },
         ],
     }).stacks
@@ -133,10 +133,10 @@ def test_file_list_reports_only_stacks_that_exist(tmp_path: Path) -> None:
 
     result = service.get_file_list("Mars")
 
-    assert [stack["stackedImage"] for stack in result["stacks"]] == [str(moved)]
-    assert "stackedImage" not in result
-    assert "stackedSpectralTarget" not in result
-    assert "stackConfiguration" not in result
+    assert [stack["stacked_image"] for stack in result["stacks"]] == [str(moved)]
+    assert "stacked_image" not in result
+    assert "stacked_spectral_target" not in result
+    assert "stack_configuration" not in result
 
 
 def test_file_list_lists_each_stack_on_disk_newest_first(tmp_path: Path) -> None:
@@ -149,17 +149,17 @@ def test_file_list_lists_each_stack_on_disk_newest_first(tmp_path: Path) -> None
     target.stacks = target.model_validate({
         "stacks": [
             {
-                "configurationId": "nikon-300",
-                "stackedImage": str(nikon_stack),
+                "configuration_id": "nikon-300",
+                "stacked_image": str(nikon_stack),
             },
             {
-                "configurationId": "nikon-405",
-                "stackedImage": str(tmp_path / "missing.fits"),
+                "configuration_id": "nikon-405",
+                "stacked_image": str(tmp_path / "missing.fits"),
             },
             {
-                "configurationId": "zwo-405",
+                "configuration_id": "zwo-405",
                 "filter": "Luminance",
-                "stackedImage": str(asi_stack),
+                "stacked_image": str(asi_stack),
             },
         ],
     }).stacks
@@ -173,21 +173,24 @@ def test_file_list_lists_each_stack_on_disk_newest_first(tmp_path: Path) -> None
     stacks = service.get_file_list("M 27")["stacks"]
 
     # Neither has a stacking time, so the one recorded later comes first.
-    assert [stack["configurationKey"] for stack in stacks] == ["ZWO ASI 533MM Pro@405mm", "Nikon D5300@300mm"]
+    assert [stack["configuration_key"] for stack in stacks] == [
+        "ZWO ASI 533MM Pro@405mm",
+        "Nikon D5300@300mm",
+    ]
     assert stacks[0] == {
-        "configurationKey": "ZWO ASI 533MM Pro@405mm",
-        "configurationId": "zwo-405",
+        "configuration_key": "ZWO ASI 533MM Pro@405mm",
+        "configuration_id": "zwo-405",
         "camera": "ZWO ASI 533MM Pro",
-        "focalLengthMm": 405,
+        "focal_length_mm": 405,
         "filter": "Luminance",
-        "framesStacked": None,
-        "stackedImage": str(asi_stack),
-        "isSpectrum": False,
-        "createdAt": None,
-        "isDefaultConfiguration": False,
+        "frames_stacked": None,
+        "stacked_image": str(asi_stack),
+        "is_spectrum": False,
+        "created_at": None,
+        "is_default_configuration": False,
     }
-    assert stacks[1]["stackedImage"] == str(nikon_stack)
-    assert "isMain" not in stacks[1]
+    assert stacks[1]["stacked_image"] == str(nikon_stack)
+    assert "is_main" not in stacks[1]
 
 
 def test_file_list_includes_the_spectral_stacks_and_says_which_they_are(tmp_path: Path) -> None:
@@ -199,14 +202,14 @@ def test_file_list_includes_the_spectral_stacks_and_says_which_they_are(tmp_path
     target = _target("M 27")
     target.stacks = target.model_validate({
         "stacks": [
-            {"filter": "Luminance", "stackedImage": str(image)},
-            {"filter": "Star Analyzer 200", "stackedImage": str(spectrum)},
+            {"filter": "Luminance", "stacked_image": str(image)},
+            {"filter": "Star Analyzer 200", "stacked_image": str(spectrum)},
         ],
     }).stacks
 
     stacks = _service_with(target).get_file_list("M 27")["stacks"]
 
-    assert {stack["stackedImage"]: stack["isSpectrum"] for stack in stacks} == {
+    assert {stack["stacked_image"]: stack["is_spectrum"] for stack in stacks} == {
         str(image): False,
         str(spectrum): True,
     }

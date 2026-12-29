@@ -73,12 +73,12 @@ def serialize_rpc_result(obj: Any) -> Any:
         return serialize_rpc_result(obj.item())
     if isinstance(obj, np.ndarray):
         return serialize_rpc_result(obj.tolist())
+    # The fields' own names. A record of a library also has the names it is
+    # stored under, which stay inside the database.
+    if hasattr(obj, "model_dump") and callable(obj.model_dump):
+        return serialize_rpc_result(obj.model_dump())
     if hasattr(obj, "serialize") and callable(obj.serialize):
         return serialize_rpc_result(obj.serialize())
-    if hasattr(obj, "model_dump") and callable(obj.model_dump):
-        return serialize_rpc_result(obj.model_dump(by_alias=True))
-    if hasattr(obj, "dict") and callable(obj.dict):
-        return serialize_rpc_result(obj.dict())
     if isinstance(obj, (list, tuple, set, frozenset)):
         return [serialize_rpc_result(item) for item in obj]
     if isinstance(obj, dict):

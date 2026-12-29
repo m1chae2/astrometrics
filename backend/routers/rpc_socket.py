@@ -87,7 +87,7 @@ async def _answer_call(
     try:
         outcome = await dispatch(method, params, lambda result: encode_rpc_socket_reply(call_id, result))
         if outcome.error is not None:
-            text = encode_rpc_socket_reply(call_id, error=outcome.error.model_dump(by_alias=True))
+            text = encode_rpc_socket_reply(call_id, error=outcome.error.model_dump())
         else:
             text = outcome.body
         await asyncio.wait_for(websocket.send_text(text), send_timeout)

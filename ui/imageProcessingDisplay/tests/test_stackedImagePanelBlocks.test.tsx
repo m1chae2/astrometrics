@@ -40,7 +40,7 @@ const answerHeaders = (byPath: Record<string, unknown>) => {
 
 /** One stack of M 31 for the panel. */
 const stackOf = (stackedImage: string, isSpectrum: boolean): ListedStack => ({
-    configurationKey: 'ZWO@405mm', stackedImage, isSpectrum, filter: isSpectrum ? 'Star Analyzer 200' : 'Luminance',
+    configuration_key: 'ZWO@405mm', stacked_image: stackedImage, is_spectrum: isSpectrum, filter: isSpectrum ? 'Star Analyzer 200' : 'Luminance',
 });
 
 /** Renders the panel for target M 31, with the stack in use: the spectrum when `useSpectrum`, else the image. */

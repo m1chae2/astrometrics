@@ -29,16 +29,16 @@ const render = (element: React.ReactElement) => renderBare(
 );
 
 const COLOR: TargetPicture = {
-  path: '/stacks/M 81/M_81_L_color_preview.fits', kind: 'color', configurationKey: 'ASI533MM@1000mm',
-  camera: 'ASI533MM', focalLengthMm: 1000, stackPath: '/stacks/M 81/M_81_L.fits', modifiedTime: 3000, madeTime: 3000,
+  path: '/stacks/M 81/M_81_L_color_preview.fits', kind: 'color', configuration_key: 'ASI533MM@1000mm',
+  camera: 'ASI533MM', focal_length_mm: 1000, stack_path: '/stacks/M 81/M_81_L.fits', modified_time: 3000, made_time: 3000,
 };
 const MONO: TargetPicture = {
-  path: '/stacks/M 81/M_81_L_processed.fits', kind: 'black and white', configurationKey: 'ASI533MM@1000mm',
-  camera: 'ASI533MM', focalLengthMm: 1000, stackPath: '/stacks/M 81/M_81_L.fits', modifiedTime: 2000, madeTime: 2000,
+  path: '/stacks/M 81/M_81_L_processed.fits', kind: 'black and white', configuration_key: 'ASI533MM@1000mm',
+  camera: 'ASI533MM', focal_length_mm: 1000, stack_path: '/stacks/M 81/M_81_L.fits', modified_time: 2000, made_time: 2000,
 };
 const NIKON: TargetPicture = {
-  path: '/stacks/M 81/M_81_RGB_processed.fits', kind: 'color', configurationKey: 'D5600@400mm',
-  camera: 'D5600', focalLengthMm: 400, stackPath: '/stacks/M 81/M_81_RGB.fits', modifiedTime: 1000, madeTime: 1000,
+  path: '/stacks/M 81/M_81_RGB_processed.fits', kind: 'color', configuration_key: 'D5600@400mm',
+  camera: 'D5600', focal_length_mm: 400, stack_path: '/stacks/M 81/M_81_RGB.fits', modified_time: 1000, made_time: 1000,
 };
 
 describe('picture chooser', () => {
@@ -47,7 +47,7 @@ describe('picture chooser', () => {
   it('names a picture by its setup and its colors', () => {
     expect(pictureLabel(COLOR)).toBe('ASI533MM 1000 mm · Color');
     expect(pictureLabel(MONO)).toBe('ASI533MM 1000 mm · Black and white');
-    expect(pictureLabel({ camera: '', focalLengthMm: null, kind: 'color' })).toBe('Color');
+    expect(pictureLabel({ camera: '', focal_length_mm: null, kind: 'color' })).toBe('Color');
   });
 
   /** One picture leaves nothing to switch to, so the chooser is hidden. */

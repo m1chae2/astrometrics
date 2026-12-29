@@ -9,8 +9,8 @@ import { callBackend } from './backendApi';
 export interface IngestionJobStatus {
     status: 'running' | 'completed' | 'failed' | 'unknown' | 'started';
     progress: string;
-    progressCurrent?: number;
-    progressTotal?: number;
+    progress_current?: number;
+    progress_total?: number;
     message?: string;
     logs: string[];
     type: 'ingestion' | 'reindex';
@@ -42,8 +42,8 @@ export async function getIngestionJobStatus(jobId: string): Promise<IngestionJob
     return {
         status: job.status as IngestionJobStatus['status'],
         progress: `${job.progress_done}/${job.progress_total}`,
-        progressCurrent: job.progress_done,
-        progressTotal: job.progress_total,
+        progress_current: job.progress_done,
+        progress_total: job.progress_total,
         message: job.message || undefined,
         logs: [],
         type: job.job_type === 'reindex' ? 'reindex' : 'ingestion',

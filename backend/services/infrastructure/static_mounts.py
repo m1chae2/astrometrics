@@ -15,7 +15,7 @@ def static_mounts(configuration: AppConfiguration) -> list[dict[str, str]]:
     This is the one place that knows which folder is served where, so
     `mount_library_files` and the clients share it. A client turns a file
     path into a URL by finding the longest ``root`` that starts the path and
-    swapping it for the ``urlPrefix``.
+    swapping it for the ``url_prefix``.
 
     Parameters
     ----------
@@ -25,16 +25,16 @@ def static_mounts(configuration: AppConfiguration) -> list[dict[str, str]]:
     Returns
     -------
     mounts : `list` [`dict`]
-        One ``{"root": ..., "urlPrefix": ...}`` item per served folder. The
+        One ``{"root": ..., "url_prefix": ...}`` item per served folder. The
         stacks folder is listed only when the frames mount exists, because
         that mount is what serves it.
     """
     frames_path = configuration.get_frames_path()
     stacks_path = configuration.get_stacks_path()
     library_path = configuration.get_library_path()
-    mounts = [{"root": str(library_path), "urlPrefix": "/static"}]
+    mounts = [{"root": str(library_path), "url_prefix": "/static"}]
     if frames_path != library_path:
-        mounts.append({"root": str(frames_path), "urlPrefix": "/static/frames"})
+        mounts.append({"root": str(frames_path), "url_prefix": "/static/frames"})
         if stacks_path != frames_path:
-            mounts.append({"root": str(stacks_path), "urlPrefix": "/static/frames"})
+            mounts.append({"root": str(stacks_path), "url_prefix": "/static/frames"})
     return mounts

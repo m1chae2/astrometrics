@@ -110,7 +110,7 @@ export const PlanetariumToolbar: React.FC<Props> = ({
   const getSessionLabel = (night: NonNullable<Props['availableSessions']>[number]): string => {
     const alignments = night.alignments ?? [];
     const syncCount = alignments.reduce((sum, alignment) => sum + (alignment.attempts?.length ?? 0), 0);
-    const targetCount = alignments.filter((alignment) => alignment.frameCount > (alignment.attempts?.length ?? 0)).length;
+    const targetCount = alignments.filter((alignment) => alignment.frame_count > (alignment.attempts?.length ?? 0)).length;
     const polarError = night.polar_alignment_error_arcmin;
     const counts: string[] = [];
     if (targetCount) {

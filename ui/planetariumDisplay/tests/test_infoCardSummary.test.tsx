@@ -29,7 +29,7 @@ const target = { id: 'M 31', name: 'M 31', type: 'target', ra: 10.68, dec: 41.27
  * @param exposureS The exposure in seconds.
  * @returns The frame.
  */
-const frame = (filter: string, exposureS: number) => ({ filter, exposureS });
+const frame = (filter: string, exposureS: number) => ({ filter, exposure_s: exposureS });
 
 /**
  * Sets what the fake backend answers.
@@ -144,7 +144,7 @@ async function starRows(): Promise<string[]> {
 }
 
 const star = {
-  id: 'HD 1', name: 'HD 1', type: 'star', ra: 1, dec: 2, magnitude: 5.2, hasCatalogMagnitude: true, spectralType: 'G2V',
+  id: 'HD 1', name: 'HD 1', type: 'star', ra: 1, dec: 2, magnitude: 5.2, has_catalog_magnitude: true, spectral_type: 'G2V',
 } as unknown as PlanetariumSource;
 
 describe('a star outside the library', () => {
@@ -162,7 +162,7 @@ describe('a star outside the library', () => {
   /** No chip for a type nobody knows. */
   it('has no "unknown type" chip', async () => {
     setBackend();
-    renderCard({ ...star, spectralType: undefined } as PlanetariumSource, false);
+    renderCard({ ...star, spectral_type: undefined } as PlanetariumSource, false);
     await starRows();
     expect(screen.queryByText('Type: unknown')).toBeNull();
   });
@@ -171,23 +171,23 @@ describe('a star outside the library', () => {
 describe('a library star', () => {
   const at = (day: number, hour: number) => `2026-01-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:00:00Z`;
   const record = {
-    id: 'HD 1', spectralType: 'M5', hasCatalogMagnitude: true, magnitude: 11.9, hasSpectra: true, hasPhotometry: true,
-    vsxVariabilityType: 'SR', vsxBrightMagnitude: 11.73, vsxFaintMagnitude: 12.06, vsxPeriodDays: 56.2,
-    plotData: { wavelengths: [3900, 4861, 5500, 6563, 7200], intensities: [1, 0.5, 1.2, 2, 0.9] },
+    id: 'HD 1', spectral_type: 'M5', has_catalog_magnitude: true, magnitude: 11.9, has_spectra: true, has_photometry: true,
+    vsx_variability_type: 'SR', vsx_bright_magnitude: 11.73, vsx_faint_magnitude: 12.06, vsx_period_days: 56.2,
+    plot_data: { wavelengths: [3900, 4861, 5500, 6563, 7200], intensities: [1, 0.5, 1.2, 2, 0.9] },
     spectroscopy: {
       features: [
-        { name: 'Hydrogen Balmer series (H-beta)', verdict: 'detected', lineType: 'absorption', measuredWavelength: 4861 },
-        { name: 'Sodium D doublet', verdict: 'not_seen', lineType: 'absorption', restWavelength: 5893 },
-        { name: 'Titanium oxide band (7054)', verdict: 'possible', lineType: 'band', restWavelength: 8000 },
+        { name: 'Hydrogen Balmer series (H-beta)', verdict: 'detected', line_type: 'absorption', measured_wavelength: 4861 },
+        { name: 'Sodium D doublet', verdict: 'not_seen', line_type: 'absorption', rest_wavelength: 5893 },
+        { name: 'Titanium oxide band (7054)', verdict: 'possible', line_type: 'band', rest_wavelength: 8000 },
       ],
     },
     photometry: {
       timestamps: [at(10, 2), at(10, 3), at(10, 4), at(23, 2)],
       magnitudes: [11.8, 11.9, 9, 12],
-      isSaturated: [false, false, true, false],
+      is_saturated: [false, false, true, false],
     },
   };
-  const listed = { ...star, hasSpectra: true, hasPhotometry: true } as PlanetariumSource;
+  const listed = { ...star, has_spectra: true, has_photometry: true } as PlanetariumSource;
 
   /** Chips, both drawings with only the lines inside the measured range, and the variable star's numbers. */
   it('shows its chips, drawings, magnitude range and period', async () => {

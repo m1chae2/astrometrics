@@ -11,10 +11,9 @@ import userEvent from '@testing-library/user-event';
 import { ExecutionQueue } from '../ExecutionQueue';
 import { DarksCard, ImagingCard } from '../ImagingCard';
 import { formatTotalTime } from '../ImagingCard';
-import { isPlanFixed } from '../observationModel';
 import { beginImagingSession } from '../../common/services/sequencerService';
 import { emitToast } from '../../common/utils/emitToast';
-import { FilterType, FrameType, Observation, ObservationSchedule } from '../../common/types/backendTypes';
+import { FilterType, FrameType, Observation, ObservationChip, ObservationSchedule } from '../../common/types/backendTypes';
 
 vi.mock('../../common/utils/emitToast', () => ({ emitToast: vi.fn() }));
 
@@ -26,18 +25,25 @@ vi.mock('../../common/context/AstrometricsContext', () => ({
     useAstrometrics: () => ({
         activeJobs: [], processing: [], connected: true, hasSystemState: true,
         session: {
-            state: 'idle', controlsLocked: false,
+            state: 'idle', controls_locked: false,
             can: { start: app.canStart, pause: false, skip: false, stop: false, park: true },
         },
     }),
 }));
 
+/** The chips the backend gives, by an observation's status. */
+const CHIPS: Record<string, ObservationChip> = {
+    running: { code: 'running', label: 'Running', tone: 'info' },
+    complete: { code: 'complete', label: 'Done', tone: 'ok' },
+    incomplete: { code: 'incomplete', label: 'Incomplete', tone: 'warning' },
+};
+
 /** Builds an observation of tonight with some of its pictures captured. */
-const observation = (id: string, targetId: string, requested: number, captured: number, status: string, reason = ''): Observation => ({
-    id, target_id: targetId, status, reason, night: '2026-10-25',
+const observation = (id: string, targetId: string, requested: number, captured: number, status: string): Observation => ({
+    id, target_id: targetId, status, chip: CHIPS[status] ?? null, is_plan_fixed: captured > 0 || status === 'running', night: '2026-10-25',
     light_frames: requested, light_frames_taken: captured,
     plan: {
-        exposures: [{ frameType: FrameType.LIGHT, filter: FilterType.L, count: requested, exposureS: 60 }],
+        exposures: [{ frame_type: FrameType.LIGHT, filter: FilterType.L, count: requested, exposure_s: 60 }],
         exposure_s: requested * 60,
     },
     captured: captured === 0 ? null : {
@@ -47,17 +53,17 @@ const observation = (id: string, targetId: string, requested: number, captured: 
 });
 
 const observations = [
-    observation('e1', 'M 81', 20, 12, 'running', 'A picture arrived a few minutes ago.'),
+    observation('e1', 'M 81', 20, 12, 'running'),
     observation('e2', 'M 13', 10, 0, 'planned'),
-    observation('e3', 'M 57', 5, 5, 'complete', 'Every planned exposure was taken.'),
-    observation('e4', 'M 51', 5, 0, 'incomplete', 'Camera offline. 0 of 5 exposures were taken.'),
+    observation('e3', 'M 57', 5, 5, 'complete'),
+    observation('e4', 'M 51', 5, 0, 'incomplete'),
 ];
 
 const tonight: ObservationSchedule = {
     id: 's1', night: '2026-10-25', configuration_id: 'c', status: 'running', revision: 3, observations,
     checklist: [
-        { itemId: 'c1', rule: 'flat_residual', label: 'Take new flats', createdAt: '2026-10-25T01:00:00Z' },
-        { itemId: 'c2', rule: 'bias_old', label: 'Retake the old biases', createdAt: '2026-10-25T01:00:00Z', tickedAt: '2026-10-25T02:00:00Z' },
+        { item_id: 'c1', rule: 'flat_residual', label: 'Take new flats', created_at: '2026-10-25T01:00:00Z' },
+        { item_id: 'c2', rule: 'bias_old', label: 'Retake the old biases', created_at: '2026-10-25T01:00:00Z', ticked_at: '2026-10-25T02:00:00Z' },
     ],
 };
 
@@ -85,22 +91,11 @@ describe('ExecutionQueue progress', () => {
         expect(otherCard).not.toHaveAttribute('aria-current');
     });
 
-    it('shows a status word on every other card, and leaves the reason to the editor', () => {
+    it('shows a status word on every other card', () => {
         renderQueue();
         expect(within(screen.getByText('M 13').closest('.imaging-card') as HTMLElement).queryByText('Planned')).not.toBeInTheDocument();
         expect(within(screen.getByText('M 57').closest('.imaging-card') as HTMLElement).getByText('Done')).toBeInTheDocument();
         expect(within(screen.getByText('M 51').closest('.imaging-card') as HTMLElement).getByText('Incomplete')).toBeInTheDocument();
-        expect(screen.queryByText(/Camera offline/)).not.toBeInTheDocument();
-        expect(screen.queryByText('Every planned exposure was taken.')).not.toBeInTheDocument();
-    });
-
-    it('says that taken pictures still have to be downloaded, and locks the plan', () => {
-        const waiting = observation('e5', 'M 82', 5, 0, 'planned', 'Waiting for download. The app took 5 pictures that are not in the library yet.');
-        renderQueue({ tonight: { ...tonight, observations: [waiting] } });
-        const card = screen.getByText('M 82').closest('.imaging-card') as HTMLElement;
-        expect(within(card).getByText('Not downloaded')).toBeInTheDocument();
-        expect(within(card).queryByText('Planned')).not.toBeInTheDocument();
-        expect(isPlanFixed(waiting)).toBe(true);
     });
 
     it('puts no live region on the cards', () => {
@@ -119,8 +114,10 @@ describe('ExecutionQueue progress', () => {
     });
 
     it('says No exposures, once, on a card with nothing to take', () => {
-        const empty = observation('e6', 'M 33', 0, 0, 'planned', 'No exposures');
-        renderQueue({ tonight: { ...tonight, observations: [{ ...empty, plan: { exposures: [] } }] } });
+        const empty = observation('e6', 'M 33', 0, 0, 'planned');
+        renderQueue({ tonight: { ...tonight, observations: [{
+            ...empty, plan: { exposures: [] }, chip: { code: 'no_exposures', label: 'No exposures', tone: 'warning' },
+        }] } });
         expect(screen.getAllByText('No exposures')).toHaveLength(1);
         expect(screen.queryByText('1 min')).not.toBeInTheDocument();
     });
@@ -292,12 +289,12 @@ describe('ExecutionQueue start and keyboard', () => {
 describe('queue cards', () => {
     /** One chip at a time, the most important first. */
     it.each([
-        ['left out', { status: 'incomplete', left_out_label: 'Skipped', problem_kind: 'sets' }, 'Running step', 'Skipped'],
-        ['running', { status: 'running', problem_kind: 'sets' }, 'Aligning', 'Aligning'],
-        ['warned', { status: 'planned', problem_kind: 'sets' }, null, /^Sets at /],
+        ['left out', { status: 'incomplete', chip: { code: 'skipped', label: 'Skipped', tone: 'neutral' } }, 'Running step', 'Skipped'],
+        ['running', { status: 'running', chip: CHIPS.running }, 'Aligning', 'Aligning'],
+        ['warned', { status: 'planned', chip: { code: 'sets', label: 'Sets at', tone: 'warning', at_utc: '2026-10-25T21:20:00Z' } }, null, /^Sets at /],
     ])('shows one chip in the top bar (%s)', (_, fields, step, word) => {
-        const item = { ...observations[1], ...fields, problem_at_utc: '2026-10-25T21:20:00Z' } as Observation;
-        const live = step ? { controlsLocked: true, state: 'running', stepLabel: step } : null;
+        const item = { ...observations[1], ...fields } as Observation;
+        const live = step ? { controls_locked: true, state: 'running', step_label: step } : null;
         render(<ImagingCard observation={item} onRemove={vi.fn()} onEdit={vi.fn()} live={live as never} />);
         const bar = document.querySelector('.queue-card__bar') as HTMLElement;
         expect(bar.querySelectorAll('.status-chip')).toHaveLength(1);
@@ -339,13 +336,14 @@ describe('queue cards', () => {
         }
     );
 
-    it('names missing calibration after a problem, and leaves dark rows off a target card', () => {
+    it('shows the chip it is given, and leaves dark rows off a target card', () => {
         const rows = [
-            { frameType: FrameType.LIGHT, filter: FilterType.L, count: 5, exposureS: 300 },
-            { frameType: FrameType.DARK, count: 20, exposureS: 300 },
+            { frame_type: FrameType.LIGHT, filter: FilterType.L, count: 5, exposure_s: 300 },
+            { frame_type: FrameType.DARK, count: 20, exposure_s: 300 },
         ];
         const item = {
-            ...observations[1], plan: { exposures: rows }, calibration_label: 'No darks or flats', light_frames: 5,
+            ...observations[1], plan: { exposures: rows }, light_frames: 5,
+            chip: { code: 'calibration_missing', label: 'No darks/flats', tone: 'warning' },
         } as Observation;
         render(<ImagingCard observation={item} onRemove={vi.fn()} onEdit={vi.fn()} />);
         expect(screen.getByText('No darks/flats')).toBeInTheDocument();
@@ -358,7 +356,7 @@ describe('queue cards', () => {
 describe('ImagingCard count of pictures with a problem', () => {
     const observation = (verdicts?: Record<string, number>) => ({
         id: 'p1', target_id: 'M 81', status: 'running', frame_verdicts: verdicts,
-        plan: { exposures: [{ frameType: 'Light', filter: 'L', count: 10, exposureS: 60 }] },
+        plan: { exposures: [{ frame_type: 'Light', filter: 'L', count: 10, exposure_s: 60 }] },
     }) as unknown as Observation;
 
     it.each([

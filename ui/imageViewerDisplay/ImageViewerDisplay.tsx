@@ -74,7 +74,7 @@ export const ImageViewerDisplay: React.FC = () => {
   useNeighborPrefetch(items.map((item) => ({ id: item.id, hasImage: Boolean(item.isProcessed) })), activeTarget, !loading && !error);
   // The stack behind the picture: the Astrometry switch labels its named stars. A stack's black and
   // white and color pictures are drawn on the same pixel grid, so the labels fit both.
-  const stackPath = activeTarget === selectedTarget ? picture?.stackPath ?? null : null;
+  const stackPath = activeTarget === selectedTarget ? picture?.stack_path ?? null : null;
 
   /** Handles immediate target selection from the list. */
   const handleTargetSelect = useCallback((id: string) => {

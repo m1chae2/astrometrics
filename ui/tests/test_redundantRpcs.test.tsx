@@ -35,8 +35,8 @@ function answerAll() {
       case 'processing:stack_summary': return null;
       case 'target:get_files':
         return {
-          files: [], totalExposure: 10,
-          stacks: [{ configurationKey: 'ZWO@405mm', stackedImage: '/s/M31_stack.fits', isSpectrum: false }],
+          files: [], total_exposure: 10,
+          stacks: [{ configuration_key: 'ZWO@405mm', stacked_image: '/s/M31_stack.fits', is_spectrum: false }],
         };
       case 'ingestion:scan': return { folders: [] };
       default: return null;
@@ -114,7 +114,7 @@ describe('redundant backend calls', () => {
     const client = createAppQueryClient();
     const wrapper = makeWrapper(client);
     const props = { exposureTime: 0, targetId: 'M 31', onView: () => {}, stackRefreshKey: '0-idle' };
-    const stack = { configurationKey: 'ZWO@405mm', stackedImage: '/s/M31_stack.fits', isSpectrum: false };
+    const stack = { configuration_key: 'ZWO@405mm', stacked_image: '/s/M31_stack.fits', is_spectrum: false };
     const view = render(<StackedImagePanel stack={null} {...props} />, { wrapper });
     await settle();
     expect(count('plan:list_observations')).toBe(1);
@@ -204,7 +204,7 @@ describe('redundant backend calls', () => {
         const files = useTargetFilesLogic(target, 0);
         // Only committed renders count: a render that React discards after the reset is never seen.
         React.useEffect(() => {
-          seen.push({ target, selectedFile: files.selectedFile, currentStack: files.currentStack?.stackedImage ?? null });
+          seen.push({ target, selectedFile: files.selectedFile, currentStack: files.currentStack?.stacked_image ?? null });
         });
         return files;
       },

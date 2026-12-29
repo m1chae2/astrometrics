@@ -32,7 +32,7 @@ const frame = (name: string, state: string, kind: string | null, date: string): 
 const taken = (name: string, seconds: number): FrameStatus => frame(name, 'stacked', null, new Date(seconds * 1000).toISOString());
 
 const report = (): FrameStatusReport => ({
-    stackedAt: 5000,
+    stacked_at: 5000,
     frames: [
         taken('a.fits', 1000), taken('b.fits', 2000), taken('c.fits', 3000),
         frame('d.fits', 'set_aside', 'clouded', '1970-01-01T00:00:05Z'), frame('e.fits', 'set_aside', 'trailed', '1970-01-01T00:00:06Z'),

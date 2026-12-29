@@ -112,17 +112,17 @@ def test_target_details_keep_their_shapes(service: CalibrationService) -> None:
         "filter",
         "gain",
         "offset",
-        "exposureS",
+        "exposure_s",
         "count",
         "darks",
         "camera",
-        "focalLengthMm",
-        "darkMatch",
-        "flatMatch",
-        "biasMatch",
+        "focal_length_mm",
+        "dark_match",
+        "flat_match",
+        "bias_match",
         "binning",
     }
-    assert (groups[0]["exposureS"], groups[0]["count"]) == (60.0, 2)
-    assert set(groups[0]["darkMatch"]) == {"count", "fallbacks", "problem"}
+    assert (groups[0]["exposure_s"], groups[0]["count"]) == (60.0, 2)
+    assert set(groups[0]["dark_match"]) == {"count", "fallbacks", "problem"}
     assert (lights[0]["count"], lights[0]["telescope"]) == (2, "Refractor")
     assert set(lights[0]) == {"telescope", "camera", "gain", "exposure_s", "filter", "count"}

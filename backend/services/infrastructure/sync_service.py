@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from astrometricslib import Target
 from astrometricslib.exceptions import AstrometricsError, NotFoundError
+from backend.rpc_answers import LogSync, TelescopeSync
 from backend.services.infrastructure import thread_management
 from backend.services.infrastructure.background_logging import background_log_context
 
@@ -124,7 +125,7 @@ class SyncService:
         object_id: str,
         on_finished: Callable[[str, Any], None] | None = None,
         dry_run: bool = False,
-    ) -> dict[str, Any]:
+    ) -> TelescopeSync:
         """Start copying one target's (or calibration folder's) new frames.
 
         The copy is recorded as a ``remote_sync`` job for the target, so it
@@ -223,9 +224,9 @@ class SyncService:
             self._socket_manager.broadcast_ui_event_sync(
                 "library:frames_updated",
                 {
-                    "targetId": object_id,
-                    "framesAdded": int(frames_added),
-                    "isCalibration": object_id.strip().lower() in CALIBRATION_FOLDER_NAMES,
+                    "target_id": object_id,
+                    "frames_added": int(frames_added),
+                    "is_calibration": object_id.strip().lower() in CALIBRATION_FOLDER_NAMES,
                 },
             )
         except Exception:  # an announcement must never fail the sync: log it
@@ -389,12 +390,12 @@ class SyncService:
             return
         try:
             self._socket_manager.broadcast_ui_event_sync(
-                "library:guiding_updated", {"nightIds": night_ids, "samplesStored": int(samples)}
+                "library:guiding_updated", {"night_ids": night_ids, "samples_stored": int(samples)}
             )
         except Exception:  # an announcement must never fail the sync: log it
             logger.exception("Could not announce the new guiding data")
 
-    def sync_telescope_logs(self, dry_run: bool = False) -> dict[str, Any]:
+    def sync_telescope_logs(self, dry_run: bool = False) -> LogSync:
         """Copy the new guide and Ekos logs and store their guiding samples.
 
         The pointing errors of plate-solved frames are recorded when the
@@ -411,10 +412,11 @@ class SyncService:
         Returns
         -------
         summary : `dict` [`str`, `Any`]
-            ``status``, ``guideLogsDownloaded``, ``guidingSamplesIngested``,
-            ``fitsSolvesRecorded`` (always 0 here) and ``message``. A dry run
-            gives ``status`` ``"plan"`` and ``plan``, the library's plan as
-            plain data.
+            ``status``, ``guide_logs_downloaded``,
+            ``guiding_samples_ingested``, ``fits_solves_recorded``
+            (always 0 here) and ``message``. A dry run gives ``status``
+            ``"plan"`` and ``plan``, the library's plan as plain
+            data.
         """
         if dry_run:
             plan = self._observatory.remote.download_logs(dry_run=True)
@@ -429,9 +431,9 @@ class SyncService:
             self._announce_guiding_updated(nights, samples)
         return {
             "status": "success",
-            "guideLogsDownloaded": downloaded,
-            "guidingSamplesIngested": samples,
-            "fitsSolvesRecorded": 0,
+            "guide_logs_downloaded": downloaded,
+            "guiding_samples_ingested": samples,
+            "fits_solves_recorded": 0,
             "message": (
                 f"Synced {downloaded} guide logs ({samples} samples). Plate-solve pointing errors are "
                 "recorded when frames are synced."

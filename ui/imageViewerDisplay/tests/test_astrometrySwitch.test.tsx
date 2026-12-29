@@ -27,12 +27,12 @@ import { TargetViewerManager } from '../targetViewerManager/TargetViewerManager'
 import type { AstrometryOverlayStar } from '../../common/services/astronomyService';
 
 const STARS = [
-  { id: 'd0', name: 'V* XY Peg', x: 1, y: 1, libraryId: 'Gaia DR3 1', hasPhotometry: true, matchKind: 'matched' },
-  { id: 'd1', name: 'HD 214181', x: 2, y: 2, libraryId: 'Gaia DR3 2', hasPhotometry: false, matchKind: 'matched' },
+  { id: 'd0', name: 'V* XY Peg', x: 1, y: 1, library_id: 'Gaia DR3 1', has_photometry: true, match_kind: 'matched' },
+  { id: 'd1', name: 'HD 214181', x: 2, y: 2, library_id: 'Gaia DR3 2', has_photometry: false, match_kind: 'matched' },
 ];
 const NAMED = {
-  running: false, jobId: null, progress: null, message: null, error: null,
-  identification: { stars: STARS, namedCount: 2, photometryCount: 1, notes: [] },
+  running: false, job_id: null, progress: null, message: null, error: null,
+  identification: { stars: STARS, named_count: 2, photometry_count: 1, notes: [] },
 };
 
 /** Draws the manager with a fresh query cache. */
@@ -74,7 +74,7 @@ describe('Image Viewer Astrometry switch', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Astrometry' }));
     await waitFor(() => expect((viewerProps.overlayStars as unknown[] | undefined)?.length).toBe(2));
     expect(viewerProps.showOverlay).toBe(true);
-    expect((viewerProps.overlayStars as AstrometryOverlayStar[]).map((star) => star.hasPhotometry)).toEqual([true, false]);
+    expect((viewerProps.overlayStars as AstrometryOverlayStar[]).map((star) => star.has_photometry)).toEqual([true, false]);
     expect(callBackendMock).toHaveBeenCalledWith(
       'analysis:get_stack_identification', { target_id: 'M 81', stack_path: '/stack/M81.fits' },
     );
@@ -94,7 +94,7 @@ describe('Image Viewer Astrometry switch', () => {
   it('shows a stack with no plate solution as a status chip and draws nothing', async () => {
     callBackendMock.mockResolvedValue({
       ...NAMED,
-      identification: { stars: [], namedCount: 0, photometryCount: 0, notes: [], noPlateSolution: true },
+      identification: { stars: [], named_count: 0, photometry_count: 0, notes: [], no_plate_solution: true },
     });
     renderManager();
     fireEvent.click(screen.getByRole('button', { name: 'Astrometry' }));

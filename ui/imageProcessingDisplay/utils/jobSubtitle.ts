@@ -86,15 +86,15 @@ const analysisSubtitle = (steps: RecordedSteps): string | null => {
  * @returns {string | null} The subtitle, or `null`.
  */
 export const jobStepsSubtitle = (
-    job: Pick<ProcessingJob, 'jobType' | 'status' | 'inputMetrics'>,
+    job: Pick<ProcessingJob, 'job_type' | 'status' | 'input_metrics'>,
 ): string | null => {
     if (job.status === 'failed') return null;
-    const metrics = job.inputMetrics ?? {};
-    if (job.jobType === 'analysis') {
+    const metrics = job.input_metrics ?? {};
+    if (job.job_type === 'analysis') {
         const steps = metrics.steps as RecordedSteps | undefined;
         return steps ? analysisSubtitle(steps) : null;
     }
-    if (job.jobType === 'stacking') {
+    if (job.job_type === 'stacking') {
         const kinds = (metrics.stackKinds as string[] | undefined) ?? [];
         const labels = kinds.map((kind) => STACK_KIND_LABELS[kind] ?? kind);
         return labels.length > 0 ? labels.join(' + ') : null;
@@ -111,7 +111,7 @@ export const jobStepsSubtitle = (
  * @returns {string | null} The text, or `null` when there is nothing to show.
  */
 export const jobCardText = (
-    job: Pick<ProcessingJob, 'jobType' | 'status' | 'inputMetrics' | 'message'>,
+    job: Pick<ProcessingJob, 'job_type' | 'status' | 'input_metrics' | 'message'>,
 ): string | null => {
     const steps = jobStepsSubtitle(job);
     if (steps) return steps;

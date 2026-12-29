@@ -20,7 +20,7 @@ vi.mock('../utils/socketClient', () => ({
 
 /** Sends a system state broadcast that carries a session. */
 const broadcast = (controlsLocked: boolean, state: string) => act(() => {
-    socket.listeners.action('system_state_update', { session: { state, controlsLocked } });
+    socket.listeners.action('system_state_update', { session: { state, controls_locked: controlsLocked } });
 });
 
 describe('useObservingSession', () => {
@@ -29,7 +29,7 @@ describe('useObservingSession', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         window.astrometrics = { app: { setPowerSaveBlocker: keepAwake } } as never;
-        vi.mocked(callBackend).mockResolvedValue({ state: 'idle', controlsLocked: false } as never);
+        vi.mocked(callBackend).mockResolvedValue({ state: 'idle', controls_locked: false } as never);
     });
 
     afterEach(() => { delete window.astrometrics; });

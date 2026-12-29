@@ -86,9 +86,9 @@ const readPart = (match: CalibrationGroupMatch | null | undefined, noun: string)
 export const buildCalibrationReport = (groups: GroupedFrameStat[]): CalibrationReport | null => {
     if (groups.length === 0) return null;
     const sorted = [...groups].sort((a, b) =>
-        a.filter.localeCompare(b.filter) || a.exposureS - b.exposureS);
+        a.filter.localeCompare(b.filter) || a.exposure_s - b.exposure_s);
     const reports = sorted.map((group): CalibrationGroupReport => {
-        const exposure = formatExposureSeconds(group.exposureS);
+        const exposure = formatExposureSeconds(group.exposure_s);
         const label = isNoFilter(group.filter) ? exposure : `${group.filter} ${exposure}`;
         const settings = [
             group.gain !== null && group.gain !== undefined ? `gain ${plainNumber(group.gain)}` : '',
@@ -100,9 +100,9 @@ export const buildCalibrationReport = (groups: GroupedFrameStat[]): CalibrationR
             settings,
             lightCount: group.count,
             parts: [
-                readPart(group.darkMatch, 'darks'),
-                readPart(group.flatMatch, 'flats'),
-                readPart(group.biasMatch, 'bias'),
+                readPart(group.dark_match, 'darks'),
+                readPart(group.flat_match, 'flats'),
+                readPart(group.bias_match, 'bias'),
             ],
         };
     });
@@ -148,7 +148,7 @@ export const chooseCalibrationScope = (
         focalLengthMm = browserOptic && Number.isFinite(optic) ? Math.round(optic) : null;
     } else if (stackConfiguration?.camera) {
         camera = stackConfiguration.camera;
-        focalLengthMm = stackConfiguration.focalLengthMm ?? null;
+        focalLengthMm = stackConfiguration.focal_length_mm ?? null;
         // The backend names the stack's camera and optic with the library's configuration key.
         label = stackConfiguration.label ?? '';
     }
@@ -175,7 +175,7 @@ export const filterGroupsByScope = (
         camera !== null
         && group.camera === camera
         && (scope.focalLengthMm === null
-            || group.focalLengthMm === null
-            || group.focalLengthMm === undefined
-            || group.focalLengthMm === scope.focalLengthMm));
+            || group.focal_length_mm === null
+            || group.focal_length_mm === undefined
+            || group.focal_length_mm === scope.focalLengthMm));
 };

@@ -27,7 +27,7 @@ vi.mock('../../common/services/imaging/imageService', () => ({
     fetchImageByPath: (...args: unknown[]) => fetchImageByPathMock(...args),
 }));
 vi.mock('../../common/services/imaging/processingService', () => ({
-    processTarget: vi.fn(async () => ({ jobId: 'job-1' })),
+    processTarget: vi.fn(async () => ({ job_id: 'job-1' })),
     cancelProcessing: vi.fn(),
     fetchAllProcesses: vi.fn(),
     fetchJobs: vi.fn(async () => []),
@@ -51,7 +51,7 @@ vi.mock('../../common/context/AstrometricsContext', () => ({
     useAstrometrics: () => ({ activeJobs: [] }),
 }));
 
-const jobWith = (status: string) => ({ id: 'job-1', targetId: 'M 81', jobType: 'stacking', status });
+const jobWith = (status: string) => ({ id: 'job-1', target_id: 'M 81', job_type: 'stacking', status });
 
 describe('a stacking job that ends', () => {
     let remade: unknown[];
@@ -65,7 +65,7 @@ describe('a stacking job that ends', () => {
         on('targetsUpdated', (payload) => updated.push(payload));
         callBackendMock.mockReset();
         fetchTargetFilesMock.mockReset();
-        fetchTargetFilesMock.mockResolvedValue({ stacks: [{ stackedImage: '/s/M_81_Stacked.fits' }] });
+        fetchTargetFilesMock.mockResolvedValue({ stacks: [{ stacked_image: '/s/M_81_Stacked.fits' }] });
     });
 
     /** A completed job announces its stack once. */
@@ -93,12 +93,12 @@ describe('a viewer showing the restacked file', () => {
     /** The announcement makes the viewer fetch the same path again. */
     it('reads the stack again when the job is announced', async () => {
         resetAnnouncedStackJobs();
-        fetchTargetFilesMock.mockResolvedValue({ stacks: [{ stackedImage: '/s/M_81_Stacked.fits' }] });
+        fetchTargetFilesMock.mockResolvedValue({ stacks: [{ stacked_image: '/s/M_81_Stacked.fits' }] });
         fetchJobMock.mockResolvedValue(jobWith('completed'));
-        fetchImageByPathMock.mockResolvedValue({ imageData: 'data:image/jpeg;base64,AAAA', min: 0, max: 1 });
+        fetchImageByPathMock.mockResolvedValue({ image_data: 'data:image/jpeg;base64,AAAA', min: 0, max: 1 });
         const { result } = renderHook(() => useViewerState('M 81', [], '/s/M_81_Stacked.fits'));
         await waitFor(() => expect(result.current.imageUrl).toBe('data:image/jpeg;base64,AAAA'));
-        fetchImageByPathMock.mockResolvedValue({ imageData: 'data:image/jpeg;base64,BBBB', min: 0, max: 1 });
+        fetchImageByPathMock.mockResolvedValue({ image_data: 'data:image/jpeg;base64,BBBB', min: 0, max: 1 });
         const { announceFinishedStack } = await import('../utils/announceFinishedStack');
         await act(async () => { await announceFinishedStack('M 81', 'job-1'); });
         await waitFor(() => expect(result.current.imageUrl).toBe('data:image/jpeg;base64,BBBB'));

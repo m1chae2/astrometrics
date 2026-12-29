@@ -33,8 +33,8 @@ def status(tracking: str = "Tracking", altitude: int = 45, **changes: Any) -> di
         The fields the watch reads.
     """
     return {
-        "connectionStatus": "Connected",
-        "trackingStatus": tracking,
+        "connection_status": "Connected",
+        "tracking_status": tracking,
         "altitude": f"{altitude}° 0′ 0.0″",
         "azimuth": "120° 0′ 0.0″",
         "parked": False,
@@ -44,7 +44,7 @@ def status(tracking: str = "Tracking", altitude: int = 45, **changes: Any) -> di
 
 TRACKING = status()
 IDLE = status("Idle")
-LOST = {"connectionStatus": "Disconnected", "trackingStatus": "Idle", "altitude": "0.0", "azimuth": "0.0"}
+LOST = {"connection_status": "Disconnected", "tracking_status": "Idle", "altitude": "0.0", "azimuth": "0.0"}
 
 
 class World:
@@ -94,8 +94,8 @@ def test_two_polls_report_a_stop(world: World, after: dict, kind: str) -> None:
     assert world.poll(TRACKING, after) is None
     first_poll_ms = round((UNIX_START + world.now) * 1000)
 
-    assert world.poll(after) == {"kind": kind, "atUnixMs": first_poll_ms}
-    assert world.poll(after, after)["atUnixMs"] == first_poll_ms
+    assert world.poll(after) == {"kind": kind, "at_unix_ms": first_poll_ms}
+    assert world.poll(after, after)["at_unix_ms"] == first_poll_ms
 
 
 def test_one_odd_poll_is_nothing(world: World) -> None:
@@ -205,7 +205,7 @@ def test_the_service_feeds_the_watch_from_its_poll_only() -> None:
 
     assert service.get_unasked_stop()["kind"] == "tracking_ended"
     # The same stop is part of the status that the screens and the phone get.
-    assert polled["unaskedStop"] == service.get_unasked_stop()
+    assert polled["unasked_stop"] == service.get_unasked_stop()
 
 
 def test_a_watch_that_fails_leaves_the_poll_alone(monkeypatch: pytest.MonkeyPatch) -> None:

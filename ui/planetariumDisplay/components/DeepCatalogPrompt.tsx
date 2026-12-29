@@ -80,7 +80,7 @@ export const DeepCatalogPrompt: React.FC<Props> = ({ status }) => {
   const copyCommand = useCallback(async () => {
     if (!status) return;
     try {
-      await navigator.clipboard.writeText(status.installCommand);
+      await navigator.clipboard.writeText(status.install_command);
       setCopied(true);
     } catch {
       // Clipboard access can be denied; the command is on screen to select by hand.
@@ -111,7 +111,7 @@ export const DeepCatalogPrompt: React.FC<Props> = ({ status }) => {
         To {isPartlyDownloaded ? 'finish it' : 'download it'}, run this in a terminal, from the Astrometrics folder:
       </p>
       <div className="planetarium-deep-catalog-prompt__command-row">
-        <code className="planetarium-deep-catalog-prompt__command">{status.installCommand}</code>
+        <code className="planetarium-deep-catalog-prompt__command">{status.install_command}</code>
         <Button variant="secondary" size="small" onClick={copyCommand}>
           {copied ? 'Copied' : 'Copy'}
         </Button>

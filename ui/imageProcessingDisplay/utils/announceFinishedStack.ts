@@ -27,7 +27,7 @@ export function resetAnnouncedStackJobs(): void {
 async function readStackPaths(targetId: string): Promise<string[]> {
     try {
         const files = await fetchTargetFiles(targetId);
-        return (files.stacks ?? []).map((stack) => stack.stackedImage).filter(Boolean);
+        return (files.stacks ?? []).map((stack) => stack.stacked_image).filter(Boolean);
     } catch {
         return [];
     }

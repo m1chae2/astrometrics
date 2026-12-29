@@ -106,9 +106,9 @@ def _warm_up_container(
         The stand-in container.
     """
     fake_container = MagicMock()
-    fake_container.astrometrics_service.get_state.return_value = {"telescope": {"targetName": pointed_at}}
+    fake_container.astrometrics_service.get_state.return_value = {"telescope": {"target_name": pointed_at}}
     fake_container.target_service.get_camera_index.return_value = {
-        "targets": {name: {"lastFrameTime": time} for name, time in imaged.items()}
+        "targets": {name: {"last_frame_time": time} for name, time in imaged.items()}
     }
     targets = [
         MagicMock(

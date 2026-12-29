@@ -207,18 +207,18 @@ def test_a_finished_refresh_announces_the_counts_and_the_checklist() -> None:
         (
             "observations:changed",
             {
-                "observationId": None,
-                "targetId": None,
+                "observation_id": None,
+                "target_id": None,
                 "kind": "refreshed",
                 "added": 1,
                 "updated": 1,
                 "deleted": 1,
                 "recorded": 1,
-                "checklistItemsAdded": 1,
-                "deletedObservationIds": ["gone"],
+                "checklist_items_added": 1,
+                "deleted_observation_ids": ["gone"],
             },
         ),
-        ("plan:changed", {"scheduleId": "night-1", "revision": 4, "changed": ["checklist_added"]}),
+        ("plan:changed", {"schedule_id": "night-1", "revision": 4, "changed": ["checklist_added"]}),
     ]
 
 

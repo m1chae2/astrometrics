@@ -71,7 +71,7 @@ export const TargetListFilterPanel: React.FC<TargetListFilterPanelProps> = ({
             label: camera.name,
             // The number of targets is at the right, so the row stays as short as a catalog row. A camera with
             // no images shows 0, which says the same as the old "No images yet" note.
-            count: cameraCounts?.[camera.name] ?? camera.targetCount,
+            count: cameraCounts?.[camera.name] ?? camera.target_count,
         })),
     ];
 

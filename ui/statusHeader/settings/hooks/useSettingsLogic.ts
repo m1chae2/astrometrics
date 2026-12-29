@@ -82,8 +82,8 @@ export const useSettingsLogic = (open: boolean, closing: boolean, onClose: () =>
 
                 // Prefer message (which contains counts) over raw progress string
                 setReindexingStatus(status.message || status.progress);
-                if (status.progressCurrent !== undefined) {
-                    setReindexingProgress(status.progressCurrent);
+                if (status.progress_current !== undefined) {
+                    setReindexingProgress(status.progress_current);
                 }
                 errorCount = 0; // Reset on success
 

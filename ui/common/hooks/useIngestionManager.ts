@@ -132,7 +132,7 @@ export const useIngestionManager = (
                 fetchRemoteFolderStats(folder),
                 fetchRemoteFiles(folder)
             ]);
-            setFileCount(statsRes.fileCount);
+            setFileCount(statsRes.file_count);
             setRemoteFiles(filesRes.files || []);
             // By default, select all files
             setSelectedFiles(new Set(filesRes.files || []));
@@ -183,7 +183,7 @@ export const useIngestionManager = (
         try {
             const source = remoteFolder || targetName;
             const result = await startIngestion('remote', source, targetName, telescope, Array.from(selectedFiles));
-            trackJob(channel, result.jobId, targetName);
+            trackJob(channel, result.job_id, targetName);
         } catch (e) {
             appendLog(channel, `Failed to start: ${e}`);
         }

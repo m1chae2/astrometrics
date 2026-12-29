@@ -21,7 +21,7 @@ describe('AlignmentStatus', () => {
     /** Each row shows time, target, a status symbol with its word, and right-aligned deltas. */
     it('shows time, target, status word and deltas', () => {
         const timestamp = new Date(2026, 0, 18, 5, 58).getTime() / 1000;
-        const attempt = { status: 'warning', deltaRaArcsec: 119.03, deltaDecArcsec: -1587.57, timestamp, targetName: 'NGC 7331' };
+        const attempt = { status: 'warning', delta_ra_arcsec: 119.03, delta_dec_arcsec: -1587.57, timestamp, target_name: 'NGC 7331' };
         render(<AlignmentStatus alignmentAttempts={[attempt, attempt]} />);
         const table = screen.getByRole('table');
         const headers = within(table).getAllByRole('columnheader').map((header) => header.textContent);
@@ -35,13 +35,13 @@ describe('AlignmentStatus', () => {
 
     /** A sync by another program whose error was never read is named as that, with no numbers. */
     it('names an unmeasured sync and shows dashes', () => {
-        render(<AlignmentStatus alignmentAttempts={[{ status: 'idle', deltaRaArcsec: null, deltaDecArcsec: null, timestamp: 0 }]} />);
+        render(<AlignmentStatus alignmentAttempts={[{ status: 'idle', delta_ra_arcsec: null, delta_dec_arcsec: null, timestamp: 0 }]} />);
         expect(screen.getByRole('img', { name: 'Synced, error not known' })).toBeInTheDocument();
     });
 
     /** A five-digit offset such as -19152.94 is shown whole, in a column wide enough for it (#133). */
     it('shows a five-digit dDEC value in full and keeps the number columns wide enough', () => {
-        const attempt = { status: 'failed', deltaRaArcsec: 12.5, deltaDecArcsec: -19152.94, timestamp: 0, targetName: 'M 81' };
+        const attempt = { status: 'failed', delta_ra_arcsec: 12.5, delta_dec_arcsec: -19152.94, timestamp: 0, target_name: 'M 81' };
         render(<AlignmentStatus alignmentAttempts={[attempt]} />);
         expect(screen.getByText('-19152.94')).toBeInTheDocument();
         const css = readFileSync('ui/observatoryManager/observatoryManager.css', 'utf8');
@@ -53,7 +53,7 @@ describe('AlignmentStatus', () => {
 });
 
 describe('AlignmentStatus after a correction', () => {
-    const far = { status: 'warning', deltaRaArcsec: -342, deltaDecArcsec: 1833, timestamp: 0, targetName: 'M 52' };
+    const far = { status: 'warning', delta_ra_arcsec: -342, delta_dec_arcsec: 1833, timestamp: 0, target_name: 'M 52' };
 
     /** A large first error is no fault once the target is aligned or being imaged. */
     it.each([

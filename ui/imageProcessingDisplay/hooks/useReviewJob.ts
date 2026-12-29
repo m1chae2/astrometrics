@@ -61,7 +61,7 @@ export function useReviewJob<T>(options: ReviewJobOptions<T>) {
         return async () => {
             const jobs = await fetchJobs(optionsRef.current.targetId, optionsRef.current.jobType);
             return jobs.find((candidate) => {
-                const created = candidate.createdAt ? Date.parse(candidate.createdAt) : NaN;
+                const created = candidate.created_at ? Date.parse(candidate.created_at) : NaN;
                 return !Number.isNaN(created) && created >= watch.startedAt - JOB_END_POLL_INTERVAL_MS;
             });
         };

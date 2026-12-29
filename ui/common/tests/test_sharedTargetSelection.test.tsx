@@ -28,7 +28,7 @@ vi.mock('../utils/socketClient', () => ({ socketClient: { on: vi.fn(), off: vi.f
 
 /** Builds a library target; `image` false leaves it without a stacked image. */
 const makeTarget = (id: string, image: boolean) => ({
-    id, name: id, objectType: 'Messier', stacks: image ? [{ stackedImage: `/stacks/${id}.fits` }] : [],
+    id, name: id, object_type: 'Messier', stacks: image ? [{ stacked_image: `/stacks/${id}.fits` }] : [],
 });
 
 /** One display: runs the shared list logic like a view does and shows its selection. */
@@ -61,9 +61,9 @@ describe('shared target selection', () => {
         queryState.cameraIndex = {
             cameras: [],
             targets: {
-                'M 13': { lastFrameTime: 100, cameras: {} },
-                'M 31': { lastFrameTime: 300, cameras: {} },
-                'M 57': { lastFrameTime: 200, cameras: {} },
+                'M 13': { last_frame_time: 100, cameras: {} },
+                'M 31': { last_frame_time: 300, cameras: {} },
+                'M 57': { last_frame_time: 200, cameras: {} },
             },
         };
     });
@@ -75,13 +75,13 @@ describe('shared target selection', () => {
     });
 
     it('never defaults to a target without an image when one with an image exists', () => {
-        queryState.cameraIndex = { cameras: [], targets: { Albireo: { lastFrameTime: 999, cameras: {} }, 'M 13': { lastFrameTime: 1, cameras: {} } } };
+        queryState.cameraIndex = { cameras: [], targets: { Albireo: { last_frame_time: 999, cameras: {} }, 'M 13': { last_frame_time: 1, cameras: {} } } };
         renderTwoDisplays();
         expect(screen.getByTestId('viewer-selected')).toHaveTextContent('M 13');
     });
 
     it('carries a pick in one display to the other and keeps it after a reload', () => {
-        queryState.cameraIndex = { cameras: [], targets: { 'M 13': { lastFrameTime: 500, cameras: {} } } };
+        queryState.cameraIndex = { cameras: [], targets: { 'M 13': { last_frame_time: 500, cameras: {} } } };
         const first = renderTwoDisplays();
         expect(screen.getByTestId('viewer-selected')).toHaveTextContent('M 13');
         act(() => { screen.getByText('viewer pick').click(); });

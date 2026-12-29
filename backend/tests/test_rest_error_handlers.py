@@ -42,4 +42,4 @@ def test_unexpected_error_hides_detail() -> None:
     error = json.loads(response.body)["error"]
     assert error["code"] == "internal"
     assert "secret" not in error["message"]
-    assert error["requestId"] in error["message"]
+    assert error["request_id"] in error["message"]

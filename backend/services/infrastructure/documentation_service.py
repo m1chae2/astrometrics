@@ -7,9 +7,9 @@ through the backend.
 
 import logging
 from pathlib import Path
-from typing import Any
 
 from astrometricslib.exceptions import NotFoundError
+from backend.rpc_answers import DocumentationTopic
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +27,7 @@ class DocumentationService:
         """
         return Path(__file__).resolve().parent.parent.parent.parent / "documentation"
 
-    def get_doc_topic(self, topic_id: str) -> dict[str, Any]:
+    def get_doc_topic(self, topic_id: str) -> DocumentationTopic:
         """Retrieve markdown content for a documentation topic.
 
         Parameters

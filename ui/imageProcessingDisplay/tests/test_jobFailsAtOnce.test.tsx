@@ -10,7 +10,7 @@ import { useAnalysisJob } from '../hooks/useAnalysisJob';
 import { createQueryClientTestWrapper } from '../../tests/queryClientTestWrapper';
 
 const failedJob = {
-    id: 'job-1', targetId: 'M 52', jobType: 'stacking', status: 'failed',
+    id: 'job-1', target_id: 'M 52', job_type: 'stacking', status: 'failed',
     message: "cannot import name 'background_sky_map_path_for'",
 };
 const fetchJobMock = vi.fn();
@@ -19,8 +19,8 @@ vi.mock('../../common/services/imaging/stackReviewService', () => ({
     fetchJob: (...args: unknown[]) => fetchJobMock(...args),
 }));
 vi.mock('../../common/services/imaging/processingService', () => ({
-    processTarget: vi.fn(async () => ({ jobId: 'job-1' })),
-    analyzeTarget: vi.fn(async () => ({ jobId: 'job-1' })),
+    processTarget: vi.fn(async () => ({ job_id: 'job-1' })),
+    analyzeTarget: vi.fn(async () => ({ job_id: 'job-1' })),
     fetchAnalysisResults: vi.fn(async () => null),
     cancelProcessing: vi.fn(),
     fetchAllProcesses: vi.fn(),

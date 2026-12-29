@@ -12,11 +12,11 @@ import { PhoneAccess } from '../../../common/services/phoneAccessService';
  * @param key The phone key, as XXXX-XXXX-XXXX.
  * @return The `astrometrics-phone://connect` link.
  */
-export function buildPhoneLink(access: Pick<PhoneAccess, 'hostName' | 'address' | 'port'>, key: string): string {
+export function buildPhoneLink(access: Pick<PhoneAccess, 'host_name' | 'address' | 'port'>, key: string): string {
     const values: [string, string][] = [
         ['v', '1'],
-        ['name', access.hostName.replace(/\.local$/, '')],
-        ['host', access.hostName],
+        ['name', access.host_name.replace(/\.local$/, '')],
+        ['host', access.host_name],
         ...(access.address ? [['address', access.address] as [string, string]] : []),
         ['port', String(access.port)],
         ['key', key],

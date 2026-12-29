@@ -154,8 +154,8 @@ export const useStackPictures = (): StackPictureLayer => {
   const versions = useRef(new Map<string, string>());
 
   const getDrawable = useCallback((picture: StackSkyPicture, full: boolean): PictureDrawable | null => {
-    const path = picture.picturePath;
-    const version = picture.pictureVersion ?? '';
+    const path = picture.picture_path;
+    const version = picture.picture_version ?? '';
     // A remade picture keeps its file name; a new version drops what was loaded from the old file.
     const knownVersion = versions.current.get(path);
     if (knownVersion !== undefined && knownVersion !== version) {

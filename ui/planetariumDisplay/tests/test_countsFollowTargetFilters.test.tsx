@@ -68,11 +68,11 @@ vi.mock('../hooks/useTrackingRiskMap', () => ({ useTrackingRiskMap: () => ({ tra
 
 /** A background (Hipparcos) G star and a library star with no spectrum, as the sky map gets them. */
 const backgroundStar = {
-  id: 'HIP 1', name: 'HIP 1', ra: 10, dec: 10, type: 'star', catalogSource: 'hipparcos',
-  spectralType: 'G2V', magnitude: 4, hasSpectra: false, hasPhotometry: false,
+  id: 'HIP 1', name: 'HIP 1', ra: 10, dec: 10, type: 'star', catalog_source: 'hipparcos',
+  spectral_type: 'G2V', magnitude: 4, has_spectra: false, has_photometry: false,
 };
 const libraryStarWithoutSpectrum = {
-  id: 'FIELD_J1', name: 'FIELD_J1', ra: 11, dec: 11, type: 'star', spectralType: 'K0', hasSpectra: false, hasPhotometry: false,
+  id: 'FIELD_J1', name: 'FIELD_J1', ra: 11, dec: 11, type: 'star', spectral_type: 'K0', has_spectra: false, has_photometry: false,
 };
 const viewportStars = [backgroundStar, libraryStarWithoutSpectrum];
 const viewportTargets = [{ id: 'M 31', ra: 10.7, dec: 41.3 }];
@@ -92,14 +92,14 @@ vi.mock('../../common/context/TargetContext', () => ({
 /** The camera the fake target filter has chosen; a test changes it and renders again. */
 const filterState = { camera: 'All Cameras' };
 const fakeTargets = [
-  { id: 'M 31', name: 'M 31', objectType: 'galaxy', stacks: [{ stackedImage: '/a.fits' }] },
-  { id: 'M 13', name: 'M 13', objectType: 'cluster', stacks: [{ stackedImage: '/b.fits' }] },
+  { id: 'M 31', name: 'M 31', object_type: 'galaxy', stacks: [{ stacked_image: '/a.fits' }] },
+  { id: 'M 13', name: 'M 13', object_type: 'cluster', stacks: [{ stacked_image: '/b.fits' }] },
 ];
 const cameraIndex = {
-  cameras: [{ name: 'ZWO ASI 533MM Pro', targetCount: 1 }, { name: 'Nikon D5300', targetCount: 1 }],
+  cameras: [{ name: 'ZWO ASI 533MM Pro', target_count: 1 }, { name: 'Nikon D5300', target_count: 1 }],
   targets: {
-    'M 31': { lastFrameTime: 1, cameras: { 'ZWO ASI 533MM Pro': { frameCount: 3, lastFrameTime: 1 } } },
-    'M 13': { lastFrameTime: 1, cameras: { 'Nikon D5300': { frameCount: 3, lastFrameTime: 1 } } },
+    'M 31': { last_frame_time: 1, cameras: { 'ZWO ASI 533MM Pro': { frame_count: 3, last_frame_time: 1 } } },
+    'M 13': { last_frame_time: 1, cameras: { 'Nikon D5300': { frame_count: 3, last_frame_time: 1 } } },
   },
 };
 vi.mock('../../common/hooks/useTargetListLogic', () => ({
@@ -175,7 +175,7 @@ beforeEach(() => {
   callBackendMock.mockReset();
   filterState.camera = 'All Cameras';
   callBackendMock.mockImplementation(async (method: string) => (method === 'planetarium:get_counts' ? {
-    measured: 9, detectedStars: 5, variable: 1, emission: 0, galaxies: 0, classes: {}, lines: {},
+    measured: 9, detected_stars: 5, variable: 1, emission: 0, galaxies: 0, classes: {}, lines: {},
   } : []));
 });
 

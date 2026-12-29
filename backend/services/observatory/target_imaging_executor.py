@@ -271,9 +271,9 @@ def _exposure(row: Any) -> SessionExposure | None:
     return SessionExposure(
         # The short name, as the telescope's night gives it.
         filter=str(getattr(row.filter, "name", row.filter)),
-        exposureS=row.exposure_s,
-        framesTaken=row.frames_taken,
-        framesPlanned=row.frames_planned,
+        exposure_s=row.exposure_s,
+        frames_taken=row.frames_taken,
+        frames_planned=row.frames_planned,
     )
 
 
@@ -321,11 +321,11 @@ def _step_of(status: dict[str, Any]) -> SessionStep:
         ``moving``, ``aligning``, ``imaging`` or ``waiting``. The status says
         nothing about focusing or the start of guiding.
     """
-    if status.get("trackingStatus") == "Slewing":
+    if status.get("tracking_status") == "Slewing":
         return "moving"
-    if status.get("alignmentActive"):
+    if status.get("alignment_active"):
         return "aligning"
-    if str(status.get("cameraStatus") or "").lower().startswith(("exposing", "downloading")):
+    if str(status.get("camera_status") or "").lower().startswith(("exposing", "downloading")):
         return "imaging"
     return "waiting"
 
@@ -479,12 +479,12 @@ class _LibraryRun:
             return
         self._reported = SessionState(
             state=session.state,
-            targetId=session.target_id,
-            targetName=session.target_name,
+            target_id=session.target_id,
+            target_name=session.target_name,
             step=session.step,
             exposure=_exposure(session.exposure),
-            remainingS=session.remaining_s,
-            nextTargetName=session.next_target_name,
+            remaining_s=session.remaining_s,
+            next_target_name=session.next_target_name,
             message=session.message,
             since=session.since,
         )
@@ -545,7 +545,7 @@ class _LibraryRun:
             The library's report, else what can be worked out here. ``since``
             is empty when the library does not give it.
         """
-        is_offline = telescope.get("connectionStatus") == "Disconnected"
+        is_offline = telescope.get("connection_status") == "Disconnected"
         state = self._reported
         if self.is_taking and self.is_going() and not self.stop_requested:
             # One steady answer: the telescope waits for its first target.
@@ -602,7 +602,7 @@ class _LibraryRun:
         if is_going and takeable and all(_is_darks_only(item) for item in takeable):
             return SessionState(
                 state=phase,
-                targetName="Darks",
+                target_name="Darks",
                 step="waiting" if phase in ("running", "pausing") else None,
                 message=self.ended_reason or None,
             )
@@ -616,12 +616,12 @@ class _LibraryRun:
         following = next((item for item in later if _frames_left(item)), None)
         return SessionState(
             state=phase,
-            targetId=current.target_id,
-            targetName=current.target_id,
+            target_id=current.target_id,
+            target_name=current.target_id,
             step=_step_of(telescope) if phase in ("running", "pausing") else None,
             exposure=_exposure(_current_row(current)),
-            remainingS=None if current.remaining is None else current.remaining.time_s,
-            nextTargetName=None if following is None else following.target_id,
+            remaining_s=None if current.remaining is None else current.remaining.time_s,
+            next_target_name=None if following is None else following.target_id,
             message=self.ended_reason or None,
         )
 
@@ -853,7 +853,7 @@ class TargetImagingExecutor:
         observations = self._schedule.observations if self._schedule is not None else []
         tonight_ids = {str(getattr(item, "id", "")) for item in observations}
         if self.is_locked() and is_plan_change(method, params, tonight_ids):
-            raise ConflictError(PLAN_LOCKED_MESSAGE, details={"sessionLocked": True})
+            raise ConflictError(PLAN_LOCKED_MESSAGE, details={"session_locked": True})
         if method == "library:call" and params.get("library") == "wayfinder":
             command = _SESSION_PATHS.get(str(params.get("path")))
             if command is not None:
@@ -861,9 +861,9 @@ class TargetImagingExecutor:
         if not is_locked_command(method, params):
             return
         if self.is_locked():
-            raise ConflictError(LOCKED_MESSAGE, details={"sessionLocked": True})
+            raise ConflictError(LOCKED_MESSAGE, details={"session_locked": True})
         if not self._is_session_read and self._is_telescope_connected():
-            raise ConflictError(CHECKING_MESSAGE, details={"sessionLocked": True})
+            raise ConflictError(CHECKING_MESSAGE, details={"session_locked": True})
 
     def _is_telescope_connected(self) -> bool:
         """Report whether the last poll reached the telescope.
@@ -876,7 +876,7 @@ class TargetImagingExecutor:
         if self._telescope_service is None:
             return False
         status = self._telescope_service.get_last_status() or {}
-        return status.get("connectionStatus") == "Connected"
+        return status.get("connection_status") == "Connected"
 
     def _session_schedule(self) -> Any:
         """Give tonight's schedule, or the one a waiting session belongs to.
@@ -957,7 +957,7 @@ class TargetImagingExecutor:
         if state.state != "offline":
             self._is_paused = state.state == "paused"
         message = self._message or self._library.ended_reason or state.message
-        label = step_label(state.step, (telescope or {}).get("guidingState"), is_parking=self._is_parking)
+        label = step_label(state.step, (telescope or {}).get("guiding_state"), is_parking=self._is_parking)
         if label is not None and state.step == "waiting":
             label = wait_label(label, observations, state.target_id)
         self._step_label = label
@@ -1101,7 +1101,7 @@ class TargetImagingExecutor:
             The state, with the field names the apps read.
         """
         with self._lock:
-            state = self._compose().model_dump(by_alias=True)
+            state = self._compose().model_dump()
             if self._astrometrics_service is not None:
                 self._astrometrics_service.update_session(state)
         return state
@@ -1150,7 +1150,7 @@ class TargetImagingExecutor:
         filters = sorted({row.filter.name for row in rows})
         return report.target_id, tuple(filters), tuple(sorted({row.exposure_s for row in rows}))
 
-    def current_state(self) -> dict[str, Any]:
+    def current_state(self) -> SessionState:
         """Give the state of the session without waiting for the telescope.
 
         The background loop keeps the read fresh. Only before its first read
@@ -1193,7 +1193,7 @@ class TargetImagingExecutor:
         self._is_session_read = True
         return self._publish()
 
-    def begin_imaging(self, in_daylight: bool = False, solar_filter_attached: bool = False) -> dict[str, Any]:
+    def begin_imaging(self, in_daylight: bool = False, solar_filter_attached: bool = False) -> SessionState:
         """Start tonight's schedule, or go on with it after a pause.
 
         Parameters
@@ -1253,7 +1253,7 @@ class TargetImagingExecutor:
         self.note_plan_changed()
         return self._answer()
 
-    def pause_imaging(self) -> dict[str, Any]:
+    def pause_imaging(self) -> SessionState:
         """Pause after the picture being taken.
 
         Returns
@@ -1265,7 +1265,7 @@ class TargetImagingExecutor:
         self._library.pause()
         return self._answer()
 
-    def skip_target(self, target_id: str | None = None) -> dict[str, Any]:
+    def skip_target(self, target_id: str | None = None) -> SessionState:
         """End the current target for good and go on with the next one.
 
         Parameters
@@ -1295,7 +1295,7 @@ class TargetImagingExecutor:
             )
         if not self._library.is_going():
             raise ConflictError("No session is running.")
-        if target_id is not None and self.get_status()["targetId"] != target_id:
+        if target_id is not None and self.get_status()["target_id"] != target_id:
             raise ConflictError("The telescope has already moved on to the next target.")
         self._refuse_unless_offered("skip")
         self._library.skip()
@@ -1350,7 +1350,7 @@ class TargetImagingExecutor:
         self.note_plan_changed()
         self.get_status()
 
-    def stop_imaging(self, park: bool = False) -> dict[str, Any]:
+    def stop_imaging(self, park: bool = False) -> SessionState:
         """End the session now, and park the telescope if asked.
 
         Neither is ever refused by the session's lock. A park goes ahead even

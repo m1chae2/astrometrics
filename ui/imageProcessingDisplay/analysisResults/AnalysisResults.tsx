@@ -26,7 +26,7 @@ export const AnalysisResults: React.FC<AnalysisResultsProps> = ({ results }) => 
  */
 const AnalysisResultsBody: React.FC<{ results: AnalysisResult }> = ({ results }) => {
 
-    if (results.analysisMode === 'spectroscopy') {
+    if (results.analysis_mode === 'spectroscopy') {
         return (
             <div className="analysis-results-content">
                 <div className="analysis-header analysis-results__header">Spectroscopy Results</div>

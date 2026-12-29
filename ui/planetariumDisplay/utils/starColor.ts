@@ -77,9 +77,9 @@ export interface StarColorFacts {
   /** The type our own spectrum matched, empty when none. */
   ownSpectralType?: string | null;
   /** The catalog spectral type, empty when unknown. */
-  spectralType?: string | null;
+  spectral_type?: string | null;
   /** The catalog B-V color, null when unknown. */
-  bMinusV?: number | null;
+  b_minus_v?: number | null;
 }
 
 /**
@@ -92,9 +92,9 @@ export interface StarColorFacts {
 export function starColorClass(star: StarColorFacts): string {
   const ownClass = colorClassOfType(star.ownSpectralType);
   if (ownClass) return ownClass;
-  const catalogClass = colorClassOfType(star.spectralType);
+  const catalogClass = colorClassOfType(star.spectral_type);
   if (catalogClass) return catalogClass;
-  if (typeof star.bMinusV === 'number' && Number.isFinite(star.bMinusV)) return classFromBMinusV(star.bMinusV);
+  if (typeof star.b_minus_v === 'number' && Number.isFinite(star.b_minus_v)) return classFromBMinusV(star.b_minus_v);
   return NO_COLOR_CLASS;
 }
 

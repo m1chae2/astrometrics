@@ -87,6 +87,6 @@ def test_the_star_types_are_the_shape_the_app_reads() -> None:
         "ra?:",
         "magnitude?:",
         "photometry?: StarPhotometryTransfer | null;",
-        "hasSpectra?: boolean;",
+        "has_spectra?: boolean;",
     ):
         assert key in star

@@ -88,12 +88,12 @@ export const useTonightPackage = () => {
     // Hidden displays stay mounted, so the minute poll waits until the display is shown.
     const isDisplayActive = useIsDisplayActive();
     const { activeJobs, session } = useAstrometrics();
-    const run = activeJobs.find((job) => job.jobType === RUN_JOB_TYPE);
-    const isSessionRunning = !!session?.controlsLocked;
+    const run = activeJobs.find((job) => job.job_type === RUN_JOB_TYPE);
+    const isSessionRunning = !!session?.controls_locked;
     /** Changes each time the run or the session reports progress, starts or ends. */
     const runProgress = [
-        run?.id, run?.progressCurrent, run?.progressTotal, run?.message,
-        session?.state, session?.targetId, session?.exposure?.framesTaken,
+        run?.id, run?.progress_current, run?.progress_total, run?.message,
+        session?.state, session?.target_id, session?.exposure?.frames_taken,
     ].join('|');
     const query = useQuery({
         queryKey: TONIGHT_PACKAGE_QUERY_KEY,

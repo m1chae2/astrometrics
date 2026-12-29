@@ -76,9 +76,9 @@ const sourceOfTarget = (target: PlanetariumTarget): PlanetariumSource => ({
   id: target.id,
   ra: target.ra,
   dec: target.dec,
-  name: target.commonName || target.id,
-  hasSpectra: false,
-  hasPhotometry: false,
+  name: target.common_name || target.id,
+  has_spectra: false,
+  has_photometry: false,
   type: 'target',
 });
 
@@ -331,7 +331,7 @@ export const PlanetariumDisplay: React.FC = () => {
   const targetTimeIso = isLiveTime ? undefined : currentDate.toISOString();
 
   // The card shows the full type our own spectrum gave (such as "Be"); the lists keep the class letter.
-  const measuredTypeStarId = selectedSource?.type === 'star' && selectedSource.hasSpectra ? selectedSource.id : null;
+  const measuredTypeStarId = selectedSource?.type === 'star' && selectedSource.has_spectra ? selectedSource.id : null;
   useEffect(() => {
     if (!measuredTypeStarId) return undefined;
     const abort = new AbortController();
@@ -386,8 +386,8 @@ export const PlanetariumDisplay: React.FC = () => {
         ra: listRa,
         dec: listDec,
         name: listMatchedTarget.name || listMatchedTarget.id || 'unknown',
-        hasSpectra: false,
-        hasPhotometry: false,
+        has_spectra: false,
+        has_photometry: false,
         type: 'target'
       });
       return;
@@ -405,8 +405,8 @@ export const PlanetariumDisplay: React.FC = () => {
         ra: raNum,
         dec: decNum,
         name: matchedStar.name || matchedStar.id || id,
-        hasSpectra: !!matchedStar.hasSpectra || !!matchedStar.has_spectra,
-        hasPhotometry: !!matchedStar.hasPhotometry || !!matchedStar.has_photometry,
+        has_spectra: !!matchedStar.has_spectra,
+        has_photometry: !!matchedStar.has_photometry,
         type: 'star'
       });
     }
@@ -537,10 +537,10 @@ export const PlanetariumDisplay: React.FC = () => {
       name: item.label,
       // The card shows the same magnitude and spectral type as the list row.
       magnitude: item.magnitude,
-      hasCatalogMagnitude: item.hasCatalogMagnitude,
-      spectralType: item.spectralType,
-      hasSpectra: !!item.hasSpectra,
-      hasPhotometry: !!item.hasPhotometry,
+      has_catalog_magnitude: item.has_catalog_magnitude,
+      spectral_type: item.spectral_type,
+      has_spectra: !!item.has_spectra,
+      has_photometry: !!item.has_photometry,
       type: 'star',
     });
   }, [scopedStarList.items, applyLocateStar]);
@@ -677,7 +677,7 @@ export const PlanetariumDisplay: React.FC = () => {
     const session = activeAlignmentTargets.find((point) => point.id === selectedSource.id) ?? null;
     if (session) {
       const object = (visibleTargets as unknown as PlanetariumSource[]).find(
-        (candidate) => isSameTarget(candidate.name, session.targetName) || isSameTarget(candidate.id, session.targetName),
+        (candidate) => isSameTarget(candidate.name, session.target_name) || isSameTarget(candidate.id, session.target_name),
       );
       if (object) {
         cardSource = object;
@@ -789,8 +789,8 @@ export const PlanetariumDisplay: React.FC = () => {
           trackOnSlew={trackOnSlew}
           telescopeCenterRequestId={telescopeCenterRequestId}
           onCenterChange={handleCenterChange}
-          sensorFovWidthDeg={equipmentConfig?.fovWidthDeg}
-          sensorFovHeightDeg={equipmentConfig?.fovHeightDeg}
+          sensorFovWidthDeg={equipmentConfig?.fov_width_deg}
+          sensorFovHeightDeg={equipmentConfig?.fov_height_deg}
           framingPanels={framingPanels}
           stackPictures={stackPictures}
           stackPicturesVersion={stackPictureLayer.loadedVersion}
@@ -838,7 +838,7 @@ export const PlanetariumDisplay: React.FC = () => {
           />
         )}
         <FramingPanel
-          targetName={selectedSource?.name ?? selectedTarget?.commonName ?? selectedTarget?.id ?? null}
+          targetName={selectedSource?.name ?? selectedTarget?.common_name ?? selectedTarget?.id ?? null}
           libraryId={libraryTargets.find((target) => target.id === (selectedSource?.id ?? selectedTarget?.id))?.id}
           center={framingCenter}
           onFramingPanelsChange={setFramingPanels}

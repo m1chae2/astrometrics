@@ -25,7 +25,7 @@ import { FramingPanel } from '../components/FramingPanel';
 import type { PlanetariumSource } from '../../common/types/planetariumTypes';
 
 const star = {
-  id: 'S1', name: 'Vega', type: 'star', ra: 279.2, dec: 38.8, hasSpectra: true,
+  id: 'S1', name: 'Vega', type: 'star', ra: 279.2, dec: 38.8, has_spectra: true,
 } as unknown as PlanetariumSource;
 
 /**

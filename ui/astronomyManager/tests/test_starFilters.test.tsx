@@ -15,7 +15,7 @@ vi.mock('../../common/queries/useFilteredStarsQuery', () => ({ useFilteredStarsQ
 vi.mock('../../common/queries/usePlanetariumCountsQuery', () => ({
   usePlanetariumCountsQuery: () => ({
     data: {
-      measured: 2, detectedStars: 2, variable: 4, emission: 1, galaxies: 3,
+      measured: 2, detected_stars: 2, variable: 4, emission: 1, galaxies: 3,
       classes: { O: 0, B: 3, K: 67, C: 0 },
       lines: { 'H-alpha': 7, 'Ca H&K': 12, 'Mg b': 0 },
     },
@@ -33,7 +33,7 @@ vi.mock('../../common/starBrowser/useTargetBrowserItems', () => ({
     filterText: '', setFilterText: () => undefined, isLoading: false, isError: false, retry: () => undefined,
   }),
 }));
-const ownStars = [{ id: 'own-star', name: 'Own Star', hasSpectra: true }];
+const ownStars = [{ id: 'own-star', name: 'Own Star', has_spectra: true }];
 vi.mock('../../common/queries/useAstronomyListQuery', () => ({
   useAstronomyListQuery: () => ({ data: ownStars, isLoading: false, isError: false, error: null, refetch: () => undefined }),
 }));
@@ -45,7 +45,7 @@ vi.mock('../hooks/useSpectrumData', () => ({
 import { AstronomyManager } from '../AstronomyManager';
 
 const rows = [
-  { id: 'Gamma Cas', name: 'Gamma Cas', ra: 14, dec: 60, magnitude: 2.4, spectralType: 'B', hasSpectra: true, hasPhotometry: false, classProbability: 0.8 },
+  { id: 'Gamma Cas', name: 'Gamma Cas', ra: 14, dec: 60, magnitude: 2.4, spectral_type: 'B', has_spectra: true, has_photometry: false, class_probability: 0.8 },
 ];
 
 /** Reads the filters and scope of the latest star list request. */

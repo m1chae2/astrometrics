@@ -16,10 +16,10 @@ if TYPE_CHECKING:
 class FrameCopyPulse(BaseModel):
     """Progress of copying new frames of a target to this computer."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(extra="forbid")
 
     active: bool = False
-    target_id: str | None = Field(default=None, alias="targetId")
+    target_id: str | None = Field(default=None)
     measured: int | None = None
     total: int | None = None
 
@@ -47,26 +47,26 @@ class TelescopePulse(BaseModel):
     dec: str = "Unknown"
     altitude: str = "Unknown"
     azimuth: str = "Unknown"
-    tracking_status: str = Field("Unknown", alias="trackingStatus")
-    connection_status: str = Field("Disconnected", alias="connectionStatus")
+    tracking_status: str = Field("Unknown")
+    connection_status: str = Field("Disconnected")
     temperature: str = "Unknown"
     humidity: str = "Unknown"
     filter: str | None = None
-    focuser_position: int = Field(0, alias="focuserPosition")
-    guiding_history: list[dict[str, Any]] = Field(default_factory=list, alias="guidingHistory")
-    guiding_rms_total: float | None = Field(None, alias="guidingRmsTotal")
-    guiding_limit_arcsec: float | None = Field(None, alias="guidingLimitArcsec")
-    guiding_level: str | None = Field(None, alias="guidingLevel")
-    guiding_state: str | None = Field(None, alias="guidingState")
+    focuser_position: int = Field(0)
+    guiding_history: list[dict[str, Any]] = Field(default_factory=list)
+    guiding_rms_total: float | None = Field(None)
+    guiding_limit_arcsec: float | None = Field(None)
+    guiding_level: str | None = Field(None)
+    guiding_state: str | None = Field(None)
     """``"calibrating"``, ``"settling"``, ``"guiding"``, ``"lost"``, or `None`
     when not guiding or not known."""
-    alignment_attempts: list[Any] = Field(default_factory=list, alias="alignmentAttempts")
-    alignment_active: bool = Field(default=False, alias="alignmentActive")
-    polar_alignment: dict[str, Any] | None = Field(default=None, alias="polarAlignment")
-    camera_temperature: str | None = Field(default=None, alias="cameraTemperature")
-    camera_status: str | None = Field(default=None, alias="cameraStatus")
-    target_name: str | None = Field(default=None, alias="targetName")
-    frame_copy: FrameCopyPulse | None = Field(default=None, alias="frameCopy")
+    alignment_attempts: list[Any] = Field(default_factory=list)
+    alignment_active: bool = Field(default=False)
+    polar_alignment: dict[str, Any] | None = Field(default=None)
+    camera_temperature: str | None = Field(default=None)
+    camera_status: str | None = Field(default=None)
+    target_name: str | None = Field(default=None)
+    frame_copy: FrameCopyPulse | None = Field(default=None)
 
 
 class ProcessingJobPulse(BaseModel):
@@ -157,14 +157,14 @@ class IndiStatus(BaseModel):
     wayfindinglib.
     """
 
-    model_config = ConfigDict(populate_by_name=True)
-    status: str = Field(default="UNKNOWN", alias="status")
+    model_config = ConfigDict(extra="forbid")
+    status: str = Field(default="UNKNOWN")
 
 
 class SystemHealth(BaseModel):
     """Aggregates health and resource status of the hardware bus and system."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(extra="forbid")
 
-    resources: dict[str, Any] = Field(default_factory=dict, alias="resources")
-    indi: IndiStatus = Field(default_factory=IndiStatus, alias="indi")
+    resources: dict[str, Any] = Field(default_factory=dict)
+    indi: IndiStatus = Field(default_factory=IndiStatus)

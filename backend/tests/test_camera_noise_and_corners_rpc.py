@@ -22,8 +22,8 @@ from wayfindinglib.api.planner.sky import PlannerSky
 
 def test_list_cameras_reads_the_camera_profiles_section_and_keeps_the_noise() -> None:
     """The camera list keeps the noise and adds the camera's other names."""
-    noise_entry = {"gain": 0, "gainEPerAdu": {"value": 0.78, "status": "measured"}}
-    profiles = [{"name": "ASI533", "pixelSizeUm": 3.76, "sensorNoise": [noise_entry]}]
+    noise_entry = {"gain": 0, "gain_e_per_adu": {"value": 0.78, "status": "measured"}}
+    profiles = [{"name": "ASI533", "pixel_size_um": 3.76, "sensor_noise": [noise_entry]}]
     observatory = create_autospec(Observatory, instance=True)
     observatory.get_status.return_value = ObservatoryStatus(
         equipment=EquipmentStatus(camera_profiles=profiles)

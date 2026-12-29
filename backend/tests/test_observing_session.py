@@ -211,7 +211,7 @@ def test_a_running_session_refuses_a_command(method: str, params: dict[str, Any]
     executor.get_status()
     with pytest.raises(ConflictError, match="only Park and Stop") as refusal:
         executor.refuse_if_locked(method, params)
-    assert refusal.value.details == {"sessionLocked": True}
+    assert refusal.value.details == {"session_locked": True}
 
 
 def test_a_running_session_takes_a_refocus() -> None:
@@ -244,10 +244,10 @@ def test_the_report_is_passed_on_with_buttons_and_lock() -> None:
     executor = _executor(_Observatory(), astrometrics_service=SimpleNamespace(update_session=sent.append))
     state = executor.get_status()
     assert state["state"] == "running"
-    assert state["targetName"] == "Bode's Galaxy"
-    assert state["exposure"] == {"filter": "L", "exposureS": 60.0, "framesTaken": 3, "framesPlanned": 10}
-    assert (state["remainingS"], state["nextTargetName"], state["step"]) == (420.0, "M 13", "imaging")
-    assert state["controlsLocked"]
+    assert state["target_name"] == "Bode's Galaxy"
+    assert state["exposure"] == {"filter": "L", "exposure_s": 60.0, "frames_taken": 3, "frames_planned": 10}
+    assert (state["remaining_s"], state["next_target_name"], state["step"]) == (420.0, "M 13", "imaging")
+    assert state["controls_locked"]
     assert state["can"] == {"start": False, "pause": True, "skip": True, "stop": True, "park": True}
     assert sent == [state]
 
@@ -256,7 +256,7 @@ def test_a_restart_reads_the_state_again() -> None:
     """A new service finds the session that runs on the telescope computer."""
     observatory = _Observatory("paused")
     state = _executor(observatory).get_status()
-    assert (state["state"], state["targetId"], state["controlsLocked"]) == ("paused", "M 81", True)
+    assert (state["state"], state["target_id"], state["controls_locked"]) == ("paused", "M 81", True)
 
 
 def test_a_session_out_of_reach_stays_locked() -> None:
@@ -266,7 +266,7 @@ def test_a_session_out_of_reach_stays_locked() -> None:
     executor.get_status()
     observatory.state = "offline"
     state = executor.get_status()
-    assert (state["state"], state["controlsLocked"], state["can"]["park"]) == ("offline", True, True)
+    assert (state["state"], state["controls_locked"], state["can"]["park"]) == ("offline", True, True)
 
 
 def test_skip_reaches_the_library_only_for_a_night_on_the_telescope() -> None:
@@ -293,7 +293,7 @@ def test_a_start_under_way_is_worked_out_here() -> None:
     executor._library._thread.start()
     state = executor.get_status()
     release.set()
-    assert (state["state"], state["targetId"], state["controlsLocked"]) == ("running", "M 81", True)
+    assert (state["state"], state["target_id"], state["controls_locked"]) == ("running", "M 81", True)
     assert not state["can"]["skip"]
 
 
@@ -383,7 +383,7 @@ def test_a_handed_over_night_is_not_over_when_run_returns() -> None:
     executor = _executor(observatory)
     state = executor.begin_imaging()
     executor._library._thread.join(timeout=5.0)
-    assert (state["state"], state["controlsLocked"]) == ("running", True)
+    assert (state["state"], state["controls_locked"]) == ("running", True)
     assert executor.get_status()["state"] == "running"
     assert not executor.is_running()
 
@@ -392,7 +392,7 @@ def test_a_handed_over_night_is_not_over_when_run_returns() -> None:
 def test_a_session_that_is_not_running_freely_stays_locked(state: str) -> None:
     """Going on does not align again, so nothing may move the telescope."""
     executor = _executor(_Observatory(state))
-    assert executor.get_status()["controlsLocked"]
+    assert executor.get_status()["controls_locked"]
     with pytest.raises(ConflictError, match="only Park and Stop"):
         executor.refuse_if_locked("telescope:slew_target", {})
 
@@ -405,7 +405,7 @@ def _telescope(connection: str) -> Any:
     telescope : `SimpleNamespace`
         With the given connection.
     """
-    return SimpleNamespace(get_last_status=lambda: {"connectionStatus": connection})
+    return SimpleNamespace(get_last_status=lambda: {"connection_status": connection})
 
 
 def test_commands_wait_for_the_first_read_of_a_reachable_telescope() -> None:
@@ -444,7 +444,7 @@ def test_a_stop_of_the_motion_ends_the_session() -> None:
     executor.get_status()
     executor.end_for_stop()
     assert observatory.calls == [("stop", False)]
-    assert not executor.get_status()["controlsLocked"]
+    assert not executor.get_status()["controls_locked"]
 
 
 @pytest.mark.parametrize("after_job", [False, True])
@@ -529,8 +529,8 @@ def test_the_session_adds_up_tonight() -> None:
     executor = _executor(_Observatory())
     executor._plan_service = SimpleNamespace(current_schedule=lambda: schedule)
     state = executor.get_status()
-    assert (state["nightExposureS"], state["nightLeftS"], state["nightSetupS"]) == (600.0, 420.0, 0.0)
-    assert state["nightEndsAt"]
+    assert (state["night_exposure_s"], state["night_left_s"], state["night_setup_s"]) == (600.0, 420.0, 0.0)
+    assert state["night_ends_at"]
 
 
 def test_the_night_totals_leave_out_what_the_night_left_behind() -> None:
@@ -614,10 +614,10 @@ def test_no_time_is_left_while_the_mount_parks() -> None:
 
 def test_the_darks_are_downloaded_from_their_own_folder() -> None:
     """While the session takes them, not from the last target's folder."""
-    executor = SimpleNamespace(_library=SimpleNamespace(reported=SessionState(targetName="Darks")))
+    executor = SimpleNamespace(_library=SimpleNamespace(reported=SessionState(target_name="Darks")))
     assert TargetImagingExecutor.dark_folder(executor) == "Dark"
 
-    executor._library.reported = SessionState(targetName="M 27")
+    executor._library.reported = SessionState(target_name="M 27")
     assert TargetImagingExecutor.dark_folder(executor) is None
 
 
@@ -654,7 +654,7 @@ def test_start_is_offered_while_only_the_devices_are_disconnected(state: str, ca
 
 def test_a_telescope_another_program_runs_is_no_message() -> None:
     """The buttons say it; just after a start it is only not known yet."""
-    telescope = SimpleNamespace(status={"connectionStatus": "Disconnected"})
+    telescope = SimpleNamespace(status={"connection_status": "Disconnected"})
     telescope.get_last_status = lambda: telescope.status
     observatory = _Observatory("idle")
     observatory.get_status = lambda *, parts: (
@@ -668,7 +668,7 @@ def test_a_telescope_another_program_runs_is_no_message() -> None:
     with pytest.raises(PermissionDeniedError, match="Checking"):
         executor.skip_target()
 
-    telescope.status = {"connectionStatus": "Connected"}
+    telescope.status = {"connection_status": "Connected"}
     assert executor.get_status()["message"] is None
 
 
@@ -916,8 +916,8 @@ def test_the_time_left_ends_where_the_last_event_of_the_schedule_ends() -> None:
 
     state = executor.get_status()
 
-    assert state["nightLeftS"] == pytest.approx(51 * 60, abs=5)
-    ends = datetime.fromisoformat(state["nightEndsAt"])
+    assert state["night_left_s"] == pytest.approx(51 * 60, abs=5)
+    ends = datetime.fromisoformat(state["night_ends_at"])
     assert abs((ends - schedule.night_events[2].end_utc).total_seconds()) < 2
 
 
@@ -969,7 +969,7 @@ def test_until_the_first_job_is_taken_the_session_says_one_thing() -> None:
     ):
         observatory.state, observatory.step, observatory.target = state, step, target
         answer = executor.get_status()
-        seen.append((answer["state"], answer["step"], answer["targetName"], answer["can"]))
+        seen.append((answer["state"], answer["step"], answer["target_name"], answer["can"]))
     assert seen[0] == seen[1]
     assert seen[0][:3] == ("running", "waiting", "M 81")
     assert not seen[0][3]["pause"] and not seen[0][3]["skip"] and seen[0][3]["stop"]
@@ -1043,7 +1043,7 @@ def test_a_moved_start_time_is_announced_once_a_minute_at_most(monkeypatch: pyte
         service.announce_moved_times(schedule(moved_s))
     service.announce_moved_times(schedule(900, left_s=0.0))
 
-    assert events == [("plan:changed", {"scheduleId": "s1", "revision": 3, "changed": ["times"]})] * 2
+    assert events == [("plan:changed", {"schedule_id": "s1", "revision": 3, "changed": ["times"]})] * 2
 
 
 @pytest.mark.parametrize(
@@ -1092,7 +1092,7 @@ def test_the_session_says_what_a_start_has_to_confirm(problem: str | None, near:
     state = executor.get_status()
 
     assert state["can"]["start"]
-    assert (state["startNeedsDaylight"], state["startNeedsSolarFilter"], state["startNearSun"]) == (
+    assert (state["start_needs_daylight"], state["start_needs_solar_filter"], state["start_near_sun"]) == (
         True,
         bool(near),
         near,
@@ -1126,5 +1126,5 @@ def test_resume_asks_only_when_the_mount_will_move(state: str, confirmed: set[st
 
     answer = executor.get_status()
 
-    assert answer["startNeedsDaylight"] is asks
-    assert answer["startNeedsSolarFilter"] is (state == "paused")
+    assert answer["start_needs_daylight"] is asks
+    assert answer["start_needs_solar_filter"] is (state == "paused")

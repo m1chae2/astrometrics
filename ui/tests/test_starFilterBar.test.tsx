@@ -13,7 +13,7 @@ import { NO_STAR_FILTERS, isStarFilterOn, type StarFilters } from '../common/typ
 import type { PlanetariumCounts } from '../common/types/planetariumTypes';
 
 const counts: PlanetariumCounts = {
-  measured: 12, detectedStars: 14500, variable: 3, emission: 2, galaxies: 19,
+  measured: 12, detected_stars: 14500, variable: 3, emission: 2, galaxies: 19,
   classes: { O: 0, B: 1, A: 2, F: 3, G: 4, K: 5, M: 6 },
   lines: { 'H-alpha': 7 },
 };

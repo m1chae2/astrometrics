@@ -385,18 +385,17 @@ if app.is_ready():
 
 `get_selection` gives a dictionary with the open view, the selected target and the selected star. `show` opens a view, and `save_screenshot` and `get_displays` read what the app shows.
 
-The objects `app.astrometrics` and `app.wayfinder` have the same parts and call names as `Astrometrics` and `Wayfinder`, but each call runs inside the app. Use them for changes and telescope control. They return plain dictionaries and lists, not result objects. A long call returns a dictionary with `status`, `jobId` and `result`, and `app.wait_for_job` waits for the job to end.
+The objects `app.astrometrics` and `app.wayfinder` have the same parts and call names as `Astrometrics` and `Wayfinder`, but each call runs inside the app. Use them for changes and telescope control. They take the same arguments and return the same kinds of results as the libraries. A long call, such as a stack, returns when it is done. Only the pictures made by `visualization` cannot come through the app: make those with the library itself.
 
 ```python
 target = app.astrometrics.targets.get("M 13")
-reply = app.astrometrics.processing.stacking.run(target["id"])
-if reply["status"] == "running":
-    app.wait_for_job(reply["jobId"])
+run = app.astrometrics.processing.stacking.run(target)
+print(run.outcome, run.stack.frames_stacked)
 status = app.wayfinder.observatory.get_status(parts=["mount"])
-print(status["mount"])
+print(status.mount)
 ```
 
-A target or star is passed to these calls by its id. A script that changes the library or connects to the telescope on its own, while the app is open, raises `LibraryInUseError`. Its message names the program that holds the library. There are two ways forward: make the same call through `app.astrometrics` or `app.wayfinder`, or close the app and run the script again. With the app closed, the examples on this page that change the library or control the telescope run as written.
+A script that changes the library or connects to the telescope on its own, while the app is open, raises `LibraryInUseError`. Its message names the program that holds the library. There are two ways forward: make the same call through `app.astrometrics` or `app.wayfinder`, or close the app and run the script again. With the app closed, the examples on this page that change the library or control the telescope run as written.
 
 ## Reference
 

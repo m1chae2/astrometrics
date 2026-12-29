@@ -53,5 +53,5 @@ def test_the_answer_reaches_the_screen_with_camel_case_names(monkeypatch: pytest
 
     plain = serialize_rpc_result(reply)
     assert calls == [("M 81", "/f/bad.fits")]
-    assert plain["typicalPath"] == "/f/typical.fits"
-    assert plain["starX"] == pytest.approx(10.0)
+    assert plain["typical_path"] == "/f/typical.fits"
+    assert plain["star_x"] == pytest.approx(10.0)

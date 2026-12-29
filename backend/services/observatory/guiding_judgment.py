@@ -26,11 +26,11 @@ SAMPLE_MAX_AGE_SECONDS = 60.0
 class GuidingVerdict(BaseModel):
     """The total guiding error, its limit and the judgment."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(extra="forbid")
 
-    guiding_rms_total: float | None = Field(default=None, alias="guidingRmsTotal")
-    guiding_limit_arcsec: float | None = Field(default=None, alias="guidingLimitArcsec")
-    guiding_level: str | None = Field(default=None, alias="guidingLevel")
+    guiding_rms_total: float | None = Field(default=None)
+    guiding_limit_arcsec: float | None = Field(default=None)
+    guiding_level: str | None = Field(default=None)
 
 
 def main_pixel_limit_arcsec(astrometrics: Any) -> float | None:
@@ -75,7 +75,9 @@ def judge(total_arcsec: float | None, limit_arcsec: float | None) -> GuidingVerd
     level: str | None = None
     if total_arcsec is not None and limit_arcsec is not None:
         level = "high" if total_arcsec > limit_arcsec else "good"
-    return GuidingVerdict(guidingRmsTotal=total_arcsec, guidingLimitArcsec=limit_arcsec, guidingLevel=level)
+    return GuidingVerdict(
+        guiding_rms_total=total_arcsec, guiding_limit_arcsec=limit_arcsec, guiding_level=level
+    )
 
 
 def judge_live(
@@ -89,8 +91,8 @@ def judge_live(
     Parameters
     ----------
     history : `list` [`dict`]
-        Guide samples, oldest first, each with ``time``, ``rmsRa`` and
-        ``rmsDec`` as `GuidingService.get_status` gives them.
+        Guide samples, oldest first, each with ``time``, ``rms_ra`` and
+        ``rms_dec`` as `GuidingService.get_status` gives them.
     limit_arcsec : `float` or `None`
         The limit, or `None` when not known.
     now : `float`, optional
@@ -106,7 +108,7 @@ def judge_live(
         it has no error yet.
     """
     newest = history[-1] if history else {}
-    ra, dec, taken = newest.get("rmsRa"), newest.get("rmsDec"), newest.get("time")
+    ra, dec, taken = newest.get("rms_ra"), newest.get("rms_dec"), newest.get("time")
     now = time.time() if now is None else now
     total = None
     if state != "guiding":

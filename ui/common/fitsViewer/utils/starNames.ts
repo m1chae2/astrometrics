@@ -16,7 +16,7 @@ export const SAME_STAR_DISTANCE_PX = 3;
 export const UNNAMED_STAR = 'Unnamed star';
 
 /** An overlay star, with the kind of match a stack's own star names carry. */
-type NamedStar = Pick<OverlayStar, 'x' | 'y' | 'name'> & { matchKind?: string };
+type NamedStar = Pick<OverlayStar, 'x' | 'y' | 'name'> & { match_kind?: string };
 
 /**
  * Says whether the Astronomy Manager can open an overlay star.
@@ -27,8 +27,8 @@ type NamedStar = Pick<OverlayStar, 'x' | 'y' | 'name'> & { matchKind?: string };
  * @param star The overlay star.
  * @returns True when opening the star in the Astronomy Manager can show it.
  */
-export function canOpenInAstronomyManager(star: { libraryId?: string | null }): boolean {
-  return Boolean(star.libraryId);
+export function canOpenInAstronomyManager(star: { library_id?: string | null }): boolean {
+  return Boolean(star.library_id);
 }
 
 /**
@@ -68,7 +68,7 @@ export function nameStarAt(
   pixelToSky: PixelToSky | null,
 ): string | null {
   const nearest = findStarAt(centerX, centerY, stars);
-  if (nearest && nearest.matchKind !== 'unmatched' && nearest.name && nearest.name !== UNNAMED_STAR) {
+  if (nearest && nearest.match_kind !== 'unmatched' && nearest.name && nearest.name !== UNNAMED_STAR) {
     return nearest.name;
   }
   if (!pixelToSky) return nearest ? UNNAMED_STAR : null;

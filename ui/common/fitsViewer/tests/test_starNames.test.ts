@@ -29,9 +29,9 @@ describe('canOpenInAstronomyManager', () => {
    * A star opens when the library has a record of it, whatever its name looks like.
    */
   it('accepts a star with a library record, Gaia DR3-named ones included, and refuses the rest', () => {
-    expect(canOpenInAstronomyManager({ libraryId: 'Gaia DR3 123' })).toBe(true);
-    expect(canOpenInAstronomyManager({ libraryId: 'Vega' })).toBe(true);
-    expect(canOpenInAstronomyManager({ libraryId: null })).toBe(false);
+    expect(canOpenInAstronomyManager({ library_id: 'Gaia DR3 123' })).toBe(true);
+    expect(canOpenInAstronomyManager({ library_id: 'Vega' })).toBe(true);
+    expect(canOpenInAstronomyManager({ library_id: null })).toBe(false);
     expect(canOpenInAstronomyManager({})).toBe(false);
   });
 });

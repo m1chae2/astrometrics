@@ -61,7 +61,7 @@ export interface StarFocusInputs {
  * @returns The star, or null.
  */
 export function findStarForRecord(stars: readonly AstrometryOverlayStar[], recordId: string): AstrometryOverlayStar | null {
-  return stars.find((star) => star.libraryId === recordId) ?? null;
+  return stars.find((star) => star.library_id === recordId) ?? null;
 }
 
 /**
@@ -72,8 +72,8 @@ export function findStarForRecord(stars: readonly AstrometryOverlayStar[], recor
  * @returns The view, or null when the star's picture size is not known.
  */
 export function starFocusView(star: AstrometryOverlayStar, key: string): RestoreView | null {
-  const width = star.referenceWidth ?? 0;
-  const height = star.referenceHeight ?? 0;
+  const width = star.reference_width ?? 0;
+  const height = star.reference_height ?? 0;
   if (width <= 0 || height <= 0) return null;
   const point = overlayPicturePoint(star);
   return {

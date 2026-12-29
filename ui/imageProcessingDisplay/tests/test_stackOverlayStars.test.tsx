@@ -23,7 +23,7 @@ vi.mock('../../common/context/TargetContext', () => ({
     useTargetContext: () => ({
         selectedTarget: 'M 81', pendingTarget: 'M 81', setPendingTarget: () => undefined,
         setSelectedTarget: () => undefined, reloadKey: 0, framesReloadKey: 0, forceReload: () => undefined,
-        invalidate: () => undefined, commonName: '', catalogId: '',
+        invalidate: () => undefined, common_name: '', catalogId: '',
     }),
 }));
 vi.mock('../../common/context/RemoteStatusContext', () => ({ useRemoteStatusContext: () => ({ remoteTargets: new Set() }) }));
@@ -54,8 +54,8 @@ import { postHandoff } from '../../common/utils/displayHandoffStore';
 import type { AstrometryOverlayStar } from '../../common/services/astronomyService';
 
 const STARS = [
-    { id: 'd0', name: 'V* XY Peg', libraryId: 'Gaia DR3 1', hasPhotometry: true, matchKind: 'matched', x: 250, y: 100, referenceWidth: 1000, referenceHeight: 500 },
-    { id: 'd1', name: 'HD 214181', libraryId: 'Gaia DR3 2', hasPhotometry: false, matchKind: 'matched', x: 300, y: 120, referenceWidth: 1000, referenceHeight: 500 },
+    { id: 'd0', name: 'V* XY Peg', library_id: 'Gaia DR3 1', has_photometry: true, match_kind: 'matched', x: 250, y: 100, reference_width: 1000, reference_height: 500 },
+    { id: 'd1', name: 'HD 214181', library_id: 'Gaia DR3 2', has_photometry: false, match_kind: 'matched', x: 300, y: 120, reference_width: 1000, reference_height: 500 },
 ];
 
 /** Sets what the backend returns: the target's files and the stack's named stars. */
@@ -63,14 +63,14 @@ function answerBackend() {
     callBackendMock.mockImplementation(async (method: string) => {
         if (method === 'target:get_files') {
             return {
-                files: [], totalExposure: 70,
-                stacks: [{ configurationKey: 'ZWO@405mm', stackedImage: '/stack/M81.fits', isSpectrum: false }],
+                files: [], total_exposure: 70,
+                stacks: [{ configuration_key: 'ZWO@405mm', stacked_image: '/stack/M81.fits', is_spectrum: false }],
             };
         }
         if (method === 'analysis:get_stack_identification') {
             return {
-                running: false, jobId: null, progress: null, message: null, error: null,
-                identification: { stars: STARS, namedCount: 2, photometryCount: 1, notes: [] },
+                running: false, job_id: null, progress: null, message: null, error: null,
+                identification: { stars: STARS, named_count: 2, photometry_count: 1, notes: [] },
             };
         }
         if (method === 'target:get_frames_grouped') return [];
@@ -98,7 +98,7 @@ describe('Image Processing stack overlay', () => {
         );
         await waitFor(() => expect((viewerProps.overlayStars as AstrometryOverlayStar[] | undefined)?.length).toBe(2));
         const drawn = viewerProps.overlayStars as AstrometryOverlayStar[];
-        expect(drawn.map((star) => [star.name, star.hasPhotometry])).toEqual([['V* XY Peg', true], ['HD 214181', false]]);
+        expect(drawn.map((star) => [star.name, star.has_photometry])).toEqual([['V* XY Peg', true], ['HD 214181', false]]);
         const button = await screen.findByRole('button', { name: 'Astrometry' });
         expect(button).toBeTruthy();
         expect(callBackendMock).not.toHaveBeenCalledWith('astronomy:list', expect.anything());

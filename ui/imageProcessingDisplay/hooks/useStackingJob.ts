@@ -71,7 +71,7 @@ export function useStackingJob(
     // one signal that a job started or finished. Jobs of any type for this
     // target that are running right now are shown at the top of the list.
     const targetActiveJobs = useMemo(
-        () => activeJobs.filter((job) => job.targetId === selectedTarget),
+        () => activeJobs.filter((job) => job.target_id === selectedTarget),
         [activeJobs, selectedTarget]
     );
     const targetActiveJobIds = useMemo(
@@ -129,7 +129,7 @@ export function useStackingJob(
             // stacking so an in-flight analysis job for this target
             // isn't mistaken for a stacking job (see Global Process
             // Monitoring below for why that scoping matters).
-            const latestJob = jobs.find(j => j.jobType === 'stacking');
+            const latestJob = jobs.find(j => j.job_type === 'stacking');
             // When the display is shown again, only the list is refreshed. The log the
             // user picked and the job being followed stay as they are.
             if (historyLoadedForTarget.current === selectedTarget) return;
@@ -155,7 +155,7 @@ export function useStackingJob(
     const groupedFrames = useGroupedFrameStats(selectedTarget, shouldFetch);
     const isLoadingFrames = groupedFrames.isLoading;
     const lightFrames = useMemo<LightFrameRow[]>(
-        () => (groupedFrames.groups ?? []).map((group) => [group.gain ?? null, group.exposureS, group.count]),
+        () => (groupedFrames.groups ?? []).map((group) => [group.gain ?? null, group.exposure_s, group.count]),
         [groupedFrames.groups]
     );
 
@@ -172,7 +172,7 @@ export function useStackingJob(
         // in-flight analysis job must not also flip stacking's isProcessing
         // (which would start a second, redundant poller against the same
         // job's log).
-        const activeJob = activeJobs.find((j) => j.targetId === selectedTarget && j.jobType === 'stacking');
+        const activeJob = activeJobs.find((j) => j.target_id === selectedTarget && j.job_type === 'stacking');
         const currentlyProcessing = !!activeJob;
 
         // Detect transition from processing to finished to trigger a refresh
@@ -194,12 +194,12 @@ export function useStackingJob(
             // A job of another kind (preview, check-stack, analysis) that has just started is
             // followed too, once, so its log shows live without a click.
             const started = activeJobs.find(
-                (j) => j.targetId === selectedTarget && !followedStartedJobIds.current.has(j.id)
+                (j) => j.target_id === selectedTarget && !followedStartedJobIds.current.has(j.id)
             );
             if (started) setActiveJobId(started.id);
         }
         for (const job of activeJobs) {
-            if (job.targetId === selectedTarget) followedStartedJobIds.current.add(job.id);
+            if (job.target_id === selectedTarget) followedStartedJobIds.current.add(job.id);
         }
     }, [selectedTarget, invalidate, activeJobs]);
 
@@ -253,9 +253,9 @@ export function useStackingJob(
         setIsProcessing(true);
         try {
             const result = await processTarget(selectedTarget, imageFiles);
-            if (result && result.jobId) {
-                setActiveJobId(result.jobId);
-                setWatchedJobId(result.jobId);
+            if (result && result.job_id) {
+                setActiveJobId(result.job_id);
+                setWatchedJobId(result.job_id);
             }
         } catch (err) {
             setIsProcessing(false);

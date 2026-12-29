@@ -43,7 +43,7 @@ vi.mock('../../common/utils/appBootReadiness', () => ({ useReportModeReady: vi.f
 
 const planned: Observation = {
     id: 'p1', target_id: 'M 81', revision: 4, status: 'planned',
-    plan: { exposures: [{ frameType: FrameType.LIGHT, filter: FilterType.L, count: 20, exposureS: 60 }] },
+    plan: { exposures: [{ frame_type: FrameType.LIGHT, filter: FilterType.L, count: 20, exposure_s: 60 }] },
 };
 
 /** Answers the reads and writes of the mocked backend. */

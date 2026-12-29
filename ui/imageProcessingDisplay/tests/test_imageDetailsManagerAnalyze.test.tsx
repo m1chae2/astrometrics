@@ -16,8 +16,8 @@ const bothStacks: AnalysisSelectionInput = {
     stackPath: '/t/L_stack.fits',
     stackIsSpectrum: false,
     stacks: [
-        { stackedImage: '/t/L_stack.fits', isSpectrum: false },
-        { stackedImage: '/t/SPEC_stack.fits', isSpectrum: true },
+        { stacked_image: '/t/L_stack.fits', is_spectrum: false },
+        { stacked_image: '/t/SPEC_stack.fits', is_spectrum: true },
     ],
     checkedFiles: new Set<string>(),
     filteredFilePaths: [],
@@ -76,7 +76,7 @@ describe('ImageDetailsManager Analyze Target split button', () => {
         const user = userEvent.setup();
         const { onAnalyzeStage } = setup({
             analysisSelectionInput: {
-                ...bothStacks, stackPath: null, stacks: [{ stackedImage: '/t/SPEC_stack.fits', isSpectrum: true }],
+                ...bothStacks, stackPath: null, stacks: [{ stacked_image: '/t/SPEC_stack.fits', is_spectrum: true }],
             },
         });
         await user.click(screen.getByRole('button', { name: 'Choose an analysis stage' }));

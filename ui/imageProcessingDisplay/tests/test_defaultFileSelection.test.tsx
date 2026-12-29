@@ -23,7 +23,7 @@ vi.mock('../../common/context/TargetContext', () => ({
     useTargetContext: () => ({
         selectedTarget: 'M 81', pendingTarget: 'M 81', setPendingTarget: () => undefined,
         setSelectedTarget: () => undefined, reloadKey: 0, framesReloadKey: 0, forceReload: () => undefined,
-        invalidate: () => undefined, commonName: '', catalogId: '',
+        invalidate: () => undefined, common_name: '', catalogId: '',
     }),
 }));
 vi.mock('../../common/context/RemoteStatusContext', () => ({ useRemoteStatusContext: () => ({ remoteTargets: new Set() }) }));
@@ -55,8 +55,8 @@ import { ImageProcessingDisplay } from '../ImageProcessingDisplay';
 
 /** Two raw frames; the second has the longer exposure. */
 const RAW_FILES = [
-    { path: '/raw/a.fits', name: 'a.fits', camera: 'cam', gain: null, exposureS: 10, filter: 'L', date: '' },
-    { path: '/raw/b.fits', name: 'b.fits', camera: 'cam', gain: null, exposureS: 60, filter: 'L', date: '' },
+    { path: '/raw/a.fits', name: 'a.fits', camera: 'cam', gain: null, exposure_s: 10, filter: 'L', date: '' },
+    { path: '/raw/b.fits', name: 'b.fits', camera: 'cam', gain: null, exposure_s: 60, filter: 'L', date: '' },
 ];
 
 /** Sets what the backend returns for the target's files; a promise delays the reply. */
@@ -65,8 +65,8 @@ function answerFiles(stackedImage: string | null, gate?: Promise<void>) {
         if (method === 'target:get_files') {
             if (gate) await gate;
             return {
-                files: RAW_FILES, totalExposure: 70,
-                stacks: stackedImage ? [{ configurationKey: 'ZWO@405mm', stackedImage, isSpectrum: false }] : [],
+                files: RAW_FILES, total_exposure: 70,
+                stacks: stackedImage ? [{ configuration_key: 'ZWO@405mm', stacked_image: stackedImage, is_spectrum: false }] : [],
             };
         }
         if (method === 'target:get_frames_grouped') return [];

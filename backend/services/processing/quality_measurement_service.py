@@ -25,6 +25,7 @@ from typing import Any, Protocol
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import AstrometricsError
 from astrometricslib.reports import QualityMeasurement
+from backend.rpc_answers import BlinkPairAnswer
 from backend.services.subject_resolver import SubjectResolver
 
 logger = logging.getLogger(__name__)
@@ -114,7 +115,7 @@ class QualityMeasurementService:
         rows = self._astrometrics.quality.records.query(target=self._subjects.target(target_id), level=level)
         return [row for row in rows if row.subject.variant is None]
 
-    def choose_blink_pair(self, target: str, path: str) -> Any:
+    def choose_blink_pair(self, target: str, path: str) -> BlinkPairAnswer:
         """Pick a typical frame and a reference star to blink a frame against.
 
         Parameters
@@ -204,9 +205,9 @@ class QualityMeasurementService:
             self._socket_manager.broadcast_ui_event_sync(
                 "quality:measured",
                 {
-                    "targetId": target_id,
-                    "framesMeasured": frames_measured,
-                    "observingNightIds": observing_night_ids,
+                    "target_id": target_id,
+                    "frames_measured": frames_measured,
+                    "observing_night_ids": observing_night_ids,
                 },
             )
         if self._suggestion_trigger is not None:

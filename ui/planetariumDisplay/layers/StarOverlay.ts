@@ -217,15 +217,15 @@ export function limitStarDensity(stars: DrawableStar[], width: number, height: n
   // Brightest first. A catalog-layer star with no magnitude ranks as CATALOG_STAR_DEFAULT_MAGNITUDE,
   // the same value the drawing rule uses; one of the user's own stars with none counts as faint.
   const rankOf = (star: DrawableStar) => catalogMagnitudeOf(star.source)
-    ?? (star.source.catalogSource
+    ?? (star.source.catalog_source
       ? (typeof star.source.magnitude === 'number' ? star.source.magnitude : CATALOG_STAR_DEFAULT_MAGNITUDE)
       : UNCATALOGED_STAR_RANK);
   const byBrightness = (first: DrawableStar, second: DrawableStar) => rankOf(first) - rankOf(second);
   // The user's own stars take their places first. At a narrow view a deep catalog fills the cap
   // with thousands of stars, and the user's own stars (many with no catalog magnitude, so ranked
   // faintest) would be the first to go. The catalog stars fill what is left.
-  const own = rest.filter((star) => !star.source.catalogSource).sort(byBrightness);
-  const catalog = rest.filter((star) => !!star.source.catalogSource).sort(byBrightness);
+  const own = rest.filter((star) => !star.source.catalog_source).sort(byBrightness);
+  const catalog = rest.filter((star) => !!star.source.catalog_source).sort(byBrightness);
   const room = Math.max(0, cap - kept.length);
   const ownKept = own.slice(0, room);
   return [...ownKept, ...catalog.slice(0, room - ownKept.length), ...kept];
@@ -304,7 +304,7 @@ export interface SourceMagnitude {
   /** The source's magnitude field as received from the backend. */
   magnitude?: number | null;
   /** The library's verdict that `magnitude` is a real catalog magnitude (SkySource `hasCatalogMagnitude`). */
-  hasCatalogMagnitude?: boolean;
+  has_catalog_magnitude?: boolean;
 }
 
 /**
@@ -314,7 +314,7 @@ export interface SourceMagnitude {
  * @returns {number | null} The magnitude, or null when it is missing, 0 or instrumental.
  */
 export function catalogMagnitudeOf(source: SourceMagnitude): number | null {
-  return source.hasCatalogMagnitude === true && typeof source.magnitude === 'number' ? source.magnitude : null;
+  return source.has_catalog_magnitude === true && typeof source.magnitude === 'number' ? source.magnitude : null;
 }
 
 /**
@@ -354,7 +354,7 @@ export function formatCatalogMagnitude(source: SourceMagnitude, decimals: number
  * @returns {boolean} True if this source should be rendered as a star point.
  */
 export function isDisplayableStar(
-  source: { id?: string; ra: number; dec: number; type?: string; catalogSource?: string; colorClass?: string; alwaysShow?: boolean } & SourceMagnitude,
+  source: { id?: string; ra: number; dec: number; type?: string; catalog_source?: string | null; colorClass?: string; alwaysShow?: boolean } & SourceMagnitude,
   showStars: boolean,
   showMyStars: boolean,
   limitingMagnitude: number,
@@ -368,7 +368,7 @@ export function isDisplayableStar(
   if (selectedId !== undefined && selectedId !== '' && source.id === selectedId) return true;
   if (source.alwaysShow) return true;
 
-  if (source.catalogSource === 'hipparcos' || source.catalogSource === 'deep_stars') {
+  if (source.catalog_source === 'hipparcos' || source.catalog_source === 'deep_stars') {
     const magnitude = typeof source.magnitude === 'number' ? source.magnitude : CATALOG_STAR_DEFAULT_MAGNITUDE;
     if (magnitude > limitingMagnitude) return false;
     return showStars;
@@ -438,7 +438,7 @@ export function computeSourceBrightness(
  * @returns {number} The radius in pixels.
  */
 export function starMarkerRadius(
-  source: SourceMagnitude & { colorClass?: string; type?: string; catalogSource?: string },
+  source: SourceMagnitude & { colorClass?: string; type?: string; catalog_source?: string | null },
   scale?: MagnitudeScale,
 ): number {
   const magnitude = catalogMagnitudeOf(source);

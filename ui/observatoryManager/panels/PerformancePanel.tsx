@@ -109,12 +109,12 @@ export const PerformancePanel: React.FC<{ nightPicker: ObservatoryNightPicker }>
         body = <EmptyState message={isLive ? 'Nothing recorded yet tonight.' : 'Nothing is recorded for this night.'} />;
     } else {
         // While the telescope guides, the live view shows the guiding now; else the shown night's.
-        const guiding = isLive && telescope?.guidingRmsTotal != null ? telescope : shown;
+        const guiding = isLive && telescope?.guiding_rms_total != null ? telescope : shown;
         /** Judges a number against a limit, when there are both. */
         const judged = (value: number | null | undefined, limit: number | null | undefined) =>
             value == null || limit == null ? null : value > limit ? 'high' : 'good';
         const lines: PerformanceLine[] = [
-            { label: 'Guiding error', value: guiding.guidingRmsTotal, format: (value) => `${value.toFixed(2)}″`, level: guiding.guidingLevel },
+            { label: 'Guiding error', value: guiding.guiding_rms_total, format: (value) => `${value.toFixed(2)}″`, level: guiding.guiding_level },
             { label: 'Guiding frames lost', value: shown.guiding_lost_fraction, format: (value) => `${(value * 100).toFixed(1)}%`, level: judged(shown.guiding_lost_fraction, limits.data?.guiding_lost_fraction) },
             { label: 'Tracking drift', value: shown.tracking_drift_arcsec_per_min, format: (value) => `${value.toFixed(2)}″/min` },
             { label: 'Polar alignment error', value: shown.polar_alignment_error_arcmin, format: (value) => `${value.toFixed(1)}′` },

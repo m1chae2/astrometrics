@@ -61,7 +61,7 @@ def error_content(info: ErrorInfo) -> ToolErrorContent:
     text = f"{info.code}: {info.message}"
     details = dict(info.details)
     if info.request_id and info.code != "internal":
-        details.setdefault("requestId", info.request_id)
+        details.setdefault("request_id", info.request_id)
     if details:
         text += "\n" + json.dumps(details, indent=2, default=str)
     if info.retryable:

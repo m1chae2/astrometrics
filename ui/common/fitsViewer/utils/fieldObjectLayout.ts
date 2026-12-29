@@ -72,7 +72,7 @@ export interface ObjectBadgeRect {
  * @returns SIMBAD's identifier, or the name when there is none.
  */
 export function fieldObjectKey(object: AstrometryOverlayObject): string {
-  return object.simbadId || object.name;
+  return object.simbad_id || object.name;
 }
 
 /**
@@ -97,9 +97,9 @@ export function turnOverlayObject(
     ...object,
     x: place.x + 1,
     y: place.y + 1,
-    angleDeg: (((object.angleDeg + turn) % 360) + 360) % 360,
-    referenceWidth: shown.w,
-    referenceHeight: shown.h,
+    angle_deg: (((object.angle_deg + turn) % 360) + 360) % 360,
+    reference_width: shown.w,
+    reference_height: shown.h,
   };
 }
 
@@ -117,8 +117,8 @@ export function objectScreenEllipse(object: AstrometryOverlayObject, transform: 
   const point = overlayPicturePoint(object);
   const x = transform.panX + point.x * transform.scaleX;
   const y = transform.panY + point.y * transform.scaleY;
-  const angle = (object.angleDeg * Math.PI) / 180;
-  const half = { major: object.majorAxisPx / 2, minor: object.minorAxisPx / 2 };
+  const angle = (object.angle_deg * Math.PI) / 180;
+  const half = { major: object.major_axis_px / 2, minor: object.minor_axis_px / 2 };
   // The two semi-axis vectors on screen.
   const majorX = half.major * Math.cos(angle) * transform.scaleX;
   const majorY = half.major * Math.sin(angle) * transform.scaleY;
@@ -310,7 +310,7 @@ export function chooseLabeledObjects(
   const candidates = objects
     .map((object, index) => ({ object, index, ellipse: objectScreenEllipse(object, transform) }))
     .filter(({ ellipse }) => objectBoxInView(ellipse.box, transform))
-    .sort((a, b) => b.object.majorAxisPx - a.object.majorAxisPx || a.index - b.index);
+    .sort((a, b) => b.object.major_axis_px - a.object.major_axis_px || a.index - b.index);
   const gap = LABEL_GAP_PX / 2;
   for (const { object, index, ellipse } of candidates) {
     if (ids.size >= budget) break;
@@ -392,7 +392,7 @@ export function describeObjectKind(kind: string): string {
  * @returns For example "NGC 7331, Galaxy, 10.5′ × 4.2′"; a group adds ", members: NGC 7317, NGC 7318A".
  */
 export function describeFieldObject(object: AstrometryOverlayObject): string {
-  const size = `${object.majorAxisArcmin.toFixed(1)}′ × ${object.minorAxisArcmin.toFixed(1)}′`;
+  const size = `${object.major_axis_arcmin.toFixed(1)}′ × ${object.minor_axis_arcmin.toFixed(1)}′`;
   const parts = [object.name, describeObjectKind(object.kind), size];
   if (object.kind === 'group' && object.members.length > 0) parts.push(`members: ${object.members.join(', ')}`);
   return parts.join(', ');

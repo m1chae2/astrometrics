@@ -72,13 +72,13 @@ export const AlignmentSection: React.FC<SectionProps> = ({
   showPosition,
   heading,
 }) => {
-  const isMultiFrame = session.frameCount > 1;
+  const isMultiFrame = session.frame_count > 1;
 
-  const dRa = attempt?.deltaRaArcsec ?? 0;
-  const dDec = attempt?.deltaDecArcsec ?? 0;
+  const dRa = attempt?.delta_ra_arcsec ?? 0;
+  const dDec = attempt?.delta_dec_arcsec ?? 0;
   const totalError = isMultiFrame
-    ? session.rmsTotalArcsec
-    : (attempt?.pointingErrorArcsec ?? Math.hypot(dRa, dDec));
+    ? session.rms_total_arcsec
+    : (attempt?.pointing_error_arcsec ?? Math.hypot(dRa, dDec));
 
   const raNum = safeParse(ra);
   const decNum = safeParse(dec);
@@ -98,7 +98,7 @@ export const AlignmentSection: React.FC<SectionProps> = ({
   // --- 2D Polar Bulls-Eye Computations ---
   // Dynamically auto-scale to actual jitter amplitude (e.g. 0.06" or 1.5")
   const polarData = useMemo(() => {
-    const pts = session.timeSeries ?? [];
+    const pts = session.time_series ?? [];
     if (pts.length === 0) return null;
 
     // For multi-frame tracking sessions, calculate the mean pointing offset
@@ -107,8 +107,8 @@ export const AlignmentSection: React.FC<SectionProps> = ({
     let meanDec = 0;
     if (pts.length > 1) {
       pts.forEach((p) => {
-        meanRa += p.deltaRaArcsec;
-        meanDec += p.deltaDecArcsec;
+        meanRa += p.delta_ra_arcsec;
+        meanDec += p.delta_dec_arcsec;
       });
       meanRa /= pts.length;
       meanDec /= pts.length;
@@ -116,8 +116,8 @@ export const AlignmentSection: React.FC<SectionProps> = ({
 
     let peakError = 0.01;
     pts.forEach((p) => {
-      const relRa = pts.length > 1 ? p.deltaRaArcsec - meanRa : p.deltaRaArcsec;
-      const relDec = pts.length > 1 ? p.deltaDecArcsec - meanDec : p.deltaDecArcsec;
+      const relRa = pts.length > 1 ? p.delta_ra_arcsec - meanRa : p.delta_ra_arcsec;
+      const relDec = pts.length > 1 ? p.delta_dec_arcsec - meanDec : p.delta_dec_arcsec;
       peakError = Math.max(peakError, Math.abs(relRa), Math.abs(relDec));
     });
 
@@ -138,12 +138,12 @@ export const AlignmentSection: React.FC<SectionProps> = ({
     }
 
     // Calculate 1-sigma ellipse dimensions (rmsRa, rmsDec)
-    const ellipseRx = Math.max(4, session.rmsRaArcsec * scale);
-    const ellipseRy = Math.max(4, session.rmsDecArcsec * scale);
+    const ellipseRx = Math.max(4, session.rms_ra_arcsec * scale);
+    const ellipseRy = Math.max(4, session.rms_dec_arcsec * scale);
 
     const projectedPoints = pts.map((p, idx) => {
-      const relRa = pts.length > 1 ? p.deltaRaArcsec - meanRa : p.deltaRaArcsec;
-      const relDec = pts.length > 1 ? p.deltaDecArcsec - meanDec : p.deltaDecArcsec;
+      const relRa = pts.length > 1 ? p.delta_ra_arcsec - meanRa : p.delta_ra_arcsec;
+      const relDec = pts.length > 1 ? p.delta_dec_arcsec - meanDec : p.delta_dec_arcsec;
       const x = center + relRa * scale;
       const y = center - relDec * scale; // Inverted Y for Dec
       const alpha = 0.4 + 0.6 * (idx / Math.max(1, pts.length - 1));
@@ -155,7 +155,7 @@ export const AlignmentSection: React.FC<SectionProps> = ({
 
   // --- Time-Series Tracking Chart Computations ---
   const timeData = useMemo(() => {
-    const pts = session.timeSeries ?? [];
+    const pts = session.time_series ?? [];
     if (pts.length < 2) return null;
 
     const width = 280;
@@ -163,21 +163,21 @@ export const AlignmentSection: React.FC<SectionProps> = ({
     const padX = 36;
     const padY = 12;
 
-    const maxT = Math.max(1, session.elapsedS);
+    const maxT = Math.max(1, session.elapsed_s);
 
     let meanRa = 0;
     let meanDec = 0;
     pts.forEach((p) => {
-      meanRa += p.deltaRaArcsec;
-      meanDec += p.deltaDecArcsec;
+      meanRa += p.delta_ra_arcsec;
+      meanDec += p.delta_dec_arcsec;
     });
     meanRa /= pts.length;
     meanDec /= pts.length;
 
     let peakVal = 0.01;
     pts.forEach((p) => {
-      const relRa = p.deltaRaArcsec - meanRa;
-      const relDec = p.deltaDecArcsec - meanDec;
+      const relRa = p.delta_ra_arcsec - meanRa;
+      const relDec = p.delta_dec_arcsec - meanDec;
       peakVal = Math.max(peakVal, Math.abs(relRa), Math.abs(relDec));
     });
 
@@ -187,8 +187,8 @@ export const AlignmentSection: React.FC<SectionProps> = ({
     const toY = (val: number) => height / 2 - (val / maxVal) * (height / 2 - padY);
 
     // Construct SVG paths using relative jitter centered at 0
-    const raPath = pts.reduce((acc, p, i) => `${acc} ${i === 0 ? 'M' : 'L'} ${toX(p.elapsedS).toFixed(1)} ${toY(p.deltaRaArcsec - meanRa).toFixed(1)}`, '');
-    const decPath = pts.reduce((acc, p, i) => `${acc} ${i === 0 ? 'M' : 'L'} ${toX(p.elapsedS).toFixed(1)} ${toY(p.deltaDecArcsec - meanDec).toFixed(1)}`, '');
+    const raPath = pts.reduce((acc, p, i) => `${acc} ${i === 0 ? 'M' : 'L'} ${toX(p.elapsed_s).toFixed(1)} ${toY(p.delta_ra_arcsec - meanRa).toFixed(1)}`, '');
+    const decPath = pts.reduce((acc, p, i) => `${acc} ${i === 0 ? 'M' : 'L'} ${toX(p.elapsed_s).toFixed(1)} ${toY(p.delta_dec_arcsec - meanDec).toFixed(1)}`, '');
 
     return {
       width,
@@ -303,35 +303,35 @@ export const AlignmentSection: React.FC<SectionProps> = ({
                 <tr>
                   <td>Tracking Dispersion (RMS)</td>
                   <td className={errorClassFor(totalError)}>
-                    {session.rmsTotalArcsec.toFixed(2)}&Prime;
+                    {session.rms_total_arcsec.toFixed(2)}&Prime;
                   </td>
                 </tr>
                 <tr>
                   <td>&Delta;RA / &Delta;Dec RMS</td>
                   <td>
-                    {session.rmsRaArcsec.toFixed(2)}&Prime; / {session.rmsDecArcsec.toFixed(2)}&Prime;
+                    {session.rms_ra_arcsec.toFixed(2)}&Prime; / {session.rms_dec_arcsec.toFixed(2)}&Prime;
                   </td>
                 </tr>
                 <tr>
                   <td>Initial Slew Error</td>
                   <td className="planetarium-alignment-chart__value--warn">
-                    {session.initialErrorArcsec >= 60
-                      ? `${(session.initialErrorArcsec / 60).toFixed(1)}'`
-                      : `${session.initialErrorArcsec.toFixed(1)}"`}
+                    {session.initial_error_arcsec >= 60
+                      ? `${(session.initial_error_arcsec / 60).toFixed(1)}'`
+                      : `${session.initial_error_arcsec.toFixed(1)}"`}
                   </td>
                 </tr>
                 <tr>
                   <td>Total Sub-Frames</td>
-                  <td>{session.frameCount} frames</td>
+                  <td>{session.frame_count} frames</td>
                 </tr>
                 <tr>
                   <td>Total Exposure Time</td>
-                  <td>{formatDuration(session.elapsedS)}</td>
+                  <td>{formatDuration(session.elapsed_s)}</td>
                 </tr>
-                {Math.abs(session.driftDecArcsecPerMin) > 0.001 && (
+                {Math.abs(session.drift_dec_arcsec_per_min) > 0.001 && (
                   <tr>
                     <td>Polar Drift Rate (Dec)</td>
-                    <td>{session.driftDecArcsecPerMin > 0 ? `+${session.driftDecArcsecPerMin.toFixed(2)}` : session.driftDecArcsecPerMin.toFixed(2)}&Prime;/min</td>
+                    <td>{session.drift_dec_arcsec_per_min > 0 ? `+${session.drift_dec_arcsec_per_min.toFixed(2)}` : session.drift_dec_arcsec_per_min.toFixed(2)}&Prime;/min</td>
                   </tr>
                 )}
               </>
@@ -398,10 +398,10 @@ export const AlignmentPointCard: React.FC<Props> = ({ source, onClose }) => {
   const session = source.alignmentSession;
   if (!session) return null;
   const attempt = source.alignmentAttempt;
-  const isMultiFrame = session.frameCount > 1;
+  const isMultiFrame = session.frame_count > 1;
   const totalError = isMultiFrame
-    ? session.rmsTotalArcsec
-    : (attempt?.pointingErrorArcsec ?? Math.hypot(attempt?.deltaRaArcsec ?? 0, attempt?.deltaDecArcsec ?? 0));
+    ? session.rms_total_arcsec
+    : (attempt?.pointing_error_arcsec ?? Math.hypot(attempt?.delta_ra_arcsec ?? 0, attempt?.delta_dec_arcsec ?? 0));
   const statusBadge =
     totalError > 120.0
       ? 'planetarium-info-card__badge planetarium-info-card__badge--red'
@@ -424,7 +424,7 @@ export const AlignmentPointCard: React.FC<Props> = ({ source, onClose }) => {
           <div className="planetarium-info-card__title-group">
             <h3 className="planetarium-info-card__title planetarium-info-card__title--compact">{titleText}</h3>
             <div className="planetarium-info-card__subtitle">
-              <span>{isMultiFrame ? `${session.frameCount} Frames` : 'Plate Solve Sync'}</span>
+              <span>{isMultiFrame ? `${session.frame_count} Frames` : 'Plate Solve Sync'}</span>
               <span className="planetarium-info-card__divider">&bull;</span>
               <span className={statusBadge}>{totalError <= 30 ? 'ALIGNED' : 'TRACKING'}</span>
             </div>

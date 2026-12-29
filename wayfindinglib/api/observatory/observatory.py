@@ -291,7 +291,7 @@ class Observatory:
         computer, pictures are being taken, the weather is not safe, the Sun
         is up and `in_daylight` is not given
         (its details then hold ``daylight``), or a target is near the Sun and
-        `solar_filter_attached` is not given (``solarFilter``, ``nearSun``);
+        `solar_filter_attached` is not given (``solar_filter``, ``near_sun``);
         `InvalidArgumentError` if the plan is for another night or holds
         nothing that can be taken, or an observation is dismissed or
         complete; `ConfigurationError` for an observation when no site is set;

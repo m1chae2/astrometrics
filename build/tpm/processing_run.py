@@ -288,7 +288,7 @@ def describe_plan(target: str, camera: str, files: list[dict], listing: dict) ->
         "first_date": dates[0] if dates else None,
         "last_date": dates[-1] if dates else None,
         "cameras_in_target": cameras,
-        "current_stack": next((stack.get("stackedImage") for stack in listing.get("stacks") or []), None),
+        "current_stack": next((stack.get("stacked_image") for stack in listing.get("stacks") or []), None),
         "paths_sha": digest,
     }
 
@@ -413,7 +413,7 @@ def run_stack(port: int, target: str, files: list[dict], recorder: Recorder, tim
     reply = call_rpc(
         port, "processing:stack", {"target_id": target, "image_files": [f["path"] for f in files]}
     )
-    job_id = (reply or {}).get("jobId")
+    job_id = (reply or {}).get("job_id")
     record: dict = {"reply": reply, "job_id": job_id, "start": start}
     if not job_id or (reply or {}).get("status") != "started":
         record.update(
@@ -695,7 +695,7 @@ def main() -> int:
     analysis = []
     if stack["status"] == "completed":
         files_answer = call_rpc(port, "target:get_files", {"target_id": arguments.target}) or {}
-        stack_path = next((stack.get("stackedImage") for stack in files_answer.get("stacks") or []), None)
+        stack_path = next((stack.get("stacked_image") for stack in files_answer.get("stacks") or []), None)
         for step in [item for item in arguments.analysis_steps.split(",") if item]:
             print(f"Analysis step {step} ...")
             record = run_analysis_step(

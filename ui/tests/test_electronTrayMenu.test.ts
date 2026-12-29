@@ -125,7 +125,7 @@ describe('fetchTrayStatus', () => {
   /** A connected mount gives its status, name and simulator flag. */
   it('reads status, observatory name and simulator label', async () => {
     const fetchImpl = fetchFor({
-      'telescope:status': { connectionStatus: 'Connected', trackingStatus: 'Parked', ra: '1', dec: '2', altitude: '3', azimuth: '4' },
+      'telescope:status': { connection_status: 'Connected', tracking_status: 'Parked', ra: '1', dec: '2', altitude: '3', azimuth: '4' },
       'observatory:get_source': { label: 'SIMULATOR', launch: { label: 'SIMULATOR', live_hardware: false, offline: true } },
       'observatory:get_active_telescope': { name: 'Dome' },
     });
@@ -136,7 +136,7 @@ describe('fetchTrayStatus', () => {
   /** The target comes from the telescope status. */
   it('reads the target from the telescope status', async () => {
     const fetchImpl = fetchFor({
-      'telescope:status': { connectionStatus: 'Connected', trackingStatus: 'Tracking', targetName: 'M 31' },
+      'telescope:status': { connection_status: 'Connected', tracking_status: 'Tracking', target_name: 'M 31' },
       'observatory:get_source': { launch: null },
       'observatory:get_active_telescope': { name: 'Dome' },
     });
@@ -146,7 +146,7 @@ describe('fetchTrayStatus', () => {
 
   /** The flag comes from the launch report, not from the label text. */
   it('uses the launch report for the simulator flag', async () => {
-    const base = { 'telescope:status': { connectionStatus: 'Connected' }, 'observatory:get_active_telescope': { name: 'Dome' } };
+    const base = { 'telescope:status': { connection_status: 'Connected' }, 'observatory:get_active_telescope': { name: 'Dome' } };
     const ask = async (source: unknown): Promise<any> => fetchTrayStatus({
       fetchImpl: fetchFor({ ...base, 'observatory:get_source': source as any }), baseUrl: 'http://x' });
     // A label alone, or a null launch, is not a simulator.
@@ -169,7 +169,7 @@ describe('fetchTrayStatus', () => {
 
   /** A disconnected mount reads as Disconnected with no position. */
   it('reports a disconnected mount', async () => {
-    const fetchImpl = fetchFor({ 'telescope:status': { connectionStatus: 'Disconnected', trackingStatus: 'Idle', ra: '0', dec: '0' } });
+    const fetchImpl = fetchFor({ 'telescope:status': { connection_status: 'Disconnected', tracking_status: 'Idle', ra: '0', dec: '0' } });
     const status: any = await fetchTrayStatus({ fetchImpl, baseUrl: 'http://x' });
     expect(status.mount).toBe('Disconnected');
     expect(status.ra).toBeNull();
@@ -220,7 +220,7 @@ describe('createTrayMenu', () => {
       const { method } = JSON.parse(init.body);
       calls.push(method);
       const table: Record<string, unknown> = {
-        'telescope:status': { connectionStatus: 'Connected', trackingStatus: 'Tracking' },
+        'telescope:status': { connection_status: 'Connected', tracking_status: 'Tracking' },
         'observatory:get_source': { launch: null },
         'observatory:get_active_telescope': { name: 'Dome' },
       };

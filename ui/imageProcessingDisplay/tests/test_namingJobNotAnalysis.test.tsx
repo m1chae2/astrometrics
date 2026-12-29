@@ -26,11 +26,11 @@ vi.mock('../../common/context/AstrometricsContext', () => ({
 }));
 
 const namingJob = {
-    id: 'job-naming', targetId: 'NGC 7331', jobType: 'analysis', status: 'running',
+    id: 'job-naming', target_id: 'NGC 7331', job_type: 'analysis', status: 'running',
     kind: 'stack_naming',
 };
 const analysisJob = {
-    id: 'job-analysis', targetId: 'NGC 7331', jobType: 'analysis', status: 'running',
+    id: 'job-analysis', target_id: 'NGC 7331', job_type: 'analysis', status: 'running',
     kind: null,
 };
 

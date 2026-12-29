@@ -1,6 +1,6 @@
 import { callBackend, fetchImageFile, loadStaticMounts, resolveImageSrc } from '../backendApi';
 import { reportError } from '../../utils/reportError';
-import type { TargetPicture } from '../../types/backendTypes';
+import type { RenderedImage, TargetPicture } from '../../types/backendTypes';
 import { chooseDefaultPicture } from '../../utils/pictureChoice';
 
 /**
@@ -214,7 +214,7 @@ export async function fetchLightFrame(
     width?: number,
     cmap = 'gray',
     stretch = true
-): Promise<{ id: string; min: number; max: number; imageData: string } | null> {
+): Promise<{ id: string; min: number; max: number; image_data: string } | null> {
     try {
         const result = await callBackend("images:get_light_frame_data", {
             target_id: objectId,
@@ -228,7 +228,7 @@ export async function fetchLightFrame(
                 id: result.id ?? '',
                 min: result.min ?? 0,
                 max: result.max ?? 0,
-                imageData: result.imageData,
+                image_data: result.image_data,
             };
         }
         return null;
@@ -241,18 +241,9 @@ export async function fetchLightFrame(
 /**
  * Fetches proper visual representation of an arbitrary FITS file by its system path.
  */
-export async function fetchImageByPath(path: string, stretch: boolean = true): Promise<import('../../types/backendTypes').RenderedImage | null> {
+export async function fetchImageByPath(path: string, stretch: boolean = true): Promise<RenderedImage | null> {
     try {
-        const result = await callBackend("images:convert_fits", { path, stretch });
-        if (result) {
-            return {
-                id: result.id ?? '',
-                min: result.min ?? 0,
-                max: result.max ?? 0,
-                imageData: result.imageData ?? (result as any).image_data,
-            };
-        }
-        return null;
+        return await callBackend("images:convert_fits", { path, stretch });
     } catch (err) {
         reportError(err instanceof Error ? err : new Error(String(err)), 'backend');
         return null;
@@ -280,9 +271,7 @@ export async function deleteFiles(
 /**
  * Fetches the last captured image metadata and data.
  */
-export async function fetchLastImage(stretch: boolean = true): Promise<{
-    id: string; min: number; max: number; image_data: string; path: string; headers?: { key: string; value: string }[];
-} | null> {
+export async function fetchLastImage(stretch: boolean = true): Promise<RenderedImage | null> {
     try {
         const result = await callBackend("images:last", { stretch }, { timeoutMs: 30000 });
         return result;

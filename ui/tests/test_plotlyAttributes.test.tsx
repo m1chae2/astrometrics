@@ -164,9 +164,9 @@ describe('chart settings are all known to Plotly', () => {
   /** A spectrum with a detected, a not-measurable and a possible feature: the not-measurable one is not drawn or labeled. */
   it('SpectrumViewer with feature lines and labels', async () => {
     const features = [
-      { name: 'H-alpha', restWavelength: 6563, lineType: 'absorption', measuredWavelength: 6561, verdict: 'detected', depth: 0.3, pValue: 0.001 },
-      { name: 'H-beta', restWavelength: 4861, lineType: 'absorption', measuredWavelength: 4870, verdict: 'not_measurable' },
-      { name: 'Na D', restWavelength: 5893, lineType: 'absorption', verdict: 'possible', depth: 0.1 },
+      { name: 'H-alpha', rest_wavelength: 6563, line_type: 'absorption', measured_wavelength: 6561, verdict: 'detected', depth: 0.3, p_value: 0.001 },
+      { name: 'H-beta', rest_wavelength: 4861, line_type: 'absorption', measured_wavelength: 4870, verdict: 'not_measurable' },
+      { name: 'Na D', rest_wavelength: 5893, line_type: 'absorption', verdict: 'possible', depth: 0.1 },
     ];
     const astronomyData = {
       wavelength: [4000, 5000, 6000, 7000],
@@ -184,8 +184,8 @@ describe('chart settings are all known to Plotly', () => {
   /** A blend partner that is not measurable is left off the label of the line drawn. */
   it('SpectrumViewer leaves a not-measurable blend partner off a label', async () => {
     const features = [
-      { name: 'He I 5876', restWavelength: 5876, lineType: 'absorption', measuredWavelength: 5876, verdict: 'detected', depth: 0.3, blendedWith: 'Sodium D doublet' },
-      { name: 'Sodium D doublet', restWavelength: 5893, lineType: 'absorption', measuredWavelength: 5893, verdict: 'not_measurable' },
+      { name: 'He I 5876', rest_wavelength: 5876, line_type: 'absorption', measured_wavelength: 5876, verdict: 'detected', depth: 0.3, blended_with: 'Sodium D doublet' },
+      { name: 'Sodium D doublet', rest_wavelength: 5893, line_type: 'absorption', measured_wavelength: 5893, verdict: 'not_measurable' },
     ];
     const astronomyData = {
       wavelength: [4000, 5000, 6000, 7000],
@@ -204,12 +204,12 @@ describe('chart settings are all known to Plotly', () => {
     const astronomyData = {
       wavelength: [4200, 5000, 6000, 7600],
       spectrumFlux: [1, 0.8, 0.9, 1.1],
-      spectralType: 'F7V',
+      spectral_type: 'F7V',
       spectroscopy: {
         features: [],
-        referenceSpectra: [
-          { role: 'best_match', type: 'F6V', wavelengthsAngstrom: [4300, 7000], flux: [1, 1] },
-          { role: 'catalog', type: 'F8V', wavelengthsAngstrom: [4300, 7000], flux: [0.9, 1] },
+        reference_spectra: [
+          { role: 'best_match', type: 'F6V', wavelengths_angstrom: [4300, 7000], flux: [1, 1] },
+          { role: 'catalog', type: 'F8V', wavelengths_angstrom: [4300, 7000], flux: [0.9, 1] },
         ],
       },
     } as any;

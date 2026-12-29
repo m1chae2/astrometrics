@@ -17,11 +17,11 @@ import { observingNightOf, useAlignmentSessionData } from '../hooks/useAlignment
 import { firstOffsetOf } from '../utils/alignmentMatch';
 import type { Alignment, PolarAlignmentStatus } from '../../common/types/backendTypes';
 
-const placed = { targetName: 'IC 1396', meanRaDeg: 324, meanDecDeg: 57, initialErrorArcsec: 40 } as unknown as Alignment;
-const failed = { targetName: 'M 13', meanRaDeg: null, meanDecDeg: null, initialErrorArcsec: null } as unknown as Alignment;
+const placed = { target_name: 'IC 1396', mean_ra_deg: 324, mean_dec_deg: 57, initial_error_arcsec: 40 } as unknown as Alignment;
+const failed = { target_name: 'M 13', mean_ra_deg: null, mean_dec_deg: null, initial_error_arcsec: null } as unknown as Alignment;
 /** 22:00 on the evening of 2026-09-24, on this computer's clock. */
 const EVENING = new Date(2026, 8, 24, 22).getTime() / 1000;
-const polar = { totalErrorArcsec: 60, timestamp: EVENING } as unknown as PolarAlignmentStatus;
+const polar = { total_error_arcsec: 60, timestamp: EVENING } as unknown as PolarAlignmentStatus;
 
 beforeEach(() => {
     callBackendMock.mockReset();
@@ -97,8 +97,8 @@ describe('observingNightOf', () => {
 describe('firstOffsetOf', () => {
     /** The first offset after the slew comes from the measured points. */
     it('gives the first point, or nothing', () => {
-        const point = { elapsedS: 0, deltaRaArcsec: 3, deltaDecArcsec: 4, totalErrorArcsec: 5, timestamp: EVENING };
-        expect(firstOffsetOf({ ...placed, timeSeries: [point] })).toMatchObject({ deltaRaArcsec: 3, pointingErrorArcsec: 5, timestamp: EVENING });
+        const point = { elapsed_s: 0, delta_ra_arcsec: 3, delta_dec_arcsec: 4, total_error_arcsec: 5, timestamp: EVENING };
+        expect(firstOffsetOf({ ...placed, time_series: [point] })).toMatchObject({ delta_ra_arcsec: 3, pointing_error_arcsec: 5, timestamp: EVENING });
         expect(firstOffsetOf(placed)).toBeUndefined();
     });
 });

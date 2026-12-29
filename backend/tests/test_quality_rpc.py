@@ -58,5 +58,5 @@ def test_query_returns_measurements_as_json(monkeypatch: pytest.MonkeyPatch) -> 
     assert asked["level"] == "frame"
     assert len(result) == 1
     assert result[0]["value"] == pytest.approx(2.5)
-    assert result[0]["measuredAt"].startswith("2026-10-01T03:00")
+    assert result[0]["measured_at"].startswith("2026-10-01T03:00")
     json.dumps(result)

@@ -127,7 +127,7 @@ export function isTriangleOffCanvas(corners: MeshTriangle['target'], width: numb
  * @returns {MeshTriangle[]} The triangles to draw.
  */
 export function buildMesh(picture: StackSkyPicture, screen: ScreenPoint[], stride: number = 1): MeshTriangle[] {
-  const size = picture.gridSize;
+  const size = picture.grid_size;
   const cell = size - 1;
   const pictureX = (column: number) => (column / cell) * picture.width;
   const pictureY = (row: number) => (row / cell) * picture.height;
@@ -417,7 +417,7 @@ export class StackPictureOverlay implements PlanetariumOverlay {
       const drawable = layer.getDrawable(picture, wantFull);
       if (!drawable) continue;
       const baseScale = drawableWidth(drawable) / picture.width;
-      const stride = projectionContext.viewInMotion ? coarseMeshStride(picture.gridSize - 1) : 1;
+      const stride = projectionContext.viewInMotion ? coarseMeshStride(picture.grid_size - 1) : 1;
       const triangles = buildMesh(picture, screen, stride);
       // On-screen size of one drawable pixel, from the first triangle (the picture is drawn
       // at one scale; the zoom changes it, the slow sky motion does not change the copy).

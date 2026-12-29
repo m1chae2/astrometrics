@@ -120,9 +120,9 @@ export interface StackWarning {
     /** One sentence from the check. */
     reason: string;
     /** What the stacking step did about it, when it acted. */
-    actionTaken: string | null;
+    action_taken: string | null;
     /** The register entry ID behind the limit. */
-    registerEntry: string | null;
+    register_entry: string | null;
 }
 
 /**
@@ -136,8 +136,8 @@ const stackWarningFromJob = (warning: JobMeasurement): StackWarning => ({
     limit: warning.limit ?? null,
     unit: warning.unit ?? '',
     reason: warning.reason ?? '',
-    actionTaken: warning.action_taken ?? null,
-    registerEntry: warning.register_entry ?? null,
+    action_taken: warning.action_taken ?? null,
+    register_entry: warning.register_entry ?? null,
 });
 
 /**
@@ -148,11 +148,11 @@ const stackWarningFromJob = (warning: JobMeasurement): StackWarning => ({
 const stackWarningFromRow = (row: QualityMeasurement): StackWarning => ({
     metric: row.metric,
     value: row.value ?? null,
-    limit: row.checkLimit?.value ?? null,
-    unit: row.checkLimit?.unit ?? row.unit ?? '',
+    limit: row.check_limit?.value ?? null,
+    unit: row.check_limit?.unit ?? row.unit ?? '',
     reason: row.reason ?? '',
-    actionTaken: row.actionTaken ?? null,
-    registerEntry: row.checkLimit?.registerEntry ?? null,
+    action_taken: row.action_taken ?? null,
+    register_entry: row.check_limit?.register_entry ?? null,
 });
 
 /**
@@ -191,7 +191,7 @@ export async function fetchStoredStackWarnings(
         { silent: true }
     );
     return (rows ?? [])
-        .filter((row) => row.subject.subjectId === `${targetId}/${fileName}` && row.checkOutcome === GateStatus.FAILED)
+        .filter((row) => row.subject.subject_id === `${targetId}/${fileName}` && row.check_outcome === GateStatus.FAILED)
         .map(stackWarningFromRow);
 }
 
@@ -201,7 +201,7 @@ export async function fetchStoredStackWarnings(
  * @return The result the job stored, or `null` if it has none.
  */
 export function previewRemakeResultOf(job: ProcessingJob): PreviewRemakeResult | null {
-    const stored = job.outputMetrics?.result;
+    const stored = job.output_metrics?.result;
     return stored ? (stored as PreviewRemakeResult) : null;
 }
 
@@ -246,7 +246,7 @@ export async function startStackComparison(targetId: string, stackPath: string):
  * @return The report the job stored, or `null` if it has none.
  */
 export function stackComparisonReportOf(job: ProcessingJob): StackComparisonReportView | null {
-    const stored = job.outputMetrics?.result;
+    const stored = job.output_metrics?.result;
     return stored ? (stored as StackComparisonReportView) : null;
 }
 
@@ -268,6 +268,6 @@ export async function startStackCheck(targetId: string, imageFiles: string[]): P
  * @return The prediction the job stored, or `null` if it has none.
  */
 export function stackPredictionOf(job: ProcessingJob): FrameCheck | null {
-    const stored = job.outputMetrics?.result;
+    const stored = job.output_metrics?.result;
     return stored ? (stored as FrameCheck) : null;
 }

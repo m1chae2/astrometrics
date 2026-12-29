@@ -712,7 +712,5 @@ async def handle_rpc(request: RPCRequest) -> Response:
     )
     if outcome.error is not None:
         info = outcome.error
-        return make_rpc_error_response(
-            outcome.rpc_code, info.message, request.id, info.model_dump(by_alias=True)
-        )
+        return make_rpc_error_response(outcome.rpc_code, info.message, request.id, info.model_dump())
     return Response(content=outcome.body, status_code=200, media_type="application/json")

@@ -12,15 +12,15 @@ import {
 } from '../common/hooks/targetListFiltering';
 
 const targets = [
-  { id: 'M 31', name: 'M 31', objectType: 'messier' as const, stacks: [{ stackedImage: '/a.fits' }] },
-  { id: 'M 13', name: 'M 13', objectType: 'messier' as const, stacks: [{ stackedImage: '/b.fits' }] },
-  { id: 'M 1', name: 'M 1', objectType: 'ngc' as const, stacks: [] },
+  { id: 'M 31', name: 'M 31', object_type: 'messier' as const, stacks: [{ stacked_image: '/a.fits' }] },
+  { id: 'M 13', name: 'M 13', object_type: 'messier' as const, stacks: [{ stacked_image: '/b.fits' }] },
+  { id: 'M 1', name: 'M 1', object_type: 'ngc' as const, stacks: [] },
 ];
 const cameraIndex = {
-  cameras: [{ name: 'A', targetCount: 1 }, { name: 'B', targetCount: 0 }],
+  cameras: [{ name: 'A', target_count: 1 }, { name: 'B', target_count: 0 }],
   targets: {
-    'M 31': { lastFrameTime: 1, cameras: { A: { frameCount: 2, lastFrameTime: 1 } } },
-    'M 13': { lastFrameTime: 1, cameras: {} },
+    'M 31': { last_frame_time: 1, cameras: { A: { frame_count: 2, last_frame_time: 1 } } },
+    'M 13': { last_frame_time: 1, cameras: {} },
   },
 } as never;
 
@@ -55,7 +55,7 @@ describe('TargetListFilterPanel counts', () => {
     catalogOptions: [CATALOG_ALL, CATALOG_NO_IMAGE],
     selectedCatalog: CATALOG_ALL,
     onCatalogChange: vi.fn(),
-    cameras: [{ name: 'A', targetCount: 5 }, { name: 'B', targetCount: 0 }],
+    cameras: [{ name: 'A', target_count: 5 }, { name: 'B', target_count: 0 }],
     selectedCamera: CAMERA_ALL,
     onCameraChange: vi.fn(),
     sort: SORT_ALPHABETICAL as typeof SORT_ALPHABETICAL,

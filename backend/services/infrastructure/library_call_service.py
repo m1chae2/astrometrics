@@ -19,11 +19,12 @@ What crosses the wire:
 * Arguments are JSON. Each is checked against the method's type hint, so a
   model sent as a dictionary becomes the model, and a target, star or job
   sent as an id, or a stack sent as its path, becomes the object it names.
+  A sky position and a number with a unit arrive as astropy's own objects.
 * The result is plain data (models become dictionaries, NumPy values lists
   and numbers), the same conversion every RPC result gets.
 * A call that may run long (a method marked ``background_job``, and every
   pipeline under ``processing``) runs as a background job: the reply is
-  ``{"status", "jobId", "result"}`` with the result if the job ended within
+  ``{"status", "job_id", "result"}`` with the result if the job ended within
   a few seconds, else ``"status": "running"``. Follow the job with
   ``jobs:query`` or read it with ``astrometrics.jobs``.
 """
@@ -35,6 +36,8 @@ import typing
 from collections.abc import Callable
 from typing import Any, Literal
 
+from astropy.coordinates import SkyCoord
+from astropy.units import Quantity
 from pydantic import BaseModel, TypeAdapter
 from pydantic.errors import PydanticSchemaGenerationError
 
@@ -129,7 +132,7 @@ class LibraryCallService:
         result : `~typing.Any`
             What the method returns (the RPC layer turns it into plain
             data). For a call that runs as a background job, a dictionary
-            with ``status`` (``"completed"`` or ``"running"``), ``jobId``
+            with ``status`` (``"completed"`` or ``"running"``), ``job_id``
             and, once finished, ``result``.
 
         Raises
@@ -338,6 +341,16 @@ class LibraryCallService:
             If the value does not fit the hint.
         """
         members = typing.get_args(hint) or (hint,)
+        if isinstance(value, dict):
+            keys = set(value)
+            if keys == {"subject", "id"}:
+                kind = next((kind for kind in _SUBJECT_KINDS if kind.__name__ == value["subject"]), None)
+                if kind in members:
+                    return self._subjects.resolve(kind, value["id"])
+            if keys == {"value", "unit"} and Quantity in members:
+                return Quantity(value["value"], value["unit"])
+            if keys == {"ra_deg", "dec_deg"} and SkyCoord in members:
+                return SkyCoord(value["ra_deg"], value["dec_deg"], unit="deg")
         if isinstance(value, str) and str not in members:
             for kind in _SUBJECT_KINDS:
                 if kind in members:

@@ -36,14 +36,14 @@ _LOOK_SECONDS = 0.2
 
 SOLVING_ATTEMPT = {
     "status": "solving",
-    "deltaRaArcsec": None,
-    "deltaDecArcsec": None,
+    "delta_ra_arcsec": None,
+    "delta_dec_arcsec": None,
     "ra": None,
     "dec": None,
-    "pointingErrorArcsec": None,
+    "pointing_error_arcsec": None,
     "timestamp": None,
-    "targetName": None,
-    "sessionId": None,
+    "target_name": None,
+    "session_id": None,
 }
 """The placeholder row shown while a centering run waits for a solve."""
 
@@ -126,7 +126,7 @@ class AlignmentService:
         Returns
         -------
         live : `dict` [`str`, `list` [`dict`]]
-            ``alignmentAttempts``: one dict per attempt, oldest first.
+            ``alignment_attempts``: one dict per attempt, oldest first.
 
         Notes
         -----
@@ -153,7 +153,7 @@ class AlignmentService:
         attempts = list(kept.value or [])
         if active:
             attempts.append(dict(SOLVING_ATTEMPT))
-        return {"alignmentAttempts": attempts}
+        return {"alignment_attempts": attempts}
 
     def _is_stale(self, kept: _KeptRead, active: bool) -> bool:
         """Say whether the kept attempts can have changed since they were read.
@@ -223,7 +223,7 @@ class AlignmentService:
                 attempts, offset = _attempts_of(page), page.next_offset
         attempts.sort(key=lambda item: item.timestamp or 0.0)
         # The live list names no night.
-        return [{**item.model_dump(mode="json", by_alias=True), "sessionId": None} for item in attempts]
+        return [{**item.model_dump(mode="json"), "session_id": None} for item in attempts]
 
     def note_last_alignment(self, last_alignment_at: datetime | None) -> None:
         """Take in when the newest alignment was made.

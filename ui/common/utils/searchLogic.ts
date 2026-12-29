@@ -16,7 +16,7 @@ export interface SearchableFile {
     /** The gain setting (or ISO), or null when it is not known. */
     gain?: number | null;
     /** The exposure in seconds, or null when it is not known. */
-    exposureS?: number | null;
+    exposure_s?: number | null;
     status?: string;
 }
 
@@ -191,7 +191,7 @@ class Parser {
 
             // Map short property names to FileItem properties
             let fileValueString: string;
-            if (propertyKey.startsWith('exp')) fileValueString = String(this.file.exposureS ?? '');
+            if (propertyKey.startsWith('exp')) fileValueString = String(this.file.exposure_s ?? '');
             else if (propertyKey === 'iso' || propertyKey === 'gain') fileValueString = String(this.file.gain ?? '');
             else if (propertyKey.startsWith('cam')) fileValueString = String(this.file.camera || '');
             else if (propertyKey === 'name' || propertyKey === 'file') fileValueString = String(this.file.name || '');
@@ -231,7 +231,7 @@ class Parser {
             // Fallback to Global search check against common properties
             const name = String(this.file.name || '').toLowerCase();
             const camera = String(this.file.camera || '').toLowerCase();
-            const exposure = String(this.file.exposureS ?? '').toLowerCase();
+            const exposure = String(this.file.exposure_s ?? '').toLowerCase();
             const filter = String(this.file.filter || '').toLowerCase();
             return (
                 name.includes(lowerCondition) ||

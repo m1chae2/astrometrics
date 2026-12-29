@@ -41,7 +41,7 @@ const called = () => callBackendMock.mock.calls.map(([method]) => method);
 
 /** Makes the backend answer the position read and the move. */
 function answerBackend(move: () => Promise<boolean> = async () => true) {
-    app.telescope = { connectionStatus: 'Connected', focuserPosition: 1234 };
+    app.telescope = { connection_status: 'Connected', focuser_position: 1234 };
     callBackendMock.mockImplementation(async (method: string) => {
         if (method === 'telescope:indi_devices') return ['Focuser'];
         if (method === 'telescope:indi_properties') return { FOCUS_TEMPERATURE: { elements: { TEMPERATURE: 4.25 } } };
@@ -66,7 +66,7 @@ describe('FocuserControl', () => {
     /** With no telescope a dash shows and the buttons are off. */
     it('shows a dash and disables the buttons with no focuser', async () => {
         answerBackend();
-        app.telescope = { connectionStatus: 'Disconnected', focuserPosition: 0 };
+        app.telescope = { connection_status: 'Disconnected', focuser_position: 0 };
         draw(<FocuserControl />);
         await screen.findByText('4.3 °C');
         expect(screen.getByText('—')).toBeTruthy();

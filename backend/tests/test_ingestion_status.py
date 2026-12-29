@@ -162,8 +162,8 @@ def test_offline_stats_and_file_list_are_a_status_not_an_error(
         stats = service.get_remote_stats(folder)
         listing = service.list_remote_files(folder)
     assert stats["reachable"] is False
-    assert stats["fileCount"] == 0
-    assert listing == {"files": [], "resolvedFolder": folder, "reachable": False}
+    assert stats["file_count"] == 0
+    assert listing == {"files": [], "resolved_folder": folder, "reachable": False}
     assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
 
 
@@ -182,7 +182,7 @@ def test_offline_telescope_polls_log_no_error_and_note_the_change_once(
     with caplog.at_level(logging.DEBUG):
         for _ in range(3):
             data = service.get_status()
-    assert data["connectionStatus"] == "Disconnected"
+    assert data["connection_status"] == "Disconnected"
     # Offline means the filter is unknown, not a filter named "None".
     assert data["filter"] is None
     assert not [record for record in caplog.records if record.levelno >= logging.WARNING]

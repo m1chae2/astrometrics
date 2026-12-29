@@ -72,8 +72,8 @@ export interface ErrorInfo {
   details?: Record<string, any>;
   retryable?: boolean;
   report?: string;
-  logLevel?: string;
-  requestId?: string | null;
+  log_level?: string;
+  request_id?: string | null;
 }
 
 /**
@@ -88,19 +88,17 @@ export interface TelescopeStatus {
   azimuth: string;
   temperature: string;
   humidity: string;
-  trackingStatus: string;
-  connectionStatus?: string;
-  focuserPosition?: number;
+  tracking_status: string;
+  connection_status?: string;
+  focuser_position?: number;
   filter?: string;
-  guidingHistory?: any;
-  cameraTemperature?: string;
-  cameraStatus?: string;
-  targetName?: string | null;
-  pierSide?: string | null;
+  guiding_history?: any;
+  camera_temperature?: string;
+  camera_status?: string;
+  target_name?: string | null;
+  pier_side?: string | null;
   parked?: boolean | null;
-  trackMode?: string | null;
-  /** Flexible index to accommodate additional data from the backend. */
-  [key: string]: any;
+  track_mode?: string | null;
 }
 
 /**
@@ -111,7 +109,7 @@ export interface TelescopeStatus {
  */
 export interface StackConfigurationRef {
   camera?: string;
-  focalLengthMm?: number | null;
+  focal_length_mm?: number | null;
   label?: string;
 }
 
@@ -148,16 +146,16 @@ export interface StackConfigurationRef {
  * configuration.
  */
 export interface ListedStack {
-  configurationKey: string;
-  configurationId?: string | null;
+  configuration_key: string;
+  configuration_id?: string | null;
   camera?: string;
-  focalLengthMm?: number | null;
+  focal_length_mm?: number | null;
   filter?: string;
-  framesStacked?: number | null;
-  stackedImage: string;
-  isSpectrum?: boolean;
-  createdAt?: string | null;
-  isDefaultConfiguration?: boolean;
+  frames_stacked?: number | null;
+  stacked_image: string;
+  is_spectrum?: boolean;
+  created_at?: string | null;
+  is_default_configuration?: boolean;
 }
 
 /**
@@ -165,30 +163,28 @@ export interface ListedStack {
  */
 export interface TargetObject {
   id?: string;
-  commonName?: string;
+  common_name?: string;
   /** Hours, such as 18 53 35.08. Empty when it is not known. */
   ra?: string;
   /** Degrees, such as +33 01 45.03. Empty when it is not known. */
   dec?: string;
-  positionUnverified?: boolean;
-  simbadObjectType?: string | null;
+  position_unverified?: boolean;
+  simbad_object_type?: string | null;
   /** The length on the sky. Without a width and an angle, the object is drawn as a circle. */
-  majorAxisArcmin?: number | null;
+  major_axis_arcmin?: number | null;
   /** The width. Sent only with the angle, and from the same catalog as the length. */
-  minorAxisArcmin?: number | null;
+  minor_axis_arcmin?: number | null;
   /** The direction of the length, from north toward east. */
-  positionAngleDeg?: number | null;
+  position_angle_deg?: number | null;
   /** What the object is, in plain words. Absent when it is not known. */
   kind?: string | null;
   /** The textbook section that explains the kind, when there is one. */
-  kindLink?: KindLink | null;
+  kind_link?: KindLink | null;
   stacks?: StackTransfer[];
-  exposureS?: number;
+  exposure_s?: number;
   frames?: FrameTransfer[];
   /** The kind of sky object this is, read from the target's id. */
-  objectType?: string;
-  /** Flexible index to accommodate additional data from the backend. */
-  [key: string]: any;
+  object_type?: string;
 }
 
 /**
@@ -199,10 +195,10 @@ export interface FileItem {
   name: string;
   camera?: string;
   gain?: number | null;
-  exposureS?: number;
+  exposure_s?: number;
   filter?: string;
   date?: string;
-  focalLengthMm?: number | null;
+  focal_length_mm?: number | null;
 }
 
 /**
@@ -233,10 +229,10 @@ export interface ListedFile {
   name: string;
   camera?: string;
   gain?: number | null;
-  exposureS?: number;
+  exposure_s?: number;
   filter?: string;
   date?: string;
-  focalLengthMm?: number | null;
+  focal_length_mm?: number | null;
 }
 
 /**
@@ -247,8 +243,8 @@ export interface ListedFile {
  */
 export interface TargetFileList {
   files?: ListedFile[];
-  totalExposure?: number;
-  exposureCounts?: Record<string, number>;
+  total_exposure?: number;
+  exposure_counts?: Record<string, number>;
   stacks?: ListedStack[];
 }
 
@@ -273,16 +269,16 @@ export interface CalibrationGroupMatch {
 export interface GroupedFrameStat {
   filter: string;
   gain: number | null;
-  exposureS: number;
+  exposure_s: number;
   count: number;
   darks?: string | null;
   camera?: string | null;
-  focalLengthMm?: number | null;
+  focal_length_mm?: number | null;
   offset?: number | null;
   binning?: string | null;
-  darkMatch?: CalibrationGroupMatch | null;
-  flatMatch?: CalibrationGroupMatch | null;
-  biasMatch?: CalibrationGroupMatch | null;
+  dark_match?: CalibrationGroupMatch | null;
+  flat_match?: CalibrationGroupMatch | null;
+  bias_match?: CalibrationGroupMatch | null;
 }
 
 /**
@@ -297,7 +293,7 @@ export interface PlotData {
  * The main record for an individual star found in an image.
  *
  * The shape the app has always read, filled from the approved star
- * records by `star_to_transfer`. The fields after ``catalogMatchQuality``
+ * records by `star_to_transfer`. The fields after ``catalog_match_quality``
  * were computed fields of the old record; they are plain fields here.
  */
 export interface Spectrum {
@@ -308,46 +304,44 @@ export interface Spectrum {
   dec?: any;
   flux?: any;
   magnitude?: any;
-  bMinusV?: any;
-  spectralType?: string;
+  b_minus_v?: any;
+  spectral_type?: string;
   photometry?: StarPhotometryTransfer | null;
-  starData?: any;
-  radiusPx?: number | null;
+  star_data?: any;
+  radius_px?: number | null;
   spectroscopy?: StarSpectroscopyTransfer | null;
-  stellarSpectralType?: string;
-  targetIds?: string[];
-  isCatalogIdentified?: boolean;
-  simbadObjectTypes?: string;
-  gaiaVariableFlag?: string;
-  gaiaDr3SourceId?: number | null;
-  vsxVariabilityType?: string;
-  vsxBrightMagnitude?: number | null;
-  vsxFaintMagnitude?: number | null;
-  vsxAmplitudeMag?: number | null;
-  vsxPeriodDays?: number | null;
-  vsxMagnitudeBand?: string;
-  vsxRangeChecked?: boolean;
-  catalogMatchQuality?: Record<string, any> | null;
+  stellar_spectral_type?: string;
+  target_ids?: string[];
+  is_catalog_identified?: boolean;
+  simbad_object_types?: string;
+  gaia_variable_flag?: string;
+  gaia_dr3_source_id?: number | null;
+  vsx_variability_type?: string;
+  vsx_bright_magnitude?: number | null;
+  vsx_faint_magnitude?: number | null;
+  vsx_amplitude_mag?: number | null;
+  vsx_period_days?: number | null;
+  vsx_magnitude_band?: string;
+  vsx_range_checked?: boolean;
+  catalog_match_quality?: Record<string, any> | null;
   /** The catalogs behind the catalog values, such as 'SIMBAD' or 'IAU WGSN + Skiff B/mk'. */
-  catalogSource?: string;
+  catalog_source?: string;
   /** Gaia's reddening E(B-V) for the star, in magnitudes. A catalog value, shown only to compare with the reddening measured from the star's own spectrum. */
-  catalogReddeningEbv?: number | null;
+  catalog_reddening_ebv?: number | null;
   /** How much this star's brightness jumps around, on a display scale. */
-  variabilityScore?: number | null;
+  variability_score?: number | null;
   /** Check if this star's light spectrum has been measured. */
-  hasSpectra?: boolean;
+  has_spectra?: boolean;
   /** Check if the star's magnitude is a real catalog magnitude. */
-  hasCatalogMagnitude?: boolean;
+  has_catalog_magnitude?: boolean;
   /** Check if the light curve has enough points for the cycle search. */
-  canRunPeriodSearch?: boolean;
+  can_run_period_search?: boolean;
   /** Check if the light curve has enough points for the dip search. */
-  canRunTransitSearch?: boolean;
+  can_run_transit_search?: boolean;
   /** Check if this star's brightness has been tracked over time. */
-  hasPhotometry?: boolean;
+  has_photometry?: boolean;
   /** The star's spectrum, formatted so it's easy to draw on a graph. */
-  plotData?: Record<string, number[]>;
-  /** Flexible index to accommodate additional data from the backend. */
-  [key: string]: any;
+  plot_data?: Record<string, number[]>;
 }
 
 /**
@@ -358,10 +352,10 @@ export interface Spectrum {
  * compared against SIMBAD or Gaia in the first place.
  */
 export interface CatalogMatchQuality {
-  matchedVia?: string | null;
-  separationArcsec?: number | null;
-  isAmbiguous?: boolean;
-  generatedByJobId?: string | null;
+  matched_via?: string | null;
+  separation_arcsec?: number | null;
+  is_ambiguous?: boolean;
+  generated_by_job_id?: string | null;
 }
 
 /**
@@ -375,11 +369,11 @@ export interface OverlayStar {
   name: string;
   x: number;
   y: number;
-  spectralType?: string;
-  isCatalogIdentified?: boolean;
-  referenceWidth?: number | null;
-  referenceHeight?: number | null;
-  radiusPx?: number | null;
+  spectral_type?: string;
+  is_catalog_identified?: boolean;
+  reference_width?: number | null;
+  reference_height?: number | null;
+  radius_px?: number | null;
 }
 
 /**
@@ -418,11 +412,11 @@ export interface DeleteAnswer {
  * extraction.
  */
 export interface SpectralExtractionDiagnostics {
-  skyModeCounts?: Record<string, number>;
-  dominantSkyMode?: string | null;
-  contaminatedSkyFraction?: number;
-  apertureHalfWidthMedianPx?: number | null;
-  apertureHalfWidthSpreadPx?: number | null;
+  sky_mode_counts?: Record<string, number>;
+  dominant_sky_mode?: string | null;
+  contaminated_sky_fraction?: number;
+  aperture_half_width_median_px?: number | null;
+  aperture_half_width_spread_px?: number | null;
 }
 
 /**
@@ -437,28 +431,28 @@ export interface SpectralExtractionDiagnostics {
  * could not be computed.
  */
 export interface DifferentialRefractionRecord {
-  isComputed: boolean;
-  isApplied: boolean;
+  is_computed: boolean;
+  is_applied: boolean;
   reason?: string | null;
-  midExposureUtc?: string | null;
-  altitudeDeg?: number | null;
-  parallacticAngleDeg?: number | null;
-  dispersionPositionAngleDeg?: number | null;
-  parallacticToDispersionAngleDeg?: number | null;
-  pixelScaleArcsec?: number | null;
-  effectiveWavelengthAngstrom?: number | null;
-  pressureHpa?: number | null;
-  temperatureC?: number | null;
-  relativeHumidityPct?: number | null;
-  atmosphereSource?: string | null;
-  alongDispersionArcsecAt4200?: number | null;
-  alongDispersionArcsecAt8000?: number | null;
-  alongDispersionAngstromAt4200?: number | null;
-  alongDispersionAngstromAt8000?: number | null;
-  acrossDispersionArcsecAt4200?: number | null;
-  acrossDispersionArcsecAt8000?: number | null;
-  alongDispersionSpanAngstrom?: number | null;
-  acrossDispersionSpanPx?: number | null;
+  mid_exposure_utc?: string | null;
+  altitude_deg?: number | null;
+  parallactic_angle_deg?: number | null;
+  dispersion_position_angle_deg?: number | null;
+  parallactic_to_dispersion_angle_deg?: number | null;
+  pixel_scale_arcsec?: number | null;
+  effective_wavelength_angstrom?: number | null;
+  pressure_hpa?: number | null;
+  temperature_c?: number | null;
+  relative_humidity_pct?: number | null;
+  atmosphere_source?: string | null;
+  along_dispersion_arcsec_at_4200?: number | null;
+  along_dispersion_arcsec_at_8000?: number | null;
+  along_dispersion_angstrom_at_4200?: number | null;
+  along_dispersion_angstrom_at_8000?: number | null;
+  across_dispersion_arcsec_at_4200?: number | null;
+  across_dispersion_arcsec_at_8000?: number | null;
+  along_dispersion_span_angstrom?: number | null;
+  across_dispersion_span_px?: number | null;
 }
 
 /**
@@ -469,11 +463,11 @@ export interface DifferentialRefractionRecord {
  * lists, so the lists always have the same length.
  */
 export interface MeasuredLineSpread {
-  wavelengthAngstrom?: number[];
-  fwhmAngstrom?: number[];
-  fwhmPx?: number[];
-  scatterPx?: number[];
-  sampleCount?: number[];
+  wavelength_angstrom?: number[];
+  fwhm_angstrom?: number[];
+  fwhm_px?: number[];
+  scatter_px?: number[];
+  sample_count?: number[];
 }
 
 /**
@@ -486,10 +480,10 @@ export interface MeasuredLineSpread {
  * the airmass of the target's frame.
  */
 export interface ExtinctionCorrectionRecord {
-  isApplied: boolean;
-  targetAirmass?: number | null;
-  referenceAirmass?: number | null;
-  curveName: string;
+  is_applied: boolean;
+  target_airmass?: number | null;
+  reference_airmass?: number | null;
+  curve_name: string;
   reason?: string | null;
 }
 
@@ -502,13 +496,13 @@ export interface ExtinctionCorrectionRecord {
  * in the spectrum, so they are stored here once instead of on each entry.
  */
 export interface AbsorptionFeatureLimits {
-  detectedPValue: number;
-  possiblePValue: number;
-  inconclusivePValue: number;
-  inconclusiveMinimumDepth: number;
-  minimumReportedDepth: number;
-  maximumDepthUncertaintyForLabel: number;
-  registerEntry: string;
+  detected_p_value: number;
+  possible_p_value: number;
+  inconclusive_p_value: number;
+  inconclusive_minimum_depth: number;
+  minimum_reported_depth: number;
+  maximum_depth_uncertainty_for_label: number;
+  register_entry: string;
 }
 
 /**
@@ -519,11 +513,11 @@ export interface AbsorptionFeatureLimits {
  * the spectrum, so they are stored here once.
  */
 export interface EmissionLineLimits {
-  detectedSignificance: number;
-  possibleSignificance: number;
-  minimumCoveredFraction: number;
-  minimumDetectedForEmissionSource: number;
-  registerEntry: string;
+  detected_significance: number;
+  possible_significance: number;
+  minimum_covered_fraction: number;
+  minimum_detected_for_emission_source: number;
+  register_entry: string;
 }
 
 /**
@@ -535,8 +529,8 @@ export interface EmissionLineLimits {
  * stored rows lack it and load with `None` where it is used.
  */
 export interface DetectionLabelLimits {
-  absorptionFeatures: AbsorptionFeatureLimits;
-  emissionLines: EmissionLineLimits;
+  absorption_features: AbsorptionFeatureLimits;
+  emission_lines: EmissionLineLimits;
 }
 
 /**
@@ -550,13 +544,13 @@ export interface DetectionLabelLimits {
  * object).
  */
 export interface CatalogComparison {
-  spectralTypeNote?: string;
-  isLuminosityClassUncertain?: boolean;
-  luminosityClassNote?: string;
-  closestGiantType?: string | null;
-  closestGiantRms?: number | null;
-  bMinusVDifferenceMag?: number | null;
-  colourNote?: string;
+  spectral_type_note?: string;
+  is_luminosity_class_uncertain?: boolean;
+  luminosity_class_note?: string;
+  closest_giant_type?: string | null;
+  closest_giant_rms?: number | null;
+  b_minus_v_difference_mag?: number | null;
+  colour_note?: string;
 }
 
 /**
@@ -569,9 +563,9 @@ export interface CatalogComparison {
  * margin, so a confident call is distinguishable from a borderline one.
  */
 export interface OutputQualityAssessment {
-  coefficientOfVariation: number;
-  adaptiveCutoff: number;
-  marginInMadUnits: number;
+  coefficient_of_variation: number;
+  adaptive_cutoff: number;
+  margin_in_mad_units: number;
 }
 
 /**
@@ -582,10 +576,10 @@ export interface OutputQualityAssessment {
  */
 export interface WavelengthZeroPointLine {
   name: string;
-  restWavelengthAngstrom: number;
-  measuredWavelengthAngstrom: number;
-  offsetAngstrom: number;
-  uncertaintyAngstrom: number;
+  rest_wavelength_angstrom: number;
+  measured_wavelength_angstrom: number;
+  offset_angstrom: number;
+  uncertainty_angstrom: number;
   depth: number;
   significance: number;
 }
@@ -600,38 +594,38 @@ export interface WavelengthZeroPointLine {
  * wavelengths by it only when `is_applied` says so.
  */
 export interface WavelengthZeroPointRecord {
-  offsetAngstrom?: number | null;
-  uncertaintyAngstrom?: number | null;
-  lineCount?: number;
-  chiSquare?: number | null;
-  agreementPValue?: number | null;
-  isApplied?: boolean;
-  zeroOrderSaturatedPixelFraction?: number | null;
-  isZeroOrderSaturated?: boolean | null;
+  offset_angstrom?: number | null;
+  uncertainty_angstrom?: number | null;
+  line_count?: number;
+  chi_square?: number | null;
+  agreement_p_value?: number | null;
+  is_applied?: boolean;
+  zero_order_saturated_pixel_fraction?: number | null;
+  is_zero_order_saturated?: boolean | null;
   lines?: WavelengthZeroPointLine[];
   reason?: string | null;
   method?: string | null;
-  independentLineCount?: number;
-  templateOffsetAngstrom?: number | null;
-  templateOffsetAngstromErr?: number | null;
-  templateCurvatureAngstromErr?: number | null;
-  templateSystematicAngstromErr?: number | null;
-  templateMismatchAngstromErr?: number | null;
-  templateReducedChiSquare?: number | null;
-  templateChiSquareDrop?: number | null;
-  templateExplainedSignalFraction?: number | null;
-  templateIsWellMeasured?: boolean;
-  templateNuisanceName?: string | null;
-  lineOffsetAngstrom?: number | null;
-  lineOffsetAngstromErr?: number | null;
-  linesAreSufficient?: boolean;
-  templateMinusLineOffsetAngstrom?: number | null;
-  methodsAgree?: boolean | null;
-  neighborStarCount?: number | null;
-  neighborModel?: string | null;
-  neighborScatterAngstrom?: number | null;
-  neighborStackErrAngstrom?: number | null;
-  zeroOrderPositionErrAngstrom?: number | null;
+  independent_line_count?: number;
+  template_offset_angstrom?: number | null;
+  template_offset_angstrom_err?: number | null;
+  template_curvature_angstrom_err?: number | null;
+  template_systematic_angstrom_err?: number | null;
+  template_mismatch_angstrom_err?: number | null;
+  template_reduced_chi_square?: number | null;
+  template_chi_square_drop?: number | null;
+  template_explained_signal_fraction?: number | null;
+  template_is_well_measured?: boolean;
+  template_nuisance_name?: string | null;
+  line_offset_angstrom?: number | null;
+  line_offset_angstrom_err?: number | null;
+  lines_are_sufficient?: boolean;
+  template_minus_line_offset_angstrom?: number | null;
+  methods_agree?: boolean | null;
+  neighbor_star_count?: number | null;
+  neighbor_model?: string | null;
+  neighbor_scatter_angstrom?: number | null;
+  neighbor_stack_err_angstrom?: number | null;
+  zero_order_position_err_angstrom?: number | null;
 }
 
 /**
@@ -639,7 +633,7 @@ export interface WavelengthZeroPointRecord {
  */
 export interface FrameCopyPulse {
   active?: boolean;
-  targetId?: string | null;
+  target_id?: string | null;
   measured?: number | null;
   total?: number | null;
 }
@@ -691,11 +685,11 @@ export interface FrameStatus {
   date?: string;
   camera?: string;
   filter?: string;
-  exposureS?: number | null;
+  exposure_s?: number | null;
   elongation?: number | null;
-  originalPath?: string | null;
+  original_path?: string | null;
   restorable?: boolean;
-  restoreNote?: string;
+  restore_note?: string;
 }
 
 /**
@@ -711,7 +705,7 @@ export interface FrameStatus {
  */
 export interface FrameStatusReport {
   frames?: FrameStatus[];
-  stackedAt?: number | null;
+  stacked_at?: number | null;
 }
 
 /**
@@ -722,33 +716,33 @@ export interface TelescopePulse {
   dec?: string;
   altitude?: string;
   azimuth?: string;
-  trackingStatus?: string;
-  connectionStatus?: string;
+  tracking_status?: string;
+  connection_status?: string;
   temperature?: string;
   humidity?: string;
   filter?: string | null;
-  focuserPosition?: number;
-  guidingHistory?: Record<string, any>[];
-  guidingRmsTotal?: number | null;
-  guidingLimitArcsec?: number | null;
-  guidingLevel?: string | null;
-  guidingState?: string | null;
-  alignmentAttempts?: any[];
-  alignmentActive?: boolean;
-  polarAlignment?: Record<string, any> | null;
-  cameraTemperature?: string | null;
-  cameraStatus?: string | null;
-  targetName?: string | null;
-  frameCopy?: FrameCopyPulse | null;
+  focuser_position?: number;
+  guiding_history?: Record<string, any>[];
+  guiding_rms_total?: number | null;
+  guiding_limit_arcsec?: number | null;
+  guiding_level?: string | null;
+  guiding_state?: string | null;
+  alignment_attempts?: any[];
+  alignment_active?: boolean;
+  polar_alignment?: Record<string, any> | null;
+  camera_temperature?: string | null;
+  camera_status?: string | null;
+  target_name?: string | null;
+  frame_copy?: FrameCopyPulse | null;
 }
 
 /**
  * The total guiding error, its limit and the judgment.
  */
 export interface GuidingVerdict {
-  guidingRmsTotal?: number | null;
-  guidingLimitArcsec?: number | null;
-  guidingLevel?: string | null;
+  guiding_rms_total?: number | null;
+  guiding_limit_arcsec?: number | null;
+  guiding_level?: string | null;
 }
 
 /**
@@ -778,9 +772,9 @@ export interface SystemAlert {
  */
 export interface SessionExposure {
   filter: string;
-  exposureS: number;
-  framesTaken: number;
-  framesPlanned: number;
+  exposure_s: number;
+  frames_taken: number;
+  frames_planned: number;
 }
 
 /**
@@ -799,26 +793,26 @@ export interface SessionActions {
  */
 export interface SessionState {
   state?: "idle" | "running" | "pausing" | "paused" | "stopping" | "done" | "offline";
-  targetId?: string | null;
-  targetName?: string | null;
+  target_id?: string | null;
+  target_name?: string | null;
   step?: "moving" | "aligning" | "focusing" | "guiding" | "imaging" | "dithering" | "waiting" | "parking" | null;
   exposure?: SessionExposure | null;
-  remainingS?: number | null;
-  nextTargetName?: string | null;
+  remaining_s?: number | null;
+  next_target_name?: string | null;
   message?: string | null;
   failed?: boolean;
-  stepLabel?: string | null;
+  step_label?: string | null;
   since?: string;
   can?: SessionActions;
-  startNeedsDaylight?: boolean;
-  startNeedsSolarFilter?: boolean;
-  startNearSun?: string[];
-  controlsLocked?: boolean;
-  nightExposureS?: number | null;
-  nightLeftS?: number | null;
-  nightSetupS?: number | null;
-  nightEndsAt?: string | null;
-  alignedTargets?: string[];
+  start_needs_daylight?: boolean;
+  start_needs_solar_filter?: boolean;
+  start_near_sun?: string[];
+  controls_locked?: boolean;
+  night_exposure_s?: number | null;
+  night_left_s?: number | null;
+  night_setup_s?: number | null;
+  night_ends_at?: string | null;
+  aligned_targets?: string[];
 }
 
 /**
@@ -828,12 +822,12 @@ export interface GuidingSample {
   time: number;
   dra: number;
   ddec: number;
-  pulseRa: number;
-  pulseDec: number;
+  pulse_ra: number;
+  pulse_dec: number;
   snr?: number | null;
-  rmsRa?: number | null;
-  rmsDec?: number | null;
-  starMass?: number | null;
+  rms_ra?: number | null;
+  rms_dec?: number | null;
+  star_mass?: number | null;
 }
 
 /**
@@ -841,14 +835,14 @@ export interface GuidingSample {
  */
 export interface AlignmentAttempt {
   status: string;
-  deltaRaArcsec?: number | null;
-  deltaDecArcsec?: number | null;
+  delta_ra_arcsec?: number | null;
+  delta_dec_arcsec?: number | null;
   ra?: number | null;
   dec?: number | null;
-  pointingErrorArcsec?: number | null;
+  pointing_error_arcsec?: number | null;
   timestamp?: number | null;
-  targetName?: string | null;
-  sessionId?: string | null;
+  target_name?: string | null;
+  session_id?: string | null;
 }
 
 /**
@@ -856,12 +850,12 @@ export interface AlignmentAttempt {
  */
 export interface PolarAlignmentStatus {
   status?: string;
-  totalErrorArcsec?: number | null;
-  altErrorArcsec?: number | null;
-  azErrorArcsec?: number | null;
-  poleRa?: number | null;
-  poleDec?: number | null;
-  paaPoints?: Record<string, any>[];
+  total_error_arcsec?: number | null;
+  alt_error_arcsec?: number | null;
+  az_error_arcsec?: number | null;
+  pole_ra?: number | null;
+  pole_dec?: number | null;
+  paa_points?: Record<string, any>[];
   timestamp?: number | null;
 }
 
@@ -869,10 +863,10 @@ export interface PolarAlignmentStatus {
  * One measured offset of a target, timed from its first one.
  */
 export interface AlignmentTrackPoint {
-  elapsedS: number;
-  deltaRaArcsec: number;
-  deltaDecArcsec: number;
-  totalErrorArcsec: number;
+  elapsed_s: number;
+  delta_ra_arcsec: number;
+  delta_dec_arcsec: number;
+  total_error_arcsec: number;
   timestamp: number;
 }
 
@@ -891,27 +885,27 @@ export interface AlignmentTrackPoint {
  */
 export interface Alignment {
   id: string;
-  targetName: string;
+  target_name: string;
   /** Average right ascension, wrapped at 0/360 degrees. `None` when every solve failed. */
-  meanRaDeg?: number | null;
+  mean_ra_deg?: number | null;
   /** Average declination. `None` when every solve failed. */
-  meanDecDeg?: number | null;
+  mean_dec_deg?: number | null;
   /** How many offsets were measured. */
-  frameCount: number;
+  frame_count: number;
   /** Pointing error of the first solve, after the slew. */
-  initialErrorArcsec?: number | null;
-  rmsRaArcsec: number;
-  rmsDecArcsec: number;
+  initial_error_arcsec?: number | null;
+  rms_ra_arcsec: number;
+  rms_dec_arcsec: number;
   /** Tracking jitter: RMS scatter around each run's mean offset. */
-  rmsTotalArcsec: number;
-  driftRaArcsecPerMin: number;
-  driftDecArcsecPerMin: number;
-  startTime?: number | null;
-  endTime?: number | null;
+  rms_total_arcsec: number;
+  drift_ra_arcsec_per_min: number;
+  drift_dec_arcsec_per_min: number;
+  start_time?: number | null;
+  end_time?: number | null;
   /** Time spent tracking, summed over runs (gaps excluded). */
-  elapsedS: number;
+  elapsed_s: number;
   /** Every offset, oldest first. */
-  timeSeries?: AlignmentTrackPoint[];
+  time_series?: AlignmentTrackPoint[];
   /** The plate solves, oldest first. */
   attempts?: AlignmentAttempt[];
 }
@@ -920,17 +914,17 @@ export interface Alignment {
  * Decomposed geometric mount pointing model terms from plate solves.
  */
 export interface PointingModel {
-  sampleCount: number;
-  rawRmsArcsec: number;
-  residualRmsArcsec: number;
-  improvementPct?: number;
-  ihArcsec?: number;
-  idArcsec?: number;
-  meArcsec?: number;
-  maArcsec?: number;
-  chArcsec?: number;
-  tfArcsec?: number;
-  totalPolarErrorArcsec?: number;
+  sample_count: number;
+  raw_rms_arcsec: number;
+  residual_rms_arcsec: number;
+  improvement_pct?: number;
+  ih_arcsec?: number;
+  id_arcsec?: number;
+  me_arcsec?: number;
+  ma_arcsec?: number;
+  ch_arcsec?: number;
+  tf_arcsec?: number;
+  total_polar_error_arcsec?: number;
   confidence?: string;
   message?: string;
 }
@@ -971,17 +965,17 @@ export interface PointingModel {
  * Plate solves those targets were measured from.
  */
 export interface TrackingRiskMap {
-  latitudeDeg: number;
-  haDeg: number[];
-  decDeg: number[];
+  latitude_deg: number;
+  ha_deg: number[];
+  dec_deg: number[];
   scores: number[][];
-  cautionScore: number;
-  highScore: number;
-  idealRmsArcsec: number;
-  trailingRmsArcsec: number;
-  plateScaleArcsecPerPx?: number | null;
-  measuredTargetCount?: number;
-  solveCount?: number;
+  caution_score: number;
+  high_score: number;
+  ideal_rms_arcsec: number;
+  trailing_rms_arcsec: number;
+  plate_scale_arcsec_per_px?: number | null;
+  measured_target_count?: number;
+  solve_count?: number;
 }
 
 /**
@@ -1008,10 +1002,10 @@ export interface EquipmentLimits {
  * A dominant harmonic frequency identified in guiding telemetry.
  */
 export interface GuidingSpectrumPeak {
-  periodS: number;
-  amplitudeArcsec: number;
+  period_s: number;
+  amplitude_arcsec: number;
   power: number;
-  probableSource?: string;
+  probable_source?: string;
 }
 
 /**
@@ -1030,15 +1024,15 @@ export interface GuidingSpectrumPeak {
  */
 export interface GuidingSpectrumAnalysis {
   id?: string;
-  telescopeId?: string;
-  schemaVersion?: number;
-  sampleCount: number;
-  durationS: number;
-  periodicErrorPeakToPeakArcsec?: number;
-  dominantPeriodS?: number | null;
-  decBacklashEstimateMs?: number | null;
+  telescope_id?: string;
+  schema_version?: number;
+  sample_count: number;
+  duration_s: number;
+  periodic_error_peak_to_peak_arcsec?: number;
+  dominant_period_s?: number | null;
+  dec_backlash_estimate_ms?: number | null;
   peaks?: GuidingSpectrumPeak[];
-  psdCurve?: Record<string, number>[];
+  psd_curve?: Record<string, number>[];
   message?: string;
 }
 
@@ -1064,10 +1058,10 @@ export interface GuidingSpectrumAnalysis {
  */
 export interface ProcessStatus {
   status: string;
-  targetId?: string | null;
-  jobId?: string | null;
-  expectedOutput?: string | null;
-  logFile?: string | null;
+  target_id?: string | null;
+  job_id?: string | null;
+  expected_output?: string | null;
+  log_file?: string | null;
 }
 
 /**
@@ -1110,20 +1104,20 @@ export interface ProcessStatus {
  */
 export interface ProcessingJob {
   id: string;
-  targetId: string;
-  jobType: string;
+  target_id: string;
+  job_type: string;
   status: string;
-  progressCurrent?: number;
-  progressTotal?: number;
+  progress_current?: number;
+  progress_total?: number;
   message?: string | null;
-  logFilePath?: string | null;
-  createdAt?: string | null;
-  updatedAt?: string | null;
-  completedAt?: string | null;
-  inputMetrics?: Record<string, any> | null;
-  outputMetrics?: Record<string, any> | null;
-  ownerPid?: number | null;
-  ownerStartedAt?: string | null;
+  log_file_path?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  completed_at?: string | null;
+  input_metrics?: Record<string, any> | null;
+  output_metrics?: Record<string, any> | null;
+  owner_pid?: number | null;
+  owner_started_at?: string | null;
 }
 
 /**
@@ -1131,17 +1125,17 @@ export interface ProcessingJob {
  */
 export interface AnalysisResult {
   status: string;
-  targetId: string;
-  jobId?: string | null;
-  totalImages?: number;
-  analysisMode: string;
-  starsProcessed?: number;
-  spectraExtracted?: number;
-  starsFound?: number;
-  framesProcessed?: number;
-  rejectedCount?: number;
-  rejectedFiles?: string[];
-  variableCandidates?: VariableCandidate[];
+  target_id: string;
+  job_id?: string | null;
+  total_images?: number;
+  analysis_mode: string;
+  stars_processed?: number;
+  spectra_extracted?: number;
+  stars_found?: number;
+  frames_processed?: number;
+  rejected_count?: number;
+  rejected_files?: string[];
+  variable_candidates?: VariableCandidate[];
   error?: string | null;
   message?: string | null;
 }
@@ -1151,18 +1145,18 @@ export interface AnalysisResult {
  */
 export interface VariableCandidate {
   id: string;
-  meanFlux: number;
-  coefficientOfVariation: number;
+  mean_flux: number;
+  coefficient_of_variation: number;
   ra: number;
   dec: number;
-  knownVariability?: string;
-  knownVariabilityNote?: string;
-  excessScatter?: number | null;
-  reducedChiSquare?: number | null;
-  stetsonJ?: number | null;
-  variabilityScore?: number | null;
-  falseAlarmProbability?: number | null;
-  falseDiscoveryQValue?: number | null;
+  known_variability?: string;
+  known_variability_note?: string;
+  excess_scatter?: number | null;
+  reduced_chi_square?: number | null;
+  stetson_j?: number | null;
+  variability_score?: number | null;
+  false_alarm_probability?: number | null;
+  false_discovery_q_value?: number | null;
   /** How confident the code is that this star is truly variable. */
   score?: number;
 }
@@ -1260,8 +1254,8 @@ export interface LiveGuidingStatus {
  * The midtones balance, between 0 and 1. 0.5 leaves values unchanged.
  */
 export interface StretchParameters {
-  blackPoint: number;
-  whitePoint: number;
+  black_point: number;
+  white_point: number;
   midtones: number;
 }
 
@@ -1282,18 +1276,18 @@ export interface StretchParameters {
  * path : `str` or `None`
  * The file that was drawn.
  * stretch_parameters : `dict` [`str`, `float`] or `None`
- * The automatic stretch the picture was drawn with (``blackPoint``,
- * ``whitePoint``, ``midtones``), or `None` when it was drawn without
+ * The automatic stretch the picture was drawn with (``black_point``,
+ * ``white_point``, ``midtones``), or `None` when it was drawn without
  * one.
  */
 export interface RenderedImage {
-  id?: string;
+  id: string;
   min: number;
   max: number;
-  imageData: string;
+  image_data: string;
   headers?: FitsHeaderEntry[];
-  path?: string | null;
-  stretchParameters?: StretchParameters | null;
+  path: string | null;
+  stretch_parameters?: StretchParameters | null;
 }
 
 /**
@@ -1329,13 +1323,13 @@ export interface RenderedImage {
 export interface TargetPicture {
   path: string;
   kind: string;
-  configurationKey: string;
+  configuration_key: string;
   camera?: string;
-  focalLengthMm?: number | null;
-  stackPath: string;
-  isDefaultConfiguration?: boolean;
-  modifiedTime: number;
-  madeTime: number;
+  focal_length_mm?: number | null;
+  stack_path: string;
+  is_default_configuration?: boolean;
+  modified_time: number;
+  made_time: number;
 }
 
 /**
@@ -1507,29 +1501,29 @@ export interface SkySource {
   /** The name to show. The id when there is no other name. */
   name: string;
   /** The common name, or the id. */
-  commonName: string;
+  common_name: string;
   /** A star's catalog spectral type. None for a target. */
-  spectralType?: string | null;
+  spectral_type?: string | null;
   /** The catalog's object type, such as SIMBAD's 'Star' or 'Galaxy'. None when the catalog gave none, and for the library's own stars and targets. */
-  objectType?: string | null;
+  object_type?: string | null;
   /** A star's magnitude. None when unknown. */
   magnitude?: number | null;
   /** True when the library holds a spectrum for it. */
-  hasSpectra?: boolean;
+  has_spectra?: boolean;
   /** A star: true when it has a light curve. A target: true when it has a stacked or processed image. */
-  hasPhotometry?: boolean;
+  has_photometry?: boolean;
   /** Whether this is a star or a target. */
   type: "star" | "target";
   /** True when it came from an online catalog, not from the user's own library. */
-  global?: boolean;
+  is_global?: boolean;
   /** The online catalog driver that found it, such as 'deep_stars'. None for the library. */
-  catalogSource?: string | null;
+  catalog_source?: string | null;
   /** A target's stacked image, or its longest light frame when it has no stack. */
-  stackedImage?: string | null;
+  stacked_image?: string | null;
   /** A target's catalog size: SIMBAD's major axis of the object, in arcminutes. None for a star, a planet, or an object the catalog gives no size for. */
-  majorAxisArcmin?: number | null;
+  major_axis_arcmin?: number | null;
   /** Check if the magnitude is a real catalog magnitude. */
-  hasCatalogMagnitude?: boolean;
+  has_catalog_magnitude?: boolean;
 }
 
 /**
@@ -1565,9 +1559,9 @@ export enum GateStatus {
 export interface GateResult {
   name: string;
   status: GateStatus;
-  measuredValue?: number | null;
+  measured_value?: number | null;
   limit?: number | null;
-  limitSource?: string | null;
+  limit_source?: string | null;
   detail?: string;
 }
 
@@ -1580,53 +1574,53 @@ export interface GateResult {
  * whether the camera was recognised at all.
  */
 export interface AppliedCameraProfile {
-  cameraName?: string | null;
-  profileName: string;
-  isGenericFallback: boolean;
-  clipCeilingAdu: number;
-  clipCeilingSource: string;
-  saturationThresholdAdu: number;
-  saturationThresholdSource: string;
-  saturationThresholdCanBeReached: boolean;
-  hasQuantumEfficiencyCurve: boolean;
+  camera_name?: string | null;
+  profile_name: string;
+  is_generic_fallback: boolean;
+  clip_ceiling_adu: number;
+  clip_ceiling_source: string;
+  saturation_threshold_adu: number;
+  saturation_threshold_source: string;
+  saturation_threshold_can_be_reached: boolean;
+  has_quantum_efficiency_curve: boolean;
 }
 
 /**
  * A dot of light in one picture, which might be an asteroid.
  */
 export interface FrameDetection {
-  framePath: string;
+  frame_path: string;
   timestamp: number;
-  pixelX: number;
-  pixelY: number;
-  rightAscensionDeg: number;
-  declinationDeg: number;
+  pixel_x: number;
+  pixel_y: number;
+  right_ascension_deg: number;
+  declination_deg: number;
   brightness?: number | null;
-  pictureBrightnessLevel?: number | null;
-  astrometricErrorArcsec?: number | null;
-  astrometricErrorRaArcsec?: number | null;
-  astrometricErrorDecArcsec?: number | null;
-  astrometricErrorCorrelation?: number | null;
-  exposureS?: number | null;
+  picture_brightness_level?: number | null;
+  astrometric_error_arcsec?: number | null;
+  astrometric_error_ra_arcsec?: number | null;
+  astrometric_error_dec_arcsec?: number | null;
+  astrometric_error_correlation?: number | null;
+  exposure_s?: number | null;
 }
 
 /**
  * The calculated path (speed, direction) of an object across pictures.
  */
 export interface MovingObjectTrack {
-  rightAscensionRateArcsecPerHour: number;
-  declinationRateArcsecPerHour: number;
-  totalRateArcsecPerHour: number;
-  linearFitRSquared: number;
-  residualRmsRightAscensionArcsec?: number | null;
-  residualRmsDeclinationArcsec?: number | null;
-  astrometricErrorArcsec?: number | null;
-  astrometricErrorRaArcsec?: number | null;
-  astrometricErrorDecArcsec?: number | null;
-  residualLimitArcsec?: number | null;
-  astrometricErrorAssumed?: boolean | null;
-  fitStartTimestamp: number;
-  fitEndTimestamp: number;
+  right_ascension_rate_arcsec_per_hour: number;
+  declination_rate_arcsec_per_hour: number;
+  total_rate_arcsec_per_hour: number;
+  linear_fit_r_squared: number;
+  residual_rms_right_ascension_arcsec?: number | null;
+  residual_rms_declination_arcsec?: number | null;
+  astrometric_error_arcsec?: number | null;
+  astrometric_error_ra_arcsec?: number | null;
+  astrometric_error_dec_arcsec?: number | null;
+  residual_limit_arcsec?: number | null;
+  astrometric_error_assumed?: boolean | null;
+  fit_start_timestamp: number;
+  fit_end_timestamp: number;
 }
 
 /**
@@ -1655,9 +1649,9 @@ export enum CascadeStage {
  */
 export interface EphemerisMatch {
   designation: string;
-  angularSeparationArcsec: number;
-  firstDetectionSeparationArcsec?: number | null;
-  lastDetectionSeparationArcsec?: number | null;
+  angular_separation_arcsec: number;
+  first_detection_separation_arcsec?: number | null;
+  last_detection_separation_arcsec?: number | null;
 }
 
 /**
@@ -1668,11 +1662,11 @@ export interface EphemerisMatch {
  */
 export interface AsteroidDetectionCandidate {
   id: string;
-  targetId: string;
-  frameDetections?: FrameDetection[];
+  target_id: string;
+  frame_detections?: FrameDetection[];
   track?: MovingObjectTrack | null;
-  cascadeStage: CascadeStage;
-  ephemerisMatch?: EphemerisMatch | null;
+  cascade_stage: CascadeStage;
+  ephemeris_match?: EphemerisMatch | null;
 }
 
 /**
@@ -1747,10 +1741,10 @@ export enum LimitTier {
  */
 export interface QualitySubject {
   level: SubjectLevel;
-  subjectId: string;
-  targetId?: string | null;
-  observingNightId?: string | null;
-  captureSettingId?: number | null;
+  subject_id: string;
+  target_id?: string | null;
+  observing_night_id?: string | null;
+  capture_setting_id?: number | null;
   channel?: string | null;
   variant?: string | null;
 }
@@ -1779,8 +1773,8 @@ export interface QualityLimit {
   unit: string;
   tier: LimitTier;
   derivation: string;
-  sampleCount?: number | null;
-  registerEntry?: string | null;
+  sample_count?: number | null;
+  register_entry?: string | null;
 }
 
 /**
@@ -1816,14 +1810,14 @@ export interface QualityLimit {
 export interface CaptureSetting {
   camera: string;
   telescope?: string | null;
-  focalLengthMm?: number | null;
-  pixelScaleArcsec?: number | null;
-  filterName?: string | null;
-  exposureS?: number | null;
+  focal_length_mm?: number | null;
+  pixel_scale_arcsec?: number | null;
+  filter_name?: string | null;
+  exposure_s?: number | null;
   gain?: number | null;
   offset?: number | null;
   binning?: number | null;
-  temperatureC?: number | null;
+  temperature_c?: number | null;
 }
 
 /**
@@ -1872,22 +1866,22 @@ export interface CaptureSetting {
  */
 export interface QualityMeasurement {
   metric: string;
-  definitionVersion: number;
+  definition_version: number;
   subject: QualitySubject;
   status: MeasurementStatus;
   value?: number | null;
   uncertainty?: number | null;
-  sampleCount?: number | null;
+  sample_count?: number | null;
   reason?: string;
-  checkOutcome?: GateStatus | null;
-  checkLimit?: QualityLimit | null;
-  actionTaken?: string | null;
+  check_outcome?: GateStatus | null;
+  check_limit?: QualityLimit | null;
+  action_taken?: string | null;
   origin: MeasurementOrigin;
-  pipelineVersion?: string | null;
-  runId: string;
-  jobId?: string | null;
-  measuredAt: string;
-  rowId?: number | null;
+  pipeline_version?: string | null;
+  run_id: string;
+  job_id?: string | null;
+  measured_at: string;
+  row_id?: number | null;
   unit?: string | null;
 }
 
@@ -1964,28 +1958,28 @@ export interface QualityMeasurement {
 export interface SensorNoiseMeasurement {
   status: MeasurementStatus;
   reason?: string | null;
-  cameraId: string;
+  camera_id: string;
   gain: number | null;
   offset: number | null;
   binning: string;
-  temperatureC?: number | null;
-  exposureS?: number | null;
-  gainEPerAdu?: number | null;
-  gainSpreadEPerAdu?: number | null;
-  readNoiseAdu?: number | null;
-  readNoiseAduRobust?: number | null;
-  readNoiseE?: number | null;
-  signalLevelAdu?: number | null;
-  regionShapePixels?: number[] | null;
-  flatPairCount?: number;
-  biasPairCount?: number;
-  pairGainsEPerAdu?: number[];
-  pairReadNoisesAdu?: number[];
-  flatFrameCount?: number;
-  biasFrameCount?: number;
+  temperature_c?: number | null;
+  exposure_s?: number | null;
+  gain_e_per_adu?: number | null;
+  gain_spread_e_per_adu?: number | null;
+  read_noise_adu?: number | null;
+  read_noise_adu_robust?: number | null;
+  read_noise_e?: number | null;
+  signal_level_adu?: number | null;
+  region_shape_pixels?: number[] | null;
+  flat_pair_count?: number;
+  bias_pair_count?: number;
+  pair_gains_e_per_adu?: number[];
+  pair_read_noises_adu?: number[];
+  flat_frame_count?: number;
+  bias_frame_count?: number;
   provenance?: string | null;
   saved?: boolean;
-  backupPath?: string | null;
+  backup_path?: string | null;
   notes?: string[];
 }
 
@@ -2566,8 +2560,6 @@ export interface Observation {
   night?: string | null;
   /** ``suggested``, ``dismissed``, ``planned``, ``running``, ``complete`` or ``incomplete``. */
   status: string;
-  /** Why it has this status, in one sentence. */
-  reason?: string;
   plan?: ObservationPlan;
   /** What was taken. `None` with no frames. */
   captured?: CapturedFrames | null;
@@ -2592,6 +2584,10 @@ export interface Observation {
   light_frames_taken?: number;
   /** Time the ones left take, in seconds. */
   light_left_s?: number;
+  /** The one thing to say about it. `None` when it only waits for its turn. */
+  chip?: ObservationChip | null;
+  /** Whether pictures were taken, so a changed plan would be another observation. */
+  is_plan_fixed?: boolean;
   /** "galaxy", "nebula", "cluster" or "star". Two for a cluster with a nebula. */
   target_kinds?: string[];
   /** The target is a known variable star, or a variable star was found in its field. */
@@ -2600,8 +2596,6 @@ export interface Observation {
   has_emission_star?: boolean;
   /** Of the observation being taken: how many of its pictures got each word of the live check, such as {"good": 12, "clouded": 3}. Empty for the others. */
   frame_verdicts?: Record<string, number>;
-  /** Why the night left it behind, in a word or two, such as "Skipped". `None` otherwise. */
-  left_out_label?: string | null;
   /** When it is expected to start. `None` outside tonight's schedule and when done. */
   expected_start_utc?: string | null;
   /** When it is expected to end. */
@@ -2618,8 +2612,6 @@ export interface Observation {
   wait_until_utc?: string | null;
   /** Minutes the telescope stands still before it, after the observation before it, or after full darkness for the first one. `None` when under five. */
   gap_before_min?: number | null;
-  /** Which calibration frames are missing, such as "No 600 s darks". `None` when none are. */
-  calibration_label?: string | null;
   /** Degrees between the Moon and the target in the middle of its expected time or, without one, of the time it is high enough in full darkness. `None` outside tonight's schedule. */
   moon_distance_deg?: number | null;
   /** Whether moonlight is likely to spoil it: the Moon within 30 degrees, more than half lit and up during its expected pictures or, without them, while it is high enough in full darkness. */
@@ -2664,11 +2656,11 @@ export interface Telescope {
  * One row of a plan: a number of equal exposures.
  */
 export interface ExposureRequest {
-  frameType: FrameType;
+  frame_type: FrameType;
   filter?: FilterType;
-  exposureS: number;
+  exposure_s: number;
   count: number;
-  delayS?: number;
+  delay_s?: number;
   /** The camera's gain setting (a unitless index, not electrons per ADU). None: not set. */
   gain?: number | null;
   /** The constant the camera adds to every pixel. None: not set. */
@@ -2737,7 +2729,7 @@ export interface SafetyStatus {
  */
 export interface CameraNoiseSetting {
   /** The camera's name in the configuration. */
-  cameraName: string;
+  camera_name: string;
   /** The camera's gain setting (an index, not electrons per ADU) or a DSLR's ISO, or None when it is not a number. */
   gain: number | null;
   /** The camera offset, or None when it is not a number. */
@@ -2745,11 +2737,11 @@ export interface CameraNoiseSetting {
   /** The binning, such as "1x1". */
   binning: string;
   /** Sensor temperature of the measurement, in degrees C. */
-  temperatureC?: number | null;
+  temperature_c?: number | null;
   /** The conversion gain in electrons per ADU, or None when only read noise is recorded. */
-  gainEPerAdu?: CameraNoiseValue | null;
+  gain_e_per_adu?: CameraNoiseValue | null;
   /** The read noise in electrons (RMS), or None when only the gain is recorded. */
-  readNoise?: CameraNoiseValue | null;
+  read_noise?: CameraNoiseValue | null;
   /** Measured when every number recorded here is measured. Partly measured when some are. Design estimate when none is. */
   status: NoiseEvidenceStatus;
 }
@@ -3200,14 +3192,14 @@ export interface PredictedFrame {
 export interface SetAsideFrameTransfer {
   file: string;
   path: string;
-  originalPath?: string | null;
+  original_path?: string | null;
   /** clouded, trailed, out_of_focus or off_field, or `None` when unknown. */
   kind?: string | null;
   reason?: string;
-  exposureS?: number | null;
+  exposure_s?: number | null;
   restorable?: boolean;
   /** Why the app cannot put the frame back. */
-  restoreNote?: string;
+  restore_note?: string;
 }
 
 /**
@@ -3244,14 +3236,14 @@ export interface BlinkPair {
   found: boolean;
   reason?: string;
   path: string;
-  typicalPath?: string | null;
-  starX?: number | null;
-  starY?: number | null;
-  typicalStarX?: number | null;
-  typicalStarY?: number | null;
+  typical_path?: string | null;
+  star_x?: number | null;
+  star_y?: number | null;
+  typical_star_x?: number | null;
+  typical_star_y?: number | null;
   turned?: boolean;
   votes?: number;
-  sessionFrameCount?: number;
+  session_frame_count?: number;
   width?: number;
   height?: number;
 }
@@ -3304,50 +3296,50 @@ export interface StackQualityReport {
  * The star's brightness over time, as the app reads it.
  *
  * The lists hold one entry per light-curve point, in time order. The
- * single numbers and the ``periodogram`` and ``transitCandidate`` are those
+ * single numbers and the ``periodogram`` and ``transit_candidate`` are those
  * of the setup with the most points; ``setups`` holds the result of every
  * setup.
  */
 export interface StarPhotometryTransfer {
   timestamps?: string[];
   fluxes?: number[];
-  fluxesNormalized?: number[];
-  fluxesDetrended?: number[];
+  fluxes_normalized?: number[];
+  fluxes_detrended?: number[];
   airmasses?: number[];
   magnitudes?: number[];
-  isSaturated?: boolean[];
+  is_saturated?: boolean[];
   /** The brightness both plots draw, one for each timestamp; brighter is smaller. */
-  brightnessMagnitudes?: (number | null)[];
+  brightness_magnitudes?: (number | null)[];
   /** gaia_g (Gaia G magnitudes) or night_change (change from each night's median). */
-  brightnessKind?: string | null;
-  lightCurveWithheldReason?: string | null;
-  notJudgedReason?: string | null;
-  fluxErrors?: number[];
-  fluxesNormalizedErrors?: number[];
-  fluxesDetrendedErrors?: number[];
-  errorsAssumeUnitGain?: boolean | null;
-  errorsAssumeZeroReadNoise?: boolean | null;
-  timeBjdTdb?: number[];
-  timeBasis?: string | null;
-  nearestNeighborDistancePx?: number | null;
-  nearestNeighborFluxRatio?: number | null;
-  maskedSkyFraction?: number | null;
+  brightness_kind?: string | null;
+  light_curve_withheld_reason?: string | null;
+  not_judged_reason?: string | null;
+  flux_errors?: number[];
+  fluxes_normalized_errors?: number[];
+  fluxes_detrended_errors?: number[];
+  errors_assume_unit_gain?: boolean | null;
+  errors_assume_zero_read_noise?: boolean | null;
+  time_bjd_tdb?: number[];
+  time_basis?: string | null;
+  nearest_neighbor_distance_px?: number | null;
+  nearest_neighbor_flux_ratio?: number | null;
+  masked_sky_fraction?: number | null;
   crowded?: boolean | null;
   periodogram?: StarPeriodogramTransfer | null;
-  transitCandidate?: StarTransitTransfer | null;
-  meanFlux?: number | null;
-  coefficientOfVariation?: number | null;
-  generatedByJobId?: string | null;
-  sessionSummaries?: StarSessionTransfer[];
+  transit_candidate?: StarTransitTransfer | null;
+  mean_flux?: number | null;
+  coefficient_of_variation?: number | null;
+  generated_by_job_id?: string | null;
+  session_summaries?: StarSessionTransfer[];
   setups?: StarSetupVariabilityTransfer[];
-  betweenSessionAmplitudeMag?: number | null;
-  betweenSessionSignificance?: number | null;
-  excessScatter?: number | null;
-  reducedChiSquare?: number | null;
-  stetsonJ?: number | null;
-  variabilityScore?: number | null;
-  falseAlarmProbability?: number | null;
-  falseDiscoveryQValue?: number | null;
+  between_session_amplitude_mag?: number | null;
+  between_session_significance?: number | null;
+  excess_scatter?: number | null;
+  reduced_chi_square?: number | null;
+  stetson_j?: number | null;
+  variability_score?: number | null;
+  false_alarm_probability?: number | null;
+  false_discovery_q_value?: number | null;
 }
 
 /**
@@ -3357,50 +3349,50 @@ export interface StarPhotometryTransfer {
  * tested, one entry per row of the spectrum's features table.
  */
 export interface StarSpectroscopyTransfer {
-  wavelengthsAngstrom?: number[];
+  wavelengths_angstrom?: number[];
   intensities?: number[];
-  intensityErrors?: number[] | null;
-  responseCorrectedIntensities?: number[] | null;
-  responseCorrectedIntensityErrors?: number[] | null;
-  selfDeterminedSpectralType?: string;
+  intensity_errors?: number[] | null;
+  response_corrected_intensities?: number[] | null;
+  response_corrected_intensity_errors?: number[] | null;
+  self_determined_spectral_type?: string;
   /** The two types that bound the 68% range of the type, earlier type first. */
-  spectralTypeRange?: string[] | null;
+  spectral_type_range?: string[] | null;
   /** How likely it is, from 0 to 1, that the spectral class (the letter) is right. */
-  classProbability?: number | null;
-  selfDeterminedSpectralTypeNote?: string;
-  reddeningEbv?: number | null;
-  reddeningEbvLower?: number | null;
-  reddeningEbvUpper?: number | null;
+  class_probability?: number | null;
+  self_determined_spectral_type_note?: string;
+  reddening_ebv?: number | null;
+  reddening_ebv_lower?: number | null;
+  reddening_ebv_upper?: number | null;
   redshift?: number | null;
-  redshiftErr?: number | null;
+  redshift_err?: number | null;
   features?: StarSpectralFeatureTransfer[];
   /** Up to two reference spectra to draw over the spectrum: best match and catalog. */
-  referenceSpectra?: StarReferenceSpectrumTransfer[];
+  reference_spectra?: StarReferenceSpectrumTransfer[];
   /** How the p-values of the absorption tests were made. */
-  pValueMethod?: string | null;
-  detectionLabelLimits?: Record<string, any> | null;
-  isEmissionLineSource?: boolean;
-  starPositionPx?: number[] | null;
-  requestedWavelengthRangeAngstrom?: number[] | null;
-  validFraction?: number | null;
+  p_value_method?: string | null;
+  detection_label_limits?: Record<string, any> | null;
+  is_emission_line_source?: boolean;
+  star_position_px?: number[] | null;
+  requested_wavelength_range_angstrom?: number[] | null;
+  valid_fraction?: number | null;
   rectangle?: any | null;
-  detectedAngle?: number | null;
-  dispersionAngle?: number | null;
-  trailCenterlinePx?: number[] | null;
-  trailWidthPx?: number[] | null;
-  resolutionElementAngstrom?: number | null;
-  measuredLineSpread?: Record<string, any> | null;
-  extractionRadius?: number | null;
-  neighborShareEstimate?: number | null;
-  neighborOverlapCount?: number;
-  possibleNeighborContamination?: Record<string, number | null>[] | null;
-  countsPerSecondFactor?: number | null;
-  catalogComparison?: Record<string, any> | null;
-  wavelengthZeroPoint?: Record<string, any> | null;
-  extractionDiagnostics?: Record<string, any> | null;
-  extinctionCorrection?: Record<string, any> | null;
-  differentialRefraction?: Record<string, any> | null;
-  generatedByJobId?: string | null;
+  detected_angle?: number | null;
+  dispersion_angle?: number | null;
+  trail_centerline_px?: number[] | null;
+  trail_width_px?: number[] | null;
+  resolution_element_angstrom?: number | null;
+  measured_line_spread?: Record<string, any> | null;
+  extraction_radius?: number | null;
+  neighbor_share_estimate?: number | null;
+  neighbor_overlap_count?: number;
+  possible_neighbor_contamination?: Record<string, number | null>[] | null;
+  counts_per_second_factor?: number | null;
+  catalog_comparison?: Record<string, any> | null;
+  wavelength_zero_point?: Record<string, any> | null;
+  extraction_diagnostics?: Record<string, any> | null;
+  extinction_correction?: Record<string, any> | null;
+  differential_refraction?: Record<string, any> | null;
+  generated_by_job_id?: string | null;
 }
 
 /**
@@ -3416,18 +3408,18 @@ export interface KindLink {
  */
 export interface StackTransfer {
   /** The setup's short name, such as ASI533MM@405mm. */
-  configurationKey: string;
-  configurationId?: string | null;
+  configuration_key: string;
+  configuration_id?: string | null;
   camera?: string;
   telescope?: string;
-  focalLengthMm?: number | null;
+  focal_length_mm?: number | null;
   /** The frames in the stack, or `None` when it is not known. */
-  framesStacked?: number | null;
+  frames_stacked?: number | null;
   /** When the stack was made, or `None` when it is not known. */
-  createdAt?: string | null;
+  created_at?: string | null;
   filter?: string;
-  stackedImage?: string;
-  jobId?: string;
+  stacked_image?: string;
+  job_id?: string;
   /** The moving objects found with this stack. */
   asteroids?: Record<string, any>[];
 }
@@ -3438,7 +3430,7 @@ export interface StackTransfer {
 export interface FrameTransfer {
   path: string;
   filter?: string;
-  exposureS?: number | null;
+  exposure_s?: number | null;
 }
 
 /**
@@ -3446,7 +3438,7 @@ export interface FrameTransfer {
  */
 export interface DitherConfig {
   enabled?: boolean;
-  everyNFrames?: number;
+  every_n_frames?: number;
   pixels?: number;
 }
 
@@ -3466,10 +3458,529 @@ export enum ObservationTiming {
  * it. The first version shows the numbers only.
  */
 export interface Framing {
-  centerRaDeg: number;
-  centerDecDeg: number;
-  rotationDeg?: number;
+  center_ra_deg: number;
+  center_dec_deg: number;
+  rotation_deg?: number;
   panels?: MosaicPanel[];
+}
+
+/**
+ * The answer of a health check.
+ */
+export interface SystemHealthAnswer {
+  status: string;
+  data: HealthData;
+}
+
+/**
+ * A folder the backend serves, and its URL.
+ */
+export interface StaticMount {
+  root: string;
+  url_prefix: string;
+}
+
+/**
+ * Whether this computer can be asked where it is.
+ */
+export interface CanLocate {
+  available: boolean;
+  reason: "offline" | "no_service" | null;
+}
+
+/**
+ * Where this computer is, when that was found.
+ */
+export interface Located {
+  found: boolean;
+  latitude?: number;
+  longitude?: number;
+  elevation?: number;
+}
+
+/**
+ * One page of the documentation.
+ */
+export interface DocumentationTopic {
+  id: string;
+  title: string;
+  content: string;
+}
+
+/**
+ * What the user has selected in the app.
+ */
+export interface AppSelectionAnswer {
+  view: string | null;
+  target: NamedTarget | null;
+  star: SelectedStarAnswer | null;
+}
+
+/**
+ * A saved picture of the app's window.
+ */
+export interface WindowPicture {
+  path: string;
+  width: number;
+  height: number;
+}
+
+/**
+ * What is picked in Image Processing.
+ */
+export interface ImageSelection {
+  target: string | null;
+  path: string | null;
+  kind: "stack" | "frame" | null;
+  star: SelectedStarOnPicture | null;
+  set_at: string | null;
+}
+
+/**
+ * The workspace state that follows the user between devices.
+ */
+export interface HandoffState {
+  active_mode: string;
+  selected_target: string | null;
+  /** The moment the planning screens work at, in ISO 8601 with a UTC offset. Null for Now. */
+  planning_time: string | null;
+  coordinates: Record<string, any>;
+  telemetry: Record<string, any>;
+  origin_device: string;
+  updated_at: number;
+}
+
+/**
+ * What a phone needs to connect.
+ */
+export interface PhoneAccess {
+  /** The phone key in groups of letters, or null when there is none. */
+  key: string | null;
+  host_name: string;
+  address: string | null;
+  port: number;
+}
+
+/**
+ * Whether a copy of frames from the telescope was started.
+ */
+export interface TelescopeSync {
+  started: boolean;
+  target_id: string;
+  reason?: string;
+  dry_run?: boolean;
+  plan?: Record<string, any>;
+}
+
+/**
+ * What a copy of the telescope's logs brought.
+ */
+export interface LogSync {
+  status: string;
+  guide_logs_downloaded?: number;
+  guiding_samples_ingested?: number;
+  fits_solves_recorded?: number;
+  message?: string;
+  plan?: Record<string, any>;
+}
+
+/**
+ * A configured camera, with what is known about its noise.
+ */
+export interface EquipmentCameraProfile {
+  name: string;
+  pixel_size_um: number;
+  sensor_width_px: number;
+  sensor_height_px: number;
+  /** Other spellings of the name, such as the one in its headers. */
+  aliases: string[];
+  /** Empty when none is recorded. */
+  sensor_noise: CameraNoise[];
+}
+
+/**
+ * What the active telescope and camera can see.
+ */
+export interface EquipmentConfigurationResult {
+  telescope: TelescopeOptics;
+  camera: CameraSensor;
+  plate_scale_arcsec_per_px: number;
+  fov_width_deg: number;
+  fov_height_deg: number;
+}
+
+/**
+ * The stored observatory configurations.
+ */
+export interface ObservatoryConfigurationChoices {
+  default_id: string | null;
+  configurations: ObservatoryConfigurationChoice[];
+}
+
+/**
+ * Which telescope the backend runs with, real or simulated.
+ */
+export interface ObservatorySourceState {
+  source: string;
+  /** The saved choice. It differs from `source` until the restart. */
+  chosen: string;
+  /** The text of the status chip, or an empty text for the real telescope. */
+  label: string;
+  restart_pending: boolean;
+  starting: boolean;
+  step: string;
+  ready: boolean;
+  running: boolean;
+  error: string | null;
+  missing_programs: string[];
+  notes: string[];
+  available: boolean;
+  unavailable_reason: string;
+  library_copy: Record<string, any>;
+  failed: boolean;
+  reason: string;
+  commands: SourceCommands | null;
+  launch: Record<string, any> | null;
+}
+
+/**
+ * The answer to a change of the observatory source.
+ */
+export interface SourceChange {
+  restarting: boolean;
+  source: string;
+}
+
+/**
+ * Which capabilities changed hands, and why others did not.
+ */
+export interface SafetyModeResult {
+  applied: Record<string, string>;
+  rejected: Record<string, string>;
+}
+
+/**
+ * The id of a job that was started.
+ */
+export interface StartedJob {
+  job_id: string;
+}
+
+/**
+ * How far a copy of frames is.
+ */
+export interface IngestionProgress {
+  status: string;
+  progress: string;
+  logs: string[];
+}
+
+/**
+ * The target folders on the telescope computer.
+ */
+export interface RemoteFolders {
+  folders: string[];
+  reachable: boolean;
+}
+
+/**
+ * How many files a folder on the telescope computer holds.
+ */
+export interface RemoteFolderCount {
+  file_count: number;
+  resolved_folder: string;
+  reachable: boolean;
+}
+
+/**
+ * The files of a folder on the telescope computer.
+ */
+export interface RemoteFiles {
+  files: string[];
+  resolved_folder: string;
+  reachable: boolean;
+}
+
+/**
+ * The answer to a request to stack.
+ */
+export interface StackingStart {
+  status: "started" | "already_running";
+  job_id: string;
+  expected_output: string;
+  log_file: string;
+}
+
+/**
+ * The answer to a request to stop a stacking job.
+ */
+export interface CancelProcessingResult {
+  status: "cancelled" | "other_process" | "none";
+  /** Why the job was not stopped; null when it was. */
+  message: string | null;
+}
+
+/**
+ * Whether a target is being stacked.
+ */
+export interface IsProcessing {
+  processing: boolean;
+}
+
+/**
+ * The answer to a request to analyze.
+ */
+export interface AnalysisStart {
+  status: "started" | "already_running";
+  job_id: string;
+  log_file: string | null;
+  stages: string[] | null;
+  configuration?: string;
+}
+
+/**
+ * The answer to a request to stop an analysis.
+ */
+export interface CancelAnalysisResult {
+  cancelled: boolean;
+  own_process: boolean;
+  /** Why the job was not stopped; null when it was. */
+  reason: string | null;
+}
+
+/**
+ * The answer to a request to name the stars of a stack.
+ */
+export interface NamingStart {
+  status: "started" | "already_running";
+  job_id: string;
+}
+
+/**
+ * The star names of a stack, and whether a job is making them.
+ */
+export interface StackIdentificationState {
+  running: boolean;
+  job_id: string | null;
+  /** Share done, 0 to 1, while running. */
+  progress: number | null;
+  message: string | null;
+  error: string | null;
+  identification: StackIdentificationResult | null;
+}
+
+/**
+ * A target's id and the files of its stacks.
+ */
+export interface ListedTarget {
+  id: string;
+  stacks: string[];
+}
+
+/**
+ * The frame that was added to a target.
+ */
+export interface AddedFrame {
+  status: string;
+  frame: any;
+}
+
+/**
+ * How a picture was sent to the phone.
+ */
+export interface SentPicture {
+  path: string;
+  method: string;
+  device?: string;
+}
+
+/**
+ * The frames that were put back into their target.
+ */
+export interface RestoredFrames {
+  restored: string[];
+}
+
+/**
+ * What the target list filters and sorts on.
+ */
+export interface TargetCameraIndex {
+  cameras: TargetCameraSummary[];
+  targets: Record<string, TargetCameras>;
+}
+
+/**
+ * Light frames with the same settings, and their calibration.
+ */
+export interface FrameGroup {
+  filter: string;
+  gain: any;
+  offset: any;
+  exposure_s: number;
+  count: number;
+  darks: string;
+  camera: string | null;
+  focal_length_mm: number | null;
+  dark_match: Record<string, any>;
+  flat_match: Record<string, any>;
+  bias_match: Record<string, any>;
+  binning: string | null;
+}
+
+/**
+ * A frame's header, and the turn that shows the frame like the stack.
+ */
+export interface FrameHeaderAnswer {
+  entries: HeaderCard[];
+  /** The quarter turn (0, 90, 180 or 270 degrees, clockwise). */
+  display_turn: number;
+}
+
+/**
+ * How many stars a target has, and what data they have.
+ */
+export interface StarData {
+  has_spectra: boolean;
+  has_photometry: boolean;
+  star_count: number;
+}
+
+/**
+ * The stars to draw on an image.
+ */
+export interface OverlayStars {
+  stars: OverlayStar[];
+  /** Why there are none. */
+  reason: string | null;
+}
+
+/**
+ * A target on the sky map, with the shape to draw.
+ */
+export interface PlacedTarget {
+  id: string;
+  ra: number;
+  dec: number;
+  name: string;
+  common_name: string;
+  type: string;
+  stacked_image?: string | null;
+  /** The object's length, from the catalog of its shape. */
+  major_axis_arcmin?: number | null;
+  /** The object's width. Missing for an object to draw as a circle. */
+  minor_axis_arcmin?: number | null;
+  /** The direction of the major axis, from north toward east. */
+  position_angle_deg?: number | null;
+}
+
+/**
+ * Where the observatory is.
+ */
+export interface ObserverLocation {
+  latitude: number;
+  longitude: number;
+  elevation: number;
+}
+
+/**
+ * The stars that online catalogs know in a region.
+ */
+export interface CatalogSourcesResult {
+  sources: SkySource[];
+  stars_truncated: boolean;
+  /** The catalogs that could not answer; empty when all did. */
+  failed_catalogs: string[];
+}
+
+/**
+ * How much of the downloaded deep-star catalog is installed.
+ */
+export interface DeepCatalogStatus {
+  installed: boolean;
+  complete: boolean;
+  star_count: number;
+  pixels_downloaded: number;
+  pixels_total: number | null;
+  healpix_level: number | null;
+  magnitude_limit: number | null;
+  size_megabytes: number;
+  /** The command that downloads the catalog. */
+  install_command: string;
+}
+
+/**
+ * One line of a constellation's figure, in degrees.
+ */
+export interface ConstellationLineSegment {
+  constellation: string;
+  ra1: number;
+  dec1: number;
+  ra2: number;
+  dec2: number;
+}
+
+/**
+ * The numbers on the Planetarium's chips.
+ */
+export interface PlanetariumCounts {
+  /** Stars with photometry or a spectrum. */
+  measured: number;
+  /** Stars whose period or dip search found something. */
+  variable: number;
+  /** Emission-line stars. */
+  emission: number;
+  /** Distinct stars the image stacks detected. */
+  detected_stars: number;
+  /** Distinct galaxies the image stacks show. */
+  galaxies: number;
+  /** Stars of each measured class, by its letter. */
+  classes: Record<string, number>;
+  /** Stars that show each spectral line, by the line's name. */
+  lines: Record<string, number>;
+}
+
+/**
+ * Everything the image stacks show besides stars.
+ */
+export interface DetectedFieldObjectsAnswer {
+  objects: DetectedFieldObject[];
+  galaxy_count: number;
+  group_count: number;
+  nebula_count: number;
+  stacks_without_objects: StackWithoutObjects[];
+}
+
+/**
+ * One page of the stars that match the filter chips.
+ */
+export interface FilteredStarsAnswer {
+  stars: FilteredStarRow[];
+  total: number;
+}
+
+/**
+ * A target's stack picture, and where it lies on the sky.
+ */
+export interface StackSkyPicture {
+  target_id: string;
+  picture_path: string;
+  /** Changes when the picture file is made again. */
+  picture_version: string;
+  width: number;
+  height: number;
+  /** Points along each side of the grid, edges included. */
+  grid_size: number;
+  grid: [number, number][];
+}
+
+/**
+ * Where a pixel of one image is on another.
+ */
+export interface MappedPosition {
+  x: number | null;
+  y: number | null;
+  method: string;
+  note: string;
 }
 
 /**
@@ -3479,16 +3990,16 @@ export interface Framing {
  * the item records when the user did it.
  */
 export interface ChecklistItem {
-  itemId?: string;
+  item_id?: string;
   /** The name of the quality rule that raised the item. */
   rule: string;
   /** The capture setting the item is about. */
-  captureSetting?: CaptureSetting | null;
-  createdAt?: string;
+  capture_setting?: CaptureSetting | null;
+  created_at?: string;
   /** When the user last ticked the item. None: not ticked. */
-  tickedAt?: string | null;
+  ticked_at?: string | null;
   /** Every time the item was ticked, oldest first. The last one equals `ticked_at`. */
-  tickHistory?: string[];
+  tick_history?: string[];
   note?: string;
   /** The item in plain words, for display. Filled from the rule's plain wording, and from its purpose for an item stored without one. */
   label?: string;
@@ -3661,6 +4172,20 @@ export interface Suggestion {
   noise_reduction_per_hour?: number | null;
   /** ``imaging``, ``photometry`` or ``spectroscopy``. */
   use?: string;
+}
+
+/**
+ * The one thing to say about an observation.
+ */
+export interface ObservationChip {
+  /** What it says, for a program. */
+  code: "suggested" | "running" | "complete" | "incomplete" | "waiting_for_download" | "skipped" | "alignment_failed" | "focus_failed" | "guiding_failed" | "failed" | "left_out" | "no_filter" | "too_low" | "no_position" | "before_dark" | "after_dawn" | "interrupts" | "interrupted" | "not_up" | "sets" | "late" | "no_exposures" | "calibration_missing";
+  /** The words to show, such as "Too low". */
+  label: string;
+  /** How it looks. */
+  tone: "error" | "warning" | "info" | "ok" | "neutral";
+  /** A time to show after the words, as local clock time. `None` for none. */
+  at_utc?: string | null;
 }
 
 /**
@@ -3863,16 +4388,16 @@ export interface FrameConcern {
  * The scale factor (1.0 means the same size as the reference).
  */
 export interface RegistrationRow {
-  fwhmPx: number;
-  weightedFwhmPx: number;
+  fwhm_px: number;
+  weighted_fwhm_px: number;
   roundness: number;
   quality: number;
-  backgroundLevel: number;
-  starCount: number;
+  background_level: number;
+  star_count: number;
   homography: number[];
   dx: number;
   dy: number;
-  rotationDeg: number;
+  rotation_deg: number;
   scale: number;
 }
 
@@ -3890,21 +4415,21 @@ export interface StackComparison {
  * The result of searching a star's brightness for repeating cycles.
  */
 export interface StarPeriodogramTransfer {
-  bestPeriodDays?: number;
+  best_period_days?: number;
   power?: number;
-  falseAlarmProbability?: number;
+  false_alarm_probability?: number;
   verdict?: string;
   note?: string;
-  cyclesObserved?: number | null;
-  searchedMinPeriodDays?: number | null;
-  searchedMaxPeriodDays?: number | null;
-  shuffleCount?: number | null;
-  nullBlockLength?: number | null;
+  cycles_observed?: number | null;
+  searched_min_period_days?: number | null;
+  searched_max_period_days?: number | null;
+  shuffle_count?: number | null;
+  null_block_length?: number | null;
   /** The false-discovery value of the search among the field's searches. */
-  qValue?: number | null;
-  searchesInFamily?: number | null;
-  uncorrectedVerdict?: string;
-  verdictChecks?: Record<string, any>[];
+  q_value?: number | null;
+  searches_in_family?: number | null;
+  uncorrected_verdict?: string;
+  verdict_checks?: Record<string, any>[];
   unconfirmed?: boolean;
 }
 
@@ -3912,26 +4437,26 @@ export interface StarPeriodogramTransfer {
  * A brief, repeating dip in a star's brightness.
  */
 export interface StarTransitTransfer {
-  periodDays?: number;
-  transitDepthMag?: number;
-  transitDurationHours?: number;
-  epochT0?: number;
-  transitSnr?: number;
-  transitConfidence?: number;
-  falseAlarmProbability?: number;
-  transitCount?: number;
-  pointsInTransit?: number;
+  period_days?: number;
+  transit_depth_mag?: number;
+  transit_duration_hours?: number;
+  epoch_t0?: number;
+  transit_snr?: number;
+  transit_confidence?: number;
+  false_alarm_probability?: number;
+  transit_count?: number;
+  points_in_transit?: number;
   verdict?: string;
   note?: string;
-  searchedMinPeriodDays?: number | null;
-  searchedMaxPeriodDays?: number | null;
-  shuffleCount?: number | null;
-  nullBlockLength?: number | null;
+  searched_min_period_days?: number | null;
+  searched_max_period_days?: number | null;
+  shuffle_count?: number | null;
+  null_block_length?: number | null;
   /** The false-discovery value of the search among the field's searches. */
-  qValue?: number | null;
-  searchesInFamily?: number | null;
-  uncorrectedVerdict?: string;
-  verdictChecks?: Record<string, any>[];
+  q_value?: number | null;
+  searches_in_family?: number | null;
+  uncorrected_verdict?: string;
+  verdict_checks?: Record<string, any>[];
   unconfirmed?: boolean;
 }
 
@@ -3939,48 +4464,48 @@ export interface StarTransitTransfer {
  * What one observing session contributed to a merged light curve.
  */
 export interface StarSessionTransfer {
-  sessionId: string;
-  pointCount?: number;
-  medianNormalizedFlux?: number | null;
-  normalizedFluxScatter?: number | null;
-  comparisonStarCount?: number | null;
-  ensembleMedianFlux?: number | null;
-  comparisonStarIds?: string[];
-  comparisonScatterMag?: number | null;
-  comparisonRejectedCount?: number | null;
-  tieStatus?: string | null;
-  tieFactor?: number | null;
-  tieUncertainty?: number | null;
+  session_id: string;
+  point_count?: number;
+  median_normalized_flux?: number | null;
+  normalized_flux_scatter?: number | null;
+  comparison_star_count?: number | null;
+  ensemble_median_flux?: number | null;
+  comparison_star_ids?: string[];
+  comparison_scatter_mag?: number | null;
+  comparison_rejected_count?: number | null;
+  tie_status?: string | null;
+  tie_factor?: number | null;
+  tie_uncertainty?: number | null;
 }
 
 /**
  * Whether a star's brightness changes, for one setup and filter.
  */
 export interface StarSetupVariabilityTransfer {
-  configurationId?: string | null;
+  configuration_id?: string | null;
   filter?: string | null;
-  pointCount?: number;
-  timeSpanDays?: number | null;
+  point_count?: number;
+  time_span_days?: number | null;
   score?: number | null;
-  excessScatter?: number | null;
-  reducedChiSquare?: number | null;
-  stetsonJ?: number | null;
-  coefficientOfVariation?: number | null;
+  excess_scatter?: number | null;
+  reduced_chi_square?: number | null;
+  stetson_j?: number | null;
+  coefficient_of_variation?: number | null;
   /** Chance that a constant star scatters this much by noise alone. */
-  pValue?: number | null;
-  pValueMethod?: string | null;
+  p_value?: number | null;
+  p_value_method?: string | null;
   /** The false-discovery value of the test among the field's stars. */
-  qValue?: number | null;
+  q_value?: number | null;
   /** How many stars the false-discovery correction ran over. */
-  qFamily?: number | null;
-  betweenSessionAmplitudeMag?: number | null;
-  betweenSessionSignificance?: number | null;
+  q_family?: number | null;
+  between_session_amplitude_mag?: number | null;
+  between_session_significance?: number | null;
   periodogram?: StarPeriodogramTransfer | null;
-  transitCandidate?: StarTransitTransfer | null;
+  transit_candidate?: StarTransitTransfer | null;
   /** Why the variability was not judged, or `None`. */
   reason?: string | null;
   /** The library's answer: whether the brightness changes by more than the noise, or `None` when it was not judged. */
-  brightnessChanges?: boolean | null;
+  brightness_changes?: boolean | null;
   notes?: string[];
 }
 
@@ -3994,30 +4519,30 @@ export interface StarSetupVariabilityTransfer {
 export interface StarSpectralFeatureTransfer {
   name: string;
   /** Where the line sits at rest, in Angstroms. */
-  restWavelength?: number | null;
+  rest_wavelength?: number | null;
   /** absorption (a dip), band (a molecular dip) or emission (a bump). */
-  lineType: string;
+  line_type: string;
   /** Where the dip or bump was found, in Angstroms. */
-  measuredWavelength?: number | null;
+  measured_wavelength?: number | null;
   /** How far a dip falls below the continuum, or a bump rises above it, as a fraction of it. */
   depth?: number | null;
   /** Lower end of the 68% range of the depth. */
-  depthLower?: number | null;
+  depth_lower?: number | null;
   /** Upper end of the 68% range of the depth. */
-  depthUpper?: number | null;
+  depth_upper?: number | null;
   /** Width of continuum with the same area as the line, in Angstroms. */
-  equivalentWidth?: number | null;
+  equivalent_width?: number | null;
   /** The 1-sigma error bar of the equivalent width, in Angstroms. */
-  equivalentWidthErr?: number | null;
+  equivalent_width_err?: number | null;
   /** The depth divided by its error bar, in sigma. */
   significance?: number | null;
   /** Chance that noise alone gives a feature this strong. */
-  pValue?: number | null;
+  p_value?: number | null;
   verdict: string;
   /** A nearby line or band that shares the dip, or `None`. */
-  blendedWith?: string | null;
+  blended_with?: string | null;
   /** Whether the best-fit reference spectrum shows this feature: `True`, `False`, or `None` when the star has no type or the reference does not cover it. */
-  expectedByBestFit?: boolean | null;
+  expected_by_best_fit?: boolean | null;
 }
 
 /**
@@ -4031,8 +4556,191 @@ export interface StarReferenceSpectrumTransfer {
   role: string;
   /** The reference's label, such as F6V. */
   type: string;
-  wavelengthsAngstrom?: number[];
+  wavelengths_angstrom?: number[];
   flux?: number[];
+}
+
+/**
+ * What a health check found.
+ */
+export interface HealthData {
+  resources: ResourceUse;
+  indi: IndiConnection;
+}
+
+/**
+ * The selected target.
+ */
+export interface NamedTarget {
+  id: string;
+  name: string;
+}
+
+/**
+ * The selected star.
+ */
+export interface SelectedStarAnswer {
+  id: string | null;
+  name: string | null;
+  library_id: string | null;
+  ra: number | null;
+  dec: number | null;
+}
+
+/**
+ * The selected star, with its place on the picture shown.
+ */
+export interface SelectedStarOnPicture {
+  id: string | null;
+  name: string | null;
+  library_id: string | null;
+  ra: number | null;
+  dec: number | null;
+  /** Pixels from 1, on the picture shown. */
+  x: number | null;
+  y: number | null;
+}
+
+/**
+ * The gain and read noise recorded for one camera setting.
+ */
+export interface CameraNoise {
+  camera_name: string;
+  gain: any;
+  offset: any;
+  binning: string;
+  temperature_c: number | null;
+  gain_e_per_adu: CameraNoiseNumber | null;
+  read_noise: CameraNoiseNumber | null;
+  status: "measured" | "partly_measured" | "design_estimate";
+}
+
+/**
+ * A telescope's optics.
+ */
+export interface TelescopeOptics {
+  name: string;
+  focal_length_mm: number;
+  focal_ratio: number;
+}
+
+/**
+ * A camera's sensor.
+ */
+export interface CameraSensor {
+  name: string;
+  pixel_size_um: number;
+  sensor_width_px: number;
+  sensor_height_px: number;
+}
+
+/**
+ * One stored observatory configuration.
+ */
+export interface ObservatoryConfigurationChoice {
+  id: string;
+  name: string;
+  camera: string;
+  telescope: string;
+  focal_length_mm: number;
+}
+
+/**
+ * What the app may command on a simulator.
+ */
+export interface SourceCommands {
+  allowed: string[];
+  off: Record<string, string>;
+  error: string | null;
+}
+
+/**
+ * The names found on a stack.
+ */
+export interface StackIdentificationResult {
+  stars: AstrometryOverlayStar[];
+  named_count: number;
+  photometry_count: number;
+  spectroscopy_count?: number;
+  objects?: AstrometryOverlayObject[];
+  /** True when the stack has no real plate solution. */
+  no_plate_solution?: boolean;
+  notes?: string[];
+}
+
+/**
+ * A configured camera, and how many targets have light frames from it.
+ */
+export interface TargetCameraSummary {
+  name: string;
+  target_count: number;
+}
+
+/**
+ * The cameras that took a target's light frames.
+ */
+export interface TargetCameras {
+  last_frame_time: number | null;
+  cameras: Record<string, TargetCameraFrames>;
+}
+
+/**
+ * One card of a FITS header.
+ */
+export interface HeaderCard {
+  key: string;
+  value: string;
+  comment: string;
+}
+
+/**
+ * A galaxy, nebula or group that image stacks show.
+ */
+export interface DetectedFieldObject {
+  name: string;
+  simbad_id: string;
+  /** The members of a group are named, not listed as objects of their own. */
+  kind: "galaxy" | "nebula" | "group";
+  ra: number;
+  dec: number;
+  major_axis_arcmin: number;
+  minor_axis_arcmin: number;
+  /** Degrees east of north, or null when it could not be found. */
+  position_angle_deg: number | null;
+  /** True when the catalog gave no shape, so the outline is a circle. */
+  shape_assumed: boolean;
+  members: string[];
+  /** The ids of the targets whose image stacks show the object. */
+  seen_in: string[];
+}
+
+/**
+ * A stack made before the search for objects existed.
+ */
+export interface StackWithoutObjects {
+  target_id: string;
+  stack: string;
+}
+
+/**
+ * A star that matches the filter chips.
+ */
+export interface FilteredStarRow {
+  id: string;
+  name: string;
+  ra: number | null;
+  dec: number | null;
+  magnitude: number | null;
+  /** True when `magnitude` is a real catalog magnitude. */
+  has_catalog_magnitude?: boolean;
+  /** The class letter our own spectrum gave, empty when none. */
+  spectral_type: string;
+  has_spectra: boolean;
+  has_photometry: boolean;
+  target_ids?: string[];
+  /** How likely the measured class is right (0 to 1), or null. */
+  class_probability: number | null;
+  emission?: boolean;
 }
 
 /**
@@ -4109,18 +4817,100 @@ export interface CapabilityDelegation {
  */
 export interface StackMeasurements {
   path: string;
-  skyLevel?: number | null;
-  normalizedNoise?: number | null;
-  normalizedNoiseUncertainty?: number | null;
-  fineGrainNoiseFraction?: number | null;
-  flatnessRms?: number | null;
-  flatnessPeakToPeak?: number | null;
-  fwhmPx?: number | null;
-  fwhmEstimator?: string | null;
-  fwhmOnScalePx?: number | null;
-  zeroFraction?: number | null;
-  notMeasured?: Record<string, string>;
+  sky_level?: number | null;
+  normalized_noise?: number | null;
+  normalized_noise_uncertainty?: number | null;
+  fine_grain_noise_fraction?: number | null;
+  flatness_rms?: number | null;
+  flatness_peak_to_peak?: number | null;
+  fwhm_px?: number | null;
+  fwhm_estimator?: string | null;
+  fwhm_on_scale_px?: number | null;
+  zero_fraction?: number | null;
+  not_measured?: Record<string, string>;
   notes?: string[];
+}
+
+/**
+ * How much of the computer the app uses.
+ */
+export interface ResourceUse {
+  system_ram_usage_percent: number;
+  vram_status: string;
+}
+
+/**
+ * Whether the telescope's device server is connected.
+ */
+export interface IndiConnection {
+  status: string;
+  devices: string[];
+}
+
+/**
+ * A gain or a read noise, and where it came from.
+ */
+export interface CameraNoiseNumber {
+  value: number;
+  status: string;
+  kind: string;
+  source: string;
+}
+
+/**
+ * A star on a stack, with its name.
+ */
+export interface AstrometryOverlayStar {
+  id: string;
+  name: string;
+  /** Pixels from 1, on the stack's processed picture. */
+  x: number;
+  y: number;
+  match_kind?: "matched" | "unmatched" | "catalog_only";
+  is_catalog_identified?: boolean;
+  ra_deg?: number | null;
+  dec_deg?: number | null;
+  g_mag?: number | null;
+  gaia_source_id?: string | null;
+  name_source?: string | null;
+  library_id?: string | null;
+  has_photometry?: boolean;
+  has_spectroscopy?: boolean;
+  reference_width: number;
+  reference_height: number;
+  radius_px?: number | null;
+}
+
+/**
+ * A galaxy, nebula or group drawn on a stack.
+ */
+export interface AstrometryOverlayObject {
+  name: string;
+  simbad_id: string;
+  kind: string;
+  /** Pixels from 1, on the stack's processed picture. */
+  x: number;
+  y: number;
+  major_axis_px: number;
+  minor_axis_px: number;
+  /** The major axis in the picture, in degrees from +x toward +y. */
+  angle_deg: number;
+  ra_deg: number;
+  dec_deg: number;
+  major_axis_arcmin: number;
+  minor_axis_arcmin: number;
+  shape_assumed: boolean;
+  members: string[];
+  reference_width: number;
+  reference_height: number;
+}
+
+/**
+ * A target's light frames from one camera.
+ */
+export interface TargetCameraFrames {
+  frame_count: number;
+  last_frame_time: number | null;
 }
 
 /**
@@ -4322,15 +5112,15 @@ export type RpcMethod = (typeof RPC_METHODS)[number];
 export const UI_EVENTS = {
   /** The stellar catalog was written to somewhere, so cached star lists are stale. */
   "catalog:changed": "catalog:changed",
-  /** A frame measurement job stored new quality rows. The payload is {targetId, framesMeasured, observingNightIds}. */
+  /** A frame measurement job stored new quality rows. The payload is {target_id, frames_measured, observing_night_ids}. */
   "quality:measured": "quality:measured",
-  /** A frame sync (the Download Frames button, an automatic download or an AI tool) copied new frames into the library, before they are measured. The payload is {targetId, framesAdded, isCalibration}, where isCalibration is true when the sync was of a calibration folder (bias, dark or flat) and not a target. */
+  /** A frame sync (the Download Frames button, an automatic download or an AI tool) copied new frames into the library, before they are measured. The payload is {target_id, frames_added, is_calibration}, where is_calibration is true when the sync was of a calibration folder (bias, dark or flat) and not a target. */
   "library:frames_updated": "library:frames_updated",
-  /** A guide log sync (the sync button or the automatic download) stored guiding samples. The payload is {nightIds, samplesStored}, where nightIds lists the observing nights the samples belong to. Past-night guiding views read again. */
+  /** A guide log sync (the sync button or the automatic download) stored guiding samples. The payload is {night_ids, samples_stored}, where night_ids lists the observing nights the samples belong to. Past-night guiding views read again. */
   "library:guiding_updated": "library:guiding_updated",
-  /** A write changed a night's schedule. The payload is {scheduleId, revision, changed}, where revision is the revision now stored and changed lists the kind of each change. */
+  /** A write changed a night's schedule. The payload is {schedule_id, revision, changed}, where revision is the revision now stored and changed lists the kind of each change. */
   "plan:changed": "plan:changed",
-  /** A write created, edited, deleted, dismissed, brought back or planned an observation, or a suggestion refresh ran. The payload is {observationId, targetId, kind, revision}; kind says which. After a refresh, kind is "refreshed", observationId and targetId are null, and the payload adds the counts added, updated, deleted, recorded and checklistItemsAdded, and deletedObservationIds (the suggestions removed). */
+  /** A write created, edited, deleted, dismissed, brought back or planned an observation, or a suggestion refresh ran. The payload is {observation_id, target_id, kind, revision}; kind says which. After a refresh, kind is "refreshed", observation_id and target_id are null, and the payload adds the counts added, updated, deleted, recorded and checklist_items_added, and deleted_observation_ids (the suggestions removed). */
   "observations:changed": "observations:changed",
   /** Library data changed: a write through the backend (a target, star or setting edit), or a job ended. The payload is {domain, reason}. The domain is targets, stars, settings or jobs (a job ended, so any data may be new); the reason is the RPC method or job:ended. The views showing that data read it again. */
   "library:changed": "library:changed",
@@ -4695,4 +5485,161 @@ export interface RpcInputs {
   "sequencer:stop": { park?: boolean };
   /** Give the state of the session without waiting for the telescope. */
   "sequencer:status": Record<string, never>;
+}
+
+/** What each RPC method answers, read from its handler in the backend. */
+export interface RpcAnswers {
+  "system:health": SystemHealthAnswer;
+  "system:catalog_status": OfflineCatalogReport;
+  "system:static_mounts": StaticMount[];
+  "system:frontend_log": null;
+  "system:get_config": Record<string, any>;
+  "system:can_locate": CanLocate;
+  "system:locate": Located;
+  "system:save_config": boolean;
+  "system:cameras": string[];
+  "system:filters": FilterType[];
+  "system:notifications": Record<string, any>[];
+  "system:save": null;
+  "library:call": any;
+  "docs:get_topic": DocumentationTopic;
+  "ui:show": null;
+  "ui:get_displays": string[];
+  "ui:get_selection": AppSelectionAnswer;
+  "ui:save_screenshot": WindowPicture;
+  "ui:set_selection": ImageSelection;
+  "ui:capture_window": WindowPicture;
+  "handoff:get_state": HandoffState;
+  "handoff:update_state": HandoffState;
+  "phone:get_access": PhoneAccess;
+  "phone:create_key": PhoneAccess;
+  "phone:remove_key": PhoneAccess;
+  "guiding:status": LiveGuidingStatus | null;
+  "guiding:start": boolean;
+  "guiding:stop": boolean;
+  "guiding:capture_frame": boolean;
+  "telescope:abort_motion": boolean;
+  "telescope:focus_move": boolean;
+  "telescope:get_focuser_position": number;
+  "telescope:manual_move": boolean;
+  "telescope:park": boolean;
+  "telescope:refocus": boolean;
+  "telescope:set_filter": boolean;
+  "telescope:set_slew_rate": boolean;
+  "telescope:set_tracking": boolean;
+  "telescope:slew_coordinates": boolean;
+  "telescope:slew_target": boolean;
+  "telescope:status": TelescopeStatus;
+  "telescope:sync": TelescopeSync;
+  "telescope:is_syncing": boolean;
+  "telescope:unpark": boolean;
+  "telescope:indi_devices": string[];
+  "telescope:indi_properties": Record<string, any>;
+  "telescope:set_indi_property": boolean;
+  "telescope:alignment_start": boolean;
+  "telescope:alignment_stop": boolean;
+  "telescope:sync_logs": LogSync;
+  "observatory:list_cameras": EquipmentCameraProfile[];
+  "observatory:get_equipment_configuration": EquipmentConfigurationResult | null;
+  "observatory:list_configurations": ObservatoryConfigurationChoices;
+  "observatory:set_default_configuration": boolean;
+  "observatory:set_active_camera": boolean;
+  "observatory:get_active_telescope": Telescope | null;
+  "observatory:set_active_telescope": boolean;
+  "observatory:get_source": ObservatorySourceState;
+  "observatory:set_source": SourceChange;
+  "observatory:enter_monitoring_mode": SafetyModeResult;
+  "observatory:enter_controller_mode": SafetyModeResult;
+  "ingestion:start": StartedJob;
+  "ingestion:status": IngestionProgress;
+  "ingestion:scan": RemoteFolders;
+  "ingestion:stats": RemoteFolderCount;
+  "ingestion:list_files": RemoteFiles;
+  "ingestion:reindex": string;
+  "processing:stack": StackingStart;
+  "processing:siril_open": boolean;
+  "processing:cancel": CancelProcessingResult;
+  "processing:status": IsProcessing;
+  "processing:stack_summary": StackSummary;
+  "processing:remake_preview": StackReviewStart;
+  "processing:check_stack": StackReviewStart;
+  "quality:set_aside_frames": SetAsideFrameTransfer[];
+  "quality:choose_blink_pair": BlinkPair;
+  "quality:measure_stack": StackReviewStart;
+  "quality:query": QualityMeasurement[];
+  "jobs:query": JobQueryResult;
+  "analysis:analyze_image": AnalysisStart;
+  "analysis:get_results": AnalysisResult | null;
+  "analysis:cancel": CancelAnalysisResult;
+  "analysis:identify_stack": NamingStart;
+  "analysis:get_stack_identification": StackIdentificationState;
+  "target:list": ListedTarget[];
+  "target:get": TargetObject | TargetObject[] | null;
+  "target:create": TargetObject;
+  "target:lookup": TargetLookup;
+  "target:update": TargetObject | null;
+  "target:delete": DeleteAnswer | null;
+  "target:add_data": AddedFrame;
+  "target:send_to_phone": SentPicture;
+  "target:refresh": null;
+  "target:get_files": TargetFileList;
+  "target:get_frame_statuses": FrameStatusReport;
+  "target:put_back_frames": RestoredFrames;
+  "target:get_camera_index": TargetCameraIndex;
+  "target:get_frames_grouped": FrameGroup[];
+  "target:get_frame_header": FrameHeaderAnswer;
+  "astronomy:list": Spectrum[];
+  "astronomy:count": number;
+  "astronomy:target_data_availability": Record<string, StarData>;
+  "astronomy:get": Spectrum | null;
+  "astronomy:delete": DeleteAnswer | null;
+  "astronomy:analyze_periodicity": Spectrum | null;
+  "astronomy:get_overlay_stars": OverlayStars;
+  "astronomy:visible": ObjectVisibility[];
+  "planetarium:get_sources": SkySource[];
+  "planetarium:get_targets": PlacedTarget[];
+  "planetarium:get_visibility": ObjectVisibility[];
+  "planetarium:get_observer_location": ObserverLocation | null;
+  "planetarium:get_catalog_sources": CatalogSourcesResult;
+  "planetarium:get_deep_catalog_status": DeepCatalogStatus;
+  "planetarium:get_constellation_lines": ConstellationLineSegment[];
+  "planetarium:get_counts": PlanetariumCounts;
+  "planetarium:get_galaxy_targets": string[];
+  "planetarium:get_detected_field_objects": DetectedFieldObjectsAnswer;
+  "stars:query_filtered": FilteredStarsAnswer;
+  "planetarium:get_stack_pictures": StackSkyPicture[];
+  "imaging:capture": string;
+  "imaging:stop_capture": boolean;
+  "images:list_pictures": TargetPicture[];
+  "images:get_target_frame": string;
+  "images:get_light_frame_data": RenderedImage;
+  "images:convert_fits": RenderedImage;
+  "images:measure_star_profile": StarProfileMeasurement;
+  "images:map_position": MappedPosition;
+  "images:measure_detections": FoundStars;
+  "images:delete": DeleteAnswer;
+  "images:last": RenderedImage | null;
+  "images:last_quality": ImageQuality | null;
+  "calibration:measure_sensor_noise": SensorNoiseMeasurement;
+  "mosaic:preview": MosaicPanel[];
+  "plan:current_schedule": ObservationSchedule | null;
+  "plan:edit_schedule": ObservationSchedule;
+  "plan:add_to_tonight": ObservationSchedule;
+  "plan:arrange_schedule": ObservationSchedule;
+  "plan:get_clouds": CloudForecast;
+  "plan:list_observations": Observation[];
+  "plan:create_observation": Observation;
+  "plan:plan_again": Observation;
+  "plan:edit_observation": Observation;
+  "performance:query": (NightPerformance & GuidingVerdict)[];
+  "performance:get": (NightPerformance & GuidingVerdict) | null;
+  "performance:query_newest_alignments": Alignment[];
+  "performance:get_limits": EquipmentLimits | null;
+  "observatory:safety_status": SafetyStatus;
+  "calibration:query": CalibrationQueryResult;
+  "sequencer:begin": SessionState;
+  "sequencer:pause": SessionState;
+  "sequencer:skip": SessionState;
+  "sequencer:stop": SessionState;
+  "sequencer:status": SessionState;
 }

@@ -219,7 +219,7 @@ describe('sky map is cheap while still', () => {
 
   /** The picture layer is told the view is moving during a zoom, and gets a full-detail frame after. */
   it('draws the picture layer coarse during a zoom and in full once it settles', () => {
-    const picture = { id: 'p', width: 100, height: 100, gridSize: 3, grid: Array(9).fill([0, 0]) };
+    const picture = { id: 'p', width: 100, height: 100, grid_size: 3, grid: Array(9).fill([0, 0]) };
     const stackPictures = { show: true, opacity: 1, pictures: [picture], getDrawable: () => null };
     const { view } = renderMap({ fov: 60, stackPictures });
     const canvas = view.container.querySelector('canvas') as HTMLCanvasElement;

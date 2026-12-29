@@ -23,17 +23,17 @@ function makeRiskMap(overrides: Partial<TrackingRiskMap> = {}): TrackingRiskMap 
   const haDeg = [-180, -90, 0, 90, 180];
   const decDeg = [-90, 0, 90];
   return {
-    latitudeDeg: 40,
-    haDeg,
-    decDeg,
+    latitude_deg: 40,
+    ha_deg: haDeg,
+    dec_deg: decDeg,
     scores: decDeg.map(() => haDeg.map((ha) => (ha + 180) / 400)),
-    cautionScore: 0.28,
-    highScore: 0.58,
-    idealRmsArcsec: 1.4,
-    trailingRmsArcsec: 2.4,
-    plateScaleArcsecPerPx: 1.91,
-    measuredTargetCount: 0,
-    solveCount: 0,
+    caution_score: 0.28,
+    high_score: 0.58,
+    ideal_rms_arcsec: 1.4,
+    trailing_rms_arcsec: 2.4,
+    plate_scale_arcsec_per_px: 1.91,
+    measured_target_count: 0,
+    solve_count: 0,
     ...overrides,
   };
 }
@@ -110,7 +110,7 @@ describe('TrackingRiskOverlay', () => {
   /** The legend names the measured targets and the grid's jitter limits. */
   it('reports the measured targets and jitter limits in the legend', () => {
     const fillText = vi.fn();
-    const riskMap = makeRiskMap({ measuredTargetCount: 2, solveCount: 4 });
+    const riskMap = makeRiskMap({ measured_target_count: 2, solve_count: 4 });
     new TrackingRiskOverlay().draw(makeContext(fillText), makeProjection(riskMap));
     const texts = fillText.mock.calls.map((call) => call[0]);
     expect(texts).toContain('Tracking Heatmap (2 targets · 4 solves)');

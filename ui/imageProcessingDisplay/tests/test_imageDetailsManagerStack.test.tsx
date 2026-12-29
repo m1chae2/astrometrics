@@ -32,8 +32,8 @@ const bothStacks: AnalysisSelectionInput = {
     stackPath: '/t/L_stack.fits',
     stackIsSpectrum: false,
     stacks: [
-        { stackedImage: '/t/L_stack.fits', isSpectrum: false },
-        { stackedImage: '/t/SPEC_stack.fits', isSpectrum: true },
+        { stacked_image: '/t/L_stack.fits', is_spectrum: false },
+        { stacked_image: '/t/SPEC_stack.fits', is_spectrum: true },
     ],
     checkedFiles: new Set<string>(),
     filteredFilePaths: [],

@@ -26,7 +26,7 @@ def _service(auto_download: object | None) -> TelescopeService:
         altitude_deg=None,
         azimuth_deg=None,
         last_alignment_at=None,
-        model_dump=lambda **_: {"targetName": "M 31"},
+        model_dump=lambda **_: {"target_name": "M 31"},
     )
     wayfinder.observatory.get_status.return_value.imaging.camera_status = "Idle"
     return TelescopeService(wayfinder=wayfinder, auto_download_service=auto_download)
@@ -44,7 +44,7 @@ def test_status_is_passed_to_the_auto_download_service() -> None:
 
 def test_status_works_without_the_service() -> None:
     """No service means the feature is off and the status is still built."""
-    assert _service(None).poll()["cameraStatus"] == "Idle"
+    assert _service(None).poll()["camera_status"] == "Idle"
 
 
 def test_darks_are_no_target_but_still_download() -> None:
@@ -52,12 +52,12 @@ def test_darks_are_no_target_but_still_download() -> None:
     auto_download = MagicMock()
     service = _service(auto_download)
     mount = service.wayfinder.observatory.get_status.return_value.mount
-    mount.model_dump = lambda **_: {"targetName": "Darks"}
+    mount.model_dump = lambda **_: {"target_name": "Darks"}
 
     status = service.poll()
 
-    assert status["targetName"] is None
-    assert status["frameCopy"]["targetId"] is None
+    assert status["target_name"] is None
+    assert status["frame_copy"]["target_id"] is None
     auto_download.on_camera_status.assert_called_once_with("Idle", "Dark")
 
 
@@ -68,8 +68,8 @@ def test_no_target_is_shown_while_the_session_takes_darks() -> None:
     service.set_download_folder(lambda: "Dark")
     service._infer_target_at_coordinates = lambda ra, dec: "M 13"
 
-    assert service.poll()["targetName"] is None
+    assert service.poll()["target_name"] is None
     mount = service.wayfinder.observatory.get_status.return_value.mount
-    mount.model_dump = lambda **_: {"targetName": "Darks"}
-    assert service.poll()["targetName"] is None
+    mount.model_dump = lambda **_: {"target_name": "Darks"}
+    assert service.poll()["target_name"] is None
     auto_download.on_camera_status.assert_called_with("Idle", "Dark")

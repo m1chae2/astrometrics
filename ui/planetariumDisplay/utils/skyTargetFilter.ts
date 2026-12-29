@@ -75,5 +75,5 @@ export const filterSkyPictures = (
   alwaysShownIds: string[],
 ): StackSkyPicture[] => {
   if (visibleKeys === null) return pictures;
-  return pictures.filter((picture) => isSkyTargetShown(picture.targetId, visibleKeys, libraryKeys, alwaysShownIds));
+  return pictures.filter((picture) => isSkyTargetShown(picture.target_id, visibleKeys, libraryKeys, alwaysShownIds));
 };

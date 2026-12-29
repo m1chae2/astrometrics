@@ -20,6 +20,13 @@ from typing import Any
 
 from astrometricslib import Telescope
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
+from backend.rpc_answers import (
+    EquipmentCameraProfile,
+    EquipmentConfigurationResult,
+    ObservatoryConfigurationChoices,
+    SafetyAnswer,
+    SafetyModeResult,
+)
 
 CORRECTIONS = ("PLATE_SOLVE_ALIGNMENT", "AUTOGUIDING", "AUTOFOCUS")
 """The capabilities the library lets the app command only after shadowing."""
@@ -119,27 +126,27 @@ class EquipmentService:
             candidates, key=lambda configuration: (configuration.valid_from or date.min, configuration.id)
         )
 
-    def list_configurations(self) -> dict[str, Any]:
+    def list_configurations(self) -> ObservatoryConfigurationChoices:
         """List the stored configurations and say which is the default.
 
         Returns
         -------
         choice : `dict`
-            ``defaultId`` (the default configuration's id, or `None`) and
+            ``default_id`` (the default configuration's id, or `None`) and
             ``configurations``: one entry per stored configuration, with
             ``id``, ``name``, ``camera``, ``telescope`` and
-            ``focalLengthMm``, oldest start date first.
+            ``focal_length_mm``, oldest start date first.
         """
         default = self._configurations.get_default()
         return {
-            "defaultId": default.id if default is not None else None,
+            "default_id": default.id if default is not None else None,
             "configurations": [
                 {
                     "id": configuration.id,
                     "name": configuration.name,
                     "camera": configuration.camera.name,
                     "telescope": configuration.telescope.name,
-                    "focalLengthMm": round(float(configuration.telescope.focal_length_mm)),
+                    "focal_length_mm": round(float(configuration.telescope.focal_length_mm)),
                 }
                 for configuration in self._configurations.query()
             ],
@@ -169,7 +176,7 @@ class EquipmentService:
         self._configurations.set_default(configuration)
         return True
 
-    def list_camera_profiles(self) -> Any:
+    def list_camera_profiles(self) -> list[EquipmentCameraProfile]:
         """List the camera profiles the configuration knows.
 
         Returns
@@ -190,7 +197,9 @@ class EquipmentService:
             for profile in self._observatory.get_status(parts=["equipment"]).equipment.camera_profiles
         ]
 
-    def get_equipment_configuration(self) -> Any:
+    def get_equipment_configuration(
+        self,
+    ) -> EquipmentConfigurationResult | None:
         """Report the active telescope and camera and what they can see.
 
         Returns
@@ -221,7 +230,7 @@ class EquipmentService:
         self._configurations.set_default(configuration)
         return True
 
-    def get_active_telescope(self) -> Any:
+    def get_active_telescope(self) -> Telescope | None:
         """Read the active telescope with its safety limits.
 
         Returns
@@ -281,7 +290,9 @@ class EquipmentService:
                 raise ValueError(str(problem)) from None
         return True
 
-    def get_safety_status(self) -> Any:
+    def get_safety_status(
+        self,
+    ) -> SafetyAnswer:
         """Read who is in control of the equipment.
 
         Returns
@@ -291,7 +302,7 @@ class EquipmentService:
         """
         return self._observatory.get_status(parts=["safety"]).safety
 
-    def enter_monitoring_mode(self, reason: str = "") -> dict[str, dict[str, str]]:
+    def enter_monitoring_mode(self, reason: str = "") -> SafetyModeResult:
         """Hand every capability back to the outside software, to watch only.
 
         Parameters
@@ -307,9 +318,7 @@ class EquipmentService:
         """
         return _outcome_as_dict(self._observatory.safety.set_mode("monitor", reason=reason))
 
-    def enter_controller_mode(
-        self, reason: str = "", shadow_first: bool = False
-    ) -> dict[str, dict[str, str]]:
+    def enter_controller_mode(self, reason: str = "", shadow_first: bool = False) -> SafetyModeResult:
         """Let this app drive every capability it is allowed to drive.
 
         Parameters

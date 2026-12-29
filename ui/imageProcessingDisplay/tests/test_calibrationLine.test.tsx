@@ -17,8 +17,8 @@ const group = (
     flatMatch: CalibrationGroupMatch, biasMatch: CalibrationGroupMatch,
     gain = 100, offset = 10,
 ): GroupedFrameStat => ({
-    filter, gain, offset, binning: '1x1', exposureS, count: 10, camera: 'ASI',
-    darkMatch, flatMatch, biasMatch,
+    filter, gain, offset, binning: '1x1', exposure_s: exposureS, count: 10, camera: 'ASI',
+    dark_match: darkMatch, flat_match: flatMatch, bias_match: biasMatch,
 });
 
 describe('buildCalibrationReport', () => {
@@ -128,15 +128,15 @@ describe('CalibrationLine', () => {
 
 describe('calibration scope (M 31-like target with two cameras)', () => {
     const asi = (exposure: number, darks: CalibrationGroupMatch): GroupedFrameStat => ({
-        ...group('L', exposure, darks, found(3), found(2)), camera: 'ZWO ASI 533MM Pro', focalLengthMm: 405,
+        ...group('L', exposure, darks, found(3), found(2)), camera: 'ZWO ASI 533MM Pro', focal_length_mm: 405,
     });
     const nikon = (exposure: number): GroupedFrameStat => ({
-        ...group('', exposure, missing('no darks'), found(3), found(2)), camera: 'Nikon D5300', focalLengthMm: 300,
+        ...group('', exposure, missing('no darks'), found(3), found(2)), camera: 'Nikon D5300', focal_length_mm: 300,
     });
     const groups = [asi(20, missing('no darks')), asi(120, found(5)), nikon(10), nikon(20)];
 
     it('follows the stack configuration and leaves other cameras out', () => {
-        const scope = chooseCalibrationScope('All', '', { camera: 'ZWO ASI 533MM Pro', focalLengthMm: 405 });
+        const scope = chooseCalibrationScope('All', '', { camera: 'ZWO ASI 533MM Pro', focal_length_mm: 405 });
         expect(scope?.label).toBe('ZWO ASI 533MM Pro@405mm');
         render(<CalibrationLine lightFrames={groups} scope={scope} />);
         expect(screen.getByTestId('calibration-scope').textContent).toBe('ZWO ASI 533MM Pro@405mm');
@@ -149,19 +149,19 @@ describe('calibration scope (M 31-like target with two cameras)', () => {
     });
 
     it('names the stack configuration with the label the backend sends', () => {
-        const scope = chooseCalibrationScope('All', '', { camera: 'ZWO ASI 533MM Pro', focalLengthMm: 405, label: 'ZWO ASI 533MM Pro@405mm' });
+        const scope = chooseCalibrationScope('All', '', { camera: 'ZWO ASI 533MM Pro', focal_length_mm: 405, label: 'ZWO ASI 533MM Pro@405mm' });
         expect(scope?.label).toBe('ZWO ASI 533MM Pro@405mm');
     });
 
     it('follows the File Browser when it is filtered to a camera', () => {
-        const scope = chooseCalibrationScope('Nikon D5300', '300', { camera: 'ZWO ASI 533MM Pro', focalLengthMm: 405 });
+        const scope = chooseCalibrationScope('Nikon D5300', '300', { camera: 'ZWO ASI 533MM Pro', focal_length_mm: 405 });
         expect(filterGroupsByScope(groups, scope).map((g) => g.camera)).toEqual(['Nikon D5300', 'Nikon D5300']);
     });
 
     it('finds the frames of a stack whose camera is spelled another way', () => {
-        const scope = chooseCalibrationScope('All', '', { camera: 'D5300', focalLengthMm: 300 });
+        const scope = chooseCalibrationScope('All', '', { camera: 'D5300', focal_length_mm: 300 });
         expect(filterGroupsByScope(groups, scope).map((g) => g.camera)).toEqual(['Nikon D5300', 'Nikon D5300']);
-        const unknown = chooseCalibrationScope('All', '', { camera: 'Canon', focalLengthMm: 300 });
+        const unknown = chooseCalibrationScope('All', '', { camera: 'Canon', focal_length_mm: 300 });
         expect(filterGroupsByScope(groups, unknown)).toEqual([]);
     });
 

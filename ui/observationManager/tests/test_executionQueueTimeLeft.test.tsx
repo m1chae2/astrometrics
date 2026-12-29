@@ -49,7 +49,7 @@ const observation = (
     id, target_id: id, status,
     plan: {
         exposures: (rows ?? [row(60, 0, 5, 300)]).map((item) => ({
-            frameType: FrameType.LIGHT, filter: item.filter, count: item.frames_planned, exposureS: item.exposure_s,
+            frame_type: FrameType.LIGHT, filter: item.filter, count: item.frames_planned, exposure_s: item.exposure_s,
         })),
         exposure_s: 300,
     },
@@ -112,53 +112,16 @@ describe('Execution Queue time left', () => {
         expect(within(cardOf('M 13')).getByText(/^9:10 – 9:36\sPM$/)).toBeInTheDocument();
     });
 
-    it.each([['sets', /^Sets at 9:20\sPM$/], ['before_dark', 'Before dark'], ['after_dawn', 'After dawn']])(
-        'warns when the pictures will not all be taken (%s)', (kind, text) => {
-            const at = new Date(2026, 11, 24, 21, 20).toISOString();
-            renderQueue(packageOf(
-                { ...observation('M 81', 'planned', [row(60, 0, 60, 3600)]), problem_kind: kind, problem_at_utc: at },
-            ));
-            expect(within(cardOf('M 81')).getByText(text)).toBeInTheDocument();
-        }
-    );
-
     it.each([
-        ['not_up', 'Not up yet'], ['late', /^Ends 9:20\sPM$/],
-    ])('warns when a fixed time cannot be kept (%s)', (kind, text) => {
-        const at = new Date(2026, 11, 24, 21, 20).toISOString();
-        renderQueue(packageOf({
-            ...observation('M 13', 'planned', [row(60, 0, 60, 3600)]),
-            problem_kind: kind, problem_at_utc: at, problem_target: 'M 81',
-        }));
-        expect(within(cardOf('M 13')).getByText(text)).toBeInTheDocument();
-    });
-
-    /** Both cards say it, from the plan's timing: the one with the set start interrupts. */
-    it('says which of two targets interrupts the other', () => {
-        const early = new Date(2026, 11, 24, 21, 0).toISOString();
-        const late = new Date(2026, 11, 24, 23, 0).toISOString();
-        const one = (target: string, other: string, start: string, timing: string) => {
-            const base = observation(target, 'planned', [row(60, 0, 60, 3600)]);
-            return {
-                ...base, plan: { ...base.plan, timing }, problem_kind: 'overlaps', problem_target: other, expected_start_utc: start,
-            } as typeof base;
-        };
-        renderQueue(packageOf(one('M 81', 'M 1', early, 'SOONEST'), one('M 1', 'M 81', late, 'START_AT')));
-        expect(within(cardOf('M 1')).getByText('Interrupts M 81')).toBeInTheDocument();
-        const interrupted = within(cardOf('M 81')).getByText('Interrupted by M 1');
-        expect(interrupted.closest('[data-status]')?.getAttribute('data-status')).toBe('error');
-    });
-
-    it('lets the later start interrupt when neither has a set start', () => {
-        const early = new Date(2026, 11, 24, 21, 0).toISOString();
-        const late = new Date(2026, 11, 24, 23, 0).toISOString();
-        const one = (target: string, other: string, start: string) => ({
-            ...observation(target, 'planned', [row(60, 0, 60, 3600)]),
-            problem_kind: 'overlaps', problem_target: other, expected_start_utc: start,
-        });
-        renderQueue(packageOf(one('M 81', 'M 1', late), one('M 1', 'M 81', early)));
-        expect(within(cardOf('M 81')).getByText('Interrupts M 1')).toBeInTheDocument();
-        expect(within(cardOf('M 1')).getByText('Interrupted by M 81')).toBeInTheDocument();
+        [{ code: 'sets', label: 'Sets at', tone: 'warning' }, /^Sets at 9:20\sPM$/],
+        [{ code: 'interrupts', label: 'Interrupts M 1', tone: 'error' }, 'Interrupts M 1'],
+    ] as const)('shows the words, the color and the time the backend gives (%o)', (said, text) => {
+        const at_utc = said.code === 'sets' ? new Date(2026, 11, 24, 21, 20).toISOString() : null;
+        renderQueue(packageOf(
+            { ...observation('M 81', 'planned', [row(60, 0, 60, 3600)]), chip: { ...said, at_utc } },
+        ));
+        const chip = within(cardOf('M 81')).getByText(text).closest('[data-status]');
+        expect(chip?.getAttribute('data-status')).toBe(said.tone);
     });
 
     it('draws the gap and the setup before their target from the night\'s events', () => {
@@ -255,7 +218,7 @@ describe('Execution Queue time left', () => {
 
     it('says when a running session will be done, from the session', () => {
         const nightEndsAt = new Date(2026, 11, 25, 2, 40).toISOString();
-        app.session = { can, state: 'running', nightLeftS: 16800, nightEndsAt };
+        app.session = { can, state: 'running', night_left_s: 16800, night_ends_at: nightEndsAt };
         renderQueue(packageOf(
             observation('M 81', 'running', [row(60, 0, 60, 3600)]),
             observation('M 13', 'planned', [row(60, 0, 60, 13200)]),
@@ -266,7 +229,7 @@ describe('Execution Queue time left', () => {
     });
 
     it('says how much is planned when no session runs', () => {
-        app.session = { can, state: 'idle', nightLeftS: 22200, nightEndsAt: null };
+        app.session = { can, state: 'idle', night_left_s: 22200, night_ends_at: null };
         renderQueue(packageOf(
             observation('M 81', 'planned', [row(60, 0, 60, 3600)]),
             observation('M 13', 'planned', [row(60, 0, 60, 18600)]),
@@ -289,13 +252,13 @@ describe('reading tonight again while a session runs', () => {
         vi.useFakeTimers();
         callBackendMock.mockReset();
         callBackendMock.mockResolvedValue(packageOf());
-        app.session = { state: 'running', controlsLocked: true };
+        app.session = { state: 'running', controls_locked: true };
         const client = new QueryClient();
         const { rerender } = renderHook(() => useTonightPackage(), {
             wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
         });
         await act(() => vi.advanceTimersByTimeAsync(10));
-        app.session = { state: 'done', controlsLocked: false };
+        app.session = { state: 'done', controls_locked: false };
         rerender();
         await act(() => vi.advanceTimersByTimeAsync(10));
         expect(callBackendMock).toHaveBeenCalledTimes(2);
@@ -305,14 +268,14 @@ describe('reading tonight again while a session runs', () => {
         vi.useFakeTimers();
         callBackendMock.mockReset();
         callBackendMock.mockResolvedValue(packageOf());
-        app.activeJobs = [{ id: 'j1', jobType: 'observation_run', progressCurrent: 1, progressTotal: 10 }];
+        app.activeJobs = [{ id: 'j1', job_type: 'observation_run', progress_current: 1, progress_total: 10 }];
         const client = new QueryClient();
         const { rerender } = renderHook(() => useTonightPackage(), {
             wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
         });
         await act(() => vi.advanceTimersByTimeAsync(10));
         expect(callBackendMock).toHaveBeenCalledTimes(1);
-        app.activeJobs = [{ id: 'j1', jobType: 'observation_run', progressCurrent: 2, progressTotal: 10 }];
+        app.activeJobs = [{ id: 'j1', job_type: 'observation_run', progress_current: 2, progress_total: 10 }];
         rerender();
         await act(() => vi.advanceTimersByTimeAsync(10));
         expect(callBackendMock).toHaveBeenCalledTimes(2);
@@ -324,15 +287,11 @@ describe('reading tonight again while a session runs', () => {
 describe('A target the night left behind', () => {
     beforeEach(() => { app.activeJobs = []; app.session = null; });
 
-    it.each([
-        ['Alignment failure', 'Left out tonight: it could not be aligned.'],
-        ['Skipped', 'Skipped by you after 1 of 5 pictures.'],
-    ])('shows the chip %s in place of the status and the sentence', (label, reason) => {
-        const left = { ...observation('M 81', 'incomplete', [row(60, 1, 5, 0)]), left_out_label: label, reason };
-        renderQueue(packageOf(left));
+    it('shows why in place of the status', () => {
+        const chip = { code: 'alignment_failed', label: 'Alignment failure', tone: 'warning' } as const;
+        renderQueue(packageOf({ ...observation('M 81', 'incomplete', [row(60, 1, 5, 0)]), chip }));
         const card = cardOf('M 81');
-        expect(within(card).getByText(label)).toBeInTheDocument();
+        expect(within(card).getByText('Alignment failure')).toBeInTheDocument();
         expect(within(card).queryByText('Incomplete')).not.toBeInTheDocument();
-        expect(within(card).queryByText(reason)).not.toBeInTheDocument();
     });
 });

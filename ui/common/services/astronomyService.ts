@@ -7,6 +7,8 @@
 import { callBackend } from './backendApi';
 import { reportError } from '../utils/reportError';
 import { OverlayStar, Spectrum } from '../types/backendTypes';
+import type { StackIdentificationState } from '../types/backendTypes';
+export type { AstrometryOverlayObject, StackIdentificationResult, StackIdentificationState } from '../types/backendTypes';
 
 export interface AstronomyListOptions {
     targetId?: string;
@@ -88,9 +90,9 @@ export const fetchAstronomyList = (optionsOrTargetId?: string | AstronomyListOpt
  * The backend counts them (`get_target_data_availability`).
  */
 export interface TargetDataAvailability {
-    starCount: number;
-    hasSpectra: boolean;
-    hasPhotometry: boolean;
+    star_count: number;
+    has_spectra: boolean;
+    has_photometry: boolean;
 }
 
 /**
@@ -153,102 +155,10 @@ export type StarMatchKind = 'matched' | 'unmatched' | 'catalog_only';
  * The library's `OverlayStar` model, generated into `backendTypes.ts`. A star of a stack's own
  * star names (see {@link fetchStackIdentification}) also says how it was found and where it is on the sky.
  */
-export type AstrometryOverlayStar = OverlayStar & {
-    /** `matched`: a detection with a catalog star; `unmatched`: a detection with none; `catalog_only`: a missed catalog star. */
-    matchKind?: StarMatchKind;
-    /** Right ascension, in degrees. */
-    raDeg?: number;
-    /** Declination, in degrees. */
-    decDeg?: number;
-    /** Gaia G magnitude, when a Gaia star is matched. */
-    gMag?: number | null;
-    /** The Gaia DR3 source id (digits only), when a Gaia star is matched. */
-    gaiaSourceId?: string | null;
-    /** Where the name came from: `simbad`, `gaia` or `none`. */
-    nameSource?: string;
-    /**
-     * The id of the star's library record. A stack's star carries the id the library gave it when it
-     * named the stack; a raw frame's star comes from the library, so it is the star's own id.
-     */
-    libraryId?: string | null;
-    /** True when the star has photometry (a light curve), so the overlay marks it. Stack stars only. */
-    hasPhotometry?: boolean;
-    /** True when the star has a spectrum, so the overlay marks it (over photometry). Stack stars only. */
-    hasSpectroscopy?: boolean;
-};
+export type AstrometryOverlayStar = OverlayStar & Partial<import('../types/backendTypes').AstrometryOverlayStar>;
 
-/**
- * One galaxy, nebula or group of galaxies seen on a stack, as an ellipse in the picture's pixels.
- * The backend moves it by the picture's crop corner, as it does the stars.
- */
-export interface AstrometryOverlayObject {
-    /** The text to draw: the object's most familiar catalog name. */
-    name: string;
-    /** SIMBAD's main identifier of the object. */
-    simbadId: string;
-    /** `galaxy`, `nebula` or `group` (a group of galaxies). */
-    kind: string;
-    /** Center x, in 1-based pixels of the processed picture. */
-    x: number;
-    /** Center y, in 1-based pixels of the processed picture. */
-    y: number;
-    /** Full length of the ellipse's major axis, in pixels. */
-    majorAxisPx: number;
-    /** Full length of the ellipse's minor axis, in pixels. */
-    minorAxisPx: number;
-    /** Angle of the major axis in the picture, in degrees from +x toward +y. */
-    angleDeg: number;
-    /** Catalog right ascension, in degrees. */
-    raDeg: number;
-    /** Catalog declination, in degrees. */
-    decDeg: number;
-    /** The catalog's full major axis on the sky, in arcminutes. */
-    majorAxisArcmin: number;
-    /** The catalog's full minor axis on the sky, in arcminutes. */
-    minorAxisArcmin: number;
-    /** True when the catalog gave no minor axis or angle, so the outline is a circle. */
-    shapeAssumed: boolean;
-    /** For a group, the names of its members seen on the stack; empty for any other object. */
-    members: string[];
-    /** Width of the picture the pixels refer to. */
-    referenceWidth: number;
-    /** Height of the picture the pixels refer to. */
-    referenceHeight: number;
-}
 
-/** The saved star names of a stack. */
-export interface StackIdentificationResult {
-    /** Only the matched stars (detected and named), in 1-based pixels of the stack's processed picture. */
-    stars: AstrometryOverlayStar[];
-    /** How many stars are named: the length of `stars`. */
-    namedCount: number;
-    /** How many of the named stars have photometry. */
-    photometryCount: number;
-    /** How many of the named stars have a spectrum. */
-    spectroscopyCount?: number;
-    /** The galaxies, nebulae and groups seen on the stack; absent or empty for a stack made before they were kept. */
-    objects?: AstrometryOverlayObject[];
-    /** True when the stack has no real plate solution (a pointing read from the header does not count). */
-    noPlateSolution?: boolean;
-    /** Sentences for the person, such as why SIMBAD names are missing. */
-    notes?: string[];
-}
 
-/** The star names of a stack, and the job that makes them. */
-export interface StackIdentificationState {
-    /** True while a job is naming the stars. */
-    running: boolean;
-    /** The latest naming job, or null. */
-    jobId: string | null;
-    /** Share done, 0 to 1, while running. */
-    progress: number | null;
-    /** What the running job is doing. */
-    message: string | null;
-    /** Why the last job failed, or null. */
-    error: string | null;
-    /** The saved names, or null when there are none for the stack as it is. */
-    identification: StackIdentificationResult | null;
-}
 
 /**
  * Starts naming the detected stars of a stack, as a job of the analysis type.
@@ -261,7 +171,7 @@ export async function startStackIdentification(
     targetId: string,
     stackPath: string,
     force = false
-): Promise<{ status: string; jobId: string }> {
+): Promise<{ status: string; job_id: string }> {
     return callBackend("analysis:identify_stack", {
         target_id: targetId.trim(),
         stack_path: stackPath,

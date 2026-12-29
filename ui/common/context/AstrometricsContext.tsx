@@ -83,12 +83,12 @@ const defaultTelescopeState: TelescopePulse = {
     dec: "+00 00 00",
     altitude: "0.0",
     azimuth: "0.0",
-    trackingStatus: "Idle",
-    connectionStatus: "Disconnected",
+    tracking_status: "Idle",
+    connection_status: "Disconnected",
     temperature: "0.0",
     humidity: "0.0",
     filter: null,
-    focuserPosition: 0
+    focuser_position: 0
 };
 
 const defaultHealthState: SystemHealth = {
@@ -236,8 +236,8 @@ export const AstrometricsProvider: React.FC<AstrometricsProviderProps> = ({ chil
             if (jobs.length === 0) return;
 
             const fractions = jobs
-                .filter((job) => typeof job.progressTotal === 'number' && job.progressTotal > 0)
-                .map((job) => Math.min(1, Math.max(0, (job.progressCurrent ?? 0) / (job.progressTotal as number))));
+                .filter((job) => typeof job.progress_total === 'number' && job.progress_total > 0)
+                .map((job) => Math.min(1, Math.max(0, (job.progress_current ?? 0) / (job.progress_total as number))));
 
             if (fractions.length === 0) {
                 // Jobs are active but haven't reported a progress fraction yet.

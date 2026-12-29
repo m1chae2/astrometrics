@@ -64,7 +64,7 @@ describe('useStackingJob isLoadingFrames', () => {
     it('settles to false once the frame fetch resolves', async () => {
         const targetService = await import('../common/services/targetService');
         vi.mocked(targetService.requestFrameStatsGrouped).mockResolvedValueOnce([
-            { gain: 800, exposureS: 30, count: 12 } as any,
+            { gain: 800, exposure_s: 30, count: 12 } as any,
         ]);
 
         const { result } = renderHook(() => useStackingJob('M 81', true), { wrapper: createQueryClientTestWrapper().wrapper });

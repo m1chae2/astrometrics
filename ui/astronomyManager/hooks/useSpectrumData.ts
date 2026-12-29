@@ -32,7 +32,7 @@ export interface UseSpectrumDataResult {
  * @return The record with its plot arrays copied to `wavelength` and `spectrumFlux`.
  */
 function parseStar(star: Spectrum): ParsedAstronomyData {
-    const plotData = star.plotData || { wavelengths: [], intensities: [] };
+    const plotData = star.plot_data || { wavelengths: [], intensities: [] };
     return { ...star, wavelength: plotData.wavelengths, spectrumFlux: plotData.intensities };
 }
 
@@ -163,7 +163,7 @@ export function useSpectrumData(
             seenVersionRef.current = getTargetsUpdatedVersion();
             const updatedTarget = (payload as { id?: string } | undefined)?.id;
             const belongsToTarget = (star: ParsedAstronomyData): boolean =>
-                !updatedTarget || (Array.isArray(star.targetIds) && star.targetIds.includes(updatedTarget));
+                !updatedTarget || (Array.isArray(star.target_ids) && star.target_ids.includes(updatedTarget));
             // Other cached stars of that target are old too: drop them so they load fresh when opened.
             for (const [key, star] of cacheRef.current) {
                 if (belongsToTarget(star)) cacheRef.current.delete(key);
@@ -179,7 +179,7 @@ export function useSpectrumData(
     }, []);
 
     const replaceAstronomyData = useCallback((updatedStar: Spectrum) => {
-        const plotData = updatedStar.plotData || { wavelengths: [], intensities: [] };
+        const plotData = updatedStar.plot_data || { wavelengths: [], intensities: [] };
         const replacement: ParsedAstronomyData = {
             ...updatedStar,
             wavelength: plotData.wavelengths,

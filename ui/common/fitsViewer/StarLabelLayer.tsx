@@ -52,7 +52,7 @@ interface Props {
  */
 function starTooltip(star: AstrometryOverlayStar, clickable: boolean): string {
   if (!clickable || !canOpenInAstronomyManager(star)) return star.name;
-  const extras = [star.hasPhotometry ? 'light curve' : '', star.hasSpectroscopy ? 'spectrum' : ''].filter(Boolean);
+  const extras = [star.has_photometry ? 'light curve' : '', star.has_spectroscopy ? 'spectrum' : ''].filter(Boolean);
   return extras.length > 0
     ? `Open ${star.name} and its ${extras.join(' and ')} in the Astronomy Manager`
     : `Open ${star.name} in the Astronomy Manager`;
@@ -66,8 +66,8 @@ function starTooltip(star: AstrometryOverlayStar, clickable: boolean): string {
  *   class for one with a light curve, or nothing.
  */
 function starMarkerClass(star: AstrometryOverlayStar): string {
-  if (star.hasSpectroscopy) return 'fits-renderer__star-group--spectroscopy';
-  if (star.hasPhotometry) return 'fits-renderer__star-group--photometry';
+  if (star.has_spectroscopy) return 'fits-renderer__star-group--spectroscopy';
+  if (star.has_photometry) return 'fits-renderer__star-group--photometry';
   return '';
 }
 
@@ -122,7 +122,7 @@ export const StarLabelLayer: React.FC<Props> = ({
         const isHovered = hoveredStarId === star.id;
         const isSelected = isStarSelected(star, selectedStarId);
         // Size the reticle to the detected star (falls back to the old fixed size).
-        const measuredRadius = star.radiusPx ? star.radiusPx * Math.min(scaleX, scaleY) : 0;
+        const measuredRadius = star.radius_px ? star.radius_px * Math.min(scaleX, scaleY) : 0;
         const ringRadius = measuredRadius > 0 ? Math.min(Math.max(measuredRadius + 4, 8), 60) : 15;
         const tickInner = ringRadius + 1;
         const tickOuter = ringRadius + 6;

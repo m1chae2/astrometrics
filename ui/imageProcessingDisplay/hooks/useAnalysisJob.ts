@@ -36,7 +36,7 @@ export function useAnalysisJob(
     // A naming job counts as busy (the button shows Cancel, which stops it) but is not an analysis run:
     // the end-of-job handling below ignores it, so its end fetches no result and logs no failure.
     const isNamingStars = Boolean(selectedTarget) && activeJobs.some(
-        (j) => j.targetId === selectedTarget && j.jobType === 'analysis' && isStackNamingJob(j)
+        (j) => j.target_id === selectedTarget && j.job_type === 'analysis' && isStackNamingJob(j)
     );
     const [analyzingTargetId, setAnalyzingTargetId] = useState<string | null>(null);
     const [analysisResults, setAnalysisResults] = useState<AnalysisResult | null>(null);
@@ -116,7 +116,7 @@ export function useAnalysisJob(
     useEffect(() => {
         if (!selectedTarget || !shouldFetch) return;
 
-        const activeJob = activeJobs.find((j) => j.targetId === selectedTarget && j.jobType === 'analysis' && !isStackNamingJob(j));
+        const activeJob = activeJobs.find((j) => j.target_id === selectedTarget && j.job_type === 'analysis' && !isStackNamingJob(j));
 
         if (activeJob) {
             if (analyzingTargetIdRef.current !== selectedTarget) {
@@ -196,7 +196,7 @@ export function useAnalysisJob(
 
         try {
             const result = await analyzeTarget(targetToAnalyze, imageFiles, filterType, stages, stackPath);
-            const jobId: string | undefined = result ? (result as any).jobId : undefined;
+            const jobId: string | undefined = result ? (result as any).job_id : undefined;
             if (jobId) {
                 setActiveAnalysisJobId(jobId);
                 setWatchedJobId(jobId);

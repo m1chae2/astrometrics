@@ -23,7 +23,7 @@ import { useOptionalAstrometrics } from '../common/context/AstrometricsContext';
 import { captureTestFrame } from '../common/services/imaging/captureService';
 import { emitToast } from '../common/utils/emitToast';
 import { DitherConfig, ExposureRequest, FilterType, FrameType, Observation, ObservatoryCapability, ObservationTiming } from '../common/types/backendTypes';
-import { ditherValuesOf, frameTypeFromLabel, isPlanFixed, labelFromFrameType } from './observationModel';
+import { ditherValuesOf, frameTypeFromLabel, labelFromFrameType } from './observationModel';
 import { useAvailableFilters } from './hooks/useAvailableFilters';
 import '../common/styles/panels.css';
 import './observationLibrary.css';
@@ -69,7 +69,7 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
 }) => {
     /** Test image is a device command: greyed while another program controls the equipment and while a session runs. */
     const availability = useCommandAvailability();
-    const isSessionRunning = !!useOptionalAstrometrics()?.session?.controlsLocked;
+    const isSessionRunning = !!useOptionalAstrometrics()?.session?.controls_locked;
     const cameraCommandable = !isSessionRunning
         && availability.canCommandCapability(ObservatoryCapability.CAPTURE_ORCHESTRATION);
     const cameraReason = isSessionRunning
@@ -102,11 +102,11 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
     const requests = edited?.plan?.exposures ?? [];
     const listItems: PlanItem[] = requests.map((request, index) => ({
         id: String(index),
-        type: labelFromFrameType(request.frameType),
+        type: labelFromFrameType(request.frame_type),
         count: request.count,
-        exposure_s: request.exposureS,
+        exposure_s: request.exposure_s,
         filter: request.filter ?? FilterType.NONE,
-        delay_s: request.delayS ?? 0,
+        delay_s: request.delay_s ?? 0,
         name: undefined,
     }));
     // The row and the values below must stay the same objects between draws: the planner fills its fields
@@ -121,22 +121,22 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
     const dither = ditherValuesOf(edited?.plan?.dither);
 
     // "Add missing darks": the dark rows the library says are missing, and those that belong to a light row.
-    const lightTimes = new Set(requests.filter((row) => row.frameType === FrameType.LIGHT).map((row) => row.exposureS));
-    const ownDarks = requests.filter((row) => row.frameType === FrameType.DARK);
-    const matchingDarks = ownDarks.filter((row) => lightTimes.has(row.exposureS));
+    const lightTimes = new Set(requests.filter((row) => row.frame_type === FrameType.LIGHT).map((row) => row.exposure_s));
+    const ownDarks = requests.filter((row) => row.frame_type === FrameType.DARK);
+    const matchingDarks = ownDarks.filter((row) => lightTimes.has(row.exposure_s));
     const missingDarks = (edited?.missing_calibration ?? []).filter(
-        (row) => row.frameType === FrameType.DARK && !ownDarks.some((own) => own.exposureS === row.exposureS)
+        (row) => row.frame_type === FrameType.DARK && !ownDarks.some((own) => own.exposure_s === row.exposure_s)
     );
     const offersDarks = missingDarks.length > 0 || matchingDarks.length > 0;
 
     /** Adds a new row, or replaces the row being edited. */
     const handleAddRow = (type: string, count: number, exposure: number, filter: string, delay: number) => {
         const request: ExposureRequest = {
-            frameType: frameTypeFromLabel(type),
+            frame_type: frameTypeFromLabel(type),
             filter: filter as FilterType,
-            exposureS: exposure,
+            exposure_s: exposure,
             count,
-            delayS: delay,
+            delay_s: delay,
         };
         if (editingIndex !== null) {
             onUpdateExposure(editingIndex, request);
@@ -168,7 +168,7 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
         if (!jobId) emitToast('Test frame capture failed', 'error');
     };
 
-    const hasPictures = !!edited && isPlanFixed(edited);
+    const hasPictures = !!edited?.is_plan_fixed;
     // What was sent to the telescope at the start of a session cannot change.
     const isSent = !!edited && isTonight && isSessionRunning;
     const isFixed = hasPictures || isSent;
@@ -221,7 +221,7 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
                                         everyN={dither.everyN}
                                         scale={dither.pixels}
                                         onChange={(enabled, everyNFrames, pixels) =>
-                                            onChangeDither({ enabled, everyNFrames, pixels })}
+                                            onChangeDither({ enabled, every_n_frames: everyNFrames, pixels })}
                                     />
                                     {!isSessionRunning && onSetExposures && offersDarks && (
                                         <Checkbox

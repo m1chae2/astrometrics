@@ -134,7 +134,7 @@ def _target(stack_path: str) -> Target:
     """
     return Target.model_validate({
         "id": "M 99",
-        "stacks": [{"configurationKey": "Cam@100mm", "stackedImage": stack_path}],
+        "stacks": [{"configuration_key": "Cam@100mm", "stacked_image": stack_path}],
     })
 
 
@@ -265,14 +265,14 @@ def test_the_job_is_an_analysis_job_with_progress_and_a_result(tmp_path: Path) -
     orchestrator = _orchestrator(tmp_path, run, target=_target(stack), records=[_record("HD 172167", "Vega")])
     started = orchestrator.identify_stack("M 99", stack)
     assert started["status"] == "started"
-    job_id = started["jobId"]
+    job_id = started["job_id"]
 
     _wait_until(lambda: orchestrator.get_stack_identification("M 99", stack)["progress"])
     running = orchestrator.get_stack_identification("M 99", stack)
     assert running["running"] and running["progress"] == pytest.approx(0.5)
     assert orchestrator._job_service.get_job(job_id).job_type == "analysis"
     again = orchestrator.identify_stack("M 99", stack)
-    assert again == {"status": "already_running", "jobId": job_id}
+    assert again == {"status": "already_running", "job_id": job_id}
 
     release.set()
     _wait_until(lambda: orchestrator._job_service.get_job(job_id).status == "completed")
@@ -283,15 +283,15 @@ def test_the_job_is_an_analysis_job_with_progress_and_a_result(tmp_path: Path) -
     assert not answer["running"]
     identification = answer["identification"]
     first = identification["stars"][0]
-    assert (first["name"], first["matchKind"], first["isCatalogIdentified"]) == ("Vega", "matched", True)
+    assert (first["name"], first["match_kind"], first["is_catalog_identified"]) == ("Vega", "matched", True)
     # The overlay finds the star's library record by this id.
-    assert first["libraryId"] == "HD 172167"
+    assert first["library_id"] == "HD 172167"
     # On an uncropped picture the 1-based pixels reach the overlay as they are.
     assert (first["x"], first["y"]) == (10.0, 20.0)
-    assert (first["referenceWidth"], first["referenceHeight"]) == (100, 80)
-    assert (identification["namedCount"], identification["photometryCount"]) == (2, 1)
-    assert [star["hasPhotometry"] for star in identification["stars"]] == [True, False]
-    assert identification["noPlateSolution"] is False
+    assert (first["reference_width"], first["reference_height"]) == (100, 80)
+    assert (identification["named_count"], identification["photometry_count"]) == (2, 1)
+    assert [star["has_photometry"] for star in identification["stars"]] == [True, False]
+    assert identification["no_plate_solution"] is False
     # It is not taken for the target's analysis result.
     assert orchestrator.get_analysis_results("M 99") is None
 
@@ -302,7 +302,7 @@ def test_force_reaches_the_library_run(tmp_path: Path) -> None:
     run = MagicMock(return_value=_outcome())
     orchestrator = _orchestrator(tmp_path, run, target=_target(stack))
 
-    job_id = orchestrator.identify_stack("M 99", stack, force=True)["jobId"]
+    job_id = orchestrator.identify_stack("M 99", stack, force=True)["job_id"]
 
     _wait_until(lambda: orchestrator._job_service.get_job(job_id).status == "completed")
     (stack_record,) = run.call_args.args
@@ -329,7 +329,7 @@ def test_labels_move_by_the_processed_pictures_crop_cards_at_serve_time(tmp_path
     star = orchestrator.get_stack_identification("M 99", stack)["identification"]["stars"][0]
 
     assert (star["x"], star["y"]) == (10.0 - 6.0, 20.0 - 4.0)
-    assert (star["referenceWidth"], star["referenceHeight"]) == (70, 60)
+    assert (star["reference_width"], star["reference_height"]) == (70, 60)
 
     # A later re-crop of the picture moves the labels at the next read.
     with fits.open(tmp_path / "M99_Stacked_processed.fits", mode="update") as picture:
@@ -346,12 +346,12 @@ def test_field_objects_move_by_the_crop_corner_and_keep_their_axes(tmp_path: Pat
     (seen,) = orchestrator.get_stack_identification("M 99", stack)["identification"]["objects"]
 
     assert (seen["x"], seen["y"]) == (44.0, 36.0)
-    assert (seen["majorAxisPx"], seen["minorAxisPx"], seen["angleDeg"]) == (30.0, 12.0, 25.0)
-    assert (seen["referenceWidth"], seen["referenceHeight"]) == (70, 60)
-    assert (seen["name"], seen["simbadId"], seen["kind"]) == ("NGC 7331", "NGC  7331", "galaxy")
-    assert (seen["raDeg"], seen["decDeg"]) == (339.27, 34.41)
-    assert (seen["majorAxisArcmin"], seen["minorAxisArcmin"]) == (10.5, 3.7)
-    assert seen["shapeAssumed"] is False
+    assert (seen["major_axis_px"], seen["minor_axis_px"], seen["angle_deg"]) == (30.0, 12.0, 25.0)
+    assert (seen["reference_width"], seen["reference_height"]) == (70, 60)
+    assert (seen["name"], seen["simbad_id"], seen["kind"]) == ("NGC 7331", "NGC  7331", "galaxy")
+    assert (seen["ra_deg"], seen["dec_deg"]) == (339.27, 34.41)
+    assert (seen["major_axis_arcmin"], seen["minor_axis_arcmin"]) == (10.5, 3.7)
+    assert seen["shape_assumed"] is False
     assert seen["members"] == []
 
 
@@ -368,7 +368,7 @@ def test_the_target_is_drawn_with_its_true_shape_on_images_only(
     orchestrator = _orchestrator(tmp_path, target=target)
 
     (drawn,) = orchestrator.get_stack_identification("M 99", stack)["identification"]["objects"]
-    assert (drawn["name"], drawn["kind"], drawn["majorAxisPx"]) == ("M 99", "nebula", 30.0)
+    assert (drawn["name"], drawn["kind"], drawn["major_axis_px"]) == ("M 99", "nebula", 30.0)
 
     target.stacks[0].filter = FilterType.SPEC
     assert orchestrator.get_stack_identification("M 99", stack)["identification"]["objects"] == []
@@ -387,7 +387,7 @@ def test_a_star_the_crop_cut_off_gets_no_label(tmp_path: Path) -> None:
 
     assert "HD 172167" not in [star["id"] for star in on_picture["stars"]]
     assert "HD 172167" in [star["id"] for star in on_stack["stars"]]
-    assert on_picture["namedCount"] == on_stack["namedCount"] - 1
+    assert on_picture["named_count"] == on_stack["named_count"] - 1
 
 
 def test_labels_on_the_stack_keep_the_stacks_own_pixels(tmp_path: Path) -> None:
@@ -404,9 +404,9 @@ def test_labels_on_the_stack_keep_the_stacks_own_pixels(tmp_path: Path) -> None:
     (seen,) = identification["objects"]
 
     assert (star["x"], star["y"]) == (10.0, 20.0)
-    assert (star["referenceWidth"], star["referenceHeight"]) == (100, 80)
+    assert (star["reference_width"], star["reference_height"]) == (100, 80)
     assert (seen["x"], seen["y"]) == (50.0, 40.0)
-    assert (seen["referenceWidth"], seen["referenceHeight"]) == (100, 80)
+    assert (seen["reference_width"], seen["reference_height"]) == (100, 80)
 
 
 def test_a_stack_made_before_objects_were_kept_has_an_empty_object_list(tmp_path: Path) -> None:
@@ -424,7 +424,7 @@ def test_a_picture_with_no_crop_cards_has_no_offset(tmp_path: Path) -> None:
     star = orchestrator.get_stack_identification("M 99", stack)["identification"]["stars"][0]
 
     assert (star["x"], star["y"]) == (10.0, 20.0)
-    assert (star["referenceWidth"], star["referenceHeight"]) == (100, 80)
+    assert (star["reference_width"], star["reference_height"]) == (100, 80)
 
 
 def test_every_photometry_star_is_marked_past_five_hundred(tmp_path: Path) -> None:
@@ -436,7 +436,7 @@ def test_every_photometry_star_is_marked_past_five_hundred(tmp_path: Path) -> No
 
     identification = orchestrator.get_stack_identification("M 99", stack)["identification"]
 
-    assert (identification["namedCount"], identification["photometryCount"]) == (650, 650)
+    assert (identification["named_count"], identification["photometry_count"]) == (650, 650)
     asked = [call.kwargs for call in orchestrator.astrometrics.stars.query.call_args_list]
     assert all("limit" not in kwargs for kwargs in asked)
     assert any(kwargs.get("has_photometry") is True for kwargs in asked)
@@ -456,9 +456,9 @@ def test_a_star_with_a_spectrum_is_marked_and_counted(tmp_path: Path) -> None:
     identification = orchestrator.get_stack_identification("M 99", stack)["identification"]
     by_id = {star["id"]: star for star in identification["stars"]}
 
-    assert (by_id[first_id]["hasPhotometry"], by_id[first_id]["hasSpectroscopy"]) == (True, False)
-    assert (by_id[second_id]["hasPhotometry"], by_id[second_id]["hasSpectroscopy"]) == (False, True)
-    assert (identification["photometryCount"], identification["spectroscopyCount"]) == (1, 1)
+    assert (by_id[first_id]["has_photometry"], by_id[first_id]["has_spectroscopy"]) == (True, False)
+    assert (by_id[second_id]["has_photometry"], by_id[second_id]["has_spectroscopy"]) == (False, True)
+    assert (identification["photometry_count"], identification["spectroscopy_count"]) == (1, 1)
 
 
 def test_a_label_is_marked_by_alias_or_gaia_number_and_takes_the_records_name(tmp_path: Path) -> None:
@@ -473,13 +473,13 @@ def test_a_label_is_marked_by_alias_or_gaia_number_and_takes_the_records_name(tm
 
     identification = orchestrator.get_stack_identification("M 99", stack)["identification"]
 
-    assert [(star["name"], star["hasPhotometry"]) for star in identification["stars"]] == [
+    assert [(star["name"], star["has_photometry"]) for star in identification["stars"]] == [
         ("Alpha", True),
         ("Beta", True),
         ("Gamma", True),
         ("D", False),
     ]
-    assert identification["photometryCount"] == 3
+    assert identification["photometry_count"] == 3
 
 
 def test_the_photometry_set_is_not_rebuilt_while_a_job_runs(
@@ -508,7 +508,7 @@ def test_the_photometry_set_is_not_rebuilt_while_a_job_runs(
     assert query.call_count == 2  # the same catalog version: read once (photometry and spectra)
 
     monkeypatch.setattr(stellar_service, "star_catalog_version", lambda _astrometrics: "v2")
-    job_id = orchestrator.identify_stack("M 99", stack)["jobId"]
+    job_id = orchestrator.identify_stack("M 99", stack)["job_id"]
     _wait_until(lambda: orchestrator.get_stack_identification("M 99", stack)["progress"])
     orchestrator.get_stack_identification("M 99", stack)
     assert query.call_count == 2  # a job runs: the kept sets are used
@@ -520,13 +520,13 @@ def test_the_photometry_set_is_not_rebuilt_while_a_job_runs(
 
 
 def test_a_stack_with_no_plate_solution_says_so(tmp_path: Path) -> None:
-    """A stack with no labels and no solution reports ``noPlateSolution``."""
+    """A stack with no labels and no solution reports ``no_plate_solution``."""
     stack = _write_stack(tmp_path)
     orchestrator = _orchestrator(tmp_path, target=_target(stack))
 
     identification = orchestrator.get_stack_identification("M 99", stack)["identification"]
 
-    assert identification["noPlateSolution"] is True
+    assert identification["no_plate_solution"] is True
     assert identification["stars"] == []
 
 
@@ -535,10 +535,10 @@ def test_the_last_runs_no_plate_solution_reason_is_reported(tmp_path: Path) -> N
     stack = _write_stack(tmp_path)
     notes = ["The stars were not named: no plate solution"]
     orchestrator = _orchestrator(tmp_path, MagicMock(return_value=_outcome(notes)), target=_target(stack))
-    job_id = orchestrator.identify_stack("M 99", stack)["jobId"]
+    job_id = orchestrator.identify_stack("M 99", stack)["job_id"]
     _wait_until(lambda: orchestrator._job_service.get_job(job_id).status == "completed")
 
-    assert orchestrator.get_stack_identification("M 99", stack)["identification"]["noPlateSolution"] is True
+    assert orchestrator.get_stack_identification("M 99", stack)["identification"]["no_plate_solution"] is True
 
 
 def test_a_stack_the_target_does_not_have_gives_no_identification(tmp_path: Path) -> None:
@@ -586,7 +586,7 @@ def test_the_analysis_cancel_stops_the_identification(tmp_path: Path) -> None:
         raise AssertionError("the run was never given up on")
 
     orchestrator = _orchestrator(tmp_path, run, target=_target(stack))
-    job_id = orchestrator.identify_stack("M 99", stack)["jobId"]
+    job_id = orchestrator.identify_stack("M 99", stack)["job_id"]
     _wait_until(lambda: orchestrator._job_service.get_job(job_id).status in ("started", "running"))
 
     assert orchestrator.cancel_analysis("M 99")["cancelled"] is True

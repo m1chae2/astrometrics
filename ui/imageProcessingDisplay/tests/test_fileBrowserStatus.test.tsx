@@ -12,11 +12,11 @@ import { buildFrameStatusLookup } from '../utils/frameStatus';
 import type { FrameStatusReport } from '../../common/types/backendTypes';
 
 const item = (name: string, date = '2026-11-01 21:00:00'): FileItem => ({
-    path: `/lib/${name}`, name, camera: 'ZWO', gain: null, exposureS: 60, filter: 'L', date,
+    path: `/lib/${name}`, name, camera: 'ZWO', gain: null, exposure_s: 60, filter: 'L', date,
 });
 
 const report: FrameStatusReport = {
-    stackedAt: 100,
+    stacked_at: 100,
     frames: [
         { path: '/lib/a.fits', name: 'a.fits', state: 'included' },
         { path: '/lib/b.fits', name: 'b.fits', state: 'flagged', elongation: 1.25, reason: 'Stacked, but its stars are stretched: elongation 1.25, warning level 1.20, set-aside threshold 1.32.' },
@@ -106,7 +106,7 @@ describe('Put back', () => {
 
     it('offers no button for a frame that cannot be put back', () => {
         const limited: FrameStatusReport = {
-            frames: [{ path: '/lib/_excluded/d.fits', name: 'd.fits', state: 'set_aside', kind: 'trailed', restorable: false, restoreNote: 'No record of where it came from.' }],
+            frames: [{ path: '/lib/_excluded/d.fits', name: 'd.fits', state: 'set_aside', kind: 'trailed', restorable: false, restore_note: 'No record of where it came from.' }],
         };
         renderBrowser({ frameStatuses: buildFrameStatusLookup(limited) });
         expect(screen.queryByRole('button', { name: 'Put back' })).toBeNull();

@@ -16,9 +16,9 @@ export const QUALITY_QUERY_KEY_PREFIX = ['quality'] as const;
 
 /** The payload of the `quality:measured` event. */
 export interface QualityMeasuredPayload {
-    targetId?: string;
-    framesMeasured?: number;
-    observingNightIds?: string[];
+    target_id?: string;
+    frames_measured?: number;
+    observing_night_ids?: string[];
 }
 
 /**
@@ -35,8 +35,8 @@ export function isAffectedByMeasurement(queryKey: readonly unknown[], payload: Q
     const params = (queryKey[2] ?? {}) as Record<string, unknown>;
     const targetId = params['target_id'];
     const nightId = params['observing_night_id'];
-    if (typeof targetId === 'string' && targetId !== payload.targetId) return false;
-    if (typeof nightId === 'string' && !(payload.observingNightIds ?? []).includes(nightId)) return false;
+    if (typeof targetId === 'string' && targetId !== payload.target_id) return false;
+    if (typeof nightId === 'string' && !(payload.observing_night_ids ?? []).includes(nightId)) return false;
     return true;
 }
 

@@ -56,7 +56,7 @@ export function setAsideCategory(kind: string | null | undefined): SetAsideCateg
 export function buildFrameStatusLookup(report: FrameStatusReport | null): Map<string, FrameStatusInfo> {
     const lookup = new Map<string, FrameStatusInfo>();
     for (const frame of report?.frames ?? []) {
-        lookup.set(frame.path, describeFrameStatus(frame, report?.stackedAt ?? null));
+        lookup.set(frame.path, describeFrameStatus(frame, report?.stacked_at ?? null));
     }
     return lookup;
 }
@@ -69,7 +69,7 @@ export function buildFrameStatusLookup(report: FrameStatusReport | null): Map<st
  */
 export function describeFrameStatus(frame: FrameStatus, stackedAt: number | null): FrameStatusInfo {
     const restorable = frame.restorable ?? false;
-    const restoreNote = frame.restoreNote ?? '';
+    const restoreNote = frame.restore_note ?? '';
     if (frame.state === 'set_aside') {
         const category = setAsideCategory(frame.kind);
         return {

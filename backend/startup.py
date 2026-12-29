@@ -356,7 +356,7 @@ def _likely_first_targets(count: int) -> list[str]:
     """
     chosen: list[str] = []
     telescope_state = container.astrometrics_service.get_state().get("telescope", {})
-    pointed_at = telescope_state.get("targetName")
+    pointed_at = telescope_state.get("target_name")
     if pointed_at:
         # The telescope reports a name; the library may spell the id otherwise.
         pointed_target = container.target_service.get_targets(str(pointed_at))
@@ -373,7 +373,7 @@ def _likely_first_targets(count: int) -> list[str]:
     }
     newest_first = sorted(
         (target_id for target_id in imaged_at if target_id in with_picture),
-        key=lambda target_id: imaged_at[target_id]["lastFrameTime"] or float("-inf"),
+        key=lambda target_id: imaged_at[target_id]["last_frame_time"] or float("-inf"),
         reverse=True,
     )
     for target_id in newest_first:

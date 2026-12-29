@@ -69,7 +69,7 @@ export const openSunQuestion = (): SunQuestion | null => waiting;
 export function startNeeds(error: unknown): SunNeeds | null {
     if (!(error instanceof BackendError) || error.code !== 'conflict') return null;
     const daylight = error.details.daylight === true;
-    const solarFilter = error.details.solarFilter === true;
+    const solarFilter = error.details.solar_filter === true;
     return daylight || solarFilter ? { daylight, solarFilter } : null;
 }
 

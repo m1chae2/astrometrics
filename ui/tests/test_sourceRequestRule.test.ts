@@ -48,7 +48,7 @@ describe('isCoveredByFetched', () => {
 
 describe('sameSources', () => {
   const star = (id: string, magnitude = 5) => ({
-    id, ra: 1, dec: 2, name: id, magnitude, hasSpectra: false, hasPhotometry: false, type: 'star' as const,
+    id, ra: 1, dec: 2, name: id, magnitude, has_spectra: false, has_photometry: false, type: 'star' as const,
   });
 
   it('treats equal content in new objects as the same', () => {

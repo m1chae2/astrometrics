@@ -117,7 +117,7 @@ def test_the_configurations_list_names_the_default() -> None:
     """The list has every stored configuration and the id of the active one."""
     service, _, _ = _service(COLOR_REFRACTOR)
     choices = service.list_configurations()
-    assert choices["defaultId"] == "color-refractor"
+    assert choices["default_id"] == "color-refractor"
     assert [item["id"] for item in choices["configurations"]] == [
         "mono-refractor",
         "color-refractor",
@@ -128,9 +128,9 @@ def test_the_configurations_list_names_the_default() -> None:
         "name": "",
         "camera": "Color Camera",
         "telescope": "Lens",
-        "focalLengthMm": 400,
+        "focal_length_mm": 400,
     }
-    assert _service(None)[0].list_configurations()["defaultId"] is None
+    assert _service(None)[0].list_configurations()["default_id"] is None
 
 
 def test_the_chosen_default_is_saved() -> None:

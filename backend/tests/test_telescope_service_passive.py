@@ -97,8 +97,8 @@ def test_get_status_polls_external_guiding() -> None:
         model_dump=lambda **_: {
             "ra": "20h 00m 00s",
             "dec": "+22° 00m 00s",
-            "trackingStatus": "Tracking",
-            "connectionStatus": "Connected",
+            "tracking_status": "Tracking",
+            "connection_status": "Connected",
         },
     )
     wayfinder_mock.observatory.get_status.return_value.imaging = _imaging_status()
@@ -107,8 +107,8 @@ def test_get_status_polls_external_guiding() -> None:
     status = service.get_status()
 
     guiding_service_mock.get_status.assert_called_once()
-    assert len(status["guidingHistory"]) == 1
-    assert status["guidingHistory"][0]["dra"] == pytest.approx(0.1)
+    assert len(status["guiding_history"]) == 1
+    assert status["guiding_history"][0]["dra"] == pytest.approx(0.1)
 
 
 def test_the_status_passes_on_when_the_newest_alignment_was_made() -> None:
@@ -130,8 +130,8 @@ def test_the_status_passes_on_when_the_newest_alignment_was_made() -> None:
     status = service.get_status()
 
     alignment.note_last_alignment.assert_called_once_with(made_at)
-    assert status["polarAlignment"]["totalErrorArcsec"] == pytest.approx(12.0)
-    assert "lastAlignmentAt" not in status
+    assert status["polar_alignment"]["total_error_arcsec"] == pytest.approx(12.0)
+    assert "last_alignment_at" not in status
     wayfinder.observatory.get_status.assert_called_once_with(parts=["mount", "imaging"])
 
 

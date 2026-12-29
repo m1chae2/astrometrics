@@ -1,43 +1,101 @@
 """Purpose: Add to the plan what only the apps need to show it.
 
-Description: An observation that the night left behind carries one short
-label, such as "Alignment failure" or "Skipped", that both apps show as a
-chip. The library says why in the observation's ``reason``, as one of a few
-fixed sentences, and this module turns those into the label. The library keeps
-the cause in no field of its own, so the sentences are what is read.
+Description: Both apps show one chip for each observation, such as "Skipped",
+"Interrupts M 31" or "No darks". The backend decides here which one it is, its
+words and its color, so the apps show the same. The library says why the
+night left an observation behind in one of a few fixed words, its ``reason``.
 
-The two classes add the label to the library's records in what the backend
+The two classes add the chip to the library's records in what the backend
 sends. They keep the library's names, so the TypeScript types keep them too.
 """
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_serializer
+from pydantic import BaseModel, Field
 
 from wayfindinglib import Observation as LibraryObservation
 from wayfindinglib import ObservationSchedule as LibrarySchedule
 
-__all__ = ["Observation", "ObservationSchedule", "label_observation", "label_schedule", "night_start"]
+__all__ = [
+    "PROBLEM_CODES",
+    "Observation",
+    "ObservationChip",
+    "ObservationSchedule",
+    "add_chips",
+    "label_observation",
+    "label_schedule",
+    "night_start",
+]
 
-_WAITING_FOR_DOWNLOAD = "Waiting for download"
-"""How the library's reason starts for pictures still on the telescope."""
+type ChipTone = Literal["error", "warning", "info", "ok", "neutral"]
+"""How a chip looks. The apps give each its color, such as red for an error."""
 
-_LEFT_OUT_WORDS = frozenset({
-    "Skipped",
-    "Alignment failure",
-    "Focus failure",
-    "Guiding failure",
-    "Failed",
-    "Left out",
-    "No filter",
-    "Too low",
-    "No position",
+type ChipCode = Literal[
+    "suggested",
+    "running",
+    "complete",
+    "incomplete",
+    "waiting_for_download",
+    "skipped",
+    "alignment_failed",
+    "focus_failed",
+    "guiding_failed",
+    "failed",
+    "left_out",
+    "no_filter",
+    "too_low",
+    "no_position",
+    "before_dark",
+    "after_dawn",
+    "interrupts",
+    "interrupted",
+    "not_up",
+    "sets",
+    "late",
+    "no_exposures",
+    "calibration_missing",
+]
+"""What a chip says, for a program."""
+
+PROBLEM_CODES = frozenset({
+    "before_dark",
+    "after_dawn",
+    "interrupts",
+    "interrupted",
+    "not_up",
+    "sets",
+    "late",
 })
-"""The reasons that are a chip's words, for a target the night left behind."""
+"""The chips about a place in the night, which follow the clock."""
+
+_LEFT_OUT_CODES: dict[str, ChipCode] = {
+    "Skipped": "skipped",
+    "Alignment failure": "alignment_failed",
+    "Focus failure": "focus_failed",
+    "Guiding failure": "guiding_failed",
+    "Failed": "failed",
+    "Left out": "left_out",
+    "No filter": "no_filter",
+    "Too low": "too_low",
+    "No position": "no_position",
+}
+"""The library's words for a target the night left behind, and their codes."""
 
 _FILTER_NAMES = {"Luminance": "L", "Red": "R", "Green": "G", "Blue": "B", "Star Analyzer 200": "SPEC"}
 """The short names the apps show for the library's filter names."""
+
+
+class ObservationChip(BaseModel):
+    """The one thing to say about an observation."""
+
+    code: ChipCode = Field(description="What it says, for a program.")
+    label: str = Field(description='The words to show, such as "Too low".')
+    tone: ChipTone = Field(description="How it looks.")
+    at_utc: datetime | None = Field(
+        default=None, description="A time to show after the words, as local clock time. `None` for none."
+    )
 
 
 class DarkRow(BaseModel):
@@ -54,18 +112,15 @@ class DarkRow(BaseModel):
 class Observation(LibraryObservation):
     """An observation as the apps read it."""
 
-    @field_serializer("reason")
-    def _reason_for_screens(self, reason: str) -> str:
-        """Keep the library's sentences here; a screen gets a chip's words.
-
-        Returns
-        -------
-        reason : `str`
-            Why a target was left out, or that it waits for its pictures to be
-            downloaded, else nothing.
-        """
-        return reason if reason in _LEFT_OUT_WORDS or reason.startswith(_WAITING_FOR_DOWNLOAD) else ""
-
+    # The library's sentence. The apps show the chip.
+    reason: str = Field(default="", exclude=True)
+    chip: ObservationChip | None = Field(
+        default=None, description="The one thing to say about it. `None` when it only waits for its turn."
+    )
+    is_plan_fixed: bool = Field(
+        default=False,
+        description="Whether pictures were taken, so a changed plan would be another observation.",
+    )
     light_frames: int = Field(default=0, description="Pictures of the sky planned.")
     light_frames_taken: int = Field(default=0, description="Those taken.")
     light_left_s: float = Field(default=0.0, description="Time the ones left take, in seconds.")
@@ -91,10 +146,6 @@ class Observation(LibraryObservation):
             "Of the observation being taken: how many of its pictures got each word of the live check, such "
             'as {"good": 12, "clouded": 3}. Empty for the others.'
         ),
-    )
-    left_out_label: str | None = Field(
-        default=None,
-        description='Why the night left it behind, in a word or two, such as "Skipped". `None` otherwise.',
     )
     expected_start_utc: datetime | None = Field(
         default=None,
@@ -123,10 +174,6 @@ class Observation(LibraryObservation):
             "Minutes the telescope stands still before it, after the observation before it, or after full "
             "darkness for the first one. `None` when under five."
         ),
-    )
-    calibration_label: str | None = Field(
-        default=None,
-        description='Which calibration frames are missing, such as "No 600 s darks". `None` when none are.',
     )
     moon_distance_deg: float | None = Field(
         default=None,
@@ -241,32 +288,19 @@ def night_start(schedule: LibrarySchedule) -> datetime | None:
     return None
 
 
-def _left_out_label(observation: LibraryObservation) -> str | None:
-    """Give the label of an observation.
-
-    Returns
-    -------
-    label : `str` or `None`
-        The label, or `None` when the night has not left it behind.
-    """
-    if observation.status != "incomplete" or observation.reason not in _LEFT_OUT_WORDS:
-        return None
-    return observation.reason
-
-
 def _calibration_label(observation: LibraryObservation) -> str | None:
     """Say which calibration frames are missing, in a few words.
 
     Returns
     -------
     label : `str` or `None`
-        Such as ``"No L flats"`` or ``"No darks or flats"``, or `None`.
+        Such as ``"No L flats"`` or ``"No darks/flats"``, or `None`.
     """
     rows = getattr(observation, "missing_calibration", [])
     darks = {row.exposure_s for row in rows if row.frame_type == "DARK"}
     flats = {str(getattr(row.filter, "value", row.filter)) for row in rows if row.frame_type == "FLAT"}
     if darks and flats:
-        return "No darks or flats"
+        return "No darks/flats"
     if darks:
         return f"No {next(iter(darks)):g} s darks" if len(darks) == 1 else "No darks"
     if flats:
@@ -275,6 +309,137 @@ def _calibration_label(observation: LibraryObservation) -> str | None:
         name = next(iter(flats))
         return f"No {_FILTER_NAMES.get(name, name)} flats"
     return None
+
+
+def _is_all_taken(observation: Any) -> bool:
+    """Tell whether every planned picture was taken.
+
+    Returns
+    -------
+    is_taken : `bool`
+        Pictures that are still on the telescope count.
+    """
+    if not observation.plan.exposures:
+        return False
+    remaining = observation.remaining
+    return remaining is None or (
+        bool(remaining.exposures)
+        and all(row.frames_taken >= row.frames_planned for row in remaining.exposures)
+    )
+
+
+def _interrupts(observation: Observation, others: Sequence[Observation]) -> bool:
+    """Tell which of two that run into each other cuts the other off.
+
+    Returns
+    -------
+    interrupts : `bool`
+        True for the one with a set start. With a set start on both or on
+        neither, true for the one that starts later.
+    """
+
+    def has_set_start(item: Observation) -> bool:
+        """Tell whether the user gave it a start time.
+
+        Returns
+        -------
+        has_start : `bool`
+            True if so.
+        """
+        return item.plan.timing == "START_AT"
+
+    named = [
+        item for item in others if item.id != observation.id and item.target_id == observation.problem_target
+    ]
+    other = next((item for item in named if item.problem_kind == "overlaps"), named[0] if named else None)
+    if other is None or has_set_start(observation) != has_set_start(other):
+        return has_set_start(observation)
+    if observation.expected_start_utc is None or other.expected_start_utc is None:
+        return False
+    return observation.expected_start_utc > other.expected_start_utc
+
+
+def _problem_chip(observation: Observation, others: Sequence[Observation]) -> ObservationChip | None:
+    """Say what is wrong with an observation's place in the night.
+
+    Returns
+    -------
+    chip : `ObservationChip` or `None`
+        Red for what spoils pictures or cuts another target off, else
+        yellow. `None` when nothing is wrong.
+    """
+    at = observation.problem_at_utc
+    match observation.problem_kind:
+        case "overlaps":
+            name = observation.problem_target or "another target"
+            if _interrupts(observation, others):
+                return ObservationChip(code="interrupts", label=f"Interrupts {name}", tone="error")
+            return ObservationChip(code="interrupted", label=f"Interrupted by {name}", tone="error")
+        case "before_dark":
+            return ObservationChip(code="before_dark", label="Before dark", tone="error")
+        case "after_dawn":
+            return ObservationChip(code="after_dawn", label="After dawn", tone="error")
+        case "not_up":
+            return ObservationChip(code="not_up", label="Not up yet", tone="warning")
+        case "late" if at is not None:
+            return ObservationChip(code="late", label="Ends", tone="warning", at_utc=at)
+        case "sets" if at is not None:
+            return ObservationChip(code="sets", label="Sets at", tone="warning", at_utc=at)
+    return None
+
+
+def _chip(observation: Observation, others: Sequence[Observation]) -> ObservationChip | None:
+    """Pick the most important thing to say about an observation.
+
+    Returns
+    -------
+    chip : `ObservationChip` or `None`
+        First why it was left behind, then that it is being taken, then what
+        is wrong with its place in the night, then what it lacks. `None` for
+        one that only waits for its turn.
+    """
+    match observation.status:
+        case "incomplete":
+            code = _LEFT_OUT_CODES.get(observation.reason)
+            if code is None:
+                return ObservationChip(code="incomplete", label="Incomplete", tone="warning")
+            # A skip was the user's own choice.
+            tone: ChipTone = "neutral" if code == "skipped" else "warning"
+            return ObservationChip(code=code, label=observation.reason, tone=tone)
+        case "running":
+            return ObservationChip(code="running", label="Running", tone="info")
+        case "complete":
+            return ObservationChip(code="complete", label="Done", tone="ok")
+        case "suggested":
+            return ObservationChip(code="suggested", label="Suggested", tone="info")
+    if _is_all_taken(observation):
+        return ObservationChip(code="waiting_for_download", label="Not downloaded", tone="info")
+    problem = _problem_chip(observation, others)
+    if problem is not None and problem.tone == "error":
+        return problem
+    if not observation.plan.exposures:
+        return ObservationChip(code="no_exposures", label="No exposures", tone="warning")
+    if problem is not None:
+        return problem
+    missing = _calibration_label(observation)
+    return (
+        None
+        if missing is None
+        else ObservationChip(code="calibration_missing", label=missing, tone="warning")
+    )
+
+
+def add_chips(observations: Sequence[Observation]) -> None:
+    """Give each observation its chip.
+
+    Parameters
+    ----------
+    observations : `~collections.abc.Sequence` [`Observation`]
+        The observations of one night, with their expected times. Each is
+        changed.
+    """
+    for observation in observations:
+        observation.chip = _chip(observation, observations)
 
 
 def _night_darks(observations: list[LibraryObservation]) -> list[DarkRow]:
@@ -310,7 +475,7 @@ def _night_darks(observations: list[LibraryObservation]) -> list[DarkRow]:
 
 
 def label_observation(observation: LibraryObservation) -> Observation:
-    """Give an observation its label.
+    """Give the apps' form of an observation.
 
     Parameters
     ----------
@@ -320,18 +485,18 @@ def label_observation(observation: LibraryObservation) -> Observation:
     Returns
     -------
     observation : `Observation`
-        The same values, with ``left_out_label``.
+        The same values, with its chip.
     """
-    values = {
-        **dict(observation),
-        "left_out_label": _left_out_label(observation),
-        "calibration_label": _calibration_label(observation),
-    }
-    return Observation.model_construct(**values)
+    made = Observation.model_construct(**dict(observation))
+    made.is_plan_fixed = (
+        observation.captured is not None or observation.status == "running" or _is_all_taken(observation)
+    )
+    add_chips([made])
+    return made
 
 
 def label_schedule(schedule: LibrarySchedule) -> ObservationSchedule:
-    """Give every observation of a schedule its label.
+    """Give the apps' form of a schedule and its observations.
 
     Parameters
     ----------
@@ -341,7 +506,7 @@ def label_schedule(schedule: LibrarySchedule) -> ObservationSchedule:
     Returns
     -------
     schedule : `ObservationSchedule`
-        The same values, with labeled observations.
+        The same values, with the observations in the apps' form.
     """
     values = dict(schedule)
     values["observations"] = [label_observation(item) for item in schedule.observations]

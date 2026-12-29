@@ -9,15 +9,15 @@ import { chooseDefaultPicture } from '../utils/pictureChoice';
 describe('chooseDefaultPicture', () => {
     it('takes the first picture made from the default configuration', () => {
         const pictures = [
-            { path: '/newest.fits', isDefaultConfiguration: false },
-            { path: '/default-newest.fits', isDefaultConfiguration: true },
-            { path: '/default-older.fits', isDefaultConfiguration: true },
+            { path: '/newest.fits', is_default_configuration: false },
+            { path: '/default-newest.fits', is_default_configuration: true },
+            { path: '/default-older.fits', is_default_configuration: true },
         ];
         expect(chooseDefaultPicture(pictures)?.path).toBe('/default-newest.fits');
     });
 
     it('takes the newest picture of all when none is from the default configuration', () => {
-        const pictures = [{ path: '/newest.fits' }, { path: '/older.fits', isDefaultConfiguration: false }];
+        const pictures = [{ path: '/newest.fits' }, { path: '/older.fits', is_default_configuration: false }];
         expect(chooseDefaultPicture(pictures)?.path).toBe('/newest.fits');
     });
 

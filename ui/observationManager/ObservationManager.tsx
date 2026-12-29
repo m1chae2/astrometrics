@@ -35,7 +35,7 @@ import './observationManagerLayout.css';
 export const ObservationManager: React.FC = () => {
     const { setSelectedTarget, setPendingTarget, forceReload } = useTargetContext();
     const session = useOptionalAstrometrics()?.session;
-    const isSessionOn = !!session?.controlsLocked;
+    const isSessionOn = !!session?.controls_locked;
     const library = useObservationLibrary();
     const tonight = useTonightPackage();
     useReportModeReady('Observation Manager', !tonight.isLoading);
@@ -82,7 +82,7 @@ export const ObservationManager: React.FC = () => {
     // A suggestion open in the editor can be deleted by a refresh. The refresh event names the
     // removed ids; when it names the open suggestion, keep the form and say so.
     const isOpenSuggestionRemoved = !!selectedId
-        && (refreshResult?.deletedObservationIds ?? []).includes(selectedId)
+        && (refreshResult?.deleted_observation_ids ?? []).includes(selectedId)
         && pickedSnapshot?.id === selectedId && pickedSnapshot.status === 'suggested';
     const kept = lastSeen?.id === selectedId ? lastSeen : null;
     const shown = found ?? (isOpenSuggestionRemoved ? kept : null) ?? pickedSnapshot;
@@ -114,14 +114,14 @@ export const ObservationManager: React.FC = () => {
     React.useEffect(() => {
         if (defaultChosen.current || library.isLoading || tonight.isLoading) return;
         const liveId = liveCardId(
-            queued, tonight.tonight?.night_events, isSessionOn ? session?.targetId : null
+            queued, tonight.tonight?.night_events, isSessionOn ? session?.target_id : null
         );
         const running = queued.find((item) => item.id === liveId);
         defaultChosen.current = true;
         if (!running || selectedId) return;
         setSelectedId(running.id);
         setPickedSnapshot(running);
-    }, [library.isLoading, tonight.isLoading, tonight.tonight, queued, isSessionOn, session?.targetId, selectedId]);
+    }, [library.isLoading, tonight.isLoading, tonight.tonight, queued, isSessionOn, session?.target_id, selectedId]);
 
     /** The targets whose New Observation request is still running, so a second click cannot start another. */
     const newInFlight = React.useRef<Set<string>>(new Set());
@@ -237,7 +237,7 @@ export const ObservationManager: React.FC = () => {
     const handleRemoveDarks = async () => {
         for (const item of queued) {
             const rows = item.plan?.exposures ?? [];
-            const lights = rows.filter((row) => row.frameType !== FrameType.DARK);
+            const lights = rows.filter((row) => row.frame_type !== FrameType.DARK);
             if (lights.length === rows.length) continue;
             await editorActions.editObservation(item.id, { exposures: lights }, item.revision);
         }

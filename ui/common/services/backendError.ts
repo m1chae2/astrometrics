@@ -48,7 +48,7 @@ export class BackendError extends Error {
         this.code = info.code;
         this.details = info.details ?? {};
         this.retryable = info.retryable ?? false;
-        this.requestId = info.requestId ?? null;
+        this.requestId = info.request_id ?? null;
         this.report = info.report === 'status' || info.report === 'notify' ? info.report : 'error';
     }
 }

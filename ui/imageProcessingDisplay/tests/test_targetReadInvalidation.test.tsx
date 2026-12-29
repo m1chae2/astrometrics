@@ -101,8 +101,8 @@ beforeEach(() => {
     callBackendMock.mockReset();
     resetAnnouncedStackJobs();
     callBackendMock.mockImplementation(async (method: string) => {
-        if (method === 'target:get_frame_statuses') return { stackedAt: 1, frames: [] };
-        if (method === 'target:get_frames_grouped') return [{ gain: 100, exposureS: 60, count: 3 }];
+        if (method === 'target:get_frame_statuses') return { stacked_at: 1, frames: [] };
+        if (method === 'target:get_frames_grouped') return [{ gain: 100, exposure_s: 60, count: 3 }];
         return null;
     });
 });
@@ -120,7 +120,7 @@ describe('a change to one target reads only that target again', () => {
     /** New frames of M 13 from a download read M 13 again and leave M 31 alone. */
     it('reads M 13 again, not M 31, when frames of M 13 are added', async () => {
         await renderBothTargets();
-        act(() => sendAction(UI_EVENTS['library:frames_updated'], { targetId: 'M 13', framesAdded: 1, isCalibration: false }));
+        act(() => sendAction(UI_EVENTS['library:frames_updated'], { target_id: 'M 13', frames_added: 1, is_calibration: false }));
         await waitFor(() => expect(countReads('M 13')).toEqual([2, 2]));
         await settle();
         expect(countReads('M 31')).toEqual([1, 1]);
@@ -139,7 +139,7 @@ describe('a change to one target reads only that target again', () => {
     /** A calibration folder sync can change any target's calibration match, so every target reads again. */
     it('reads every target again after a calibration folder sync', async () => {
         await renderBothTargets();
-        act(() => sendAction(UI_EVENTS['library:frames_updated'], { targetId: 'Dark', framesAdded: 4, isCalibration: true }));
+        act(() => sendAction(UI_EVENTS['library:frames_updated'], { target_id: 'Dark', frames_added: 4, is_calibration: true }));
         await waitFor(() => {
             expect(countReads('M 13')).toEqual([2, 2]);
             expect(countReads('M 31')).toEqual([2, 2]);

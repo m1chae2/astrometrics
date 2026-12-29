@@ -282,9 +282,9 @@ def test_the_set_aside_reply_keeps_the_stored_kind_and_the_missing_reason(
     plain = serialize_rpc_result(reply)
     assert calls == ["M 81"]
     assert plain[0]["kind"] == "trailed"
-    assert (plain[0]["file"], plain[0]["exposureS"], plain[0]["restorable"]) == ("a.fits", 30.0, True)
+    assert (plain[0]["file"], plain[0]["exposure_s"], plain[0]["restorable"]) == ("a.fits", 30.0, True)
     assert plain[1]["restorable"] is False
-    assert "by hand" in plain[1]["restoreNote"]
+    assert "by hand" in plain[1]["restore_note"]
     assert plain[1]["kind"] is None
     assert plain[1]["reason"] == ""
 

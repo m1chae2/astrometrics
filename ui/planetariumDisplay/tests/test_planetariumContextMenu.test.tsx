@@ -21,13 +21,13 @@ vi.mock('../../common/services/backendApi', () => ({
 }));
 const app = vi.hoisted(() => ({ isLocked: false }));
 vi.mock('../../common/context/AstrometricsContext', () => ({
-  useOptionalAstrometrics: () => ({ session: { controlsLocked: app.isLocked } }),
+  useOptionalAstrometrics: () => ({ session: { controls_locked: app.isLocked } }),
 }));
 
 import { PlanetariumContextMenu } from '../components/PlanetariumContextMenu';
 import { projectAltAz, unprojectAltAz } from '../utils/projectionMath';
 
-const source = { id: 's1', name: 'Vega', ra: 279.2, dec: 38.8, hasSpectra: false, hasPhotometry: false };
+const source = { id: 's1', name: 'Vega', ra: 279.2, dec: 38.8, has_spectra: false, has_photometry: false };
 
 describe('PlanetariumContextMenu', () => {
   /** The slew item is disabled, aria-disabled and does nothing; the reason is reachable. */

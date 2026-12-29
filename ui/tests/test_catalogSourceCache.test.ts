@@ -13,7 +13,7 @@ import {
 } from '../planetariumDisplay/utils/catalogSourceCache';
 
 const star = (id: string, ra = 10, dec = 10) => ({
-  id, ra, dec, name: id, hasSpectra: false, hasPhotometry: false, type: 'star' as const,
+  id, ra, dec, name: id, has_spectra: false, has_photometry: false, type: 'star' as const,
 });
 
 describe('catalogSourceCache', () => {

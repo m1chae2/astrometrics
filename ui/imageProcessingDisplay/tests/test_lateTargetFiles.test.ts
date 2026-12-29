@@ -21,7 +21,7 @@ import { createQueryClientTestWrapper } from '../../tests/queryClientTestWrapper
 /** Makes the answer the backend gives for a target with one stack and one frame. */
 const answerFor = (name: string) => ({
     files: [{ path: `/lib/${name}.fits`, name: `${name}.fits`, camera: 'ZWO', filter: 'L', date: '2026-11-04' }],
-    stacks: [{ stackedImage: `/lib/${name}_stack.fits`, isSpectrum: false }],
+    stacks: [{ stacked_image: `/lib/${name}_stack.fits`, is_spectrum: false }],
 });
 
 describe('useTargetFilesLogic late answers', () => {
@@ -36,7 +36,7 @@ describe('useTargetFilesLogic late answers', () => {
         await waitFor(() => expect(pending.has('M 31')).toBe(true));
         await act(async () => { pending.get('M 31')?.(answerFor('M31')); });
         await act(async () => { pending.get('M 101')?.(answerFor('M101')); });
-        expect(result.current.stacks.map((stack) => stack.stackedImage)).toEqual(['/lib/M31_stack.fits']);
+        expect(result.current.stacks.map((stack) => stack.stacked_image)).toEqual(['/lib/M31_stack.fits']);
         expect(result.current.allFiles.map((file) => file.name)).toEqual(['M31.fits']);
     });
 });

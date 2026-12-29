@@ -78,16 +78,16 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
                 name: f.name,
                 camera: f.camera ?? '',
                 gain: f.gain ?? null,
-                exposureS: f.exposureS ?? null,
+                exposure_s: f.exposure_s ?? null,
                 filter: f.filter ?? '',
                 date: f.date ?? '',
-                focalLengthMm: f.focalLengthMm ?? null,
+                focal_length_mm: f.focal_length_mm ?? null,
             }));
 
             setAllFiles(mappedFiles);
-            setExposureCounts(res.exposureCounts || {});
+            setExposureCounts(res.exposure_counts || {});
             setStacks(res.stacks ?? []);
-            setTotalExposure(res.totalExposure ?? 0);
+            setTotalExposure(res.total_exposure ?? 0);
         }).catch(err => {
             console.error("Failed to load target files", err);
             if (shownTargetRef.current !== targetId) return;
@@ -145,7 +145,7 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
     // newest stack overall when that configuration has none). A choice that is no longer listed (the
     // stack was remade or removed) falls back to that default.
     const currentStack = useMemo(
-        () => stacks.find(stack => stack.stackedImage === chosenStackPath) ?? chooseDefaultStack(stacks),
+        () => stacks.find(stack => stack.stacked_image === chosenStackPath) ?? chooseDefaultStack(stacks),
         [chosenStackPath, stacks],
     );
 
@@ -159,7 +159,7 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
                 name: frame.name,
                 camera: frame.camera ?? '',
                 gain: null,
-                exposureS: frame.exposureS ?? null,
+                exposure_s: frame.exposure_s ?? null,
                 filter: frame.filter ?? '',
                 date: frame.date ?? '',
             })),

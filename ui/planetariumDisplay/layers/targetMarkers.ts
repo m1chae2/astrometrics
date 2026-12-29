@@ -94,7 +94,7 @@ export function footprintOutline(
   width: number = Infinity,
   height: number = Infinity,
 ): ScreenPoint[] {
-  const size = picture.gridSize;
+  const size = picture.grid_size;
   if (size < 2 || picture.grid.length < size * size) return [];
   const screen = projectGrid(picture, projectCoords, width, height);
   const indices: number[] = [];
@@ -142,17 +142,17 @@ export function offsetOnSky(
  */
 export function catalogShape(
   target: PlanetariumTarget,
-): { majorDeg: number; minorDeg: number; positionAngleDeg: number } | null {
-  const { majorAxisArcmin: major, minorAxisArcmin: minor, positionAngleDeg: angle } = target;
+): { majorDeg: number; minorDeg: number; position_angle_deg: number } | null {
+  const { major_axis_arcmin: major, minor_axis_arcmin: minor, position_angle_deg: angle } = target;
   const isPositive = (value: number | null | undefined): value is number =>
     typeof value === 'number' && Number.isFinite(value) && value > 0;
   if (!isPositive(major)) return null;
   // An ellipse needs all three values. Like the Image Processing overlay, draw a circle of the
   // object's length when the minor axis or the angle is missing.
   if (!isPositive(minor) || typeof angle !== 'number' || !Number.isFinite(angle)) {
-    return { majorDeg: major / 60, minorDeg: major / 60, positionAngleDeg: 0 };
+    return { majorDeg: major / 60, minorDeg: major / 60, position_angle_deg: 0 };
   }
-  return { majorDeg: major / 60, minorDeg: Math.min(minor, major) / 60, positionAngleDeg: angle };
+  return { majorDeg: major / 60, minorDeg: Math.min(minor, major) / 60, position_angle_deg: angle };
 }
 
 /**
@@ -172,7 +172,7 @@ function shapeEllipse(
   const shape = catalogShape(input.target);
   if (!shape) return null;
   const step = Math.min(shape.majorDeg / 2, ORIENTATION_STEP_MAX_DEG);
-  const along = offsetOnSky(input.target.ra, input.target.dec, shape.positionAngleDeg, step);
+  const along = offsetOnSky(input.target.ra, input.target.dec, shape.position_angle_deg, step);
   const point = input.projectCoords(along.ra, along.dec);
   const deltaX = point.x - center.x;
   const deltaY = point.y - center.y;

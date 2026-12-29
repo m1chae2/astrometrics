@@ -16,8 +16,8 @@ const OTHER_SETUP = '/stacks/M 27/M_27_RGB_processed.fits';
 const makePicture = (
   path: string, kind: string, stackPath: string, modifiedTime: number, isDefaultConfiguration = false,
 ) => ({
-  path, kind, configurationKey: 'ASI533MM@1000mm', camera: 'ASI533MM', focalLengthMm: 1000, stackPath, modifiedTime, madeTime: modifiedTime,
-  isDefaultConfiguration,
+  path, kind, configuration_key: 'ASI533MM@1000mm', camera: 'ASI533MM', focal_length_mm: 1000, stack_path: stackPath, modified_time: modifiedTime, made_time: modifiedTime,
+  is_default_configuration: isDefaultConfiguration,
 });
 const makeDefaultList = () => [
   makePicture(NEWEST, 'color', '/stacks/M 27/M_27_L.fits', 3000),
@@ -40,7 +40,7 @@ vi.mock('../../common/context/TargetContext', () => ({
   useTargetContext: () => ({
     selectedTarget: 'M 27', pendingTarget: '', setPendingTarget: () => undefined,
     setSelectedTarget: () => undefined, reloadKey: 0, forceReload: () => undefined,
-    commonName: '', catalogId: '', setCatalogId: () => undefined, setCommonName: () => undefined,
+    common_name: '', catalogId: '', setCatalogId: () => undefined, setCommonName: () => undefined,
   }),
 }));
 vi.mock('../../common/context/RemoteStatusContext', () => ({ useRemoteStatusContext: () => ({ remoteTargets: new Set() }) }));

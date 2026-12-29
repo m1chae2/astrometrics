@@ -70,8 +70,8 @@ def test_a_list_of_nights_leaves_out_the_points(observatory: MagicMock) -> None:
 
     observatory.performance.query.assert_called_once_with(limit=2)
     assert [night["night"] for night in nights] == ["2026-10-03", "2026-10-02"]
-    assert nights[0]["alignments"][0]["frameCount"] == 3
-    assert nights[0]["alignments"][0]["timeSeries"] == []
+    assert nights[0]["alignments"][0]["frame_count"] == 3
+    assert nights[0]["alignments"][0]["time_series"] == []
     assert len(observatory.performance.query.return_value[0].alignments[0].time_series) == 3
     with pytest.raises(InvalidArgumentError):
         PerformanceService(observatory).query(limit=0)
@@ -108,9 +108,9 @@ def test_a_night_is_judged_by_its_total(observatory: MagicMock, per_axis: float,
     )
     night = PerformanceService(observatory, guiding_limit=lambda: 1.9).get("2026-10-03")
 
-    assert night["guidingRmsTotal"] == pytest.approx(per_axis * 2**0.5)
-    assert night["guidingLimitArcsec"] == pytest.approx(1.9)
-    assert night["guidingLevel"] == level
+    assert night["guiding_rms_total"] == pytest.approx(per_axis * 2**0.5)
+    assert night["guiding_limit_arcsec"] == pytest.approx(1.9)
+    assert night["guiding_level"] == level
 
 
 def _run(minute: int, per_axis: float | None, ends: bool = True) -> SimpleNamespace:
@@ -148,8 +148,8 @@ def test_each_run_says_its_total_and_its_target(observatory: MagicMock) -> None:
 
     found = service.get("2026-10-03")["guiding_runs"]
 
-    assert [(run["id"], run["target_id"], run["guidingLevel"]) for run in found] == [
+    assert [(run["id"], run["target_id"], run["guiding_level"]) for run in found] == [
         ("log#0", "M 31", "good"),
         ("log#30", None, "high"),
     ]
-    assert found[0]["guidingRmsTotal"] == pytest.approx(2**0.5)
+    assert found[0]["guiding_rms_total"] == pytest.approx(2**0.5)

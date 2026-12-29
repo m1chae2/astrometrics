@@ -8,7 +8,7 @@ import {
   describeStackIdentification, describeStarCounts, hasNoPlateSolution, NO_PLATE_SOLUTION_TEXT,
 } from '../hooks/useStackIdentification';
 
-const base = { running: false, jobId: 'j1', progress: null, message: null, error: null, identification: null };
+const base = { running: false, job_id: 'j1', progress: null, message: null, error: null, identification: null };
 
 describe('describeStackIdentification', () => {
   it('shows the progress while the job runs', () => {
@@ -18,8 +18,8 @@ describe('describeStackIdentification', () => {
 
   it('gives the count line and the notes when done', () => {
     const identification = {
-      stars: [{ id: 'HD 1', name: 'Vega', x: 1, y: 2, referenceWidth: 10, referenceHeight: 10 }],
-      namedCount: 1200, photometryCount: 48,
+      stars: [{ id: 'HD 1', name: 'Vega', x: 1, y: 2, reference_width: 10, reference_height: 10 }],
+      named_count: 1200, photometry_count: 48,
       notes: ['Offline: the names come from Gaia only, because SIMBAD cannot be asked.'],
     };
     expect(describeStackIdentification({ ...base, identification })).toBe(
@@ -38,11 +38,11 @@ describe('describeStackIdentification', () => {
   });
 
   it('shows a stack with no plate solution as a status', () => {
-    const identification = { stars: [], namedCount: 0, photometryCount: 0, noPlateSolution: true };
+    const identification = { stars: [], named_count: 0, photometry_count: 0, no_plate_solution: true };
     const state = { ...base, identification };
     expect(hasNoPlateSolution(state)).toBe(true);
     expect(describeStackIdentification(state)).toBe(NO_PLATE_SOLUTION_TEXT);
-    expect(hasNoPlateSolution({ ...state, identification: { ...identification, noPlateSolution: false } })).toBe(false);
+    expect(hasNoPlateSolution({ ...state, identification: { ...identification, no_plate_solution: false } })).toBe(false);
     expect(hasNoPlateSolution({ ...state, running: true })).toBe(false);
   });
 });

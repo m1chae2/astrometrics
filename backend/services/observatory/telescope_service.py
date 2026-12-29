@@ -15,13 +15,14 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 import astropy.units as u
 from astropy.coordinates import SkyCoord
 
 from astrometricslib import FrameRecord, Target
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
+from backend.rpc_answers import ObserverLocation, TelescopeStatus
 from backend.services.coordinate_text import (
     format_angle,
     format_declination,
@@ -273,13 +274,13 @@ class TelescopeService:
         -------
         status : `dict` [`str`, `Any`]
             ``active`` (a copy of this target's frames is running),
-            ``targetId``, and ``measured`` and ``total`` (the frames measured
+            ``target_id``, and ``measured`` and ``total`` (the frames measured
             so far and the frames to measure). Both are `None` while the
             files copy. Once the measuring job runs, ``measured`` is a number
             (0 until the job reports progress) and ``total`` is the frame
             count if the job has said it, else `None`.
         """
-        status: dict[str, Any] = {"active": False, "targetId": target_name, "measured": None, "total": None}
+        status: dict[str, Any] = {"active": False, "target_id": target_name, "measured": None, "total": None}
         if not target_name or self._sync_service is None:
             return status
         try:
@@ -360,7 +361,7 @@ class TelescopeService:
             logger.debug("Could not check for a stop of the mount", exc_info=True)
             return None
 
-    def get_recent_status(self) -> dict[str, Any]:
+    def get_recent_status(self) -> TelescopeStatus:
         """Return the last polled status when it is fresh, else poll now.
 
         The background loop already polls the telescope. The desktop shell
@@ -376,7 +377,9 @@ class TelescopeService:
         last_status = self._last_status
         if last_status is not None and time.monotonic() - self._last_status_at < self.poll_interval_seconds:
             # A command since the poll may have answered the stop.
-            return {**copy.deepcopy(last_status), "unaskedStop": self.get_unasked_stop()}
+            recent = cast("TelescopeStatus", copy.deepcopy(last_status))
+            recent["unasked_stop"] = self.get_unasked_stop()
+            return recent
         return self.get_status()
 
     def poll(self) -> dict[str, Any]:
@@ -397,27 +400,27 @@ class TelescopeService:
         except Exception:  # a status detail must never break the telescope poll
             logger.debug("Could not check for a stop of the mount", exc_info=True)
         stop = self.get_unasked_stop()
-        if stop != data.get("unaskedStop"):
-            data["unaskedStop"] = stop
+        if stop != data.get("unasked_stop"):
+            data["unasked_stop"] = stop
             if self._last_status is not None:
-                self._last_status["unaskedStop"] = stop
+                self._last_status["unasked_stop"] = stop
             if self._astrometrics_service:
-                self._astrometrics_service.update_telescope_state({"unaskedStop": stop})
+                self._astrometrics_service.update_telescope_state({"unasked_stop": stop})
         try:
             step = self._session_step() if self._session_step is not None else None
             self._guiding_watch.observe(data, step)
-            if data.get("connectionStatus") != "Disconnected":
+            if data.get("connection_status") != "Disconnected":
                 self._alerts_known = True
             if self._alerts_known and self._astrometrics_service:
                 self._astrometrics_service.update_alerts(self._guiding_watch.alerts() + self._filter_alerts())
         except Exception:  # a status detail must never break the telescope poll
             logger.debug("Could not check for lost guiding", exc_info=True)
         if self._auto_download_service:
-            folder = self._download_folder() or data.get("targetName")
+            folder = self._download_folder() or data.get("target_name")
             if not folder and self._camera_says_darks:
                 # The last dark can end after the session has.
                 folder = "Dark"
-            self._auto_download_service.on_camera_status(data.get("cameraStatus"), folder)
+            self._auto_download_service.on_camera_status(data.get("camera_status"), folder)
         return data
 
     def get_status(self) -> dict[str, Any]:
@@ -442,7 +445,6 @@ class TelescopeService:
             mount, imaging = status.mount, status.imaging
             is_capturing = bool(getattr(imaging, "capture_running", False))
             data = mount.model_dump(
-                by_alias=True,
                 exclude={"ra_deg", "dec_deg", "altitude_deg", "azimuth_deg", "last_alignment_at"},
             )
             data.update({
@@ -452,19 +454,19 @@ class TelescopeService:
                 "azimuth": format_angle(mount.azimuth_deg),
             })
             data.update({
-                "cameraStatus": imaging.camera_status,
+                "camera_status": imaging.camera_status,
                 "filter": _short_filter(imaging.current_filter),
-                "focuserPosition": imaging.focuser_position,
-                "cameraTemperature": imaging.camera_temperature,
-                "temperatureChangeSinceFocusC": _LibraryFocus.temperature_change_c(imaging),
-                "refocusLimitC": self._refocus_limit_c(imaging.current_filter),
+                "focuser_position": imaging.focuser_position,
+                "camera_temperature": imaging.camera_temperature,
+                "temperature_change_since_focus_c": _LibraryFocus.temperature_change_c(imaging),
+                "refocus_limit_c": self._refocus_limit_c(imaging.current_filter),
             })
             if self._alignment_service:
                 self._alignment_service.note_last_alignment(mount.last_alignment_at)
             if self._status_unavailable_logged:
                 self._status_unavailable_logged = False
                 logger.info("The telescope status is available again.")
-            self._telescope_offline = data.get("connectionStatus") == "Disconnected"
+            self._telescope_offline = data.get("connection_status") == "Disconnected"
         except (AstrometricsError, OSError, RuntimeError) as e:
             self._telescope_offline = True
             # An offline telescope is a status, not an error: say so once per
@@ -477,48 +479,48 @@ class TelescopeService:
                 "dec": "+00 00 00",
                 "altitude": "0.0",
                 "azimuth": "0.0",
-                "trackingStatus": "Idle",
-                "connectionStatus": "Disconnected",
+                "tracking_status": "Idle",
+                "connection_status": "Disconnected",
                 "temperature": "0.0",
                 "humidity": "0.0",
                 "filter": None,
-                "focuserPosition": 0,
-                "temperatureChangeSinceFocusC": None,
-                "refocusLimitC": None,
+                "focuser_position": 0,
+                "temperature_change_since_focus_c": None,
+                "refocus_limit_c": None,
             }
 
-        if data.get("connectionStatus") == "Disconnected":
+        if data.get("connection_status") == "Disconnected":
             # The last samples of the night are not the guiding going on now.
-            data["guidingHistory"] = []
-            data["guidingState"] = None
+            data["guiding_history"] = []
+            data["guiding_state"] = None
         elif self._guiding_service:
             try:
                 guiding = self._guiding_service.get_status()
-                data["guidingHistory"] = guiding.get("history", [])
-                data["guidingState"] = guiding.get("state")
+                data["guiding_history"] = guiding.get("history", [])
+                data["guiding_state"] = guiding.get("state")
             except AstrometricsError as e:
                 logger.debug("Failed to read the guiding status: %s", e)
-                data["guidingHistory"] = []
-                data["guidingState"] = None
+                data["guiding_history"] = []
+                data["guiding_state"] = None
 
         data.update(
             judge_live(
-                data.get("guidingHistory") or [],
+                data.get("guiding_history") or [],
                 main_pixel_limit_arcsec(self.wayfinder.astrometrics),
-                state=data.get("guidingState"),
-            ).model_dump(by_alias=True)
+                state=data.get("guiding_state"),
+            ).model_dump()
         )
 
         # Inject real alignment attempt history if service is available
         if self._alignment_service:
             data.update(self._alignment_service.get_attempts())
-            data["alignmentActive"] = self._alignment_service.is_active()
-        data["guidingStartRefusal"] = guiding_start_refusal(data, is_capturing)
+            data["alignment_active"] = self._alignment_service.is_active()
+        data["guiding_start_refusal"] = guiding_start_refusal(data, is_capturing)
 
         # Resolve active celestial target: prioritize target name reported
         # by driver (e.g. from camera FITS_HEADER / OBJECT or mount metadata),
         # then fall back to coordinate matching against catalog targets.
-        target_name = data.get("targetName") or data.get("target_name")
+        target_name = data.get("target_name")
         # The camera keeps the last picture's object name. After darks it says
         # "Darks", which is not a target.
         self._camera_says_darks = str(target_name or "").casefold() == "darks"
@@ -534,10 +536,10 @@ class TelescopeService:
         elif not target_name:
             target_name = self._infer_target_at_coordinates(data.get("ra"), data.get("dec"))
         # Always sent, so that an app never keeps the name of the last target.
-        data["targetName"] = target_name or None
+        data["target_name"] = target_name or None
 
-        data["frameCopy"] = self.get_frame_copy_status(target_name)
-        data["unaskedStop"] = self.get_unasked_stop()
+        data["frame_copy"] = self.get_frame_copy_status(target_name)
+        data["unasked_stop"] = self.get_unasked_stop()
 
         if self._astrometrics_service:
             self._astrometrics_service.update_telescope_state(data)
@@ -924,7 +926,7 @@ class TelescopeService:
 
         threading.Thread(target=read, name="refocus-limits", daemon=True).start()
 
-    def get_observer_location(self) -> dict | None:
+    def get_observer_location(self) -> ObserverLocation | None:
         """Return where the observatory is.
 
         Returns

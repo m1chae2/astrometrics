@@ -105,13 +105,13 @@ export class AlignmentOverlay implements PlanetariumOverlay {
     const fovHeightPx = Math.max(24, fovHeightDeg * scale);
 
     clusters.forEach((cluster, index) => {
-      const screenPt = projectionContext.projectCoords(cluster.meanRaDeg, cluster.meanDecDeg);
+      const screenPt = projectionContext.projectCoords(cluster.mean_ra_deg, cluster.mean_dec_deg);
       if (!screenPt.visible) return;
 
       projectedPath.push({ x: screenPt.x, y: screenPt.y });
 
-      const isMultiFrame = cluster.frameCount > 1;
-      const displayErr = isMultiFrame ? cluster.rmsTotalArcsec : cluster.initialErrorArcsec;
+      const isMultiFrame = cluster.frame_count > 1;
+      const displayErr = isMultiFrame ? cluster.rms_total_arcsec : cluster.initial_error_arcsec;
       const color = getErrorColor(displayErr, isMultiFrame ? 'aligned' : 'warning');
 
       if (isMultiFrame) {
@@ -168,11 +168,11 @@ export class AlignmentOverlay implements PlanetariumOverlay {
       }
 
       // --- Draw Initial Slew Error Vector Arrow if significant (> 30") ---
-      if (cluster.initialErrorArcsec > 30.0) {
-        const first = cluster.timeSeries?.[0];
-        const dRa = first?.deltaRaArcsec || 0;
-        const dDec = first?.deltaDecArcsec || 0;
-        const lengthPx = Math.min(55, Math.max(16, Math.sqrt(cluster.initialErrorArcsec) * 2.8));
+      if (cluster.initial_error_arcsec > 30.0) {
+        const first = cluster.time_series?.[0];
+        const dRa = first?.delta_ra_arcsec || 0;
+        const dDec = first?.delta_dec_arcsec || 0;
+        const lengthPx = Math.min(55, Math.max(16, Math.sqrt(cluster.initial_error_arcsec) * 2.8));
         const angle = Math.atan2(-dDec, dRa);
 
         const tipX = screenPt.x + Math.cos(angle) * lengthPx;
@@ -203,8 +203,8 @@ export class AlignmentOverlay implements PlanetariumOverlay {
 
       // --- Draw Single Consolidated Session Badge ---
       const labelText = isMultiFrame
-        ? `${cluster.targetName} (${cluster.frameCount} frames · ${formatDuration(cluster.elapsedS)} · ${formatError(cluster.rmsTotalArcsec)} RMS)`
-        : `${cluster.targetName} (${formatError(cluster.initialErrorArcsec)})`;
+        ? `${cluster.target_name} (${cluster.frame_count} frames · ${formatDuration(cluster.elapsed_s)} · ${formatError(cluster.rms_total_arcsec)} RMS)`
+        : `${cluster.target_name} (${formatError(cluster.initial_error_arcsec)})`;
 
       context.font = '10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
       const textWidth = context.measureText(labelText).width;
@@ -254,12 +254,12 @@ export class AlignmentOverlay implements PlanetariumOverlay {
     const polarStatus: PolarAlignmentStatus | null = projectionContext.polarAlignment ?? null;
 
     // If Polar Alignment Assistant telemetry is available
-    if (polarStatus && polarStatus.totalErrorArcsec !== null && polarStatus.totalErrorArcsec !== undefined) {
-      const poleRa = polarStatus.poleRa !== null && polarStatus.poleRa !== undefined
-        ? normalizeRaDeg(polarStatus.poleRa)
+    if (polarStatus && polarStatus.total_error_arcsec !== null && polarStatus.total_error_arcsec !== undefined) {
+      const poleRa = polarStatus.pole_ra !== null && polarStatus.pole_ra !== undefined
+        ? normalizeRaDeg(polarStatus.pole_ra)
         : 0.0;
-      const poleDec = polarStatus.poleDec !== null && polarStatus.poleDec !== undefined
-        ? polarStatus.poleDec
+      const poleDec = polarStatus.pole_dec !== null && polarStatus.pole_dec !== undefined
+        ? polarStatus.pole_dec
         : truePoleDec;
 
       const mountPolePt = projectionContext.projectCoords(poleRa, poleDec);
@@ -296,12 +296,12 @@ export class AlignmentOverlay implements PlanetariumOverlay {
       }
 
       // Draw PAA measurement points along rotation arc
-      if (polarStatus.paaPoints && polarStatus.paaPoints.length > 0) {
+      if (polarStatus.paa_points && polarStatus.paa_points.length > 0) {
         context.strokeStyle = 'rgba(168, 85, 247, 0.7)';
         context.fillStyle = 'rgba(168, 85, 247, 0.9)';
         context.lineWidth = 1;
 
-        polarStatus.paaPoints.forEach((pt, idx) => {
+        polarStatus.paa_points.forEach((pt, idx) => {
           const ptScreen = projectionContext.projectCoords(normalizeRaDeg(pt.ra), pt.dec);
           if (ptScreen.visible) {
             context.beginPath();

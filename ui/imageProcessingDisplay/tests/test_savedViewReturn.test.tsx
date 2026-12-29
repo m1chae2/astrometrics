@@ -18,7 +18,7 @@ vi.mock('../../common/context/TargetContext', () => ({
     useTargetContext: () => ({
         selectedTarget: 'M 81', pendingTarget: 'M 81', setPendingTarget: () => undefined,
         setSelectedTarget: () => undefined, reloadKey: 0, framesReloadKey: 0, forceReload: () => undefined,
-        invalidate: () => undefined, commonName: '', catalogId: '',
+        invalidate: () => undefined, common_name: '', catalogId: '',
     }),
 }));
 vi.mock('../../common/context/RemoteStatusContext', () => ({ useRemoteStatusContext: () => ({ remoteTargets: new Set() }) }));
@@ -58,8 +58,8 @@ import { STAR_FOCUS_SCALE } from '../hooks/useStarFocusRequest';
 
 /** Two raw frames; the second has the longer exposure. */
 const RAW_FILES = [
-    { path: '/raw/a.fits', name: 'a.fits', camera: 'cam', gain: null, exposureS: 10, filter: 'L', date: '' },
-    { path: '/raw/b.fits', name: 'b.fits', camera: 'cam', gain: null, exposureS: 60, filter: 'L', date: '' },
+    { path: '/raw/a.fits', name: 'a.fits', camera: 'cam', gain: null, exposure_s: 10, filter: 'L', date: '' },
+    { path: '/raw/b.fits', name: 'b.fits', camera: 'cam', gain: null, exposure_s: 60, filter: 'L', date: '' },
 ];
 
 /** Sets what the backend returns for the target's files; a promise delays the reply. */
@@ -68,8 +68,8 @@ function answerFiles(stackedImage: string | null, gate?: Promise<void>) {
         if (method === 'target:get_files') {
             if (gate) await gate;
             return {
-                files: RAW_FILES, totalExposure: 70,
-                stacks: stackedImage ? [{ configurationKey: 'ZWO@405mm', stackedImage, isSpectrum: false }] : [],
+                files: RAW_FILES, total_exposure: 70,
+                stacks: stackedImage ? [{ configuration_key: 'ZWO@405mm', stacked_image: stackedImage, is_spectrum: false }] : [],
             };
         }
         if (method === 'target:get_frames_grouped') return [];
@@ -87,8 +87,8 @@ function answerStackNames(stars: Record<string, unknown>[]) {
     callBackendMock.mockImplementation(async (method: string) => {
         if (method === 'analysis:get_stack_identification') {
             return {
-                running: false, jobId: null, progress: null, message: null, error: null,
-                identification: { stars, namedCount: stars.length, photometryCount: 0, notes: [] },
+                running: false, job_id: null, progress: null, message: null, error: null,
+                identification: { stars, named_count: stars.length, photometry_count: 0, notes: [] },
             };
         }
         return files(method);
@@ -161,7 +161,7 @@ describe('Image Processing saved view', () => {
 
     it('shows a star asked for by "Back to image": main stack, star selected, centered and zoomed, over the saved view', async () => {
         answerFiles('/stack/M81.fits');
-        answerStackNames([{ id: 'det-1', name: 'HD 1', gaiaSourceId: '42', libraryId: 'HD 1', x: 251, y: 101, referenceWidth: 1000, referenceHeight: 500 }]);
+        answerStackNames([{ id: 'det-1', name: 'HD 1', gaia_source_id: '42', library_id: 'HD 1', x: 251, y: 101, reference_width: 1000, reference_height: 500 }]);
         saveImageView(SAVED);
         postHandoff('Image Processing', 'targetSelected', {
             targetId: 'M 81', enableAstrometry: true, focusLibraryStarId: 'HD 1', focusStarName: 'HD 1',
@@ -178,7 +178,7 @@ describe('Image Processing saved view', () => {
 
     it('still opens the stack, with a short note, when the stack does not name the star', async () => {
         answerFiles('/stack/M81.fits');
-        answerStackNames([{ id: 'det-1', name: 'HD 1', x: 250, y: 100, referenceWidth: 1000, referenceHeight: 500 }]);
+        answerStackNames([{ id: 'det-1', name: 'HD 1', x: 250, y: 100, reference_width: 1000, reference_height: 500 }]);
         postHandoff('Image Processing', 'targetSelected', {
             targetId: 'M 81', enableAstrometry: true, focusLibraryStarId: 'HD 999', focusStarName: 'HD 999',
         });

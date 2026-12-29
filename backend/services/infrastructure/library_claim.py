@@ -113,14 +113,14 @@ class LibraryClaim:
         Returns
         -------
         status : `dict`
-            ``readOnly`` (`bool`), ``holderProcessId`` (`int` or `None`) and
-            ``holderCommand`` (`str`).
+            ``read_only`` (`bool`), ``holder_process_id`` (`int` or `None`) and
+            ``holder_command`` (`str`).
         """
         holder = self.holder
         return {
-            "readOnly": holder is not None,
-            "holderProcessId": holder.process_id if holder else None,
-            "holderCommand": holder.command if holder else "",
+            "read_only": holder is not None,
+            "holder_process_id": holder.process_id if holder else None,
+            "holder_command": holder.command if holder else "",
         }
 
     def refusal(self) -> LibraryInUseError | None:

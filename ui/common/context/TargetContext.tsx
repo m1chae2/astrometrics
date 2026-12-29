@@ -23,10 +23,10 @@ interface TargetsUpdatedPayload {
 
 /** The payload of the backend's `library:frames_updated` event. */
 interface FramesUpdatedPayload {
-    targetId?: string;
-    framesAdded?: number;
+    target_id?: string;
+    frames_added?: number;
     /** True when the sync was of a calibration folder (bias, dark or flat), not a target. */
-    isCalibration?: boolean;
+    is_calibration?: boolean;
 }
 
 /**
@@ -180,8 +180,8 @@ export const TargetProvider: React.FC<TargetProviderProps> = ({ children }) => {
         const onAction = (action: string, payload?: unknown): void => {
             if (action !== UI_EVENTS['library:frames_updated']) return;
             const framesUpdated = (payload ?? {}) as FramesUpdatedPayload;
-            const isOneTarget = Boolean(framesUpdated.targetId) && !framesUpdated.isCalibration;
-            invalidate('frames', isOneTarget ? [framesUpdated.targetId as string] : undefined);
+            const isOneTarget = Boolean(framesUpdated.target_id) && !framesUpdated.is_calibration;
+            invalidate('frames', isOneTarget ? [framesUpdated.target_id as string] : undefined);
         };
         socketClient.on('action', onAction);
         return () => {

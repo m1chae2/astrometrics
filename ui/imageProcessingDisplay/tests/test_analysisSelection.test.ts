@@ -26,7 +26,7 @@ const spectrumOnly: AnalysisSelectionInput = {
     filterType: 'SPEC',
     stackPath: SPECTRUM_STACK,
     stackIsSpectrum: true,
-    stacks: [{ stackedImage: SPECTRUM_STACK, isSpectrum: true }],
+    stacks: [{ stacked_image: SPECTRUM_STACK, is_spectrum: true }],
     checkedFiles: new Set<string>(),
     filteredFilePaths: ['/lights/Vega/raw_001.fits', '/lights/Vega/raw_002.fits'],
 };
@@ -38,9 +38,9 @@ const imageChosen: AnalysisSelectionInput = {
     stackPath: IMAGE_STACK,
     stackIsSpectrum: false,
     stacks: [
-        { stackedImage: IMAGE_STACK, isSpectrum: false },
-        { stackedImage: SECOND_IMAGE_STACK, isSpectrum: false },
-        { stackedImage: SPECTRUM_STACK, isSpectrum: true },
+        { stacked_image: IMAGE_STACK, is_spectrum: false },
+        { stacked_image: SECOND_IMAGE_STACK, is_spectrum: false },
+        { stacked_image: SPECTRUM_STACK, is_spectrum: true },
     ],
 };
 

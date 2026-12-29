@@ -75,7 +75,7 @@ describe('buildFrameStatusLookup', () => {
                 { path: '/b.fits', name: 'b.fits', state: 'flagged', elongation: 1.25, reason: 'Stacked, but its stars are stretched: elongation 1.25, warning level 1.20, set-aside threshold 1.32.' },
                 { path: '/c.fits', name: 'c.fits', state: 'not_stacked' },
             ],
-            stackedAt: 5,
+            stacked_at: 5,
         };
         const lookup = buildFrameStatusLookup(report);
         expect(lookup.get('/a.fits')?.kind).toBe('included');
@@ -89,7 +89,7 @@ describe('buildFrameStatusLookup', () => {
 });
 
 describe('the status search filter', () => {
-    const file = { path: '/a.fits', name: 'a.fits', camera: 'ZWO', gain: null, exposureS: 60, filter: 'L', date: '' } as unknown as FileItem;
+    const file = { path: '/a.fits', name: 'a.fits', camera: 'ZWO', gain: null, exposure_s: 60, filter: 'L', date: '' } as unknown as FileItem;
 
     it('matches status:set-aside and status:flagged on the status text', () => {
         expect(matchesQuery({ ...file, status: 'set-aside cloud' }, 'status:set-aside')).toBe(true);

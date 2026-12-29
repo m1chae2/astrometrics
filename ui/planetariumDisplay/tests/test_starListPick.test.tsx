@@ -83,7 +83,7 @@ vi.mock('../hooks/useTrackingRiskMap', () => ({ useTrackingRiskMap: () => ({ tra
 vi.mock('../hooks/useSourceMerging', () => ({
   useSourceMerging: () => ({
     stars: [], targets: [], deepCatalogStatus: null,
-    libraryTargets: [{ id: 'M 81', ra: 148.9, dec: 69.1, commonName: 'Bode' }],
+    libraryTargets: [{ id: 'M 81', ra: 148.9, dec: 69.1, common_name: 'Bode' }],
   }),
 }));
 vi.mock('../../common/services/backendApi', () => ({ callBackend: vi.fn().mockResolvedValue([]) }));
@@ -105,8 +105,8 @@ vi.mock('../../common/starBrowser/useTargetBrowserItems', () => ({
 }));
 const albireoRow = {
   id: 'Albireo', value: 'Albireo', label: 'Albireo', subtitle: 'mag 3.08 · K3II+B9.5V',
-  ra: 292.68, dec: 27.96, magnitude: 3.08, hasCatalogMagnitude: true, spectralType: 'K3II+B9.5V',
-  hasSpectra: true, hasPhotometry: true,
+  ra: 292.68, dec: 27.96, magnitude: 3.08, has_catalog_magnitude: true, spectral_type: 'K3II+B9.5V',
+  has_spectra: true, has_photometry: true,
 };
 const starList = { items: [albireoRow], isLoading: false, filterText: '', setFilterText: vi.fn(), page: 1, setPage: vi.fn(), hasMore: false, totalPages: 1 };
 const emptyStarList = { items: [], isLoading: false, filterText: '', setFilterText: vi.fn(), page: 0, setPage: vi.fn(), hasMore: false, totalPages: 0 };
@@ -133,7 +133,7 @@ describe('Planetarium star list', () => {
     fireEvent.click(screen.getByRole('button', { name: /Albireo/ }));
     await waitFor(() => expect(screen.getByTestId('info-card')).toBeTruthy());
     expect(cardSource.current).toMatchObject({
-      id: 'Albireo', magnitude: 3.08, hasCatalogMagnitude: true, spectralType: 'K3II+B9.5V',
+      id: 'Albireo', magnitude: 3.08, has_catalog_magnitude: true, spectral_type: 'K3II+B9.5V',
     });
   });
 
@@ -148,17 +148,17 @@ describe('Planetarium star list', () => {
 
     vi.mocked(callBackend).mockImplementation(async (method: string) => (
       method === 'astronomy:list'
-        ? [{ id: 'Albireo', name: 'Albireo', ra: 292.68, dec: 27.96, magnitude: 3.08, hasCatalogMagnitude: true,
-          spectralType: 'K3II+B9.5V', hasSpectra: true, hasPhotometry: true }]
+        ? [{ id: 'Albireo', name: 'Albireo', ra: 292.68, dec: 27.96, magnitude: 3.08, has_catalog_magnitude: true,
+          spectral_type: 'K3II+B9.5V', has_spectra: true, has_photometry: true }]
         : []
     ) as never);
     resetHandoffsForTests();
     render(<PlanetariumDisplay />);
     // The hand-off carries only the id, name, position and data flags.
     postHandoff('Planetarium', 'locateStar', {
-      id: 'Albireo', name: 'Albireo', ra: 292.68, dec: 27.96, hasSpectra: true, hasPhotometry: true,
+      id: 'Albireo', name: 'Albireo', ra: 292.68, dec: 27.96, has_spectra: true, has_photometry: true,
     });
-    await waitFor(() => expect(cardSource.current?.spectralType).toBe('K3II+B9.5V'));
+    await waitFor(() => expect(cardSource.current?.spectral_type).toBe('K3II+B9.5V'));
     const fields = ['id', 'name', 'ra', 'dec', 'magnitude', 'hasCatalogMagnitude', 'spectralType', 'hasSpectra', 'hasPhotometry', 'type'];
     for (const field of fields) {
       expect(cardSource.current?.[field]).toEqual(fromList[field]);
@@ -171,12 +171,12 @@ describe('Planetarium star list', () => {
     vi.mocked(callBackend).mockImplementation(() => new Promise(() => undefined) as never);
     resetHandoffsForTests();
     postHandoff('Planetarium', 'locateStar', {
-      id: 'Schedar', name: 'Schedar', ra: 10.13, dec: 56.54, hasSpectra: true, hasPhotometry: false,
-      type: 'star', magnitude: 2.24, hasCatalogMagnitude: true, spectralType: 'K0IIIa',
+      id: 'Schedar', name: 'Schedar', ra: 10.13, dec: 56.54, has_spectra: true, has_photometry: false,
+      type: 'star', magnitude: 2.24, has_catalog_magnitude: true, spectral_type: 'K0IIIa',
     });
     render(<PlanetariumDisplay />);
     expect(cardSource.current).toMatchObject({
-      id: 'Schedar', magnitude: 2.24, hasCatalogMagnitude: true, spectralType: 'K0IIIa', type: 'star',
+      id: 'Schedar', magnitude: 2.24, has_catalog_magnitude: true, spectral_type: 'K0IIIa', type: 'star',
     });
     vi.mocked(callBackend).mockResolvedValue([] as never);
   });

@@ -13,6 +13,7 @@ from collections.abc import Callable
 from typing import Any
 
 from astrometricslib.exceptions import ConflictError
+from backend.rpc_answers import LiveGuidingAnswer
 
 logger = logging.getLogger(__name__)
 
@@ -34,14 +35,14 @@ def guiding_start_refusal(telescope: dict[str, Any], is_capturing: bool) -> str 
     refusal : `str` or `None`
         Why not, or `None` when it can be started.
     """
-    tracking = telescope.get("trackingStatus")
-    if telescope.get("connectionStatus") == "Disconnected":
+    tracking = telescope.get("tracking_status")
+    if telescope.get("connection_status") == "Disconnected":
         return "The telescope is not connected."
     if telescope.get("parked") or tracking == "Parked":
         return "The mount is parked. Unpark it first."
     if tracking == "Slewing":
         return "The mount is moving. Wait until it stops."
-    if telescope.get("alignmentActive"):
+    if telescope.get("alignment_active"):
         return ALIGNING
     if is_capturing:
         return "The telescope is taking pictures. Stop them first."
@@ -138,7 +139,9 @@ class GuidingService:
         self._observatory.guiding.capture(exposure_s, gain=gain)
         return True
 
-    def get_status(self) -> dict[str, Any]:
+    def get_status(
+        self,
+    ) -> LiveGuidingAnswer | None:
         """Report the guiding going on now.
 
         It includes what PHD2 or KStars/Ekos measured since the last read.
@@ -151,4 +154,4 @@ class GuidingService:
             newest samples), ``exposure`` and ``gain``.
         """
         live = self._observatory.get_status(parts=["guiding"]).guiding.live
-        return live.model_dump(mode="json", by_alias=True)
+        return live.model_dump(mode="json")

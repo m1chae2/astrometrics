@@ -173,7 +173,7 @@ describe('Send framing to observation', () => {
     expect(callsTo('plan:edit_observation')[0][1]).toMatchObject({
       observation_id: 'p1',
       expected_revision: 7,
-      framing: { centerRaDeg: 148.9, centerDecDeg: 69.1, rotationDeg: 0, panels: panelReply },
+      framing: { center_ra_deg: 148.9, center_dec_deg: 69.1, rotation_deg: 0, panels: panelReply },
     });
     expect(callsTo('plan:create_observation')).toHaveLength(0);
   });
@@ -222,7 +222,7 @@ describe('Framing on the info card', () => {
   /** Add Observation is the main button across the card; the others share the row under it. */
   it('keeps every action in one container, Add Observation first', () => {
     setBackend();
-    const star = { ...source, type: 'star', hasSpectra: true, hasPhotometry: false } as unknown as PlanetariumSource;
+    const star = { ...source, type: 'star', has_spectra: true, has_photometry: false } as unknown as PlanetariumSource;
     renderWithProviders(
       <PlanetariumInfoCard source={star} observerLocation={null} onClose={vi.fn()} onToggleFraming={vi.fn()} />,
     );
@@ -250,7 +250,7 @@ describe('Framing on the info card', () => {
   /** Before the backend answers, altitude and azimuth are worked out at once; rise and set show a loading bar. */
   it('shows the sky position at once and a loading bar for rise and set', async () => {
     setBackend();
-    const star = { id: 'Schedar', name: 'Schedar', type: 'star', ra: 10.13, dec: 56.54, hasSpectra: false, hasPhotometry: false } as unknown as PlanetariumSource;
+    const star = { id: 'Schedar', name: 'Schedar', type: 'star', ra: 10.13, dec: 56.54, has_spectra: false, has_photometry: false } as unknown as PlanetariumSource;
     const user = renderWithProviders(
       <PlanetariumInfoCard
         source={star}

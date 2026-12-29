@@ -45,7 +45,7 @@ describe('measurePlateGeometry', () => {
     expect(geometry).not.toBeNull();
     expect(geometry!.arcsecondsPerPixel).toBeCloseTo(1.921, 2);
     expect(geometry!.fieldWidthDegrees).toBeCloseTo(1.592, 2);
-    expect(geometry!.focalLengthMm).toBeCloseTo(403.7, 0);
+    expect(geometry!.focal_length_mm).toBeCloseTo(403.7, 0);
     expect(geometry!.upAngleDegrees).toBeCloseTo(164.5, 0);
     expect(geometry!.mirrored).toBe(false);
     expect(formatPlateScale(geometry!)).toBe('1.92″/px · 1.59° × 1.59° · 404 mm');
@@ -59,7 +59,7 @@ describe('measurePlateGeometry', () => {
     expect(geometry!.upAngleDegrees).toBeCloseTo(0, 6);
     expect(geometry!.mirrored).toBe(false);
     expect(geometry!.fieldWidthDegrees).toBeNull();
-    expect(geometry!.focalLengthMm).toBeNull();
+    expect(geometry!.focal_length_mm).toBeNull();
   });
 
   /** The same pixels drawn first row at the top put south at the top, still not mirrored. */

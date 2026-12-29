@@ -47,7 +47,7 @@ const STATES: [SessionPhase, Partial<Can>, string, string][] = [
 /** Builds a session in a state. */
 function sessionIn(state: SessionPhase, can: Partial<Can>, more: Partial<ObservingSession> = {}): ObservingSession {
     return {
-        state, can: { ...NONE, ...can }, controlsLocked: ['running', 'pausing', 'stopping'].includes(state), ...more,
+        state, can: { ...NONE, ...can }, controls_locked: ['running', 'pausing', 'stopping'].includes(state), ...more,
     };
 }
 
@@ -62,7 +62,7 @@ describe('ExecutionQueue session buttons', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         app.session = sessionIn('running', { pause: true, skip: true, stop: true, park: true }, {
-            targetId: 'M 81', targetName: 'M 81', nextTargetName: 'M 13',
+            target_id: 'M 81', target_name: 'M 81', next_target_name: 'M 13',
         });
     });
 
@@ -143,14 +143,14 @@ describe('ExecutionQueue session buttons', () => {
 
     it('puts no sentence above the cards for a failed session or a night it did not send', () => {
         app.session = sessionIn('running', {}, {
-            failed: true, message: 'The telescope did not take the plan.', targetName: 'Comet', stepLabel: 'Aligning',
+            failed: true, message: 'The telescope did not take the plan.', target_name: 'Comet', step_label: 'Aligning',
         });
         renderStrip();
         expect(screen.queryByText(/did not take the plan|Comet/)).not.toBeInTheDocument();
     });
 
     it('says on the darks card that they were not taken', () => {
-        app.session = sessionIn('idle', {}, { targetName: 'Darks' });
+        app.session = sessionIn('idle', {}, { target_name: 'Darks' });
         const night_darks = [{ exposure_s: 300, count: 20, frames_taken: 0 }];
         const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations: [], night_darks, checklist: [] };
         render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
@@ -160,8 +160,8 @@ describe('ExecutionQueue session buttons', () => {
 
     it('shows the step, the pictures and the time left on the running card', () => {
         app.session = sessionIn('running', {}, {
-            targetId: 'M 81', step: 'imaging', stepLabel: 'Taking pictures', remainingS: 600,
-            exposure: { filter: 'L', exposureS: 60, framesTaken: 3, framesPlanned: 10 },
+            target_id: 'M 81', step: 'imaging', step_label: 'Taking pictures', remaining_s: 600,
+            exposure: { filter: 'L', exposure_s: 60, frames_taken: 3, frames_planned: 10 },
         });
         const plan = { exposures: [{ frameType: 'LIGHT', filter: 'L', count: 10, exposureS: 60 }] };
         const observations = [{ id: 'p1', target_id: 'M 81', status: 'planned', night: '2026-10-25', plan, light_frames: 10 }];
@@ -174,7 +174,7 @@ describe('ExecutionQueue session buttons', () => {
     });
 
     it('shows the backend\'s words for the step on the running card', () => {
-        app.session = sessionIn('running', {}, { targetId: 'M 81', step: 'guiding', stepLabel: 'Calibrating' });
+        app.session = sessionIn('running', {}, { target_id: 'M 81', step: 'guiding', step_label: 'Calibrating' });
         const observations = [{ id: 'p1', target_id: 'M 81', status: 'running', plan: { exposures: [] } }];
         const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations, checklist: [] };
         render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
@@ -215,7 +215,7 @@ describe('ExecutionQueue with a target in it twice', () => {
         />
     );
     const session = (state: SessionPhase) => sessionIn(state, {}, {
-        targetId: 'M 81', stepLabel: 'Taking pictures', controlsLocked: true,
+        target_id: 'M 81', step_label: 'Taking pictures', controls_locked: true,
     });
 
     it.each(['running', 'paused'] as const)('marks the second one when that is the job, while %s', (state) => {
@@ -243,7 +243,7 @@ describe('ExecutionQueue with a target in it twice', () => {
         const { unmount } = draw(observations, [event]);
         expect(marks()).toEqual(['', '', 'paused']);
         unmount();
-        app.session = sessionIn('running', {}, { targetId: 'M 81', targetName: 'Darks', controlsLocked: true });
+        app.session = sessionIn('running', {}, { target_id: 'M 81', target_name: 'Darks', controls_locked: true });
         draw([item('a', 'M 81', 'running', 0)]);
         expect(marks()).toEqual(['']);
     });
@@ -252,7 +252,7 @@ describe('ExecutionQueue with a target in it twice', () => {
 describe('ExecutionQueue while it waits for the darks', () => {
     it('asks for the cover once, on the darks card', () => {
         const ask = 'Cover the telescope, then press Resume.';
-        app.session = sessionIn('paused', {}, { targetName: 'Darks', message: ask, controlsLocked: true });
+        app.session = sessionIn('paused', {}, { target_name: 'Darks', message: ask, controls_locked: true });
         const night_darks = [{ exposure_s: 300, count: 20, frames_taken: 0 }];
         const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations: [], night_darks, checklist: [] };
         render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);

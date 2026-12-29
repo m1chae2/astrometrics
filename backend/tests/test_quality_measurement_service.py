@@ -87,8 +87,8 @@ def test_new_frames_are_measured_and_announced(measured: int) -> None:
     assert calls == [("M 13", ["/f/a.fits", "/f/b.fits"])]
     assert [event for event, _payload in sockets.events] == ["quality:measured"] * bool(measured)
     for _event, payload in sockets.events:
-        assert (payload["targetId"], payload["framesMeasured"]) == ("M 13", 2)
-        assert len(payload["observingNightIds"]) == 1
+        assert (payload["target_id"], payload["frames_measured"]) == ("M 13", 2)
+        assert len(payload["observing_night_ids"]) == 1
 
 
 def test_a_failed_measurement_is_logged_and_sends_no_event() -> None:
@@ -137,9 +137,9 @@ def test_announcing_summaries_sends_one_event_per_summary_that_measured_frames()
         (
             "quality:measured",
             {
-                "targetId": "M 13",
-                "framesMeasured": 3,
-                "observingNightIds": ["2026-10-12", "2026-10-13"],
+                "target_id": "M 13",
+                "frames_measured": 3,
+                "observing_night_ids": ["2026-10-12", "2026-10-13"],
             },
         )
     ]

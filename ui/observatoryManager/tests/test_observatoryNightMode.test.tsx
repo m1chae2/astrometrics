@@ -39,8 +39,8 @@ vi.mock('../../common/hooks/useTelescopeStatus', () => ({
     useTelescopeStatus: () => ({
         trackingStatus: 'Idle',
         telemetry: {
-            alignmentAttempts: [{ status: 'aligned', targetName: 'Live Target', timestamp: 1_762_300_000, deltaRaArcsec: 1, deltaDecArcsec: 2 }],
-            guidingHistory: [{ time: LIVE_SAMPLE_TIME, dra: 0.1, ddec: 0.2, snr: 30, rmsRa: 0.3, rmsDec: 0.3, pulseRa: 0, pulseDec: 0 }],
+            alignmentAttempts: [{ status: 'aligned', target_name: 'Live Target', timestamp: 1_762_300_000, delta_ra_arcsec: 1, delta_dec_arcsec: 2 }],
+            guidingHistory: [{ time: LIVE_SAMPLE_TIME, dra: 0.1, ddec: 0.2, snr: 30, rms_ra: 0.3, rms_dec: 0.3, pulse_ra: 0, pulse_dec: 0 }],
         },
     }),
 }));
@@ -64,7 +64,7 @@ vi.mock('../../common/components/plotting/ScatterPlot', () => ({ ScatterPlot: ()
 vi.mock('../../common/hooks/useEquipmentConfiguration', () => ({
     useEquipmentConfiguration: () => ({
         configuration: null,
-        availableCameras: [{ name: 'ZWO ASI533MM Pro', pixelSizeUm: 3.76, sensorWidthPx: 3008, sensorHeightPx: 3008 }],
+        availableCameras: [{ name: 'ZWO ASI533MM Pro', pixel_size_um: 3.76, sensor_width_px: 3008, sensor_height_px: 3008 }],
         loading: false, error: null, reload: () => undefined, setActiveCamera: () => undefined,
     }),
 }));
@@ -123,9 +123,9 @@ beforeEach(() => {
             if (params?.night !== '2026-11-04') return { night: params?.night };
             return {
                 night: '2026-11-04',
-                guidingRmsTotal: 0.85,
-                guiding_runs: [{ id: 'a', started_at: '2026-11-05T02:00:00Z', guidingRmsTotal: 0.85 }],
-                alignments: [{ attempts: [{ status: 'aligned', targetName: 'Night Target', timestamp: 1_762_200_000, deltaRaArcsec: 3, deltaDecArcsec: 4 }] }],
+                guiding_rms_total: 0.85,
+                guiding_runs: [{ id: 'a', started_at: '2026-11-05T02:00:00Z', guiding_rms_total: 0.85 }],
+                alignments: [{ attempts: [{ status: 'aligned', target_name: 'Night Target', timestamp: 1_762_200_000, delta_ra_arcsec: 3, delta_dec_arcsec: 4 }] }],
             };
         }
         if (method === 'calibration:query') return libraryReply;

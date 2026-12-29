@@ -341,8 +341,8 @@ class SuggestionRefreshWorker:
             "deleted": len(deleted),
             # Past nights the run made records of.
             "recorded": sum(recorded_before.get(key) != revision for key, revision in recorded.items()),
-            "checklistItemsAdded": items_added,
-            "deletedObservationIds": sorted(deleted),
+            "checklist_items_added": items_added,
+            "deleted_observation_ids": sorted(deleted),
         }
         return counts, schedule if items_added else None
 
@@ -360,13 +360,13 @@ class SuggestionRefreshWorker:
             return
         self._socket_manager.broadcast_ui_event_sync(
             "observations:changed",
-            {"observationId": None, "targetId": None, "kind": "refreshed", **counts},
+            {"observation_id": None, "target_id": None, "kind": "refreshed", **counts},
         )
         if checklist_schedule is not None:
             self._socket_manager.broadcast_ui_event_sync(
                 "plan:changed",
                 {
-                    "scheduleId": checklist_schedule.id,
+                    "schedule_id": checklist_schedule.id,
                     "revision": checklist_schedule.revision,
                     "changed": ["checklist_added"],
                 },

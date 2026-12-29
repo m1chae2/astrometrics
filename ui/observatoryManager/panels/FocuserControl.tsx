@@ -46,7 +46,7 @@ export const FocuserControl: React.FC<FocuserControlProps> = ({ disabled = false
     const [moving, setMoving] = useState(false);
     const [refocusing, setRefocusing] = useState(false);
     const telescope = useOptionalAstrometrics()?.telescope;
-    const pushed = telescope && telescope.connectionStatus !== 'Disconnected' ? telescope.focuserPosition ?? null : null;
+    const pushed = telescope && telescope.connection_status !== 'Disconnected' ? telescope.focuser_position ?? null : null;
     /** The position read right after a move, shown until the pushed state catches up. */
     const [readBack, setReadBack] = useState<number | null>(null);
     useEffect(() => { setReadBack(null); }, [pushed]);

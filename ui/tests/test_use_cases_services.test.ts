@@ -48,8 +48,8 @@ describe.skipIf(!hasThrowawayBackend)('Frontend services read-only checks (throw
     it('reads the telescope status', async () => {
         /** Verifies the status wrapper (a read) reports a connection state and guiding history. */
         const res = await fetchTelescopeStatus();
-        expect(res?.connectionStatus).toBeDefined();
-        expect(res?.guidingHistory).toBeDefined();
+        expect(res?.connection_status).toBeDefined();
+        expect(res?.guiding_history).toBeDefined();
     });
 
     it('previews mosaic panels', async () => {

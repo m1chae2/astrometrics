@@ -216,8 +216,8 @@ class MountStopWatch:
             The answer of the telescope service.
         """
         with self._lock:
-            is_connected = status.get("connectionStatus") == "Connected"
-            tracking = status.get("trackingStatus")
+            is_connected = status.get("connection_status") == "Connected"
+            tracking = status.get("tracking_status")
             position = _position(status) if is_connected else None
             moved = _has_moved(self._position, position)
             self._position = position
@@ -249,12 +249,12 @@ class MountStopWatch:
         Returns
         -------
         stop : `dict` or `None`
-            ``kind`` and ``atUnixMs``, or `None`.
+            ``kind`` and ``at_unix_ms``, or `None`.
         """
         with self._lock:
             self._forget_if_over()
             stop = self._stop
-        return None if stop is None else {"kind": stop.kind, "atUnixMs": stop.at_unix_ms}
+        return None if stop is None else {"kind": stop.kind, "at_unix_ms": stop.at_unix_ms}
 
     def _was_asked_for(self, seen_at: float) -> bool:
         """Say whether a command explains a mount that stopped at `seen_at`.

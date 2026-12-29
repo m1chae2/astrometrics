@@ -231,8 +231,8 @@ export const StackSummaryPanel: React.FC<StackSummaryPanelProps> = ({
                                         <strong>{describeStackWarningTitle(warning.metric)}.</strong>{' '}
                                         {numbers || warning.reason}
                                         {' '}Outcome: failed.
-                                        {warning.actionTaken ? ` What was done: ${warning.actionTaken}.` : ''}
-                                        {warning.registerEntry ? ` Limit source: ${warning.registerEntry}.` : ''}
+                                        {warning.action_taken ? ` What was done: ${warning.action_taken}.` : ''}
+                                        {warning.register_entry ? ` Limit source: ${warning.register_entry}.` : ''}
                                     </li>
                                 );
                             })}

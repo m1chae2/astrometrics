@@ -77,7 +77,7 @@ def test_the_claim_names_the_holder_and_is_taken_once_it_exits(
     assert claim.read_only
     assert claim.holder is not None
     assert claim.holder.process_id == other_program_holding_the_library.holder_process_id
-    assert claim.status()["holderProcessId"] == other_program_holding_the_library.holder_process_id
+    assert claim.status()["holder_process_id"] == other_program_holding_the_library.holder_process_id
     refusal = claim.refusal()
     assert isinstance(refusal, LibraryInUseError)
     assert str(other_program_holding_the_library.holder_process_id) in str(refusal)
@@ -86,7 +86,7 @@ def test_the_claim_names_the_holder_and_is_taken_once_it_exits(
     assert claim.try_claim() is True
     assert claim.read_only is False
     assert claim.refusal() is None
-    assert claim.status() == {"readOnly": False, "holderProcessId": None, "holderCommand": ""}
+    assert claim.status() == {"read_only": False, "holder_process_id": None, "holder_command": ""}
 
 
 def test_the_container_builds_read_only_while_another_program_holds_the_library(

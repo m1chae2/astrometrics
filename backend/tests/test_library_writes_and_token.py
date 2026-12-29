@@ -159,12 +159,12 @@ def test_the_start_up_loop_tells_the_app_and_takes_the_claim_once_free(
     monkeypatch.setattr(initialized_container.job_repository, "read_only", True)
 
     startup.check_library_claim(claimed)
-    assert statuses.call_args.args[0]["readOnly"] is True
+    assert statuses.call_args.args[0]["read_only"] is True
     claimed.assert_not_called()
 
     startup.check_library_claim(claimed)
     claimed.assert_called_once()
-    assert statuses.call_args.args[0] == {"readOnly": False, "holderProcessId": None, "holderCommand": ""}
+    assert statuses.call_args.args[0] == {"read_only": False, "holder_process_id": None, "holder_command": ""}
     assert initialized_container.job_repository.read_only is False
     announce.assert_called_once_with("jobs", "library:claimed")
 

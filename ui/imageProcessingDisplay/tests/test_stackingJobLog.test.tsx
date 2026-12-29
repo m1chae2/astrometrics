@@ -11,11 +11,11 @@ import { cancelProcessing, fetchJobs } from '../../common/services/imaging/proce
 import { createQueryClientTestWrapper } from '../../tests/queryClientTestWrapper';
 
 type LineHandler = (line: string) => void;
-const streams: { jobId: string; push: LineHandler; cancel: ReturnType<typeof vi.fn> }[] = [];
-let resolveStart: (value: { jobId: string }) => void = () => undefined;
+const streams: { job_id: string; push: LineHandler; cancel: ReturnType<typeof vi.fn> }[] = [];
+let resolveStart: (value: { job_id: string }) => void = () => undefined;
 
-const oldJob = { id: 'old', jobType: 'stacking', status: 'completed' };
-const olderJob = { id: 'older', jobType: 'stacking', status: 'completed' };
+const oldJob = { id: 'old', job_type: 'stacking', status: 'completed' };
+const olderJob = { id: 'older', job_type: 'stacking', status: 'completed' };
 
 vi.mock('../../common/services/imaging/processingService', () => ({
     processTarget: vi.fn(() => new Promise((resolve) => { resolveStart = resolve; })),
@@ -27,7 +27,7 @@ vi.mock('../../common/services/imaging/processingService', () => ({
         // Like the real service, the old job replays its stored lines at once.
         onChunk(`${jobId} replay`);
         const cancel = vi.fn();
-        streams.push({ jobId, push: onChunk, cancel });
+        streams.push({ job_id: jobId, push: onChunk, cancel });
         return cancel;
     }),
     openSiril: vi.fn(),
@@ -64,9 +64,9 @@ describe('useStackingJob log', () => {
         expect(result.current.activeJobId).toBeNull();
         expect(streams).toHaveLength(0);
 
-        await act(async () => { resolveStart({ jobId: 'new' }); await startPromise; });
+        await act(async () => { resolveStart({ job_id: 'new' }); await startPromise; });
         await waitFor(() => expect(result.current.activeJobId).toBe('new'));
-        await waitFor(() => expect(streams.map((s) => s.jobId)).toEqual(['new']));
+        await waitFor(() => expect(streams.map((s) => s.job_id)).toEqual(['new']));
         seen.push(result.current.logLines);
         for (const lines of seen) expect(lines.join(' ')).not.toContain('old');
         expect(result.current.logLines).toEqual(['new replay']);
@@ -74,14 +74,14 @@ describe('useStackingJob log', () => {
 
     /** A line arriving from a stream that was already stopped is dropped. */
     it('ignores a late line from a cancelled stream', async () => {
-        activeJobsRef.current = [{ id: 'old', targetId: 'M 81', jobType: 'stacking' }];
+        activeJobsRef.current = [{ id: 'old', target_id: 'M 81', job_type: 'stacking' }];
         const { result, rerender } = renderHook(() => useStackingJob('M 81'), { wrapper: createQueryClientTestWrapper().wrapper });
         await waitFor(() => expect(streams.length).toBeGreaterThan(0));
         const first = streams[0];
-        activeJobsRef.current = [{ id: 'new', targetId: 'M 81', jobType: 'stacking' }];
+        activeJobsRef.current = [{ id: 'new', target_id: 'M 81', job_type: 'stacking' }];
         rerender();
         await waitFor(() => expect(result.current.activeJobId).toBe('new'));
-        await waitFor(() => expect(streams.some((s) => s.jobId === 'new')).toBe(true));
+        await waitFor(() => expect(streams.some((s) => s.job_id === 'new')).toBe(true));
         expect(first.cancel).toHaveBeenCalled();
         act(() => first.push('old late line'));
         expect(result.current.logLines).not.toContain('old late line');
@@ -101,7 +101,7 @@ describe('useStackingJob log', () => {
         const { result, rerender } = renderHook(() => useStackingJob('M 81'), { wrapper: createQueryClientTestWrapper().wrapper });
         await waitFor(() => expect(result.current.activeJobId).toBe('old'));
         const callsBefore = vi.mocked(fetchJobs).mock.calls.length;
-        activeJobsRef.current = [{ id: 'fresh', targetId: 'M 81', jobType: 'analysis' }];
+        activeJobsRef.current = [{ id: 'fresh', target_id: 'M 81', job_type: 'analysis' }];
         rerender();
         await waitFor(() => expect(vi.mocked(fetchJobs).mock.calls.length).toBeGreaterThan(callsBefore));
         expect(result.current.targetActiveJobs.map((job) => job.id)).toEqual(['fresh']);
@@ -121,7 +121,7 @@ describe('useStackingJob cancel', () => {
 
     /** A stacking job started elsewhere (another screen, a script, a tool) makes the button Cancel, and Cancel stops it. */
     it('is busy for a stacking job it did not start, and cancel targets the target', async () => {
-        activeJobsRef.current = [{ id: 'external', targetId: 'M 81', jobType: 'stacking', status: 'running' }];
+        activeJobsRef.current = [{ id: 'external', target_id: 'M 81', job_type: 'stacking', status: 'running' }];
         vi.mocked(cancelProcessing).mockClear();
         vi.mocked(cancelProcessing).mockResolvedValueOnce({ status: 'cancelled', message: null });
         const { result } = renderHook(() => useStackingJob('M 81'), { wrapper: createQueryClientTestWrapper().wrapper });

@@ -33,13 +33,13 @@ function star(id: string): any {
         id,
         wavelength: [4200, 5000, 6500, 6600, 7600],
         spectrumFlux: [1, 0.8, 0.9, 1.0, 1.1],
-        spectralType: 'A0V',
+        spectral_type: 'A0V',
         spectroscopy: {
-            resolutionElementAngstrom: 40,
+            resolution_element_angstrom: 40,
             features: [
-                { name: 'Hydrogen Balmer series (H-alpha)', restWavelength: 6563, lineType: 'absorption', measuredWavelength: 6563, verdict: 'detected' },
+                { name: 'Hydrogen Balmer series (H-alpha)', rest_wavelength: 6563, line_type: 'absorption', measured_wavelength: 6563, verdict: 'detected' },
             ],
-            referenceSpectra: [],
+            reference_spectra: [],
         },
     };
 }
@@ -219,9 +219,9 @@ describe('normalized flux', () => {
         const data = star('N');
         data.wavelength = [5000, 5500, 5556, 5600, 7000];
         data.spectrumFlux = [2, 3, 4, 8, 20];
-        data.spectroscopy.referenceSpectra = [
-            { role: 'best_match', type: 'F6V', wavelengthsAngstrom: [5500, 5600], flux: [10, 30] },
-            { role: 'catalog', type: 'F8V', wavelengthsAngstrom: [4000, 5000, 6000], flux: [2, 4, 8] },
+        data.spectroscopy.reference_spectra = [
+            { role: 'best_match', type: 'F6V', wavelengths_angstrom: [5500, 5600], flux: [10, 30] },
+            { role: 'catalog', type: 'F8V', wavelengths_angstrom: [4000, 5000, 6000], flux: [2, 4, 8] },
         ];
         return data;
     }
@@ -266,7 +266,7 @@ describe('click marker helpers', () => {
     });
 
     it('names a line only within one resolution element', () => {
-        const features: any[] = [{ name: 'Hydrogen Balmer series (H-alpha)', restWavelength: 6563, measuredWavelength: 6563 }];
+        const features: any[] = [{ name: 'Hydrogen Balmer series (H-alpha)', rest_wavelength: 6563, measured_wavelength: 6563 }];
         expect(markerLabelText(6590, features, 30)).toContain('Hydrogen');
         expect(markerLabelText(6700, features, 30)).toBe('6,700 Å');
     });

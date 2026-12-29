@@ -85,7 +85,7 @@ def refuse_unconfirmed(
     Raises
     ------
     ConflictError
-        With ``daylight``, or ``solarFilter`` and ``nearSun``, in its details.
+        With ``daylight``, or ``solar_filter`` and ``near_sun``, in details.
     """
     if not takes_light:
         return
@@ -93,8 +93,8 @@ def refuse_unconfirmed(
     if not in_daylight and sun_is_up(site, datetime.now(UTC)):
         missing["daylight"] = True
     if near_sun:
-        missing["solarFilter"] = True
-        missing["nearSun"] = near_sun
+        missing["solar_filter"] = True
+        missing["near_sun"] = near_sun
     if missing:
         raise ConflictError(NEAR_THE_SUN if near_sun else SUN_IS_UP, details=missing)
 

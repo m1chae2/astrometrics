@@ -44,12 +44,12 @@ _STEP_LABELS = {
 class SessionExposure(BaseModel):
     """The row of the plan being taken."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(extra="forbid")
 
     filter: str
-    exposure_s: float = Field(alias="exposureS")
-    frames_taken: int = Field(alias="framesTaken")
-    frames_planned: int = Field(alias="framesPlanned")
+    exposure_s: float
+    frames_taken: int
+    frames_planned: int
 
 
 class SessionActions(BaseModel):
@@ -69,46 +69,46 @@ PLAN_LOCKED_MESSAGE = "A session is running or paused, so tonight's plan cannot 
 class SessionState(BaseModel):
     """The session as every app shows it."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(extra="forbid")
 
     state: SessionPhase = "idle"
-    target_id: str | None = Field(default=None, alias="targetId")
-    target_name: str | None = Field(default=None, alias="targetName")
+    target_id: str | None = Field(default=None)
+    target_name: str | None = Field(default=None)
     step: SessionStep | None = None
     exposure: SessionExposure | None = None
-    remaining_s: float | None = Field(default=None, alias="remainingS")
-    next_target_name: str | None = Field(default=None, alias="nextTargetName")
+    remaining_s: float | None = Field(default=None)
+    next_target_name: str | None = Field(default=None)
     message: str | None = None
     failed: bool = False
     """Whether the latest Start was refused, or its run broke off. `message`
     says why, until the next Start."""
-    step_label: str | None = Field(default=None, alias="stepLabel")
+    step_label: str | None = Field(default=None)
     """The words every app shows for what the telescope does, or `None`."""
     since: str = ""
     """When `state` last changed, as an ISO 8601 time in UTC."""
     can: SessionActions = Field(default_factory=SessionActions)
-    start_needs_daylight: bool = Field(default=False, alias="startNeedsDaylight")
+    start_needs_daylight: bool = Field(default=False)
     """Whether Start must be confirmed because the Sun is up."""
-    start_needs_solar_filter: bool = Field(default=False, alias="startNeedsSolarFilter")
+    start_needs_solar_filter: bool = Field(default=False)
     """Whether Start must be confirmed with a solar filter."""
-    start_near_sun: list[str] = Field(default_factory=list, alias="startNearSun")
+    start_near_sun: list[str] = Field(default_factory=list)
     """The targets that need the solar filter."""
-    controls_locked: bool = Field(default=False, alias="controlsLocked")
+    controls_locked: bool = Field(default=False)
     """Whether every telescope and camera control but Park and Stop is off,
     which is so while a session runs or is paused."""
-    night_exposure_s: float | None = Field(default=None, alias="nightExposureS")
+    night_exposure_s: float | None = Field(default=None)
     """All planned exposure of tonight's schedule, without the pauses. `None`
     without a schedule."""
-    night_left_s: float | None = Field(default=None, alias="nightLeftS")
+    night_left_s: float | None = Field(default=None)
     """How long the rest of tonight's schedule takes by the clock, including
     `night_setup_s`. `None` without a schedule."""
-    night_setup_s: float | None = Field(default=None, alias="nightSetupS")
+    night_setup_s: float | None = Field(default=None)
     """The part of `night_left_s` for moving, aligning and starting the
     guiding, as measured in this session. `None` while nothing is measured."""
-    night_ends_at: str | None = Field(default=None, alias="nightEndsAt")
+    night_ends_at: str | None = Field(default=None)
     """When a running session is expected to end, as an ISO 8601 time in
     UTC. `None` while no session runs."""
-    aligned_targets: list[str] = Field(default_factory=list, alias="alignedTargets")
+    aligned_targets: list[str] = Field(default_factory=list)
     """The targets whose alignment is known to have worked: tonight's with a
     picture taken, and the current one once it guides or images."""
 
@@ -357,7 +357,7 @@ def step_label(step: str | None, guiding_state: str | None, *, is_parking: bool)
     step : `str` or `None`
         The session's step.
     guiding_state : `str` or `None`
-        What the guider does (``guidingState`` of the telescope status).
+        What the guider does (``guiding_state`` of the telescope status).
     is_parking : `bool`
         Whether the telescope is being parked.
 

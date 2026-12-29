@@ -1107,7 +1107,7 @@ describe('the star inspector card', () => {
   const anchor = { x: 51, y: 120, firstRowAtTop: false, searchRadiusPx: 6 };
   const noop = () => undefined;
   /** A named star's record, with a catalog magnitude and a catalog type. */
-  const identity = { id: 'Vega', name: 'Vega', magnitude: 0.03, hasCatalogMagnitude: true, spectralType: 'A0V' };
+  const identity = { id: 'Vega', name: 'Vega', magnitude: 0.03, has_catalog_magnitude: true, spectral_type: 'A0V' };
 
   it('shows one identity line: name, magnitude, type chip and a link that opens the star', () => {
     const open = vi.fn();

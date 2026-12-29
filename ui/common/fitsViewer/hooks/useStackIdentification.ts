@@ -62,7 +62,7 @@ export const NO_PLATE_SOLUTION_TEXT = 'No plate solution for this picture, so it
 export function hasNoPlateSolution(state: StackIdentificationState | undefined): boolean {
   if (!state || state.running) return false;
   if (!state.identification) return false;
-  return state.identification.noPlateSolution === true && state.identification.stars.length === 0;
+  return state.identification.no_plate_solution === true && state.identification.stars.length === 0;
 }
 
 /**
@@ -90,8 +90,8 @@ export function describeStarCounts(namedCount: number, photometryCount: number, 
  */
 function countLine(result: StackIdentificationResult): string {
   return describeStarCounts(
-    result.namedCount ?? result.stars.length,
-    result.photometryCount ?? result.stars.filter((star) => star.hasPhotometry).length,
+    result.named_count ?? result.stars.length,
+    result.photometry_count ?? result.stars.filter((star) => star.has_photometry).length,
     result.objects?.length ?? 0,
   );
 }
@@ -159,7 +159,7 @@ export function useStackIdentification(
     if (!targetId || !stackPath) return;
     try {
       const reply = await startStackIdentification(targetId, stackPath);
-      setJobId(reply.jobId);
+      setJobId(reply.job_id);
       await queryClient.invalidateQueries({ queryKey: ['stackIdentification', targetId, stackPath] });
     } catch (failure) {
       reportError(failure instanceof Error ? failure : new Error(String(failure)), 'backend');

@@ -15,12 +15,12 @@ path and the arguments to the backend (the ``library:call`` method), which
 runs that method on its own `Astrometrics` or `Wayfinder`. The backend
 refuses a path that is not a public library call (`backend.library_paths`).
 
-What a script gets back is plain data, not the library's result models: a
-model becomes a dictionary, a NumPy array a list. A call that may run long
-(every pipeline under ``processing``) returns
-``{"status", "jobId", "result"}``; follow a running one with
-`AstrometricsApp.wait_for_job`. Arguments can be plain values, library models
-(sent as JSON), paths and NumPy values.
+A script gives a call the same arguments as the library itself takes, and gets
+the same kind of result. The answer comes as JSON and is built again as the
+type the library's method declares. A target or star is read again from the
+library, so its frames, light curve and spectra can be read as usual. A
+picture (a Matplotlib figure) cannot be sent: make it with the library
+itself. A call that runs long, such as a stack, returns when it is done.
 
 Help in an editor: ``dir()``, ``help()`` and `inspect.signature` show the real
 library's names, documentation and signatures. They are read from a local
@@ -28,7 +28,7 @@ library's names, documentation and signatures. They are read from a local
 built to make a call. A type checker sees only a generic object: there is no
 static completion, and a misspelled name is refused by the backend when the
 call is made. The module uses only the Python standard library until help
-is asked for.
+is asked for or a result is built.
 """
 
 import datetime
@@ -47,6 +47,11 @@ _PROXY_DOCUMENT = (
 )
 
 
+_SUBJECT_IDS = {"Target": "id", "StellarObject": "id", "JobSummary": "id", "Stack": "stacked_image"}
+"""The library's records that the backend looks up, and the field that names
+each."""
+
+
 def to_json_value(value: Any) -> Any:
     """Turn a call argument into data JSON can carry.
 
@@ -61,8 +66,10 @@ def to_json_value(value: Any) -> Any:
     data : `object`
         The same content as JSON-ready data. A model becomes a dictionary
         (its ``model_dump(mode="json")``), a sky position its
-        ``ra_deg`` and ``dec_deg``, an array or NumPy number its
-        ``tolist()``, a date its ISO text and a path its text.
+        ``ra_deg`` and ``dec_deg``, a number with a unit its ``value`` and
+        ``unit``, an array or NumPy number its ``tolist()``, a date its ISO
+        text and a path its text. A target, stack, star or job is sent as
+        its id, because the backend uses its own record of it.
 
     Raises
     ------
@@ -71,10 +78,15 @@ def to_json_value(value: Any) -> Any:
     """
     if value is None or isinstance(value, bool | int | float | str):
         return value
+    id_field = _SUBJECT_IDS.get(type(value).__name__)
+    if id_field is not None and hasattr(value, "model_dump"):
+        return {"subject": type(value).__name__, "id": getattr(value, id_field)}
     if hasattr(value, "model_dump"):
         return value.model_dump(mode="json")
     if hasattr(value, "icrs"):  # an astropy SkyCoord
         return {"ra_deg": float(value.icrs.ra.deg), "dec_deg": float(value.icrs.dec.deg)}
+    if hasattr(value, "unit") and hasattr(value, "to_value"):  # an astropy Quantity
+        return {"value": to_json_value(value.value), "unit": value.unit.to_string()}
     if hasattr(value, "tolist"):
         return value.tolist()
     if isinstance(value, datetime.date | datetime.time):
@@ -220,7 +232,7 @@ class LibraryProxy:
         Returns
         -------
         result : `object`
-            The method's result as plain data (see the module description).
+            The method's result, of the type the library declares.
 
         Raises
         ------
@@ -230,7 +242,47 @@ class LibraryProxy:
         """
         if not self._path:
             raise TypeError(f"app.{self._library} is not callable; call one of its methods.")
-        return self._send(self._library, self._path, to_json_value(list(args)), to_json_value(dict(kwargs)))
+        answer = self._send(self._library, self._path, to_json_value(list(args)), to_json_value(dict(kwargs)))
+        return self._as_library_result(answer)
+
+    def _as_library_result(self, answer: Any) -> Any:
+        """Build the library's result again from the plain data of an answer.
+
+        Parameters
+        ----------
+        answer : `object`
+            The data.
+
+        Returns
+        -------
+        result : `object`
+            The result, as the type the library's method declares. The data
+            as it is when the method or its type cannot be found here.
+        """
+        if answer is None or isinstance(answer, bool | int | float):
+            return answer
+        method = self._real()
+        if method is None:
+            return answer
+        import typing
+
+        from pydantic import TypeAdapter
+        from pydantic.errors import PydanticSchemaGenerationError
+
+        from astrometricslib import StellarObject, Target
+
+        try:
+            result = TypeAdapter(typing.get_type_hints(method)["return"]).validate_python(answer)
+        except PydanticSchemaGenerationError:
+            return answer
+        library = self._objects.root()
+        library = getattr(library, "astrometrics", library)
+        # These two read their frames, light curve and spectra when asked.
+        if isinstance(result, Target):
+            return library.targets.get(result.id) or result
+        if isinstance(result, StellarObject):
+            return library.stars.get(result.id) or result
+        return result
 
     def _real(self) -> Any:
         """Find the real library object or method this path names.

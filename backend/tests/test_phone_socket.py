@@ -90,7 +90,7 @@ def desktop(initialized_container: Container, monkeypatch: pytest.MonkeyPatch) -
     telescope.manual_move.side_effect = record("move")
     telescope.abort_motion.side_effect = record("abort")
     telescope.park_telescope.side_effect = record("park")
-    telescope.get_recent_status.return_value = {"trackingStatus": "Tracking", "unaskedStop": None}
+    telescope.get_recent_status.return_value = {"tracking_status": "Tracking", "unasked_stop": None}
     alignment.start_alignment.side_effect = record("align")
     alignment.cancel_alignment.side_effect = record("align_stop")
     socket_manager = SocketManager()
@@ -284,7 +284,7 @@ def test_a_phone_gets_all_events_but_the_desktops(desktop: SimpleNamespace, key:
     with _client() as client, client.websocket_connect("/ws/events", headers=_bearer(key)) as connection:
         first = json.loads(connection.receive_text())
         assert first["action"] == "system_state_update"
-        assert "unaskedStop" in first["payload"]["telescope"]
+        assert "unasked_stop" in first["payload"]["telescope"]
         connection.send_text("ping")
         for action in ("log", "capture-window", "navigate-mode", "library:changed"):
             client.portal.call(desktop.socket_manager.dispatch_ui_event, action, {"domain": "jobs"})
@@ -316,8 +316,8 @@ def test_events_about_different_things_are_all_kept(desktop: SimpleNamespace) ->
     async def send() -> None:
         """Send events that nobody takes."""
         for action, payload in (
-            ("quality:measured", {"targetId": "M 27"}),
-            ("quality:measured", {"targetId": "M 57"}),
+            ("quality:measured", {"target_id": "M 27"}),
+            ("quality:measured", {"target_id": "M 57"}),
             ("handoff", {"number": 1}),
             ("handoff", {"number": 2}),
             ("library:changed", {"domain": "stars", "reason": "a"}),
@@ -328,8 +328,8 @@ def test_events_about_different_things_are_all_kept(desktop: SimpleNamespace) ->
 
     asyncio.run(send())
     assert [json.loads(text)["payload"] for text in outbox.pending.values()] == [
-        {"targetId": "M 27"},
-        {"targetId": "M 57"},
+        {"target_id": "M 27"},
+        {"target_id": "M 57"},
         {"number": 2},
         {"domain": "stars", "reason": "c"},
         {"domain": "targets", "reason": "b"},
@@ -340,7 +340,7 @@ def test_a_method_answers_as_the_desktop_does(rpc: object) -> None:
     """The reply has the desktop socket's shape; ``ping`` is ignored."""
     rpc.send_text("ping")
     reply = _ask(rpc, 1, "telescope:status")
-    assert reply["result"] == {"trackingStatus": "Tracking", "unaskedStop": None}
+    assert reply["result"] == {"tracking_status": "Tracking", "unasked_stop": None}
 
 
 @pytest.mark.parametrize("method", sorted(PHONE_CLOSED_METHODS))

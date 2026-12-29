@@ -16,7 +16,7 @@ vi.mock('../../common/services/backendApi', () => ({
 }));
 
 vi.mock('../../common/context/AstrometricsContext', () => ({
-    useAstrometrics: () => ({ telescope: { connectionStatus: 'Disconnected' } }),
+    useAstrometrics: () => ({ telescope: { connection_status: 'Disconnected' } }),
 }));
 
 import { IndiStatusPanel } from '../IndiStatusPanel';
@@ -117,8 +117,8 @@ describe('IndiStatusPanel', () => {
     it('shows the last recorded night, with its date, until tonight has a number', async () => {
         const tonight = observingNightId(new Date());
         const nights = [
-            { night: tonight, guiding_rms_arcsec: 9, guidingRmsTotal: 9 }, { night: '2026-09-30', guiding_rms_arcsec: null, guidingRmsTotal: null, time_lost_s: null },
-            { night: '2026-09-24', guiding_rms_arcsec: 1.24, guidingRmsTotal: 1.24 }, { night: '2026-09-21', guiding_rms_arcsec: 0.5, guidingRmsTotal: 0.5 },
+            { night: tonight, guiding_rms_arcsec: 9, guiding_rms_total: 9 }, { night: '2026-09-30', guiding_rms_arcsec: null, guiding_rms_total: null, time_lost_s: null },
+            { night: '2026-09-24', guiding_rms_arcsec: 1.24, guiding_rms_total: 1.24 }, { night: '2026-09-21', guiding_rms_arcsec: 0.5, guiding_rms_total: 0.5 },
         ] as unknown as NightPerformance[];
         let tonightNumbers: object | null = null;
         callBackendMock.mockImplementation(async (method: string) => {
@@ -130,7 +130,7 @@ describe('IndiStatusPanel', () => {
         expect(await screen.findByText('Last recorded night: 2026-09-24')).toBeTruthy();
         expect(screen.getByText('1.24″')).toBeTruthy();
         cleanup();
-        tonightNumbers = { guiding_rms_arcsec: 0.6, guidingRmsTotal: 0.6 };
+        tonightNumbers = { guiding_rms_arcsec: 0.6, guiding_rms_total: 0.6 };
         draw(false, nights);
         expect(await screen.findByText('0.60″')).toBeTruthy();
         expect(screen.queryByText(/Last recorded night/)).toBeNull();
@@ -139,7 +139,7 @@ describe('IndiStatusPanel', () => {
     it('shows the performance of the night, marked against the limits of the equipment', async () => {
         callBackendMock.mockImplementation(async (method: string) => {
             if (method === 'telescope:indi_devices') return ['Mount'];
-            if (method === 'performance:get') return { guidingRmsTotal: 1.236, guidingLevel: 'high', guiding_lost_fraction: 0.006, tracking_drift_arcsec_per_min: 0.01, focus_change_c: 3, time_lost_s: 18929, polar_alignment_error_arcmin: null };
+            if (method === 'performance:get') return { guiding_rms_total: 1.236, guiding_level: 'high', guiding_lost_fraction: 0.006, tracking_drift_arcsec_per_min: 0.01, focus_change_c: 3, time_lost_s: 18929, polar_alignment_error_arcmin: null };
             if (method === 'performance:get_limits') return { guiding_lost_fraction: 0.094 };
             return {};
         });

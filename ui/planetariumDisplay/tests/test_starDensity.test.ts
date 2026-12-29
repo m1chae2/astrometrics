@@ -17,7 +17,7 @@ import type { DrawableStar } from '../layers/StarOverlay';
  */
 function stars(count: number): DrawableStar[] {
   return Array.from({ length: count }, (_, index) => ({
-    source: { id: `star ${index}`, ra: 1, dec: 1, name: '', type: 'star', magnitude: 1 + index / 100, hasCatalogMagnitude: true, hasSpectra: false, hasPhotometry: false },
+    source: { id: `star ${index}`, ra: 1, dec: 1, name: '', type: 'star', magnitude: 1 + index / 100, has_catalog_magnitude: true, has_spectra: false, has_photometry: false },
     x: 10,
     y: 10,
   }));
@@ -58,14 +58,14 @@ describe('star density rule', () => {
     const count = MAX_STARS_PER_MEGAPIXEL + 100;
     expect(1 + MAX_STARS_PER_MEGAPIXEL / 100).toBeGreaterThan(CATALOG_STAR_DEFAULT_MAGNITUDE);
     const catalogStar: DrawableStar = {
-      source: { id: 'hip', ra: 1, dec: 1, name: '', type: 'star', catalogSource: 'hipparcos', hasSpectra: false, hasPhotometry: false },
+      source: { id: 'hip', ra: 1, dec: 1, name: '', type: 'star', catalog_source: 'hipparcos', has_spectra: false, has_photometry: false },
       x: 10, y: 10,
     };
     const ownStar: DrawableStar = {
-      source: { id: 'own', ra: 1, dec: 1, name: '', type: 'star', hasSpectra: false, hasPhotometry: false },
+      source: { id: 'own', ra: 1, dec: 1, name: '', type: 'star', has_spectra: false, has_photometry: false },
       x: 10, y: 10,
     };
-    const catalogStars = stars(count).map((star) => ({ ...star, source: { ...star.source, catalogSource: 'hipparcos' as const } }));
+    const catalogStars = stars(count).map((star) => ({ ...star, source: { ...star.source, catalog_source: 'hipparcos' as const } }));
     const drawn = limitStarDensity([...catalogStars, catalogStar, ownStar], 1000, 1000);
     expect(drawn.some((star) => star.source.id === 'hip')).toBe(true);
     expect(drawn.some((star) => star.source.id === 'own')).toBe(true);

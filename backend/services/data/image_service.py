@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib.drivers import resolve_mounted_path
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError, ProcessingError
+from backend.rpc_answers import FoundStarsAnswer, MappedPosition, StarProfileAnswer
 from backend.services.data.delete_answer import DeleteAnswer, delete_answer
 from backend.services.data.image_paths import (
     COLOR_PICTURE_FILE_ENDING,
@@ -163,20 +164,20 @@ class ViewerImage(BaseModel):
     path : `str` or `None`
         The file that was drawn.
     stretch_parameters : `dict` [`str`, `float`] or `None`
-        The automatic stretch the picture was drawn with (``blackPoint``,
-        ``whitePoint``, ``midtones``), or `None` when it was drawn without
+        The automatic stretch the picture was drawn with (``black_point``,
+        ``white_point``, ``midtones``), or `None` when it was drawn without
         one.
     """
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(extra="forbid")
 
-    id: str = Field(default="", alias="id")
-    min: float = Field(alias="min")
-    max: float = Field(alias="max")
-    image_data: str = Field(alias="imageData")
-    headers: list[dict[str, str]] = Field(default_factory=list, alias="headers")
-    path: str | None = Field(default=None, alias="path")
-    stretch_parameters: dict[str, float] | None = Field(default=None, alias="stretchParameters")
+    id: str
+    min: float
+    max: float
+    image_data: str
+    headers: list[dict[str, str]] = Field(default_factory=list)
+    path: str | None
+    stretch_parameters: dict[str, float] | None = Field(default=None)
 
 
 class TargetPicture(BaseModel):
@@ -210,23 +211,23 @@ class TargetPicture(BaseModel):
         has no ``DATE``. The list is sorted by this.
     """
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(extra="forbid")
 
-    path: str = Field(alias="path")
-    kind: str = Field(alias="kind")
-    configuration_key: str = Field(alias="configurationKey")
-    camera: str = Field(default="", alias="camera")
-    focal_length_mm: float | None = Field(default=None, alias="focalLengthMm")
-    stack_path: str = Field(alias="stackPath")
-    is_default_configuration: bool = Field(default=False, alias="isDefaultConfiguration")
-    modified_time: float = Field(alias="modifiedTime")
-    made_time: float = Field(alias="madeTime")
+    path: str
+    kind: str
+    configuration_key: str
+    camera: str = Field(default="")
+    focal_length_mm: float | None = Field(default=None)
+    stack_path: str
+    is_default_configuration: bool = Field(default=False)
+    modified_time: float
+    made_time: float
 
 
 def _viewer_payload(picture: Any | None, image_id: str) -> dict[str, Any] | None:
     """Shape a rendered picture the way the app's viewer reads it.
 
-    The viewer reads the picture as ``imageData``; the last-image panel
+    The viewer reads the picture as ``image_data``; the last-image panel
     reads it as ``image_data``. Both keys are sent.
 
     Parameters
@@ -264,9 +265,9 @@ def _viewer_payload(picture: Any | None, image_id: str) -> dict[str, Any] | None
         image_data=f"data:{picture.media_type};base64,{encoded}",
         headers=headers,
         path=picture.path,
-        stretch_parameters=None if stretch is None else stretch.model_dump(by_alias=True),
-    ).model_dump(by_alias=True)
-    payload["image_data"] = payload["imageData"]
+        stretch_parameters=None if stretch is None else stretch.model_dump(),
+    ).model_dump()
+    payload["image_data"] = payload["image_data"]
     return payload
 
 
@@ -300,7 +301,7 @@ class ImageService:
 
     def get_light_frame_data_by_id(
         self, target_id: str, gain: float | None, exposure_s: float, index: int = 0, stretch: bool = True
-    ) -> dict[str, Any] | None:
+    ) -> ViewerImage:
         """Draw one of a target's frames, chosen by gain, exposure and order.
 
         Parameters
@@ -387,7 +388,7 @@ class ImageService:
             )
         return matches[max(0, min(index, len(matches) - 1))].path
 
-    def list_pictures(self, target_id: str) -> list[dict[str, Any]]:
+    def list_pictures(self, target_id: str) -> list[TargetPicture]:
         """List every stretched FITS picture of a target, newest made first.
 
         A target can have several stacks for each camera and telescope
@@ -405,13 +406,13 @@ class ImageService:
         -------
         pictures : `list` [`dict`]
             One entry per picture that exists on disk: ``path``, ``kind``
-            (``"black and white"`` or ``"color"``), ``configurationKey``,
-            ``camera``, ``focalLengthMm`` (`None` when not known),
-            ``stackPath``, ``isDefaultConfiguration`` (the stack was made
-            with the default observatory configuration), ``modifiedTime``
+            (``"black and white"`` or ``"color"``), ``configuration_key``,
+            ``camera``, ``focal_length_mm`` (`None` when not known),
+            ``stack_path``, ``is_default_configuration`` (the stack was made
+            with the default observatory configuration), ``modified_time``
             (the file's modification time, seconds since the epoch) and
-            ``madeTime`` (the header ``DATE``, or the file time when there is
-            none). Newest first by ``madeTime``.
+            ``made_time`` (the header ``DATE``, or the file time when there is
+            none). Newest first by ``made_time``.
 
         Notes
         -----
@@ -438,7 +439,7 @@ class ImageService:
                     )
                 )
         entries.sort(key=lambda entry: entry.made_time, reverse=True)
-        return [entry.model_dump(by_alias=True) for entry in entries]
+        return [entry.model_dump() for entry in entries]
 
     def _resolve(self, path: str) -> str:
         """Give the real path of an image the app sent, in the allowed folders.
@@ -460,7 +461,7 @@ class ImageService:
         """
         return resolve_allowed_image(path, self.target_service.config)
 
-    def map_position(self, from_path: str, x: float, y: float, to_path: str) -> dict[str, Any]:
+    def map_position(self, from_path: str, x: float, y: float, to_path: str) -> MappedPosition:
         """Find where a pixel of one image is on another image.
 
         The viewer uses this to follow a measured star when the image on
@@ -509,7 +510,7 @@ class ImageService:
         cut_angle_deg: float = 0.0,
         cut_half_length_px: float | None = None,
         search_radius_px: float | None = None,
-    ) -> dict[str, Any]:
+    ) -> StarProfileAnswer:
         """Measure the profile of the star at a clicked position.
 
         Parameters
@@ -552,7 +553,7 @@ class ImageService:
         )
         return result.model_dump()
 
-    def measure_detections(self, path: str) -> dict[str, Any]:
+    def measure_detections(self, path: str) -> FoundStarsAnswer:
         """List the stars the astrometry run's star finder detects in an image.
 
         The viewer's Detections overlay draws one marker for each. The result
@@ -661,7 +662,7 @@ class ImageService:
         frames = [frame for frame in every if os.path.normpath(frame.path) in wanted]
         return delete_answer(frames_api.delete(frames, token=token))
 
-    def get_last_image(self, stretch: bool = True) -> dict[str, Any] | None:
+    def get_last_image(self, stretch: bool = True) -> ViewerImage | None:
         """Find the most recently created FITS file and draw it.
 
         Parameters
@@ -709,7 +710,7 @@ class ImageService:
         path = newest_capture_path(self._astrometrics.config)
         return None if path is None else image_quality(self._astrometrics, path)
 
-    def convert_fits(self, path: str, maxdim: int = 2000, stretch: bool = True) -> dict[str, Any] | None:
+    def convert_fits(self, path: str, maxdim: int = 2000, stretch: bool = True) -> ViewerImage:
         """Draw a FITS file, named by its path, for the viewer.
 
         Parameters

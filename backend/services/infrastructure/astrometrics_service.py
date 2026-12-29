@@ -48,13 +48,13 @@ class AstrometricsService:
                 "dec": "+00 00 00",
                 "altitude": "0.0",
                 "azimuth": "0.0",
-                "trackingStatus": "Idle",
-                "connectionStatus": "Disconnected",
+                "tracking_status": "Idle",
+                "connection_status": "Disconnected",
                 "temperature": "0.0",
                 "humidity": "0.0",
                 "filter": None,
-                "focuserPosition": 0,
-                "unaskedStop": None,
+                "focuser_position": 0,
+                "unasked_stop": None,
             },
             "processing": [],
             "health": {
@@ -63,7 +63,7 @@ class AstrometricsService:
             },
             # Whether another program holds the library claim, so this
             # backend can only read (see `library_claim`).
-            "library": {"readOnly": False, "holderProcessId": None, "holderCommand": ""},
+            "library": {"read_only": False, "holder_process_id": None, "holder_command": ""},
             # What the user must act on now (see `SystemAlert`). None until
             # the telescope was read: the apps then change nothing.
             "alerts": None,
@@ -152,7 +152,7 @@ class AstrometricsService:
         Parameters
         ----------
         status : `dict`
-            ``readOnly``, ``holderProcessId`` and ``holderCommand``, as
+            ``read_only``, ``holder_process_id`` and ``holder_command``, as
             `LibraryClaim.status` gives them.
         """
         with self._lock:

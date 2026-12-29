@@ -170,7 +170,7 @@ class GuidingLossWatch:
         Parameters
         ----------
         status : `dict`
-            ``cameraStatus``, ``trackingStatus`` and ``guidingHistory``, as
+            ``camera_status``, ``tracking_status`` and ``guiding_history``, as
             `TelescopeService.get_status` gives them.
         step : `str`, optional
             What a running session does, such as ``"aligning"``. Its short
@@ -181,9 +181,9 @@ class GuidingLossWatch:
         now = self._clock()
         since_seen = 0.0 if self._seen is None else now - self._seen
         self._seen = now
-        reading = _newest_reading(status.get("guidingHistory"))
-        guider = status.get("guidingState")
-        if status.get("trackingStatus") == "Parked":
+        reading = _newest_reading(status.get("guiding_history"))
+        guider = status.get("guiding_state")
+        if status.get("tracking_status") == "Parked":
             self._parked_reading = max(self._parked_reading, reading or 0.0)
             self._was_guiding = False
             self._ran_away = False
@@ -213,7 +213,7 @@ class GuidingLossWatch:
             if self._run_start is not None:
                 self._run_start += since_seen
                 self._last_picture = now
-        elif not is_other_step and _TAKING_A_PICTURE.search(str(status.get("cameraStatus") or "")):
+        elif not is_other_step and _TAKING_A_PICTURE.search(str(status.get("camera_status") or "")):
             if self._run_start is None:
                 self._run_start = now
             self._last_picture = now
@@ -263,9 +263,9 @@ class GuidingLossWatch:
         reading : `float` or `None`
             The time of the newest guide reading.
         """
-        if status.get("trackingStatus") == "Parked":
+        if status.get("tracking_status") == "Parked":
             return
-        guider = status.get("guidingState")
+        guider = status.get("guiding_state")
         if guider in ("guiding", "settling"):
             # The guider settled again.
             self._settles_passed = False
@@ -313,7 +313,7 @@ class GuidingLossWatch:
         good : `bool`
             `False` also while there are too few readings to tell.
         """
-        usual = _usual_error(status.get("guidingHistory"), now - FAR_OFF_SECONDS)
+        usual = _usual_error(status.get("guiding_history"), now - FAR_OFF_SECONDS)
         return usual is not None and self._limit_arcsec is not None and usual[0] <= self._limit_arcsec
 
     def _far_off_since(self, status: dict[str, Any], now: float) -> float | None:
@@ -325,7 +325,7 @@ class GuidingLossWatch:
             The first reading of the time judged, or `None` when guiding is
             good enough or cannot be judged.
         """
-        usual = _usual_error(status.get("guidingHistory"), now - FAR_OFF_SECONDS)
+        usual = _usual_error(status.get("guiding_history"), now - FAR_OFF_SECONDS)
         if usual is None or self._limit is None:
             return None
         self._refresh_limit(now)

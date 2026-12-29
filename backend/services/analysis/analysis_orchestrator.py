@@ -8,7 +8,7 @@ import threading
 from collections.abc import Callable
 from datetime import datetime
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
 
 from astropy.io import fits
 
@@ -20,6 +20,13 @@ from astrometricslib.exceptions import (
     NotFoundError,
 )
 from astrometricslib.jobs import RunAbandonedError, RunAbandonment, bind_abandonment
+from backend.rpc_answers import (
+    AnalysisResult,
+    AnalysisStart,
+    CancelAnalysisResult,
+    NamingStart,
+    StackIdentificationState,
+)
 from backend.services.data.stack_kinds import (
     default_configuration_id,
     find_stack,
@@ -346,16 +353,16 @@ def _label_payload(
         ``stars`` in the overlay layout (placed on the picture: moved by its
         crop corner; a star outside the picture is left out), each with
         ``id``, ``name``, ``x``, ``y``,
-        ``referenceWidth``, ``referenceHeight``, ``libraryId``,
-        ``matchKind``, ``isCatalogIdentified``, ``hasPhotometry`` and
-        ``hasSpectroscopy``; ``namedCount``, ``photometryCount`` and
-        ``spectroscopyCount``; ``objects``, the field
+        ``reference_width``, ``reference_height``, ``library_id``,
+        ``match_kind``, ``is_catalog_identified``, ``has_photometry`` and
+        ``has_spectroscopy``; ``named_count``, ``photometry_count`` and
+        ``spectroscopy_count``; ``objects``, the field
         objects moved by the same corner (only ``x`` and ``y`` change; a
         crop leaves the axes and the angle alone), each with ``name``,
-        ``simbadId``, ``kind``, ``x``, ``y``, ``majorAxisPx``,
-        ``minorAxisPx``, ``angleDeg``, ``raDeg``, ``decDeg``,
-        ``majorAxisArcmin``, ``minorAxisArcmin``, ``shapeAssumed``,
-        ``members``, ``referenceWidth`` and ``referenceHeight``. It is
+        ``simbad_id``, ``kind``, ``x``, ``y``, ``major_axis_px``,
+        ``minor_axis_px``, ``angle_deg``, ``ra_deg``, ``dec_deg``,
+        ``major_axis_arcmin``, ``minor_axis_arcmin``, ``shape_assumed``,
+        ``members``, ``reference_width`` and ``reference_height``. It is
         empty for a stack made before objects were kept.
     """
     offset_x, offset_y, width, height = place
@@ -378,40 +385,40 @@ def _label_payload(
             "name": record_name or spectrum_name or label.name,
             "x": label.x - offset_x,
             "y": label.y - offset_y,
-            "referenceWidth": width,
-            "referenceHeight": height,
-            "libraryId": label.star_id,
-            "matchKind": "matched",
-            "isCatalogIdentified": True,
-            "hasPhotometry": record_name is not None,
-            "hasSpectroscopy": spectrum_name is not None,
+            "reference_width": width,
+            "reference_height": height,
+            "library_id": label.star_id,
+            "match_kind": "matched",
+            "is_catalog_identified": True,
+            "has_photometry": record_name is not None,
+            "has_spectroscopy": spectrum_name is not None,
         })
     objects = [
         {
             "name": seen.name,
-            "simbadId": seen.simbad_id,
+            "simbad_id": seen.simbad_id,
             "kind": seen.category,
             "x": seen.x - offset_x,
             "y": seen.y - offset_y,
-            "majorAxisPx": seen.major_axis_px,
-            "minorAxisPx": seen.minor_axis_px,
-            "angleDeg": seen.angle_deg,
-            "raDeg": seen.ra_deg,
-            "decDeg": seen.dec_deg,
-            "majorAxisArcmin": seen.major_axis_arcmin,
-            "minorAxisArcmin": seen.minor_axis_arcmin,
-            "shapeAssumed": seen.shape_assumed,
+            "major_axis_px": seen.major_axis_px,
+            "minor_axis_px": seen.minor_axis_px,
+            "angle_deg": seen.angle_deg,
+            "ra_deg": seen.ra_deg,
+            "dec_deg": seen.dec_deg,
+            "major_axis_arcmin": seen.major_axis_arcmin,
+            "minor_axis_arcmin": seen.minor_axis_arcmin,
+            "shape_assumed": seen.shape_assumed,
             "members": list(seen.members),
-            "referenceWidth": width,
-            "referenceHeight": height,
+            "reference_width": width,
+            "reference_height": height,
         }
         for seen in field_objects
     ]
     return {
         "stars": stars,
-        "namedCount": len(stars),
-        "photometryCount": sum(1 for star in stars if star["hasPhotometry"]),
-        "spectroscopyCount": sum(1 for star in stars if star["hasSpectroscopy"]),
+        "named_count": len(stars),
+        "photometry_count": sum(1 for star in stars if star["has_photometry"]),
+        "spectroscopy_count": sum(1 for star in stars if star["has_spectroscopy"]),
         "objects": objects,
     }
 
@@ -464,6 +471,13 @@ def skipped_stage_text(stage: str, reason: str) -> str:
     if short_reason and len(short_reason) <= MAXIMUM_SKIP_REASON_LENGTH:
         return f"{stage_display_name(stage)} (skipped: {short_reason})"
     return f"{stage_display_name(stage)} (skipped)"
+
+
+class _RunChoice(TypedDict):
+    """What a run was asked to do, for its answer."""
+
+    stages: list[str] | None
+    configuration: NotRequired[str]
 
 
 class AnalysisOrchestrator(BaseBackgroundService):
@@ -548,7 +562,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         focal_length_mm: float | None = None,
         force: bool = False,
         stack_path: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> AnalysisStart:
         """Start a background analysis job.
 
         Parameters
@@ -588,8 +602,8 @@ class AnalysisOrchestrator(BaseBackgroundService):
         Returns
         -------
         result : `dict`
-            ``status`` (``"started"`` or ``"already_running"``), ``jobId``,
-            ``logFile``, ``stages`` (the stages chosen, or `None` when the
+            ``status`` (``"started"`` or ``"already_running"``), ``job_id``,
+            ``log_file``, ``stages`` (the stages chosen, or `None` when the
             sent files choose) and, when a camera or optic was given,
             ``configuration`` (the chosen stack's key, such as
             ``ZWO ASI 533MM Pro@405mm``).
@@ -653,7 +667,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         log_dir = self._config_service.get_logs_path()
         log_file = str(log_dir / f"analysis_{safe_target}_{timestamp}.log")
-        extra: dict[str, Any] = {"stages": chosen_stages}
+        extra: _RunChoice = {"stages": chosen_stages}
         if configuration_record is not None:
             extra["configuration"] = stack_setup(
                 configuration_record, known_configurations(self.astrometrics)
@@ -665,8 +679,8 @@ class AnalysisOrchestrator(BaseBackgroundService):
                     if job.log_file_path and f"analysis_{safe_target}" in job.log_file_path:
                         return {
                             "status": "already_running",
-                            "jobId": job.id,
-                            "logFile": job.log_file_path,
+                            "job_id": job.id,
+                            "log_file": job.log_file_path,
                             **extra,
                         }
 
@@ -683,7 +697,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
                 log_file_path=log_file,
             )
 
-        return {"status": "started", "jobId": job_id, "logFile": log_file, **extra}
+        return {"status": "started", "job_id": job_id, "log_file": log_file, **extra}
 
     @staticmethod
     def _stack_named(astrometrics: Any, target: Any, stack_path: str) -> tuple[Any, bool]:
@@ -845,7 +859,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
                     details={"target_id": target_id, "stage": stage},
                 )
 
-    def get_analysis_results(self, target_id: str, filter_name: str | None = None) -> dict[str, Any] | None:
+    def get_analysis_results(self, target_id: str, filter_name: str | None = None) -> AnalysisResult | None:
         """Get the results of the analysis job if complete.
 
         Returns
@@ -853,7 +867,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         result : `dict` or `None`
             The job result/status dict, or `None` if no analysis
             job exists for the target. A job that failed is reported
-            as ``{"status": "failed", "jobId": ..., "error": ...}``,
+            as ``{"status": "failed", "job_id": ..., "error": ...}``,
             where ``error`` is the job's error message. The call itself
             still succeeds, because the job's state is the answer.
         """
@@ -875,7 +889,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
                         if not future.done():
                             return {
                                 "status": "started",
-                                "jobId": job.id,
+                                "job_id": job.id,
                                 "progress": self._jobs[job.id].get("progress", {"current": 0, "total": 0}),
                             }
 
@@ -889,7 +903,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
                             # was logged with a traceback when it happened,
                             # so here it is only recorded in the reply.
                             logger.debug("Analysis job %s failed.", job.id, exc_info=True)
-                            return {"status": "failed", "jobId": job.id, "error": str(e)}
+                            return {"status": "failed", "job_id": job.id, "error": str(e)}
 
                 # Not tracked in this process's memory (e.g. no Future was
                 # ever submitted here) -- fall back to the DB-recorded
@@ -902,15 +916,15 @@ class AnalysisOrchestrator(BaseBackgroundService):
                     stored_result = (job.output_metrics or {}).get("result")
                     if isinstance(stored_result, dict):
                         return stored_result
-                    return {"status": "finished", "jobId": job.id}
+                    return {"status": "finished", "job_id": job.id}
                 elif job.status == "failed":
-                    return {"status": "failed", "jobId": job.id, "error": job.message}
+                    return {"status": "failed", "job_id": job.id, "error": job.message}
                 elif job.status in ("started", "running"):
-                    return {"status": "started", "jobId": job.id}
+                    return {"status": "started", "job_id": job.id}
 
         return None
 
-    def cancel_analysis(self, target_id: str, filter_name: str | None = None) -> dict[str, Any]:
+    def cancel_analysis(self, target_id: str, filter_name: str | None = None) -> CancelAnalysisResult:
         """Cancel an active analysis job, or say why it cannot be cancelled.
 
         Returns
@@ -949,7 +963,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
             "reason": "There is no active analysis job for this target.",
         }
 
-    def identify_stack(self, target_id: str, stack_path: str, force: bool = False) -> dict[str, Any]:
+    def identify_stack(self, target_id: str, stack_path: str, force: bool = False) -> NamingStart:
         """Start the astrometry run on a target's stack, as a job.
 
         The run solves the stack and names its stars as its last step
@@ -971,7 +985,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         Returns
         -------
         result : `dict`
-            ``status`` (``started`` or ``already_running``) and ``jobId``.
+            ``status`` (``started`` or ``already_running``) and ``job_id``.
 
         Raises
         ------
@@ -999,7 +1013,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
                 ]
                 for job in active:
                     if is_identification_job(job):
-                        return {"status": "already_running", "jobId": job.id}
+                        return {"status": "already_running", "job_id": job.id}
             stop = RunAbandonment()
             job_id = self._submit_job(
                 target_id,
@@ -1011,7 +1025,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
                 log_file_path=log_file,
             )
             self._identification_stops[job_id] = stop
-        return {"status": "started", "jobId": job_id}
+        return {"status": "started", "job_id": job_id}
 
     def _astrometry_job_running(self, target_id: str) -> bool:
         """Say whether an analysis job is running astrometry for a target.
@@ -1097,7 +1111,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
 
     def get_stack_identification(
         self, target_id: str, stack_path: str, on_stack: bool = False
-    ) -> dict[str, Any]:
+    ) -> StackIdentificationState:
         """Read the star names of a stack, and whether a job is making them.
 
         The names are the ``field_stars`` of the target's stack entry for the
@@ -1121,19 +1135,19 @@ class AnalysisOrchestrator(BaseBackgroundService):
         -------
         result : `dict`
             ``running`` (a job is naming the stars, or an analysis is running
-            astrometry), ``jobId``, ``progress`` (0 to 1) and ``message`` of
+            astrometry), ``job_id``, ``progress`` (0 to 1) and ``message`` of
             the naming job, ``error`` of the last failed naming job, and
             ``identification``: `None` when the target or its entry for the
             stack is unknown, else ``stars`` (``id``, ``name``, ``x``, ``y``,
-            ``referenceWidth``, ``referenceHeight``, ``libraryId``,
-            ``matchKind``, ``isCatalogIdentified``, ``hasPhotometry``,
-            ``hasSpectroscopy``), ``namedCount``, ``photometryCount``,
-            ``spectroscopyCount`` and ``noPlateSolution``.
+            ``reference_width``, ``reference_height``, ``library_id``,
+            ``match_kind``, ``is_catalog_identified``, ``has_photometry``,
+            ``has_spectroscopy``), ``named_count``, ``photometry_count``,
+            ``spectroscopy_count`` and ``no_plate_solution``.
         """
         checked = self._checked_stack_path(stack_path)
         answer: dict[str, Any] = {
             "running": False,
-            "jobId": None,
+            "job_id": None,
             "progress": None,
             "message": None,
             "error": None,
@@ -1146,7 +1160,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
             ]
             if jobs:
                 latest = jobs[0]
-                answer["jobId"] = latest.id
+                answer["job_id"] = latest.id
                 if latest.status in ("started", "running"):
                     answer["running"] = True
                     total = latest.progress_total or 100
@@ -1206,11 +1220,11 @@ class AnalysisOrchestrator(BaseBackgroundService):
             if shape is not None:
                 seen = shape.draw_on(seen, entry.wcs)
             payload = _label_payload(labels, place, index, seen, spectra_index)
-            payload["noPlateSolution"] = False
+            payload["no_plate_solution"] = False
             return payload
         reason = self._last_naming_reasons.get((target_id, os.path.realpath(stack_path)), "")
         payload = _label_payload([], (0, 0, 0, 0), None)
-        payload["noPlateSolution"] = reason == NO_PLATE_SOLUTION or entry.wcs is None
+        payload["no_plate_solution"] = reason == NO_PLATE_SOLUTION or entry.wcs is None
         return payload
 
     def _checked_stack_path(self, stack_path: str) -> str:
@@ -1525,7 +1539,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         a checked astrometry runs before the stages that read its result.
         Photometry and spectroscopy never run astrometry: asked for alone
         without a current plate solution, the library skips them with the
-        reason ``needs astrometry: ...``, which lands in ``stagesSkipped``,
+        reason ``needs astrometry: ...``, which lands in ``stages_skipped``,
         the job's recorded steps (the Recent Jobs subtitle) and the job's
         warnings. Each stage uses the stack the client chose, else the newest
         stack of its kind. A stage whose stack the target lacks is skipped.
@@ -1551,7 +1565,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         -------
         result : `dict`
             ``status``, ``message`` (also saved as the job's message),
-            ``stagesRun`` and ``stagesSkipped`` (stage to reason).
+            ``stages_run`` and ``stages_skipped`` (stage to reason).
         """
         target = self._target_service.get_targets(target_id)
         if not target:
@@ -1614,10 +1628,10 @@ class AnalysisOrchestrator(BaseBackgroundService):
 
         return {
             "status": "finished",
-            "targetId": target_id,
+            "target_id": target_id,
             "message": message,
-            "stagesRun": list(outcome.stages_run),
-            "stagesSkipped": dict(outcome.stages_skipped),
+            "stages_run": list(outcome.stages_run),
+            "stages_skipped": dict(outcome.stages_skipped),
         }
 
     def _default_configuration_id(self) -> str | None:
@@ -1771,7 +1785,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         -------
         result : `dict`
             ``status`` (``"finished"`` or ``"skipped"``), with ``reason``
-            when skipped, else ``framesProcessed`` and ``rejectedFiles``.
+            when skipped, else ``frames_processed`` and ``rejected_files``.
         """
         log = logger or logging
         log.info("[%s] Running processing.photometry.run", target_id)
@@ -1819,10 +1833,10 @@ class AnalysisOrchestrator(BaseBackgroundService):
 
             return {
                 "status": "finished",
-                "framesProcessed": frames_processed,
+                "frames_processed": frames_processed,
                 # The file list marks these frames. Frames left out for other
                 # reasons are not marked.
-                "rejectedFiles": [
+                "rejected_files": [
                     frame["path"]
                     for frame in kept.get("frames_left_out", [])
                     if frame["reason"].startswith(_FRAME_OUTLIER_REASON)

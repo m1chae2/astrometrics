@@ -118,7 +118,7 @@ export const GuidingTrendsPlot: React.FC<GuidingStatusProps> = ({ history }) => 
     const [maxSamples, setMaxSamples] = useState<number>(50);
     const { isLive, nightId } = useObservatoryNight();
     // Calibrating, Settling or Lost, else null.
-    const stateWord = guidingStateWord(useOptionalAstrometrics()?.telescope?.guidingState);
+    const stateWord = guidingStateWord(useOptionalAstrometrics()?.telescope?.guiding_state);
 
     // With no live samples, fall back to the newest night that has guiding data.
     const noLiveSamples = history.length === 0;
@@ -182,13 +182,13 @@ export const GuidingTrendsPlot: React.FC<GuidingStatusProps> = ({ history }) => 
             datasets.push({
                 name: 'RMS RA',
                 color: '#ff9500',
-                values: line(s => s.rmsRa ?? (s as any).rms_ra ?? null),
+                values: line(s => s.rms_ra ?? (s as any).rms_ra ?? null),
                 timestamps
             });
             datasets.push({
                 name: 'RMS DEC',
                 color: '#af52de',
-                values: line(s => s.rmsDec ?? (s as any).rms_dec ?? null),
+                values: line(s => s.rms_dec ?? (s as any).rms_dec ?? null),
                 timestamps
             });
         }
@@ -197,13 +197,13 @@ export const GuidingTrendsPlot: React.FC<GuidingStatusProps> = ({ history }) => 
             datasets.push({
                 name: 'Corr RA (s)',
                 color: '#007aff',
-                values: line(s => shownRa(s.pulseRa ?? (s as any).pulse_ra ?? 0) / 1000),
+                values: line(s => shownRa(s.pulse_ra ?? (s as any).pulse_ra ?? 0) / 1000),
                 timestamps
             });
             datasets.push({
                 name: 'Corr DEC (s)',
                 color: '#5856d6',
-                values: line(s => (s.pulseDec ?? (s as any).pulse_dec ?? 0) / 1000),
+                values: line(s => (s.pulse_dec ?? (s as any).pulse_dec ?? 0) / 1000),
                 timestamps
             });
         }
@@ -217,9 +217,9 @@ export const GuidingTrendsPlot: React.FC<GuidingStatusProps> = ({ history }) => 
         for (const s of slicedHistory) {
             if (s.dra != null) maxVal = Math.max(maxVal, Math.abs(s.dra));
             if (s.ddec != null) maxVal = Math.max(maxVal, Math.abs(s.ddec));
-            const rRa = s.rmsRa ?? (s as any).rms_ra;
+            const rRa = s.rms_ra ?? (s as any).rms_ra;
             if (rRa != null) maxVal = Math.max(maxVal, Math.abs(rRa));
-            const rDec = s.rmsDec ?? (s as any).rms_dec;
+            const rDec = s.rms_dec ?? (s as any).rms_dec;
             if (rDec != null) maxVal = Math.max(maxVal, Math.abs(rDec));
         }
         const limit = Math.max(1.5, Math.min(5.0, Math.ceil(maxVal * 1.3 * 2) / 2));

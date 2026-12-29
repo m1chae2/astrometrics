@@ -37,7 +37,7 @@ describe('library:frames_updated', () => {
         act(() => sendAction('quality:measured', {}));
         expect(screen.getByTestId('key').textContent).toBe('0');
 
-        act(() => sendAction('library:frames_updated', { targetId: 'M 31', framesAdded: 2 }));
+        act(() => sendAction('library:frames_updated', { targetId: 'M 31', frames_added: 2 }));
         expect(screen.getByTestId('key').textContent).toBe('1');
     });
 });

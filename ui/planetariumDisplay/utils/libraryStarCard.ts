@@ -17,10 +17,10 @@ interface LibraryStarRow {
   ra?: number | null;
   dec?: number | null;
   magnitude?: number | null;
-  hasCatalogMagnitude?: boolean;
-  spectralType?: string;
-  hasSpectra?: boolean;
-  hasPhotometry?: boolean;
+  has_catalog_magnitude?: boolean;
+  spectral_type?: string;
+  has_spectra?: boolean;
+  has_photometry?: boolean;
 }
 
 /**
@@ -47,10 +47,10 @@ export async function completeStarFromLibrary(source: PlanetariumSource, signal?
       ra: typeof row.ra === 'number' ? row.ra : source.ra,
       dec: typeof row.dec === 'number' ? row.dec : source.dec,
       magnitude: row.magnitude ?? undefined,
-      hasCatalogMagnitude: row.hasCatalogMagnitude,
-      spectralType: row.spectralType || undefined,
-      hasSpectra: !!row.hasSpectra,
-      hasPhotometry: !!row.hasPhotometry,
+      has_catalog_magnitude: row.has_catalog_magnitude,
+      spectral_type: row.spectral_type || undefined,
+      has_spectra: !!row.has_spectra,
+      has_photometry: !!row.has_photometry,
       type: 'star',
     };
   } catch {
@@ -70,7 +70,7 @@ export async function completeStarFromLibrary(source: PlanetariumSource, signal?
 export async function readMeasuredSpectralType(starId: string, signal?: AbortSignal): Promise<string | undefined> {
   try {
     const star = await callBackend('astronomy:get', { star_id: starId }, { signal, silent: true });
-    const measured = star?.spectroscopy?.selfDeterminedSpectralType;
+    const measured = star?.spectroscopy?.self_determined_spectral_type;
     return measured && measured !== 'Unknown' ? measured : undefined;
   } catch {
     return undefined;
@@ -88,7 +88,7 @@ export async function readStarTargets(starId: string): Promise<string[] | undefi
   try {
     const star = await callBackend('astronomy:get', { star_id: starId }, { silent: true });
     if (!star) return [];
-    return Array.isArray(star.targetIds) ? star.targetIds : undefined;
+    return Array.isArray(star.target_ids) ? star.target_ids : undefined;
   } catch {
     return undefined;
   }

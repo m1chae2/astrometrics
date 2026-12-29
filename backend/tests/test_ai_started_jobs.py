@@ -103,16 +103,16 @@ def test_a_stack_chosen_by_frame_choice_is_the_stack_buttons_job(
 
     assert reply["status"] == "started"
     assert asked == {"kind": "imaging", "filter_name": "L", "first_file": "013"}
-    job = job_service.get_job(reply["jobId"])
+    job = job_service.get_job(reply["job_id"])
     assert (job.job_type, job.target_id, job.status) == ("stacking", "M 13", "started")
-    assert [active.id for active in job_service.get_active_jobs()] == [reply["jobId"]]
+    assert [active.id for active in job_service.get_active_jobs()] == [reply["job_id"]]
 
     release.set()
-    service._jobs[reply["jobId"]]["future"].result(timeout=5.0)
+    service._jobs[reply["job_id"]]["future"].result(timeout=5.0)
     assert seen["stack_options"] == {"force": True}
     assert [frame.path for frame in seen["frames"]] == ["/lights/L_013.fits", "/lights/L_014.fits"]
     assert "selection" not in seen
-    assert job_service.get_job(reply["jobId"]).status == "completed"
+    assert job_service.get_job(reply["job_id"]).status == "completed"
 
 
 def test_a_frame_list_and_a_frame_choice_are_refused_together(tmp_path: Path) -> None:
@@ -162,7 +162,7 @@ def test_the_apps_cancel_reaches_a_stack_the_ai_started(
     release.set()
 
     assert outcome == {"status": "cancelled", "message": None}
-    assert job_service.get_job(reply["jobId"]).status in ("cancelled", "completed")
+    assert job_service.get_job(reply["job_id"]).status in ("cancelled", "completed")
 
 
 class _Remote:

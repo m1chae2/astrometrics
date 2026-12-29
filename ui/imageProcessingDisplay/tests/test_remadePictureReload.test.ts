@@ -23,13 +23,13 @@ describe('a picture remade at the path on screen', () => {
     });
 
     it('is read again by the viewer when the remade event arrives', async () => {
-        fetchImageByPathMock.mockResolvedValue({ imageData: 'data:image/jpeg;base64,AAAA', min: 0, max: 1 });
+        fetchImageByPathMock.mockResolvedValue({ image_data: 'data:image/jpeg;base64,AAAA', min: 0, max: 1 });
         const { result } = renderHook(() => useViewerState('M 81', [], '/s/M_81_Stacked.fits'));
         await waitFor(() => expect(result.current.imageUrl).toBe('data:image/jpeg;base64,AAAA'));
         expect(fetchImageByPathMock).toHaveBeenCalledTimes(1);
 
-        fetchImageByPathMock.mockResolvedValue({ imageData: 'data:image/jpeg;base64,BBBB', min: 0, max: 1 });
-        act(() => emit(STACK_PICTURE_REMADE_EVENT, { targetId: 'M 81', stackPath: '/s/M_81_Stacked.fits' }));
+        fetchImageByPathMock.mockResolvedValue({ image_data: 'data:image/jpeg;base64,BBBB', min: 0, max: 1 });
+        act(() => emit(STACK_PICTURE_REMADE_EVENT, { target_id: 'M 81', stack_path: '/s/M_81_Stacked.fits' }));
 
         await waitFor(() => expect(result.current.imageUrl).toBe('data:image/jpeg;base64,BBBB'));
         expect(fetchImageByPathMock).toHaveBeenCalledTimes(2);

@@ -11,11 +11,11 @@ import { FileBrowser } from '../fileBrowser/FileBrowser';
 describe('AnalysisResults', () => {
     it('shows no count blocks for photometry or spectroscopy, and keeps the spectroscopy note', () => {
         const { container, rerender } = render(
-            <AnalysisResults results={{ status: 'completed', targetId: 'M 31', analysisMode: 'photometry', totalImages: 10, starsFound: 5, framesProcessed: 9 }} />
+            <AnalysisResults results={{ status: 'completed', target_id: 'M 31', analysis_mode: 'photometry', total_images: 10, stars_found: 5, frames_processed: 9 }} />
         );
         expect(container.firstChild).toBeNull();
         rerender(
-            <AnalysisResults results={{ status: 'completed', targetId: 'M 31', analysisMode: 'spectroscopy', totalImages: 10, starsProcessed: 3, spectraExtracted: 2 }} />
+            <AnalysisResults results={{ status: 'completed', target_id: 'M 31', analysis_mode: 'spectroscopy', total_images: 10, stars_processed: 3, spectra_extracted: 2 }} />
         );
         for (const label of ['Total Images', 'Stars Found', 'Frames Processed', 'Stars Processed', 'Spectra Extracted']) {
             expect(screen.queryByText(label)).toBeNull();
@@ -26,7 +26,7 @@ describe('AnalysisResults', () => {
     it('shows no total, unusual brightness or accepted blocks, and no job message', () => {
         render(
             <AnalysisResults
-                results={{ status: 'completed', targetId: 'M 31', analysisMode: 'variability', totalImages: 10, rejectedCount: 2, message: 'Ran photometry.' }}
+                results={{ status: 'completed', target_id: 'M 31', analysis_mode: 'variability', total_images: 10, rejected_count: 2, message: 'Ran photometry.' }}
             />
         );
         expect(screen.queryByText('Ran photometry.')).toBeNull();
@@ -64,7 +64,7 @@ describe('FileBrowser', () => {
             name: 'M_31_Light_Luminance_119.fits',
             camera: 'ZWO ASI 533MM Pro',
             gain: null,
-            exposureS: 60,
+            exposure_s: 60,
             filter: 'L',
             date: '2026-11-04 21:09:58',
         };

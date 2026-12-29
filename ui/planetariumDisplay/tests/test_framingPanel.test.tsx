@@ -166,15 +166,15 @@ describe('FramingPanel', () => {
       {
         name: 'P0_0',
         corners: [
-          { raDeg: 148.5, decDeg: 68.8 }, { raDeg: 149.1, decDeg: 68.8 },
-          { raDeg: 149.1, decDeg: 69.2 }, { raDeg: 148.5, decDeg: 69.2 },
+          { ra_deg: 148.5, dec_deg: 68.8 }, { ra_deg: 149.1, dec_deg: 68.8 },
+          { ra_deg: 149.1, dec_deg: 69.2 }, { ra_deg: 148.5, dec_deg: 69.2 },
         ],
       },
       {
         name: 'P0_1',
         corners: [
-          { raDeg: 149.3, decDeg: 68.8 }, { raDeg: 149.9, decDeg: 68.8 },
-          { raDeg: 149.9, decDeg: 69.2 }, { raDeg: 149.3, decDeg: 69.2 },
+          { ra_deg: 149.3, dec_deg: 68.8 }, { ra_deg: 149.9, dec_deg: 68.8 },
+          { ra_deg: 149.9, dec_deg: 69.2 }, { ra_deg: 149.3, dec_deg: 69.2 },
         ],
       },
     ]);

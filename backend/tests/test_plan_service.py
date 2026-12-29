@@ -24,14 +24,14 @@ from backend.routers import rpc_router
 from backend.services.data.stellar_service import StellarService
 from backend.services.infrastructure.library_call_service import LibraryCallService
 from backend.services.observatory.plan_service import PlanService
-from backend.services.observatory.plan_views import label_schedule
+from backend.services.observatory.plan_views import Observation, add_chips, label_observation, label_schedule
 from backend.services.rpc_protocol import serialize_rpc_result
 from wayfindinglib import ExposureRequest
 from wayfindinglib.api.planner import Planner
 from wayfindinglib.observation.planning import planning_context
 from wayfindinglib.shared.test.frame_library_helpers import FakeLibrary
 
-ROWS = [{"frameType": "LIGHT", "filter": "Luminance", "exposureS": 60.0, "count": 5}]
+ROWS = [{"frame_type": "LIGHT", "filter": "Luminance", "exposure_s": 60.0, "count": 5}]
 """One exposure row as the app sends it."""
 
 
@@ -127,7 +127,7 @@ def test_reading_tonight_never_makes_a_schedule(service: PlanService) -> None:
 
 def test_a_target_is_added_to_tonight_and_then_again(service: PlanService) -> None:
     """The second time it is planned again, with the same exposures."""
-    observation = service.create_observation("M 81", ROWS, dither={"enabled": True, "everyNFrames": 2})
+    observation = service.create_observation("M 81", ROWS, dither={"enabled": True, "every_n_frames": 2})
     assert service.sockets.kinds() == [("observations:changed", "created")]
 
     schedule = service.add_to_tonight(observation.id)
@@ -167,7 +167,7 @@ def test_an_observation_is_edited_and_deleted(service: PlanService) -> None:
     """Each write announces once with its kind and the new revision."""
     observation = service.create_observation("M 81")
     service.sockets.events.clear()
-    framing = {"centerRaDeg": 148.9, "centerDecDeg": 69.1}
+    framing = {"center_ra_deg": 148.9, "center_dec_deg": 69.1}
     observation = service.edit_observation(
         observation.id, exposures=ROWS, framing=framing, notes="Low", expected_revision=0
     )
@@ -176,7 +176,7 @@ def test_an_observation_is_edited_and_deleted(service: PlanService) -> None:
     assert service.sockets.events == [
         (
             "observations:changed",
-            {"observationId": observation.id, "targetId": "M 81", "kind": "edited", "revision": 1},
+            {"observation_id": observation.id, "target_id": "M 81", "kind": "edited", "revision": 1},
         )
     ]
     service.sockets.events.clear()
@@ -228,28 +228,25 @@ def test_the_reply_leaves_the_frames_out(service: PlanService) -> None:
 
 
 @pytest.mark.parametrize(
-    ("status", "reason", "label"),
+    ("status", "reason", "chip"),
     [
-        ("incomplete", "Alignment failure", "Alignment failure"),
-        ("incomplete", "Focus failure", "Focus failure"),
-        ("incomplete", "Guiding failure", "Guiding failure"),
-        ("incomplete", "Failed", "Failed"),
-        (
-            "incomplete",
-            "No filter",
-            "No filter",
-        ),
-        ("incomplete", "Too low", "Too low"),
-        ("incomplete", "Left out", "Left out"),
-        ("incomplete", "Skipped", "Skipped"),
-        ("incomplete", "The night ended after 1 of 8 exposures.", None),
-        ("complete", "Every planned exposure was taken.", None),
+        ("incomplete", "Alignment failure", ("alignment_failed", "Alignment failure", "warning")),
+        ("incomplete", "Focus failure", ("focus_failed", "Focus failure", "warning")),
+        ("incomplete", "Guiding failure", ("guiding_failed", "Guiding failure", "warning")),
+        ("incomplete", "Failed", ("failed", "Failed", "warning")),
+        ("incomplete", "No filter", ("no_filter", "No filter", "warning")),
+        ("incomplete", "Too low", ("too_low", "Too low", "warning")),
+        ("incomplete", "Left out", ("left_out", "Left out", "warning")),
+        ("incomplete", "Skipped", ("skipped", "Skipped", "neutral")),
+        ("incomplete", "The night ended after 1 of 8 exposures.", ("incomplete", "Incomplete", "warning")),
+        ("complete", "Every planned exposure was taken.", ("complete", "Done", "ok")),
+        ("running", "The telescope is taking it now.", ("running", "Running", "info")),
     ],
 )
-def test_each_reply_says_why_a_target_was_left(
-    service: PlanService, status: str, reason: str, label: str | None
+def test_each_reply_carries_the_one_thing_to_say(
+    service: PlanService, status: str, reason: str, chip: tuple[str, str, str]
 ) -> None:
-    """The label is sent with the observation, also inside a schedule."""
+    """The chip is sent with the observation, the library's sentence is not."""
     added = service.add_to_tonight(service.create_observation("M 57").id).observations[0]
     record = added.model_copy(update={"status": status, "reason": reason})
     schedule = service.current_schedule()
@@ -257,8 +254,81 @@ def test_each_reply_says_why_a_target_was_left(
 
     sent = serialize_rpc_result(changed)["observations"][0]
 
-    assert sent["left_out_label"] == label
-    assert serialize_rpc_result(service.list_observations())[0]["left_out_label"] is None
+    assert (sent["chip"]["code"], sent["chip"]["label"], sent["chip"]["tone"]) == chip
+    assert "reason" not in sent
+
+
+def _observation(target: str, **values: Any) -> Observation:
+    """Give an observation in the apps' form that waits for its turn.
+
+    Returns
+    -------
+    observation : `Observation`
+        With one row of five pictures, none taken.
+    """
+    row = {"frame_type": "LIGHT", "exposure_s": 60, "count": 5}
+    left = {"filter": "None", "exposure_s": 60, "frames_taken": 0, "frames_planned": 5, "time_s": 300}
+    base = {
+        "id": target,
+        "target_id": target,
+        "status": "planned",
+        "plan": {"exposures": [row]},
+        "remaining": {"time_s": 300, "exposures": [left]},
+    }
+    return Observation.model_validate(base | values)
+
+
+AT = datetime(2026, 12, 29, 4, 20, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("kind", "at", "chip"),
+    [
+        ("before_dark", AT, ("Before dark", "error", None)),
+        ("after_dawn", AT, ("After dawn", "error", None)),
+        ("not_up", AT, ("Not up yet", "warning", None)),
+        ("sets", AT, ("Sets at", "warning", AT)),
+        ("late", AT, ("Ends", "warning", AT)),
+        ("near_sun", None, None),
+    ],
+)
+def test_a_problem_with_the_place_in_the_night_is_said(kind: str, at: datetime | None, chip: Any) -> None:
+    """Red for what spoils the pictures, and a time where one belongs."""
+    item = _observation("M 81", problem_kind=kind, problem_at_utc=at)
+    add_chips([item])
+    said = item.chip and (item.chip.label, item.chip.tone, item.chip.at_utc)
+    assert said == chip
+
+
+@pytest.mark.parametrize("set_start", [True, False])
+def test_the_one_that_cuts_the_other_off_interrupts(set_start: bool) -> None:
+    """It is the one with a set start, else the later one. Both are red."""
+    plan = {"exposures": [{"frame_type": "LIGHT", "exposure_s": 60, "count": 5}]}
+    timing = {"timing": "START_AT", "timing_at": AT} if set_start else {}
+    first = _observation(
+        "M 81", problem_kind="overlaps", problem_target="M 57", expected_start_utc=AT, plan=plan
+    )
+    second = _observation(
+        "M 57",
+        problem_kind="overlaps",
+        problem_target="M 81",
+        expected_start_utc=AT + timedelta(hours=-1 if set_start else 1),
+        plan=plan | timing,
+    )
+    add_chips([first, second])
+    assert (first.chip.label, first.chip.tone) == ("Interrupted by M 57", "error")
+    assert (second.chip.label, second.chip.tone) == ("Interrupts M 81", "error")
+
+
+def test_pictures_still_on_the_telescope_are_said_and_fix_the_plan() -> None:
+    """Every picture was taken, though none is in the library yet."""
+    row = {"filter": "None", "exposure_s": 60, "frames_taken": 5, "frames_planned": 5, "time_s": 0}
+    item = label_observation(_observation("M 82", remaining={"time_s": 0, "exposures": [row]}))
+    assert (item.chip.code, item.chip.label) == ("waiting_for_download", "Not downloaded")
+    assert item.is_plan_fixed
+    waiting = label_observation(_observation("M 82"))
+    assert waiting.chip is None
+    assert not waiting.is_plan_fixed
 
 
 @pytest.fixture
@@ -282,7 +352,7 @@ def test_tonight_waits_for_darkness(service: PlanService) -> None:
     service.wayfinder.astrometrics.targets.get = lambda name: Target(
         id=name, sky=SkyCoord(10.0, 41.0, unit="deg")
     )
-    exposure = {"frameType": "LIGHT", "filter": "Luminance", "exposureS": 60, "count": 10}
+    exposure = {"frame_type": "LIGHT", "filter": "Luminance", "exposure_s": 60, "count": 10}
     observation = service.create_observation("M 81", exposures=[exposure])
 
     (member,) = service.add_to_tonight(observation.id).observations
@@ -329,15 +399,16 @@ def test_the_night_is_whole_at_any_hour_in_any_time_zone(
 
 def test_tonight_merges_the_darks_and_names_what_is_missing(service: PlanService) -> None:
     """Equal dark rows of two targets are one, with the larger count."""
-    light = {"frameType": "LIGHT", "filter": "Luminance", "exposureS": 60, "count": 5}
+    light = {"frame_type": "LIGHT", "filter": "Luminance", "exposure_s": 60, "count": 5}
     for name, count in (("M 81", 10), ("M 57", 20)):
-        dark = {"frameType": "DARK", "exposureS": 60, "count": count}
+        dark = {"frame_type": "DARK", "exposure_s": 60, "count": count}
         service.add_to_tonight(service.create_observation(name, exposures=[light, dark]).id)
 
     schedule = service.current_schedule()
 
     assert [(row.exposure_s, row.count, row.frames_taken) for row in schedule.night_darks] == [(60.0, 20, 0)]
-    assert {item.calibration_label for item in schedule.observations} <= {None, "No L flats"}
+    labels = {item.chip.label for item in schedule.observations if item.chip}
+    assert "No darks" not in " ".join(labels)
 
 
 def test_each_listed_time_says_how_it_lies_in_the_dark(service: PlanService) -> None:
@@ -358,7 +429,7 @@ def test_a_target_twice_in_a_row_has_one_setup(service: PlanService) -> None:
     service.wayfinder.astrometrics.targets.get = lambda name: Target(
         id=name, sky=SkyCoord(10.0, 80.0, unit="deg")
     )
-    light = {"frameType": "LIGHT", "filter": "Luminance", "exposureS": 60, "count": 5}
+    light = {"frame_type": "LIGHT", "filter": "Luminance", "exposure_s": 60, "count": 5}
     for name in ("M 81", "M 81", "M 57", "M 81"):
         service.add_to_tonight(service.create_observation(name, exposures=[light]).id)
 
@@ -378,7 +449,7 @@ def test_tonight_carries_the_moon_and_the_meridian_flip(service: PlanService, be
     service.wayfinder.astrometrics.targets.get = lambda name: Target(
         id=name, sky=SkyCoord(ra_deg, 80.0, unit="deg")
     )
-    light = {"frameType": "LIGHT", "filter": "Luminance", "exposureS": 60, "count": 180}
+    light = {"frame_type": "LIGHT", "filter": "Luminance", "exposure_s": 60, "count": 180}
     service.add_to_tonight(service.create_observation("M 81", exposures=[light]).id)
 
     schedule = service.current_schedule()
@@ -406,19 +477,6 @@ def test_the_moon_is_given_with_nothing_planned(service: PlanService) -> None:
     times = service.night_times()
     assert moon.rise_utc is None or times["sunset_utc"] < moon.rise_utc < times["sunrise_utc"]
     assert service.night_moon() == moon
-
-
-def test_a_screen_gets_no_sentence_about_an_observation(service: PlanService) -> None:
-    """Only what a chip's label needs goes out."""
-    observation = service.create_observation("M 81")
-    for reason, sent in (
-        ("Every observation is complete.", ""),
-        ("Waiting for download. Skipped by you.", "Waiting for download. Skipped by you."),
-        ("Too low", "Too low"),
-    ):
-        made = observation.model_copy(update={"reason": reason})
-        assert made.reason == reason
-        assert made.model_dump()["reason"] == sent
 
 
 def test_the_words_counted_are_those_of_the_observation_being_taken(service: PlanService) -> None:
@@ -554,7 +612,7 @@ def test_a_target_the_night_has_left_keeps_its_count(service: PlanService) -> No
 
 def test_darks_the_session_saw_taken_count_before_they_are_here(service: PlanService) -> None:
     """A downloaded count is never lowered, nor a row overfilled."""
-    rows = [*ROWS, {"frameType": "DARK", "exposureS": 5.0, "count": 3}]
+    rows = [*ROWS, {"frame_type": "DARK", "exposure_s": 5.0, "count": 3}]
     service.create_observation("M 81", rows)
     service.add_to_tonight(service.list_observations()[0].id)
     taken = []

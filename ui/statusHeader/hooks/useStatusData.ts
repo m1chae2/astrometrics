@@ -88,13 +88,13 @@ export const useStatusData = () => {
             azimuth: stripDecimals(normalize(telescope.azimuth)),
             temperature: stripDecimals(normalize(telescope.temperature).replace(/\s*°C$/, '')),
             humidity: stripDecimals(normalize(telescope.humidity).replace(/\s*%$/, '')),
-            cameraTemperature: telescope.cameraTemperature ?? undefined,
-            cameraStatus: telescope.cameraStatus ?? undefined,
+            cameraTemperature: telescope.camera_temperature ?? undefined,
+            cameraStatus: telescope.camera_status ?? undefined,
         });
 
         // Status Logic
-        const connBool = telescope.connectionStatus === 'Connected';
-        const trackStatus = telescope.trackingStatus || 'Not Tracking';
+        const connBool = telescope.connection_status === 'Connected';
+        const trackStatus = telescope.tracking_status || 'Not Tracking';
 
         // Tracking Transitions
         const prevTrack = prevTelescopeTracking.current;
@@ -135,8 +135,8 @@ export const useStatusData = () => {
     return {
         telemetry,
         connected: wsConnected,
-        trackingStatus: telescope.trackingStatus || 'Not Tracking',
-        telescopeConnection: telescope.connectionStatus === 'Connected',
+        trackingStatus: telescope.tracking_status || 'Not Tracking',
+        telescopeConnection: telescope.connection_status === 'Connected',
         selectedMode,
         chooseMode
     };

@@ -34,7 +34,7 @@ describe('useFreshGuidingHistory', () => {
         expect(renderHook(() => useFreshGuidingHistory(old, true, false)).result.current).toEqual([]);
     });
 
-    const sample = { time: 1000, dra: 0.1, ddec: 0.2, pulseRa: 0, pulseDec: 0 };
+    const sample = { time: 1000, dra: 0.1, ddec: 0.2, pulse_ra: 0, pulse_dec: 0 };
 
     it('drops the samples once no new one arrives for a minute', () => {
         vi.useFakeTimers();

@@ -299,7 +299,7 @@ def _error_response(request: Request, info: ErrorInfo) -> JSONResponse:
     """
     response = JSONResponse(
         status_code=HTTP_STATUS_BY_CODE.get(info.code, 500),
-        content={"error": info.model_dump(by_alias=True)},
+        content={"error": info.model_dump()},
     )
     # Set CORS headers by hand so the frontend can still read the error.
     origin = request.headers.get("origin")

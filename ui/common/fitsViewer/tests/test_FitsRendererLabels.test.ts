@@ -85,7 +85,7 @@ describe('isStarSelected', () => {
     name: 'CI* NGC 6205 KAD 656',
     x: 100,
     y: 200,
-    isCatalogIdentified: true,
+    is_catalog_identified: true,
   };
 
   /**
@@ -134,11 +134,11 @@ describe('isStarSelected', () => {
    * its Gaia number.
    */
   it('matches the library record id and the name of a stack star', () => {
-    const star = { id: 'detection-5', name: 'HD 214181', gaiaSourceId: '1234', libraryId: 'Gaia DR3 1234', x: 1, y: 1 };
+    const star = { id: 'detection-5', name: 'HD 214181', gaia_source_id: '1234', library_id: 'Gaia DR3 1234', x: 1, y: 1 };
     expect(isStarSelected(star, 'Gaia DR3 1234')).toBe(true);
     expect(isStarSelected(star, 'hd 214181')).toBe(true);
     expect(isStarSelected(star, 'Gaia DR3 123')).toBe(false);
-    expect(isStarSelected({ ...star, libraryId: null }, 'Gaia DR3 1234')).toBe(false);
+    expect(isStarSelected({ ...star, library_id: null }, 'Gaia DR3 1234')).toBe(false);
   });
 
   /**

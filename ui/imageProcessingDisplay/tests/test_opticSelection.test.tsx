@@ -13,8 +13,8 @@ import {
 import { FileBrowserToolbar } from '../fileBrowser/FileBrowser';
 
 /** Make a frame record with a camera and a focal length. */
-const frame = (name: string, camera: string, focalLengthMm: number | null) => ({
-    path: `/lib/${name}.fits`, camera, focalLengthMm,
+const frame = (name: string, camera: string, focal_length_mm: number | null) => ({
+    path: `/lib/${name}.fits`, camera, focal_length_mm,
 });
 
 // M 27: a Nikon through a 300 mm lens and a 405 mm telescope, plus a frame with no focal length.
@@ -100,7 +100,7 @@ describe('FileBrowserToolbar optic picker', () => {
         const user = userEvent.setup();
         const onOpticChange = vi.fn();
         const files = m27Frames.map(f => ({
-            ...f, name: `${f.path}`, camera: f.camera, gain: null, exposureS: 60, filter: 'L', date: '2026-11-04',
+            ...f, name: `${f.path}`, camera: f.camera, gain: null, exposure_s: 60, filter: 'L', date: '2026-11-04',
         }));
         render(
             <FileBrowserToolbar
@@ -126,7 +126,7 @@ describe('FileBrowserToolbar optic picker', () => {
     it('hides the picker for one optic', () => {
         render(
             <FileBrowserToolbar
-                files={[{ path: '/a', name: 'a', camera: 'X', gain: null, exposureS: 1, filter: 'L', date: '', focalLengthMm: 405 }]}
+                files={[{ path: '/a', name: 'a', camera: 'X', gain: null, exposure_s: 1, filter: 'L', date: '', focal_length_mm: 405 }]}
                 searchTerm=""
                 onSearchChange={() => {}}
                 selectedCamera="All"

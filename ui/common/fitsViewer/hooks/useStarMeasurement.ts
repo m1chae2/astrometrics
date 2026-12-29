@@ -310,7 +310,7 @@ export function useStarMeasurement(input: StarMeasurementInput): StarMeasurement
     const star = findStarAt(profileState.measurement.center_x, profileState.measurement.center_y, overlayStarsAsSent);
     return star && canOpenInAstronomyManager(star) ? star : null;
   }, [starProfile.state, showOverlay, overlayStarsAsSent]);
-  const profileStarIdentity = useStarIdentity(profileCatalogStar?.libraryId ?? null);
+  const profileStarIdentity = useStarIdentity(profileCatalogStar?.library_id ?? null);
   const openProfileStarInManager = useMemo(
     () => (profileCatalogStar && onStarClick ? () => onStarClick(profileCatalogStar) : undefined),
     [profileCatalogStar, onStarClick],

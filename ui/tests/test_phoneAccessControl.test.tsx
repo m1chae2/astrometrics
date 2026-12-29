@@ -16,7 +16,7 @@ vi.mock('../common/services/phoneAccessService', () => ({
 }));
 
 const WITHOUT_KEY = {
-    key: null, hostName: 'obs.local', address: '192.168.1.9', port: 5000,
+    key: null, host_name: 'obs.local', address: '192.168.1.9', port: 5000,
 };
 const WITH_KEY = { ...WITHOUT_KEY, key: 'ABCD-EFGH-2345' };
 

@@ -11,13 +11,14 @@ import { targetListId, type TargetListEntry } from '../../common/hooks/targetLis
 import { formatStarDisplayName } from '../../common/utils/starDisplayFormat';
 import { safeParse } from '../../common/utils/coordinateParsing';
 
-/** A picked star: its id, the name to show and where it is, in degrees. */
+/** A star picked as the target of a slew. */
 export interface PickedStar {
     id: string;
     name: string;
     ra: number;
     dec: number;
 }
+
 
 /** Compares names without underscores, spaces or letter case. */
 const nameKey = (name: string): string => name.replace(/[_\s]/g, '').toLowerCase();

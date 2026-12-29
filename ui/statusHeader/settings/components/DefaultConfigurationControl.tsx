@@ -19,7 +19,7 @@ export const DefaultConfigurationControl: React.FC = () => {
 
     const options: PopoverSelectOption[] = (choices?.configurations ?? []).map((configuration) => ({
         id: configuration.id,
-        label: configuration.name || `${configuration.camera}@${configuration.focalLengthMm}mm`,
+        label: configuration.name || `${configuration.camera}@${configuration.focal_length_mm}mm`,
     }));
 
     return (
@@ -28,7 +28,7 @@ export const DefaultConfigurationControl: React.FC = () => {
                 <PopoverSelect
                     label="Default setup"
                     options={options}
-                    selectedId={choices?.defaultId ?? null}
+                    selectedId={choices?.default_id ?? null}
                     onSelect={(id) => { if (id) void choose(id); }}
                     placeholder={choices ? 'Choose a setup' : 'Loading'}
                     disabled={!choices || saving || options.length === 0}

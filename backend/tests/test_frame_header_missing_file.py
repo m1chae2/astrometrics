@@ -47,7 +47,7 @@ def _service(library: Path) -> TargetService:
 def test_a_missing_file_gives_an_empty_header(tmp_path: Path) -> None:
     """The header of a file that is gone has no entries and no turn."""
     answer = _service(tmp_path).get_frame_header(str(tmp_path / "gone.fits"), target_id="C 2022 E3 ZTF")
-    assert answer == {"entries": [], "displayTurn": 0}
+    assert answer == {"entries": [], "display_turn": 0}
 
 
 def test_a_header_comes_as_cards_with_the_display_turn(
@@ -67,8 +67,8 @@ def test_a_header_comes_as_cards_with_the_display_turn(
     answer = service.get_frame_header(path, target_id="NGC 7331")
 
     assert {"key": "CROTA2", "value": "16.2", "comment": "the turn"} in answer["entries"]
-    assert answer["displayTurn"] == 180
-    assert service.get_frame_header(path) == {**answer, "displayTurn": 0}
+    assert answer["display_turn"] == 180
+    assert service.get_frame_header(path) == {**answer, "display_turn": 0}
 
 
 def test_a_file_of_another_target_or_folder_is_refused(tmp_path: Path) -> None:

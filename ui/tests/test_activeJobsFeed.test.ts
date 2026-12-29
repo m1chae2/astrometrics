@@ -28,7 +28,7 @@ describe('fetchAllProcesses', () => {
 
     expect(callBackend).toHaveBeenCalledWith('jobs:query', { active_only: true, limit: 50 });
     expect(jobs).toHaveLength(1);
-    expect(jobs[0]).toMatchObject({ id: 'a', jobType: 'stacking', targetId: 'M 31', progressCurrent: 3, progressTotal: 10 });
+    expect(jobs[0]).toMatchObject({ id: 'a', job_type: 'stacking', target_id: 'M 31', progress_current: 3, progress_total: 10 });
   });
 
   it('answers an empty list when the backend cannot be reached', async () => {

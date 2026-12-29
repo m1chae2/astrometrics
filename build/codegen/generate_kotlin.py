@@ -1,17 +1,13 @@
 """Purpose: Generate the phone app's Kotlin types of the backend's answers.
 
-Description: The phone app lives in a repository of its own. This writes one
-Kotlin file for it from the same descriptions as the desktop's TypeScript
-(`generate_types`): the answers of the methods the phone calls, and the
-events it listens to. The backend sends every field, so an answer without
-one is an error on the phone.
+Description: This writes one Kotlin file for the phone app (``android/``) from
+the same descriptions as the desktop's TypeScript (`generate_types`): the
+answers of the methods the phone calls, and the events it listens to. The
+backend sends every field, so an answer without one is an error on the phone.
 
-Run it with the file to write::
-
-    python build/codegen/generate_kotlin.py <phone app>/DesktopTypes.kt
+Run it with ``build/codegen/generate-types.sh``.
 """
 
-import sys
 import types
 from datetime import date, datetime
 from enum import Enum
@@ -33,6 +29,9 @@ from typing_extensions import is_typeddict
 
 from backend.rpc_answers import FromLibrary
 from backend.services.infrastructure.system_status_service import SystemState
+
+GENERATED = "android/desktop/src/main/kotlin/desktop/wire/DesktopTypes.kt"
+"""The file it writes, seen from the root of the repository."""
 
 METHODS = (
     "analysis:analyze_image",
@@ -57,7 +56,7 @@ EVENTS = (SystemState,)
 """What the phone reads of the events."""
 
 HEADER = """// Purpose: The desktop's answers as Kotlin types. Generated: do not edit.
-// Written by build/codegen/generate_kotlin.py of the Astrometrics repository.
+// Written by build/codegen/generate_kotlin.py.
 @file:Suppress("ktlint", "MaxLineLength", "LongParameterList")
 
 package org.astrometrics.remote.desktop.wire
@@ -222,5 +221,5 @@ def render() -> str:
 
 
 if __name__ == "__main__":
-    desktop.write_atomically(sys.argv[1], render())
-    print(f"Wrote {sys.argv[1]}")
+    desktop.write_atomically(GENERATED, render())
+    print(f"Successfully generated {GENERATED}")

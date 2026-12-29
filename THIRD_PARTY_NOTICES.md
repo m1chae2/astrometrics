@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-Astrometrics is released under the [GNU General Public License, version 3 or later](LICENSE) (GPL-3.0-or-later). This file lists the work of others that the project uses: the programs its setup scripts install or download, the programs the app runs, the GPU libraries, the data sets and online services the app reads, and the Python and npm packages. Each item stays under its own license, which this file names and links. Each row covers an item as its own project ships it; anything that project bundles or downloads for itself (camera makers' SDKs inside INDI's drivers, Chromium inside Electron, AI models a program fetches) is covered by that project's own notices and is not listed again here.
+Astrometrics is released under the [GNU General Public License, version 3 or later](LICENSE) (GPL-3.0-or-later). This file lists the work of others that the project uses: the programs its setup scripts install or download, the programs the app runs, the GPU libraries, the data sets and online services the app reads, and the Python, npm and Android packages. Each item stays under its own license, which this file names and links. Each row covers an item as its own project ships it; anything that project bundles or downloads for itself (camera makers' SDKs inside INDI's drivers, Chromium inside Electron, AI models a program fetches) is covered by that project's own notices and is not listed again here.
 
 The source code in this repository does not include these programs, libraries or data sets, except the files listed under [Files in this repository](#files-in-this-repository). The app runs each outside program as a separate program. When you run a setup script, you install each item from its own project, under its own license, and you accept that license. Read the license of each item before you install it. Some of them are not open source.
 
@@ -15,6 +15,7 @@ These files are copies or extracts of the work of others, kept in the repository
 | Hipparcos bright-star extract | Not recorded | `wayfindinglib/drivers/catalog/bright_star_catalog.sqlite` | [CC BY-NC 3.0 IGO](https://www.cosmos.esa.int/web/hipparcos/catalogues) (ESA) | Open data, non-commercial | Positions and magnitudes of 82,984 stars from the ESA Hipparcos catalog. ESA asks for the credit "Credit: ESA" and the reference ESA (1997), *The Hipparcos and Tycho Catalogues*, ESA SP-1200. Commercial use needs ESA's permission. |
 | d3-celestial constellation lines | Not recorded | `backend/services/data/constellation_lines.json` | [BSD-3-Clause](https://github.com/ofrohn/d3-celestial/blob/master/LICENSE) | Yes | Copyright (c) 2015, Olaf Frohn. The file carries the notice in its `_attribution` field. |
 | Plotly.js | 4.3.0 | `public/js/plotly.min.js` | [MIT](https://github.com/plotly/plotly.js/blob/master/LICENSE) | Yes | Copyright 2012-2026, Plotly, Inc. A copy of the `plotly.js-dist-min` npm package. |
+| Gradle wrapper | 9.9.4 | `android/gradlew`, `android/gradlew.bat`, `android/gradle/wrapper/` | [Apache-2.0](https://github.com/gradle/gradle/blob/master/LICENSE) | Yes | Copyright the original authors of Gradle. It downloads Gradle, which builds the Android app. |
 | Pickles stellar spectra | 1998 | `astrometricslib/pipelines/spectroscopy/data/`, the files named after a star type | Not confirmed | Not known | 90 reference spectra from the CDS archive ([J/PASP/110/863](https://cdsarc.cds.unistra.fr/ftp/J/PASP/110/863/)). No license or terms were found on 2026-12-21 at CDS or in the copy that STScI shares. Credit Pickles, A.J. 1998, PASP, 110, 863, and CDS/VizieR. |
 | Kitt Peak extinction curve | Not recorded | `astrometricslib/pipelines/spectroscopy/data/atmospheric_extinction_kpno.txt` | [IRAF license](https://github.com/iraf-community/iraf/blob/main/COPYRIGHT), MIT style | Yes | From `noao/lib/onedstds/kpnoextinct.dat` of IRAF. Copyright (c) 1986 Association of Universities for Research in Astronomy Inc. The [notice](#iraf-notice) below must stay with every copy. |
 
@@ -195,5 +196,18 @@ The separate programs above (Siril, GraXpert, rsync and others) are under the GP
 | BlueOak-1.0.0 (`graceful-fs`, `sax`) | 2 |
 
 No run-time package has a copyleft license. Among the development-only packages: `axe-core` and the `lightningcss` packages are MPL-2.0; `caniuse-lite` is CC-BY-4.0 data; `jszip` is MIT or GPL-3.0-or-later (the project uses it under MIT); and `sentry` 0.45.0, which `@sentry/bundler-plugins` pulls in, is under the Functional Source License (FSL-1.1-Apache-2.0). The FSL is not an open-source license until each release converts to Apache-2.0 two years after it is published. The UI MCP server (`ui/mcp`) has its own lock file with 119 packages: 87 MIT, 22 Apache-2.0, 7 ISC and 3 BSD.
+
+## Android packages
+
+The first build of the phone app downloads these packages. Their versions are in `android/gradle/libs.versions.toml`. An app file (APK) contains the run-time ones, so whoever distributes one must ship their licenses.
+
+| Package | License | Used |
+| --- | --- | --- |
+| AndroidX (Compose, Activity, Lifecycle, DataStore, Core, CameraX) | Apache-2.0 | Run time |
+| Kotlin libraries (coroutines, serialization) | Apache-2.0 | Run time |
+| OkHttp | Apache-2.0 | Run time |
+| ZXing Core | Apache-2.0 | Run time |
+| JUnit 4 | EPL-1.0 | Tests |
+| JSON-java (`org.json`) | Public domain | Tests |
 
 `astrometricslib/test/test_third_party_notices.py` checks that every pinned program release and every pinned GPU wheel has a row in this file.

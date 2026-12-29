@@ -21,6 +21,7 @@ Ubuntu is the main supported system. Windows 11 works for frames already on disk
 | Part | What it does |
 | --- | --- |
 | Desktop app (`ui/`, `backend/`) | Shows and processes images, plans the night and controls the telescope |
+| Phone app (`android/`) | Follows the night and moves the telescope from an Android phone |
 | `astrometricslib` | Python library that processes frames and measures stars |
 | `wayfindinglib` | Python library that plans and runs the observatory |
 

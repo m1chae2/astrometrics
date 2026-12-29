@@ -1,14 +1,17 @@
-"""Purpose: Check that the committed TypeScript types match the backend models.
+"""Purpose: Check that the committed types match the backend models.
 
-Description: The UI's ``backendTypes.ts`` is generated from the backend's
-Pydantic models. A model that changes without a regeneration leaves the UI
-type-checking against a stale shape. This test regenerates the text and
-compares it with the committed file, so the mismatch fails in CI.
+Description: The UI's ``backendTypes.ts`` and the phone app's
+``DesktopTypes.kt`` are generated from the backend's models. A model that
+changes without a regeneration leaves an app checked against a stale shape.
+These tests regenerate the text and compare it with the committed files, so
+the mismatch fails in CI.
 """
 
 import importlib.util
 from pathlib import Path
 from types import ModuleType
+
+import pytest
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 GENERATOR = REPOSITORY_ROOT / "build" / "codegen" / "generate_types.py"
@@ -52,4 +55,15 @@ def test_the_committed_types_match_a_fresh_generation() -> None:
     assert GENERATED.read_text() == fresh, (
         "ui/common/types/backendTypes.ts is out of date. "
         "Run build/codegen/generate-types.sh and commit the result."
+    )
+
+
+def test_the_committed_phone_types_match_a_fresh_generation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Match ``DesktopTypes.kt`` to a fresh run of its generator."""
+    # The Kotlin generator imports its neighbor, the TypeScript one, by name.
+    monkeypatch.syspath_prepend(str(GENERATOR.parent))
+    generator = importlib.import_module("generate_kotlin")
+
+    assert (REPOSITORY_ROOT / generator.GENERATED).read_text() == generator.render(), (
+        f"{generator.GENERATED} is out of date. Run build/codegen/generate-types.sh and commit the result."
     )

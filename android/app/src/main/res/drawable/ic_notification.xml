@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Purpose: The Astrometrics shape at notification size. Android colors it itself. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group android:scaleX="0.158" android:scaleY="0.158" android:translateX="-8.22" android:translateY="-8.22">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M106,128a22,22 0,1 1,44 0a22,22 0,1 1,-44 0z" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="9.8" android:pathData="M66.8,128A61.2,61.2 0,0 1,157.9 74.6" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="9.8" android:pathData="M189.2,128A61.2,61.2 0,0 1,98.1 181.4" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="10" android:pathData="M152,87.5a17,17 0,1 1,34 0a17,17 0,1 1,-34 0z" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="10" android:pathData="M70,168.5a17,17 0,1 1,34 0a17,17 0,1 1,-34 0z" />
+    </group>
+</vector>

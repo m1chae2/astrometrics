@@ -9,3 +9,4 @@ build/documentation/parameter_inventory/*.csv -filter -diff -merge text
 # Shell scripts keep Unix line endings on every checkout, including Windows ones that
 # convert other text files to CRLF, so they still run in Git Bash and WSL.
 *.sh text eol=lf
+android/gradlew text eol=lf

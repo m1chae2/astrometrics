@@ -27,7 +27,7 @@ Use the `.venv` interpreter for everything.
 .venv/bin/pytest <affected test folder>
 ```
 
-Every file starts with a description block, and every class, function, method and test has a docstring. For changes under `ui/`, also run `npm run type-check` and `npm test`.
+Every file starts with a description block, and every class, function, method and test has a docstring. For changes under `ui/`, also run `npm run type-check` and `npm test`. For the phone app, see [Build it yourself](../android/README.md#build-it-yourself).
 
 ### Tests on Windows
 

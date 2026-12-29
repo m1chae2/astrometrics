@@ -13,13 +13,15 @@ on:
     # because backend/tests/test_client_configs.py checks the generated MCP
     # client configurations against the server manifests. build/codegen/** and
     # ui/common/types/** are included because test_generated_types_current.py
-    # checks backendTypes.ts against a fresh code generation run. The two UI
+    # checks backendTypes.ts and the phone app's DesktopTypes.kt against a fresh
+    # code generation run. The two UI
     # client files and electron/** are included because test_public_interface.py
     # checks every backend path they use against backend/public_interface.py.
     paths: &paths
       - 'backend/**'
       - 'build/codegen/**'
       - 'ui/common/types/**'
+      - 'android/desktop/src/main/kotlin/desktop/wire/DesktopTypes.kt'
       - 'ui/common/services/backendApi.ts'
       - 'ui/common/utils/socketClient.ts'
       - 'electron/**'
@@ -36,7 +38,7 @@ on:
       - '.tool-versions'
       - 'build/linux/run_tests.sh'
       - 'build/linux/setup_venv.sh'
-      # backend/tests/test_agent_folder_mirror.py checks the files these two share.
+      # backend/tests/test_client_configs.py checks the investigator agent in it.
       - '.claude/**'
       - '.github/actions/setup-python-env/**'
       - '.github/workflows/backend.yml'

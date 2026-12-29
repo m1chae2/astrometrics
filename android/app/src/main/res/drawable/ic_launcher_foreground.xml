@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Purpose: The white shape of the Astrometrics icon, redrawn from assets/app-icon-256.png of that project. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:scaleX="0.313" android:scaleY="0.313" android:translateX="13.94" android:translateY="13.94">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M106,128a22,22 0,1 1,44 0a22,22 0,1 1,-44 0z" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="9.8" android:pathData="M66.8,128A61.2,61.2 0,0 1,157.9 74.6" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="9.8" android:pathData="M189.2,128A61.2,61.2 0,0 1,98.1 181.4" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="10" android:pathData="M152,87.5a17,17 0,1 1,34 0a17,17 0,1 1,-34 0z" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="10" android:pathData="M70,168.5a17,17 0,1 1,34 0a17,17 0,1 1,-34 0z" />
+    </group>
+</vector>

@@ -1,0 +1,9 @@
+# What Gradle, Kotlin and Android Studio write
+.gradle/
+.kotlin/
+.idea/
+build/
+local.properties
+*.apk
+# Signing keys
+*.jks

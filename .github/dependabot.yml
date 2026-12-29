@@ -36,6 +36,15 @@ updates:
       ui-mcp-minor-and-patch:
         update-types: [minor, patch]
 
+  # The Android app. Its versions are in android/gradle/libs.versions.toml.
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
+    groups:
+      android-minor-and-patch:
+        update-types: [minor, patch]
+
   # Python dependencies declared in pyproject.toml and pinned in uv.lock.
   # Dependabot updates uv.lock; a package changes only when uv.lock does.
   - package-ecosystem: uv

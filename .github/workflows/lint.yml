@@ -150,6 +150,45 @@ jobs:
             astrometricslib/test/test_third_party_notices.py
         run: bash build/linux/run_tests.sh astrometricslib
 
+  # The desktop app and the phone app read the backend's answers, many of which
+  # come straight from the libraries, through generated types. This job writes
+  # the types again and fails when they differ from the committed ones. It has
+  # no path filter, so that it can be a required check: a required check that
+  # never starts blocks the pull request.
+  generated-types:
+    name: Generated Types Are Current
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up uv and Python
+        # uv pinned as in .github/actions/setup-python-env/action.yml.
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version-file: '.tool-versions'
+          python-version: '3.15'
+          enable-cache: true
+          cache-dependency-glob: 'uv.lock'
+
+      # The generators import the backend, which needs its packages but no
+      # telescope drivers.
+      - name: Install Dependencies
+        run: uv sync --locked --no-default-groups
+
+      - name: Write the Types Again
+        run: bash build/codegen/generate-types.sh
+
+      - name: Compare with the Committed Types
+        run: |
+          if ! git diff --exit-code; then
+            echo "::error::The generated types are out of date. Run build/codegen/generate-types.sh and commit the result."
+            exit 1
+          fi
+
   pyrefly:
     name: Pyrefly Type Check
     needs: changes

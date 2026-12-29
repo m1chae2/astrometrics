@@ -186,14 +186,14 @@ def test_recorded_sessions_give_each_caller_its_own_lists(recorded: Any) -> None
     assert len(again[1]) == 1
 
 
-def _guide_night(records: ControlRecordStore, started_at: float) -> None:
+def _guide_night(records: ControlRecordStore, started_at: float, snr: float = 300.0) -> None:
     """Store 200 measured samples of one night, as a guide log sync does."""
     records.replace_guiding_samples([
         {
             "timestamp": started_at + 60.0 + 3.0 * index,
             "dra": 0.8 * (1 if index % 2 else -1),
             "ddec": 0.6 * (1 if index % 3 else -1),
-            "snr": 300.0,
+            "snr": snr,
             "source": "ekos_guide_log",
         }
         for index in range(200)
@@ -261,7 +261,7 @@ def test_the_kept_baselines_follow_live_samples_night_by_night(
 
     A new frame (a library write) is not watched at all, a new guiding run
     works out only its own night, and a guide log sync works out every
-    night again.
+    night again, unless it brought the same samples as before.
     """
     records = recorded.records
     starts = [NIGHT_START + day * 86400.0 for day in range(3)]
@@ -314,6 +314,10 @@ def test_the_kept_baselines_follow_live_samples_night_by_night(
     worked_out.clear()
 
     _guide_night(records, starts[0])
+    provide(runs)
+    assert worked_out == []
+
+    _guide_night(records, starts[0], snr=280.0)
     kept = _baseline_numbers(provide(runs))
     assert len(worked_out) == 3
     assert kept == full(runs)

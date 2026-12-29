@@ -71,7 +71,7 @@ logger = logging.getLogger(__name__)
 
 PERFORMANCE_CACHE_ENTRIES = 1000
 """How many results of `observatory.performance` are kept. Each night has at
-most five, so this is enough for about 200 nights. A night's results are small
+most seven, so this is enough for about 140 nights. A night's results are small
 except for its guide samples: about 40 MB for the 47,000 samples of the
 library measured on 2026-12-22. Design estimate."""
 
@@ -1091,22 +1091,30 @@ class ControlContext:
     def save_ekos_session_context(self, context: EkosSessionContext) -> None:
         """Save one Ekos session record, replacing an earlier read of it.
 
+        Every log sync reads every log again. A record that is stored already
+        is not written, so nothing is worked out again because of it.
+
         Parameters
         ----------
         context : `EkosSessionContext`
             The session record, keyed by its analyze file's name.
         """
-        self.butler.put(context, "ekos_session_context", {"id": context.id})
+        if self.butler.get("ekos_session_context", {"id": context.id}) != context:
+            self.butler.put(context, "ekos_session_context", {"id": context.id})
 
     def save_guiding_run(self, run: GuidingRunSummary) -> None:
         """Save one guiding run, replacing an earlier read of the same run.
+
+        A run that is stored already is not written, as for
+        `save_ekos_session_context`.
 
         Parameters
         ----------
         run : `GuidingRunSummary`
             The run, keyed by its guide log's name and its place in it.
         """
-        self.butler.put(run, "guiding_run", {"id": run.id})
+        if self.butler.get("guiding_run", {"id": run.id}) != run:
+            self.butler.put(run, "guiding_run", {"id": run.id})
 
 
 def require_text(**texts: str) -> None:

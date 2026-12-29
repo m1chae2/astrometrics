@@ -1,6 +1,6 @@
 """Purpose: Keep each night's alignment, guiding and polar alignment records.
 
-Description: `ControlRecordStore` reads and writes three tables in
+Description: `ControlRecordStore` reads and writes these tables in
 wayfindinglib's own database, ``wayfinding.db``, which `DiskButler` places
 in wayfindinglib's library folder:
 
@@ -13,6 +13,10 @@ in wayfindinglib's library folder:
   the guide pulses sent, the signal-to-noise ratio, and where the sample
   came from (``source``, see `GuidingSampleSource`).
 * ``polar_alignments``: one row per polar alignment assistant run.
+
+A fourth table, ``night_results``, holds what was worked out for each finished
+night, with a fingerprint of everything it was worked out from (see
+`ControlRecordStore.keep_night_result`).
 
 These records are high-volume and are read back by time range, so they
 live in plain SQL tables rather than in the Butler's one-JSON-row-per-record
@@ -34,14 +38,26 @@ import math
 import re
 import sqlite3
 import threading
+import zlib
 from collections.abc import Iterable
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib.arguments import observing_night_id
-from astrometricslib.drivers import bump_data_version, connect_db, read_data_versions
-from astrometricslib.exceptions import InvalidArgumentError, LibraryInUseError, StorageError
+from astrometricslib.drivers import (
+    bump_data_version,
+    connect_db,
+    file_lock,
+    locks_directory,
+    read_data_versions,
+)
+from astrometricslib.exceptions import (
+    DeviceInUseError,
+    InvalidArgumentError,
+    LibraryInUseError,
+    StorageError,
+)
 from astrometricslib.parameters import (
     EquipmentKind,
     ParameterRole,
@@ -68,6 +84,12 @@ BULK_GUIDING_SAMPLES_KIND = "guiding_samples_bulk"
 Live guiding adds only to the ``guiding_samples`` counter. The
 performance of a night watches this one instead, so a sync of past samples
 works it out again and live guiding does not.
+"""
+
+_LIBRARY_CLAIM_FILE = "library_writer_slot_0.lock"
+"""The file in the locks folder that the program writing the library holds.
+
+`connect_db` claims it. A test checks the name against the science library.
 """
 
 _SETUP_LOCK = threading.Lock()
@@ -166,6 +188,15 @@ _SCHEMA = (
     """,
     "CREATE INDEX IF NOT EXISTS idx_polar_alignments_time ON polar_alignments(timestamp)",
     "CREATE INDEX IF NOT EXISTS idx_polar_alignments_session ON polar_alignments(session_id)",
+    """
+    CREATE TABLE IF NOT EXISTS night_results (
+        part TEXT NOT NULL,
+        night TEXT NOT NULL,
+        inputs TEXT NOT NULL,
+        result BLOB NOT NULL,
+        PRIMARY KEY (part, night)
+    )
+    """,
 )
 """The tables and indexes the store creates when they are missing."""
 
@@ -196,6 +227,13 @@ _INSERT_GUIDING_SAMPLE_SQL = """
         pulse_ra, pulse_dec, snr, rms_ra, rms_dec, star_mass, source
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
+
+_SAME_LOG_SAMPLES_SQL = """
+    SELECT session_id, target_name, timestamp, dra, ddec,
+        pulse_ra, pulse_dec, snr, rms_ra, rms_dec, star_mass, source
+    FROM guiding_samples WHERE source = ? AND timestamp BETWEEN ? AND ? ORDER BY id
+"""
+"""SQL that reads what `_INSERT_GUIDING_SAMPLE_SQL` stored, in its order."""
 
 SPURIOUS_ALIGNMENT_ERROR_ARCSEC = TunedParameter(
     name="wayfinding.spurious_alignment_error_arcsec",
@@ -236,10 +274,14 @@ class ControlRecordStore:
     ----------
     db_path : `str`
         Path of the database file.
+    failed_reads : `int`
+        How many reads gave no rows because the database could not be read.
+        A result worked out while it grew rests on missing records.
     """
 
     def __init__(self, db_path: str) -> None:
         self.db_path = db_path
+        self.failed_reads = 0
         self._tables_ready = False
         """Whether this store has set up the tables of the file (a write)."""
 
@@ -747,7 +789,9 @@ class ControlRecordStore:
         Returns
         -------
         replaced_count : `int`
-            How many earlier samples were removed.
+            How many earlier samples the batch took the place of. When they
+            were the same as the batch, nothing is written, so no counter
+            changes and nothing is worked out again.
 
         Raises
         ------
@@ -774,12 +818,16 @@ class ControlRecordStore:
         connection = None
         try:
             connection = self._connect()
+            rows = _guiding_sample_rows(samples)
+            span = (source, min(timestamps), max(timestamps))
+            stored = connection.execute(_SAME_LOG_SAMPLES_SQL, span).fetchall()
+            if [tuple(row) for row in stored] == rows:
+                return len(stored)
             cursor = connection.execute(
-                "DELETE FROM guiding_samples WHERE source = ? AND timestamp BETWEEN ? AND ?",
-                (source, min(timestamps), max(timestamps)),
+                "DELETE FROM guiding_samples WHERE source = ? AND timestamp BETWEEN ? AND ?", span
             )
             replaced_count = cursor.rowcount
-            connection.executemany(_INSERT_GUIDING_SAMPLE_SQL, _guiding_sample_rows(samples))
+            connection.executemany(_INSERT_GUIDING_SAMPLE_SQL, rows)
             bump_data_version(connection, "guiding_samples")
             bump_data_version(connection, BULK_GUIDING_SAMPLES_KIND)
             connection.commit()
@@ -1063,6 +1111,93 @@ class ControlRecordStore:
             if connection is not None:
                 connection.close()
 
+    # -- What was worked out for finished nights ---------------------------
+
+    def get_night_result(self, part: str, night: str, inputs: str) -> str | None:
+        """Read one kept result of a finished night, if it is still valid.
+
+        Parameters
+        ----------
+        part : `str`
+            What was worked out, such as ``"guiding"``.
+        night : `str`
+            The observing night.
+        inputs : `str`
+            The fingerprint of what the result is worked out from now.
+
+        Returns
+        -------
+        result : `str` or `None`
+            The text given to `keep_night_result`. `None` when there is none,
+            it was worked out from something else, or it cannot be read.
+        """
+        rows = self._read(
+            "SELECT result FROM night_results WHERE part = ? AND night = ? AND inputs = ?",
+            (part, night, inputs),
+        )
+        try:
+            return zlib.decompress(rows[0]["result"]).decode("utf-8") if rows else None
+        except zlib.error, TypeError, UnicodeDecodeError:
+            logger.warning("The kept %s result of %s cannot be read.", part, night)
+            return None
+
+    def keep_night_result(self, part: str, night: str, inputs: str, result: str) -> bool:
+        """Keep one result of a finished night, in place of an earlier one.
+
+        Only a program that already writes the library keeps results. Working
+        out a night is a read, and a read must not claim the library or fail
+        because another program holds it.
+
+        Parameters
+        ----------
+        part, night, inputs : `str`
+            As for `get_night_result`.
+        result : `str`
+            The result as text.
+
+        Returns
+        -------
+        kept : `bool`
+            `False` when this program may not write, or the write failed.
+        """
+        if not self._library_has_a_writer():
+            return False
+        connection = None
+        try:
+            connection = self._connect()
+            connection.execute(
+                "INSERT OR REPLACE INTO night_results (part, night, inputs, result) VALUES (?, ?, ?, ?)",
+                (part, night, inputs, zlib.compress(result.encode("utf-8"), 1)),
+            )
+            connection.commit()
+            return True
+        except LibraryInUseError:
+            return False
+        except (sqlite3.Error, StorageError) as error:
+            # The answer is right without it; it is only worked out again.
+            logger.info("The %s result of %s was not kept: %s", part, night, error)
+            return False
+        finally:
+            if connection is not None:
+                connection.close()
+
+    @staticmethod
+    def _library_has_a_writer() -> bool:
+        """Say whether a program holds the library claim, without taking it.
+
+        Returns
+        -------
+        has_writer : `bool`
+            `False` when nobody holds it, so this program does not either.
+            When it is held, `_connect` lets the holder and the programs it
+            started write, and refuses every other.
+        """
+        try:
+            with file_lock(str(Path(locks_directory()) / _LIBRARY_CLAIM_FILE)):
+                return False
+        except DeviceInUseError:
+            return True
+
     # -- Shared ------------------------------------------------------------
 
     def _read(self, query: str, parameters: tuple[Any, ...]) -> list[dict[str, Any]]:
@@ -1082,6 +1217,7 @@ class ControlRecordStore:
             return [dict(row) for row in connection.execute(query, parameters).fetchall()]
         except sqlite3.Error, StorageError:
             logger.exception("Could not read the control records.")
+            self.failed_reads += 1
             return []
         finally:
             if connection is not None:

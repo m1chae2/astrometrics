@@ -61,8 +61,10 @@ class NightFrame:
     star_width_px : `float` or `None`
         The width of its stars, in pixels. It says when a frame was measured
         again; it is not compared with that of another frame.
-    focuser_temperature_c : `float` or `None`
-        The temperature of the focuser.
+    focuser_temperature_c, sensor_temperature_c : `float` or `None`
+        The temperature of the focuser, and of the camera's sensor.
+    started_at : `float` or `None`
+        When the exposure began, in seconds since 1970.
     """
 
     night: str
@@ -72,6 +74,8 @@ class NightFrame:
     is_spectral: bool = False
     star_width_px: float | None = None
     focuser_temperature_c: float | None = None
+    sensor_temperature_c: float | None = None
+    started_at: float | None = None
 
 
 def _digest(lines: Iterable[str]) -> str:
@@ -141,15 +145,12 @@ class NightIndex:
         -------
         digest : `str`
             Changes when a finished night gains, loses or moves a frame, when
-            one of its frames is measured again, or when it gains or loses an
-            Ekos session record or a guiding run.
+            the record of one of its frames changes, or when it gains or
+            loses an Ekos session record or a guiding run.
         """
         return _digest(
             chain(
-                (
-                    f"{frame.night}|{frame.subject_id}|{frame.star_width_px}|{frame.focuser_temperature_c}"
-                    for frame in self.finished_frames
-                ),
+                (repr(tuple(vars(frame).values())) for frame in self.finished_frames),
                 ("ekos", *sorted(night for night in self.ekos_nights if night < self.tonight)),
                 ("guiding", *sorted(night for night in self.guiding_nights if night < self.tonight)),
             )
@@ -261,6 +262,8 @@ def read_night_frames(context: Any) -> list[NightFrame]:
                     is_spectral=bool(frame.is_spectral),
                     star_width_px=frame.quality.star_width_px,
                     focuser_temperature_c=frame.capture.focuser_temperature_c,
+                    sensor_temperature_c=frame.capture.sensor_temperature_c,
+                    started_at=frame.capture.started_at.timestamp(),
                 )
             )
     except (AstrometricsError, sqlite3.Error, *FITS_READ_ERRORS) as error:

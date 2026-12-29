@@ -1,15 +1,48 @@
 # Using the libraries
 
-Astrometrics offers two Python libraries. The library `astrometricslib` works with images that are already taken: it stacks frames, finds where an image points, and measures brightness and spectra. The library `wayfindinglib` plans observations and controls the telescope. This page explains running the code, targets, images, stacking, plate solving, light curves and stars, spectra, night planning, results, the quality of a result, errors and the reference.
+Astrometrics offers two Python libraries. The library `astrometricslib` works with images that are already taken: it stacks frames, finds where an image points, and measures brightness and spectra. The library `wayfindinglib` plans observations and controls the telescope. This page explains installing the libraries, running the code, targets, images, stacking, plate solving, light curves and stars, spectra, night planning, results, the quality of a result, errors and the reference.
+
+## Installing the libraries
+
+The installed app keeps its libraries to itself, so a script needs its own copy of them. The steps are the same on Windows and Linux. Start the app once before the first script, because the app makes the settings file that both use.
+
+1. Install [Git](https://git-scm.com/downloads) and [uv](https://docs.astral.sh/uv/getting-started/installation/). uv installs Python packages, and it downloads Python 3.15 when the computer does not have it.
+2. Make a folder for your scripts and add the libraries to it. The download is large, so the last command can take a few minutes.
+
+   ```bash
+   uv init --bare --python 3.15 my-astro-scripts
+   cd my-astro-scripts
+   uv add "astrometrics @ git+https://github.com/m1chae2/astrometrics"
+   ```
+
+3. Save a script in that folder, for example as `first.py`.
+
+   ```python
+   from astrometricslib import Astrometrics
+
+   astrometrics = Astrometrics()
+   print(astrometrics.targets.query().total)
+   ```
+
+4. Run it. It prints the number of targets in your library.
+
+   ```bash
+   uv run first.py
+   ```
+
+The script reads the same settings and the same image library as the app. To get the newest version of the libraries, run `uv sync --upgrade-package astrometrics`. Update the app at the same time, so that both have the same version.
+
+Two parts are not included. A script cannot connect to the telescope by itself, but it can use the open app for that on a computer whose app controls the telescope (see [Working with the running app](#working-with-the-running-app)). A script also cannot extract spectra by itself. Run spectroscopy in the app, or through `app.astrometrics`.
+
+A computer with the [source installation](../Installation.md#install) needs none of these steps, because its environment already holds the libraries.
 
 ## Running the code
 
-Scripts are written in VS Code and run in a Python session that uses the project's environment. The [Installation](../Installation.md) section explains the environment.
+Any editor works. In [VS Code](https://code.visualstudio.com/) with its Python and Jupyter extensions, open the folder of your scripts and choose the Python in its `.venv` folder.
 
-- Keep a script in the `scripts/` folder, which is your own and is not part of the repository. VS Code checks the types there, so a misspelled call is marked as you type.
-- Type `astroscript` in a new file to insert a starter script. It holds the imports, the object `astrometrics` and the app connection `app`, split into `# %%` cells.
 - Start a cell with `# %%`. VS Code shows a Run Cell button above it and runs the cell in the Interactive Window, where output and plots appear beside the code. A notebook works the same way.
-- To follow a call into the library, run the debug setup named Debug current script. The debugger steps into the library code.
+- In the source installation, keep a script in the `scripts/` folder, which is your own and is not part of the repository. VS Code checks the types there, so a misspelled call is marked as you type.
+- In the source installation, type `astroscript` in a new file to insert a starter script. It holds the imports, the object `astrometrics` and the app connection `app`, split into cells. To follow a call into the library, run the debug setup named Debug current script.
 
 `Astrometrics()` prints its progress on its own, so a long call shows what it is doing. Reading and computing work whether or not the desktop app is open. Changing the library or the telescope is different: see [Working with the running app](#working-with-the-running-app).
 
@@ -432,6 +465,7 @@ A call that is not listed in the reference is private and can change without not
 
 ## Summary
 
+- One set of steps installs the libraries on Windows and Linux, in a folder of your own.
 - The `Astrometrics` object works with targets, images, stars and the pipelines that process them.
 - A star keeps its measured values and its catalog values apart, and its light curve and spectra are Astropy tables and specutils spectra.
 - The `Wayfinder` object plans observations and controls the telescope.

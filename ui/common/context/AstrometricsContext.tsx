@@ -6,7 +6,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef, ReactNode } from 'react';
 import { socketClient } from '../utils/socketClient';
-import { UI_EVENTS, SystemHealth, TelescopePulse, ProcessingJob, SystemAlert } from '../types/backendTypes';
+import { UI_EVENTS, LibraryClaimStatus, SystemHealth, SystemState, TelescopeStatus, ProcessingJob, SystemAlert } from '../types/backendTypes';
 import { getSystemConfig } from '../services/systemService';
 import { emit as emitEvent } from '../utils/eventBus';
 import { useObservingSession, type ObservingSession } from '../hooks/useObservingSession';
@@ -29,21 +29,11 @@ function isEqualPulse(a: unknown, b: unknown): boolean {
     }
 }
 
-/** Whether another program holds the library, so the backend can only read it. */
-export interface LibraryClaimStatus {
-    /** True while another program holds the library claim. */
-    readOnly: boolean;
-    /** The holder's process id, or null when not known. */
-    holderProcessId: number | null;
-    /** The holder's command line, or an empty string when not known. */
-    holderCommand: string;
-}
-
-const defaultLibraryClaimStatus: LibraryClaimStatus = { readOnly: false, holderProcessId: null, holderCommand: '' };
+const defaultLibraryClaimStatus: LibraryClaimStatus = { read_only: false, holder_process_id: null, holder_command: '' };
 
 export interface AstrometricsContextValue {
     /** Telecope pulse status */
-    telescope: TelescopePulse;
+    telescope: TelescopeStatus;
     /**
      * Full detail (including progress) for jobs currently active anywhere in
      * the app, shared so feature hooks (stacking, analysis, ...) can read
@@ -69,7 +59,7 @@ export interface AstrometricsContextValue {
     refetchConfig: () => Promise<void>;
 }
 
-const defaultTelescopeState: TelescopePulse = {
+const defaultTelescopeState: TelescopeStatus = {
     ra: "00 00 00",
     dec: "+00 00 00",
     altitude: "0.0",
@@ -99,7 +89,7 @@ interface AstrometricsProviderProps {
 }
 
 export const AstrometricsProvider: React.FC<AstrometricsProviderProps> = ({ children }) => {
-    const [telescope, setTelescope] = useState<TelescopePulse>(defaultTelescopeState);
+    const [telescope, setTelescope] = useState<TelescopeStatus>(defaultTelescopeState);
     const [activeJobs, setActiveJobs] = useState<(ProcessingJob & JobKind)[]>([]);
     const [health, setHealth] = useState<SystemHealth>(defaultHealthState);
     const [library, setLibrary] = useState<LibraryClaimStatus>(defaultLibraryClaimStatus);
@@ -159,28 +149,29 @@ export const AstrometricsProvider: React.FC<AstrometricsProviderProps> = ({ chil
                 if (payload.target_id) emitEvent('targetsUpdated', { id: payload.target_id });
                 return;
             }
-            if (action === 'system_state_update' && payload) {
+            if (action === UI_EVENTS.system_state_update && payload) {
+                const state = payload as SystemState;
                 setHasSystemState(true);
                 // The backend rebroadcasts the whole state every tick regardless of
                 // whether anything changed; bail out per-field instead of calling
                 // setState unconditionally, so unrelated tabs/views don't re-render
                 // every couple of seconds while the app sits idle.
-                if (payload.telescope) {
-                    setTelescope((prev) => (isEqualPulse(prev, payload.telescope) ? prev : payload.telescope));
+                if (state.telescope) {
+                    setTelescope((prev) => (isEqualPulse(prev, state.telescope) ? prev : state.telescope));
                 }
-                if (payload.processing) {
-                    const jobs = payload.processing.map(toProcessingJob);
+                if (state.processing) {
+                    const jobs = state.processing.map(toProcessingJob);
                     setActiveJobs((prev) => (isEqualPulse(prev, jobs) ? prev : jobs));
                 }
-                if (payload.library) {
-                    setLibrary((prev) => (isEqualPulse(prev, payload.library) ? prev : payload.library));
+                if (state.library) {
+                    setLibrary((prev) => (isEqualPulse(prev, state.library) ? prev : state.library));
                 }
                 // Null means the backend cannot tell yet, so nothing changes.
-                if (payload.alerts) {
-                    setAlerts((prev) => (isEqualPulse(prev, payload.alerts) ? prev : payload.alerts));
+                if (state.alerts) {
+                    setAlerts((prev) => (isEqualPulse(prev, state.alerts) ? prev : state.alerts as SystemAlert[]));
                 }
-                if (payload.health) {
-                    setHealth((prev) => (isEqualPulse(prev, payload.health) ? prev : payload.health));
+                if (state.health) {
+                    setHealth((prev) => (isEqualPulse(prev, state.health) ? prev : state.health as unknown as SystemHealth));
                 }
             }
         };

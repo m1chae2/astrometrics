@@ -6,7 +6,7 @@
 
 import { callBackend, CallBackendOptions } from './backendApi';
 import { reportError } from '../utils/reportError';
-export type { TelescopePulse } from '../types/backendTypes';
+export type { TelescopeStatus } from '../types/backendTypes';
 
 
 /**

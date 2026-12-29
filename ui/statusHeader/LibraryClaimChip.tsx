@@ -16,9 +16,9 @@ import { useAstrometrics } from '../common/context/AstrometricsContext';
  */
 export const LibraryClaimChip: React.FC = () => {
   const { library } = useAstrometrics();
-  if (!library?.readOnly) return null;
-  const holder = library.holderCommand || 'another program';
-  const holderText = library.holderProcessId === null ? holder : `${holder} (process ${library.holderProcessId})`;
+  if (!library?.read_only) return null;
+  const holder = library.holder_command || 'another program';
+  const holderText = library.holder_process_id === null ? holder : `${holder} (process ${library.holder_process_id})`;
   return (
     <span className="header__source-chip">
       <StatusChip

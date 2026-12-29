@@ -9,7 +9,6 @@ sync and job services.
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from backend.services.infrastructure.system_status_service import TelescopePulse
 from backend.services.observatory.telescope_service import TelescopeService
 
 
@@ -104,9 +103,3 @@ def test_status_without_sources_is_inactive() -> None:
         model_dump=lambda **_: {"target_name": "M 31"},
     )
     assert TelescopeService(wayfinder=wayfinder).get_status()["frame_copy"]["active"] is False
-
-
-def test_pulse_model_carries_frame_copy() -> None:
-    """The telescope pulse model accepts and keeps the ``frame_copy`` field."""
-    pulse = TelescopePulse(frame_copy={"active": True, "target_id": "M 31", "measured": 1, "total": 2})
-    assert pulse.frame_copy is not None and pulse.frame_copy.total == 2

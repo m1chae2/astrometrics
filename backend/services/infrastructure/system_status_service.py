@@ -5,9 +5,13 @@ frequent UI polling, plus richer health/introspection models used by
 the maintenance and scripting endpoints.
 """
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from astrometricslib import JobSummary
+from backend.rpc_answers import TelescopeStatus
+from backend.services.observatory.session_rules import SessionState
 
 if TYPE_CHECKING:
     from backend.services.infrastructure.astrometrics_service import AstrometricsService
@@ -40,33 +44,27 @@ class SystemAlert(BaseModel):
     """When the trouble began, as an ISO 8601 time in UTC."""
 
 
-class TelescopePulse(BaseModel):
-    """Lightweight snapshot of current telescope state for polling."""
+class LibraryClaimStatus(TypedDict):
+    """Who may write the library: this backend, or another program."""
 
-    ra: str = "Unknown"
-    dec: str = "Unknown"
-    altitude: str = "Unknown"
-    azimuth: str = "Unknown"
-    tracking_status: str = Field("Unknown")
-    connection_status: str = Field("Disconnected")
-    temperature: str = "Unknown"
-    humidity: str = "Unknown"
-    filter: str | None = None
-    focuser_position: int = Field(0)
-    guiding_history: list[dict[str, Any]] = Field(default_factory=list)
-    guiding_rms_total: float | None = Field(None)
-    guiding_limit_arcsec: float | None = Field(None)
-    guiding_level: str | None = Field(None)
-    guiding_state: str | None = Field(None)
-    """``"calibrating"``, ``"settling"``, ``"guiding"``, ``"lost"``, or `None`
-    when not guiding or not known."""
-    alignment_attempts: list[Any] = Field(default_factory=list)
-    alignment_active: bool = Field(default=False)
-    polar_alignment: dict[str, Any] | None = Field(default=None)
-    camera_temperature: str | None = Field(default=None)
-    camera_status: str | None = Field(default=None)
-    target_name: str | None = Field(default=None)
-    frame_copy: FrameCopyPulse | None = Field(default=None)
+    read_only: bool
+    """Another program holds the library, so this backend can only read."""
+    holder_process_id: int | None
+    holder_command: str
+
+
+class SystemState(TypedDict):
+    """What the ``system_state_update`` event carries, always whole."""
+
+    telescope: TelescopeStatus
+    processing: list[JobSummary]
+    """The jobs that run now."""
+    health: dict[str, Any]
+    library: LibraryClaimStatus
+    alerts: list[SystemAlert] | None
+    """What the user must act on now. `None` until the telescope was read."""
+    session: SessionState | None
+    """The observing session. `None` until it was read."""
 
 
 class SystemStatusService:

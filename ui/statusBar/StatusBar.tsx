@@ -14,7 +14,7 @@ import './statusBar.css';
  * @param value Raw telemetry string or undefined.
  * @returns Sanitized string value.
  */
-function normalizeTelemetry(value?: string): string {
+function normalizeTelemetry(value?: string | null): string {
   if (!value || /^unknown$/i.test(value)) {
     return '-';
   }

@@ -13,11 +13,11 @@ can read again.
 Two events are sent:
 
 * ``plan:changed`` after a change to a schedule. Its payload is
-  ``{scheduleId, revision, changed}``; ``changed`` lists what the write did:
+  ``{schedule_id, revision, changed}``; ``changed`` lists what the write did:
   ``observations_changed`` or ``checklist_ticked``, or ``times`` when an
   expected start moved while nothing runs.
 * ``observations:changed`` after a change to an observation. Its payload is
-  ``{observationId, targetId, kind, revision}``; ``kind`` is ``created``,
+  ``{observation_id, target_id, kind, revision}``; ``kind`` is ``created``,
   ``edited``, ``deleted``, ``dismissed``, ``suggested`` or ``planned``. The
   suggestion refresh sends ``refreshed`` instead (see
   `suggestion_refresh_worker`).
@@ -45,6 +45,8 @@ from backend.services.observatory.plan_views import (
     PROBLEM_CODES,
     NightEvent,
     NightMoon,
+    Observation,
+    ObservationSchedule,
     add_chips,
     label_observation,
     label_schedule,
@@ -56,10 +58,10 @@ from wayfindinglib import (
     DitherConfig,
     ExposureRequest,
     Framing,
-    Observation,
-    ObservationSchedule,
     ObservationTiming,
 )
+from wayfindinglib import Observation as LibraryObservation
+from wayfindinglib import ObservationSchedule as LibrarySchedule
 
 logger = logging.getLogger(__name__)
 
@@ -285,7 +287,7 @@ class PlanService:
             return None
         return self.wayfinder.astrometrics.targets.get(target) or Target(id=target)
 
-    def _observation(self, observation_id: str, expected_revision: int | None = None) -> Observation:
+    def _observation(self, observation_id: str, expected_revision: int | None = None) -> LibraryObservation:
         """Find an observation by id, with the revision the app last read.
 
         Parameters
@@ -315,7 +317,7 @@ class PlanService:
             observation = observation.model_copy(update={"revision": expected_revision})
         return observation
 
-    def _schedule(self, night: str, expected_revision: int | None = None) -> ObservationSchedule:
+    def _schedule(self, night: str, expected_revision: int | None = None) -> LibrarySchedule:
         """Find the schedule of a night, with the revision the app last read.
 
         Parameters
@@ -355,7 +357,7 @@ class PlanService:
         schedule = self._tonight()
         return None if schedule is None else self._as_the_apps_read(schedule)
 
-    def _as_the_apps_read(self, schedule: ObservationSchedule) -> ObservationSchedule:
+    def _as_the_apps_read(self, schedule: LibrarySchedule) -> ObservationSchedule:
         """Give a schedule of tonight its labels and expected times.
 
         Parameters
@@ -524,7 +526,7 @@ class PlanService:
         ]
         return label_schedule(max(schedules, key=lambda item: item.night)) if schedules else None
 
-    def _tonight(self) -> ObservationSchedule | None:
+    def _tonight(self) -> LibrarySchedule | None:
         """Read tonight's schedule as the library gives it.
 
         Returns

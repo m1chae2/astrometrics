@@ -23,6 +23,8 @@ search-path = [
     "build/agent_tools/plate_solver_study",
     "build/agent_tools/telescope_capture",
     "build/linux/siril_gpu",
+    # The Kotlin generator reads its neighbor, the TypeScript one, by name.
+    "build/codegen",
 ]
 
 # build/documentation/ and documentation/conf.py hold Sphinx extension and

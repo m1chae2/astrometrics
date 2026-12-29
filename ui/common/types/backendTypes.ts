@@ -77,31 +77,6 @@ export interface ErrorInfo {
 }
 
 /**
- * Represents the current status and telemetry of the telescope.
- *
- * Uses aliases to provide camelCase names for the frontend.
- */
-export interface TelescopeStatus {
-  ra: string;
-  dec: string;
-  altitude: string;
-  azimuth: string;
-  temperature: string;
-  humidity: string;
-  tracking_status: string;
-  connection_status?: string;
-  focuser_position?: number;
-  filter?: string;
-  guiding_history?: any;
-  camera_temperature?: string;
-  camera_status?: string;
-  target_name?: string | null;
-  pier_side?: string | null;
-  parked?: boolean | null;
-  track_mode?: string | null;
-}
-
-/**
  * The camera and optic of a target's current stack.
  *
  * ``label`` is the stack's configuration key, such as
@@ -709,34 +684,6 @@ export interface FrameStatusReport {
 }
 
 /**
- * Lightweight snapshot of current telescope state for polling.
- */
-export interface TelescopePulse {
-  ra?: string;
-  dec?: string;
-  altitude?: string;
-  azimuth?: string;
-  tracking_status?: string;
-  connection_status?: string;
-  temperature?: string;
-  humidity?: string;
-  filter?: string | null;
-  focuser_position?: number;
-  guiding_history?: Record<string, any>[];
-  guiding_rms_total?: number | null;
-  guiding_limit_arcsec?: number | null;
-  guiding_level?: string | null;
-  guiding_state?: string | null;
-  alignment_attempts?: any[];
-  alignment_active?: boolean;
-  polar_alignment?: Record<string, any> | null;
-  camera_temperature?: string | null;
-  camera_status?: string | null;
-  target_name?: string | null;
-  frame_copy?: FrameCopyPulse | null;
-}
-
-/**
  * The total guiding error, its limit and the judgment.
  */
 export interface GuidingVerdict {
@@ -1109,26 +1056,6 @@ export interface ProcessingJob {
   output_metrics?: Record<string, any> | null;
   owner_pid?: number | null;
   owner_started_at?: string | null;
-}
-
-/**
- * A summary of what happened when a processing job was run.
- */
-export interface AnalysisResult {
-  status: string;
-  target_id: string;
-  job_id?: string | null;
-  total_images?: number;
-  analysis_mode: string;
-  stars_processed?: number;
-  spectra_extracted?: number;
-  stars_found?: number;
-  frames_processed?: number;
-  rejected_count?: number;
-  rejected_files?: string[];
-  variable_candidates?: VariableCandidate[];
-  error?: string | null;
-  message?: string | null;
 }
 
 /**
@@ -3425,6 +3352,21 @@ export interface FrameTransfer {
 }
 
 /**
+ * What the ``system_state_update`` event carries, always whole.
+ */
+export interface SystemState {
+  telescope: TelescopeStatus;
+  /** The jobs that run now. */
+  processing: JobSummary[];
+  health: Record<string, any>;
+  library: LibraryClaimStatus;
+  /** What the user must act on now. `None` until the telescope was read. */
+  alerts: SystemAlert[] | null;
+  /** The observing session. `None` until it was read. */
+  session: SessionState | null;
+}
+
+/**
  * How often and how far to shift the pointing between exposures.
  */
 export interface DitherConfig {
@@ -3550,6 +3492,46 @@ export interface PhoneAccess {
   host_name: string;
   address: string | null;
   port: number;
+}
+
+/**
+ * What the telescope reports now. The values are texts to show.
+ */
+export interface TelescopeStatus {
+  ra: string;
+  dec: string;
+  altitude: string;
+  azimuth: string;
+  temperature?: string | null;
+  humidity?: string | null;
+  tracking_status: string;
+  connection_status: string;
+  parked?: boolean | null;
+  track_mode?: string | null;
+  pier_side?: string | null;
+  target_name?: string | null;
+  camera_status?: string | null;
+  camera_temperature?: string | null;
+  filter?: string | null;
+  focuser_position?: number | null;
+  /** How much the temperature changed since the last autofocus. */
+  temperature_change_since_focus_c?: number | null;
+  /** The change after which the telescope focuses again. */
+  refocus_limit_c?: number | null;
+  guiding_history?: any[];
+  guiding_state?: string | null;
+  /** Why guiding cannot be started now. */
+  guiding_start_refusal?: string | null;
+  guiding_rms_total?: number | null;
+  guiding_limit_arcsec?: number | null;
+  guiding_level?: "good" | "high" | null;
+  alignment_active?: boolean | null;
+  alignment_attempts?: any[];
+  polar_alignment?: Record<string, any> | null;
+  /** The frames being copied and measured now. */
+  frame_copy?: Record<string, any> | null;
+  /** A stop of the tracking that nobody asked for. */
+  unasked_stop?: UnaskedStop | null;
 }
 
 /**
@@ -3727,6 +3709,21 @@ export interface AnalysisStart {
   log_file: string | null;
   stages: string[] | null;
   configuration?: string;
+}
+
+/**
+ * The newest analysis of a target, or how it is going.
+ */
+export interface AnalysisResult {
+  status: string;
+  job_id?: string;
+  progress?: AnalysisProgress;
+  error?: string | null;
+  target_id?: string;
+  message?: string;
+  stages_run?: string[];
+  /** The stages left out, each with why. */
+  stages_skipped?: Record<string, string>;
 }
 
 /**
@@ -4552,6 +4549,16 @@ export interface StarReferenceSpectrumTransfer {
 }
 
 /**
+ * Who may write the library: this backend, or another program.
+ */
+export interface LibraryClaimStatus {
+  /** Another program holds the library, so this backend can only read. */
+  read_only: boolean;
+  holder_process_id: number | null;
+  holder_command: string;
+}
+
+/**
  * What a health check found.
  */
 export interface HealthData {
@@ -4590,6 +4597,14 @@ export interface SelectedStarOnPicture {
   /** Pixels from 1, on the picture shown. */
   x: number | null;
   y: number | null;
+}
+
+/**
+ * A stop of the tracking that nobody asked for.
+ */
+export interface UnaskedStop {
+  kind: string;
+  at_unix_ms: number;
 }
 
 /**
@@ -4643,6 +4658,14 @@ export interface SourceCommands {
   allowed: string[];
   off: Record<string, string>;
   error: string | null;
+}
+
+/**
+ * How far an analysis is.
+ */
+export interface AnalysisProgress {
+  current: number;
+  total: number;
 }
 
 /**

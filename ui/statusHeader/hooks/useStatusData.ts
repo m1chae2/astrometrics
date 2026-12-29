@@ -57,7 +57,7 @@ export const useStatusData = () => {
 
     useEffect(() => {
         // Round all telemetry to whole numbers
-        const normalize = (v?: string) => (!v || /^unknown$/i.test(v)) ? '-' : v;
+        const normalize = (v?: string | null) => (!v || /^unknown$/i.test(v)) ? '-' : v;
         const stripDecimals = (v: string): string => {
             if (!v || v === '-') return v;
 

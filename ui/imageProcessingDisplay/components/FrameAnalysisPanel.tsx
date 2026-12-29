@@ -6,7 +6,6 @@ import { Tabs } from '../../common/components/Tabs';
 
 import { useTargetContext } from '../../common/context/TargetContext';
 import { ProcessingStatus } from './ProcessingStatus';
-import { AnalysisResults } from '../analysisResults/AnalysisResults';
 import { StackedImagePanel } from './StackedImagePanel';
 import { CalibrationLine } from './CalibrationLine';
 import { ImageDetailsManager } from '../imageDetailsManager/ImageDetailsManager';
@@ -75,7 +74,7 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
   } = useTargetContext();
 
     const {
-      analysisResults, isProcessing, logLines, cancelProcessingJob, cancelAnalysisJob, clearLogs,
+      isProcessing, logLines, cancelProcessingJob, cancelAnalysisJob, clearLogs,
       startProcessing, isAnalyzing, startAnalysis, jobError,
       jobHistory, loadingHistory, onSelectJob, targetActiveJobs, activeJobId,
       openSiril, requestJobHistory
@@ -250,7 +249,6 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
                     stacks={stacks}
                     onChooseStack={onChooseStack}
                   />
-                  <AnalysisResults results={analysisResults} />
                   <StarShapesSummary
                     frameReport={frameReport}
                     frameStatuses={frameStatuses}

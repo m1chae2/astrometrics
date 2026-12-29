@@ -223,6 +223,13 @@ class PhoneAccess(TypedDict):
 # -- Observatory --------------------------------------------------------------
 
 
+class UnaskedStop(TypedDict):
+    """A stop of the tracking that nobody asked for."""
+
+    kind: str
+    at_unix_ms: int
+
+
 class TelescopeStatus(TypedDict):
     """What the telescope reports now. The values are texts to show."""
 
@@ -257,7 +264,8 @@ class TelescopeStatus(TypedDict):
     alignment_attempts: NotRequired[list[Any]]
     polar_alignment: NotRequired[dict[str, Any] | None]
     frame_copy: NotRequired[dict[str, Any] | None]
-    unasked_stop: NotRequired[dict[str, Any] | None]
+    """The frames being copied and measured now."""
+    unasked_stop: NotRequired[UnaskedStop | None]
     """A stop of the tracking that nobody asked for."""
 
 

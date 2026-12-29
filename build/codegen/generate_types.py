@@ -97,7 +97,6 @@ from astrometricslib.models.spectrum_records import (
     SpectralExtractionDiagnostics,
 )
 from astrometricslib.models.stellar_source import (
-    AnalysisResult,
     CalibrationGroupMatch,
     FileItem,
     GroupedFrameStat,
@@ -130,7 +129,7 @@ from backend.services.infrastructure.system_status_service import (
     IndiStatus,
     SystemAlert,
     SystemHealth,
-    TelescopePulse,
+    SystemState,
 )
 from backend.services.observatory.cloud_forecast import CloudForecast
 from backend.services.observatory.guiding_judgment import GuidingVerdict
@@ -140,7 +139,6 @@ from backend.services.processing.calibration_service import CalibrationQueryResu
 from backend.services.processing.job_history_service import JobQueryResult
 from backend.services.processing.stack_review_service import PreviewRemakeResult, StackReviewStart
 from wayfindinglib import Wayfinder
-from wayfindinglib.drivers.indi_interface import TelescopeStatus
 from wayfindinglib.models.control_status import SafetyStatus
 from wayfindinglib.models.equipment_and_site.camera_noise import CameraNoiseSetting
 from wayfindinglib.models.equipment_and_site.equipment_limits import EquipmentLimits
@@ -836,7 +834,6 @@ def render_types() -> str:
         generate_enum(FilterType, "FilterType"),
         generate_enum(TargetObjectType, "TargetObjectType"),
         generate_interface(ErrorInfo, "ErrorInfo"),
-        generate_interface(TelescopeStatus, "TelescopeStatus"),
         generate_interface(StackConfigurationRef, "StackConfigurationRef"),
         generate_interface(ListedStack, "ListedStack"),
         generate_interface(TargetTransfer, "TargetObject"),
@@ -867,7 +864,6 @@ def render_types() -> str:
         generate_interface(FrameCopyPulse, "FrameCopyPulse"),
         generate_interface(FrameStatus, "FrameStatus"),
         generate_interface(FrameStatusReport, "FrameStatusReport"),
-        generate_interface(TelescopePulse, "TelescopePulse"),
         generate_interface(GuidingVerdict, "GuidingVerdict"),
         generate_interface(SystemAlert, "SystemAlert"),
         generate_interface(SessionExposure, "SessionExposure"),
@@ -885,7 +881,6 @@ def render_types() -> str:
         generate_interface(GuidingSpectrumAnalysis, "GuidingSpectrumAnalysis"),
         generate_interface(ProcessStatus, "ProcessStatus"),
         generate_interface(ProcessingJob, "ProcessingJob"),
-        generate_interface(AnalysisResult, "AnalysisResult"),
         generate_interface(VariableCandidate, "VariableCandidate"),
         generate_interface(FitsHeaderEntry, "FitsHeaderEntry"),
         generate_interface(OfflineCatalogEntry, "OfflineCatalogEntry"),
@@ -971,6 +966,7 @@ def render_types() -> str:
                 # models and enums its fields name follow here.
                 *nested_types(StarTransfer),
                 *nested_types(TargetTransfer),
+                SystemState,
                 *(kind for hint in input_types() for kind in referenced_types(hint)),
                 *(kind for method in RPC_METHODS for kind in referenced_types(answer_type(method))),
             ],

@@ -24,7 +24,13 @@ from backend.routers import rpc_router
 from backend.services.data.stellar_service import StellarService
 from backend.services.infrastructure.library_call_service import LibraryCallService
 from backend.services.observatory.plan_service import PlanService
-from backend.services.observatory.plan_views import Observation, add_chips, label_observation, label_schedule
+from backend.services.observatory.plan_views import (
+    Observation,
+    ObservationChip,
+    add_chips,
+    label_observation,
+    label_schedule,
+)
 from backend.services.rpc_protocol import serialize_rpc_result
 from wayfindinglib import ExposureRequest
 from wayfindinglib.api.planner import Planner
@@ -621,3 +627,26 @@ def test_darks_the_session_saw_taken_count_before_they_are_here(service: PlanSer
         taken.append(service.read_current_schedule().night_darks[0].frames_taken)
 
     assert taken == [0, 2, 3]
+
+
+def test_the_plan_kept_for_the_next_start_has_the_chips(service: PlanService) -> None:
+    """A kept plan is what the apps read until it is worked out again."""
+    service.add_to_tonight(service.create_observation("M 57").id)
+    kept: dict[str, Any] = {}
+
+    def read(_name: str, _build: Any, dump: Any, load: Any) -> Any:
+        """Give the plan as the next start reads it from the file.
+
+        Returns
+        -------
+        schedule : `ObservationSchedule`
+            The kept one.
+        """
+        schedule = service.current_schedule()
+        schedule.observations[0].chip = ObservationChip(code="skipped", label="Skipped", tone="neutral")
+        kept.update(dump(schedule))
+        return load(kept)
+
+    service._kept.read = read
+    (observation,) = service.read_current_schedule().observations
+    assert observation.chip.label == "Skipped"

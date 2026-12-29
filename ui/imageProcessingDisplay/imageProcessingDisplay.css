@@ -436,64 +436,6 @@
   max-height: none;
 }
 
-/* -------------------------------------------------------------------------- */
-/* Analysis Results                                                           */
-/* -------------------------------------------------------------------------- */
-
-.analysis-results-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  flex: 1;
-  min-height: 0;
-}
-
-.analysis-header {
-  font-size: var(--control-font-size);
-  font-weight: bold;
-  color: var(--accent-blue);
-  margin-bottom: 4px;
-}
-
-
-
-.candidates-list {
-  max-height: 150px;
-  overflow-y: auto;
-  background-color: var(--grey-dark);
-  border-radius: var(--radius-sm);
-}
-
-.candidate-row {
-  display: flex;
-  justify-content: space-between;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--grey-lighter);
-  font-size: var(--section-label-size);
-}
-
-.candidate-score {
-  color: var(--accent-blue);
-}
-
-.analysis-results__header {
-  margin-top: 12px;
-  font-size: var(--control-font-size);
-  color: var(--text-dark);
-}
-
-.analysis-results__message {
-  margin-top: 4px;
-  font-size: var(--control-font-size);
-  color: var(--text-muted);
-}
-
-.analysis-results__empty {
-  color: var(--text-dimmest);
-  font-style: italic;
-  padding: 4px;
-}
-
 /* A right-aligned table cell, used by the Observatory Manager's calibration table. */
 .data-table-cell-right {
   padding: 6px;
@@ -778,11 +720,6 @@
 .image-processing-display__analysis-section .panel__content {
   display: flex;
   flex-direction: column;
-}
-
-.analysis-results-content {
-  padding-top: 4px;
-  margin-bottom: 8px;
 }
 
 .stacked-image-panel-container {

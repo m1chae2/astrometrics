@@ -16,14 +16,14 @@ vi.mock('../../common/context/AstrometricsContext', () => ({
 describe('LibraryClaimChip', () => {
   /** While the app may write, nothing is shown. */
   it('shows nothing while the app may write the library', () => {
-    libraryValue = { readOnly: false, holderProcessId: null, holderCommand: '' };
+    libraryValue = { read_only: false, holder_process_id: null, holder_command: '' };
     const { container } = render(<LibraryClaimChip />);
     expect(container).toBeEmptyDOMElement();
   });
 
   /** While another program holds the library, the chip is a warning status that names the holder. */
   it('shows a status chip that names the holder', () => {
-    libraryValue = { readOnly: true, holderProcessId: 4242, holderCommand: 'python scripts/stack.py' };
+    libraryValue = { read_only: true, holder_process_id: 4242, holder_command: 'python scripts/stack.py' };
     const { container } = render(<LibraryClaimChip />);
     expect(screen.getByText('READ ONLY')).toBeInTheDocument();
     expect(container.querySelector('[data-status="warning"]')).not.toBeNull();

@@ -66,6 +66,7 @@ export default {
       /^\/\.claude($|\/)/,
       /^\/\.vscode($|\/)/,
       /^\/ui($|\/)/,
+      /^\/android($|\/)/,
       /^\/tests($|\/)/,
       /^\/documentation($|\/)/,
       /^\/scripts($|\/)/,

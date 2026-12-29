@@ -1,0 +1,52 @@
+# ==============================================================================
+# Purpose: GitHub Actions workflow that builds the Android app and runs its
+#          unit tests and Android lint.
+#
+#          The types the app shares with the backend (DesktopTypes.kt) are
+#          checked in backend.yml, by test_generated_types_current.py.
+# ==============================================================================
+
+name: Android CI
+
+on:
+  push:
+    branches: [ main, master ]
+    paths: &paths
+      - 'android/**'
+      # A README changes nothing in the app.
+      - '!**/*.md'
+      - '.github/workflows/android.yml'
+  pull_request:
+    branches: [ main, master ]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Build and Test Android App
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+
+      - name: Build, test and lint
+        # --continue shows all failures of one run, not only the first.
+        run: ./gradlew --continue :indi:test :desktop:test :app:testDebugUnitTest :app:lintDebug :app:assembleRelease

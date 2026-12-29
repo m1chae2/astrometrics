@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Purpose: Allow unencrypted connections, which the desktop link needs.
+
+  The desktop app serves plain ws:// on the home network. Android can only allow
+  this per host name, not for a range of addresses, and the computer's name and
+  address are learned from the scanned code, so they cannot be listed in advance.
+  The only web connection the app makes goes to that computer. The phone key and
+  everything sent can be read by someone on the same network.
+-->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config
+        cleartextTrafficPermitted="true"
+        tools:ignore="InsecureBaseConfiguration" />
+</network-security-config>

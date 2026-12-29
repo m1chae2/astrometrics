@@ -1,0 +1,331 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Purpose: Every piece of text the user can see or hear. -->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="app_name">Astrometrics</string>
+
+    <string name="status_disconnected">Not connected</string>
+    <string name="status_connecting">Connecting</string>
+    <string name="status_retrying">Trying again</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_moving">Moving</string>
+    <string name="status_mount_not_ready">Mount not ready</string>
+    <string name="status_motors_off">Motors off</string>
+    <!-- What a screen reader says for the top line: the name, then how it is doing. -->
+    <string name="top_line_description">%1$s, %2$s</string>
+
+    <string name="contact_lost">Can\'t reach the desktop. The session may still be running.</string>
+    <string name="alert_channel_name">Alerts</string>
+    <string name="notice_channel_name">Notices</string>
+    <string name="status_channel_name">Telescope status</string>
+    <string name="waiting_channel_name">Waiting for a telescope</string>
+    <string name="action_stop">Stop</string>
+    <string name="action_disconnect">Disconnect</string>
+    <string name="use_material_style">Use Material 3 style</string>
+    <string name="use_desktop_style">Use desktop style</string>
+    <string name="action_connect">Connect</string>
+
+    <string name="stop_button">STOP</string>
+    <string name="stop_description">Stop the telescope</string>
+    <string name="arrow_up">Move up, hold to keep moving</string>
+    <string name="arrow_down">Move down, hold to keep moving</string>
+    <string name="arrow_left">Move left, hold to keep moving</string>
+    <string name="arrow_right">Move right, hold to keep moving</string>
+    <string name="arrow_up_left">Move up and left, hold to keep moving</string>
+    <string name="arrow_up_right">Move up and right, hold to keep moving</string>
+    <string name="arrow_down_left">Move down and left, hold to keep moving</string>
+    <string name="arrow_down_right">Move down and right, hold to keep moving</string>
+    <string name="nudge_action">Nudge a little</string>
+
+    <string name="motors_on">Motors ON</string>
+    <string name="motors_off">Motors OFF</string>
+
+    <string name="alignment_start">Start Alignment</string>
+    <string name="alignment_stop">Stop Alignment</string>
+    <string name="tracking_on">Tracking ON</string>
+    <string name="tracking_off">Tracking OFF</string>
+    <string name="park">Park</string>
+    <string name="unpark">Unpark</string>
+    <string name="alignment_start_failed">Could not start the alignment</string>
+    <string name="alignment_stop_failed">Could not stop the alignment</string>
+    <string name="tracking_on_failed">Could not turn tracking on</string>
+    <string name="tracking_off_failed">Could not turn tracking off</string>
+    <string name="park_failed">Could not park</string>
+    <string name="not_parked">The telescope was not parked.</string>
+    <string name="maybe_not_parked">The telescope may not be parked.</string>
+    <string name="ok">OK</string>
+    <string name="unpark_failed">Could not unpark</string>
+    <string name="move_failed">Could not move the telescope</string>
+    <string name="stop_failed">Could not stop the telescope</string>
+    <string name="speed_failed">Could not change the speed</string>
+    <string name="choose_target">Choose a target on the computer first</string>
+    <string name="target_no_coordinates">The target has no coordinates</string>
+    <string name="commands_checking">Checking who has control…</string>
+    <string name="commands_off">Controls are off</string>
+    <string name="session_imaging">Imaging %1$s. Controls are off.</string>
+    <string name="session_running">A session is running. Controls are off.</string>
+    <string name="session_paused">The session is paused. Controls are off.</string>
+    <string name="commands_off_simulator">The simulator is not ready yet</string>
+    <string name="scan_out_of_date">This code is out of date. On the computer, open Settings, Phone and scan the code shown now.</string>
+    <string name="answer_unreadable">Sent, but the answer could not be read</string>
+    <string name="desktop_not_reachable">Desktop not reachable</string>
+    <string name="too_low">Too low to move that way</string>
+    <string name="too_near_sun">Too close to the Sun</string>
+    <string name="slew_speed">SLEW SPEED</string>
+    <string name="speed_slowest">Slowest</string>
+    <string name="speed_slow">Slow</string>
+    <string name="speed_fast">Fast</string>
+    <string name="speed_fastest">Fastest</string>
+    <string name="speed_description">%1$s speed</string>
+    <string name="tab_control">Control</string>
+    <string name="tab_tonight">Tonight</string>
+    <string name="tab_processing">Processing</string>
+    <string name="menu_more">More options</string>
+    <string name="connect_to">Connect</string>
+    <string name="add_connection">Add a connection</string>
+    <string name="kind_server">INDI server</string>
+    <string name="kind_desktop">Desktop</string>
+    <string name="add_server_hint">Enter its name, host name and port</string>
+    <string name="add_desktop_hint">Scan the QR code in Settings, Phone</string>
+    <string name="saved_server">INDI server \u00B7 %1$s:%2$d</string>
+    <string name="saved_looking">Looking for it…</string>
+    <string name="saved_desktop">Desktop \u00B7 %1$s</string>
+    <string name="add_server">Add INDI server</string>
+    <string name="edit_server">Edit INDI server</string>
+    <string name="edit">Edit</string>
+    <string name="delete">Delete</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="continue_button">Continue</string>
+    <string name="field_name">Name</string>
+    <string name="field_host">Host name or IP address</string>
+    <string name="field_port">Port</string>
+
+    <!-- Short, because Android cuts a passing message after two lines. -->
+    <string name="scan_code">Scan code</string>
+    <string name="scan_instruction">Point the camera at the code in Settings, Phone on the desktop.</string>
+    <string name="camera_refused">The app is not allowed to use the camera, so it cannot scan. You can allow it in Settings.</string>
+    <string name="scan_newer">This code was made by a newer Astrometrics.</string>
+    <string name="scan_not_ours">That is not an Astrometrics connection code.</string>
+    <string name="scan_failed">Could not scan. Adding a desktop needs a camera that can read its code.</string>
+    <string name="error_host">Enter an address with no spaces.</string>
+    <string name="error_port">Enter a number from 1 to 65535.</string>
+    <string name="delete_title">Delete this entry?</string>
+    <string name="delete_message">%1$s will be removed from this phone.</string>
+
+    <string name="kind_telescope">Telescope</string>
+
+    <!-- Short words for the chip in the status bar. About seven letters fit. -->
+    <string name="chip_ready">Ready</string>
+    <string name="chip_moving">Moving</string>
+    <string name="chip_wait">Wait</string>
+    <string name="chip_off">Off</string>
+    <string name="chip_tracking">Tracking</string>
+    <!-- The colored dot in front of a state, and the mark between two readings. -->
+    <string name="state_dot">\u25CF</string>
+    <string name="separator">"\u2003"</string>
+
+    <string name="status_key_refused">Key refused</string>
+    <string name="key_refused_short">Open the app and scan the code again.</string>
+    <string name="key_refused">Key refused. Scan the code again.</string>
+    <string name="waiting_for_report">Waiting for the first report</string>
+    <string name="not_answering">The desktop does not answer</string>
+    <string name="plan_is_old">Not up to date</string>
+    <string name="last_heard">Last heard at %1$s</string>
+    <string name="telescope_not_connected">Telescope not connected</string>
+
+    <!-- The states of the desktop's telescope, and what is said under the target. -->
+    <string name="state_stopped">Stopped</string>
+    <string name="state_disconnected">Disconnected</string>
+    <string name="state_slewing">Slewing</string>
+    <string name="state_parked">Parked</string>
+    <string name="state_idle">Idle</string>
+    <string name="state_not_tracking">Not tracking</string>
+    <string name="chip_offline">Offline</string>
+    <string name="stopped_tracking">Stopped tracking</string>
+    <string name="stopped_tracking_at">Stopped tracking at %1$s</string>
+    <string name="lost_telescope">Lost the telescope</string>
+    <string name="lost_telescope_at">Lost the telescope at %1$s</string>
+    <string name="key_refused_sentence">Scan the code again</string>
+    <string name="temperature">%1$d°C</string>
+    <!-- The readings, labeled as in the desktop's status header. -->
+    <string name="label_altitude">ALT</string>
+    <string name="label_azimuth">AZ</string>
+    <string name="label_filter">FILTER</string>
+    <string name="label_target">TARGET</string>
+    <string name="name_target">Target</string>
+    <string name="hours_minutes_seconds">%1$dh %2$02dm %3$02ds</string>
+    <string name="degrees_minutes_seconds">%1$s° %2$02d\u2032 %3$02d\u2033</string>
+    <string name="spoken_hours" tools:ignore="PluralsCandidate">%1$d hours %2$d minutes %3$d seconds</string>
+    <string name="spoken_declination" tools:ignore="PluralsCandidate">%1$s degrees %2$d minutes %3$d seconds</string>
+    <string name="label_camera">CAM</string>
+    <string name="camera_reading_out">Reading out</string>
+    <string name="spoken_camera">Camera %1$s</string>
+    <string name="label_guiding">GUIDE</string>
+    <string name="guiding_calibrating">Calibrating</string>
+    <string name="guiding_settling">Settling</string>
+    <string name="guiding_state_lost">Lost</string>
+    <string name="name_guiding_state">Guiding</string>
+    <string name="label_exposing">EXPOSING</string>
+    <string name="label_right_ascension">RA</string>
+    <string name="label_declination">DEC</string>
+    <string name="label_outside">TEMPERATURE</string>
+    <string name="label_since_focus">SINCE FOCUS</string>
+    <string name="temperature_change">%1$s°C</string>
+    <string name="label_state">STATE</string>
+    <string name="timer">%1$02d:%2$02d</string>
+    <string name="label_humidity">HUMIDITY</string>
+    <string name="unknown_value">\u2014</string>
+    <string name="degrees_minutes">%1$s° %2$02d\u2032</string>
+    <string name="arcseconds">%1$s\u2033</string>
+    <!-- What a screen reader says for those readings. The app is in English only, where "degrees" serves every number but 1. -->
+    <string name="spoken_filter">Filter %1$s</string>
+    <!-- A reading's full name, then its value. -->
+    <string name="spoken_reading">%1$s %2$s</string>
+    <string name="spoken_unknown">unknown</string>
+    <string name="spoken_degrees">%1$s degrees</string>
+    <string name="spoken_minutes" tools:ignore="PluralsCandidate">%1$d minutes</string>
+    <string name="spoken_arcseconds">%1$s arcseconds</string>
+    <string name="name_camera">Camera</string>
+    <string name="name_since_focus">Temperature change since focus</string>
+    <string name="spoken_temperature_change">%1$s degrees Celsius</string>
+    <string name="name_state">State</string>
+    <string name="name_guiding">Guiding error</string>
+    <string name="name_altitude">Altitude</string>
+    <string name="name_azimuth">Azimuth</string>
+    <string name="name_right_ascension">Right ascension</string>
+    <string name="name_declination">Declination</string>
+    <string name="name_outside">Outside temperature</string>
+    <string name="name_humidity">Humidity</string>
+    <string name="spoken_temperature" tools:ignore="PluralsCandidate">%1$d degrees Celsius</string>
+    <string name="percent">%1$d%%</string>
+    <string name="job_summary">%1$s, %2$s</string>
+
+    <string name="permission_title">Permission needed</string>
+    <string name="permission_explanation">The app needs to reach your telescope or desktop app on the local network, and shows a notification so you can see how it is doing, also on the lock screen.</string>
+    <string name="local_network_refused">The app is not allowed to use the local network, so it cannot connect. You can allow it in Settings.</string>
+    <string name="open_settings">Open settings</string>
+
+    <!-- Tonight's plan on the Tonight screen. -->
+    <string name="label_tonight">TONIGHT</string>
+    <string name="night_empty">Nothing planned</string>
+    <string name="night_ready">Not started</string>
+    <string name="night_left">About %1$s left</string>
+    <string name="night_pausing">Pausing after this picture</string>
+    <string name="night_starting">Starting</string>
+    <string name="night_resuming">Resuming</string>
+    <string name="asked_pause">Pausing</string>
+    <string name="asked_next">Going to the next target</string>
+    <string name="night_stopping">Stopping</string>
+    <string name="night_offline">Telescope not reachable</string>
+    <string name="night_failed">The session failed: %1$s</string>
+    <string name="night_paused">Paused</string>
+    <string name="night_stopped">Stopped</string>
+    <string name="night_finished">All done</string>
+    <string name="pictures_taken">%1$d of %2$d</string>
+    <plurals name="pictures_done">
+        <item quantity="one">%1$d picture</item>
+        <item quantity="other">%1$d pictures</item>
+    </plurals>
+    <string name="pictures_planned" tools:ignore="PluralsCandidate">%1$d of %2$d pictures</string>
+    <string name="target_done">Done</string>
+    <string name="exposure_total">%1$s exposure</string>
+    <string name="no_exposures">No exposures</string>
+    <!-- When a target runs, such as "9:10 – 9:36 PM". -->
+    <string name="time_range">%1$s \u2013 %2$s</string>
+    <!-- When the mount changes sides, such as "Flip 11:42 PM". -->
+    <string name="flip_at">Flip %1$s</string>
+    <!-- What the telescope does before the pictures of a target. The user asked for these words instead of "Setup". -->
+    <string name="setup_steps">Slew, Align, Guide</string>
+    <!-- For a screen reader: how long the telescope stands still between two targets. -->
+    <string name="spoken_gap">Gap of %1$s</string>
+    <!-- For a screen reader: how much full darkness is left after the last target. -->
+    <string name="spoken_darkness_left">Darkness left %1$s</string>
+    <!-- How many dark frames of one length, such as "20 × 300 s". -->
+    <string name="dark_row">%1$d \u00d7 %2$s</string>
+    <string name="after_targets">After the targets</string>
+    <string name="darks_question">Take the darks now?</string>
+    <string name="cover_first">Cover the telescope first.</string>
+    <!-- For a screen reader, with the time after them. -->
+    <string name="spoken_sunset">Sunset %1$s</string>
+    <string name="spoken_dark_starts">Fully dark %1$s</string>
+    <string name="spoken_dark_ends">Dark ends %1$s</string>
+    <string name="spoken_sunrise">Sunrise %1$s</string>
+    <!-- For a screen reader: the card of a target takes another place in the night. -->
+    <string name="move_earlier">Move earlier</string>
+    <string name="move_later">Move later</string>
+    <!-- After a target was dropped in another place of the night. -->
+    <string name="move_question">Move %1$s?</string>
+    <string name="move_first">It will come first.</string>
+    <string name="move_after">It will come after %1$s.</string>
+    <string name="move_target">Move</string>
+    <string name="time_left">%1$s left</string>
+    <string name="under_a_minute">under 1 min</string>
+    <string name="start_night">Start</string>
+    <string name="resume_night">Resume</string>
+    <string name="pause_night">Pause</string>
+    <string name="next_target">Next target</string>
+    <string name="next_question">End %1$s?</string>
+    <string name="night_over">Finished</string>
+    <string name="night_over_left_out" tools:ignore="PluralsCandidate">Finished, %1$d left out</string>
+    <string name="night_over_skipped" tools:ignore="PluralsCandidate">Finished, %1$d skipped</string>
+    <string name="night_over_both" tools:ignore="PluralsCandidate">Finished, %1$d left out, %2$d skipped</string>
+    <string name="start_night_question">Start again?</string>
+    <string name="start_again">Tries %1$s again.</string>
+    <string name="start_question">Start with %1$s?</string>
+    <string name="daylight_question">The Sun is up. Begin imaging now?</string>
+    <string name="begin_now">Begin now</string>
+    <string name="solar_filter_question">Is a solar filter on both telescopes?</string>
+    <string name="filters_are_on">Filters are on</string>
+    <string name="one_solar_filter_question">Is a solar filter on the telescope?</string>
+    <string name="filter_is_on">Filter is on</string>
+    <string name="sun_is_near">The telescope points near the Sun.</string>
+    <string name="sun_may_be_up">The Sun may be up.</string>
+    <string name="sun_is_up">The Sun is up.</string>
+    <string name="start_message">The telescope will move.</string>
+    <string name="next_drops" tools:ignore="PluralsCandidate">Drops %1$d pictures for good.</string>
+    <string name="next_moves">Moves to %1$s.</string>
+    <string name="next_none">It is the last target.</string>
+    <string name="stop_question">Stop?</string>
+    <string name="stop_and_park">Stop and park</string>
+    <string name="label_last_image">LAST IMAGE</string>
+    <string name="last_image_description">Last image of %1$s</string>
+    <string name="open_image">Open the whole picture</string>
+    <string name="exposure_length">%1$s s</string>
+    <string name="exposure_seconds">%1$d s</string>
+    <string name="minutes" tools:ignore="PluralsCandidate">%1$d min</string>
+    <string name="hours" tools:ignore="PluralsCandidate">%1$d h</string>
+    <string name="hours_minutes" tools:ignore="PluralsCandidate">%1$d h %2$d min</string>
+    <string name="seconds_ago" tools:ignore="PluralsCandidate">%1$d s ago</string>
+    <string name="days_ago" tools:ignore="PluralsCandidate">%1$d days ago</string>
+    <string name="time_ago">%1$s ago</string>
+    <string name="close">Close</string>
+    <string name="night_start_failed">Could not start the night</string>
+    <string name="night_pause_failed">Could not pause the night</string>
+    <string name="night_skip_failed">Could not go to the next target</string>
+    <string name="night_reorder_failed">Could not change the order</string>
+    <string name="night_stop_failed">Could not stop the night</string>
+
+    <!-- The Processing screen. -->
+    <string name="no_target">No target</string>
+    <string name="change_target">Change</string>
+    <string name="choose_a_target">Target</string>
+    <string name="search">Search</string>
+    <string name="group_all">All</string>
+    <string name="group_messier">Messier</string>
+    <string name="group_ngc_ic">NGC IC</string>
+    <string name="group_stars">Stars</string>
+    <string name="group_planets">Planets</string>
+    <string name="group_count">%1$s %2$d</string>
+    <string name="sort_newest">Newest</string>
+    <string name="sort_name">A\u2013Z</string>
+    <string name="imaged_on">Imaged %1$s</string>
+    <string name="no_targets">Nothing found</string>
+    <string name="analyze">Analyze</string>
+    <string name="stack">Stack</string>
+    <string name="label_final_stack">FINAL STACK</string>
+    <string name="loading_stack">Loading</string>
+    <string name="no_stack">No stack</string>
+    <string name="stack_description">Final stack of %1$s</string>
+    <string name="astrometry">Astrometry</string>
+    <string name="no_astrometry">No astrometry</string>
+</resources>

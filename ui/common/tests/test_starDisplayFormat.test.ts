@@ -357,47 +357,6 @@ describe('spectral type and verdict helpers', () => {
         expect(groups.absorption.map((feature) => feature.name)).toEqual(['H-beta', 'H-gamma', 'H-alpha', 'G band']);
         expect(groups.emission.map((feature) => feature.name)).toEqual(['OIII']);
     });
-
-    it('keeps labels on one row when they are far apart and stacks close ones', async () => {
-        const { assignLabelRows } = await import('../utils/starDisplayFormat');
-        // 4600 A across 700 px is about 0.15 px per Angstrom; a 7-character label at 7 px is 49 px wide.
-        const far = [
-            { x: 4000, text: 'H-delta' },
-            { x: 5000, text: 'H-beta' },
-            { x: 6000, text: 'Na D' },
-        ];
-        expect(assignLabelRows(far, 4600, 700, 7, 6)).toEqual([0, 0, 0]);
-
-        // Ca H & K (3965) and H-delta (4117) are 152 A = 23 px apart: the second must move up.
-        const close = [
-            { x: 3965, text: 'Ca H & K' },
-            { x: 4117, text: 'H-delta' },
-        ];
-        expect(assignLabelRows(close, 4600, 700, 7, 6)).toEqual([0, 1]);
-    });
-
-    it('reuses the lower row once a label is clear of the one before it', async () => {
-        const { assignLabelRows } = await import('../utils/starDisplayFormat');
-        const labels = [
-            { x: 4000, text: 'Ca H & K' },
-            { x: 4100, text: 'H-delta' },
-            { x: 5000, text: 'H-beta' },
-        ];
-        expect(assignLabelRows(labels, 4600, 700, 7, 6)).toEqual([0, 1, 0]);
-    });
-
-    it('returns rows in the order the labels were given, however they are sorted on the axis', async () => {
-        const { assignLabelRows } = await import('../utils/starDisplayFormat');
-        const labels = [
-            { x: 4117, text: 'H-delta' },
-            { x: 3965, text: 'Ca H & K' },
-        ];
-        // The left-most label (index 1) takes row 0.
-        expect(assignLabelRows(labels, 4600, 700, 7, 6)).toEqual([1, 0]);
-        expect(assignLabelRows([], 4600, 700, 7, 6)).toEqual([]);
-        // With no known axis span every label is treated as overlapping, so they are all stacked.
-        expect(assignLabelRows(labels, 0, 700, 7, 6)).toEqual([1, 0]);
-    });
 });
 
 

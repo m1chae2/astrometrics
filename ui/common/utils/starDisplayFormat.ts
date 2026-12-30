@@ -561,47 +561,6 @@ export function formatFeatureDepth(feature: StarSpectralFeatureTransfer): string
     return `${(feature.depth * 100).toFixed(0)}%`;
 }
 
-/**
- * Spreads horizontal labels over rows so that neighbors do not print on top of each other.
- *
- * Each label goes on the lowest row where it starts clear of the label already there. Widths are
- * estimated from the text length, because the real plot width is not known before it is drawn.
- * @param labels The labels, each with its position on the x axis (in the axis's own units) and its text.
- * @param axisSpan How much of the x axis the plot shows, in the axis's own units.
- * @param plotWidthPixels The plot's width, in pixels. Use a low estimate: a narrower plot only adds rows.
- * @param characterWidthPixels The width of one character of label text, in pixels.
- * @param gapPixels The clear space required between two labels on one row, in pixels.
- * @returns The row of each label, in the same order as `labels`; row 0 is the lowest.
- */
-export function assignLabelRows(
-    labels: ReadonlyArray<{ x: number; text: string }>,
-    axisSpan: number,
-    plotWidthPixels: number,
-    characterWidthPixels: number,
-    gapPixels: number
-): number[] {
-    const rows: number[] = new Array(labels.length).fill(0);
-    const rightEdgeOfLastLabelInRow: number[] = [];
-    const pixelsPerUnit = axisSpan > 0 ? plotWidthPixels / axisSpan : 0;
-    // Left to right, so each label only has to clear the ones to its left.
-    const leftToRight = labels.map((_, index) => index).sort((a, b) => labels[a].x - labels[b].x);
-    for (const index of leftToRight) {
-        const centerPixel = labels[index].x * pixelsPerUnit;
-        const halfWidthPixels = (labels[index].text.length * characterWidthPixels) / 2;
-        let row = 0;
-        while (
-            rightEdgeOfLastLabelInRow[row] !== undefined &&
-            centerPixel - halfWidthPixels < rightEdgeOfLastLabelInRow[row] + gapPixels
-        ) {
-            row += 1;
-        }
-        rows[index] = row;
-        rightEdgeOfLastLabelInRow[row] = centerPixel + halfWidthPixels;
-    }
-    return rows;
-}
-
-
 /** Short names for the absorption features the backend tests, keyed by the backend's full names. */
 const FEATURE_SHORT_NAMES: Record<string, string> = {
     'Hydrogen Balmer series (H-alpha)': 'H-alpha',

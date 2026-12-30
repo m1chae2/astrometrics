@@ -15,6 +15,8 @@ import subprocess
 import threading
 from collections.abc import Mapping
 
+import numpy as np
+
 from astrometricslib.exceptions import ConfigurationError
 from backend.launch_contract import SETUP_COMMAND_VARIABLE, SETUP_RESTART_EXIT_CODE
 from backend.rpc_answers import SimulatorSetup
@@ -25,6 +27,24 @@ logger = logging.getLogger(__name__)
 
 _STEP = "STEP: "
 _ERROR = "ERROR: "
+
+# How much of the time had passed after how many lines of output, in one full
+# setup (2,832 lines in 589 s, 2026-12-29). The setup cannot say how far it
+# is, but its output follows the work, so this gives a fair estimate.
+_LINES_SEEN = (0, 6, 850, 1500, 2200, 2600, 2678, 2832)
+_PERCENT_DONE = (0, 7, 22, 47, 59, 72, 87, 99)
+
+
+def _step_text(step: str, line_count: int) -> str:
+    """Write a step with the estimate of how far the whole setup is.
+
+    Returns
+    -------
+    text : `str`
+        Such as ``47% · Setting up Python``. It never says 100%, because the
+        end of the program says that.
+    """
+    return f"{int(np.interp(line_count, _LINES_SEEN, _PERCENT_DONE))}% · {step}"
 
 
 def _read_command(environ: Mapping[str, str]) -> list[str]:
@@ -92,6 +112,8 @@ class SimulatorSetupRunner:
     def _run(self) -> None:
         """Run the command to its end and keep what it says."""
         reason = ""
+        step = "Starting"
+        line_count = 0
         try:
             with subprocess.Popen(
                 self._command,
@@ -108,9 +130,11 @@ class SimulatorSetupRunner:
                     if not text:
                         continue
                     logger.info("Simulator setup: %s", text)
+                    line_count += 1
                     if text.startswith(_STEP):
-                        self._set({"state": "running", "text": text.removeprefix(_STEP)})
-                    elif text.startswith(_ERROR):
+                        step = text.removeprefix(_STEP)
+                    self._set({"state": "running", "text": _step_text(step, line_count)})
+                    if text.startswith(_ERROR):
                         reason = text.removeprefix(_ERROR)
             code = process.returncode
         except OSError as error:

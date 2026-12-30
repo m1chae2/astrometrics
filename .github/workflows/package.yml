@@ -41,6 +41,7 @@ on:
       - 'build/windows/test_install.ps1'
       - 'build/windows/electron-builder.yml'
       - 'build/windows/installer.nsh'
+      - 'build/windows/installer_window.ico'
       - 'build/windows/setup_simulator.ps1'
       - 'simulator/windows_launch.py'
       - 'electron/platforms/windows.js'

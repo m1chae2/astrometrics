@@ -13,6 +13,7 @@ import { Tabs, TabPanel } from '../Tabs';
 import { InfoButton } from '../InfoButton';
 import { StatusChip, StatusChipStatus } from '../StatusChip';
 import { TabView } from '../TabView';
+import { formatElapsed } from '../BusyStatus';
 import { ProgressBar } from '../ProgressBar';
 import { FormRow, formRowErrorId } from '../FormRow';
 
@@ -237,5 +238,13 @@ describe('FormRow', () => {
         );
         expect(screen.getByRole('alert')).toHaveTextContent('Must be positive');
         expect(screen.getByLabelText('Exposure')).toHaveAccessibleDescription('Must be positive');
+    });
+});
+
+/** The clock of a wait. */
+describe('BusyStatus', () => {
+    /** Seconds always have two digits. */
+    it('writes minutes and seconds', () => {
+        expect([0, 9, 65, 600].map(formatElapsed)).toEqual(['0:00', '0:09', '1:05', '10:00']);
     });
 });

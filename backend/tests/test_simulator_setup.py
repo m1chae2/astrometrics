@@ -9,7 +9,7 @@ import pytest
 from astrometricslib.exceptions import ConfigurationError
 from backend.launch_contract import LAUNCHER_VARIABLE, MISSING_PROGRAMS_VARIABLE, SETUP_COMMAND_VARIABLE
 from backend.services.observatory.observatory_source_service import ObservatorySourceService
-from backend.services.observatory.simulator_setup import SimulatorSetupRunner
+from backend.services.observatory.simulator_setup import SimulatorSetupRunner, _step_text
 
 
 def _environment(script: str) -> dict[str, str]:
@@ -62,10 +62,17 @@ def test_the_step_is_shown_and_a_second_start_does_nothing() -> None:
     runner = SimulatorSetupRunner(_environment("print('STEP: One'); __import__('time').sleep(2)"))
     runner.start()
     deadline = time.monotonic() + 30
-    while runner.status["text"] != "One" and time.monotonic() < deadline:
+    while not runner.status["text"].endswith("One") and time.monotonic() < deadline:
         time.sleep(0.02)
-    assert runner.start() == {"state": "running", "text": "One"}
+    assert runner.start() == {"state": "running", "text": "1% · One"}
     assert _finish(runner)["state"] == "done"
+
+
+def test_the_percentage_only_grows_and_never_says_it_is_done() -> None:
+    """A setup can print more lines than the measured one did."""
+    shown = [int(_step_text("One", count).split("%")[0]) for count in range(0, 4000, 10)]
+    assert shown == sorted(shown)
+    assert shown[0] == 0 and shown[-1] == 99
 
 
 def test_a_program_that_is_not_there_fails_the_setup() -> None:

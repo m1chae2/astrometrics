@@ -165,6 +165,22 @@ describe('Observatory source', () => {
     expect(await screen.findByRole('alert')).toBeTruthy();
   });
 
+  /** A start takes a minute or more, so the screen shows that it goes on. */
+  it('shows that the simulator is starting until the backend is back', async () => {
+    let finish: (isBack: boolean) => void = () => undefined;
+    vi.mocked(waitForBackendRestart).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    vi.mocked(getObservatorySource).mockResolvedValue({ ...report('real'), setup: { state: 'done', text: '' } } as never);
+    render(<ObservatorySourceControl />);
+    expect(await screen.findByText(/Choose SIMULATED/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'SIMULATED' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restart' }));
+    expect((await screen.findByRole('status')).textContent).toBe('Starting the simulator…');
+    expect(screen.queryByText(/Choose SIMULATED/)).toBeNull();
+    await act(async () => { finish(false); });
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('alert')).toBeTruthy();
+  });
+
   /** Switching back to the real telescope asks the same way. */
   it('asks "Restart on Real?" when the simulator is active', async () => {
     vi.mocked(getObservatorySource).mockResolvedValue(report('simulated') as never);

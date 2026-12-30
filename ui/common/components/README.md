@@ -47,7 +47,7 @@ A button that was clicked turns white until what it asked for is done. `Button` 
 | --- | --- |
 | `GenericDisplayLayout`, `SectionPanel`, `CollapsibleColumn`, `ControlLayoutComponents` | The columns and panels of a display |
 | `Card`, `FormRow`, `Toolbar`, `ListActions`, `Popover`, `useAnchoredMenu` | Smaller layout parts and menus |
-| `Skeleton`, `EmptyState`, `ProgressBar`, `ErrorBoundary`, `PanelErrorBoundary` | The loading, empty, progress and failed states |
+| `Skeleton`, `EmptyState`, `ProgressBar`, `BusyStatus`, `ErrorBoundary`, `PanelErrorBoundary` | The loading, empty, progress and failed states |
 | `BaseModal`, `ConfirmDialog`, `AddTargetModal`, `FitsHeaderModal`, `IngestFramesModal` | Dialogs |
 | `ToastProvider`, `CurrentTargetAnnouncer` | Short messages on screen and for screen readers |
 | `StarFilterBar`, `StarBadges`, `PlanningTimeIndicator`, `SwitchDisplayButton` | Parts for stars, the planning time and moving between displays |

@@ -103,7 +103,7 @@ if ($User -eq "root") {
 }
 
 # 3. The programs.
-Write-Step "Installing INDI, PHD2 and KStars (the longest step)"
+Write-Step "Installing INDI, PHD2 and KStars"
 & wsl.exe --distribution $Distribution --user root --cd $Root --exec bash build/linux/setup_wsl_simulator.sh packages $User
 if ($LASTEXITCODE -ne 0) { Stop-Setup "Installing the simulator's programs failed. Check the network and try again." }
 

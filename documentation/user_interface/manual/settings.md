@@ -23,7 +23,7 @@ The dialog has six tabs on the left: General, Observatory, Equipment, Processing
 | Control | Action |
 | --- | --- |
 | Observatory source | Real or Simulated. Simulated runs the app on a temporary copy of the library with a simulated telescope. A SIMULATOR chip then shows in the status header. Choosing Real deletes the temporary copy. On Windows it needs the one-time [setup of the simulated observatory](../../Installation.md#simulated-observatory), and it has a library of its own |
-| Set Up Simulator | Shown on Windows until the simulator is set up. It asks first, then shows the step that runs |
+| Set Up Simulator | Shown on Windows until the simulator is set up. It asks first, then shows the step that runs and an estimate in percent |
 | Mount Hostname | The computer name or address where the INDI server runs, as [Monitoring, control and planning](../../observatory/planning_control_review.md#equipment-connection) describes |
 | INDI Port | The port of the INDI server |
 | Remote Pictures Path | The folder on the telescope computer that holds captured frames |
@@ -61,7 +61,7 @@ With the key, a phone can do what the desktop app can, including deleting pictur
 
 The phone app shows the telescope status and the running jobs. It can move the mount with the arrows, stop it, change tracking, park, unpark, and start or stop an alignment on the target picked on the computer. It also warns you when the mount stops tracking, or the telescope is lost, although nobody asked. Another program, such as Ekos, can turn tracking off without the app knowing why, so that gives a warning too.
 
-The connection is not encrypted, so use it only on a network you trust. The app listens on port 5000, and a firewall on the computer may have to allow it. Other computers get nothing from that port without the key. The simulated telescope works with the phone too, but not on Windows.
+The connection is not encrypted, so use it only on a network you trust. The app listens on port 5000, and a firewall on the computer may have to allow it. On Windows the app stays off the network until you create a key. Windows then asks once whether to allow it: allow private networks. Other computers get nothing from that port without the key. The simulated telescope works with the phone too, but not on Windows.
 
 If the phone stops answering while you hold an arrow, the computer stops the move within a few seconds. This needs the computer to still reach the telescope.
 

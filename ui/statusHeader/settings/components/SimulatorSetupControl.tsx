@@ -12,9 +12,8 @@ import { ObservatorySourceState, setUpSimulator } from '../../../common/services
 import { SettingsRow } from './SettingsRow';
 
 /** What the user is asked before anything is installed. */
-const QUESTION = 'The simulator is a practice observatory: a simulated telescope, camera and sky. Viewing and stacking '
-    + 'your images do not need it. It runs in WSL, the part of Windows that runs Linux programs, and takes about 9 GB. '
-    + 'Windows may ask for your permission and for a restart. You can go on using Astrometrics meanwhile.';
+const QUESTION = 'Installs a simulated telescope, camera and sky for practice.\n\n'
+    + 'Requires WSL and about 9 GB of disk space. Windows may need to restart.';
 
 export interface SimulatorSetupControlProps {
     /** The backend's report on the observatory source. */
@@ -75,9 +74,10 @@ export const SimulatorSetupControl: React.FC<SimulatorSetupControlProps> = ({ st
             {problem && <div className="settings__help" role="alert">The setup did not finish. {problem}</div>}
             <ConfirmDialog
                 open={asking}
-                title="Set up the simulator?"
+                title="Set up simulator"
                 message={QUESTION}
-                confirmLabel="Set up"
+                confirmLabel="Install"
+                confirmVariant="primary"
                 onCancel={() => setAsking(false)}
                 onConfirm={() => void start()}
             />

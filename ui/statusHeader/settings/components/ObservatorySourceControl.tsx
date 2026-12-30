@@ -4,6 +4,7 @@
  */
 
 import React, { useState } from 'react';
+import { BusyStatus } from '../../../common/components/BusyStatus';
 import { Button } from '../../../common/components/Button';
 import { ConfirmDialog } from '../../../common/components/ConfirmDialog';
 import { useAstrometrics } from '../../../common/context/AstrometricsContext';
@@ -30,7 +31,7 @@ export interface ObservatorySourceControlProps {
  * @return The control.
  */
 export const ObservatorySourceControl: React.FC<ObservatorySourceControlProps> = ({ hasUnsavedChanges = false }) => {
-    const { state, switching, error, switchSource } = useObservatorySource();
+    const { state, switching, switchingTo, error, switchSource } = useObservatorySource();
     const { telescope } = useAstrometrics();
     const [asking, setAsking] = useState<PickableSource | null>(null);
 
@@ -92,7 +93,10 @@ export const ObservatorySourceControl: React.FC<ObservatorySourceControlProps> =
                 </div>
             </SettingsRow>
             {error && <div className="settings__help" role="alert">{error}</div>}
-            <SimulatorSetupControl state={state} />
+            {switching && (switchingTo === 'real'
+                ? <BusyStatus label="Connecting to the real telescope" />
+                : <BusyStatus label="Starting the simulator" hint="This usually takes one to two minutes." />)}
+            {!switching && <SimulatorSetupControl state={state} />}
             {active === 'simulated' && (state?.notes ?? []).map((note) => (
                 <div key={note} className="settings__help">{note}</div>
             ))}

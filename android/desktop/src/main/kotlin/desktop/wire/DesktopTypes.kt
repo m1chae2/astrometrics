@@ -709,7 +709,7 @@ data class SessionState(
 data class SimulatorSetup(
     /** ``unavailable``: this start of the app has no setup to run. ``restart``: Windows must restart, and the setup must then be started again. */
     val state: String,
-    /** The step that runs, or why it failed. */
+    /** The step that runs with an estimate in percent, or why it failed. */
     val text: String,
 )
 

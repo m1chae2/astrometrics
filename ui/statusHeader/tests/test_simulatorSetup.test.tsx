@@ -25,7 +25,7 @@ describe('SimulatorSetupControl', () => {
     it('asks first, and does nothing when the user cancels', () => {
         draw('offered');
         fireEvent.click(screen.getByRole('button', { name: 'SET UP SIMULATOR' }));
-        expect(screen.getByText(/takes about 9 GB/)).toBeTruthy();
+        expect(screen.getByText(/about 9 GB/)).toBeTruthy();
         fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
         expect(setUpSimulator).not.toHaveBeenCalled();
     });
@@ -33,7 +33,7 @@ describe('SimulatorSetupControl', () => {
     it('starts the setup when the user confirms', async () => {
         draw('offered');
         fireEvent.click(screen.getByRole('button', { name: 'SET UP SIMULATOR' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Set up' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Install' }));
         await waitFor(() => expect(setUpSimulator).toHaveBeenCalledTimes(1));
     });
 

@@ -286,3 +286,28 @@ def test_bright_star_cone_finds_the_star_and_propagates(tmp_path: Path) -> None:
     assert star.hr == 264
     later = catalog.cone(14.177, 60.7167, 10.0, epoch=2050.0)
     assert later[0].ra_deg > star.ra_deg
+
+
+@pytest.mark.parametrize(
+    ("name", "hr"),
+    [
+        ("Alpha Andromedae", 15),
+        ("alp And", 15),
+        ("21 And", 15),
+        ("* alf And", 15),
+        ("HD 358", 15),
+        ("hr 15", 15),
+        ("Gamma Cassiopeiae", 264),
+        ("alpha1 Capricorni", 1),
+        ("Alpha 1 Cap", 1),
+        ("Alpha Capricorni", 1),
+    ],
+)
+def test_a_bright_star_is_found_by_each_of_its_names(tmp_path: Path, name: str, hr: int) -> None:
+    """A name may be written out, shortened or a catalog number."""
+    write_bright_stars(tmp_path, BRIGHT_STAR_ROWS)
+    catalog = bright_star_names.get_bright_star_catalog(tmp_path)
+    assert catalog is not None
+    found = catalog.find(name)
+    assert found is not None and found.hr == hr
+    assert catalog.find("Alpha Nowhere") is None

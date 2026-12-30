@@ -1,18 +1,20 @@
 """Purpose: Turn the name of a sky object into where it is.
 
 Description: `resolve_name` is the owner of `TargetCatalog.resolve`. It looks
-the name up in three places, in order, and stops at the first that knows it:
+the name up in four places, in order, and stops at the first that knows it:
 
 1. the library's targets, by id or common name (ignoring case), when the
    target has a position;
 2. the library's stars, by id or name, when the star has a position;
-3. the SIMBAD catalog, which gives an ICRS position at epoch J2000.
+3. the catalogs on the disk: OpenNGC, the IAU star names and the Bright Star
+   Catalogue;
+4. SIMBAD, which gives an ICRS position at epoch J2000.
 
 The answer is one `Resolution` that says which place knew the name.
 
 `look_up_new_target` finds the position of a target that is about to be made.
-It asks the offline catalogs first (OpenNGC, then the IAU star names) and
-SIMBAD only for a name they do not hold.
+It asks the same catalogs on the disk first, and SIMBAD only for a name they
+do not hold.
 """
 
 import logging
@@ -114,7 +116,7 @@ def _star_resolution(storage: Any, name: str) -> Resolution | None:
 
 
 def resolve_name(catalog: Any, storage: Any, name: str, simbad: Any) -> Resolution | None:
-    """Find where a named object is: a target, a star, or SIMBAD.
+    """Find where a named object is: a target, a star, a catalog or SIMBAD.
 
     Parameters
     ----------
@@ -125,7 +127,7 @@ def resolve_name(catalog: Any, storage: Any, name: str, simbad: Any) -> Resoluti
     name : `str`
         A target id or common name, a star name, or any name SIMBAD knows.
     simbad : `SimbadDriver`
-        The SIMBAD driver to ask when the library does not know the name.
+        The SIMBAD driver to ask when nothing on the disk knows the name.
 
     Returns
     -------
@@ -139,13 +141,25 @@ def resolve_name(catalog: Any, storage: Any, name: str, simbad: Any) -> Resoluti
     InvalidArgumentError
         If ``name`` is empty.
     """
-    from astrometricslib.pipelines.shared.target_position import resolve_catalog_position
+    from astrometricslib.pipelines.shared.target_position import (
+        has_no_fixed_position,
+        resolve_catalog_position,
+    )
 
     if not isinstance(name, str) or not name.strip():
         raise InvalidArgumentError("resolve needs a non-empty name.")
     found = _target_resolution(catalog, name) or _star_resolution(storage, name)
     if found is not None:
         return found
+    offline = None if has_no_fixed_position(name) else _offline_object(name)
+    if offline is not None:
+        return Resolution(
+            name=name.replace("_", " ").strip(),
+            ra_deg=float(offline.ra_deg),
+            dec_deg=float(offline.dec_deg),
+            source="catalog",
+            object_type=getattr(offline, "object_type", None),
+        )
     position = resolve_catalog_position(name, simbad)
     if position is None:
         return None
@@ -158,7 +172,7 @@ def resolve_name(catalog: Any, storage: Any, name: str, simbad: Any) -> Resoluti
     )
 
 
-def _offline_position(name: str) -> SkyCoord | None:
+def _offline_object(name: str) -> Any:
     """Look a name up in the catalogs on the disk.
 
     Parameters
@@ -168,17 +182,19 @@ def _offline_position(name: str) -> SkyCoord | None:
 
     Returns
     -------
-    sky : `astropy.coordinates.SkyCoord` or `None`
-        The J2000 position, or `None` when no catalog on the disk has the
-        name.
+    found : `OpenNgcObject`, `IauStarName`, `BrightStar` or `None`
+        The object, with its J2000 position in ``ra_deg`` and ``dec_deg``,
+        or `None` when no catalog on the disk has the name.
     """
+    from astrometricslib._internal.drivers.local_catalogs.bright_star_names import get_bright_star_catalog
     from astrometricslib._internal.drivers.local_catalogs.iau_star_names import get_iau_star_names
     from astrometricslib._internal.drivers.local_catalogs.openngc_objects import get_openngc_catalog
 
-    for catalog in (get_openngc_catalog(), get_iau_star_names()):
+    for get_catalog in (get_openngc_catalog, get_iau_star_names, get_bright_star_catalog):
+        catalog = get_catalog()
         found = catalog.find(name) if catalog is not None else None
         if found is not None:
-            return SkyCoord(found.ra_deg, found.dec_deg, unit="deg")
+            return found
     return None
 
 
@@ -216,9 +232,9 @@ def look_up_new_target(
 
     if has_no_fixed_position(name):
         return None, None
-    sky = _offline_position(name)
-    if sky is not None:
-        return sky, None
+    offline = _offline_object(name)
+    if offline is not None:
+        return SkyCoord(offline.ra_deg, offline.dec_deg, unit="deg"), None
     position = resolve_catalog_position(name, simbad())
     if position is None:
         return None, None

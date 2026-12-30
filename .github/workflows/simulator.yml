@@ -199,11 +199,32 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The installation sometimes hangs on GitHub's computers, so it has a time
+      # limit and a second try.
       - name: Install INDI's simulators in WSL
+        shell: bash
+        env:
+          MSYS_NO_PATHCONV: "1"
+          LINUX_SETUP: >-
+            set -e; export DEBIAN_FRONTEND=noninteractive;
+            apt-get update -qq; apt-get install -y -qq software-properties-common >/dev/null;
+            add-apt-repository -y ppa:mutlaqja/ppa >/dev/null;
+            apt-get install -y -qq --no-install-recommends indi-bin >/dev/null; which indiserver
         run: |
-          wsl --install Ubuntu-26.04 --name indi --no-launch
-          wsl -d indi -u root --exec bash -c "export DEBIAN_FRONTEND=noninteractive; set -e; apt-get update -qq; apt-get install -y -qq software-properties-common >/dev/null; add-apt-repository -y ppa:mutlaqja/ppa >/dev/null; apt-get install -y -qq --no-install-recommends indi-bin >/dev/null; which indiserver"
-          if ($LASTEXITCODE -ne 0) { throw "INDI could not be installed in WSL." }
+          install_indi() {
+            timeout 240 wsl.exe --install Ubuntu-26.04 --name indi --no-launch &&
+              timeout 300 wsl.exe -d indi -u root --exec bash -c "$LINUX_SETUP"
+          }
+          install_indi && exit 0
+          echo "::warning::INDI could not be installed in WSL; trying once more."
+          timeout 60 wsl.exe --shutdown || true
+          timeout 60 wsl.exe --unregister indi || true
+          install_indi
+
+      # The tests need a computer that no telescope computer answers on. These
+      # runners have an SSH server of their own.
+      - name: Stop the runner's SSH server
+        run: Get-Service sshd -ErrorAction SilentlyContinue | Stop-Service -Force
 
       - name: Set up uv and Python
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2

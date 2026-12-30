@@ -223,7 +223,10 @@ def test_status_reads_leave_the_devices_and_the_database_alone(
         assert world.listener.changes == []
         assert world.database() == before
         assert observatory.get_status(parts=["mount"]).mount.connection_status == "Disconnected"
-        assert [record.message for record in caplog.records if record.levelname in {"WARNING", "ERROR"}] == []
+        # The app says once that PHD2 is not running. Windows takes seconds to
+        # refuse a closed port, so that line can come this late.
+        problems = [record.message for record in caplog.records if record.levelname in {"WARNING", "ERROR"}]
+        assert [line for line in problems if not line.startswith("PHD2 connection to ")] == []
 
         if mode == "monitor":
             # Connecting only listens.

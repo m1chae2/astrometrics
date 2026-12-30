@@ -343,8 +343,8 @@ def _screen_frames(run: StackRun) -> None:
 
     The checks are in `frame_screening.py`. They may move bad frames out of
     the target's folder and store frame quality rows. Sets
-    ``run.frames_submitted`` and replaces ``run.target_frames`` with the
-    frames that pass.
+    ``run.offered_frames`` and ``run.frames_submitted``, and replaces
+    ``run.target_frames`` with the frames that pass.
 
     Parameters
     ----------
@@ -355,6 +355,7 @@ def _screen_frames(run: StackRun) -> None:
     -----
     A `ProcessingError` is raised when a check leaves no frames.
     """
+    run.offered_frames = list(run.target_frames)
     run.frames_submitted = len(run.target_frames)
     screening = screen_frames(
         run.target, run.target_frames, run.has_spectral, run.measured_at, run.quality_recording
@@ -668,6 +669,7 @@ def _finish_made_stack(run: StackRun, stacked_path: str, summary: StackQualitySu
         "measuring the stack's quality (reads up to 16 flat, 24 light and 5 bias frames again)",
     )
     _store_stack_quality(run, stacked_path, summary)
+    _record_nights_left_out(run, stacked_path)
     raise_if_abandoned()
     # Before the preview, so the new stretched FITS the preview writes copies
     # the solution from the stack's header.
@@ -1068,6 +1070,53 @@ def _store_stack_quality(run: StackRun, stacked_path: str, summary: StackQuality
         run.quality_recording,
         run.drivers,
     )
+
+
+def _record_nights_left_out(run: StackRun, stacked_path: str) -> None:
+    """Store the notice row for nights that have no frame in the stack.
+
+    A failure is logged and never fails the stack.
+
+    Parameters
+    ----------
+    run : `StackRun`
+        The run, with a stack made.
+    stacked_path : `str`
+        The stack that was made.
+    """
+    if run.measured_at is None:
+        return
+    from astrometricslib.models.quality.quality_summary import STACKING_PIPELINE_VERSION
+    from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
+        PipelineRunContext,
+        record_run_measurements,
+    )
+    from astrometricslib.pipelines.stacking.post_processing.record_quality import nights_left_out_measurement
+    from astrometricslib.pipelines.stacking.post_processing.stack_membership import stack_candidate_frames
+
+    context = PipelineRunContext.from_options(
+        run.target.id,
+        "stacking",
+        STACKING_PIPELINE_VERSION,
+        {"job_id": run.job_id, "measured_at": run.measured_at},
+    )
+    if context is None:
+        return
+    try:
+        row = nights_left_out_measurement(
+            context,
+            os.path.basename(stacked_path),
+            run.offered_frames,
+            stack_candidate_frames(run.target_frames, run.diagnostics),
+            run.excluded_frames,
+        )
+        if row is not None:
+            logger.warning("Stack of '%s': %s", run.target.id, row.reason)
+            record_run_measurements(
+                [row], config=None if run.quality_recording is None else run.quality_recording.configuration
+            )
+    except Exception:  # a by-product of the stack: no failure here may fail it
+        logger.exception("The left-out nights of the stack %s were not stored", stacked_path)
 
 
 def _make_preview(run: StackRun, stacked_path: str) -> None:

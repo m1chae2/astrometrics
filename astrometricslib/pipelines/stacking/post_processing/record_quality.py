@@ -26,6 +26,7 @@ measuring or storing is logged and never fails the stack.
 import logging
 import os
 import time
+from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -54,6 +55,7 @@ from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     gate_measurement,
     record_run_measurements,
 )
+from astrometricslib.pipelines.shared.target_sessions import compute_session_night
 from astrometricslib.pipelines.stacking.metrics import (
     GATE_METRIC_BY_NAME,
     STACKING_ABANDONED_AFTER_S,
@@ -92,6 +94,7 @@ from astrometricslib.pipelines.stacking.notice_reasons import (
     exposure_group_zero_order_reason,
     flat_calibration_issue_reason,
     frames_moved_to_excluded_reason,
+    nights_left_out_reason,
     put_back_frames_kept_reason,
     quality_assumed_reason,
     single_frame_stack_reason,
@@ -144,6 +147,7 @@ __all__ = [
     "gate_for_measurement",
     "group_summary_measurements",
     "measure_noise_safely",
+    "nights_left_out_measurement",
     "noise_measurements",
     "record_stacking_quality",
     "stack_depth_of",
@@ -400,6 +404,83 @@ def stack_turned_measurement(
         context.stack_subject(stack_file_name),
         stack_turned_reason(turn_reason),
         action_taken=f"stack turned {degrees} degrees so north is near the top",
+    )
+
+
+def nights_left_out_measurement(
+    context: PipelineRunContext,
+    stack_file_name: str,
+    offered_frames: Sequence[Any],
+    stacked_frames: Sequence[Any],
+    excluded_frames: Sequence[Any],
+) -> QualityMeasurement | None:
+    """Build the row for observing nights that have no frame in the stack.
+
+    A check can leave out every frame of a night, and the stack is then made
+    of the other nights without saying which night is missing. The row is a
+    notice of the same kind as a left-out exposure group, on the stack
+    itself. It is stored apart from the stack's other rows, because it needs
+    the frames as they were before the checks ran.
+
+    Parameters
+    ----------
+    context : `PipelineRunContext`
+        The run's shared facts.
+    stack_file_name : `str`
+        The stack's file name.
+    offered_frames : `Sequence`
+        The frames chosen for the stack, before any check.
+    stacked_frames : `Sequence`
+        The frames that are in the stack (see `stack_candidate_frames`).
+    excluded_frames : `Sequence` [`ExcludedFrame`]
+        The frames a check left out, each with its reason. A missing frame
+        with no entry here was lost while stacking.
+
+    Returns
+    -------
+    measurement : `QualityMeasurement` or `None`
+        A notice row whose value is the number of frames of the missing
+        nights, or `None` when every night has a frame in the stack. A frame
+        with no start time belongs to no night.
+    """
+
+    def night_of(frame: Any) -> str | None:
+        """Name the night a frame was taken in.
+
+        Returns
+        -------
+        night : `str` or `None`
+            ``YYYY-MM-DD``, or `None` for a frame with no start time.
+        """
+        started = frame.capture._started_unix
+        return None if started is None else compute_session_night(started).isoformat()
+
+    stacked_nights = {night_of(frame) for frame in stacked_frames}
+    missing: dict[str, list[Any]] = defaultdict(list)
+    for frame in offered_frames:
+        night = night_of(frame)
+        if night is not None and night not in stacked_nights:
+            missing[night].append(frame)
+    if not missing:
+        return None
+    # The numbers of one frame follow " (" in a reason; without them, frames
+    # left out for the same cause count together.
+    cause_by_path = {excluded.path: excluded.reason.split(" (", 1)[0] for excluded in excluded_frames}
+    nights = [
+        (
+            night,
+            len(frames),
+            sorted(Counter(cause_by_path.get(f.path, "lost while stacking") for f in frames).items()),
+        )
+        for night, frames in sorted(missing.items())
+    ]
+    return notice_measurement(
+        _SPEC_BY_NAME[STACKING_NOTICE_EXPOSURE_GROUP_LEFT_OUT],
+        float(sum(len(frames) for frames in missing.values())),
+        context,
+        context.stack_subject(stack_file_name),
+        nights_left_out_reason(nights),
+        action_taken="night left out of the stack",
     )
 
 

@@ -719,6 +719,9 @@ class GroupResult:
     put_back_note : `str` or `None`
         What a check found on a group that was kept because it holds a frame a
         person put back, or `None`.
+    label : `str`
+        The group's label from `name_exposure_groups` (empty when it was not
+        named). Read `name`.
     """
 
     group: Any
@@ -742,6 +745,12 @@ class GroupResult:
     stack_flux_ratio: float | None = None
     stack_flux_warning: str | None = None
     put_back_note: str | None = None
+    label: str = ""
+
+    @property
+    def name(self) -> str:
+        """The group's length for a log line, with what sets it apart."""
+        return self.label or f"{self.exposure_s:g} s"
 
     @property
     def holds_put_back_frames(self) -> bool:
@@ -838,10 +847,10 @@ def _keep_put_back_group(result: GroupResult, reason: str, target_id: str) -> No
         The target's name, for the log.
     """
     found = reason.removeprefix("was left out").lstrip(": ").removeprefix("because ")
-    result.put_back_note = f"the {result.exposure_s:g} s exposure group: {found}"
+    result.put_back_note = f"the {result.name} exposure group: {found}"
     logger.warning(
-        "The %g s exposure group of '%s' holds a frame put back by hand, so it stays in the stack: %s.",
-        result.exposure_s,
+        "The %s exposure group of '%s' holds a frame put back by hand, so it stays in the stack: %s.",
+        result.name,
         target_id,
         found,
     )
@@ -928,7 +937,7 @@ def _stack_exposure_groups(
         for result in results
         for note in (
             *(
-                f"the {result.exposure_s:g} s exposure group: {n}"
+                f"the {result.name} exposure group: {n}"
                 for n in result.diagnostics.get(PUT_BACK_NOTES_KEY, [])
             ),
             result.put_back_note,
@@ -956,13 +965,15 @@ def _could_not_stack_reason(diagnostics: dict[str, Any]) -> str:
     return f"could not be stacked: {cause}" if cause else "could not be stacked"
 
 
-def _choose_group_normalization(group: Any, target_id: str) -> tuple[str, float | None]:
+def _choose_group_normalization(group: Any, label: str, target_id: str) -> tuple[str, float | None]:
     """Pick Siril's normalization for one exposure group and log the choice.
 
     Parameters
     ----------
     group : `ExposureGroup`
         The group to stack.
+    label : `str`
+        The group's label for the log.
     target_id : `str`
         The target's name, for the log.
 
@@ -978,8 +989,8 @@ def _choose_group_normalization(group: Any, target_id: str) -> tuple[str, float 
 
     normalization, zero_fraction = choose_group_normalization(group.frames)
     logger.info(
-        "The %g s exposure group of '%s' is stacked with -norm=%s (%s of the sampled pixels are zero).",
-        group.exposure_s,
+        "The %s exposure group of '%s' is stacked with -norm=%s (%s of the sampled pixels are zero).",
+        label,
         target_id,
         normalization,
         "unread" if zero_fraction is None else f"{100 * zero_fraction:.0f}%",
@@ -1026,29 +1037,24 @@ def _stack_each_group(
         The group and the engine's diagnostics for each group that did not
         stack.
     """
+    from astrometricslib.pipelines.stacking.processing.exposure_groups import name_exposure_groups
+
+    names = name_exposure_groups(groups)
     logger.info(
-        "Stacking '%s' as %d exposure groups (%s s) and combining them.",
+        "Stacking '%s' as %d exposure groups (%s) and combining them.",
         target_id,
         len(groups),
-        ", ".join(f"{group.exposure_s:g}" + (f" ({group.night})" if group.night else "") for group in groups),
+        ", ".join(name.label for name in names),
     )
     results: list[GroupResult] = []
     failed_groups = []
-    # Groups at one exposure length but different ISOs would share a file
-    # name, so the ISO joins the name whenever the groups' ISOs differ.
-    mixed_isos = len({group.gain for group in groups}) > 1
-    for group_index, group in enumerate(groups):
-        tag = f"exp{group.exposure_s:g}s".replace(".", "p")
-        if mixed_isos and group.gain is not None:
-            tag += f"_iso{group.gain:g}".replace(".", "p")
-        if group.night is not None:
-            tag += f"_{group.night}"
-        normalization, sampled_zero_fraction = _choose_group_normalization(group, target_id)
+    for group_index, (group, name) in enumerate(zip(groups, names, strict=True)):
+        normalization, sampled_zero_fraction = _choose_group_normalization(group, name.label, target_id)
         skip_reason = describe_group_too_empty_to_line_up(sampled_zero_fraction) if is_spectral else None
         if skip_reason:
             logger.warning(
-                "The %g s exposure group (%d frames) of '%s' %s; leaving it out.",
-                group.exposure_s,
+                "The %s exposure group (%d frames) of '%s' %s; leaving it out.",
+                name.label,
                 len(group.frames),
                 target_id,
                 skip_reason,
@@ -1065,8 +1071,8 @@ def _stack_each_group(
                 engine,
                 group.frames,
                 target_id,
-                _with_suffix(output_file, f"_{tag}"),
-                _with_suffix(log_file, f"_{tag}"),
+                _with_suffix(output_file, f"_{name.file_tag}"),
+                _with_suffix(log_file, f"_{name.file_tag}"),
                 is_spectral,
                 job_id=job_id,
                 **{**stack_options, "normalization": normalization},
@@ -1079,8 +1085,8 @@ def _stack_each_group(
         diagnostics["stack_normalization_zero_fraction"] = sampled_zero_fraction
         if path is None:
             logger.warning(
-                "The %g s exposure group (%d frames) of '%s' could not be stacked%s; leaving it out.",
-                group.exposure_s,
+                "The %s exposure group (%d frames) of '%s' could not be stacked%s; leaving it out.",
+                name.label,
                 len(group.frames),
                 target_id,
                 _reason_in_brackets(diagnostics),
@@ -1095,6 +1101,7 @@ def _stack_each_group(
                 summary_index=len(results),
                 exposure_s=group.exposure_s,
                 count=int(diagnostics.get("images_stacked") or len(group.frames)),
+                label=name.label,
             )
         )
     return results, failed_groups
@@ -1241,9 +1248,9 @@ def _screen_stack_flux(results: list[GroupResult], target_id: str) -> None:
             ratio = measure_stack_flux_ratio(result.group.frames, result.image)
         except OSError as read_error:
             logger.warning(
-                "Could not read the frames of the %g s exposure group of '%s' to check its flux (%s); "
+                "Could not read the frames of the %s exposure group of '%s' to check its flux (%s); "
                 "the group is kept unchecked.",
-                result.exposure_s,
+                result.name,
                 target_id,
                 read_error,
             )
@@ -1260,8 +1267,8 @@ def _screen_stack_flux(results: list[GroupResult], target_id: str) -> None:
             reason = describe_flux_lost_group(judgement.ratio)
             result.left_out_reason = reason
             logger.warning(
-                "The %g s exposure group of '%s' %s (flux ratio %.3f, limits %s).",
-                result.exposure_s,
+                "The %s exposure group of '%s' %s (flux ratio %.3f, limits %s).",
+                result.name,
                 target_id,
                 reason,
                 judgement.ratio,
@@ -1273,13 +1280,13 @@ def _screen_stack_flux(results: list[GroupResult], target_id: str) -> None:
                 "so none could be left out"
             )
             logger.warning(
-                "The %g s exposure group of '%s' %s.", result.exposure_s, target_id, result.stack_flux_warning
+                "The %s exposure group of '%s' %s.", result.name, target_id, result.stack_flux_warning
             )
         elif judgement.warning:
             result.stack_flux_warning = judgement.warning
             logger.warning(
-                "The %g s exposure group of '%s' %s (flux ratio %.3f, limits %s).",
-                result.exposure_s,
+                "The %s exposure group of '%s' %s (flux ratio %.3f, limits %s).",
+                result.name,
                 target_id,
                 judgement.warning,
                 judgement.ratio,
@@ -1413,9 +1420,9 @@ def _siril_alignment(
     for result, alignment in zip(results, alignments, strict=True):
         if alignment.failure_reason is None:
             logger.info(
-                "Siril lined the %g s exposure group of '%s' up with %d of %s stars matched to Gaia "
+                "Siril lined the %s exposure group of '%s' up with %d of %s stars matched to Gaia "
                 "(%.2f px left, fit order %s): shift (%.2f, %.2f) px, rotation %.4f degrees, scale %.5f.",
-                result.exposure_s,
+                result.name,
                 target_id,
                 alignment.matched_stars or 0,
                 alignment.stars_found,
@@ -1527,8 +1534,8 @@ def _refuse_spectral_flips(
             f"(pier side {_group_pier_sides(result.group)})"
         )
         logger.warning(
-            "The %g s exposure group of '%s' was not turned by Siril: %s.",
-            result.exposure_s,
+            "The %s exposure group of '%s' was not turned by Siril: %s.",
+            result.name,
             target_id,
             reason,
         )
@@ -1611,9 +1618,9 @@ def _line_up_spectral_groups(
         for result, angle in zip(results, trail_angles, strict=True):
             if angle is None:
                 logger.warning(
-                    "The %g s exposure group of '%s' had no trustworthy trail tilt to line up; "
+                    "The %s exposure group of '%s' had no trustworthy trail tilt to line up; "
                     "it is combined without derotation.",
-                    result.exposure_s,
+                    result.name,
                     target_id,
                 )
         images = derotated
@@ -1638,8 +1645,8 @@ def _line_up_spectral_groups(
             alignments[index].siril_reason = siril_reason or "Siril did not line it up"
             if alignments[index].trusted:
                 logger.warning(
-                    "The %g s exposure group of '%s' was lined up by its zero-order star, not by Siril: %s.",
-                    results[index].exposure_s,
+                    "The %s exposure group of '%s' was lined up by its zero-order star, not by Siril: %s.",
+                    results[index].name,
                     target_id,
                     siril_reason or "Siril did not line it up",
                 )
@@ -1794,7 +1801,7 @@ def _align_and_screen_groups(
             reason = alignment_left_out_reason(reference.exposure_s, result.alignment)
             result.left_out_reason = reason
             logger.warning(
-                "The %g s exposure group of '%s' %s; leaving it out.", result.exposure_s, target_id, reason
+                "The %s exposure group of '%s' %s; leaving it out.", result.name, target_id, reason
             )
     used = used_groups(results)
     if len(used) > 1:
@@ -1849,7 +1856,7 @@ def _align_and_screen_groups(
                 _keep_put_back_group(result, reason, target_id)
                 continue
             result.left_out_reason = reason
-            logger.warning("The %g s exposure group of '%s' %s.", result.exposure_s, target_id, reason)
+            logger.warning("The %s exposure group of '%s' %s.", result.name, target_id, reason)
 
 
 def _write_combined_stack(

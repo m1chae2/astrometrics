@@ -21,7 +21,7 @@ A group that is left out never stops the stack. The warning names the group and 
 
 | File | Purpose |
 | --- | --- |
-| `exposure_groups.py` | Sorts the frames into groups |
+| `exposure_groups.py` | Sorts the frames into groups and gives each group's files their own name |
 | `group_flux_check.py` | Checks that each group stack kept its light |
 | `siril_group_alignment.py` | Lines up the groups with Siril |
 | `group_alignment.py` | Lines up the groups Siril cannot, and finds the zero order |

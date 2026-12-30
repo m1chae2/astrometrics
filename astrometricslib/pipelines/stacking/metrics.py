@@ -911,7 +911,8 @@ _NOTICE_CHECKS: tuple[CheckSpec, ...] = (
         STACKING_NOTICE_EXPOSURE_GROUP_LEFT_OUT,
         SubjectLevel.STACK,
         "count",
-        "Whether an exposure group was left out of the combined stack for a reason other than nonlinearity.",
+        "Whether an exposure group was left out of the combined stack for a reason other than "
+        "nonlinearity, or every frame of one night was left out.",
     ),
     notice_spec(
         STACKING_NOTICE_EXPOSURE_GROUP_NOT_JUDGED,

@@ -8,13 +8,13 @@ Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 
 1. **Compare the gain.** Frames taken at another camera gain have different noise. The most common gain is kept.
 2. **Look for clouds and trails.** Each frame is compared with the others of its night. Few stars, or an uneven sky with dimmer stars, mean cloud. Long stars mean trailing. Very wide stars mean poor focus or blur. The width is compared with all nights of the target, so that a whole blurry night is found too. A frame that points off the field is found too. An uneven sky with normal stars is kept, because a glow in a corner does little harm. So is a frame with a satellite streak, because Siril rejects those pixels. A night with few frames is not judged, since nothing shows what is normal.
-3. **Compare the sky brightness.** A sudden jump in the sky level means cloud or twilight. A slow change can pass.
+3. **Compare the sky brightness.** A sudden jump in the sky level means cloud or twilight. A slow change can pass. The sky differs from night to night, so a frame is compared only with frames of its own night, camera gain, camera offset and exposure length. A night that is bright from start to end is not left out.
 4. **Check the flats.** Overexposed flats are left out. The noise of the flats is copied into every frame, so a noisy flat is smoothed. The better cure is to take more flats.
 5. **Check the darks and biases.** A master is judged by its level, its noise, its number of frames, and signs that light reached the sensor. A dark crossed from edge to edge by a satellite is left out.
 6. **Compare settings.** Calibration frames that do not match the light frames, for example in temperature, give a warning.
 7. **Compare with the last stack.** When the frames, the calibration frames and the settings are the same, the stack is not made again.
 
-Frames that fail are moved to a folder beside the originals and never deleted. A failed calibration check only warns.
+Frames that fail are moved to a folder beside the originals and never deleted. A failed calibration check only warns. When a stack holds no frame of a night, its warnings name the night and the cause.
 
 ## Files
 

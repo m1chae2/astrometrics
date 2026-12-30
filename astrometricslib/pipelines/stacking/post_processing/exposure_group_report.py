@@ -655,11 +655,13 @@ def brightest_star_clipping_gate(
         return unchecked_gate(
             BRIGHTEST_STAR_CLIPPING_GATE_NAME, "no star's peak could be measured in the frames", limit_source
         )
-    shares = {
-        group.exposure_s: saturated_share_of(group.exposure_s) if peak >= clipping else 0.0
-        for group, peak in peaks
-    }
-    known = {exposure_s: share for exposure_s, share in shares.items() if share is not None}
+    known: dict[float, float] = {}
+    for group, peak in peaks:
+        share = saturated_share_of(group.exposure_s) if peak >= clipping else 0.0
+        if share is not None:
+            # Two groups can have one length (different camera offsets), so
+            # the worse of them stands for it.
+            known[group.exposure_s] = max(share, known.get(group.exposure_s, 0.0))
     if not known:
         return unchecked_gate(
             BRIGHTEST_STAR_CLIPPING_GATE_NAME, "the stars of the frames could not be counted", limit_source

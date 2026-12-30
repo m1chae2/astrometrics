@@ -588,10 +588,12 @@ def _drop_background_outliers(target: Target, screening: FrameScreening, dry_run
         # aligning the images, the software won't be able to find any sharp
         # stars to lock onto. This would cause the alignment to fail and
         # crash the entire stacking process. The check is made within each
-        # exposure length: the sky background grows with the exposure, so
-        # frames of different lengths cannot be compared (all 14 of the 60 s
-        # frames of NGC 2403 were once excluded because the 300 s frames were
-        # brighter).
+        # night, camera setting and exposure length: the sky differs from
+        # night to night, and the background grows with the exposure and the
+        # camera offset, so other frames cannot be compared (all 14 of the
+        # 60 s frames of NGC 2403 were once excluded because the 300 s frames
+        # were brighter, and a whole night of M 45 because an earlier night
+        # was darker).
         put_back = [frame for frame in screening.frames if is_put_back(frame)]
         others = [frame for frame in screening.frames if not is_put_back(frame)]
         kept_others, excluded_by_background, screening.background_split = (

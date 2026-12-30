@@ -530,6 +530,15 @@ def test_a_few_too_bright_stars_are_normal() -> None:
     assert brightest_star_clipping_gate([_peak_group(60.0, 0.9)], lambda _: 0.99).status is GateStatus.PASSED
 
 
+def test_two_groups_of_one_length_do_not_hide_each_others_bright_stars() -> None:
+    """A clipped 300 s group is judged beside one that is not clipped."""
+    groups = [_peak_group(300.0, 2.0), _peak_group(300.0, 0.4)]
+
+    for ordered in (groups, groups[::-1]):
+        gate = brightest_star_clipping_gate(ordered, lambda _: 0.38)
+        assert (gate.status, gate.measured_value) == (GateStatus.FAILED, 0.38)
+
+
 def test_the_brightest_star_is_not_checked_without_a_peak_or_a_count() -> None:
     """A group that was left out does not count."""
     groups = [_peak_group(60.0, None), _peak_group(300.0, 5.0, left_out_reason="was left out")]

@@ -36,6 +36,7 @@ from astrometricslib._internal.drivers.gaia_cone_driver import TileFetch
 from astrometricslib._internal.drivers.sky_tiles import tiles_for_footprint
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.foundation.run_abandonment import raise_if_abandoned
 from astrometricslib.pipelines.shared.catalog_star_identity import CATALOG_MATCH_RADIUS_ARCSEC
 from astrometricslib.pipelines.shared.header_wcs import image_corners_on_sky
 from astrometricslib.utilities.table_cells import optional_float
@@ -283,6 +284,8 @@ def fill_field_tiles(
     for tile, held in depths.items():
         if held is not None and held >= depth - _DEPTH_TOLERANCE:
             continue
+        # A cancelled run downloads no further tile.
+        raise_if_abandoned()
         try:
             _, split = _fetch_one_tile(config, tile, held or 0.0, depth, fetch, level)
         except ExternalServiceError as error:

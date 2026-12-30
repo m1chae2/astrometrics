@@ -73,6 +73,7 @@ from astrometricslib.pipelines.astrometry.processing.star_detection import (
     find_unique_stars,
 )
 from astrometricslib.utilities.exceptions import PlateSolveFailedError
+from astrometricslib.utilities.frame_identity import filter_is_spectral
 
 logger = logging.getLogger(__name__)
 
@@ -265,6 +266,9 @@ class StarIdentifier(PlateSolutionSteps):
         self.simbad_region_failed: bool = False
         # Whether the last image header was a stack's (STACKCNT above 1).
         self.image_is_stack: bool = False
+        # Whether the last image header named the grating. The point-source
+        # test is not run on such an image: its stars are streaks.
+        self.image_is_spectral: bool = False
 
     def use_image_header(self, header: Any) -> None:
         """Set the Gaia query depth and observation time from an image header.
@@ -293,6 +297,7 @@ class StarIdentifier(PlateSolutionSteps):
             self.image_is_stack = header is not None and int(header.get("STACKCNT", 0) or 0) > 1
         except TypeError, ValueError:
             self.image_is_stack = False
+        self.image_is_spectral = header is not None and filter_is_spectral(header.get("FILTER"))
 
     def _build_stellar_objects_from_sources(self, sources: list[dict]) -> list[StellarObject]:
         """Create a `StellarObject` for each dot of light found.
@@ -444,11 +449,17 @@ class StarIdentifier(PlateSolutionSteps):
         With `find_viewing_stars` set, one search gives both this list and
         the viewing list, which is kept as `viewing_stars` (see
         `find_run_stars`).
+
+        On a spectrum image (see `use_image_header`, which the caller calls
+        first) no detection is tested as a point source or dropped.
         """
         self.viewing_stars = None
+        test = not self.image_is_spectral
         if not self.find_viewing_stars:
-            return find_unique_stars(self.detector, data, is_color_frame=is_color_frame)
-        found = find_run_stars(self.detector, data, is_color_frame=is_color_frame)
+            return find_unique_stars(
+                self.detector, data, is_color_frame=is_color_frame, test_point_sources=test
+            )
+        found = find_run_stars(self.detector, data, is_color_frame=is_color_frame, test_point_sources=test)
         self.viewing_stars = found.viewing
         return found.sources, found.unique_sources
 
@@ -643,7 +654,7 @@ class StarIdentifier(PlateSolutionSteps):
         # The point-source test's worker processes start now, while the stars
         # are found, and stop when the step ends (also on an error), so they
         # do not sit idle through the plate solve and the catalog queries.
-        with point_source_worker_pool(start=not is_color_frame):
+        with point_source_worker_pool(start=not (is_color_frame or self.image_is_spectral)):
             sources, unique_sources = self.detect_stars(data, is_color_frame=is_color_frame)
         logger.debug("Detected %s sources, %s unique.", len(sources), len(unique_sources))
         self.sources_detected = len(unique_sources)

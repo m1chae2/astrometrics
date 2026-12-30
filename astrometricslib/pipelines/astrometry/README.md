@@ -6,7 +6,7 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 
 ## How it works
 
-1. **Find the stars.** The pipeline searches the image for points of light. Galaxy cores and bright knots also look like points, so each find is compared with the star shape of the image, and those that do not fit are dropped.
+1. **Find the stars.** The pipeline searches the image for points of light. Galaxy cores and bright knots also look like points, so each find is compared with the star shape of the image, and those that do not fit are dropped. Spectrum images skip this check, because their stars are streaks.
 2. **Solve the plate.** The pattern of stars is matched to a star catalog. The answer is the *plate solution*, which turns a pixel position into a sky position. Siril solves on this computer when the image says roughly where it points. Otherwise an online service is asked.
 3. **Check the solution.** The stars are compared with the precise positions of the Gaia catalog, moved to the date of the image, because stars drift over the years. The solver's own estimate of its fit cannot show that the whole solution is slightly off. This check can. It does not change the solution.
 4. **Name the stars.** The catalogs on this computer are searched first, then SIMBAD when that is allowed, then Gaia. A star in no catalog gets a name made from its position.

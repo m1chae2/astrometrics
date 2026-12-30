@@ -24,7 +24,7 @@ The steps of astrometry, in order. A dashed box holds the detections and matches
    - Sky background: [`photutils.background.Background2D`](https://photutils.readthedocs.io/en/stable/api/photutils.background.Background2D.html).
    - Star search: [`photutils.detection.DAOStarFinder`](https://photutils.readthedocs.io/en/stable/api/photutils.detection.DAOStarFinder.html).
    :::
-2. **Remove non-stellar detections.** Galaxy cores and small knots can look like stars. The pipeline drops detections that do not fit the star shape of the image.
+2. **Remove non-stellar detections.** Galaxy cores and small knots can look like stars. The pipeline drops detections that do not fit the star shape of the image. It skips this step on spectrum stacks, where each star is a streak.
 
    :::{admonition} Tools used
    :class: tip

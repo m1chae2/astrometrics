@@ -68,7 +68,9 @@ saturated and every source is tested.
 
 Any failure of the star-shape build or of a fit keeps every detection
 untested (probability 0.5), is logged at debug level and is returned as a
-warning text, so the job can record it. Nothing raises.
+warning text, so the job can record it. Nothing raises, except
+`RunAbandonedError` when the run was given up on: a cancel stops the shape
+build, the fits and the wait for the workers.
 
 The work can use several processor cores (the ``workers_per_job`` setting, see
 `_worker_count`). The nine star-shape builds run one per process. Each long
@@ -82,6 +84,7 @@ wants the processes started while it does other work, keeps one set of
 processes for all its calls with `point_source_worker_pool`.
 """
 
+import functools
 import hashlib
 import logging
 import multiprocessing
@@ -99,6 +102,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
+from astropy.modeling.fitting import TRFLSQFitter
 from astropy.nddata import NDData
 from astropy.stats import SigmaClip
 from astropy.table import Table
@@ -116,6 +120,7 @@ from scipy.signal import fftconvolve
 from scipy.spatial import cKDTree
 
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.foundation.run_abandonment import CANCEL_POLL_SECONDS, raise_if_abandoned
 from astrometricslib.foundation.system import lower_process_priority
 from astrometricslib.models.tuned_parameter import (
     EvidenceStatus,
@@ -800,9 +805,10 @@ class _WorkerPool:
         `POINT_SOURCE_BLOCK_TIME_LIMIT`: when no task finishes for that long,
         the tasks still running or waiting give `None`, and the worker
         processes are stopped (a new set starts with the next call). A task
-        run in this process has no limit. When the wait ends with an error
-        (for example a cancelled job), the workers are stopped too, so no
-        process is left running a long fit.
+        run in this process has no limit. The wait looks for a cancel every
+        `CANCEL_POLL_SECONDS`, because a worker process cannot see it. When
+        the wait ends with an error (for example a cancelled job), the
+        workers are stopped, so no process is left running a long fit.
         """
         if not self.parallel or len(tasks) < 2:
             return [function(task) for task in tasks]
@@ -814,9 +820,15 @@ class _WorkerPool:
             pending: set[Future] = set(futures)
             limit = float(resolve(POINT_SOURCE_BLOCK_TIME_LIMIT).value)
             try:
+                last_finished = time.monotonic()
                 while pending:
-                    finished, pending = wait(pending, timeout=limit, return_when=FIRST_COMPLETED)
-                    if not finished:
+                    raise_if_abandoned()
+                    finished, pending = wait(
+                        pending, timeout=min(limit, CANCEL_POLL_SECONDS), return_when=FIRST_COMPLETED
+                    )
+                    if finished:
+                        last_finished = time.monotonic()
+                    elif time.monotonic() - last_finished >= limit:
                         break
             except BaseException:
                 self._stop_workers()
@@ -1346,6 +1358,48 @@ def _build_epsf(image: np.ndarray, positions: np.ndarray, width: float) -> Any:
     )
 
 
+class _StoppableFitter(TRFLSQFitter):
+    """The fitter photutils uses by default, which also stops on a cancel.
+
+    Building a shape and fitting the detections take thousands of small fits
+    and can last minutes. The check before each one lets a cancel end them
+    within a moment.
+    """
+
+    @functools.wraps(TRFLSQFitter.__call__)
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        """Fit one star, unless the run was given up on.
+
+        Returns
+        -------
+        fitted : `astropy.modeling.Model`
+            The fitted model.
+        """
+        raise_if_abandoned()
+        return super().__call__(*args, **kwargs)
+
+
+class _StoppableBuilder(EPSFBuilder):
+    """`EPSFBuilder`, which also stops on a cancel between its rounds.
+
+    The builder's last rounds smooth the shape and fit no star, so the check
+    in `_StoppableFitter` is not reached there. This adds one before each
+    round. It overrides a private method of photutils, and a test fails if a
+    new photutils no longer calls it.
+    """
+
+    def _build_epsf_step(self, *args: Any, **kwargs: Any) -> Any:
+        """Make one round of the shape, unless the run was given up on.
+
+        Returns
+        -------
+        epsf : `photutils.psf.ImagePSF`
+            The shape after the round.
+        """
+        raise_if_abandoned()
+        return super()._build_epsf_step(*args, **kwargs)
+
+
 def _build_epsf_from(
     image: np.ndarray, positions: np.ndarray, stamp: int, oversampling: int, maximum_iterations: int
 ) -> Any:
@@ -1371,7 +1425,9 @@ def _build_epsf_from(
         The star shape.
     """
     stars = extract_stars(NDData(image), Table({"x": positions[:, 0], "y": positions[:, 1]}), size=stamp)
-    builder = EPSFBuilder(oversampling=oversampling, maxiters=maximum_iterations, progress_bar=False)
+    builder = _StoppableBuilder(
+        oversampling=oversampling, maxiters=maximum_iterations, fitter=_StoppableFitter(), progress_bar=False
+    )
     result = builder(stars)
     return result.epsf if hasattr(result, "epsf") else result[0]
 
@@ -1721,6 +1777,7 @@ def _fit_here(
         grouper=None,
         aperture_radius=settings.aperture_radius,
         local_bkg_estimator=local_background,
+        fitter=_StoppableFitter(),
     )
     with warnings.catch_warnings():
         # Fits that do not converge, or touch the image edge, are expected for
@@ -1981,6 +2038,8 @@ def _disk_table(
     pixel_y, pixel_x = np.mgrid[-(tile // 2) : tile // 2 + 1, -(tile // 2) : tile // 2 + 1].astype(float)
     positions = np.empty((count, 2))
     for index in range(count):
+        # With a wide star shape each disk takes a while to make.
+        raise_if_abandoned()
         half_light = width * np.exp(generator.uniform(np.log(low), np.log(high)))
         axis_ratio = generator.uniform(float(resolve(POINT_SOURCE_DISK_MINIMUM_AXIS_RATIO).value), 1.0)
         angle = generator.uniform(0.0, np.pi)
@@ -2233,7 +2292,8 @@ def score_point_sources(
     scores : `PointSourceScores`
         One probability, ``qfit``, ``cfit``, signal-to-noise ratio and status
         for each detection, in the order given. A failure, or too few clean
-        stars, gives probability 0.5 for all and a warning; nothing is raised.
+        stars, gives probability 0.5 for all and a warning; only a cancelled
+        run raises (`RunAbandonedError`).
     """
     count = len(sources)
     if count == 0:

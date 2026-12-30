@@ -64,6 +64,7 @@ from astrometricslib.pipelines.shared.stack_sidecar import (
     sidecar_path,
     write_stamped_record,
 )
+from astrometricslib.utilities.frame_identity import filter_is_spectral
 
 __all__ = [
     "DETECTIONS_SIDECAR_SUFFIX",
@@ -229,7 +230,14 @@ def _find_detections(path: str) -> tuple[FoundStars, list[dict[str, Any]]]:
     # the stars a run finds. The run reads each star's radius; the viewer
     # does not, so it is skipped here.
     detector = SourceDetector(keep_close_pairs=True)
-    _, unique_sources = find_unique_stars(detector, data, is_color_frame=is_color_frame, with_radius=False)
+    # A spectrum image's stars are streaks: none is tested as a point source.
+    _, unique_sources = find_unique_stars(
+        detector,
+        data,
+        is_color_frame=is_color_frame,
+        with_radius=False,
+        test_point_sources=not filter_is_spectral(image.header.get("FILTER")),
+    )
     report = detector.last_point_source_report
     viewing = ViewingStars(
         sources=unique_sources,

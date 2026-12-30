@@ -17,7 +17,7 @@ import { refreshTarget } from '../../common/services/targetService';
 import { useGroupedFrameStats } from '../hooks/useGroupedFrameStats';
 import { chooseCalibrationScope } from '../utils/calibrationLine';
 import { FrameStatusReport, GroupedFrameStat, ListedStack, StackConfigurationRef } from '../../common/types/backendTypes';
-import type { FrameStatusInfo } from '../utils/frameStatus';
+import type { FrameStatusInfo } from '../../common/utils/frameStatus';
 import { getMultiOpticStatus } from '../utils/opticSelection';
 import { chooseAnalysisSelection, chooseStageSelection, NO_SOURCE_TO_ANALYZE_REASON, type AnalysisStage } from '../utils/analysisSelection';
 

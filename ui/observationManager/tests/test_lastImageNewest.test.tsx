@@ -1,38 +1,134 @@
 /**
  * @file test_lastImageNewest.test.tsx
- * @description The Last Image follows the newest picture, and says its target, filter, exposure and age.
+ * @description The Last Image follows the newest picture, leaves the one on screen alone while it is still
+ * the newest, and says its target, filter, exposure and age.
  */
 import React from 'react';
-import { describe, expect, it, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ImageRow } from '../ImageRow';
 import { LastImageViewer } from '../LastImageViewer';
 import { lastImageFacts, lastImageLine } from '../lastImageFacts';
+import { callBackend } from '../../common/services/backendApi';
+import { fetchFitsFileByPath } from '../../common/services/imaging/imageService';
 
-const app = vi.hoisted(() => ({ handlers: [] as ((action: string) => void)[], reads: 0 }));
+const app = vi.hoisted(() => ({
+    handlers: [] as ((action: string) => void)[],
+    /** The picture the backend answers with. */
+    newest: { path: 'a.fits', image: 'data:,a' },
+    reads: 0,
+    /** True to keep the next answer back, so the screen can be looked at while a read is under way. */
+    isHeld: false,
+    release: () => undefined as void,
+    /** What the picture viewer was given at each draw. */
+    drawn: [] as { imageUrl: string | null; imageBlob: Blob | null; loading: boolean }[],
+}));
 vi.mock('../../common/utils/socketClient', () => ({
     socketClient: {
         on: (_: string, handler: (action: string) => void) => { app.handlers.push(handler); },
-        off: () => undefined,
+        off: (_: string, handler: (action: string) => void) => {
+            app.handlers = app.handlers.filter((known) => known !== handler);
+        },
     },
 }));
-vi.mock('../../common/fitsViewer/FitsRenderer', () => ({ FitsRenderer: () => null }));
+vi.mock('../../common/fitsViewer/FitsRenderer', () => ({
+    FitsRenderer: (props: (typeof app.drawn)[number]) => {
+        app.drawn.push({ imageUrl: props.imageUrl, imageBlob: props.imageBlob, loading: props.loading });
+        return null;
+    },
+}));
+vi.mock('../../common/services/backendApi', () => ({ callBackend: vi.fn() }));
 vi.mock('../../common/services/imaging/imageService', () => ({
-    fetchFitsFileByPath: vi.fn(),
+    fetchFitsFileByPath: vi.fn(() => Promise.resolve(new Blob(['fits']))),
     fetchLastImage: () => {
         app.reads += 1;
-        return Promise.resolve({
-            id: 'M_81', image_data: 'data:,', path: 'a.fits', min: 0, max: 1,
-            headers: [{ key: 'OBJECT', value: `M 81 read ${app.reads}` }, { key: 'EXPTIME', value: '30.0' }],
-        });
+        const answer = {
+            id: 'M_81', image_data: app.newest.image, path: app.newest.path, min: 0, max: 1,
+            headers: [{ key: 'OBJECT', value: 'M 81' }, { key: 'EXPTIME', value: '30.0' }],
+        };
+        if (!app.isHeld) return Promise.resolve(answer);
+        return new Promise((resolve) => { app.release = () => resolve(answer); });
     },
 }));
 
+const EVENTS = ['library:picture_arrived', 'library:frames_updated'];
+/** Sends an event of the backend to everyone who listens. */
+const send = (event: string) => act(async () => { app.handlers.forEach((handler) => handler(event)); });
+const onScreen = () => app.drawn[app.drawn.length - 1];
+/** Lets the reads of the backend finish. */
+const settle = () => act(() => new Promise<void>((resolve) => { setTimeout(resolve, 10); }));
+
+/** Draws the panel and waits for its first picture. */
+const show = async () => {
+    const onPicture = vi.fn();
+    render(<LastImageViewer onPicture={onPicture} />);
+    await act(async () => undefined);
+    expect(onScreen()).toEqual({ imageUrl: 'data:,a', imageBlob: null, loading: false });
+    return onPicture;
+};
+
 describe('Last Image', () => {
-    it('reads again when new frames arrive', async () => {
-        render(<LastImageViewer />);
-        expect(await screen.findByText('M 81 read 1 · 30 s')).toBeInTheDocument();
-        await act(async () => { app.handlers[app.handlers.length - 1]?.('library:frames_updated'); });
-        expect(await screen.findByText('M 81 read 2 · 30 s')).toBeInTheDocument();
+    beforeEach(() => {
+        app.handlers = [];
+        app.newest = { path: 'a.fits', image: 'data:,a' };
+        app.reads = 0;
+        app.isHeld = false;
+        app.drawn = [];
+        vi.mocked(fetchFitsFileByPath).mockClear();
+    });
+
+    it.each(EVENTS)('changes nothing on screen when %s finds the same picture', async (event) => {
+        await show();
+        const before = onScreen();
+        app.drawn = [];
+        app.isHeld = true;
+        await send(event);
+        expect(app.reads).toBe(2);
+        await act(async () => { app.release(); });
+        expect(app.drawn.filter((draw) => draw.loading || draw.imageUrl !== before.imageUrl)).toEqual([]);
+        expect(screen.getByText('M 81 · 30 s')).toBeInTheDocument();
+    });
+
+    it.each(EVENTS)('loads a newer picture on %s', async (event) => {
+        const onPicture = await show();
+        app.newest = { path: 'b.fits', image: 'data:,b' };
+        await send(event);
+        expect(onScreen()).toEqual({ imageUrl: 'data:,b', imageBlob: null, loading: false });
+        expect(onPicture).toHaveBeenLastCalledWith('b.fits');
+    });
+
+    it('tells the new place of a moved file without drawing it again', async () => {
+        const onPicture = await show();
+        app.drawn = [];
+        app.newest = { path: 'sorted/a.fits', image: 'data:,a' };
+        await send('library:frames_updated');
+        expect(onPicture).toHaveBeenLastCalledWith('sorted/a.fits');
+        expect(app.drawn.filter((draw) => draw.loading || draw.imageUrl !== 'data:,a')).toEqual([]);
+    });
+
+    it('loads again when the display mode changes, and keeps that file on a later event', async () => {
+        await show();
+        fireEvent.click(screen.getByRole('button', { name: 'Display: Auto Stretch' }));
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Linear' })); });
+        expect(app.reads).toBe(2);
+        const linear = onScreen();
+        expect(linear.imageBlob).not.toBeNull();
+        await send('library:frames_updated');
+        expect(onScreen().imageBlob).toBe(linear.imageBlob);
+        expect(fetchFitsFileByPath).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets Image Quality show its values once the same picture is measured', async () => {
+        vi.mocked(callBackend).mockResolvedValue({ path: 'a.fits' } as never);
+        render(<QueryClientProvider client={new QueryClient()}><ImageRow /></QueryClientProvider>);
+        await settle();
+        expect(callBackend).toHaveBeenCalledTimes(1);
+        vi.mocked(callBackend).mockResolvedValue({ path: 'a.fits', verdict: 'good' } as never);
+        await send('library:frames_updated');
+        await send('quality:measured');
+        await settle();
+        expect(screen.getByText('Good')).toBeInTheDocument();
     });
 
     it('counts the age from the end of the exposure', () => {

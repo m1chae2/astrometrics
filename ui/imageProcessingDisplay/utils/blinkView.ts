@@ -7,7 +7,7 @@
  */
 
 import type { BlinkPair } from '../../common/types/backendTypes';
-import type { FrameStatusKind } from './frameStatus';
+import type { FrameStatusKind } from '../../common/utils/frameStatus';
 
 /** How far the viewer zooms in on the star when a flagged frame is first opened (screen pixels per image pixel). */
 export const BLINK_START_ZOOM = 4;

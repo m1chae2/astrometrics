@@ -285,15 +285,16 @@ export const ImagingCard: React.FC<Props> = ({
     const isEmpty = !hasExposures(observation);
     const { remaining, expected_start_utc: startsAt, expected_end_utc: endsAt } = observation;
     const isImagingNow = observation.status === 'running' && (isCurrent ?? true);
-    // The time line: when it runs, else how long it takes or has left.
+    // The time line: when it runs, and how long its pictures take, or how long is left once it has started.
     // Darks are taken after all targets, so they count for none.
     let timeText = formatTotalTime(lightSeconds(observation.plan?.exposures));
     const leftSeconds = observation.light_left_s ?? 0;
     const hasTimeLeft = leftSeconds > 0 && observation.status !== 'complete';
-    if (hasTimeLeft) timeText = `${formatTimeLeft(leftSeconds)} left`;
+    const hasStarted = isImagingNow || (observation.light_frames_taken ?? 0) > 0;
+    if (hasTimeLeft && hasStarted) timeText = `${formatTimeLeft(leftSeconds)} left`;
     if (startsAt && endsAt) {
         const range = timeRangeText(startsAt, endsAt);
-        timeText = isImagingNow && hasTimeLeft ? `${range} · ${timeText}` : range;
+        timeText = hasTimeLeft ? `${range} · ${timeText}` : range;
     }
     if (isEmpty) timeText = '';
 
@@ -323,7 +324,7 @@ export const ImagingCard: React.FC<Props> = ({
     if (isAdding) chip = { status: 'neutral', word: 'Adding' };
     else if (observation.status !== 'incomplete') {
         if (mark === 'paused' || (live?.controls_locked && live.state === 'paused')) chip = { status: 'warning', word: 'Paused' };
-        else if (step) chip = { status: 'info', word: step };
+        else if (step) chip = { status: live?.step_is_held ? 'warning' : 'info', word: step };
     }
 
     /** Enter or Space on the card itself shows it in the editor, as a click does. */

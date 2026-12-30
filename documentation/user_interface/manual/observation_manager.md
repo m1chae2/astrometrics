@@ -93,6 +93,8 @@ If darks are planned, they are taken last, once for all targets. The telescope p
 
 The session waits for you, also into the next day. If the first dark is too bright, the app stops and says that the telescope is not covered. To end the night without the darks, click Stop. They stay in the plan, and you can start them later, also by day.
 
+The end of a session does not disconnect your equipment or close Ekos, the program on the telescope computer that runs the night. For this, Astrometrics turns off the Ekos setting that stops Ekos after its closing tasks. The camera may stay cooled until you turn its cooler off.
+
 ## 6. Look at the night
 
 The next day, open the Complete tab of the Observations panel. It lists the nights with frames, newest first, also those taken without a plan. A night with frames missing reads Incomplete.

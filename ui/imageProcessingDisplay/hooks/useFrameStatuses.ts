@@ -18,7 +18,7 @@ import { useCallback, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { qualityQueryKeys } from '../../common/queries/qualityQueryKeys';
 import type { FrameStatusReport } from '../../common/types/backendTypes';
-import { buildFrameStatusLookup, type FrameStatusInfo } from '../utils/frameStatus';
+import { buildFrameStatusLookup, type FrameStatusInfo } from '../../common/utils/frameStatus';
 import { frameStatusesQuery } from './targetReadQueryPolicy';
 import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 

@@ -49,7 +49,8 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
     const [chosenStackPath, setChosenStackPath] = useState<string | null>(null);
 
     // The optic the user picked: null means "not picked yet, use the default",
-    // and '' means the user chose "All optics".
+    // and '' means the user chose "All optics". The default follows the newest
+    // frame, so it can change when new frames arrive. A picked optic does not.
     const [chosenOptic, setChosenOptic] = useState<string | null>(null);
 
     // The camera picked in the File Browser ('All' shows every camera). It lives
@@ -215,8 +216,8 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
         onCancel: () => setFileDeletion(null),
     };
 
-    // Multi-selection state for batch operations (delete, process, analyze)
-    const [checkedFiles, setCheckedFiles] = useState<Set<string>>(new Set());
+    // The frames ticked for batch actions (delete, stack, check).
+    const [storedTicks, setCheckedFiles] = useState<Set<string>>(new Set());
 
     // Ticked frames belong to one target. Switching targets clears them, so a
     // stack, analysis or delete never acts on frames picked for another target.
@@ -224,20 +225,36 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
         setCheckedFiles(new Set());
     });
 
+    // Delete and Stack must only act on what the File Browser lists, so a frame
+    // hidden by the camera, optic or search loses its tick.
+    const listedPaths = useMemo(() => new Set(filteredFiles.map(file => file.path)), [filteredFiles]);
+    const checkedFiles = useMemo(
+        () => new Set(Array.from(storedTicks).filter(path => listedPaths.has(path))),
+        [storedTicks, listedPaths],
+    );
+    // Drop the hidden ticks for good, while rendering, so they do not come back when
+    // the frame is listed again. An empty file list means the list is still being
+    // read (or could not be read), not that frames were hidden, so the ticks wait.
+    if (shouldFetch && allFiles.length > 0 && checkedFiles.size < storedTicks.size) {
+        setCheckedFiles(checkedFiles);
+    }
+
     const toggleFile = useCallback((path: string | null) => {
         if (!path) return;
-        const newSet = new Set(checkedFiles);
+        const newSet = new Set(storedTicks);
         if (newSet.has(path)) newSet.delete(path);
         else newSet.add(path);
         setCheckedFiles(newSet);
-    }, [checkedFiles]);
+    }, [storedTicks]);
 
     const toggleAllFiles = useCallback((filesToToggle?: FileItem[]) => {
-        const targets = filesToToggle || filteredFiles;
+        // The File Browser also shows set-aside frames. They are not listed here,
+        // so they cannot be ticked.
+        const targets = (filesToToggle || filteredFiles).filter(f => listedPaths.has(f.path));
         if (targets.length === 0) return;
 
-        const allChecked = targets.every(f => checkedFiles.has(f.path));
-        const newSet = new Set(checkedFiles);
+        const allChecked = targets.every(f => storedTicks.has(f.path));
+        const newSet = new Set(storedTicks);
 
         if (allChecked) {
             // Uncheck only those in the current list
@@ -247,7 +264,7 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
             targets.forEach(f => newSet.add(f.path));
         }
         setCheckedFiles(newSet);
-    }, [checkedFiles, filteredFiles]);
+    }, [storedTicks, filteredFiles, listedPaths]);
 
     return {
         allFiles,

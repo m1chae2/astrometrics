@@ -8,7 +8,7 @@ import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { FileBrowser, type FileItem } from '../fileBrowser/FileBrowser';
-import { buildFrameStatusLookup } from '../utils/frameStatus';
+import { buildFrameStatusLookup } from '../../common/utils/frameStatus';
 import type { FrameStatusReport } from '../../common/types/backendTypes';
 
 const item = (name: string, date = '2026-11-01 21:00:00'): FileItem => ({
@@ -62,6 +62,12 @@ describe('File Browser Status column', () => {
         expect(screen.getByText('d.fits')).toBeTruthy();
         expect((screen.getByLabelText('Select d.fits') as HTMLInputElement).disabled).toBe(true);
         expect((screen.getByLabelText('Select a.fits') as HTMLInputElement).disabled).toBe(false);
+    });
+
+    it('shows "Select all" as ticked when every frame but the set-aside one is', () => {
+        renderBrowser({ checkedFiles: new Set(['/lib/a.fits', '/lib/b.fits', '/lib/c.fits']) });
+        expect((screen.getByLabelText('Select all files') as HTMLInputElement).checked).toBe(true);
+        expect((screen.getByLabelText('Select d.fits') as HTMLInputElement).checked).toBe(false);
     });
 
     it('selects a set-aside frame like any other row', () => {

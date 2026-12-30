@@ -2,10 +2,10 @@
  * @file ObservationLibraryPanel.tsx
  * @description The observations, in the left column of the Observation Manager.
  * Two tabs with counts: Observations holds the user's plans and, below them, the suggestions, the ones
- * that help most first; Complete holds the past nights. Each card shows the target name, its night, the
+ * that help most first; Complete holds what was finished, tonight's first. Each card shows the target name, its night, the
  * total exposure time and, for a plan, a label such as Planned or Incomplete. A suggestion has an arrow
- * that opens its reason. Only what is not in tonight's queue is listed: the Add button of a card on the
- * Observations tab moves it there. Picking a card loads the editor. "Add Target" opens a box that searches the library and adds a new target. A card on the Observations tab also says when its target sets, and a card on the Complete tab
+ * that opens its reason. An open observation in tonight's queue is not listed: the Add button of a card on
+ * the Observations tab moves it there. Picking a card loads the editor. "Add Target" opens a box that searches the library and adds a new target. A card on the Observations tab also says when its target sets, and a card on the Complete tab
  * how many frames were taken. A suggestion card has an X that dismisses it (with an Undo notice); a complete card has "Add Observation". A
  * polite status line reports "Suggestions updated: ..." after a refresh. When the focused card goes away,
  * focus moves to the card that takes its place. The lists, the loading and error state and every action
@@ -26,7 +26,10 @@ import {
     capturedFramesText, chipText, hasExposures, setTimeText, targetKey,
 } from './observationModel';
 import type { ObservableFields } from '../common/utils/observableText';
+import { openTargetIn } from '../common/components/SwitchDisplayButton';
+import { useDisplayEnabled } from '../common/hooks/useDisplayEnabled';
 import { ExposureTable } from './ExposureTable';
+import { ObservationFrames } from './ObservationFrames';
 import { ListFilterBar } from './ListFilterBar';
 import { filterList, ListedObservation, NO_FILTERS, TARGET_KINDS } from './listFilters';
 import { ConfirmDialog } from '../common/components/ConfirmDialog';
@@ -372,6 +375,7 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
     onFocusCard, onBlurCard, isTonightLocked, addState, showsNight, isOpen, onToggle, onDelete, onEditRow, onRemoveRow, editingIndex,
 }) => {
     const detailsId = useId();
+    const isImageProcessingOn = useDisplayEnabled('Image Processing');
     const suggestion = observation.status === 'suggested' ? observation.suggestion : null;
     // An open one shows the time left, as a queue card does, else the plan's exposures; a past night
     // shows what was taken.
@@ -385,6 +389,8 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
     const chip = !suggestion && isWorthAChip ? observation.chip : null;
     const isEmptyPlan = tabId === 'open' && !hasExposures(observation);
     const canAdd = tabId === 'open' && !!onAddToTonight;
+    /** How many of the pictures were set aside. The table above says how many there are. */
+    const setAside = tabId === 'complete' ? observation.captured?.frames_excluded : 0;
     const framesText = tabId === 'complete' && observation.captured ? capturedFramesText(observation.captured) : null;
     const shownTime = isEmptyPlan ? 'No exposures' : totalTime;
     // The Complete tab has a column for the night; the other tab names it only to tell two apart.
@@ -400,6 +406,8 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
         if (event.relatedTarget) onBlurCard();
     };
     const isFixedPlan = observation.is_plan_fixed;
+    /** Whether the name opens the target's pictures. It lies over the card, which is a button itself. */
+    const opensPictures = tabId === 'complete' && isImageProcessingOn;
     /** The arrow of every row, and the button that removes one that is still to be taken. */
     const tools = (
         <span className="observation-row__tools">
@@ -425,6 +433,15 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
             )}
         </span>
     );
+    const planTable = hasExposures(observation) ? (
+        <ExposureTable
+            rows={observation.plan!.exposures!}
+            target={observation.target_id}
+            onEdit={tabId === 'open' && !isFixedPlan ? onEditRow : undefined}
+            pickedIndex={editingIndex}
+            onRemove={tabId === 'open' && !isFixedPlan ? onRemoveRow : undefined}
+        />
+    ) : <span className="observation-row__frames">{framesText ?? 'No exposures'}</span>;
     return (
         <div className="observation-row-wrap" data-observation-card={tabId} onFocus={onFocusCard} onBlur={handleBlur}>
             <Card
@@ -432,6 +449,9 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
                     <>
                         {observation.target_id} <span className="observation-row__night">{night}</span>
                     </>
+                ) : opensPictures ? (
+                    // Keeps the name's place. The button over it shows it.
+                    <span className="observation-row__name-place">{observation.target_id}</span>
                 ) : observation.target_id}
                 headerContent={(
                     // Every slot is there, empty or not, so the columns line up between rows and tabs.
@@ -444,7 +464,8 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
                         </span>
                     </span>
                 )}
-                selected={selected}
+                // On the Complete tab the open table already says which one is picked.
+                selected={selected && tabId === 'open'}
                 onClick={onSelect}
                 ariaLabel={accessibleName}
                 className={[
@@ -454,21 +475,26 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
             >
                 <Reveal isOpen={isOpen} id={detailsId}>
                     <div className="observation-row__details">
-                        {hasExposures(observation) ? (
-                            <ExposureTable
-                                rows={observation.plan!.exposures!}
-                                target={observation.target_id}
-                                onEdit={tabId === 'open' && !isFixedPlan ? onEditRow : undefined}
-                                pickedIndex={editingIndex}
-                                onRemove={tabId === 'open' && !isFixedPlan ? onRemoveRow : undefined}
-                            />
-                        ) : !framesText && (
-                            <span>No exposures</span>
+                        {tabId === 'complete' && isOpen
+                            ? <ObservationFrames observation={observation} fallback={planTable} />
+                            : planTable}
+                        {hasExposures(observation) && !!setAside && (
+                            <div className="observation-row__frames">{setAside} set aside</div>
                         )}
-                        {framesText && <div className="observation-row__frames">{framesText}</div>}
                     </div>
                 </Reveal>
             </Card>
+            {opensPictures && (
+                <Button
+                    variant="ghost"
+                    className="observation-row__name"
+                    truncate
+                    aria-label={`Open ${observation.target_id} in Image Processing`}
+                    onClick={() => openTargetIn('Image Processing', observation.target_id)}
+                >
+                    {observation.target_id}
+                </Button>
+            )}
             <div className="observation-row__actions">
                 {canAdd && (
                     <Button
@@ -492,7 +518,7 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
                         aria-label={`Add Observation, ${observation.target_id}`}
                         onClick={onPlanAgain}
                     >
-                        Add Observation
+                        Add
                     </Button>
                 )}
                 {tools}

@@ -12,7 +12,7 @@ import { StarShapesSummary, NOT_MEASURED_NOTE } from '../components/StarShapesSu
 import { buildStarShapeChart, describeFrameCounts, zoomXRange, panXRange, pickNightLabels, estimateLabelWidth, FULL_X_RANGE } from '../components/StarShapeChart';
 import type { NightSegment } from '../components/StarShapeChart';
 import type { FrameStatus, FrameStatusReport } from '../../common/types/backendTypes';
-import { describeFrameStatus } from '../utils/frameStatus';
+import { describeFrameStatus } from '../../common/utils/frameStatus';
 
 // Plotly cannot draw in the test environment, so the base plot is a stand-in that shows what it was given.
 const plotProps: { current: { data: any[]; layout: any; onClick?: (event: any) => void; onHover?: (event: any) => void; onUnhover?: () => void } | null } = { current: null };

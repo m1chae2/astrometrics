@@ -119,8 +119,22 @@ describe('sortTargets', () => {
 });
 
 describe('formatLastImaged', () => {
-    it('formats a time as a date and returns undefined for no time', () => {
-        expect(formatLastImaged(1759449600)).toBe('Imaged 2025-10-03');
+    /**
+     * Gives the seconds since 1970 for a moment on this computer's clock.
+     *
+     * @param {...number} parts - Year, month (0 is January), day, hour and minute.
+     * @return {number} The seconds since 1970.
+     */
+    const localSeconds = (...parts: [number, number, number, number, number]) => new Date(...parts).getTime() / 1000;
+
+    /** Late evening and just after midnight both keep the local date, east or west of Greenwich. */
+    it('formats a time as the local date', () => {
+        expect(formatLastImaged(localSeconds(2026, 11, 29, 23, 30))).toBe('Imaged 2026-12-29');
+        expect(formatLastImaged(localSeconds(2027, 0, 1, 0, 30))).toBe('Imaged 2027-01-01');
+    });
+
+    /** A target with no known time has no subtitle. */
+    it('returns undefined for no time', () => {
         expect(formatLastImaged(null)).toBeUndefined();
     });
 });

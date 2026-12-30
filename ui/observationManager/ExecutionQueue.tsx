@@ -1,3 +1,9 @@
+/**
+ * @file ExecutionQueue.tsx
+ * @description The Observation Schedule row: tonight's cards in the order they run, the night's times at
+ * its two ends and the buttons of the session. A finished target has no card here; the Complete tab lists
+ * it. It stays in the night's plan, and a new order still names it.
+ */
 import React, { useState } from 'react';
 import { DarksCard, formatTotalTime, ImagingCard } from './ImagingCard';
 import { NightPanel } from './NightPanel';
@@ -89,6 +95,16 @@ function queueTimeText(
 }
 
 /**
+ * Says whether a target has a card in the row. A finished one has none, unless the session is still on it.
+ * @param item The observation.
+ * @param liveId The id of the card under way, if any.
+ * @return True when its card is shown.
+ */
+function hasCard(item: Observation, liveId: string | undefined): boolean {
+    return item.status !== 'complete' || item.id === liveId;
+}
+
+/**
  * The Execution Queue strip: tonight's observations as cards in a row, with Start, Pause, Next
  * target, Stop and Park. The backend says which of the buttons are on, so the desktop app and a
  * phone grey out the same ones. Next target and Stop ask first; Park acts at once. Park and Stop
@@ -169,9 +185,10 @@ export const ExecutionQueue: React.FC<Props> = ({
     React.useEffect(() => {
         if (movedId.current === null) return;
         const cards = listRef.current?.querySelectorAll<HTMLElement>('.imaging-card') ?? [];
-        cards[localQueue.findIndex((item) => item.id === movedId.current)]?.focus();
+        cards[localQueue.filter((item) => hasCard(item, liveId)).findIndex((item) => item.id === movedId.current)]
+            ?.focus();
         movedId.current = null;
-    }, [localQueue]);
+    }, [localQueue, liveId]);
 
     /**
      * Saves an order with one call. Every observation of the plan is sent, so that none leaves the night:
@@ -228,18 +245,21 @@ export const ExecutionQueue: React.FC<Props> = ({
 
     /**
      * Moves one card one place earlier or later, by keyboard, and saves the new order.
-     * @param index The card's place now.
+     * @param index The observation's place now, counting those with no card.
      * @param step -1 for earlier, 1 for later.
      */
     const moveEntry = (index: number, step: -1 | 1) => {
-        const target = index + step;
+        let target = index + step;
+        // A finished target has no card, so the move passes over it.
+        while (localQueue[target] && !hasCard(localQueue[target], liveId)) target += step;
         if (target < 0 || target >= localQueue.length) return;
         const next = [...localQueue];
         const [moved] = next.splice(index, 1);
         next.splice(target, 0, moved);
         movedId.current = moved.id;
         setLocalQueue(next);
-        setMovedText(`${moved.target_id} is now ${target + 1} of ${next.length}`);
+        const shown = next.filter((item) => hasCard(item, liveId));
+        setMovedText(`${moved.target_id} is now ${shown.indexOf(moved) + 1} of ${shown.length}`);
         saveOrder(next);
     };
 
@@ -354,12 +374,12 @@ export const ExecutionQueue: React.FC<Props> = ({
                     ]}
                 />
                 <div className="queue-list" ref={listRef} onDragOver={handleDragOver} onDrop={handleDrop}>
-                    {localQueue.length === 0 && !darkLeft && (
+                    {!localQueue.some((item) => hasCard(item, liveId)) && !darkLeft && darks.length === 0 && (
                         <div className="queue-empty">
                             {nothingFits ? 'Nothing fits tonight' : 'Nothing planned for tonight'}
                         </div>
                     )}
-                    {localQueue.map((item, idx) => (
+                    {localQueue.map((item, idx) => hasCard(item, liveId) && (
                         <React.Fragment key={item.id}>
                         {before.get(item.id)?.gap && (
                             <GapCard

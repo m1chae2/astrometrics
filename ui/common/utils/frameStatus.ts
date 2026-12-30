@@ -1,6 +1,6 @@
 /**
  * @file frameStatus.ts
- * @description Words the File Browser's Status column shows for each frame. The backend decides the
+ * @description Words the Status column of a picture table shows for each frame. The backend decides the
  * status (the library's rule): Included, Flagged (in the stack, but its stars are stretched: at least the
  * warning level, below the set-aside threshold), Set aside (the stacker moved it to an `_excluded` folder) or Not stacked yet (taken
  * after the last stack). This file only gives each status a short word, a tone for its chip, and the
@@ -8,8 +8,8 @@
  * a screen.
  */
 
-import type { FrameStatus, FrameStatusReport } from '../../common/types/backendTypes';
-import type { StatusChipStatus } from '../../common/components/StatusChip';
+import type { FrameStatus, FrameStatusReport } from '../types/backendTypes';
+import type { StatusChipStatus } from '../components/StatusChip';
 
 /** The four things the Status column can say. */
 export type FrameStatusKind = 'included' | 'flagged' | 'set-aside' | 'not-stacked';

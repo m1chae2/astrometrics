@@ -24,7 +24,7 @@ const EXPOSURE_NEW_FRAME_THRESHOLD_MS = 3000;
 const OBSERVATORY_MODE = 'Observatory Manager';
 
 /** Name of the view the Target item opens while the Observatory Manager is showing. */
-const IMAGE_PROCESSING_MODE = 'Image Processing';
+const OBSERVATION_MODE = 'Observation Manager';
 
 /**
  * Component representing the application's top status header and settings menu.
@@ -188,17 +188,17 @@ export const StatusHeader: React.FC = () => {
   const availableModes = getEnabledDisplayModes(config);
 
   // The telemetry strip is also a shortcut. In the Observatory Manager the strip
-  // does nothing, except that the Target item opens that target in Image Processing.
+  // does nothing, except that the Target item opens the Observation Manager.
   const inObservatory = selectedMode === OBSERVATORY_MODE;
   const stripLabel = `Open ${OBSERVATORY_MODE}`;
-  const targetLabel = targetName ? `Open ${targetName} in ${IMAGE_PROCESSING_MODE}` : '';
+  const targetLabel = targetName ? `Open ${targetName} in ${OBSERVATION_MODE}` : '';
 
-  /** Opens Image Processing with the header's target selected. */
-  const handleOpenTargetInImageProcessing = (): void => {
+  /** Opens the Observation Manager with the header's target selected. */
+  const handleOpenTargetInObservationManager = (): void => {
     if (!targetName) return;
     targetContext?.setSelectedTarget(targetName);
     targetContext?.setPendingTarget(targetName);
-    chooseMode(IMAGE_PROCESSING_MODE);
+    chooseMode(OBSERVATION_MODE);
   };
 
   return (
@@ -308,7 +308,7 @@ export const StatusHeader: React.FC = () => {
                       variant="ghost"
                       className="header__target-button"
                       aria-label={targetLabel}
-                      onClick={handleOpenTargetInImageProcessing}
+                      onClick={handleOpenTargetInObservationManager}
                     />
                   )}
                   <span className="header__telemetry-label">TARGET</span>

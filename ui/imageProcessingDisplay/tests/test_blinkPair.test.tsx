@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useBlinkPair, useBlinkPreload } from '../hooks/useBlinkPair';
 import { BLINK_START_ZOOM, blinkNote, focusForLoadedFrame, frameName, opensBlink } from '../utils/blinkView';
 import type { BlinkPair } from '../../common/types/backendTypes';
-import type { FrameStatusInfo } from '../utils/frameStatus';
+import type { FrameStatusInfo } from '../../common/utils/frameStatus';
 
 const callBackendMock = vi.fn();
 vi.mock('../../common/services/backendApi', () => ({

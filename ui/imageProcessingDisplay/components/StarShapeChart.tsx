@@ -21,7 +21,7 @@ import { BasePlot } from '../../common/components/plotting/BasePlot';
 import { buildLayout } from '../../common/utils/plotTools';
 import type { PlotlyTrace } from '../../common/utils/plotTools';
 import type { FrameStatus } from '../../common/types/backendTypes';
-import { setAsideCategory, type FrameStatusInfo } from '../utils/frameStatus';
+import { setAsideCategory, type FrameStatusInfo } from '../../common/utils/frameStatus';
 
 /** The lanes, top to bottom. */
 export const LANES = [

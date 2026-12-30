@@ -9,7 +9,7 @@ import {
     describeFrameStatus,
     normalizeStatusFilter,
     setAsideCategory,
-} from '../utils/frameStatus';
+} from '../../common/utils/frameStatus';
 import { matchesQuery } from '../../common/utils/searchLogic';
 import type { FileItem, FrameStatusReport } from '../../common/types/backendTypes';
 

@@ -94,7 +94,8 @@ describe('ExecutionQueue progress', () => {
     it('shows a status word on every other card', () => {
         renderQueue();
         expect(within(screen.getByText('M 13').closest('.imaging-card') as HTMLElement).queryByText('Planned')).not.toBeInTheDocument();
-        expect(within(screen.getByText('M 57').closest('.imaging-card') as HTMLElement).getByText('Done')).toBeInTheDocument();
+        // A finished target has no card.
+        expect(screen.queryByText('M 57')).not.toBeInTheDocument();
         expect(within(screen.getByText('M 51').closest('.imaging-card') as HTMLElement).getByText('Incomplete')).toBeInTheDocument();
     });
 
@@ -123,9 +124,10 @@ describe('ExecutionQueue progress', () => {
     });
 
     it('shows the same target twice, each card with its own frames', () => {
-        renderQueue({ tonight: { ...tonight, observations: [observations[2], observation('e5', 'M 57', 20, 12, 'planned')] } });
+        const stopped = observation('e3', 'M 57', 5, 3, 'incomplete');
+        renderQueue({ tonight: { ...tonight, observations: [stopped, observation('e5', 'M 57', 20, 12, 'planned')] } });
         expect(screen.getAllByText('M 57')).toHaveLength(2);
-        expect(screen.getByText('5 of 5')).toBeInTheDocument();
+        expect(screen.getByText('3 of 5')).toBeInTheDocument();
         expect(screen.getByText('12 of 20')).toBeInTheDocument();
     });
 
@@ -178,17 +180,18 @@ describe('ExecutionQueue start and keyboard', () => {
     it('saves every id in the new order, with one call, when a card is dropped', () => {
         const props = renderQueue();
         const [first, , third] = screen.getAllByRole('group');
+        // The finished M 57 has no card, so the third card is M 51.
         const carried = dataTransfer();
         fireEvent.pointerDown(third.querySelector('.queue-card__name')!);
         fireEvent.dragStart(third, { dataTransfer: carried });
         fireEvent.dragEnter(first, { dataTransfer: carried });
         // The new order shows before it is saved.
-        expect(shownOrder()).toEqual(['M 57', 'M 81', 'M 13', 'M 51']);
+        expect(shownOrder()).toEqual(['M 51', 'M 81', 'M 13']);
         expect(props.onReorder).not.toHaveBeenCalled();
         const [landed] = screen.getAllByRole('group');
         fireEvent.drop(landed, { dataTransfer: carried });
         fireEvent.dragEnd(landed, { dataTransfer: carried });
-        expect(vi.mocked(props.onReorder).mock.calls).toEqual([[['e3', 'e1', 'e2', 'e4']]]);
+        expect(vi.mocked(props.onReorder).mock.calls).toEqual([[['e4', 'e1', 'e2', 'e3']]]);
     });
 
     it('takes the order back when a drag is given up, and saves nothing', () => {
@@ -199,7 +202,7 @@ describe('ExecutionQueue start and keyboard', () => {
         fireEvent.dragStart(second, { dataTransfer: carried });
         fireEvent.dragEnter(first, { dataTransfer: carried });
         fireEvent.dragEnd(screen.getAllByRole('group')[0], { dataTransfer: carried });
-        expect(shownOrder()).toEqual(['M 81', 'M 13', 'M 57', 'M 51']);
+        expect(shownOrder()).toEqual(['M 81', 'M 13', 'M 51']);
         expect(props.onReorder).not.toHaveBeenCalled();
     });
 
@@ -210,7 +213,7 @@ describe('ExecutionQueue start and keyboard', () => {
         fireEvent.keyDown(card, { key: 'ArrowRight', altKey: true });
         expect(props.onReorder).toHaveBeenLastCalledWith(['e2', 'e1', 'e3', 'e4']);
         expect(screen.getByRole('group', { name: 'M 81' })).toHaveFocus();
-        expect(screen.getByText('M 81 is now 2 of 4')).toBeInTheDocument();
+        expect(screen.getByText('M 81 is now 2 of 3')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /Move/ })).not.toBeInTheDocument();
     });
 
@@ -254,7 +257,7 @@ describe('ExecutionQueue start and keyboard', () => {
 
     it('offers no Remove on a card that has pictures', () => {
         renderQueue();
-        expect(screen.queryByRole('button', { name: 'Remove M 57' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Remove M 81' })).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Remove M 13' })).toBeInTheDocument();
     });
 

@@ -21,9 +21,8 @@ export async function enterMonitoringMode(evidenceNote = ''): Promise<SafetyMode
 
 /**
  * Moves every hardware-facing capability toward AUTHORITATIVE ("controller
- * mode"). A capability not yet eligible (a correction capability not
- * already shadowed, or capture before its dependencies are authoritative)
- * is reported in the result's `rejected` map rather than silently skipped
+ * mode"), in one go: the ones that must be shadowed first are shadowed
+ * first. One that cannot be moved is reported in the result's `rejected` map rather than silently skipped
  * or forced -- callers must surface that to the user, not swallow it.
  * @param evidenceNote Optional human-readable note recorded on each
  *     successful transition.
@@ -31,7 +30,7 @@ export async function enterMonitoringMode(evidenceNote = ''): Promise<SafetyMode
  *     didn't were rejected.
  */
 export async function enterControllerMode(evidenceNote = ''): Promise<SafetyModeResult> {
-    return callBackend('observatory:enter_controller_mode', { reason: evidenceNote });
+    return callBackend('observatory:enter_controller_mode', { reason: evidenceNote, shadow_first: true });
 }
 
 /** Where the app gets its observatory from. */

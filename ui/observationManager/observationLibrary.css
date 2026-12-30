@@ -222,8 +222,12 @@
     justify-items: end;
 }
 
-.observation-row__add {
+/* Add stands in from the end of its column, so it keeps clear of a wide chip that runs out of the next
+   one. The same on every row, so Add stays in one line. The parent's class outranks the button's own
+   margin. */
+.observation-row__actions > .observation-row__add {
     grid-area: 1 / 1;
+    margin-right: var(--space-5);
 }
 
 .observation-row__suggestion-actions {
@@ -539,4 +543,66 @@
 /* A past night's date stays on one line. */
 .observation-row--complete .observation-row__slots > .observation-row__set {
     white-space: nowrap;
+}
+
+/* The name of a finished target opens its pictures. It lies over the card's title, which keeps its place. */
+.observation-row__name-place {
+    visibility: hidden;
+}
+
+.observation-row__name {
+    position: absolute;
+    top: 5px;
+    left: calc(var(--space-2) + 1px);
+    max-width: 40%;
+    min-height: 0;
+    height: 24px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--white);
+    font-size: var(--control-font-size);
+    font-weight: bold;
+    text-align: left;
+}
+
+/* It looks like every other name until it is pointed at or has the focus. */
+.observation-row__name:hover,
+.observation-row__name:focus-visible {
+    background: none;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+/* The scroll bar keeps its room, so the columns stand in the same place on both tabs. */
+.observation-library > .panel__content {
+    scrollbar-gutter: stable;
+}
+
+/* The pictures of a finished observation, as in the File Browser of Image Processing. A long list
+   scrolls in its own place, with the header on top. */
+.observation-frames {
+    max-height: 300px;
+    overflow: auto;
+}
+
+.observation-manager .observation-frames .data-table th {
+    font-size: var(--small-font-size);
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+}
+
+.observation-frames .observation-frames__header {
+    cursor: pointer;
+}
+
+/* The name gets the room the other columns leave. It is cut at its start, since its end tells the
+   pictures apart. */
+.observation-frames .observation-frames__name {
+    width: 100%;
+    max-width: 0;
+    overflow: hidden;
+    direction: rtl;
+    text-align: left;
+    text-overflow: ellipsis;
 }

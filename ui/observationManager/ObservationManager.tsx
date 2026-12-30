@@ -1,9 +1,9 @@
 /**
  * @file ObservationManager.tsx
  * @description Main container for the Observation Manager display. The Execution Queue spans the top;
- * under it are the observations (left) and the editor. An observation is in one place: in tonight's
- * queue, or else in the lists. One observation is picked at a time, as a card or a row, and the
- * editor shows it.
+ * under it are the observations (left) and the editor. An open observation is in one place: in tonight's
+ * queue, or else in the lists. A finished one is under Complete right away as well. One observation is
+ * picked at a time, as a card or a row, and the editor shows it.
  */
 import React from 'react';
 import { ObservationLibraryPanel } from './ObservationLibraryPanel';
@@ -61,7 +61,7 @@ export const ObservationManager: React.FC = () => {
     const [lastSeen, setLastSeen] = React.useState<Observation | null>(null);
 
     const queued = React.useMemo(() => tonight.tonight?.observations ?? [], [tonight.tonight]);
-    /** What the lists show: everything that is not in tonight's queue. */
+    /** What the lists show: everything that is not in tonight's queue, and what was finished in it. */
     const listed = React.useMemo(() => {
         const ids = new Set(queued.map((item) => item.id));
         const targets = new Set(queued.map((item) => targetKey(item.target_id)));
@@ -70,8 +70,12 @@ export const ObservationManager: React.FC = () => {
         return {
             suggested: library.lists.suggested.filter(open),
             planned: library.lists.planned.filter(open),
-            // A past night of a queued target is a record of its own.
-            complete: library.lists.complete.filter((item) => !ids.has(item.id)),
+            // What was finished tonight is at the top, from the queue, which has its newest copy. A past
+            // night of a queued target is a record of its own.
+            complete: [
+                ...queued.filter((item) => item.status === 'complete').reverse(),
+                ...library.lists.complete.filter((item) => !ids.has(item.id)),
+            ],
         };
     }, [library.lists, queued]);
     // The queue comes first: it has the newest copy of what it holds.

@@ -145,12 +145,12 @@ export const useSettingsLogic = (open: boolean, closing: boolean, onClose: () =>
             const rejectedCapabilities = Object.keys(outcome.rejected);
             if (rejectedCapabilities.length > 0) {
                 showToast(
-                    `Controller mode partially applied -- not yet eligible: ${rejectedCapabilities.join(', ')}`,
+                    'Astrometrics cannot run everything on the telescope yet. Only some commands were allowed.',
                     'error'
                 );
             } else {
                 showToast(
-                    enterController ? 'Controller mode enabled' : 'Monitoring mode enabled',
+                    enterController ? 'Telescope commands allowed' : 'Telescope commands turned off',
                     'success'
                 );
             }

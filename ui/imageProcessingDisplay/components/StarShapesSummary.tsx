@@ -7,7 +7,7 @@
  */
 import React, { useMemo } from 'react';
 import type { FrameStatus, FrameStatusReport } from '../../common/types/backendTypes';
-import type { FrameStatusInfo } from '../utils/frameStatus';
+import type { FrameStatusInfo } from '../../common/utils/frameStatus';
 import { StarShapeChart, buildStarShapeChart } from './StarShapeChart';
 
 /** Said when the target has no frame with a time. */

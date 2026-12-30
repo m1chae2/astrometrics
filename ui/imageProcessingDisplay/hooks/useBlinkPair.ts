@@ -13,7 +13,7 @@ import { fetchBlinkPair } from '../../common/services/imaging/frameReviewService
 import { preloadFrames, releaseFrames } from '../utils/frameLoadCache';
 import { BLINK_START_ZOOM, blinkNote, focusForLoadedFrame, opensBlink } from '../utils/blinkView';
 import type { BlinkFocus } from '../utils/blinkView';
-import type { FrameStatusInfo } from '../utils/frameStatus';
+import type { FrameStatusInfo } from '../../common/utils/frameStatus';
 import type { BlinkPair } from '../../common/types/backendTypes';
 
 /** What {@link useBlinkPair} gives back. */

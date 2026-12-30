@@ -35,19 +35,27 @@ export const LastImageViewer: React.FC<{
     const [now, setNow] = useState(() => Date.now());
     /** Counts the reads, so a slow one does not replace a newer picture. */
     const newestRead = useRef(0);
+    /** The picture on screen and the display mode it was loaded for, or null before there is one. */
+    const shown = useRef<{ image: string; mode: DisplayMode } | null>(null);
 
     const loadLastImage = useCallback(async () => {
         const read = ++newestRead.current;
-        setLoading(true);
+        // A picture on screen is left alone while we look for a newer one.
+        if (shown.current?.mode !== displayMode) setLoading(true);
         try {
             const data = await fetchLastImage(true);
             if (data?.path && read === newestRead.current) {
-                setImageData(data.image_data);
+                // Told even for the same picture: a download moves the file, and the quality is asked by path.
                 onPicture?.(data.path);
                 setFacts(lastImageFacts(data.headers ?? [], data.id));
+                // The pixels say whether this is the same picture. The path does not, because of the move.
+                if (shown.current?.mode === displayMode && shown.current.image === data.image_data) return;
+                shown.current = { image: data.image_data, mode: displayMode };
+                setImageData(data.image_data);
                 setFitsFile(displayMode === 'linear' ? await fetchFitsFileByPath(data.path) : null);
             }
         } catch (error) {
+            shown.current = null; // The next read tries again.
             console.error("Failed to fetch last image:", error);
         } finally {
             setLoading(false);
@@ -58,9 +66,11 @@ export const LastImageViewer: React.FC<{
     useEffect(() => {
         loadLastImage();
 
-        // The backend says when new frames have arrived in the library.
+        // The backend says when a new picture has been copied, and again when the copying has ended.
         const handleCapture = (action: string) => {
-            if (action === UI_EVENTS['library:frames_updated']) loadLastImage();
+            if (action === UI_EVENTS['library:picture_arrived'] || action === UI_EVENTS['library:frames_updated']) {
+                loadLastImage();
+            }
         };
 
         socketClient.on('action', handleCapture);

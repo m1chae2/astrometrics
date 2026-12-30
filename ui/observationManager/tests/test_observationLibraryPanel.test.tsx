@@ -42,6 +42,10 @@ const visibility = vi.hoisted(() => ({
     loaded: false,
     error: null as string | null,
 }));
+// The picture table has its own tests; without pictures the plan stands in its place.
+vi.mock('../ObservationFrames', () => ({
+    ObservationFrames: ({ fallback }: { fallback: React.ReactNode }) => <>{fallback}</>,
+}));
 vi.mock('../hooks/useTargetVisibility', () => ({ useTargetVisibility: () => visibility }));
 
 /** Renders the panel with defaults that tests override. */
@@ -313,10 +317,29 @@ describe('ObservationLibraryPanel set times and frames taken', () => {
         await userEvent.click(screen.getByRole('tab', { name: /Complete/ }));
         expect(screen.getByRole('button', { name: 'M 81, complete, Oct 20, 2026, 121 frames, 1 set aside, 1 h' }))
             .toBeInTheDocument();
-        // The counts stand in the opened row, under the table.
-        expect(screen.queryByText('121 frames, 1 set aside')).not.toBeInTheDocument();
-        await userEvent.click(screen.getAllByRole('button', { name: 'Show the exposures of M 81' })[0]);
-        expect(screen.getByText('121 frames, 1 set aside')).toBeInTheDocument();
+        // The table of the opened row says how many were taken, so only what was set aside stands under it.
+        const arrows = screen.getAllByRole('button', { name: 'Show the exposures of M 81' });
+        await userEvent.click(arrows[0]);
+        expect(screen.getByText('1 set aside')).toBeInTheDocument();
+        await userEvent.click(arrows[1]);
+        await waitFor(() => expect(screen.queryByText(/set aside/)).not.toBeInTheDocument());
+        expect(screen.queryByText(/frames/)).not.toBeInTheDocument();
+    });
+});
+
+describe('ObservationLibraryPanel names', () => {
+    it('opens a finished target in Image Processing from its name, and selects nothing', async () => {
+        const opened = vi.fn();
+        window.addEventListener('astrometrics:modeChange', opened);
+        const past = { ...planned, id: 'p5', night: '2026-10-20', status: 'complete' };
+        const onSelect = vi.fn();
+        renderPanel({ lists: { suggested: [], planned: [planned], complete: [past] }, onSelectObservation: onSelect });
+        expect(screen.queryByRole('button', { name: 'Open M 81 in Image Processing' })).not.toBeInTheDocument();
+        await userEvent.click(screen.getByRole('tab', { name: /Complete/ }));
+        await userEvent.click(screen.getByRole('button', { name: 'Open M 81 in Image Processing' }));
+        expect((opened.mock.calls[0][0] as CustomEvent<string>).detail).toBe('Image Processing');
+        expect(onSelect).not.toHaveBeenCalled();
+        window.removeEventListener('astrometrics:modeChange', opened);
     });
 });
 

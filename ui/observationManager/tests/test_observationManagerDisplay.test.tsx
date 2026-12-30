@@ -356,6 +356,26 @@ describe('ObservationManager display', () => {
             ));
         });
 
+        /** The row drops a finished target; the planner must then only show it. */
+        it('shows a picked target that finishes as read only, and changes nothing', async () => {
+            let member: Observation = queued;
+            answerBackend({ 'plan:current_schedule': () => ({ ...tonight, observations: [member] }) });
+            const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+            const { container } = renderWithProviders(
+                <QueryClientProvider client={client}><ObservationManager /></QueryClientProvider>
+            );
+            await userEvent.click(await screen.findByRole('group', { name: 'M 51' }));
+            expect(screen.getByRole('button', { name: 'Add to List' })).toBeEnabled();
+            member = { ...queued, status: 'complete', is_plan_fixed: true };
+            await client.invalidateQueries();
+            await waitFor(() => expect(container.querySelectorAll('.imaging-card')).toHaveLength(0));
+            expect(screen.getByText('Image Planner – M 51')).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: 'Add to List' })).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /row 1 of M 51/ })).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: 'Test Image' })).not.toBeInTheDocument();
+            expect(callBackendMock.mock.calls.some(([action]) => String(action).startsWith('plan:edit'))).toBe(false);
+        });
+
         it('keeps the finished observations of past nights in the Complete tab', async () => {
             const past = { ...planned, id: 'c1', target_id: 'M 31', status: 'complete', night: '2026-10-03' };
             answerBackend({
@@ -367,6 +387,21 @@ describe('ObservationManager display', () => {
             renderDisplay();
             // Also a past night of a target that is in the queue now.
             expect(await screen.findByRole('tab', { name: /Complete.*2/ })).toBeInTheDocument();
+        });
+
+        it('lists a target finished tonight under Complete right away', async () => {
+            const finished = { ...queued, id: 'done-tonight', target_id: 'M 1', status: 'complete' };
+            answerBackend({ 'plan:current_schedule': () => ({ ...tonight, observations: [queued] }) });
+            const before = renderDisplay();
+            const count = Number((await screen.findByRole('tab', { name: /Complete.*\d/ })).textContent?.match(/\d+/)?.[0]);
+            before.unmount();
+            answerBackend({ 'plan:current_schedule': () => ({ ...tonight, observations: [queued, finished] }) });
+            renderDisplay();
+            const tab = await screen.findByRole('tab', { name: new RegExp(`Complete.*${count + 1}`) });
+            // It has no card in the schedule any more.
+            expect(screen.queryByRole('group', { name: 'M 1' })).not.toBeInTheDocument();
+            await userEvent.click(tab);
+            expect(screen.getByRole('button', { name: /^M 1, / })).toBeInTheDocument();
         });
 
         it('lists a queued observation only in the queue, and follows the selection there', async () => {

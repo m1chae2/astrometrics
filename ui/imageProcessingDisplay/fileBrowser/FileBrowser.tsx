@@ -5,7 +5,7 @@ import { PopoverSelect } from '../../common/components/PopoverSelect';
 import { Button } from '../../common/components/Button';
 import { ConfirmDialog } from '../../common/components/ConfirmDialog';
 import { StatusChip } from '../../common/components/StatusChip';
-import type { FrameStatusInfo } from '../utils/frameStatus';
+import type { FrameStatusInfo } from '../../common/utils/frameStatus';
 import { Checkbox } from '../../common/components/Checkbox';
 import { TextInput } from '../../common/components/TextInput';
 import { buildOpticOptions, filterFilesByCamera } from '../utils/opticSelection';
@@ -311,6 +311,9 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
 
     const isRejected = (path: string) => rejectedFiles.includes(path);
 
+    // The rows with a checkbox that works. "Select all" counts only these.
+    const tickableFiles = sortedFiles.filter(file => statusOf(file.path).kind !== 'set-aside');
+
     const listRef = useRef<HTMLDivElement>(null);
     const rowId = (path: string) => `file-browser-row-${path.replace(/[^A-Za-z0-9_-]/g, '_')}`;
     const selectedInList = selectedFile !== null && sortedFiles.some(file => file.path === selectedFile);
@@ -362,7 +365,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
                             <th className="file-browser__checkbox-cell">
                                 <Checkbox
                                     aria-label="Select all files"
-                                    checked={sortedFiles.length > 0 && sortedFiles.every(f => checkedFiles.has(f.path))}
+                                    checked={tickableFiles.length > 0 && tickableFiles.every(f => checkedFiles.has(f.path))}
                                     onChange={() => onToggleAll(sortedFiles)}
                                 />
                             </th>

@@ -12,9 +12,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        with: { repository: indilib/indi, ref: a08ee54, path: indi, fetch-depth: 0 }
+        with: { repository: indilib/indi, ref: a08ee5423e1740468297b0f61019b43293d6dc4a, path: indi }
       - uses: actions/checkout@v4
-        with: { repository: indilib/pyindi-client, ref: ec35d54, path: pyindi-client, fetch-depth: 0 }
+        with: { repository: indilib/pyindi-client, ref: ec35d540de014625922d2c5d58eb5a07c3fb3194, path: pyindi-client }
       - uses: actions/setup-python@v5
         with: { python-version: '3.15', allow-prereleases: true }
       - uses: ilammy/msvc-dev-cmd@v1

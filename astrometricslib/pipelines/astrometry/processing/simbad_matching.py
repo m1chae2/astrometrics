@@ -23,6 +23,11 @@ nearest catalog entry is then often the wrong star. The order is:
    knows a star's common names, which tell a reader more than a number.
 4. **The position** names the rest (``FIELD_J...``).
 
+After step 1, a bright star whose core is clipped flat is given to the
+detection on that core, which moves to the middle of the clipped area (see
+`catalog_matching.bright_stars_in_cores`). The finder cannot center such a
+star, so the nearest-star distance alone can miss it.
+
 SIMBAD is not asked at all (`_simbad_can_be_skipped`) when the local
 catalogs found at least one star, the target is a star (its record gives a
 non-extended object type, so no object type is needed from SIMBAD), and every
@@ -62,6 +67,10 @@ from astrometricslib.models.tuned_parameter import (
     TunedParameter,
 )
 from astrometricslib.pipelines.astrometry.post_processing.assess_match_quality import assess_match_quality
+from astrometricslib.pipelines.astrometry.processing.catalog_matching import (
+    bright_stars_in_cores,
+    pixels_to_sky,
+)
 from astrometricslib.pipelines.astrometry.processing.extended_catalog_entry import (
     is_extended_object_type,
 )
@@ -274,6 +283,9 @@ class SimbadMatching(GaiaFieldMatching):
     # SIMBAD was left unasked because they did (read by the run's summary).
     local_answer_count: int = 0
     simbad_skipped_for_local_answers: bool = False
+    # The numbered clipped star cores of the imaging stack being named (see
+    # `catalog_matching.label_saturated_cores`); `None` when it has none.
+    saturated_cores: np.ndarray | None = None
 
     def _simbad_region_for(
         self, ra_center: float, dec_center: float, radius_deg: float, wcs: WCS | None, width: int, height: int
@@ -485,6 +497,7 @@ class SimbadMatching(GaiaFieldMatching):
         )
 
         local_answers = self._look_up_local_catalogs(stellar_objects, sky_positions)
+        self._name_saturated_cores(stellar_objects, sky_positions, local_answers, wcs)
         self.local_answer_count = len(local_answers)
         self.simbad_skipped_for_local_answers = False
 
@@ -557,6 +570,68 @@ class SimbadMatching(GaiaFieldMatching):
         if answers:
             logger.info("The local catalogs answer %s of %s stars.", len(answers), len(stellar_objects))
         return answers
+
+    def _name_saturated_cores(
+        self,
+        stellar_objects: list[StellarObject],
+        sky_positions: dict[int, tuple[float, float]],
+        local_answers: dict[int, LocalStarAnswer],
+        wcs: WCS,
+    ) -> None:
+        """Give each clipped star core its bright catalog star.
+
+        When no detection on a core took its bright star by distance (see
+        `catalog_matching.bright_stars_in_cores`), the brightest detection of
+        the core takes it and moves to the middle of the core: its pixel
+        position, its sky position and its row of the detections table. A
+        detection off the core that had taken the star loses it.
+
+        Parameters
+        ----------
+        stellar_objects : `list` [`StellarObject`]
+            The detected stars, brightest first.
+        sky_positions : `dict`
+            Maps `id(stellar_object)` to its `(ra, dec)` in degrees. Updated
+            for a star that moves.
+        local_answers : `dict` [`int`, `LocalStarAnswer`]
+            The local catalogs' answers by `id(stellar_object)`. Updated.
+        wcs : `astropy.wcs.WCS`
+            The solved sky map.
+        """
+        if self.saturated_cores is None:
+            return
+        placed = [star for star in stellar_objects if id(star) in sky_positions]
+        sources = [self._source_of(star) for star in placed]
+        for core in bright_stars_in_cores(
+            self.saturated_cores,
+            [source.get("x_centroid", source.get("xcentroid")) for source in sources],
+            [source.get("y_centroid", source.get("ycentroid")) for source in sources],
+            wcs,
+            self.local_catalog_folder,
+        ):
+            names = set(core.answer.identifiers)
+            holders = [
+                index
+                for index, other in enumerate(placed)
+                if id(other) in local_answers and names & set(local_answers[id(other)].identifiers)
+            ]
+            if set(holders) & set(core.members):
+                continue
+            for index in holders:
+                del local_answers[id(placed[index])]
+            stellar_object, source = placed[core.members[0]], sources[core.members[0]]
+            for key, value in (("x", core.x), ("y", core.y)):
+                for column in (f"{key}_centroid", f"{key}centroid"):
+                    if column in source:
+                        source[column] = value
+            ra, dec = pixels_to_sky(wcs, core.x, core.y)
+            sky_positions[id(stellar_object)] = (float(ra[0]), float(dec[0]))
+            self._set_measured_sky(stellar_object, *sky_positions[id(stellar_object)])
+            local_answers[id(stellar_object)] = core.answer
+            logger.info(
+                "The bright star %s lies in a clipped star core; its detection is moved to the middle.",
+                core.answer.identifiers[0],
+            )
 
     def _reject_mismatched_gaia_matches(
         self,

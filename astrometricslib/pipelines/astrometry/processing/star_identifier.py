@@ -46,6 +46,7 @@ from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.plate_solution import PlateSolution
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.astrometry.pre_processing.source_detection import SourceDetector
+from astrometricslib.pipelines.astrometry.processing.catalog_matching import label_saturated_cores
 from astrometricslib.pipelines.astrometry.processing.detection_widths import measure_detection_widths
 from astrometricslib.pipelines.astrometry.processing.gaia_depth import (
     GaiaDepthPrediction,
@@ -293,6 +294,7 @@ class StarIdentifier(PlateSolutionSteps):
         self.field_gaia_stars = None
         self.simbad_region_answer = None
         self.simbad_region_failed = False
+        self.saturated_cores = None
         try:
             self.image_is_stack = header is not None and int(header.get("STACKCNT", 0) or 0) > 1
         except TypeError, ValueError:
@@ -774,6 +776,9 @@ class StarIdentifier(PlateSolutionSteps):
                     step(0.55, "Checking the solution against Gaia")
                     self._measure_wcs_against_gaia(wcs, all_detected_sources, h, w)
                     step(0.7, "Naming the stars with SIMBAD and Gaia")
+                    # A spectrum image's clipped areas are streaks, not stars.
+                    if self.image_is_stack and not self.image_is_spectral:
+                        self.saturated_cores = label_saturated_cores(data)
                     self.identify_stars_with_wcs(self.stellar_objects, wcs, w, h)
                 else:
                     reason = solve_failure_reason(self.solver) or "could not solve field"

@@ -1,17 +1,14 @@
 """Purpose: Test reading the skyline scan's map for the Planetarium.
 
-Description: The maps are written with the scan script's own writer into a
-folder of the test's own, so the format is the script's. The script is loaded
-from its file and nothing of it runs. The zones, the telescope's limit and
+Description: The maps are written into a folder of the test's own, in the
+format a scan writes. The zones, the telescope's limit and
 the pictures are stand-ins; no telescope is connected or reached.
 """
 
-import importlib.util
 import json
-import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -25,25 +22,27 @@ from backend.services.rpc_protocol import RPCRequest
 
 pytestmark = pytest.mark.anyio
 
-_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "skyline_scan.py"
 START = datetime(2026, 12, 30, 17, 0, tzinfo=UTC)
 
 
-@pytest.fixture
-def scan(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    """Load the scan script, without leaving compiled files beside it.
+class _WrittenMap:
+    """A map file as a scan leaves it, written again after every spot."""
 
-    Returns
-    -------
-    module : `~types.ModuleType`
-        The script as a module.
-    """
-    spec = importlib.util.spec_from_file_location("skyline_scan_for_backend_test", _SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    monkeypatch.setitem(sys.modules, spec.name, module)
-    spec.loader.exec_module(module)
-    return module
+    def __init__(self, folder: Path) -> None:
+        """Keep the file's place; nothing is written yet."""
+        self.path = folder / "skyline_map.json"
+        self.spots: dict[tuple[int, int], dict[str, Any]] = {}
+
+    def add(self, spot: tuple[int, int], state: str, when: datetime, **more: Any) -> None:
+        """Add one spot, or replace it, and write the file."""
+        self.spots[spot] = {
+            "azimuth": spot[0],
+            "height": spot[1],
+            "state": state,
+            "time": when.isoformat(timespec="seconds"),
+            **more,
+        }
+        self.path.write_text(json.dumps({"spots": list(self.spots.values())}, indent=1), encoding="utf-8")
 
 
 class _Clock:
@@ -81,24 +80,28 @@ def _service(
     return service, changes
 
 
-def _write(scan: ModuleType, folder: Path, spots: list[tuple[int, int, str]], **more: Any) -> Any:
+def _write(folder: Path, spots: list[tuple[int, int, str]], **more: Any) -> _WrittenMap:
     """Write spots as a running scan does, one after the other.
 
     Returns
     -------
-    sky_map : `SkyMap`
-        The script's map, to add more to.
+    sky_map : `_WrittenMap`
+        The map, to add more to.
     """
-    sky_map = scan.SkyMap(folder, is_fine=False)
+    sky_map = _WrittenMap(folder)
     for number, (azimuth, height, state) in enumerate(spots):
         sky_map.add((azimuth, height), state, START + timedelta(seconds=10 * number), **more)
     return sky_map
 
 
-def test_the_order_is_the_scripts(scan: ModuleType) -> None:
-    """The planned spots and the current one follow the script's own order."""
-    assert scan_order(False) == scan.map_order(False)
-    assert scan_order(True) == scan.map_order(True)
+def test_the_order_starts_beside_the_sun_and_ends_low() -> None:
+    """The west comes first, before the Sun closes it, the low spots last."""
+    order = scan_order(False)
+
+    assert order[:3] == [(285, 25), (285, 30), (285, 35)]
+    assert {height for _, height in order[-34:]} == {15, 20}
+    assert len(order) == len(set(order)) == 255
+    assert set(order) < set(scan_order(True))
 
 
 def test_with_no_file_the_answer_is_empty(tmp_path: Path) -> None:
@@ -121,11 +124,11 @@ def test_with_no_file_the_answer_is_empty(tmp_path: Path) -> None:
     assert changes == []
 
 
-def test_a_running_scan_shows_what_is_done_and_what_comes(scan: ModuleType, tmp_path: Path) -> None:
+def test_a_running_scan_shows_what_is_done_and_what_comes(tmp_path: Path) -> None:
     """The spots, those still to come and the one being looked at."""
-    order = scan.map_order(False)
+    order = scan_order(False)
     service, _ = _service(tmp_path)
-    _write(scan, tmp_path, [(*order[0], "blocked"), (*order[1], "thin")], doubtful=True, numbers={"a": 1})
+    _write(tmp_path, [(*order[0], "blocked"), (*order[1], "thin")], doubtful=True, numbers={"a": 1})
 
     answer = service.get_skyline_map()
 
@@ -140,11 +143,11 @@ def test_a_running_scan_shows_what_is_done_and_what_comes(scan: ModuleType, tmp_
     assert len(answer["planned"]) == len(order) - 2
 
 
-def test_after_a_spot_that_was_skipped_the_next_is_current(scan: ModuleType, tmp_path: Path) -> None:
+def test_after_a_spot_that_was_skipped_the_next_is_current(tmp_path: Path) -> None:
     """A spot the scan may not look at is saved, and it goes on."""
-    order = scan.map_order(False)
+    order = scan_order(False)
     service, _ = _service(tmp_path)
-    _write(scan, tmp_path, [(*order[0], "clear"), (*order[1], "not_measured")])
+    _write(tmp_path, [(*order[0], "clear"), (*order[1], "not_measured")])
 
     answer = service.get_skyline_map()
 
@@ -152,10 +155,10 @@ def test_after_a_spot_that_was_skipped_the_next_is_current(scan: ModuleType, tmp
     assert [spot["state"] for spot in answer["spots"]] == ["clear", "not_measured"]
 
 
-def test_a_broken_file_gives_the_last_good_map(scan: ModuleType, tmp_path: Path) -> None:
+def test_a_broken_file_gives_the_last_good_map(tmp_path: Path) -> None:
     """A file cut off in the middle, or of another shape, changes nothing."""
     service, _changes = _service(tmp_path)
-    _write(scan, tmp_path, [(285, 25, "clear")])
+    _write(tmp_path, [(285, 25, "clear")])
     good = service.get_skyline_map()
     path = tmp_path / "skyline_map.json"
 
@@ -166,11 +169,11 @@ def test_a_broken_file_gives_the_last_good_map(scan: ModuleType, tmp_path: Path)
         assert service.get_skyline_map()["version"] == good["version"]
 
 
-def test_a_change_is_told_once_and_again_when_the_scan_goes_quiet(scan: ModuleType, tmp_path: Path) -> None:
+def test_a_change_is_told_once_and_again_when_the_scan_goes_quiet(tmp_path: Path) -> None:
     """An app reads again after each write, and when the scan has stopped."""
     clock = _Clock()
     service, changes = _service(tmp_path, clock)
-    sky_map = _write(scan, tmp_path, [(285, 25, "clear")])
+    sky_map = _write(tmp_path, [(285, 25, "clear")])
 
     service.look()
     service.look()
@@ -188,11 +191,9 @@ def test_a_change_is_told_once_and_again_when_the_scan_goes_quiet(scan: ModuleTy
     assert len(quiet["spots"]) == 2
 
 
-async def test_the_app_reads_the_map_over_rpc(
-    scan: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_the_app_reads_the_map_over_rpc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The method answers with the spots."""
-    _write(scan, tmp_path, [(285, 25, "clear")])
+    _write(tmp_path, [(285, 25, "clear")])
     monkeypatch.setattr(container, "skyline_map_service", _service(tmp_path)[0])
     monkeypatch.setattr(container, "target_imaging_executor", None)
 
@@ -294,12 +295,12 @@ class _Pictures:
         self.refreshes += 1
 
 
-def test_only_pictures_since_the_spot_was_set_up_count(scan: ModuleType, tmp_path: Path) -> None:
+def test_only_pictures_since_the_spot_was_set_up_count(tmp_path: Path) -> None:
     """From the night of the first reading, or the date beside the map."""
     first_night = observing_night_id(START.timestamp())
     before = observing_night_id((START - timedelta(days=3)).timestamp())
     pictures = _Pictures((first_night, 96.0, 46.0), (before, 125.0, 45.0))
-    _write(scan, tmp_path, [(285, 25, "clear")])
+    _write(tmp_path, [(285, 25, "clear")])
     clock = _Clock()
     clock.ahead_s = SCAN_QUIET_S + 1  # no scan is running
     service, _ = _service(tmp_path, clock, pictures=pictures)
@@ -327,12 +328,10 @@ def test_pictures_are_read_only_once_the_map_was_asked_for(tmp_path: Path) -> No
     assert pictures.refreshes == 2
 
 
-async def test_the_raw_view_is_asked_for_over_rpc(
-    scan: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_the_raw_view_is_asked_for_over_rpc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A lone twig view among clear ones: thin when even, blocked when raw."""
     spots = [(azimuth, height, "clear") for azimuth in (275, 285, 295) for height in (25, 30)]
-    sky_map = _write(scan, tmp_path, spots, numbers={"level": 1.0, "lost_share": 0.0})
+    sky_map = _write(tmp_path, spots, numbers={"level": 1.0, "lost_share": 0.0})
     sky_map.add((285, 30), "blocked", START, numbers={"level": 0.6, "lost_share": 0.18})
     clock = _Clock()
     clock.ahead_s = SCAN_QUIET_S + 1

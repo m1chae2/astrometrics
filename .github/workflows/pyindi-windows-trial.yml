@@ -1,4 +1,4 @@
-# Builds PyIndi for Windows from the INDI source, as a trial (issue 376).
+# Tries whether a Windows runner can run INDI's simulators in WSL (issue 376).
 name: PyIndi Windows trial
 on:
   push:
@@ -6,48 +6,25 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  wsl:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with: { repository: indilib/indi, ref: a08ee5423e1740468297b0f61019b43293d6dc4a, path: indi }
-      - uses: actions/checkout@v4
-        with: { repository: indilib/pyindi-client, ref: ec35d540de014625922d2c5d58eb5a07c3fb3194, path: pyindi-client }
-      - uses: actions/setup-python@v5
-        with: { python-version: '3.15', allow-prereleases: true }
-      - uses: ilammy/msvc-dev-cmd@v1
-      - uses: actions/cache@v4
-        id: indi
-        with: { path: 'pyindi-client/indi-install', key: indi-client-a08ee54-1 }
-      - run: pip install swig setuptools wheel build
-      - name: Install the libraries INDI needs
-        if: steps.indi.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          vcpkg install zlib:x64-windows-static-md cfitsio:x64-windows-static-md
-          ls "$VCPKG_INSTALLATION_ROOT/installed/x64-windows-static-md/lib"
-      - name: Build the INDI client
-        if: steps.indi.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          cmake -S indi -B b -DINDI_BUILD_SERVER=OFF -DINDI_BUILD_DRIVERS=OFF -DINDI_BUILD_STATIC=ON -DINDI_BUILD_SHARED=OFF \
-            -DINDI_BUILD_EXAMPLES=OFF -DINDI_BUILD_XISF=OFF -DVCPKG_TARGET_TRIPLET=x64-windows-static-md \
-            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DCMAKE_INSTALL_PREFIX="$PWD/pyindi-client/indi-install"
-          cmake --build b --config Release --parallel
-          cmake --install b --config Release
-          cp "$(cygpath -u "$VCPKG_INSTALLATION_ROOT")"/installed/x64-windows-static-md/lib/*.lib pyindi-client/indi-install/lib/
-          cp "$(cygpath -u "$VCPKG_INSTALLATION_ROOT")"/installed/x64-windows-static-md/include/z*.h pyindi-client/indi-install/include/
-          find pyindi-client/indi-install -name '*.lib' -o -name 'baseclient.h'
-      - name: Build PyIndi
+      - name: Install WSL's Linux
         shell: pwsh
-        run: python build_wheel.py
-      - name: Import it
-        shell: bash
         run: |
-          pip install --no-deps pyindi-client/dist/*.whl
-          python -c "import PyIndi; c = type('C', (PyIndi.BaseClient,), {})(); c.setServer('127.0.0.1', 1); print('connected:', c.connectServer())"
-      - uses: actions/upload-artifact@v4
-        if: success() || failure()
-        with: { name: pyindi-wheel, path: pyindi-client/dist/*.whl }
+          $env:WSL_UTF8 = "1"
+          wsl --version
+          wsl --install Ubuntu-26.04 --name indi --no-launch
+          wsl -d indi -u root --exec uname -a
+          wsl -l -v
+      - name: Install INDI
+        shell: pwsh
+        run: |
+          wsl -d indi -u root --exec bash -c "export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq software-properties-common >/dev/null && add-apt-repository -y ppa:mutlaqja/ppa >/dev/null && apt-get install -y -qq --no-install-recommends indi-bin >/dev/null; which indiserver indi_getprop indi_simulator_telescope"
+      - name: Reach it from Windows
+        shell: pwsh
+        run: |
+          $p = Start-Process wsl -PassThru -ArgumentList '-d indi -u root --exec indiserver -p 7701 indi_simulator_telescope'
+          Start-Sleep 5
+          python -c "import socket; s = socket.create_connection(('127.0.0.1', 7701), 5); s.sendall(b'<getProperties version=\'1.7\'/>'); print('answer:', s.recv(80))"

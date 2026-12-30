@@ -15,6 +15,7 @@ import os
 
 from backend.services.analysis.analysis_orchestrator import AnalysisOrchestrator
 from backend.services.data.image_service import ImageService
+from backend.services.data.newest_capture import newest_capture_path
 from backend.services.data.stellar_service import StellarService
 from backend.services.data.target_service import TargetService
 from backend.services.infrastructure.handoff_service import HandoffService
@@ -89,6 +90,7 @@ class Container:
         self.job_repository = None
         self.job_service = None
         self.job_watch = None
+        self.skyline_map_service = None
         self.maintenance_service = None
         self.library_backup_service = None
         self.target_imaging_executor = None
@@ -331,6 +333,21 @@ class Container:
         self.equipment_service = EquipmentService(
             observatory_api=self.wayfinder.observatory,
             configurations=self.astrometrics.equipment,
+            config=self.config_service,
+        )
+
+        from backend.services.observatory.picture_sky import PictureSky
+        from backend.services.observatory.skyline_map_service import SkylineMapService
+
+        # The folder `scripts/skyline_scan.py` writes to.
+        self.skyline_map_service = SkylineMapService(
+            self.config_service.get_data_path() / "skyline",
+            on_change=self.astrometrics_service.announce_skyline_map_changed,
+            zones=self.equipment_service.get_horizon_zones,
+            telescope=self.equipment_service.get_active_telescope,
+            pictures=PictureSky(
+                self.astrometrics, on_change=self.astrometrics_service.announce_skyline_map_changed
+            ),
         )
 
         self.image_processing_service = ImageProcessingService(
@@ -384,6 +401,7 @@ class Container:
             suggestion_trigger=self.suggestion_refresh_worker.request,
             socket_manager=self.socket_manager,
             targets=self.astrometrics.targets,
+            newest_picture=lambda: newest_capture_path(self.astrometrics.config),
         )
 
         # A phone's access: its key and how to reach this computer.

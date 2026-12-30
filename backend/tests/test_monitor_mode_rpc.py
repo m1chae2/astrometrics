@@ -119,6 +119,8 @@ READ_ONLY_METHODS = frozenset({
     "mosaic:preview",
     "observatory:get_equipment_configuration",
     "observatory:get_active_telescope",
+    "observatory:get_horizon_zones",
+    "observatory:get_skyline_map",
     "observatory:list_cameras",
     "observatory:list_configurations",
     "observatory:get_source",
@@ -151,6 +153,7 @@ READ_ONLY_METHODS = frozenset({
     "planetarium:get_stack_pictures",
     "planetarium:get_targets",
     "planetarium:get_visibility",
+    "planetarium:get_sun",
     "jobs:query",
     "processing:status",
     "quality:query",
@@ -206,6 +209,9 @@ LOCAL_WRITE_METHODS = frozenset({
     # command. The screen greys Apply while Ekos controls, but that is a
     # screen rule (user decision), not a backend one.
     "observatory:set_active_telescope",
+    # Saves the keep-out zones to the config file; no device command.
+    "observatory:set_horizon_zones",
+    "observatory:clear_horizon_zones",
     "plan:edit_schedule",
     "plan:add_to_tonight",
     "plan:arrange_schedule",

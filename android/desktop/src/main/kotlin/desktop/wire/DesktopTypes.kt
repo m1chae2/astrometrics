@@ -690,6 +690,7 @@ data class SessionState(
     val message: String?,
     val failed: Boolean,
     @SerialName("step_label") val stepLabel: String?,
+    @SerialName("step_is_held") val stepIsHeld: Boolean,
     val since: String,
     val can: SessionActions,
     @SerialName("start_needs_daylight") val startNeedsDaylight: Boolean,

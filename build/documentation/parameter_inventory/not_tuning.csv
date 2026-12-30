@@ -798,6 +798,7 @@ wayfindinglib/drivers/indi/property_wait.py,wait_for_report.poll_interval,Pollin
 wayfindinglib/drivers/indi/property_wait.py,wait_for_switch_state.poll_interval,Polling interval; plumbing
 wayfindinglib/drivers/indi/property_wait.py,wait_for_switch_state.timeout,Timeout or wait; affects only failure handling
 wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.B_ALSO,INDI protocol value
+wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.INDI_BLOB,INDI protocol value
 wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.B_NEVER,INDI protocol value
 wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.B_ONLY,INDI protocol value
 wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.IPS_ALERT,INDI protocol value
@@ -994,3 +995,12 @@ astrometricslib/pipelines/stacking/noise_curve.py,_MINIMUM_REFERENCE_STARS,"Smal
 astrometricslib/pipelines/stacking/noise_curve.py,_MINIMUM_SKY_CIRCLES,"Smallest sample; below it the noise curve is refused, never changed"
 astrometricslib/pipelines/stacking/noise_curve.py,_REFERENCE_STAR_CANDIDATES,Sample size of the noise curve; changes only its error
 astrometricslib/pipelines/stacking/noise_curve.py,_SEED,"Fixed seed, so that a run repeats exactly"
+astrometricslib/pipelines/spectroscopy/frame_check.py,_KEPT_FRAMES,How many frames' readings are kept in memory; speed only
+wayfindinglib/observatory/control/hardware_operations.py,_LAST_GUIDE_PULSE_SECONDS,Hardware wait: longer than the longest guide pulse (2.5 s)
+wayfindinglib/observatory/control/guide_brightness.py,BLOCK_ROWS,Shape of the returned measurement
+wayfindinglib/observatory/control/guide_brightness.py,BLOCK_COLUMNS,Shape of the returned measurement
+wayfindinglib/observatory/control/guide_brightness.py,SATURATED_AT,Definition of the returned measurement: what counts as a saturated pixel
+wayfindinglib/observatory/control/guide_brightness.py,LONGEST_EXPOSURE_S,Input sanity limit
+wayfindinglib/observatory/control/guide_brightness.py,PICTURE_WAIT_S,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/observatory/control/guide_brightness.py,PHD2_ANSWER_S,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/drivers/indi/camera_driver.py,_PICTURE_POLL_SECONDS,Polling interval of a wait; plumbing

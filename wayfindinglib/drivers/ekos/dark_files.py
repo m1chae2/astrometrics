@@ -2,10 +2,12 @@
 
 Description: A *dark frame* is an exposure with no light on the sensor. The
 camera has no shutter, so you must cover the telescope first. After its last
-target Ekos parks the mount and runs a queue of closing tasks before it
-disconnects anything. A plan with darks names its own queue: the usual park
-tasks, then a small script that waits. While it waits the camera stays
-connected and cooled, and this app takes the darks with the capture tool.
+target Ekos parks the mount and runs a queue of closing tasks. A plan with
+darks names its own queue: the usual park tasks, then a small script that
+waits. While it waits the camera stays connected and cooled, and this app
+takes the darks with the capture tool. No task written here disconnects a
+device, and the app keeps Ekos from stopping after the queue
+(`observation.execution.standing_options`).
 
 The script stops waiting when the app releases it, or once every dark is
 saved. It exits at once when no darks wait, so a later night that runs the

@@ -61,16 +61,14 @@ def apply_promotion_decision(
     new_state: DelegationState,
     *,
     evidence_note: str = "",
-    has_guider_calibration: bool = False,
-    has_focus_model: bool = False,
 ) -> DelegationPolicy:
     """Apply an operator's promotion decision and record the result.
 
     Re-validates the full set of delegation policy rules (via
     `promote_capability`, which raises `DelegationPolicyValidationError`
     on any violation) before writing anything, so an invalid decision
-    -- one that would violate shadow precedence, the safety exemption,
-    capture's dependency ordering, or calibration presence -- is
+    -- one that would violate shadow precedence, the safety exemption or
+    capture's dependency ordering -- is
     rejected rather than recorded.
 
     Parameters
@@ -84,8 +82,6 @@ def apply_promotion_decision(
         The requested new delegation state.
     evidence_note : `str`, optional
         A human-readable note on what evidence motivated this decision.
-    has_guider_calibration, has_focus_model : `bool`, optional
-        Passed through to `promote_capability`'s validation.
 
     Returns
     -------
@@ -98,8 +94,6 @@ def apply_promotion_decision(
         capability,
         new_state,
         evidence_note=evidence_note,
-        has_guider_calibration=has_guider_calibration,
-        has_focus_model=has_focus_model,
     )
     butler.put(new_policy, "delegation_policy", {"id": new_policy.id})
     return new_policy
@@ -111,16 +105,14 @@ def set_all_capabilities(
     *,
     capabilities: Collection[ObservatoryCapability] = tuple(ObservatoryCapability),
     evidence_note: str = "",
-    has_guider_calibration: bool = False,
-    has_focus_model: bool = False,
 ) -> SafetyModeResult:
     """Move capabilities toward `target_state`, one at a time.
 
     A convenience layered on top of the existing per-capability
     `apply_promotion_decision`, mirroring how N.I.N.A. bundles
     per-device driver choices into one profile switch -- this does
-    **not** bypass shadow precedence, the safety shadow exemption,
-    capture's dependency ordering, or calibration presence. Each
+    **not** bypass shadow precedence, the safety shadow exemption
+    or capture's dependency ordering. Each
     capability is promoted individually, in the order `target_state`
     requires (see `_AUTHORITATIVE_ORDER`/`_DELEGATED_ORDER`), and a
     capability that cannot legally reach `target_state` yet -- e.g. a
@@ -143,8 +135,6 @@ def set_all_capabilities(
         The capabilities to move. All of them when omitted.
     evidence_note : `str`, optional
         A human-readable note recorded on every successful transition.
-    has_guider_calibration, has_focus_model : `bool`, optional
-        Passed through to each capability's validation.
 
     Returns
     -------
@@ -168,8 +158,6 @@ def set_all_capabilities(
             capability,
             state,
             evidence_note=evidence_note,
-            has_guider_calibration=has_guider_calibration,
-            has_focus_model=has_focus_model,
         )
         return policy.state_for(capability)
 

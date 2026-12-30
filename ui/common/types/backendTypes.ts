@@ -740,6 +740,7 @@ export interface SessionState {
   message?: string | null;
   failed?: boolean;
   step_label?: string | null;
+  step_is_held?: boolean;
   since?: string;
   can?: SessionActions;
   start_needs_daylight?: boolean;
@@ -2452,6 +2453,13 @@ export interface ImageQuality {
   /** How much the camera's read noise adds to the noise. `None` when that noise was not measured at the frame's setting. */
   camera_noise_percent?: number | null;
   camera_noise_is_off?: boolean;
+  /** Whether the picture shows spectra. */
+  is_spectral?: boolean;
+  /** The brightest part of the main spectrum, in percent of the camera's limit. */
+  spectrum_brightness_percent?: number | null;
+  spectrum_brightness_is_off?: boolean;
+  /** How wide the main spectrum is across its length. */
+  spectrum_width_px?: number | null;
   /** "good", "clouded", "trailed", "out_of_focus" or "drifting". `None` when the picture was not judged. */
   verdict?: string | null;
 }
@@ -3367,6 +3375,18 @@ export interface SystemState {
 }
 
 /**
+ * A blocked part of the sky, such as a tree line or a roof.
+ */
+export interface HorizonZone {
+  /** Where the zone starts. A zone may wrap past north. */
+  azimuth_start_deg: number;
+  /** Where the zone ends. */
+  azimuth_end_deg: number;
+  /** An object in the zone must be above this altitude. */
+  min_clear_altitude_deg: number;
+}
+
+/**
  * How often and how far to shift the pointing between exposures.
  */
 export interface DitherConfig {
@@ -3588,6 +3608,42 @@ export interface EquipmentConfigurationResult {
 export interface ObservatoryConfigurationChoices {
   default_id: string | null;
   configurations: ObservatoryConfigurationChoice[];
+}
+
+/**
+ * What a change of the keep-out zones did.
+ */
+export interface HorizonZonesChange {
+  /** The zones as saved now. */
+  zones: HorizonZone[];
+  /** The zones before the change. */
+  previous: HorizonZone[];
+  /** The file that holds the previous zones, or null when there were none. */
+  backup: string | null;
+}
+
+/**
+ * The sky that trees and houses leave open, and the skyline scan.
+ */
+export interface SkylineMapAnswer {
+  /** Changes when the rest does; empty when there is nothing to draw. */
+  version: string;
+  /** Whether a scan is writing the map now. */
+  scanning: boolean;
+  /** How wide a spot or cell is. */
+  azimuth_step_deg: number;
+  /** How tall a spot or cell is. */
+  height_step_deg: number;
+  /** The whole sky above the horizon; empty when there is no skyline. */
+  cells: SkyCell[];
+  /** The lowest altitude the telescope points at; 0 with no limit. */
+  min_altitude_deg: number;
+  /** What the newest scan has saved, spot by spot. */
+  spots: SkylineSpot[];
+  /** Spots a running scan has still to look at. */
+  planned: SkylinePlace[];
+  /** The spot a running scan is looking at, or null. */
+  current: SkylinePlace | null;
 }
 
 /**
@@ -3859,6 +3915,16 @@ export interface PlacedTarget {
   minor_axis_arcmin?: number | null;
   /** The direction of the major axis, from north toward east. */
   position_angle_deg?: number | null;
+}
+
+/**
+ * Where the Sun stands against the stars at one moment.
+ */
+export interface SunPlace {
+  at_unix_ms: number;
+  /** Right ascension as a catalog gives a star's (J2000), in degrees. */
+  ra_deg: number;
+  dec_deg: number;
 }
 
 /**
@@ -4652,6 +4718,44 @@ export interface ObservatoryConfigurationChoice {
 }
 
 /**
+ * What is known of one patch of sky, around the point it names.
+ */
+export interface SkyCell {
+  azimuth_deg: number;
+  height_deg: number;
+  /** ``thin`` is sky seen through twigs; ``below_limit`` is sky wholly under the telescope's minimum altitude. */
+  state: "clear" | "thin" | "blocked" | "unknown" | "below_limit";
+  /** The share of the light lost, from 0 to 1, or null when not measured. */
+  loss: number | null;
+  /** The scan was not sure, or pictures were taken where it saw blocked. */
+  doubtful: boolean;
+  /** What the state comes from. */
+  source: "measured" | "zone" | "below_blocked" | "above_clear" | "picture" | "limit" | "none";
+  /** Nobody measured it: a rule or a picture decided the state. */
+  assumed: boolean;
+}
+
+/**
+ * A spot the skyline scan has saved.
+ */
+export interface SkylineSpot {
+  azimuth_deg: number;
+  height_deg: number;
+  /** ``thin`` is sky seen through twigs. */
+  state: "clear" | "thin" | "blocked" | "not_measured";
+  /** The pictures did not agree well enough to be sure. */
+  doubtful: boolean;
+}
+
+/**
+ * A spot of the sky as the skyline scan names it.
+ */
+export interface SkylinePlace {
+  azimuth_deg: number;
+  height_deg: number;
+}
+
+/**
  * What the app may command on a simulator.
  */
 export interface SourceCommands {
@@ -5018,6 +5122,10 @@ export const RPC_METHODS = [
   "observatory:set_active_camera",
   "observatory:get_active_telescope",
   "observatory:set_active_telescope",
+  "observatory:get_horizon_zones",
+  "observatory:set_horizon_zones",
+  "observatory:clear_horizon_zones",
+  "observatory:get_skyline_map",
   "observatory:get_source",
   "observatory:set_source",
   "observatory:enter_monitoring_mode",
@@ -5071,6 +5179,7 @@ export const RPC_METHODS = [
   "planetarium:get_sources",
   "planetarium:get_targets",
   "planetarium:get_visibility",
+  "planetarium:get_sun",
   "planetarium:get_observer_location",
   "planetarium:get_catalog_sources",
   "planetarium:get_deep_catalog_status",
@@ -5128,8 +5237,12 @@ export const UI_EVENTS = {
   "catalog:changed": "catalog:changed",
   /** A frame measurement job stored new quality rows. The payload is {target_id, frames_measured, observing_night_ids}. */
   "quality:measured": "quality:measured",
-  /** A frame sync (the Download Frames button, an automatic download or an AI tool) copied new frames into the library, before they are measured. The payload is {target_id, frames_added, is_calibration}, where is_calibration is true when the sync was of a calibration folder (bias, dark or flat) and not a target. */
+  /** A new picture was copied while a frame sync still runs, before it is measured. Last Image reads again. The payload is empty. */
+  "library:picture_arrived": "library:picture_arrived",
+  /** A frame sync (the Download Frames button, an automatic download or an AI tool) ended, with new frames in the library and measured. The payload is {target_id, frames_added, is_calibration}, where is_calibration is true when the sync was of a calibration folder (bias, dark or flat) and not a target. */
   "library:frames_updated": "library:frames_updated",
+  /** The skyline scan wrote its map or stopped writing it, or new pictures showed more open sky. The Planetarium reads the map again. The payload is empty. */
+  "skyline:map_changed": "skyline:map_changed",
   /** A guide log sync (the sync button or the automatic download) stored guiding samples. The payload is {night_ids, samples_stored}, where night_ids lists the observing nights the samples belong to. Past-night guiding views read again. */
   "library:guiding_updated": "library:guiding_updated",
   /** A write changed a night's schedule. The payload is {schedule_id, revision, changed}, where revision is the revision now stored and changed lists the kind of each change. */
@@ -5309,6 +5422,14 @@ export interface RpcInputs {
   "observatory:get_active_telescope": Record<string, never>;
   /** Choose the active telescope, and optionally save its safety limits. */
   "observatory:set_active_telescope": { telescope_id: string; limits?: Record<string, number | boolean> | null };
+  /** Read the keep-out zones of the equipment in use. */
+  "observatory:get_horizon_zones": Record<string, never>;
+  /** Replace the keep-out zones of the equipment in use. */
+  "observatory:set_horizon_zones": { zones: HorizonZone[] };
+  /** Remove the keep-out zones of the equipment in use. */
+  "observatory:clear_horizon_zones": Record<string, never>;
+  /** Give the whole sky, and what a running scan is doing. */
+  "observatory:get_skyline_map": { view?: "even" | "raw" };
   /** Describe the observatory source for the settings and the header. */
   "observatory:get_source": Record<string, never>;
   /** Save a new source and end the backend for the launcher. */
@@ -5415,6 +5536,8 @@ export interface RpcInputs {
   "planetarium:get_targets": Record<string, never>;
   /** Say where objects are in the sky, for the Planetarium's details. */
   "planetarium:get_visibility": { objects: Record<string, any>[]; time?: string | null; until?: string | null; include?: string[] | null };
+  /** Say where the Sun stands around a moment, for the Planetarium. */
+  "planetarium:get_sun": { time?: string | null };
   /** Return where the observatory is. */
   "planetarium:get_observer_location": Record<string, never>;
   /** List the stars the enabled online catalog drivers find in a region. */
@@ -5562,6 +5685,10 @@ export interface RpcAnswers {
   "observatory:set_active_camera": boolean;
   "observatory:get_active_telescope": Telescope | null;
   "observatory:set_active_telescope": boolean;
+  "observatory:get_horizon_zones": HorizonZone[];
+  "observatory:set_horizon_zones": HorizonZonesChange;
+  "observatory:clear_horizon_zones": HorizonZonesChange;
+  "observatory:get_skyline_map": SkylineMapAnswer;
   "observatory:get_source": ObservatorySourceState;
   "observatory:set_source": SourceChange;
   "observatory:enter_monitoring_mode": SafetyModeResult;
@@ -5615,6 +5742,7 @@ export interface RpcAnswers {
   "planetarium:get_sources": SkySource[];
   "planetarium:get_targets": PlacedTarget[];
   "planetarium:get_visibility": ObjectVisibility[];
+  "planetarium:get_sun": SunPlace[];
   "planetarium:get_observer_location": ObserverLocation | null;
   "planetarium:get_catalog_sources": CatalogSourcesResult;
   "planetarium:get_deep_catalog_status": DeepCatalogStatus;

@@ -179,12 +179,12 @@ def test_minimum_interval_between_starts() -> None:
     rig.frame()
     rig.timers[0].fire()
     rig.sync.running.clear()
-    rig.now += 10.0
+    rig.now += 2.0
     rig.frame()
     rig.timers[1].fire()
     assert len(rig.sync.started) == 1
-    assert rig.timers[2].interval == pytest.approx(module.MINIMUM_INTERVAL_SECONDS - 10.0)
-    rig.now += 20.0
+    assert rig.timers[2].interval == pytest.approx(module.MINIMUM_INTERVAL_SECONDS - 2.0)
+    rig.now += module.MINIMUM_INTERVAL_SECONDS - 2.0
     rig.timers[2].fire()
     assert len(rig.sync.started) == 2
 

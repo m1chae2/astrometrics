@@ -1192,6 +1192,25 @@ def test_get_polar_alignment_prefers_the_live_run_then_the_last_stored_one(
     )
 
 
+def test_get_polar_alignment_passes_over_a_run_without_an_error(
+    observatory: Observatory, mocker: MockerFixture
+) -> None:
+    """A newer run without a real error does not hide the one before it."""
+    driver = mocker.MagicMock()
+    driver.get_polar_alignment_status.return_value = {"status": "idle", "paaPoints": []}
+    observatory._driver = driver
+    for error, timestamp in ((42.0, 1001.0), (float("nan"), 1002.0)):
+        observatory._context.records.record_polar_alignment({
+            "status": "aligned",
+            "total_error_arcsec": error,
+            "paa_points": [],
+            "timestamp": timestamp,
+        })
+    assert external_alignment.read_polar_alignment(observatory._context).total_error_arcsec == pytest.approx(
+        42.0
+    )
+
+
 def _calibration(**changes: object) -> GuiderCalibration:
     """Build a guider calibration record for the tests.
 

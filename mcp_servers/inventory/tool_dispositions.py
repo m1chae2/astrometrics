@@ -153,6 +153,8 @@ DECISIONS = {
     "visualization_map_positions": ToolDecision("keep", tool_class="compute"),
     "visualization_get_blink_partner": ToolDecision("keep", tool_class="compute"),
     "processing_stacking_compare": ToolDecision("keep"),
+    # Reads one spectral frame in a few seconds and stores nothing.
+    "processing_spectroscopy_check_frame": ToolDecision("keep", tool_class="compute"),
     "visualization_plot_target": ToolDecision("keep"),
     "visualization_plot_star": ToolDecision("keep"),
     "visualization_plot_light_curve": ToolDecision("drop", "visualization_plot_star draws it.", "compute"),
@@ -314,6 +316,8 @@ DECISIONS = {
         ),
         ToolDecision("drop", DEVICE_COMMAND_NOTE),
     ),
+    # Its name reads like a calculation, but it takes a picture.
+    "observatory_guiding_measure_brightness": ToolDecision("drop", DEVICE_COMMAND_NOTE, "actuate"),
     # ---- Replaced by a broader tool ----
     "target_get": ToolDecision("drop", "Use target_query instead."),
     "backend_health_check": ToolDecision("drop", "Use app_status instead."),

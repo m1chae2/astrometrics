@@ -49,8 +49,8 @@ private fun over(base: JsonElement, changes: JsonElement): JsonElement {
 internal fun sessionJson(changes: String): String = changed(
     json(
         SessionState(
-            state = "idle", targetId = null, targetName = null, step = null, exposure = null, remainingS = null,
-            nextTargetName = null, message = null, failed = false, stepLabel = null, since = "",
+            state = "idle", targetId = null, targetName = null, step = null, stepIsHeld = false, exposure = null,
+            remainingS = null, nextTargetName = null, message = null, failed = false, stepLabel = null, since = "",
             can = WireActions(start = false, pause = false, skip = false, stop = false, park = false),
             startNeedsDaylight = false, startNeedsSolarFilter = false, startNearSun = emptyList(), controlsLocked = false,
             nightExposureS = null, nightLeftS = null, nightSetupS = null, nightEndsAt = null, alignedTargets = emptyList(),

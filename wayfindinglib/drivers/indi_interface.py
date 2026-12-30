@@ -583,10 +583,25 @@ class IndiClient(PyIndi.BaseClient):
                 self.motion_watch.notice_position(property.getDeviceName())
                 self.motion_gate.notice_position(property.getDeviceName())
         property_type = property.getType()
+        if property_type == getattr(PyIndi, "INDI_BLOB", None):
+            self._note_picture(property)
+            return
         for dispatch_type, callback_name, wrapper_class in _INDI_PROPERTY_TYPE_DISPATCH:
             if property_type == dispatch_type:
                 getattr(self, callback_name)(wrapper_class(property))
                 return
+
+    def _note_picture(self, property: PyIndi.Property) -> None:
+        """Handle a picture a device sent.
+
+        No-op hook; override in a subclass. A camera sends pictures only
+        after the client asked for them (``setBLOBMode``).
+
+        Parameters
+        ----------
+        property : `PyIndi.Property`
+            The BLOB property that was updated.
+        """
 
     def newMessage(self, device: PyIndi.BaseDevice, id: int) -> None:
         """Handle a new INDI message.
@@ -651,6 +666,8 @@ class IndiInterface(IndiClient):
         # Thread-safe external pulse event queue
         self._external_pulses_lock = threading.Lock()
         self._external_pulses = []
+        # How many pictures each camera has sent, to tell a new one.
+        self._picture_counts: dict[str, int] = {}
         self._last_pulse_ns: float = 0.0
         self._last_pulse_we: float = 0.0
 
@@ -2492,7 +2509,11 @@ class IndiInterface(IndiClient):
                     elif ename in ("SYNCPOLARALIGN_AZ", "AZ", "AZIMUTH"):
                         az_err = elem.getValue()
 
-                if alt_err is not None or az_err is not None:
+                # The mount reports "not a number" while its own estimate of
+                # the pole has no solution, for example after one sync. That
+                # is no measurement, so the last one stays.
+                is_measured = all(math.isfinite(error) for error in (alt_err, az_err) if error is not None)
+                if is_measured and (alt_err is not None or az_err is not None):
                     alt_val = alt_err or 0.0
                     az_val = az_err or 0.0
                     total_err = math.hypot(alt_val, az_val)
@@ -2896,6 +2917,22 @@ class IndiInterface(IndiClient):
         device = self._find_guide_camera_device()
         if not device:
             return None
+        return self._read_gain(device)
+
+    @staticmethod
+    def _read_gain(device: PyIndi.BaseDevice) -> float | None:
+        """Read the gain a camera reports.
+
+        Parameters
+        ----------
+        device : `PyIndi.BaseDevice`
+            The camera.
+
+        Returns
+        -------
+        gain : `float` or `None`
+            `None` when it reports none.
+        """
         for property_name in ("CCD_GAIN", "CCD_CONTROLS"):
             values = device.getNumber(property_name)
             if not values:
@@ -2904,6 +2941,133 @@ class IndiInterface(IndiClient):
                 if element.getName().upper() == "GAIN":
                     return float(element.getValue())
         return None
+
+    def _note_picture(self, property: PyIndi.Property) -> None:
+        """Count a picture a camera sent.
+
+        Parameters
+        ----------
+        property : `PyIndi.Property`
+            The BLOB property that was updated.
+        """
+        name = property.getDeviceName()
+        self._picture_counts[name] = self._picture_counts.get(name, 0) + 1
+
+    def _guide_camera_of_its_own(self) -> PyIndi.BaseDevice | None:
+        """Find the guide camera, unless it may be the main camera.
+
+        With one camera alone, the search for a guide camera gives that
+        camera. It counts as the guide camera only when its name says so.
+
+        Returns
+        -------
+        device : `PyIndi.BaseDevice` or `None`
+            The guide camera, or `None`.
+        """
+        guide = self._find_guide_camera_device()
+        if guide is None:
+            return None
+        main = self._find_main_camera_device()
+        name = guide.getDeviceName()
+        if main is not None and main.getDeviceName() == name and "guide" not in name.lower():
+            return None
+        return guide
+
+    def read_guide_camera_setup(self) -> dict[str, Any] | None:
+        """Read how the guide camera is set, before a picture. Sends nothing.
+
+        It opens the connection to the INDI server when there is none. No
+        device is switched on.
+
+        Returns
+        -------
+        setup : `dict` or `None`
+            ``device``, ``is_main_camera``, ``upload_to_client``, ``is_busy``,
+            ``is_streaming``, ``repeats_exposures`` and ``gain``. `None`
+            without a connected camera.
+        """
+        self._ensure_connection()
+        if not self.isServerConnected():
+            return None
+        device = self._find_guide_camera_device()
+        if device is None:
+            return None
+
+        def is_on(property_name: str, element_name: str) -> bool:
+            """Tell whether one switch element is on.
+
+            Returns
+            -------
+            is_on : `bool`
+                `False` when the camera has no such element.
+            """
+            return any(
+                element.getName() == element_name and element.getState() == PyIndi.ISS_ON
+                for element in device.getSwitch(property_name) or []
+            )
+
+        exposure = device.getNumber("CCD_EXPOSURE")
+        return {
+            "device": device.getDeviceName(),
+            "is_main_camera": self._guide_camera_of_its_own() is None,
+            "upload_to_client": is_on("UPLOAD_MODE", "UPLOAD_CLIENT"),
+            "is_busy": bool(exposure) and get_property_state(exposure) == PyIndi.IPS_BUSY,
+            "is_streaming": is_on("CCD_VIDEO_STREAM", "STREAM_ON"),
+            "repeats_exposures": is_on("CCD_FAST_TOGGLE", "INDI_ENABLED"),
+            "gain": self._read_gain(device),
+        }
+
+    def set_guide_pictures(self, enabled: bool) -> bool:
+        """Have the guide camera send its pictures to this computer, or stop.
+
+        This is INDI's ``enableBLOB``, a setting of this connection, not of
+        the camera. It is only ever set for the guide camera's ``CCD1``.
+
+        Parameters
+        ----------
+        enabled : `bool`
+            `True` to receive pictures.
+
+        Returns
+        -------
+        success : `bool`
+            `False` without a guide camera of its own.
+        """
+        device = self._guide_camera_of_its_own()
+        if device is None:
+            return False
+        mode = PyIndi.B_ALSO if enabled else PyIndi.B_NEVER
+        self.setBLOBMode(mode, device.getDeviceName(), "CCD1")
+        return True
+
+    def count_guide_pictures(self) -> int:
+        """Count the pictures the guide camera has sent to this connection.
+
+        Returns
+        -------
+        count : `int`
+            0 without a guide camera.
+        """
+        device = self._guide_camera_of_its_own()
+        return 0 if device is None else self._picture_counts.get(device.getDeviceName(), 0)
+
+    def set_guide_gain(self, gain: float) -> None:
+        """Set the guide camera's gain.
+
+        Parameters
+        ----------
+        gain : `float`
+            In the camera's own numbers.
+
+        Raises
+        ------
+        HardwareError
+            If there is no guide camera, or it takes no gain.
+        """
+        device = self._guide_camera_of_its_own()
+        if device is None:
+            raise HardwareError("No guide camera is connected.")
+        self.camera_controller.set_gain(device, gain)
 
     def get_guide_image(self) -> bytes | None:
         """Retrieve the last image frame from the guide camera, as raw bytes.

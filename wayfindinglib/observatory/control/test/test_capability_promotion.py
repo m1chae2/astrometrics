@@ -126,13 +126,9 @@ def test_set_all_capabilities_to_authoritative_succeeds_once_corrections_are_sha
             isolated_butler,
             capability,
             DelegationState.SHADOWED,
-            has_guider_calibration=True,
-            has_focus_model=True,
         )
 
-    outcome = set_all_capabilities(
-        isolated_butler, DelegationState.AUTHORITATIVE, has_guider_calibration=True, has_focus_model=True
-    )
+    outcome = set_all_capabilities(isolated_butler, DelegationState.AUTHORITATIVE)
 
     assert outcome.rejected == {}
     assert all(state == DelegationState.AUTHORITATIVE for state in outcome.applied.values())

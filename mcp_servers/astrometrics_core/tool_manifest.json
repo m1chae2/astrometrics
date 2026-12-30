@@ -142,6 +142,13 @@
       "interim_block": "",
       "note": ""
     },
+    "processing_spectroscopy_check_frame": {
+      "tool_class": "compute",
+      "category": "image-processing",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
     "processing_stacking_check_frames": {
       "tool_class": "unclassified",
       "category": "image-processing",

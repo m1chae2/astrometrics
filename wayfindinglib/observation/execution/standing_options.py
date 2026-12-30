@@ -1,8 +1,12 @@
-"""Purpose: Turn on the options of KStars that this app always wants.
+"""Purpose: Set the options of KStars that this app always wants.
 
 Description: Each time the app connects to Ekos, it looks at these options
 and sets those that differ. They stay as set, and nothing is put back. Ekos
 keeps every other setting as you have it.
+
+``StopEkosAfterShutdown`` is turned off. With it on, as KStars has it at
+first, Ekos disconnects the devices and stops itself after the closing tasks
+of a night. The end of a session must never do that.
 
 ``SaveFailedAlignImages`` makes Ekos keep each picture that it could not
 solve, in the folder ``align/failed`` of KStars's data. The picture's header
@@ -29,6 +33,7 @@ logger = logging.getLogger(__name__)
 _KSTARS = ("org.kde.kstars", "/KStars", "org.kde.kstars")
 _STANDING = {
     "SaveFailedAlignImages": True,
+    "StopEkosAfterShutdown": False,
 }
 """The switches and how they shall stand. A new one is one line here."""
 

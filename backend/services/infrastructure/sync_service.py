@@ -10,9 +10,10 @@ can also start on a background thread, one at a time, for the automatic
 download.
 """
 
+import contextlib
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib import Target
@@ -31,6 +32,10 @@ CALIBRATION_FOLDERS = frozenset({"Bias", "Dark", "Flat"})
 
 CALIBRATION_FOLDER_NAMES = frozenset(name.lower() for name in CALIBRATION_FOLDERS)
 """The same names in lower case, to compare without regard to case."""
+
+PICTURE_LOOK_SECONDS = 1.0
+"""Seconds between two looks for a new picture while a sync runs. One look
+takes about 0.03 seconds."""
 
 
 def _plain(result: Any) -> Any:
@@ -59,6 +64,7 @@ class SyncService:
         suggestion_trigger: Callable[[list[str]], None] | None = None,
         socket_manager: Any = None,
         targets: Any = None,
+        newest_picture: Callable[[], str | None] | None = None,
     ) -> None:
         """Keep the observatory.
 
@@ -81,8 +87,12 @@ class SyncService:
         targets : `TargetCatalog`, optional
             ``astrometrics.targets``, which turns the id the UI sends into
             the `Target` the library copies frames for.
+        newest_picture : `Callable` [[], `str` or `None`], optional
+            Gives the file of the newest picture. While a sync runs, the app
+            is told as soon as it changes. None tells nothing.
         """
         self._targets = targets
+        self._newest_picture = newest_picture
         self._observatory = observatory_api
         self._measurement_announcer = measurement_announcer
         self._suggestion_trigger = suggestion_trigger
@@ -160,7 +170,8 @@ class SyncService:
             """Copy the frames, tell the app and call the finish listener."""
             result = None
             try:
-                result = self._sync_frames(object_id)
+                with self._new_pictures_announced():
+                    result = self._sync_frames(object_id)
                 added = getattr(result, "transferred", None) or 0
                 if added:
                     self._announce_frames_updated(object_id, added)
@@ -191,6 +202,39 @@ class SyncService:
             thread_management._syncing[object_id] = sync_thread
             sync_thread.start()
         return {"started": True, "target_id": object_id}
+
+    @contextlib.contextmanager
+    def _new_pictures_announced(self) -> Generator[None]:
+        """Tell the app of each new picture while frames are copied.
+
+        A sync also measures its frames, which can take longer than the copy.
+        The picture is shown without waiting for that.
+        """
+        look, manager = self._newest_picture, self._socket_manager
+        if look is None or manager is None:
+            yield
+            return
+        is_done = threading.Event()
+
+        def watch() -> None:
+            """Look for a newer picture until the sync ends."""
+            try:
+                shown = look()
+                while not is_done.wait(PICTURE_LOOK_SECONDS):
+                    newest = look()
+                    if newest is not None and newest != shown:
+                        shown = newest
+                        manager.broadcast_ui_event_sync("library:picture_arrived", {})
+            except Exception:  # the picture is also announced when the sync ends
+                logger.warning("New pictures could not be announced during the sync", exc_info=True)
+
+        watcher = threading.Thread(target=watch, name="new-pictures", daemon=True)
+        watcher.start()
+        try:
+            yield
+        finally:
+            is_done.set()
+            watcher.join(timeout=PICTURE_LOOK_SECONDS)
 
     def _announce_frames_updated(self, object_id: str, frames_added: int) -> None:
         """Tell the app that frames were added, so its frame lists reload.

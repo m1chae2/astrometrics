@@ -24,6 +24,7 @@ from backend.services.observatory.session_rules import (
     session_actions,
     session_phase,
     step_label,
+    waits_for_guiding,
 )
 from backend.services.observatory.target_imaging_executor import (
     TargetImagingExecutor,
@@ -587,6 +588,31 @@ def test_the_session_words_the_step_for_every_app(
     """The laptop and the phone show the same words."""
     assert step_label(step, guiding_state, is_parking=False) == label
     assert step_label(step, guiding_state, is_parking=True) == "Parking"
+
+
+@pytest.mark.parametrize(
+    ("step", "camera", "guiding_state", "dra", "waits"),
+    [
+        # The night of 2026-12-29: RA stood still and Ekos held the pictures.
+        ("imaging", "Idle", "guiding", 1280.6, True),
+        ("imaging", "Exposing (3s)", "guiding", 1280.6, False),
+        # Between two pictures of a good run.
+        ("imaging", "Idle", "guiding", 0.7, False),
+        ("imaging", "Idle", "lost", 0.7, True),
+        ("aligning", "Idle", "guiding", 1280.6, False),
+    ],
+)
+def test_held_pictures_are_told_from_the_gap_between_two(
+    step: str, camera: str, guiding_state: str, dra: float, waits: bool
+) -> None:
+    """The card does not say "Taking pictures" while none is taken."""
+    telescope = {
+        "camera_status": camera,
+        "guiding_state": guiding_state,
+        "guiding_history": [{"dra": 0.4, "ddec": -0.2}, {"dra": dra, "ddec": -0.3}],
+    }
+    assert waits_for_guiding(step, telescope) is waits
+    assert waits_for_guiding("imaging", {"camera_status": "Idle"}) is False
 
 
 def test_no_time_is_left_while_the_mount_parks() -> None:

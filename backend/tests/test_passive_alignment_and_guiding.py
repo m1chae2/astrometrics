@@ -340,6 +340,11 @@ def test_indi_interface_polar_alignment_and_paa_points() -> None:
     # sqrt(45^2 + (-30)^2) = sqrt(2025 + 900) = sqrt(2925) ~= 54.08
     assert pa_status["totalErrorArcsec"] == pytest.approx(54.08, abs=0.1)
 
+    # The mount has no solution for the pole yet: the last one stays.
+    alt_elem.getValue.return_value = float("nan")
+    interface.newNumber(pa_prop)
+    assert interface.get_polar_alignment_status()["altErrorArcsec"] == pytest.approx(45.0)
+
     # 3. Drain pending polar alignment record
     drained = interface.drain_polar_alignment()
     assert drained is not None

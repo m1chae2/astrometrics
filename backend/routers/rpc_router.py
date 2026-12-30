@@ -126,6 +126,10 @@ HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "observatory:set_active_camera": ("equipment_service", "set_active_camera"),
     "observatory:get_active_telescope": ("equipment_service", "get_active_telescope"),
     "observatory:set_active_telescope": ("equipment_service", "set_active_telescope"),
+    "observatory:get_horizon_zones": ("equipment_service", "get_horizon_zones"),
+    "observatory:set_horizon_zones": ("equipment_service", "set_horizon_zones"),
+    "observatory:clear_horizon_zones": ("equipment_service", "clear_horizon_zones"),
+    "observatory:get_skyline_map": ("skyline_map_service", "get_skyline_map"),
     "observatory:safety_status": ("equipment_service", "get_safety_status"),
     "observatory:get_source": ("observatory_source_service", "get_source"),
     "observatory:set_source": ("observatory_source_service", "set_source"),
@@ -209,6 +213,7 @@ HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "planetarium:get_sources": ("stellar_service", "get_sources"),
     "planetarium:get_targets": ("stellar_service", "get_planetarium_targets"),
     "planetarium:get_visibility": ("stellar_service", "get_visibility"),
+    "planetarium:get_sun": ("stellar_service", "get_sun_places"),
     "planetarium:get_observer_location": ("telescope_service", "get_observer_location"),
     "planetarium:get_catalog_sources": ("stellar_service", "get_online_catalog_sources"),
     "planetarium:get_deep_catalog_status": ("stellar_service", "deep_catalog_status"),
@@ -499,6 +504,8 @@ SETTING_WRITE_METHODS: frozenset[str] = frozenset({
     "observatory:set_active_camera",
     "observatory:set_active_telescope",
     "observatory:set_source",
+    "observatory:set_horizon_zones",
+    "observatory:clear_horizon_zones",
 })
 
 

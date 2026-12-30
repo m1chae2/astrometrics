@@ -161,6 +161,9 @@ class NightTest {
         assertEquals("1 min left", timeLeft(89, TestWords))
         assertEquals("2 h left", timeLeft(7_190, TestWords))
         assertEquals("1 h 20 min", spanOfTime(4_810, TestWords))
+        assertEquals("3 min", targetTime(180, taken = 0, isCurrent = false, TestWords))
+        assertEquals("3 min left", targetTime(180, taken = 14, isCurrent = false, TestWords))
+        assertEquals("3 min left", targetTime(180, taken = 0, isCurrent = true, TestWords))
     }
 
     /** The whole night: only what is missing counts, and the desktop's own number when it sends one. */

@@ -182,6 +182,21 @@ RPC_METHODS: tuple[str, ...] = (
     "observatory:set_active_camera",
     "observatory:get_active_telescope",
     "observatory:set_active_telescope",
+    # The keep-out zones of the equipment in use: blocked parts of the sky,
+    # each `{azimuth_start_deg, azimuth_end_deg, min_clear_altitude_deg}`.
+    # `set_horizon_zones` takes `zones`, replaces the whole list and refuses
+    # an overlap; `clear_horizon_zones` empties it. Both answer
+    # `{zones, previous, backup}`, where `backup` is a file with the previous
+    # list.
+    "observatory:get_horizon_zones",
+    "observatory:set_horizon_zones",
+    "observatory:clear_horizon_zones",
+    # The sky that trees and houses leave open (a read): every cell clear,
+    # thin, blocked, unknown or below the telescope's minimum altitude (also
+    # given as `min_altitude_deg`), with the spots of the newest skyline scan
+    # and those a running scan has still to look at. `view` is `even` (the
+    # default) or `raw`. `skyline:map_changed` says when to read it again.
+    "observatory:get_skyline_map",
     "observatory:get_source",
     "observatory:set_source",
     "observatory:enter_monitoring_mode",
@@ -283,6 +298,8 @@ RPC_METHODS: tuple[str, ...] = (
     "planetarium:get_sources",
     "planetarium:get_targets",
     "planetarium:get_visibility",
+    # The Sun's place a day before, at and a day after `time` (a read).
+    "planetarium:get_sun",
     "planetarium:get_observer_location",
     "planetarium:get_catalog_sources",
     "planetarium:get_deep_catalog_status",
@@ -377,11 +394,21 @@ UI_EVENTS: tuple[UiEvent, ...] = (
         "{target_id, frames_measured, observing_night_ids}.",
     ),
     UiEvent(
+        "library:picture_arrived",
+        "A new picture was copied while a frame sync still runs, before it is measured. Last Image reads "
+        "again. The payload is empty.",
+    ),
+    UiEvent(
         "library:frames_updated",
-        "A frame sync (the Download Frames button, an automatic download or an AI tool) copied new frames "
-        "into the library, before they are measured. The payload is "
+        "A frame sync (the Download Frames button, an automatic download or an AI tool) ended, with new "
+        "frames in the library and measured. The payload is "
         "{target_id, frames_added, is_calibration}, where is_calibration is true when the sync was of a "
         "calibration folder (bias, dark or flat) and not a target.",
+    ),
+    UiEvent(
+        "skyline:map_changed",
+        "The skyline scan wrote its map or stopped writing it, or new pictures showed more open sky. The "
+        "Planetarium reads the map again. The payload is empty.",
     ),
     UiEvent(
         "library:guiding_updated",

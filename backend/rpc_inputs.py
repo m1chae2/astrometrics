@@ -50,6 +50,7 @@ from backend.services.observatory.mosaic_service import MosaicService
 from backend.services.observatory.observatory_source_service import ObservatorySourceService
 from backend.services.observatory.performance_service import PerformanceService
 from backend.services.observatory.plan_service import PlanService
+from backend.services.observatory.skyline_map_service import SkylineMapService
 from backend.services.observatory.target_imaging_executor import TargetImagingExecutor
 from backend.services.observatory.telescope_service import TelescopeService
 from backend.services.processing.calibration_service import CalibrationService
@@ -91,6 +92,7 @@ SERVICE_CLASSES: dict[str, type] = {
     "plan_service": PlanService,
     "quality_measurement_service": QualityMeasurementService,
     "settings_service": SettingsService,
+    "skyline_map_service": SkylineMapService,
     "stack_review_service": StackReviewService,
     "stellar_service": StellarService,
     "sync_service": SyncService,

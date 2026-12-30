@@ -126,8 +126,8 @@ class FakeEkos:
             "DitherSettle": 0,
             "RememberJobProgress": False,
         }
-        self.standing: dict[str, bool] = {"SaveFailedAlignImages": False}
-        """What the app turns on and leaves on."""
+        self.standing: dict[str, bool] = {"SaveFailedAlignImages": False, "StopEkosAfterShutdown": True}
+        """What the app sets and leaves set, as KStars has them at first."""
         self.shutter: dict[str, list[str]] = {"shutterfulCCDs": []}
         self.camera_name = "ZWO CCD ASI533MM Pro"
         self.flip: dict[str, object] = {"ExecuteMeridianFlip": True, "MeridianFlipOffsetDegrees": 1.0}
@@ -1645,7 +1645,60 @@ def test_darks_alone_park_and_wait_without_a_slew(rig: Rig, monkeypatch: pytest.
     rig.ekos.queue_status = "Complete"
 
     assert (rig.state().state, rig.state().message) == ("done", None)
-    assert "Ekos.stop" in rig.ekos.log
+    _assert_still_connected(rig)
+
+
+def _assert_still_connected(rig: Rig) -> None:
+    """Check that nothing disconnected, stopped Ekos or moved the mount."""
+    forbidden = ("Ekos.stop", "Ekos.disconnectDevices", "Mount.unpark")
+    assert not [entry for entry in rig.ekos.log if entry.startswith(forbidden)]
+    assert (rig.ekos.indi_status, rig.ekos.park_status) == (2, 1)
+
+
+@pytest.mark.parametrize("app_restarted", [False, True])
+def test_the_last_dark_of_darks_alone_leaves_the_devices_connected(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, app_restarted: bool
+) -> None:
+    """Also when a new app sees it; the wait is marked as taken."""
+    _parks_at_once(rig, monkeypatch)
+    rig.ekos.indi_status = 0
+    schedule = _darks_only(rig)
+    rig.observatory.start(schedule)
+    rig.observatory.start(schedule)
+    if app_restarted:
+        rig.observatory = rig.restart()
+    _save_darks(rig)
+    rig.ekos.queue_status = "Complete"
+
+    for _look in range(2):
+        assert rig.state().state == "done"
+    assert rig.ekos.files[f"{DARKS}/waiting"].startswith("taken:")
+    _assert_still_connected(rig)
+
+
+@pytest.mark.parametrize("taking", [False, True], ids=["while they wait", "while they are taken"])
+@pytest.mark.parametrize("button", ["stop", "park", "next target"])
+def test_stop_park_and_next_target_on_darks_alone_leave_the_devices_connected(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, button: str, taking: bool
+) -> None:
+    """Only the darks end: nothing disconnects, and Ekos stays open."""
+    _parks_at_once(rig, monkeypatch)
+    rig.ekos.indi_status = 0
+    schedule = _darks_only(rig)
+    rig.observatory.start(schedule)
+    if taking:
+        rig.observatory.start(schedule)
+
+    if button == "next target":
+        rig.observatory.skip()
+    else:
+        rig.observatory.stop(park=button == "park")
+
+    for _look in range(2):
+        state = rig.state()
+        assert (state.state, state.target_name) == ("idle", "Darks")
+    assert rig.ekos.files[f"{DARKS}/waiting"].startswith("skipped:")
+    _assert_still_connected(rig)
 
 
 @pytest.mark.parametrize("stale", ["Complete", "Aborted"])
@@ -1739,7 +1792,8 @@ def test_next_target_on_the_last_target_goes_on_to_the_darks(
     assert "Ekos.stop" not in rig.ekos.log
 
     rig.observatory.stop()
-    assert "Ekos.stop" in rig.ekos.log
+    assert rig.ekos.files[f"{DARKS}/waiting"].startswith("skipped:")
+    assert "Ekos.stop" not in rig.ekos.log
 
 
 def test_your_own_shutdown_tasks_run_after_the_darks_and_come_back(rig: Rig) -> None:
@@ -2173,7 +2227,7 @@ def test_darks_that_do_not_begin_are_told(rig: Rig, monkeypatch: pytest.MonkeyPa
 
 
 def test_after_the_darks_nobody_is_asked_to_cover_the_telescope(rig: Rig) -> None:
-    """Ekos closes; the sentence belongs to the time before them."""
+    """Ekos goes on closing; the sentence belongs to the time before them."""
     send_id = _hold(rig)
     rig.ekos.queue_status = "Complete"
     assert rig.state().message == "Cover the telescope, then press Resume."
@@ -2661,6 +2715,8 @@ def test_a_stop_while_connecting_sends_nothing(rig: Rig) -> None:
     assert seen == ["running"]
     assert result.outcome == "skipped"
     assert "Scheduler.loadScheduler" not in rig.ekos.log
+    assert "Ekos.stop" not in rig.ekos.log
+    assert rig.ekos.indi_status == 2
 
 
 def test_the_settle_time_keeps_a_longer_one_of_yours(rig: Rig, sizes: None) -> None:
@@ -3483,6 +3539,7 @@ def test_a_stop_during_a_start_wins(
     assert rig.ekos.status == 0
     assert not night_darks.is_waiting(rig.ekos, night_darks.darks_folder(rig.observatory._context))
     assert rig.ekos.options == yours
+    assert "Ekos.stop" not in rig.ekos.log
 
 
 def _parks_at_once(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:

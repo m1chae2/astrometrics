@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from astrometricslib.exceptions import NotFoundError
-from backend.services.infrastructure import thread_management
+from backend.services.infrastructure import sync_service, thread_management
 from backend.services.infrastructure.sync_service import SyncService
 
 
@@ -249,3 +249,27 @@ def test_a_target_with_nothing_on_the_telescope_yet_is_no_warning(
 
     assert finished.wait(5.0)
     assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
+
+
+def test_a_new_picture_is_announced_before_the_sync_ends(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The app hears of a copied picture while the sync still measures."""
+    monkeypatch.setattr(sync_service, "PICTURE_LOOK_SECONDS", 0.01)
+    remote, heard, pictures = _Remote(), threading.Event(), ["/old.fits"]
+    events: list[str] = []
+
+    def broadcast(action: str, payload: dict) -> None:
+        """Keep the event's name."""
+        events.append(action)
+        heard.set()
+
+    service = SyncService(
+        SimpleNamespace(remote=remote),
+        socket_manager=SimpleNamespace(broadcast_ui_event_sync=broadcast),
+        newest_picture=lambda: pictures[-1],
+    )
+    service.start_sync("Dark")
+    assert not heard.wait(0.1), "nothing new was copied yet"
+    pictures.append("/new.fits")
+    assert heard.wait(2.0)
+    assert events == ["library:picture_arrived"]
+    remote.release.set()

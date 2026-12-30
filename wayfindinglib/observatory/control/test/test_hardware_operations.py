@@ -91,6 +91,7 @@ class _FakeManager:
     ) -> None:
         """Hold the given drivers, configuration and policy."""
         self.motion_stop = MotionStop()
+        self.has_guiding_driver = False
         self.mount_commands = 0
         self.park_watch = MagicMock()
         self.capture_runs = CaptureRuns()

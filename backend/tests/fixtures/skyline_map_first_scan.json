@@ -1,0 +1,3450 @@
+{
+ "spots": [
+  {
+   "azimuth": 285,
+   "height": 25,
+   "state": "blocked",
+   "time": "2026-03-01T12:00:00+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.433,
+    "scatter": 0.4304,
+    "worst": 0.9028,
+    "exposure_s": 0.001,
+    "lost_share": 0.294,
+    "darkest_block": 0.2953
+   }
+  },
+  {
+   "azimuth": 285,
+   "height": 30,
+   "state": "blocked",
+   "time": "2026-03-01T12:00:09+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.257,
+    "scatter": 0.3031,
+    "worst": 0.8044,
+    "exposure_s": 0.001,
+    "lost_share": 0.264,
+    "darkest_block": 0.3739
+   },
+   "doubtful": true
+  },
+  {
+   "azimuth": 285,
+   "height": 35,
+   "state": "blocked",
+   "time": "2026-03-01T12:00:22+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.817,
+    "scatter": 0.1754,
+    "worst": 0.491,
+    "exposure_s": 0.001,
+    "lost_share": 0.1252,
+    "darkest_block": 0.4841
+   },
+   "doubtful": true
+  },
+  {
+   "azimuth": 285,
+   "height": 40,
+   "state": "blocked",
+   "time": "2026-03-01T12:00:36+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.28,
+    "scatter": 0.4234,
+    "worst": 0.9736,
+    "exposure_s": 0.001,
+    "lost_share": 0.3161,
+    "darkest_block": 0.3102
+   },
+   "doubtful": true
+  },
+  {
+   "azimuth": 285,
+   "height": 45,
+   "state": "thin",
+   "time": "2026-03-01T12:00:46+00:00",
+   "numbers": {
+    "camera": "uncertain",
+    "level": 0.92,
+    "scatter": 0.0121,
+    "worst": 0.0704,
+    "exposure_s": 0.001,
+    "lost_share": 0.0095,
+    "darkest_block": 0.932
+   }
+  },
+  {
+   "azimuth": 285,
+   "height": 50,
+   "state": "thin",
+   "time": "2026-03-01T12:00:55+00:00",
+   "numbers": {
+    "camera": "uncertain",
+    "level": 0.975,
+    "scatter": 0.0292,
+    "worst": 0.09,
+    "exposure_s": 0.001,
+    "lost_share": 0.0226,
+    "darkest_block": 0.8377
+   }
+  },
+  {
+   "azimuth": 285,
+   "height": 55,
+   "state": "clear",
+   "time": "2026-03-01T12:01:04+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.008,
+    "scatter": 0.0088,
+    "worst": 0.0277,
+    "exposure_s": 0.001,
+    "lost_share": 0.0096,
+    "darkest_block": 0.9684
+   }
+  },
+  {
+   "azimuth": 285,
+   "height": 60,
+   "state": "clear",
+   "time": "2026-03-01T12:01:13+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.107,
+    "scatter": 0.0048,
+    "worst": 0.0115,
+    "exposure_s": 0.001,
+    "lost_share": 0.0054,
+    "darkest_block": 0.9808
+   }
+  },
+  {
+   "azimuth": 285,
+   "height": 65,
+   "state": "clear",
+   "time": "2026-03-01T12:01:22+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.061,
+    "scatter": 0.0051,
+    "worst": 0.0133,
+    "exposure_s": 0.001,
+    "lost_share": 0.0063,
+    "darkest_block": 0.9782
+   }
+  },
+  {
+   "azimuth": 285,
+   "height": 70,
+   "state": "clear",
+   "time": "2026-03-01T12:01:33+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.027,
+    "scatter": 0.0048,
+    "worst": 0.0133,
+    "exposure_s": 0.001,
+    "lost_share": 0.0067,
+    "darkest_block": 0.9774
+   }
+  },
+  {
+   "azimuth": 285,
+   "height": 75,
+   "state": "clear",
+   "time": "2026-03-01T12:01:44+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.99,
+    "scatter": 0.0053,
+    "worst": 0.0132,
+    "exposure_s": 0.001,
+    "lost_share": 0.0047,
+    "darkest_block": 0.984
+   }
+  },
+  {
+   "azimuth": 285,
+   "height": 80,
+   "state": "clear",
+   "time": "2026-03-01T12:01:55+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.057,
+    "scatter": 0.0107,
+    "worst": 0.0294,
+    "exposure_s": 0.001,
+    "lost_share": 0.018,
+    "darkest_block": 0.9252
+   }
+  },
+  {
+   "azimuth": 285,
+   "height": 85,
+   "state": "not_measured",
+   "time": "2026-03-01T12:01:55+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 275,
+   "height": 85,
+   "state": "not_measured",
+   "time": "2026-03-01T12:01:55+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 275,
+   "height": 80,
+   "state": "clear",
+   "time": "2026-03-01T12:02:02+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.982,
+    "scatter": 0.0129,
+    "worst": 0.0258,
+    "exposure_s": 0.001,
+    "lost_share": 0.0094,
+    "darkest_block": 0.9516
+   }
+  },
+  {
+   "azimuth": 275,
+   "height": 75,
+   "state": "clear",
+   "time": "2026-03-01T12:02:11+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.009,
+    "scatter": 0.007,
+    "worst": 0.0167,
+    "exposure_s": 0.001,
+    "lost_share": 0.0038,
+    "darkest_block": 0.9827
+   }
+  },
+  {
+   "azimuth": 275,
+   "height": 70,
+   "state": "clear",
+   "time": "2026-03-01T12:02:20+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.066,
+    "scatter": 0.0085,
+    "worst": 0.0197,
+    "exposure_s": 0.001,
+    "lost_share": 0.0097,
+    "darkest_block": 0.9618
+   }
+  },
+  {
+   "azimuth": 275,
+   "height": 65,
+   "state": "clear",
+   "time": "2026-03-01T12:02:30+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.01,
+    "scatter": 0.0076,
+    "worst": 0.0201,
+    "exposure_s": 0.001,
+    "lost_share": 0.0084,
+    "darkest_block": 0.9764
+   }
+  },
+  {
+   "azimuth": 275,
+   "height": 60,
+   "state": "clear",
+   "time": "2026-03-01T12:02:38+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.079,
+    "scatter": 0.0087,
+    "worst": 0.0239,
+    "exposure_s": 0.001,
+    "lost_share": 0.0107,
+    "darkest_block": 0.9597
+   }
+  },
+  {
+   "azimuth": 275,
+   "height": 55,
+   "state": "clear",
+   "time": "2026-03-01T12:02:47+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.027,
+    "scatter": 0.0126,
+    "worst": 0.0253,
+    "exposure_s": 0.001,
+    "lost_share": 0.0123,
+    "darkest_block": 0.9631
+   }
+  },
+  {
+   "azimuth": 275,
+   "height": 50,
+   "state": "blocked",
+   "time": "2026-03-01T12:02:56+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.972,
+    "scatter": 0.2624,
+    "worst": 0.7357,
+    "exposure_s": 0.001,
+    "lost_share": 0.1874,
+    "darkest_block": 0.2344
+   }
+  },
+  {
+   "azimuth": 275,
+   "height": 45,
+   "state": "blocked",
+   "time": "2026-03-01T12:03:09+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.317,
+    "scatter": 0.3737,
+    "worst": 0.9004,
+    "exposure_s": 0.001,
+    "lost_share": 0.3159,
+    "darkest_block": 0.33
+   },
+   "doubtful": true
+  },
+  {
+   "azimuth": 275,
+   "height": 40,
+   "state": "blocked",
+   "time": "2026-03-01T12:03:17+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.086,
+    "scatter": 0.2557,
+    "worst": 1.1397,
+    "exposure_s": 0.001,
+    "lost_share": 0.2338,
+    "darkest_block": 0.6119
+   }
+  },
+  {
+   "azimuth": 275,
+   "height": 35,
+   "state": "blocked",
+   "time": "2026-03-01T12:03:28+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.058,
+    "scatter": 0.2975,
+    "worst": 0.939,
+    "exposure_s": 0.001,
+    "lost_share": 0.1564,
+    "darkest_block": 0.4183
+   },
+   "doubtful": true
+  },
+  {
+   "azimuth": 275,
+   "height": 30,
+   "state": "blocked",
+   "time": "2026-03-01T12:03:40+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.063,
+    "scatter": 0.3299,
+    "worst": 1.0463,
+    "exposure_s": 0.001,
+    "lost_share": 0.2667,
+    "darkest_block": 0.5473
+   },
+   "doubtful": true
+  },
+  {
+   "azimuth": 275,
+   "height": 25,
+   "state": "blocked",
+   "time": "2026-03-01T12:03:50+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.038,
+    "scatter": 0.1911,
+    "worst": 0.9514,
+    "exposure_s": 0.001,
+    "lost_share": 0.1868,
+    "darkest_block": 0.5546
+   }
+  },
+  {
+   "azimuth": 265,
+   "height": 25,
+   "state": "blocked",
+   "time": "2026-03-01T12:04:04+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.027,
+    "scatter": 0.2573,
+    "worst": 0.7797,
+    "exposure_s": 0.001,
+    "lost_share": 0.216,
+    "darkest_block": 0.4631
+   }
+  },
+  {
+   "azimuth": 265,
+   "height": 30,
+   "state": "blocked",
+   "time": "2026-03-01T12:04:15+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.039,
+    "scatter": 0.5853,
+    "worst": 1.4347,
+    "exposure_s": 0.001,
+    "lost_share": 0.4141,
+    "darkest_block": 0.1725
+   },
+   "doubtful": true
+  },
+  {
+   "azimuth": 265,
+   "height": 35,
+   "state": "blocked",
+   "time": "2026-03-01T12:04:24+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.034,
+    "scatter": 0.1077,
+    "worst": 0.2531,
+    "exposure_s": 0.001,
+    "lost_share": 0.0916,
+    "darkest_block": 0.7369
+   }
+  },
+  {
+   "azimuth": 265,
+   "height": 40,
+   "state": "blocked",
+   "time": "2026-03-01T12:04:33+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.056,
+    "scatter": 0.0718,
+    "worst": 0.1846,
+    "exposure_s": 0.001,
+    "lost_share": 0.0629,
+    "darkest_block": 0.8351
+   }
+  },
+  {
+   "azimuth": 265,
+   "height": 45,
+   "state": "blocked",
+   "time": "2026-03-01T12:04:40+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.079,
+    "scatter": 0.0411,
+    "worst": 0.0901,
+    "exposure_s": 0.001,
+    "lost_share": 0.0388,
+    "darkest_block": 0.8509
+   }
+  },
+  {
+   "azimuth": 265,
+   "height": 50,
+   "state": "blocked",
+   "time": "2026-03-01T12:04:49+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.101,
+    "scatter": 0.1645,
+    "worst": 0.5744,
+    "exposure_s": 0.001,
+    "lost_share": 0.1925,
+    "darkest_block": 0.5962
+   }
+  },
+  {
+   "azimuth": 265,
+   "height": 55,
+   "state": "blocked",
+   "time": "2026-03-01T12:04:58+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.146,
+    "scatter": 0.2489,
+    "worst": 0.7121,
+    "exposure_s": 0.001,
+    "lost_share": 0.213,
+    "darkest_block": 0.4859
+   }
+  },
+  {
+   "azimuth": 265,
+   "height": 60,
+   "state": "blocked",
+   "time": "2026-03-01T12:05:07+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.805,
+    "scatter": 0.2392,
+    "worst": 0.7608,
+    "exposure_s": 0.001,
+    "lost_share": 0.1098,
+    "darkest_block": 0.3004
+   }
+  },
+  {
+   "azimuth": 265,
+   "height": 65,
+   "state": "clear",
+   "time": "2026-03-01T12:05:16+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.788,
+    "scatter": 0.0098,
+    "worst": 0.0299,
+    "exposure_s": 0.001,
+    "lost_share": 0.0086,
+    "darkest_block": 0.9571
+   }
+  },
+  {
+   "azimuth": 265,
+   "height": 70,
+   "state": "clear",
+   "time": "2026-03-01T12:05:25+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.991,
+    "scatter": 0.0079,
+    "worst": 0.018,
+    "exposure_s": 0.001,
+    "lost_share": 0.0051,
+    "darkest_block": 0.9714
+   }
+  },
+  {
+   "azimuth": 265,
+   "height": 75,
+   "state": "clear",
+   "time": "2026-03-01T12:05:35+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.037,
+    "scatter": 0.0073,
+    "worst": 0.0182,
+    "exposure_s": 0.001,
+    "lost_share": 0.0088,
+    "darkest_block": 0.9627
+   }
+  },
+  {
+   "azimuth": 265,
+   "height": 80,
+   "state": "clear",
+   "time": "2026-03-01T12:05:44+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.075,
+    "scatter": 0.0137,
+    "worst": 0.0331,
+    "exposure_s": 0.001,
+    "lost_share": 0.0178,
+    "darkest_block": 0.9326
+   }
+  },
+  {
+   "azimuth": 265,
+   "height": 85,
+   "state": "not_measured",
+   "time": "2026-03-01T12:05:44+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 255,
+   "height": 85,
+   "state": "not_measured",
+   "time": "2026-03-01T12:05:44+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 255,
+   "height": 80,
+   "state": "clear",
+   "time": "2026-03-01T12:05:59+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.958,
+    "scatter": 0.0087,
+    "worst": 0.0271,
+    "exposure_s": 0.001,
+    "lost_share": 0.0059,
+    "darkest_block": 0.9776
+   }
+  },
+  {
+   "azimuth": 255,
+   "height": 75,
+   "state": "clear",
+   "time": "2026-03-01T12:06:11+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.94,
+    "scatter": 0.0089,
+    "worst": 0.0218,
+    "exposure_s": 0.001,
+    "lost_share": 0.0087,
+    "darkest_block": 0.9669
+   }
+  },
+  {
+   "azimuth": 255,
+   "height": 70,
+   "state": "clear",
+   "time": "2026-03-01T12:06:21+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.95,
+    "scatter": 0.0057,
+    "worst": 0.0123,
+    "exposure_s": 0.001,
+    "lost_share": 0.005,
+    "darkest_block": 0.9847
+   }
+  },
+  {
+   "azimuth": 255,
+   "height": 65,
+   "state": "clear",
+   "time": "2026-03-01T12:06:31+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.023,
+    "scatter": 0.0077,
+    "worst": 0.0228,
+    "exposure_s": 0.001,
+    "lost_share": 0.0081,
+    "darkest_block": 0.9681
+   }
+  },
+  {
+   "azimuth": 255,
+   "height": 60,
+   "state": "blocked",
+   "time": "2026-03-01T12:06:40+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.696,
+    "scatter": 0.3411,
+    "worst": 0.7978,
+    "exposure_s": 0.001,
+    "lost_share": 0.3602,
+    "darkest_block": 0.1945
+   }
+  },
+  {
+   "azimuth": 255,
+   "height": 55,
+   "state": "blocked",
+   "time": "2026-03-01T12:06:49+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.159,
+    "scatter": 0.0419,
+    "worst": 0.1215,
+    "exposure_s": 0.001,
+    "lost_share": 0.0347,
+    "darkest_block": 0.8779
+   }
+  },
+  {
+   "azimuth": 255,
+   "height": 50,
+   "state": "blocked",
+   "time": "2026-03-01T12:06:58+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.136,
+    "scatter": 0.0824,
+    "worst": 0.1921,
+    "exposure_s": 0.001,
+    "lost_share": 0.0718,
+    "darkest_block": 0.7649
+   }
+  },
+  {
+   "azimuth": 255,
+   "height": 45,
+   "state": "blocked",
+   "time": "2026-03-01T12:07:06+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.095,
+    "scatter": 0.0725,
+    "worst": 0.2672,
+    "exposure_s": 0.001,
+    "lost_share": 0.0627,
+    "darkest_block": 0.8124
+   }
+  },
+  {
+   "azimuth": 255,
+   "height": 40,
+   "state": "blocked",
+   "time": "2026-03-01T12:07:14+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.075,
+    "scatter": 0.1352,
+    "worst": 0.6865,
+    "exposure_s": 0.001,
+    "lost_share": 0.1095,
+    "darkest_block": 0.6714
+   }
+  },
+  {
+   "azimuth": 255,
+   "height": 35,
+   "state": "blocked",
+   "time": "2026-03-01T12:07:21+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.045,
+    "scatter": 0.1097,
+    "worst": 0.347,
+    "exposure_s": 0.001,
+    "lost_share": 0.1,
+    "darkest_block": 0.7528
+   }
+  },
+  {
+   "azimuth": 255,
+   "height": 30,
+   "state": "blocked",
+   "time": "2026-03-01T12:07:29+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.036,
+    "scatter": 0.2053,
+    "worst": 0.5577,
+    "exposure_s": 0.001,
+    "lost_share": 0.159,
+    "darkest_block": 0.5275
+   }
+  },
+  {
+   "azimuth": 255,
+   "height": 25,
+   "state": "blocked",
+   "time": "2026-03-01T12:07:38+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.037,
+    "scatter": 0.1302,
+    "worst": 0.3413,
+    "exposure_s": 0.001,
+    "lost_share": 0.0962,
+    "darkest_block": 0.5859
+   }
+  },
+  {
+   "azimuth": 245,
+   "height": 25,
+   "state": "blocked",
+   "time": "2026-03-01T12:07:53+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.045,
+    "scatter": 0.1095,
+    "worst": 0.3358,
+    "exposure_s": 0.001,
+    "lost_share": 0.0829,
+    "darkest_block": 0.7039
+   }
+  },
+  {
+   "azimuth": 245,
+   "height": 30,
+   "state": "blocked",
+   "time": "2026-03-01T12:08:05+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.072,
+    "scatter": 0.4058,
+    "worst": 1.5364,
+    "exposure_s": 0.001,
+    "lost_share": 0.2717,
+    "darkest_block": 0.393
+   },
+   "doubtful": true
+  },
+  {
+   "azimuth": 245,
+   "height": 35,
+   "state": "blocked",
+   "time": "2026-03-01T12:08:13+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.076,
+    "scatter": 0.1421,
+    "worst": 0.6646,
+    "exposure_s": 0.001,
+    "lost_share": 0.0705,
+    "darkest_block": 0.7002
+   }
+  },
+  {
+   "azimuth": 245,
+   "height": 40,
+   "state": "blocked",
+   "time": "2026-03-01T12:08:20+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.127,
+    "scatter": 0.3647,
+    "worst": 1.2154,
+    "exposure_s": 0.001,
+    "lost_share": 0.3,
+    "darkest_block": 0.3296
+   }
+  },
+  {
+   "azimuth": 245,
+   "height": 45,
+   "state": "blocked",
+   "time": "2026-03-01T12:08:29+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.133,
+    "scatter": 0.1448,
+    "worst": 0.5104,
+    "exposure_s": 0.001,
+    "lost_share": 0.1564,
+    "darkest_block": 0.5924
+   }
+  },
+  {
+   "azimuth": 245,
+   "height": 50,
+   "state": "blocked",
+   "time": "2026-03-01T12:08:39+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.481,
+    "scatter": 0.3841,
+    "worst": 0.9128,
+    "exposure_s": 0.001,
+    "lost_share": 0.3051,
+    "darkest_block": 0.2948
+   }
+  },
+  {
+   "azimuth": 245,
+   "height": 55,
+   "state": "blocked",
+   "time": "2026-03-01T12:08:48+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.115,
+    "scatter": 0.3351,
+    "worst": 0.9373,
+    "exposure_s": 0.001,
+    "lost_share": 0.1437,
+    "darkest_block": 0.2014
+   }
+  },
+  {
+   "azimuth": 245,
+   "height": 60,
+   "state": "clear",
+   "time": "2026-03-01T12:08:57+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.158,
+    "scatter": 0.006,
+    "worst": 0.0159,
+    "exposure_s": 0.001,
+    "lost_share": 0.0084,
+    "darkest_block": 0.9701
+   }
+  },
+  {
+   "azimuth": 245,
+   "height": 65,
+   "state": "clear",
+   "time": "2026-03-01T12:09:05+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.005,
+    "scatter": 0.0049,
+    "worst": 0.0113,
+    "exposure_s": 0.001,
+    "lost_share": 0.0062,
+    "darkest_block": 0.9773
+   }
+  },
+  {
+   "azimuth": 245,
+   "height": 70,
+   "state": "clear",
+   "time": "2026-03-01T12:09:14+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.017,
+    "scatter": 0.0058,
+    "worst": 0.0155,
+    "exposure_s": 0.001,
+    "lost_share": 0.0091,
+    "darkest_block": 0.9672
+   }
+  },
+  {
+   "azimuth": 245,
+   "height": 75,
+   "state": "clear",
+   "time": "2026-03-01T12:09:23+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.011,
+    "scatter": 0.007,
+    "worst": 0.018,
+    "exposure_s": 0.001,
+    "lost_share": 0.0084,
+    "darkest_block": 0.9681
+   }
+  },
+  {
+   "azimuth": 245,
+   "height": 80,
+   "state": "clear",
+   "time": "2026-03-01T12:09:32+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.986,
+    "scatter": 0.0055,
+    "worst": 0.0151,
+    "exposure_s": 0.001,
+    "lost_share": 0.0059,
+    "darkest_block": 0.9803
+   }
+  },
+  {
+   "azimuth": 245,
+   "height": 85,
+   "state": "not_measured",
+   "time": "2026-03-01T12:09:32+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 235,
+   "height": 85,
+   "state": "not_measured",
+   "time": "2026-03-01T12:09:32+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 235,
+   "height": 80,
+   "state": "not_measured",
+   "time": "2026-03-01T12:09:32+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 235,
+   "height": 75,
+   "state": "clear",
+   "time": "2026-03-01T12:09:45+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.966,
+    "scatter": 0.0047,
+    "worst": 0.0116,
+    "exposure_s": 0.001,
+    "lost_share": 0.0066,
+    "darkest_block": 0.9754
+   }
+  },
+  {
+   "azimuth": 235,
+   "height": 70,
+   "state": "clear",
+   "time": "2026-03-01T12:09:54+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.964,
+    "scatter": 0.0063,
+    "worst": 0.0161,
+    "exposure_s": 0.001,
+    "lost_share": 0.0088,
+    "darkest_block": 0.9675
+   }
+  },
+  {
+   "azimuth": 235,
+   "height": 65,
+   "state": "clear",
+   "time": "2026-03-01T12:10:08+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.025,
+    "scatter": 0.0061,
+    "worst": 0.0195,
+    "exposure_s": 0.001,
+    "lost_share": 0.0076,
+    "darkest_block": 0.9719
+   }
+  },
+  {
+   "azimuth": 235,
+   "height": 60,
+   "state": "clear",
+   "time": "2026-03-01T12:10:18+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.027,
+    "scatter": 0.0075,
+    "worst": 0.0179,
+    "exposure_s": 0.001,
+    "lost_share": 0.0069,
+    "darkest_block": 0.9707
+   }
+  },
+  {
+   "azimuth": 235,
+   "height": 55,
+   "state": "thin",
+   "time": "2026-03-01T12:10:26+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.93,
+    "scatter": 0.0468,
+    "worst": 0.1681,
+    "exposure_s": 0.001,
+    "lost_share": 0.0266,
+    "darkest_block": 0.8184
+   }
+  },
+  {
+   "azimuth": 235,
+   "height": 50,
+   "state": "thin",
+   "time": "2026-03-01T12:10:34+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.934,
+    "scatter": 0.0844,
+    "worst": 0.2658,
+    "exposure_s": 0.001,
+    "lost_share": 0.0689,
+    "darkest_block": 0.6464
+   }
+  },
+  {
+   "azimuth": 235,
+   "height": 45,
+   "state": "thin",
+   "time": "2026-03-01T12:10:44+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.724,
+    "scatter": 0.1175,
+    "worst": 0.2862,
+    "exposure_s": 0.001,
+    "lost_share": 0.1001,
+    "darkest_block": 0.6484
+   },
+   "doubtful": true
+  },
+  {
+   "azimuth": 235,
+   "height": 40,
+   "state": "thin",
+   "time": "2026-03-01T12:10:52+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.688,
+    "scatter": 0.1648,
+    "worst": 0.3562,
+    "exposure_s": 0.001,
+    "lost_share": 0.1338,
+    "darkest_block": 0.5947
+   }
+  },
+  {
+   "azimuth": 235,
+   "height": 35,
+   "state": "blocked",
+   "time": "2026-03-01T12:11:00+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.241,
+    "scatter": 0.3719,
+    "worst": 0.8514,
+    "exposure_s": 0.001,
+    "lost_share": 0.2057,
+    "darkest_block": 0.359
+   }
+  },
+  {
+   "azimuth": 235,
+   "height": 30,
+   "state": "blocked",
+   "time": "2026-03-01T12:11:09+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.097,
+    "scatter": 0.2074,
+    "worst": 0.8084,
+    "exposure_s": 0.001,
+    "lost_share": 0.1447,
+    "darkest_block": 0.6518
+   }
+  },
+  {
+   "azimuth": 235,
+   "height": 25,
+   "state": "blocked",
+   "time": "2026-03-01T12:11:18+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.231,
+    "scatter": 0.4505,
+    "worst": 1.2921,
+    "exposure_s": 0.001,
+    "lost_share": 0.37,
+    "darkest_block": 0.2796
+   }
+  },
+  {
+   "azimuth": 225,
+   "height": 25,
+   "state": "blocked",
+   "time": "2026-03-01T12:11:30+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.657,
+    "scatter": 0.2595,
+    "worst": 1.1194,
+    "exposure_s": 0.001,
+    "lost_share": 0.1492,
+    "darkest_block": 0.2314
+   }
+  },
+  {
+   "azimuth": 225,
+   "height": 30,
+   "state": "thin",
+   "time": "2026-03-01T12:11:48+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.604,
+    "scatter": 0.1237,
+    "worst": 0.29,
+    "exposure_s": 0.001,
+    "lost_share": 0.1052,
+    "darkest_block": 0.644
+   }
+  },
+  {
+   "azimuth": 225,
+   "height": 35,
+   "state": "thin",
+   "time": "2026-03-01T12:12:03+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.694,
+    "scatter": 0.1156,
+    "worst": 0.252,
+    "exposure_s": 0.001,
+    "lost_share": 0.1087,
+    "darkest_block": 0.606
+   }
+  },
+  {
+   "azimuth": 225,
+   "height": 40,
+   "state": "blocked",
+   "time": "2026-03-01T12:12:11+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.542,
+    "scatter": 0.2897,
+    "worst": 0.6657,
+    "exposure_s": 0.001,
+    "lost_share": 0.2113,
+    "darkest_block": 0.3484
+   }
+  },
+  {
+   "azimuth": 225,
+   "height": 45,
+   "state": "blocked",
+   "time": "2026-03-01T12:12:21+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.694,
+    "scatter": 0.226,
+    "worst": 0.5359,
+    "exposure_s": 0.001,
+    "lost_share": 0.1589,
+    "darkest_block": 0.481
+   }
+  },
+  {
+   "azimuth": 225,
+   "height": 50,
+   "state": "blocked",
+   "time": "2026-03-01T12:12:30+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.777,
+    "scatter": 0.119,
+    "worst": 0.5209,
+    "exposure_s": 0.001,
+    "lost_share": 0.0946,
+    "darkest_block": 0.4816
+   }
+  },
+  {
+   "azimuth": 225,
+   "height": 55,
+   "state": "thin",
+   "time": "2026-03-01T12:12:38+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.686,
+    "scatter": 0.1857,
+    "worst": 0.4629,
+    "exposure_s": 0.001,
+    "lost_share": 0.1361,
+    "darkest_block": 0.5249
+   }
+  },
+  {
+   "azimuth": 225,
+   "height": 60,
+   "state": "thin",
+   "time": "2026-03-01T12:12:46+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.937,
+    "scatter": 0.0624,
+    "worst": 0.1996,
+    "exposure_s": 0.001,
+    "lost_share": 0.0432,
+    "darkest_block": 0.7352
+   }
+  },
+  {
+   "azimuth": 225,
+   "height": 65,
+   "state": "clear",
+   "time": "2026-03-01T12:12:55+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.935,
+    "scatter": 0.0049,
+    "worst": 0.0115,
+    "exposure_s": 0.001,
+    "lost_share": 0.006,
+    "darkest_block": 0.9794
+   }
+  },
+  {
+   "azimuth": 225,
+   "height": 70,
+   "state": "clear",
+   "time": "2026-03-01T12:13:04+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.998,
+    "scatter": 0.0076,
+    "worst": 0.0201,
+    "exposure_s": 0.001,
+    "lost_share": 0.0066,
+    "darkest_block": 0.977
+   }
+  },
+  {
+   "azimuth": 225,
+   "height": 75,
+   "state": "clear",
+   "time": "2026-03-01T12:13:14+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.981,
+    "scatter": 0.0044,
+    "worst": 0.0132,
+    "exposure_s": 0.001,
+    "lost_share": 0.0048,
+    "darkest_block": 0.9843
+   }
+  },
+  {
+   "azimuth": 225,
+   "height": 80,
+   "state": "not_measured",
+   "time": "2026-03-01T12:13:14+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 225,
+   "height": 85,
+   "state": "not_measured",
+   "time": "2026-03-01T12:13:14+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 215,
+   "height": 85,
+   "state": "not_measured",
+   "time": "2026-03-01T12:13:14+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 215,
+   "height": 80,
+   "state": "not_measured",
+   "time": "2026-03-01T12:13:14+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 215,
+   "height": 75,
+   "state": "not_measured",
+   "time": "2026-03-01T12:13:14+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 215,
+   "height": 70,
+   "state": "clear",
+   "time": "2026-03-01T12:13:28+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.112,
+    "scatter": 0.0059,
+    "worst": 0.0183,
+    "exposure_s": 0.001,
+    "lost_share": 0.0075,
+    "darkest_block": 0.9739
+   }
+  },
+  {
+   "azimuth": 215,
+   "height": 65,
+   "state": "clear",
+   "time": "2026-03-01T12:13:36+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.982,
+    "scatter": 0.0055,
+    "worst": 0.0124,
+    "exposure_s": 0.001,
+    "lost_share": 0.0048,
+    "darkest_block": 0.9834
+   }
+  },
+  {
+   "azimuth": 215,
+   "height": 60,
+   "state": "thin",
+   "time": "2026-03-01T12:13:45+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.753,
+    "scatter": 0.1366,
+    "worst": 0.3428,
+    "exposure_s": 0.001,
+    "lost_share": 0.1179,
+    "darkest_block": 0.6012
+   }
+  },
+  {
+   "azimuth": 215,
+   "height": 55,
+   "state": "blocked",
+   "time": "2026-03-01T12:13:53+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.579,
+    "scatter": 0.233,
+    "worst": 0.7121,
+    "exposure_s": 0.001,
+    "lost_share": 0.1807,
+    "darkest_block": 0.3831
+   }
+  },
+  {
+   "azimuth": 215,
+   "height": 50,
+   "state": "blocked",
+   "time": "2026-03-01T12:14:01+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.602,
+    "scatter": 0.2928,
+    "worst": 0.6929,
+    "exposure_s": 0.001,
+    "lost_share": 0.2217,
+    "darkest_block": 0.3354
+   }
+  },
+  {
+   "azimuth": 215,
+   "height": 45,
+   "state": "blocked",
+   "time": "2026-03-01T12:14:10+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.569,
+    "scatter": 0.3976,
+    "worst": 0.9728,
+    "exposure_s": 0.001,
+    "lost_share": 0.2361,
+    "darkest_block": 0.2487
+   }
+  },
+  {
+   "azimuth": 215,
+   "height": 40,
+   "state": "blocked",
+   "time": "2026-03-01T12:14:19+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.533,
+    "scatter": 0.3605,
+    "worst": 0.827,
+    "exposure_s": 0.001,
+    "lost_share": 0.2297,
+    "darkest_block": 0.3216
+   }
+  },
+  {
+   "azimuth": 215,
+   "height": 35,
+   "state": "thin",
+   "time": "2026-03-01T12:14:26+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.588,
+    "scatter": 0.1647,
+    "worst": 0.4529,
+    "exposure_s": 0.001,
+    "lost_share": 0.1389,
+    "darkest_block": 0.5302
+   }
+  },
+  {
+   "azimuth": 215,
+   "height": 30,
+   "state": "blocked",
+   "time": "2026-03-01T12:14:35+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.548,
+    "scatter": 0.3482,
+    "worst": 0.7704,
+    "exposure_s": 0.001,
+    "lost_share": 0.2451,
+    "darkest_block": 0.2369
+   }
+  },
+  {
+   "azimuth": 215,
+   "height": 25,
+   "state": "thin",
+   "time": "2026-03-01T12:14:45+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.675,
+    "scatter": 0.1188,
+    "worst": 0.3177,
+    "exposure_s": 0.001,
+    "lost_share": 0.0891,
+    "darkest_block": 0.6634
+   }
+  },
+  {
+   "azimuth": 205,
+   "height": 25,
+   "state": "blocked",
+   "time": "2026-03-01T12:15:02+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.558,
+    "scatter": 0.4491,
+    "worst": 0.8714,
+    "exposure_s": 0.001,
+    "lost_share": 0.2625,
+    "darkest_block": 0.2289
+   }
+  },
+  {
+   "azimuth": 205,
+   "height": 30,
+   "state": "blocked",
+   "time": "2026-03-01T12:15:12+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.392,
+    "scatter": 0.262,
+    "worst": 0.7407,
+    "exposure_s": 0.001,
+    "lost_share": 0.1805,
+    "darkest_block": 0.4175
+   }
+  },
+  {
+   "azimuth": 205,
+   "height": 35,
+   "state": "blocked",
+   "time": "2026-03-01T12:15:28+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.288,
+    "scatter": 0.2977,
+    "worst": 0.8123,
+    "exposure_s": 0.001,
+    "lost_share": 0.2574,
+    "darkest_block": 0.4074
+   },
+   "doubtful": true
+  },
+  {
+   "azimuth": 205,
+   "height": 40,
+   "state": "blocked",
+   "time": "2026-03-01T12:15:39+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.38,
+    "scatter": 0.3853,
+    "worst": 0.8505,
+    "exposure_s": 0.001,
+    "lost_share": 0.269,
+    "darkest_block": 0.3302
+   }
+  },
+  {
+   "azimuth": 205,
+   "height": 45,
+   "state": "blocked",
+   "time": "2026-03-01T12:15:52+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.387,
+    "scatter": 0.297,
+    "worst": 0.6226,
+    "exposure_s": 0.001,
+    "lost_share": 0.2598,
+    "darkest_block": 0.3298
+   }
+  },
+  {
+   "azimuth": 205,
+   "height": 50,
+   "state": "blocked",
+   "time": "2026-03-01T12:16:09+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.306,
+    "scatter": 0.3059,
+    "worst": 0.8272,
+    "exposure_s": 0.001,
+    "lost_share": 0.2327,
+    "darkest_block": 0.4155
+   },
+   "doubtful": true
+  },
+  {
+   "azimuth": 205,
+   "height": 55,
+   "state": "blocked",
+   "time": "2026-03-01T12:16:22+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.548,
+    "scatter": 0.2043,
+    "worst": 0.4403,
+    "exposure_s": 0.001,
+    "lost_share": 0.1716,
+    "darkest_block": 0.5662
+   },
+   "doubtful": true
+  },
+  {
+   "azimuth": 205,
+   "height": 60,
+   "state": "thin",
+   "time": "2026-03-01T12:16:31+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.87,
+    "scatter": 0.0943,
+    "worst": 0.2525,
+    "exposure_s": 0.001,
+    "lost_share": 0.0747,
+    "darkest_block": 0.6987
+   }
+  },
+  {
+   "azimuth": 205,
+   "height": 65,
+   "state": "not_measured",
+   "time": "2026-03-01T12:16:31+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 205,
+   "height": 70,
+   "state": "not_measured",
+   "time": "2026-03-01T12:16:31+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 205,
+   "height": 75,
+   "state": "not_measured",
+   "time": "2026-03-01T12:16:31+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 205,
+   "height": 80,
+   "state": "not_measured",
+   "time": "2026-03-01T12:16:31+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 205,
+   "height": 85,
+   "state": "not_measured",
+   "time": "2026-03-01T12:16:31+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 195,
+   "height": 85,
+   "state": "not_measured",
+   "time": "2026-03-01T12:16:31+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 195,
+   "height": 80,
+   "state": "not_measured",
+   "time": "2026-03-01T12:16:31+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 195,
+   "height": 75,
+   "state": "not_measured",
+   "time": "2026-03-01T12:16:32+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 195,
+   "height": 70,
+   "state": "not_measured",
+   "time": "2026-03-01T12:16:32+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 195,
+   "height": 65,
+   "state": "not_measured",
+   "time": "2026-03-01T12:16:32+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 195,
+   "height": 60,
+   "state": "not_measured",
+   "time": "2026-03-01T12:16:32+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 195,
+   "height": 55,
+   "state": "not_measured",
+   "time": "2026-03-01T12:16:32+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 195,
+   "height": 50,
+   "state": "not_measured",
+   "time": "2026-03-01T12:16:32+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 195,
+   "height": 45,
+   "state": "not_measured",
+   "time": "2026-03-01T12:16:32+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 195,
+   "height": 40,
+   "state": "blocked",
+   "time": "2026-03-01T12:16:51+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.433,
+    "scatter": 0.26,
+    "worst": 0.5073,
+    "exposure_s": 0.001,
+    "lost_share": 0.2272,
+    "darkest_block": 0.3746
+   }
+  },
+  {
+   "azimuth": 195,
+   "height": 35,
+   "state": "blocked",
+   "time": "2026-03-01T12:16:59+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.512,
+    "scatter": 0.3621,
+    "worst": 0.7563,
+    "exposure_s": 0.001,
+    "lost_share": 0.2492,
+    "darkest_block": 0.2894
+   }
+  },
+  {
+   "azimuth": 195,
+   "height": 30,
+   "state": "not_measured",
+   "time": "2026-03-01T12:16:59+00:00",
+   "why": "near the Sun"
+  },
+  {
+   "azimuth": 195,
+   "height": 25,
+   "state": "not_measured",
+   "time": "2026-03-01T12:16:59+00:00",
+   "why": "near the Sun"
+  },
+  {
+   "azimuth": 295,
+   "height": 85,
+   "state": "not_measured",
+   "time": "2026-03-01T12:16:59+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 295,
+   "height": 80,
+   "state": "clear",
+   "time": "2026-03-01T12:18:06+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.082,
+    "scatter": 0.0075,
+    "worst": 0.0167,
+    "exposure_s": 0.001,
+    "lost_share": 0.011,
+    "darkest_block": 0.9525
+   }
+  },
+  {
+   "azimuth": 295,
+   "height": 75,
+   "state": "clear",
+   "time": "2026-03-01T12:18:17+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.992,
+    "scatter": 0.0057,
+    "worst": 0.0138,
+    "exposure_s": 0.001,
+    "lost_share": 0.007,
+    "darkest_block": 0.9747
+   }
+  },
+  {
+   "azimuth": 295,
+   "height": 70,
+   "state": "clear",
+   "time": "2026-03-01T12:18:27+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.97,
+    "scatter": 0.0049,
+    "worst": 0.0118,
+    "exposure_s": 0.001,
+    "lost_share": 0.0047,
+    "darkest_block": 0.9837
+   }
+  },
+  {
+   "azimuth": 295,
+   "height": 65,
+   "state": "clear",
+   "time": "2026-03-01T12:18:37+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.972,
+    "scatter": 0.0061,
+    "worst": 0.0146,
+    "exposure_s": 0.001,
+    "lost_share": 0.011,
+    "darkest_block": 0.965
+   }
+  },
+  {
+   "azimuth": 295,
+   "height": 60,
+   "state": "clear",
+   "time": "2026-03-01T12:18:46+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.024,
+    "scatter": 0.0053,
+    "worst": 0.0139,
+    "exposure_s": 0.001,
+    "lost_share": 0.0051,
+    "darkest_block": 0.9813
+   }
+  },
+  {
+   "azimuth": 295,
+   "height": 55,
+   "state": "clear",
+   "time": "2026-03-01T12:18:55+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.049,
+    "scatter": 0.0082,
+    "worst": 0.0485,
+    "exposure_s": 0.001,
+    "lost_share": 0.0058,
+    "darkest_block": 0.9509
+   }
+  },
+  {
+   "azimuth": 295,
+   "height": 50,
+   "state": "thin",
+   "time": "2026-03-01T12:19:04+00:00",
+   "numbers": {
+    "camera": "uncertain",
+    "level": 0.993,
+    "scatter": 0.0397,
+    "worst": 0.0921,
+    "exposure_s": 0.001,
+    "lost_share": 0.0524,
+    "darkest_block": 0.8267
+   }
+  },
+  {
+   "azimuth": 295,
+   "height": 45,
+   "state": "thin",
+   "time": "2026-03-01T12:19:13+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.806,
+    "scatter": 0.1039,
+    "worst": 0.2114,
+    "exposure_s": 0.001,
+    "lost_share": 0.0903,
+    "darkest_block": 0.71
+   }
+  },
+  {
+   "azimuth": 295,
+   "height": 40,
+   "state": "thin",
+   "time": "2026-03-01T12:19:21+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.713,
+    "scatter": 0.0883,
+    "worst": 0.2059,
+    "exposure_s": 0.001,
+    "lost_share": 0.0806,
+    "darkest_block": 0.7816
+   }
+  },
+  {
+   "azimuth": 295,
+   "height": 35,
+   "state": "blocked",
+   "time": "2026-03-01T12:19:30+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.65,
+    "scatter": 0.1902,
+    "worst": 0.5103,
+    "exposure_s": 0.001,
+    "lost_share": 0.1607,
+    "darkest_block": 0.4191
+   }
+  },
+  {
+   "azimuth": 295,
+   "height": 30,
+   "state": "blocked",
+   "time": "2026-03-01T12:19:39+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.689,
+    "scatter": 0.1703,
+    "worst": 0.4093,
+    "exposure_s": 0.001,
+    "lost_share": 0.1501,
+    "darkest_block": 0.506
+   }
+  },
+  {
+   "azimuth": 295,
+   "height": 25,
+   "state": "thin",
+   "time": "2026-03-01T12:19:48+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.663,
+    "scatter": 0.1114,
+    "worst": 0.4283,
+    "exposure_s": 0.001,
+    "lost_share": 0.0906,
+    "darkest_block": 0.5575
+   }
+  },
+  {
+   "azimuth": 305,
+   "height": 25,
+   "state": "thin",
+   "time": "2026-03-01T12:19:59+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.514,
+    "scatter": 0.1785,
+    "worst": 0.5001,
+    "exposure_s": 0.001,
+    "lost_share": 0.1407,
+    "darkest_block": 0.5238
+   }
+  },
+  {
+   "azimuth": 305,
+   "height": 30,
+   "state": "thin",
+   "time": "2026-03-01T12:20:08+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.635,
+    "scatter": 0.1532,
+    "worst": 0.369,
+    "exposure_s": 0.001,
+    "lost_share": 0.1317,
+    "darkest_block": 0.5277
+   }
+  },
+  {
+   "azimuth": 305,
+   "height": 35,
+   "state": "thin",
+   "time": "2026-03-01T12:20:17+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.745,
+    "scatter": 0.1045,
+    "worst": 0.2339,
+    "exposure_s": 0.001,
+    "lost_share": 0.099,
+    "darkest_block": 0.6648
+   }
+  },
+  {
+   "azimuth": 305,
+   "height": 40,
+   "state": "thin",
+   "time": "2026-03-01T12:20:25+00:00",
+   "numbers": {
+    "camera": "uncertain",
+    "level": 0.975,
+    "scatter": 0.0266,
+    "worst": 0.1088,
+    "exposure_s": 0.001,
+    "lost_share": 0.02,
+    "darkest_block": 0.8563
+   }
+  },
+  {
+   "azimuth": 305,
+   "height": 45,
+   "state": "thin",
+   "time": "2026-03-01T12:20:34+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.864,
+    "scatter": 0.1361,
+    "worst": 0.3979,
+    "exposure_s": 0.001,
+    "lost_share": 0.1028,
+    "darkest_block": 0.5536
+   }
+  },
+  {
+   "azimuth": 305,
+   "height": 50,
+   "state": "blocked",
+   "time": "2026-03-01T12:20:43+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.874,
+    "scatter": 0.1518,
+    "worst": 0.5791,
+    "exposure_s": 0.001,
+    "lost_share": 0.1165,
+    "darkest_block": 0.4839
+   }
+  },
+  {
+   "azimuth": 305,
+   "height": 55,
+   "state": "blocked",
+   "time": "2026-03-01T12:20:53+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.068,
+    "scatter": 0.1238,
+    "worst": 0.6989,
+    "exposure_s": 0.001,
+    "lost_share": 0.0503,
+    "darkest_block": 0.4377
+   }
+  },
+  {
+   "azimuth": 305,
+   "height": 60,
+   "state": "thin",
+   "time": "2026-03-01T12:21:03+00:00",
+   "numbers": {
+    "camera": "uncertain",
+    "level": 1.074,
+    "scatter": 0.013,
+    "worst": 0.0777,
+    "exposure_s": 0.001,
+    "lost_share": 0.0066,
+    "darkest_block": 0.9149
+   }
+  },
+  {
+   "azimuth": 305,
+   "height": 65,
+   "state": "clear",
+   "time": "2026-03-01T12:21:13+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.072,
+    "scatter": 0.0059,
+    "worst": 0.0181,
+    "exposure_s": 0.001,
+    "lost_share": 0.0059,
+    "darkest_block": 0.9791
+   }
+  },
+  {
+   "azimuth": 305,
+   "height": 70,
+   "state": "thin",
+   "time": "2026-03-01T12:21:23+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.004,
+    "scatter": 0.0884,
+    "worst": 0.3042,
+    "exposure_s": 0.001,
+    "lost_share": 0.05,
+    "darkest_block": 0.6861
+   }
+  },
+  {
+   "azimuth": 305,
+   "height": 75,
+   "state": "clear",
+   "time": "2026-03-01T12:21:33+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.034,
+    "scatter": 0.0058,
+    "worst": 0.017,
+    "exposure_s": 0.001,
+    "lost_share": 0.0061,
+    "darkest_block": 0.9724
+   }
+  },
+  {
+   "azimuth": 305,
+   "height": 80,
+   "state": "clear",
+   "time": "2026-03-01T12:21:43+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.954,
+    "scatter": 0.0063,
+    "worst": 0.017,
+    "exposure_s": 0.001,
+    "lost_share": 0.0025,
+    "darkest_block": 0.9823
+   }
+  },
+  {
+   "azimuth": 305,
+   "height": 85,
+   "state": "not_measured",
+   "time": "2026-03-01T12:21:43+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 315,
+   "height": 85,
+   "state": "not_measured",
+   "time": "2026-03-01T12:21:43+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 315,
+   "height": 80,
+   "state": "clear",
+   "time": "2026-03-01T12:21:53+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.012,
+    "scatter": 0.008,
+    "worst": 0.0153,
+    "exposure_s": 0.001,
+    "lost_share": 0.0057,
+    "darkest_block": 0.9729
+   }
+  },
+  {
+   "azimuth": 315,
+   "height": 75,
+   "state": "clear",
+   "time": "2026-03-01T12:22:04+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.777,
+    "scatter": 0.0046,
+    "worst": 0.0106,
+    "exposure_s": 0.00025,
+    "lost_share": 0.0015,
+    "darkest_block": 0.9894
+   }
+  },
+  {
+   "azimuth": 315,
+   "height": 70,
+   "state": "thin",
+   "time": "2026-03-01T12:22:14+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.075,
+    "scatter": 0.069,
+    "worst": 0.1849,
+    "exposure_s": 0.00025,
+    "lost_share": 0.0504,
+    "darkest_block": 0.7795
+   }
+  },
+  {
+   "azimuth": 315,
+   "height": 65,
+   "state": "thin",
+   "time": "2026-03-01T12:22:24+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.068,
+    "scatter": 0.0544,
+    "worst": 0.179,
+    "exposure_s": 0.00025,
+    "lost_share": 0.0334,
+    "darkest_block": 0.7822
+   }
+  },
+  {
+   "azimuth": 315,
+   "height": 60,
+   "state": "blocked",
+   "time": "2026-03-01T12:22:34+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.965,
+    "scatter": 0.2042,
+    "worst": 0.7699,
+    "exposure_s": 0.00025,
+    "lost_share": 0.1217,
+    "darkest_block": 0.3781
+   }
+  },
+  {
+   "azimuth": 315,
+   "height": 55,
+   "state": "blocked",
+   "time": "2026-03-01T12:22:53+00:00",
+   "numbers": null,
+   "doubtful": true
+  },
+  {
+   "azimuth": 315,
+   "height": 50,
+   "state": "blocked",
+   "time": "2026-03-01T12:23:13+00:00",
+   "numbers": null,
+   "doubtful": true
+  },
+  {
+   "azimuth": 315,
+   "height": 45,
+   "state": "blocked",
+   "time": "2026-03-01T12:23:24+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.702,
+    "scatter": 0.3071,
+    "worst": 0.7701,
+    "exposure_s": 0.001,
+    "lost_share": 0.2233,
+    "darkest_block": 0.3164
+   }
+  },
+  {
+   "azimuth": 315,
+   "height": 40,
+   "state": "blocked",
+   "time": "2026-03-01T12:23:34+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.736,
+    "scatter": 0.2811,
+    "worst": 0.8765,
+    "exposure_s": 0.001,
+    "lost_share": 0.2399,
+    "darkest_block": 0.3005
+   }
+  },
+  {
+   "azimuth": 315,
+   "height": 35,
+   "state": "blocked",
+   "time": "2026-03-01T12:23:44+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.565,
+    "scatter": 0.2421,
+    "worst": 0.5618,
+    "exposure_s": 0.001,
+    "lost_share": 0.1954,
+    "darkest_block": 0.4368
+   }
+  },
+  {
+   "azimuth": 315,
+   "height": 30,
+   "state": "blocked",
+   "time": "2026-03-01T12:23:52+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.383,
+    "scatter": 0.2858,
+    "worst": 0.6943,
+    "exposure_s": 0.001,
+    "lost_share": 0.218,
+    "darkest_block": 0.3454
+   }
+  },
+  {
+   "azimuth": 315,
+   "height": 25,
+   "state": "blocked",
+   "time": "2026-03-01T12:24:02+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.434,
+    "scatter": 0.2574,
+    "worst": 0.72,
+    "exposure_s": 0.001,
+    "lost_share": 0.1855,
+    "darkest_block": 0.3077
+   }
+  },
+  {
+   "azimuth": 325,
+   "height": 25,
+   "state": "blocked",
+   "time": "2026-03-01T12:24:13+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.614,
+    "scatter": 0.2861,
+    "worst": 0.6679,
+    "exposure_s": 0.001,
+    "lost_share": 0.2149,
+    "darkest_block": 0.3901
+   }
+  },
+  {
+   "azimuth": 325,
+   "height": 30,
+   "state": "blocked",
+   "time": "2026-03-01T12:24:21+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.6,
+    "scatter": 0.4347,
+    "worst": 0.9946,
+    "exposure_s": 0.001,
+    "lost_share": 0.2895,
+    "darkest_block": 0.1821
+   }
+  },
+  {
+   "azimuth": 325,
+   "height": 35,
+   "state": "blocked",
+   "time": "2026-03-01T12:24:30+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.897,
+    "scatter": 0.3146,
+    "worst": 0.9438,
+    "exposure_s": 0.001,
+    "lost_share": 0.246,
+    "darkest_block": 0.3575
+   }
+  },
+  {
+   "azimuth": 325,
+   "height": 40,
+   "state": "blocked",
+   "time": "2026-03-01T12:24:40+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.752,
+    "scatter": 0.3646,
+    "worst": 0.8206,
+    "exposure_s": 0.001,
+    "lost_share": 0.2339,
+    "darkest_block": 0.2648
+   }
+  },
+  {
+   "azimuth": 325,
+   "height": 45,
+   "state": "blocked",
+   "time": "2026-03-01T12:24:52+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.768,
+    "scatter": 0.2588,
+    "worst": 0.6036,
+    "exposure_s": 0.001,
+    "lost_share": 0.1785,
+    "darkest_block": 0.4116
+   }
+  },
+  {
+   "azimuth": 325,
+   "height": 50,
+   "state": "blocked",
+   "time": "2026-03-01T12:25:04+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.964,
+    "scatter": 0.2017,
+    "worst": 0.5655,
+    "exposure_s": 0.001,
+    "lost_share": 0.1684,
+    "darkest_block": 0.4244
+   }
+  },
+  {
+   "azimuth": 325,
+   "height": 55,
+   "state": "thin",
+   "time": "2026-03-01T12:25:16+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.011,
+    "scatter": 0.1165,
+    "worst": 0.3821,
+    "exposure_s": 0.001,
+    "lost_share": 0.1126,
+    "darkest_block": 0.5327
+   }
+  },
+  {
+   "azimuth": 325,
+   "height": 60,
+   "state": "blocked",
+   "time": "2026-03-01T12:25:29+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.681,
+    "scatter": 0.2533,
+    "worst": 0.5185,
+    "exposure_s": 0.001,
+    "lost_share": 0.1928,
+    "darkest_block": 0.3991
+   }
+  },
+  {
+   "azimuth": 325,
+   "height": 65,
+   "state": "blocked",
+   "time": "2026-03-01T12:25:40+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.587,
+    "scatter": 0.2526,
+    "worst": 0.6663,
+    "exposure_s": 0.001,
+    "lost_share": 0.2225,
+    "darkest_block": 0.5489
+   }
+  },
+  {
+   "azimuth": 325,
+   "height": 70,
+   "state": "thin",
+   "time": "2026-03-01T12:25:49+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.122,
+    "scatter": 0.1706,
+    "worst": 0.4302,
+    "exposure_s": 0.001,
+    "lost_share": 0.1304,
+    "darkest_block": 0.565
+   }
+  },
+  {
+   "azimuth": 325,
+   "height": 75,
+   "state": "thin",
+   "time": "2026-03-01T12:25:59+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.36,
+    "scatter": 0.0399,
+    "worst": 0.1248,
+    "exposure_s": 0.001,
+    "lost_share": 0.0249,
+    "darkest_block": 0.8595
+   }
+  },
+  {
+   "azimuth": 325,
+   "height": 80,
+   "state": "not_measured",
+   "time": "2026-03-01T12:25:59+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 325,
+   "height": 85,
+   "state": "not_measured",
+   "time": "2026-03-01T12:25:59+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 335,
+   "height": 85,
+   "state": "not_measured",
+   "time": "2026-03-01T12:25:59+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 335,
+   "height": 80,
+   "state": "not_measured",
+   "time": "2026-03-01T12:25:59+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 335,
+   "height": 75,
+   "state": "clear",
+   "time": "2026-03-01T12:26:10+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.96,
+    "scatter": 0.0078,
+    "worst": 0.0319,
+    "exposure_s": 0.00025,
+    "lost_share": 0.0079,
+    "darkest_block": 0.9636
+   }
+  },
+  {
+   "azimuth": 335,
+   "height": 70,
+   "state": "thin",
+   "time": "2026-03-01T12:26:21+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.178,
+    "scatter": 0.1344,
+    "worst": 0.3165,
+    "exposure_s": 0.001,
+    "lost_share": 0.1134,
+    "darkest_block": 0.6204
+   }
+  },
+  {
+   "azimuth": 335,
+   "height": 65,
+   "state": "blocked",
+   "time": "2026-03-01T12:26:30+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.027,
+    "scatter": 0.2006,
+    "worst": 0.4534,
+    "exposure_s": 0.001,
+    "lost_share": 0.1847,
+    "darkest_block": 0.4305
+   }
+  },
+  {
+   "azimuth": 335,
+   "height": 60,
+   "state": "blocked",
+   "time": "2026-03-01T12:26:40+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.049,
+    "scatter": 0.3007,
+    "worst": 0.7539,
+    "exposure_s": 0.001,
+    "lost_share": 0.2141,
+    "darkest_block": 0.2458
+   }
+  },
+  {
+   "azimuth": 335,
+   "height": 55,
+   "state": "blocked",
+   "time": "2026-03-01T12:26:52+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.202,
+    "scatter": 0.2601,
+    "worst": 0.777,
+    "exposure_s": 0.001,
+    "lost_share": 0.1684,
+    "darkest_block": 0.398
+   }
+  },
+  {
+   "azimuth": 335,
+   "height": 50,
+   "state": "blocked",
+   "time": "2026-03-01T12:27:05+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.917,
+    "scatter": 0.2575,
+    "worst": 0.6401,
+    "exposure_s": 0.001,
+    "lost_share": 0.1663,
+    "darkest_block": 0.3718
+   }
+  },
+  {
+   "azimuth": 335,
+   "height": 45,
+   "state": "blocked",
+   "time": "2026-03-01T12:27:19+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.859,
+    "scatter": 0.2092,
+    "worst": 0.4715,
+    "exposure_s": 0.001,
+    "lost_share": 0.149,
+    "darkest_block": 0.4955
+   }
+  },
+  {
+   "azimuth": 335,
+   "height": 40,
+   "state": "blocked",
+   "time": "2026-03-01T12:27:31+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.855,
+    "scatter": 0.2351,
+    "worst": 0.6509,
+    "exposure_s": 0.001,
+    "lost_share": 0.1889,
+    "darkest_block": 0.3744
+   }
+  },
+  {
+   "azimuth": 335,
+   "height": 35,
+   "state": "blocked",
+   "time": "2026-03-01T12:27:43+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.971,
+    "scatter": 0.2812,
+    "worst": 0.7575,
+    "exposure_s": 0.001,
+    "lost_share": 0.1874,
+    "darkest_block": 0.2962
+   }
+  },
+  {
+   "azimuth": 335,
+   "height": 30,
+   "state": "blocked",
+   "time": "2026-03-01T12:27:53+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.525,
+    "scatter": 0.3907,
+    "worst": 0.8364,
+    "exposure_s": 0.001,
+    "lost_share": 0.2688,
+    "darkest_block": 0.2678
+   }
+  },
+  {
+   "azimuth": 335,
+   "height": 25,
+   "state": "blocked",
+   "time": "2026-03-01T12:28:03+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.67,
+    "scatter": 0.1759,
+    "worst": 0.3845,
+    "exposure_s": 0.001,
+    "lost_share": 0.157,
+    "darkest_block": 0.562
+   }
+  },
+  {
+   "azimuth": 345,
+   "height": 25,
+   "state": "blocked",
+   "time": "2026-03-01T12:28:15+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.754,
+    "scatter": 0.3294,
+    "worst": 0.7549,
+    "exposure_s": 0.001,
+    "lost_share": 0.2363,
+    "darkest_block": 0.3386
+   }
+  },
+  {
+   "azimuth": 345,
+   "height": 30,
+   "state": "blocked",
+   "time": "2026-03-01T12:28:24+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.876,
+    "scatter": 0.2502,
+    "worst": 0.7027,
+    "exposure_s": 0.001,
+    "lost_share": 0.1855,
+    "darkest_block": 0.3771
+   }
+  },
+  {
+   "azimuth": 345,
+   "height": 35,
+   "state": "blocked",
+   "time": "2026-03-01T12:28:34+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.025,
+    "scatter": 0.2231,
+    "worst": 0.524,
+    "exposure_s": 0.001,
+    "lost_share": 0.1611,
+    "darkest_block": 0.4262
+   }
+  },
+  {
+   "azimuth": 345,
+   "height": 40,
+   "state": "thin",
+   "time": "2026-03-01T12:28:47+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.124,
+    "scatter": 0.1677,
+    "worst": 0.4156,
+    "exposure_s": 0.001,
+    "lost_share": 0.1286,
+    "darkest_block": 0.5657
+   }
+  },
+  {
+   "azimuth": 345,
+   "height": 45,
+   "state": "thin",
+   "time": "2026-03-01T12:29:02+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.298,
+    "scatter": 0.0876,
+    "worst": 0.1745,
+    "exposure_s": 0.001,
+    "lost_share": 0.0822,
+    "darkest_block": 0.7263
+   }
+  },
+  {
+   "azimuth": 345,
+   "height": 50,
+   "state": "blocked",
+   "time": "2026-03-01T12:29:18+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.087,
+    "scatter": 0.1668,
+    "worst": 0.546,
+    "exposure_s": 0.001,
+    "lost_share": 0.1457,
+    "darkest_block": 0.414
+   }
+  },
+  {
+   "azimuth": 345,
+   "height": 55,
+   "state": "blocked",
+   "time": "2026-03-01T12:29:35+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.953,
+    "scatter": 0.2094,
+    "worst": 0.9382,
+    "exposure_s": 0.00025,
+    "lost_share": 0.1125,
+    "darkest_block": 0.2614
+   }
+  },
+  {
+   "azimuth": 345,
+   "height": 60,
+   "state": "thin",
+   "time": "2026-03-01T12:29:47+00:00",
+   "numbers": {
+    "camera": "uncertain",
+    "level": 0.972,
+    "scatter": 0.0145,
+    "worst": 0.069,
+    "exposure_s": 0.00025,
+    "lost_share": 0.013,
+    "darkest_block": 0.9356
+   }
+  },
+  {
+   "azimuth": 345,
+   "height": 65,
+   "state": "thin",
+   "time": "2026-03-01T12:30:00+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.232,
+    "scatter": 0.0985,
+    "worst": 0.3095,
+    "exposure_s": 0.001,
+    "lost_share": 0.072,
+    "darkest_block": 0.6673
+   }
+  },
+  {
+   "azimuth": 345,
+   "height": 70,
+   "state": "thin",
+   "time": "2026-03-01T12:30:11+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.342,
+    "scatter": 0.0711,
+    "worst": 0.2612,
+    "exposure_s": 0.001,
+    "lost_share": 0.0585,
+    "darkest_block": 0.6824
+   }
+  },
+  {
+   "azimuth": 345,
+   "height": 75,
+   "state": "not_measured",
+   "time": "2026-03-01T12:30:11+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 345,
+   "height": 80,
+   "state": "not_measured",
+   "time": "2026-03-01T12:30:11+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 345,
+   "height": 85,
+   "state": "not_measured",
+   "time": "2026-03-01T12:30:11+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 355,
+   "height": 85,
+   "state": "not_measured",
+   "time": "2026-03-01T12:30:12+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 355,
+   "height": 80,
+   "state": "not_measured",
+   "time": "2026-03-01T12:30:12+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 355,
+   "height": 75,
+   "state": "not_measured",
+   "time": "2026-03-01T12:30:12+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 355,
+   "height": 70,
+   "state": "not_measured",
+   "time": "2026-03-01T12:30:12+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 355,
+   "height": 65,
+   "state": "not_measured",
+   "time": "2026-03-01T12:30:12+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 355,
+   "height": 60,
+   "state": "not_measured",
+   "time": "2026-03-01T12:30:12+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 355,
+   "height": 55,
+   "state": "clear",
+   "time": "2026-03-01T12:30:32+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 1.379,
+    "scatter": 0.0069,
+    "worst": 0.0159,
+    "exposure_s": 0.001,
+    "lost_share": 0.0043,
+    "darkest_block": 0.985
+   }
+  },
+  {
+   "azimuth": 355,
+   "height": 50,
+   "state": "clear",
+   "time": "2026-03-01T12:30:47+00:00",
+   "numbers": {
+    "camera": "sky",
+    "level": 0.753,
+    "scatter": 0.0064,
+    "worst": 0.0177,
+    "exposure_s": 0.00025,
+    "lost_share": 0.0067,
+    "darkest_block": 0.9741
+   }
+  },
+  {
+   "azimuth": 355,
+   "height": 45,
+   "state": "thin",
+   "time": "2026-03-01T12:31:14+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.976,
+    "scatter": 0.0708,
+    "worst": 0.1179,
+    "exposure_s": 0.00025,
+    "lost_share": 0.054,
+    "darkest_block": 0.8128
+   }
+  },
+  {
+   "azimuth": 355,
+   "height": 40,
+   "state": "thin",
+   "time": "2026-03-01T12:31:37+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.986,
+    "scatter": 0.0403,
+    "worst": 0.0956,
+    "exposure_s": 0.00025,
+    "lost_share": 0.0304,
+    "darkest_block": 0.8048
+   }
+  },
+  {
+   "azimuth": 355,
+   "height": 35,
+   "state": "thin",
+   "time": "2026-03-01T12:31:49+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.946,
+    "scatter": 0.0577,
+    "worst": 0.1484,
+    "exposure_s": 0.00025,
+    "lost_share": 0.0443,
+    "darkest_block": 0.81
+   }
+  },
+  {
+   "azimuth": 355,
+   "height": 30,
+   "state": "blocked",
+   "time": "2026-03-01T12:32:01+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.935,
+    "scatter": 0.2289,
+    "worst": 0.5601,
+    "exposure_s": 0.001,
+    "lost_share": 0.1908,
+    "darkest_block": 0.388
+   }
+  },
+  {
+   "azimuth": 355,
+   "height": 25,
+   "state": "thin",
+   "time": "2026-03-01T12:32:10+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.264,
+    "scatter": 0.046,
+    "worst": 0.1447,
+    "exposure_s": 0.001,
+    "lost_share": 0.0249,
+    "darkest_block": 0.8486
+   }
+  },
+  {
+   "azimuth": 355,
+   "height": 20,
+   "state": "not_measured",
+   "time": "2026-03-01T12:32:10+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 355,
+   "height": 15,
+   "state": "not_measured",
+   "time": "2026-03-01T12:32:10+00:00",
+   "why": "too near the meridian"
+  },
+  {
+   "azimuth": 345,
+   "height": 15,
+   "state": "thin",
+   "time": "2026-03-01T12:32:27+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.076,
+    "scatter": 0.1246,
+    "worst": 0.2961,
+    "exposure_s": 0.001,
+    "lost_share": 0.0794,
+    "darkest_block": 0.6724
+   }
+  },
+  {
+   "azimuth": 345,
+   "height": 20,
+   "state": "thin",
+   "time": "2026-03-01T12:32:36+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 1.009,
+    "scatter": 0.1335,
+    "worst": 0.4477,
+    "exposure_s": 0.001,
+    "lost_share": 0.1102,
+    "darkest_block": 0.5667
+   }
+  },
+  {
+   "azimuth": 335,
+   "height": 20,
+   "state": "blocked",
+   "time": "2026-03-01T12:32:56+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.435,
+    "scatter": 0.2687,
+    "worst": 0.7002,
+    "exposure_s": 0.001,
+    "lost_share": 0.1522,
+    "darkest_block": 0.4779
+   }
+  },
+  {
+   "azimuth": 335,
+   "height": 15,
+   "state": "blocked",
+   "time": "2026-03-01T12:33:06+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.446,
+    "scatter": 0.2326,
+    "worst": 0.5346,
+    "exposure_s": 0.001,
+    "lost_share": 0.2138,
+    "darkest_block": 0.5066
+   }
+  },
+  {
+   "azimuth": 325,
+   "height": 15,
+   "state": "blocked",
+   "time": "2026-03-01T12:33:21+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.439,
+    "scatter": 0.5384,
+    "worst": 1.1371,
+    "exposure_s": 0.001,
+    "lost_share": 0.3024,
+    "darkest_block": 0.1949
+   }
+  },
+  {
+   "azimuth": 325,
+   "height": 20,
+   "state": "blocked",
+   "time": "2026-03-01T12:33:30+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.699,
+    "scatter": 0.164,
+    "worst": 0.3348,
+    "exposure_s": 0.001,
+    "lost_share": 0.1506,
+    "darkest_block": 0.5364
+   }
+  },
+  {
+   "azimuth": 315,
+   "height": 20,
+   "state": "blocked",
+   "time": "2026-03-01T12:33:46+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.107,
+    "scatter": 0.2424,
+    "worst": 0.9539,
+    "exposure_s": 0.001,
+    "lost_share": 0.1807,
+    "darkest_block": 0.6392
+   }
+  },
+  {
+   "azimuth": 315,
+   "height": 15,
+   "state": "blocked",
+   "time": "2026-03-01T12:33:55+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.119,
+    "scatter": 0.3883,
+    "worst": 0.7046,
+    "exposure_s": 0.001,
+    "lost_share": 0.1151,
+    "darkest_block": 0.4413
+   }
+  },
+  {
+   "azimuth": 305,
+   "height": 15,
+   "state": "blocked",
+   "time": "2026-03-01T12:34:09+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.392,
+    "scatter": 0.2561,
+    "worst": 0.5227,
+    "exposure_s": 0.001,
+    "lost_share": 0.209,
+    "darkest_block": 0.4579
+   }
+  },
+  {
+   "azimuth": 305,
+   "height": 20,
+   "state": "blocked",
+   "time": "2026-03-01T12:34:17+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.78,
+    "scatter": 0.2115,
+    "worst": 0.4672,
+    "exposure_s": 0.001,
+    "lost_share": 0.1701,
+    "darkest_block": 0.3541
+   }
+  },
+  {
+   "azimuth": 295,
+   "height": 20,
+   "state": "blocked",
+   "time": "2026-03-01T12:34:29+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.402,
+    "scatter": 0.3416,
+    "worst": 1.1111,
+    "exposure_s": 0.001,
+    "lost_share": 0.2212,
+    "darkest_block": 0.1981
+   }
+  },
+  {
+   "azimuth": 295,
+   "height": 15,
+   "state": "blocked",
+   "time": "2026-03-01T12:34:38+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.322,
+    "scatter": 0.5644,
+    "worst": 1.063,
+    "exposure_s": 0.001,
+    "lost_share": 0.3396,
+    "darkest_block": 0.1942
+   }
+  },
+  {
+   "azimuth": 285,
+   "height": 15,
+   "state": "blocked",
+   "time": "2026-03-01T12:34:51+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.085,
+    "scatter": 0.1444,
+    "worst": 0.6591,
+    "exposure_s": 0.001,
+    "lost_share": 0.1464,
+    "darkest_block": 0.6716
+   }
+  },
+  {
+   "azimuth": 285,
+   "height": 20,
+   "state": "blocked",
+   "time": "2026-03-01T12:34:59+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.323,
+    "scatter": 0.4359,
+    "worst": 1.0611,
+    "exposure_s": 0.001,
+    "lost_share": 0.3179,
+    "darkest_block": 0.2474
+   }
+  },
+  {
+   "azimuth": 275,
+   "height": 20,
+   "state": "blocked",
+   "time": "2026-03-01T12:35:17+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.081,
+    "scatter": 0.882,
+    "worst": 2.0506,
+    "exposure_s": 0.001,
+    "lost_share": 0.4512,
+    "darkest_block": 0.0727
+   },
+   "doubtful": true
+  },
+  {
+   "azimuth": 275,
+   "height": 15,
+   "state": "blocked",
+   "time": "2026-03-01T12:35:25+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.06,
+    "scatter": 0.095,
+    "worst": 0.2369,
+    "exposure_s": 0.001,
+    "lost_share": 0.0798,
+    "darkest_block": 0.7273
+   }
+  },
+  {
+   "azimuth": 265,
+   "height": 15,
+   "state": "blocked",
+   "time": "2026-03-01T12:35:38+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.036,
+    "scatter": 0.1758,
+    "worst": 0.3545,
+    "exposure_s": 0.001,
+    "lost_share": 0.1338,
+    "darkest_block": 0.4641
+   }
+  },
+  {
+   "azimuth": 265,
+   "height": 20,
+   "state": "blocked",
+   "time": "2026-03-01T12:35:51+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.036,
+    "scatter": 0.5798,
+    "worst": 2.1354,
+    "exposure_s": 0.001,
+    "lost_share": 0.3938,
+    "darkest_block": 0.1619
+   },
+   "doubtful": true
+  },
+  {
+   "azimuth": 255,
+   "height": 20,
+   "state": "blocked",
+   "time": "2026-03-01T12:36:08+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.031,
+    "scatter": 0.3945,
+    "worst": 0.8498,
+    "exposure_s": 0.001,
+    "lost_share": 0.2737,
+    "darkest_block": 0.437
+   },
+   "doubtful": true
+  },
+  {
+   "azimuth": 255,
+   "height": 15,
+   "state": "blocked",
+   "time": "2026-03-01T12:36:17+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.029,
+    "scatter": 0.2424,
+    "worst": 0.5997,
+    "exposure_s": 0.001,
+    "lost_share": 0.1394,
+    "darkest_block": 0.4917
+   },
+   "doubtful": true
+  },
+  {
+   "azimuth": 245,
+   "height": 15,
+   "state": "blocked",
+   "time": "2026-03-01T12:36:31+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.064,
+    "scatter": 0.114,
+    "worst": 0.3906,
+    "exposure_s": 0.001,
+    "lost_share": 0.0939,
+    "darkest_block": 0.5777
+   }
+  },
+  {
+   "azimuth": 245,
+   "height": 20,
+   "state": "blocked",
+   "time": "2026-03-01T12:36:50+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.043,
+    "scatter": 0.2914,
+    "worst": 1.2436,
+    "exposure_s": 0.001,
+    "lost_share": 0.3051,
+    "darkest_block": 0.3479
+   },
+   "doubtful": true
+  },
+  {
+   "azimuth": 235,
+   "height": 20,
+   "state": "blocked",
+   "time": "2026-03-01T12:37:08+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.116,
+    "scatter": 0.3637,
+    "worst": 0.9823,
+    "exposure_s": 0.001,
+    "lost_share": 0.3007,
+    "darkest_block": 0.4584
+   },
+   "doubtful": true
+  },
+  {
+   "azimuth": 235,
+   "height": 15,
+   "state": "blocked",
+   "time": "2026-03-01T12:37:19+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.105,
+    "scatter": 0.3099,
+    "worst": 0.8695,
+    "exposure_s": 0.001,
+    "lost_share": 0.1853,
+    "darkest_block": 0.4519
+   },
+   "doubtful": true
+  },
+  {
+   "azimuth": 225,
+   "height": 15,
+   "state": "thin",
+   "time": "2026-03-01T12:37:32+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.988,
+    "scatter": 0.0942,
+    "worst": 0.3921,
+    "exposure_s": 0.001,
+    "lost_share": 0.0571,
+    "darkest_block": 0.6576
+   }
+  },
+  {
+   "azimuth": 225,
+   "height": 20,
+   "state": "thin",
+   "time": "2026-03-01T12:37:41+00:00",
+   "numbers": {
+    "camera": "uncertain",
+    "level": 0.966,
+    "scatter": 0.0129,
+    "worst": 0.0775,
+    "exposure_s": 0.001,
+    "lost_share": 0.0091,
+    "darkest_block": 0.8974
+   }
+  },
+  {
+   "azimuth": 215,
+   "height": 20,
+   "state": "blocked",
+   "time": "2026-03-01T12:37:56+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.55,
+    "scatter": 0.4862,
+    "worst": 0.8214,
+    "exposure_s": 0.001,
+    "lost_share": 0.3002,
+    "darkest_block": 0.2738
+   }
+  },
+  {
+   "azimuth": 215,
+   "height": 15,
+   "state": "blocked",
+   "time": "2026-03-01T12:38:05+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.71,
+    "scatter": 0.179,
+    "worst": 0.6642,
+    "exposure_s": 0.001,
+    "lost_share": 0.1362,
+    "darkest_block": 0.3891
+   }
+  },
+  {
+   "azimuth": 205,
+   "height": 15,
+   "state": "thin",
+   "time": "2026-03-01T12:38:19+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.823,
+    "scatter": 0.0427,
+    "worst": 0.1614,
+    "exposure_s": 0.001,
+    "lost_share": 0.0169,
+    "darkest_block": 0.832
+   }
+  },
+  {
+   "azimuth": 205,
+   "height": 20,
+   "state": "blocked",
+   "time": "2026-03-01T12:38:28+00:00",
+   "numbers": {
+    "camera": "blocked",
+    "level": 0.5,
+    "scatter": 0.3776,
+    "worst": 0.8426,
+    "exposure_s": 0.001,
+    "lost_share": 0.2628,
+    "darkest_block": 0.2988
+   }
+  },
+  {
+   "azimuth": 195,
+   "height": 20,
+   "state": "not_measured",
+   "time": "2026-03-01T12:38:28+00:00",
+   "why": "near the Sun"
+  },
+  {
+   "azimuth": 195,
+   "height": 15,
+   "state": "not_measured",
+   "time": "2026-03-01T12:38:28+00:00",
+   "why": "near the Sun"
+  }
+ ]
+}

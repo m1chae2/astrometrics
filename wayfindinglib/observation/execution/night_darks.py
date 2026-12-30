@@ -65,7 +65,6 @@ __all__ = [
     "describe_darks",
     "end_unattended",
     "expected_level",
-    "finish_darks_here",
     "held_darks",
     "is_waiting",
     "newest_dark",
@@ -219,7 +218,8 @@ def outcome(context: ControlContext, transport: DBusTransport, *, ekos_is_gone: 
     if ekos_is_gone:
         return "missed"
     # While Ekos holds its devices, its closing may still come to the wait.
-    # It does so within seconds; one that failed can leave them connected.
+    # It does so within seconds. Ekos keeps them after a closing as well
+    # (`standing_options`), so time decides then.
     ekos = ("org.kde.kstars", "/KStars/Ekos", "org.freedesktop.DBus.Properties", "Get", "ss")
     status = transport.run([Call(*ekos, ("org.kde.kstars.Ekos", "indiStatus"))])[0]
     if status.ok and status.value != _CONNECTED:
@@ -543,23 +543,6 @@ def darks_of(context: ControlContext, transport: DBusTransport, night: NightRead
     return held
 
 
-def finish_darks_here(context: ControlContext, transport: DBusTransport, mark: str = TAKEN_MARK) -> None:
-    """End a night that the app held for darks itself: disconnect the devices.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the folder of the dark files.
-    transport : `DBusTransport`
-        Reaches the telescope computer.
-    mark : `str`, optional
-        How the wait ended: taken, or given up.
-    """
-    close_marker(transport, darks_folder(context), mark)
-    transport.run([ask(EKOS, "stop")])
-    context.night_session.active = False
-
-
 def end_unattended(context: ControlContext, transport: DBusTransport, *, ekos_is_gone: bool = False) -> bool:
     """End the wait for darks that nobody waits for any more.
 
@@ -608,7 +591,10 @@ def describe_darks(
     # before the darks, so only the saved darks show that they are taken.
     is_taken = status == "Complete" and are_saved(transport, held)
     if held.here and is_taken:
-        finish_darks_here(context, transport)
+        # No closing of Ekos follows, so only the wait ends. The devices stay
+        # connected and Ekos stays open, as after every session.
+        close_marker(transport, darks_folder(context), TAKEN_MARK)
+        context.night_session.active = False
         return state_of(context, "done")
     if is_taken:
         # The script ends by itself, and the other closing tasks follow.

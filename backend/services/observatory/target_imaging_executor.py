@@ -42,6 +42,7 @@ from backend.services.observatory.session_rules import (
     session_phase,
     step_label,
     wait_label,
+    waits_for_guiding,
 )
 from wayfindinglib import Wayfinder
 
@@ -958,6 +959,9 @@ class TargetImagingExecutor:
             self._is_paused = state.state == "paused"
         message = self._message or self._library.ended_reason or state.message
         label = step_label(state.step, (telescope or {}).get("guiding_state"), is_parking=self._is_parking)
+        is_held = not self._is_parking and waits_for_guiding(state.step, telescope or {})
+        if is_held:
+            label = "Waiting for guiding"
         if label is not None and state.step == "waiting":
             label = wait_label(label, observations, state.target_id)
         self._step_label = label
@@ -967,6 +971,7 @@ class TargetImagingExecutor:
                 "message": message or None,
                 "since": state.since or self._since,
                 "step_label": label,
+                "step_is_held": is_held,
                 "can": session_actions(
                     state.state,
                     is_going=is_going,

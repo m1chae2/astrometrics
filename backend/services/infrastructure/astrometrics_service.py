@@ -209,6 +209,10 @@ class AstrometricsService:
         """
         self._broadcast_event("job:ended", job)
 
+    def announce_skyline_map_changed(self) -> None:
+        """Tell every app that the map of the open sky changed."""
+        self._broadcast_event("skyline:map_changed", {})
+
     def broadcast_library_changed(self, domain: str, reason: str) -> None:
         """Tell every app window that library data changed.
 

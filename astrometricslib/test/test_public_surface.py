@@ -337,7 +337,7 @@ SUB_API_MEMBERS = {
     "processing.enhancement": {"run"},
     "processing.astrometry": {"run", "solve"},
     "processing.photometry": {"run"},
-    "processing.spectroscopy": {"run"},
+    "processing.spectroscopy": {"check_frame", "run"},
     "processing.asteroids": {"run"},
     "calibration": {
         "frames",

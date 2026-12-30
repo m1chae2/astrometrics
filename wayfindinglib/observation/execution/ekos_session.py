@@ -68,7 +68,6 @@ from wayfindinglib.observation.execution.night_counts import (
 from wayfindinglib.observation.execution.night_darks import (
     darks_are_running,
     darks_of,
-    finish_darks_here,
 )
 from wayfindinglib.observation.execution.night_reading import (
     ALIGN,
@@ -593,10 +592,11 @@ def _go_no_further(context: ControlContext, stops: int) -> None:
         raise _StoppedError
 
 
-def _take_back(context: ControlContext, transport: DBusTransport, was_connected: bool) -> None:
+def _take_back(context: ControlContext, transport: DBusTransport) -> None:
     """Do the Stop again, now that all that was sent is there to be ended.
 
-    The Stop that came meanwhile may have found nothing to end yet.
+    The Stop that came meanwhile may have found nothing to end yet. Devices
+    that the Start connected stay connected, and Ekos stays open.
 
     Parameters
     ----------
@@ -604,8 +604,6 @@ def _take_back(context: ControlContext, transport: DBusTransport, was_connected:
         Supplies the policy and what the Stop asked for.
     transport : `DBusTransport`
         Reaches the telescope computer.
-    was_connected : `bool`
-        Whether Ekos was connected before the Start.
     """
     try:
         stop_night(context, park=context.night_session.stop_parks)
@@ -615,9 +613,6 @@ def _take_back(context: ControlContext, transport: DBusTransport, was_connected:
             folder = night_darks.darks_folder(context)
             if night_darks.is_waiting(transport, folder):
                 transport.write_files({f"{folder}/{dark_files.WAITING_NAME}": night_darks.RELEASED_MARK})
-            if not was_connected:
-                # A failure leaves the devices connected, which moves nothing.
-                transport.run([ask(EKOS, "stop")])
 
 
 def _fetch_darks(context: ControlContext) -> None:
@@ -948,14 +943,13 @@ def open_and_connect(context: ControlContext, transport: DBusTransport, night: N
 def _connect_for_night(context: ControlContext, transport: DBusTransport, night: NightReading) -> bool:
     """Open Ekos and connect its devices before the plan is worked out.
 
-    The shutdown of a finished night disconnects them, and the filter wheel
-    cannot be read then.
+    The filter wheel cannot be read while they are disconnected, as after
+    KStars was started again.
 
     Returns
     -------
     go_on : `bool`
-        `False` when Stop came meanwhile; the devices are then left as they
-        were.
+        `False` when Stop came meanwhile. The devices stay connected then.
 
     Notes
     -----
@@ -972,7 +966,6 @@ def _connect_for_night(context: ControlContext, transport: DBusTransport, night:
         _open_ekos(transport, night)
         _connect(context, transport)
         if memory.ends != ends:
-            _send(transport, [ask(EKOS, "stop")])
             return False
     finally:
         memory.connecting = False
@@ -1144,15 +1137,16 @@ def _release_wait(transport: DBusTransport, night: NightReading) -> None:
 
 
 def _release_darks(context: ControlContext, transport: DBusTransport) -> None:
-    """Stop taking darks and let the night close as usual."""
-    held = night_darks.held_darks(context, transport)
+    """Stop taking darks and let the night close as usual.
+
+    With no closing of Ekos behind the darks, nothing more is sent: the
+    devices stay connected and Ekos stays open.
+    """
     transport.run([ask(CAPTURE, "abort", "s", "")])
     folder = night_darks.darks_folder(context)
     night_darks.close_marker(transport, folder, night_darks.SKIPPED_MARK)
     context.night_session.darks_message = None
     context.night_session.active = False
-    if held is not None and held.here:
-        finish_darks_here(context, transport, night_darks.SKIPPED_MARK)
 
 
 def _go_on(
@@ -1197,7 +1191,7 @@ def _go_on(
         # A step that fails after a Stop failed because of it.
         if context.night_session.stops == stops:
             raise
-        _take_back(context, transport, was_connected=True)
+        _take_back(context, transport)
         reason, outcome = _STOPPED_START, "skipped"
     subject = getattr(plan, "target_id", None) or f"Night of {plan.night}"
     with registered_job(job_type=schedule_run.JOB_TYPE, target_id=subject) as job:
@@ -1413,9 +1407,6 @@ def run_night(
         )
         if not has_lights and not _targets(context, state)[3]:
             raise ConflictError(run.nothing_in_time())
-    was_connected = bool(
-        night.ready and transport.run([read_property(EKOS, "indiStatus")])[0].value == _CONNECTED
-    )
     subject = getattr(plan, "target_id", None) or f"Night of {plan.night}"
     with registered_job(job_type=schedule_run.JOB_TYPE, target_id=subject) as job:
         reason, notes, outcome = ACCEPTED, [], "ran"
@@ -1465,7 +1456,7 @@ def run_night(
             # A step that fails after a Stop failed because of it.
             if context.night_session.stops == stops:
                 raise
-            _take_back(context, transport, was_connected)
+            _take_back(context, transport)
             reason, outcome, notes = _STOPPED_START, "skipped", []
         job.mark("completed", 100, progress_total=100, message=reason)
     result = run.result(schedule_run._summary(context.astrometrics, job.job_id, subject), reason)
@@ -1670,7 +1661,7 @@ def _darks_after_skip(context: ControlContext, transport: DBusTransport, send_id
         may_go()
     except (_StoppedError, AstrometricsError, OSError, ValueError) as error:
         if context.night_session.stops != stops:
-            _take_back(context, transport, was_connected=True)
+            _take_back(context, transport)
             return
         logger.warning("The night could not go on to its darks: %s", error)
         stop_night(context, park=True)
@@ -1775,7 +1766,7 @@ def skip_target(context: ControlContext) -> None:
             context.night_session.ending = False
     except (_StoppedError, AstrometricsError, OSError, ValueError) as error:
         if context.night_session.stops != stops:
-            _take_back(context, transport, was_connected=True)
+            _take_back(context, transport)
             return
         logger.warning("The night could not go on after a skip: %s", error)
         stop_night(context, park=True)

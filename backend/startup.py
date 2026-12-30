@@ -110,6 +110,12 @@ def publish_running_jobs() -> None:
         container.job_watch.look()
 
 
+def publish_skyline_map() -> None:
+    """Tell the apps when the skyline scan's map changed."""
+    if container.initialized and container.skyline_map_service is not None:
+        container.skyline_map_service.look()
+
+
 def _log_session_failure(read: asyncio.Task) -> None:
     """Log a read of the observing session that failed.
 
@@ -153,6 +159,10 @@ async def periodic_telemetry_loop(on_library_claimed: Callable[[], None] | None 
                 await asyncio.to_thread(publish_running_jobs)
         except Exception:
             logger.exception("Error while reading the running jobs")
+        try:
+            await asyncio.to_thread(publish_skyline_map)
+        except Exception:
+            logger.exception("Error while looking at the skyline map")
         try:
             telescope_service = container.telescope_service if container.initialized else None
             if (

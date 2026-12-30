@@ -195,9 +195,9 @@ def test_ekos_centers_and_each_try_is_a_row(tool: AlignTool) -> None:
     assert ra == pytest.approx(-900, abs=2)
     assert total == pytest.approx(948, abs=3)
     assert tool.rows()[1] == ("aligned", 3, -4, 5)
-    # Ekos keeps its settings, and saves what it cannot solve.
+    # Ekos keeps its settings. Only the two that the app always wants change.
     changed = [line for line in tool.rig.ekos.log if line.startswith("set ")]
-    assert changed == ["set SaveFailedAlignImages=true"]
+    assert changed == ["set SaveFailedAlignImages=true", "set StopEkosAfterShutdown=false"]
 
 
 def test_ekos_decides_what_is_near_enough(tool: AlignTool) -> None:

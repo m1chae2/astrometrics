@@ -7,6 +7,7 @@ and keeps nothing, so every rule can be tested on its own. The service that
 feeds it is `backend.services.observatory.target_imaging_executor`.
 """
 
+import math
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -39,6 +40,11 @@ _STEP_LABELS = {
     "dithering": "Dithering",
     "parking": "Parking",
 }
+
+
+PICTURE_HOLD_ARCSEC = 5.0
+"""How far off the guide star may be before Ekos holds the pictures: Ekos'
+own setting ("Abort if Guiding Deviation"), as it stood on 2026-12-29."""
 
 
 class SessionExposure(BaseModel):
@@ -84,6 +90,9 @@ class SessionState(BaseModel):
     says why, until the next Start."""
     step_label: str | None = Field(default=None)
     """The words every app shows for what the telescope does, or `None`."""
+    step_is_held: bool = Field(default=False)
+    """Whether the session waits for something that went wrong, so the words
+    are shown as a warning."""
     since: str = ""
     """When `state` last changed, as an ISO 8601 time in UTC."""
     can: SessionActions = Field(default_factory=SessionActions)
@@ -238,6 +247,7 @@ _LOCKED_LIBRARY_PATHS = frozenset({
     "observatory.guiding.start",
     "observatory.guiding.stop",
     "observatory.guiding.capture",
+    "observatory.guiding.measure_brightness",
     "observatory.equipment.set_device_property",
 })
 """The same for the library calls a script makes with ``library:call`` on
@@ -347,6 +357,34 @@ def wait_label(label: str, observations: list, target_id: str | None) -> str:
             # As the cards write a time, such as 10:07 PM.
             return f"{label} until {until.hour % 12 or 12}:{until:%M %p}"
     return label
+
+
+def waits_for_guiding(step: str | None, telescope: dict[str, Any]) -> bool:
+    """Say whether the pictures wait until the guide star is back in place.
+
+    Ekos stops a picture when the star is too far off, and starts none until
+    it is back. The session is still "imaging" then, with an idle camera.
+
+    Parameters
+    ----------
+    step : `str` or `None`
+        The session's step.
+    telescope : `dict` [`str`, `~typing.Any`]
+        The telescope status.
+
+    Returns
+    -------
+    waits : `bool`
+        `False` when guiding was not read.
+    """
+    if step != "imaging" or not str(telescope.get("camera_status") or "").startswith("Idle"):
+        return False
+    if telescope.get("guiding_state") == "lost":
+        return True
+    history = telescope.get("guiding_history") or []
+    if not history:
+        return False
+    return math.hypot(history[-1].get("dra") or 0.0, history[-1].get("ddec") or 0.0) > PICTURE_HOLD_ARCSEC
 
 
 def step_label(step: str | None, guiding_state: str | None, *, is_parking: bool) -> str | None:

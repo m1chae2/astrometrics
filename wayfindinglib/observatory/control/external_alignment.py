@@ -192,7 +192,12 @@ def read_polar_alignment(context: ControlContext) -> PolarAlignmentStatus:
         if live.get("status") != "idle":
             return PolarAlignmentStatus.model_validate(live)
     try:
-        logs = context.records.get_polar_alignments(limit=1)
+        # A run stored without its error is no measurement.
+        logs = [
+            row
+            for row in context.records.get_polar_alignments(limit=10)
+            if row.get("total_error_arcsec") is not None
+        ]
     except StorageError as error:
         logger.debug("Error fetching polar alignment fallback: %s", error)
         logs = []

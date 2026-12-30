@@ -139,6 +139,14 @@ fun timeLeft(seconds: Int, words: Words): String = words.text(
     if (seconds < SECONDS_PER_MINUTE) words.text(R.string.under_a_minute) else spanOfTime(seconds, words),
 )
 
+/**
+ * How long a target takes: "3 min" before its first picture, and "3 min left" from then on.
+ *
+ * @param isCurrent True for the target of the running session.
+ */
+fun targetTime(seconds: Int, taken: Int, isCurrent: Boolean, words: Words): String =
+    if (isCurrent || taken > 0) timeLeft(seconds, words) else spanOfTime(seconds, words)
+
 /** How long the night still takes. The desktop may not tell, and then the moves are not in it. */
 fun secondsLeft(plan: NightPlan): Int = plan.session?.nightSecondsLeft ?: plan.observations.filter { it.isAwaited }.sumOf { it.secondsLeft ?: 0 }
 

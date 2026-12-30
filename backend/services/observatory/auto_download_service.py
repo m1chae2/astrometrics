@@ -27,13 +27,15 @@ from wayfindinglib.logs import FrameEndDetector
 logger = logging.getLogger(__name__)
 
 # Seconds to wait after a frame ends before syncing. Ekos writes the FITS
-# file to disk a moment after the camera download finishes. A design estimate.
-FILE_WRITE_DELAY_SECONDS = 5.0
+# file to disk in the same second as the camera download finishes (seen on
+# 2026-12-29). A design estimate.
+FILE_WRITE_DELAY_SECONDS = 2.0
 
-# Fewest seconds between two automatic sync starts for one target. Autofocus
-# takes many short frames in a row, and one sync after the burst is enough.
+# Fewest seconds between two automatic sync starts for one target. Focus and
+# alignment frames start one too, which finds nothing and takes a third of a
+# second. A longer wait would then hold back the first picture of a target.
 # A design estimate.
-MINIMUM_INTERVAL_SECONDS = 30.0
+MINIMUM_INTERVAL_SECONDS = 5.0
 
 # Fewest seconds between two guide log sync starts. The logs grow all night,
 # so a copy every few minutes keeps the past-night view close to current
@@ -48,7 +50,7 @@ GUIDE_LOG_MINIMUM_INTERVAL_SECONDS = 300.0
 IDLE_FINAL_LOG_SYNC_SECONDS = 600.0
 
 # Seconds to wait before trying again when a sync of the target still runs.
-BUSY_RECHECK_SECONDS = 5.0
+BUSY_RECHECK_SECONDS = 2.0
 
 
 class TimerLike(Protocol):

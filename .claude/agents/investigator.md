@@ -13,6 +13,7 @@ tools:
   - mcp__astrometricslib-core__jobs_get_log
   - mcp__astrometricslib-core__jobs_query
   - mcp__astrometricslib-core__processing_astrometry_solve
+  - mcp__astrometricslib-core__processing_spectroscopy_check_frame
   - mcp__astrometricslib-core__processing_stacking_compare
   - mcp__astrometricslib-core__star_get
   - mcp__astrometricslib-core__star_query

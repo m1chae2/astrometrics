@@ -81,7 +81,7 @@ def test_validate_rejects_shadowed_safety() -> None:
         )
     )
     with pytest.raises(DelegationPolicyValidationError, match="OBSERVATORY_SAFETY"):
-        validate_delegation_policy(policy, has_guider_calibration=True, has_focus_model=True)
+        validate_delegation_policy(policy)
 
 
 def test_validate_rejects_capture_orchestration_without_dependencies_authoritative() -> None:
@@ -92,7 +92,7 @@ def test_validate_rejects_capture_orchestration_without_dependencies_authoritati
         )
     )
     with pytest.raises(DelegationPolicyValidationError, match="CAPTURE_ORCHESTRATION"):
-        validate_delegation_policy(policy, has_guider_calibration=True, has_focus_model=True)
+        validate_delegation_policy(policy)
 
 
 def test_validate_accepts_capture_orchestration_when_dependencies_authoritative() -> None:
@@ -109,25 +109,15 @@ def test_validate_accepts_capture_orchestration_when_dependencies_authoritative(
             capability=ObservatoryCapability.CAPTURE_ORCHESTRATION, state=DelegationState.AUTHORITATIVE
         ),
     )
-    validate_delegation_policy(policy, has_guider_calibration=True, has_focus_model=True)  # does not raise
+    validate_delegation_policy(policy)  # does not raise
 
 
-def test_validate_rejects_autoguiding_without_calibration() -> None:
-    """Verify AUTOGUIDING needs a GuiderCalibration to leave DELEGATED."""
-    policy = _policy(
-        CapabilityDelegation(capability=ObservatoryCapability.AUTOGUIDING, state=DelegationState.SHADOWED)
+@pytest.mark.parametrize("capability", [ObservatoryCapability.AUTOGUIDING, ObservatoryCapability.AUTOFOCUS])
+def test_validate_asks_for_no_saved_calibration(capability: ObservatoryCapability) -> None:
+    """Ekos and PHD2 keep the calibrations, so the app needs none saved."""
+    validate_delegation_policy(
+        _policy(CapabilityDelegation(capability=capability, state=DelegationState.SHADOWED))
     )
-    with pytest.raises(DelegationPolicyValidationError, match="AUTOGUIDING"):
-        validate_delegation_policy(policy, has_guider_calibration=False, has_focus_model=True)
-
-
-def test_validate_rejects_autofocus_without_focus_model() -> None:
-    """Verify AUTOFOCUS cannot leave DELEGATED without a FocusModel."""
-    policy = _policy(
-        CapabilityDelegation(capability=ObservatoryCapability.AUTOFOCUS, state=DelegationState.SHADOWED)
-    )
-    with pytest.raises(DelegationPolicyValidationError, match="AUTOFOCUS"):
-        validate_delegation_policy(policy, has_guider_calibration=True, has_focus_model=False)
 
 
 def test_promote_rejects_authoritative_without_prior_shadow() -> None:
@@ -138,16 +128,13 @@ def test_promote_rejects_authoritative_without_prior_shadow() -> None:
             policy,
             ObservatoryCapability.AUTOGUIDING,
             DelegationState.AUTHORITATIVE,
-            has_guider_calibration=True,
         )
 
 
 def test_promote_allows_delegated_to_shadowed() -> None:
     """Verify DELEGATED -> SHADOWED is always allowed for a correction."""
     policy = _policy()
-    promoted = promote_capability(
-        policy, ObservatoryCapability.AUTOGUIDING, DelegationState.SHADOWED, has_guider_calibration=True
-    )
+    promoted = promote_capability(policy, ObservatoryCapability.AUTOGUIDING, DelegationState.SHADOWED)
     assert promoted.is_shadowed(ObservatoryCapability.AUTOGUIDING) is True
 
 
@@ -156,9 +143,7 @@ def test_promote_allows_shadowed_to_authoritative() -> None:
     policy = _policy(
         CapabilityDelegation(capability=ObservatoryCapability.AUTOGUIDING, state=DelegationState.SHADOWED)
     )
-    promoted = promote_capability(
-        policy, ObservatoryCapability.AUTOGUIDING, DelegationState.AUTHORITATIVE, has_guider_calibration=True
-    )
+    promoted = promote_capability(policy, ObservatoryCapability.AUTOGUIDING, DelegationState.AUTHORITATIVE)
     assert promoted.is_authoritative(ObservatoryCapability.AUTOGUIDING) is True
 
 
@@ -176,9 +161,7 @@ def test_promote_preserves_other_capabilities_unchanged() -> None:
             capability=ObservatoryCapability.MOUNT_CONTROL, state=DelegationState.AUTHORITATIVE
         )
     )
-    promoted = promote_capability(
-        policy, ObservatoryCapability.AUTOGUIDING, DelegationState.SHADOWED, has_guider_calibration=True
-    )
+    promoted = promote_capability(policy, ObservatoryCapability.AUTOGUIDING, DelegationState.SHADOWED)
     assert promoted.is_authoritative(ObservatoryCapability.MOUNT_CONTROL) is True
     assert promoted.is_shadowed(ObservatoryCapability.AUTOGUIDING) is True
 
@@ -186,11 +169,10 @@ def test_promote_preserves_other_capabilities_unchanged() -> None:
 def test_promote_rejects_when_resulting_policy_violates_snapshot_rule() -> None:
     """Verify promote_capability re-validates the resulting policy.
 
-    Promoting AUTOGUIDING to SHADOWED without a calibration should fail
-    even though the shadow-precedence check itself would pass.
+    Capture needs no shadowing of its own, but it cannot be promoted while
+    the corrections it depends on are not commanded by the app.
     """
-    policy = _policy()
-    with pytest.raises(DelegationPolicyValidationError, match="AUTOGUIDING"):
+    with pytest.raises(DelegationPolicyValidationError, match="CAPTURE_ORCHESTRATION"):
         promote_capability(
-            policy, ObservatoryCapability.AUTOGUIDING, DelegationState.SHADOWED, has_guider_calibration=False
+            _policy(), ObservatoryCapability.CAPTURE_ORCHESTRATION, DelegationState.AUTHORITATIVE
         )

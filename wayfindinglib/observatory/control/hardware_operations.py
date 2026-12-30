@@ -65,11 +65,16 @@ from wayfindinglib.shared.frame_sharing import normalize_filter
 
 if TYPE_CHECKING:
     from astrometricslib import StellarObject, Target
+    from wayfindinglib.drivers.interfaces.camera_driver import CameraPicture
     from wayfindinglib.models.equipment_and_site.enclosure import EnclosureState
     from wayfindinglib.models.policy.safety import SafetyAssessment, SensorReadings
     from wayfindinglib.observatory.control.context import ControlContext
 
 logger = logging.getLogger(__name__)
+
+_LAST_GUIDE_PULSE_SECONDS = 3.0
+"""Wait after guiding stops, before a park. PHD2's longest pulse is 2.5 s by
+default."""
 
 PULSE_DIRECTIONS = {
     "north": "N",
@@ -603,14 +608,46 @@ def sync_mount(context: ControlContext, position: SkyPosition) -> None:
     _require_accepted(_run_sync(context.mount_driver.sync(*_mount_frame_position(position))), "sync")
 
 
+def _stop_guiding_for_park(context: ControlContext) -> None:
+    """Stop PHD2 and let its last pulse end, so that it cannot spoil a park.
+
+    A guide pulse that reaches the mount during a park can end the move of
+    one axis, and the mount still calls itself parked. On 2026-12-29 that
+    left the declination axis 29 degrees from home.
+
+    When another program is in charge of the guiding, its guide loop is not
+    the app's to stop. A guider that does not answer never holds up a park.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the policy and the guiding driver.
+    """
+    from wayfindinglib.drivers.phd2.guiding_driver import Phd2GuidingDriver
+
+    if not context.delegation_policy().is_authoritative(ObservatoryCapability.AUTOGUIDING):
+        return
+    driver = context.guiding_driver if context.has_guiding_driver else None
+    if not isinstance(driver, Phd2GuidingDriver):
+        return
+    try:
+        # "" says that PHD2 answers and does not guide.
+        was_guiding = driver.guiding_state() != ""
+        if driver.stop_guiding() and was_guiding:
+            time.sleep(_LAST_GUIDE_PULSE_SECONDS)
+    except (AstrometricsError, OSError) as error:
+        logger.warning("PHD2 did not stop guiding before the park: %s", error)
+
+
 @keeps_request_time
 def park(context: ControlContext) -> None:
     """Park the mount. Requires `MOUNT_CONTROL` to be `AUTHORITATIVE`.
 
     If this app has a capture run going, it is stopped and its exposure
-    aborted first (see `stop_own_capture`). It returns once the mount has
-    taken the park. `park_watch` follows it from there, and parks again when
-    it fails on the way.
+    aborted first (see `stop_own_capture`). Guiding is stopped as well (see
+    `_stop_guiding_for_park`). It returns once the mount has taken the park.
+    `park_watch` follows it from there, and parks again when it fails on the
+    way.
 
     Parameters
     ----------
@@ -623,6 +660,7 @@ def park(context: ControlContext) -> None:
     """
     require_authoritative(context, ObservatoryCapability.MOUNT_CONTROL)
     stop_own_capture(context)
+    _stop_guiding_for_park(context)
     context.motion_stop.set(by_park=True)
     context.mount_commands += 1
     _require_accepted(_run_sync(context.mount_driver.park()), "park")
@@ -1089,6 +1127,36 @@ def capture_guide_frame(context: ControlContext, exposure_s: float, gain: float 
     Raises `HardwareError` if the guide camera does not start the exposure.
     """
     _require_accepted(guide_expose(context, exposure_s, gain=gain), "guide exposure")
+
+
+def capture_guide_picture(
+    context: ControlContext, exposure_s: float, gain: float | None, timeout_s: float
+) -> CameraPicture:
+    """Take one guide camera picture and bring it here (`AUTOGUIDING`).
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the guide camera driver and the policy.
+    exposure_s : `float`
+        Exposure length in seconds.
+    gain : `float` or `None`
+        Gain for this picture only. `None` keeps the camera's own.
+    timeout_s : `float`
+        The longest wait for the picture.
+
+    Returns
+    -------
+    picture : `CameraPicture`
+        The picture, in memory.
+
+    Notes
+    -----
+    Raises `HardwareError` if the camera cannot be used or no picture
+    arrives, and `ConflictError` if it is in use.
+    """
+    require_authoritative(context, ObservatoryCapability.AUTOGUIDING)
+    return _run_sync(context.guide_camera_driver.capture_picture(exposure_s, gain, timeout_s))
 
 
 def guide_image(context: ControlContext) -> Any:

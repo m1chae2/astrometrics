@@ -153,15 +153,14 @@ def test_control_mode_lets_a_slew_through_and_monitor_mode_refuses_it(wayfinder:
     assert wayfinder.recording.commands_sent() == ["mount.slew"]
 
 
-def test_simulator_takes_command_from_the_real_starting_policy(wayfinder: Wayfinder) -> None:
-    """From the user's real policy, the mount and plate solving are taken.
+def test_the_app_can_take_every_command_from_the_real_starting_policy(wayfinder: Wayfinder) -> None:
+    """From the user's real policy, everything can be taken.
 
     The real policy holds one row: ``MOUNT_CONTROL`` ``DELEGATED``, every
     other capability at its default. After ``set_mode("shadow")`` the rules'
-    shadow step is done, so the mount, safety and plate solving become
-    `AUTHORITATIVE` and a slew goes through. Autoguiding and autofocus stay
-    off because the rules need a guider calibration and a focus model, and
-    capture stays off because it depends on both.
+    shadow step is done, so every capability becomes `AUTHORITATIVE` and a
+    slew goes through. The library holds no guider calibration and no focus
+    model, like the real one: Ekos and PHD2 keep theirs.
     """
     real_policy = DelegationPolicy(
         id="default",
@@ -173,14 +172,11 @@ def test_simulator_takes_command_from_the_real_starting_policy(wayfinder: Wayfin
     )
     wayfinder.observatory._context.butler.put(real_policy, "delegation_policy", {"id": "default"})
 
-    shadowed = wayfinder.observatory.safety.set_mode("shadow", reason="simulator")
+    wayfinder.observatory.safety.set_mode("shadow", reason="simulator")
     outcome = wayfinder.observatory.safety.set_mode("control", reason="simulator")
 
-    allowed = {capability.value for capability in outcome.applied}
-    assert {"OBSERVATORY_SAFETY", "MOUNT_CONTROL", "PLATE_SOLVE_ALIGNMENT"} <= allowed
-    assert "GuiderCalibration" in shadowed.rejected["AUTOGUIDING"]
-    assert "FocusModel" in shadowed.rejected["AUTOFOCUS"]
-    assert {"AUTOGUIDING", "AUTOFOCUS", "CAPTURE_ORCHESTRATION"} == set(outcome.rejected)
+    assert set(outcome.applied) == set(ObservatoryCapability)
+    assert outcome.rejected == {}
     from astrometricslib import SkyPosition
 
     wayfinder.observatory.mount.slew(SkyPosition(ra_deg=10.0, dec_deg=20.0))

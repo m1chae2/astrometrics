@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 from astropy.io import fits
 from PIL import Image
+from pydantic import BaseModel
 
 from astrometricslib import Camera, JobSummary, ObservatoryConfiguration, Telescope, Visualization
 from astrometricslib.arguments import Page
@@ -202,6 +203,26 @@ def test_star_query_lists_a_page_of_stars_for_an_ai_client(registry: ToolRegistr
     assert "uses 50 when it is left out" in schema["properties"]["limit"]["description"]
     content = asyncio.run(registry.execute("star_query", {"limit": 201}))
     assert "invalid_argument" in content[0].text
+
+
+def test_star_query_rows_leave_out_the_other_names() -> None:
+    """A listed star is sent without its aliases and Gaia number."""
+    from mcp_servers.common.reflection import _omitting_fields
+
+    class Row(BaseModel):
+        """A stand-in for one star summary."""
+
+        id: str
+        aliases: list[str]
+        gaia_source_id: str | None
+
+    page = Page[Row](items=(Row(id="HD 1", aliases=["* a Tau"], gaia_source_id="7"),), total=1)
+
+    sent = _omitting_fields(page, CLIENT_LIMITS["star_query"].omitted_fields)
+
+    assert sent.total == 1
+    assert sent.items[0]["id"] == "HD 1"
+    assert {"aliases", "gaia_source_id"}.isdisjoint(sent.items[0])
 
 
 def test_star_query_takes_a_sky_circle_as_plain_numbers(registry: ToolRegistry) -> None:

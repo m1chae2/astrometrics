@@ -217,6 +217,62 @@ def test_summary_holds_the_listed_facts(catalog: StellarCatalog) -> None:
     assert catalog.query(text="HD NONE").items[0].magnitude is None
 
 
+def test_summaries_hold_the_other_names_and_gaia_number(
+    tmp_path: Path, make_light_curve: Callable[..., Any]
+) -> None:
+    """A summary has the record's aliases and Gaia number, or neither."""
+    catalog = make_catalog(tmp_path)
+    known = catalog_values(250.0, 36.0).model_copy(
+        update={"aliases": ["* a Tau", "HIP 21421"], "gaia_source_id": 6173376346530134784}
+    )
+    save_stars(
+        catalog,
+        [
+            measured_star(make_light_curve, "HD 1", 250.0, 36.0, catalog=known),
+            measured_star(make_light_curve, "HD 2", 250.1, 36.0),
+        ],
+    )
+
+    circle = {"near": SkyCoord(250.0 * u.deg, 36.0 * u.deg), "radius": 1 * u.deg}
+    # A plain page and a circle are answered by different code.
+    for page in (catalog.query(), catalog.query(**circle), catalog.query(limit=2)):
+        first, second = page.items
+        assert first.aliases == ["* a Tau", "HIP 21421"]
+        assert first.gaia_source_id == "6173376346530134784"
+        assert second.aliases == []
+        assert second.gaia_source_id is None
+
+
+@pytest.mark.parametrize("stars", [5, 500])
+def test_a_query_reads_the_database_the_same_number_of_times(
+    tmp_path: Path, make_light_curve: Callable[..., Any], mocker: Any, stars: int
+) -> None:
+    """The page, its class probabilities and its names: one read each."""
+    catalog = make_catalog(tmp_path)
+    save_stars(
+        catalog, [measured_star(make_light_curve, f"HD {number}", 250.0, 36.0) for number in range(stars)]
+    )
+    statements: list[str] = []
+    connect = sqlite3.connect
+
+    def traced(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        """Open a database that records each statement it runs.
+
+        Returns
+        -------
+        connection : `sqlite3.Connection`
+            The traced connection.
+        """
+        connection = connect(*args, **kwargs)
+        connection.set_trace_callback(statements.append)
+        return connection
+
+    mocker.patch("sqlite3.connect", traced)
+
+    assert len(catalog.query(has_photometry=True)) == stars
+    assert sum("FROM stellar_objects" in statement for statement in statements) == 3
+
+
 def test_summaries_decode_no_star_record(catalog: StellarCatalog, mocker: Any) -> None:
     """Listing stars never builds a `StellarObject` from a stored record."""
     mocker.patch.object(StarStore, "_star_from_row", side_effect=AssertionError("a star was decoded"))

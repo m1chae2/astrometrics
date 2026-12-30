@@ -142,7 +142,7 @@ The light curve is an Astropy `TimeSeries`, a table with one row for each frame.
 
 ## Find stars
 
-`astrometrics.stars.query` lists short summaries of the stars that match some filters. A summary holds the id, name, position, catalog magnitude, spectral class, whether the star is variable or an emission-line star, and what data it has. It reads the library's index and not the star records, so a list of thousands of stars comes back at once. `astrometrics.stars.get` reads the whole star.
+`astrometrics.stars.query` lists short summaries of the stars that match some filters. A summary holds the id, name, other names, Gaia number, position, catalog magnitude, spectral class, whether the star is variable or an emission-line star, and what data it has. The library picks these out inside its database without loading the whole stars, so a list of thousands of stars comes back quickly. `astrometrics.stars.get` reads the whole star.
 
 ```python
 import astropy.units as u

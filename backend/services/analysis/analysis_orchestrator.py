@@ -191,12 +191,12 @@ class _PhotometryIndex:
         self.names_by_key = names_by_key
 
     @classmethod
-    def from_records(cls, records: Any) -> _PhotometryIndex:
-        """Build the index from the library's star records.
+    def from_summaries(cls, summaries: Any) -> _PhotometryIndex:
+        """Build the index from the library's star summaries.
 
         Parameters
         ----------
-        records : `Iterable` [`StellarObject`]
+        summaries : `Iterable` [`StarSummary`]
             The target's stars that have photometry. Only the id, name,
             aliases and Gaia DR3 number are read.
 
@@ -206,13 +206,11 @@ class _PhotometryIndex:
             The index.
         """
         names_by_key: dict[str, str] = {}
-        for record in records:
-            record_name = record.name or record.id
-            catalog = record.catalog
-            keys = [record.id, *(catalog.aliases if catalog is not None else [])]
-            gaia_number = None if catalog is None else catalog.gaia_source_id
-            if gaia_number:
-                keys.append(f"Gaia DR3 {gaia_number}")
+        for summary in summaries:
+            record_name = summary.name or summary.id
+            keys = [summary.id, *summary.aliases]
+            if summary.gaia_source_id:
+                keys.append(f"Gaia DR3 {summary.gaia_source_id}")
             for key in keys:
                 if key:
                     names_by_key.setdefault(str(key).casefold(), record_name)
@@ -233,6 +231,10 @@ class _PhotometryIndex:
             number; else `None`.
         """
         return self.names_by_key.get(star_id.casefold()) if star_id else None
+
+
+_StarIndexes = tuple[_PhotometryIndex, _PhotometryIndex]
+"""A target's stars with photometry, and its stars with a spectrum."""
 
 
 def _read_header(astrometrics: Any, path: str) -> Any:
@@ -544,10 +546,12 @@ class AnalysisOrchestrator(BaseBackgroundService):
         self._identification_stops: dict[str, RunAbandonment] = {}
         # The give-up switch of each running analysis job, by job id.
         self._analysis_abandonments: dict[str, RunAbandonment] = {}
-        # The stars with photometry of each target, with the star catalog
-        # version they were read at, by target id. See `_photometry_index`.
-        self._photometry_indexes: dict[tuple[str, str], tuple[str | None, _PhotometryIndex]] = {}
-        self._photometry_indexes_lock = threading.Lock()
+        # The stars with photometry and with spectra of each target, with the
+        # star catalog version they were read at, by target id, and the lock
+        # that lets one request at a time read them. See `_star_indexes`.
+        self._star_index_cache: dict[str, tuple[str | None, _StarIndexes]] = {}
+        self._star_index_build_locks: dict[str, threading.Lock] = {}
+        self._star_index_guard = threading.Lock()
 
     def run_analysis(
         self,
@@ -1051,61 +1055,65 @@ class AnalysisOrchestrator(BaseBackgroundService):
                     return True
         return False
 
-    def _photometry_index(
-        self, target: Any, target_id: str, keep_current: bool, *, spectra: bool = False
-    ) -> _PhotometryIndex:
-        """Give the target's stars with photometry or spectra, when needed.
+    def _star_indexes(self, target: Any, target_id: str, keep_current: bool) -> _StarIndexes:
+        """Give the target's stars with photometry and with spectra.
 
         The stars are read once for each version of the star catalog
         (`star_catalog_version`) and kept. While a naming job runs
-        (``keep_current``) an index already kept is reused whatever the
+        (``keep_current``) the indexes already kept are reused whatever the
         version, because the app asks every two seconds and the run changes
-        the catalog.
+        the catalog. Requests that arrive together share one read. It is two
+        star queries, however many stars the target has.
 
         Parameters
         ----------
         target : `Target`
             The target.
         target_id : `str`
-            The target's id, the key of the kept index.
+            The target's id, the key of the kept indexes.
         keep_current : `bool`
             `True` while a naming job for this target runs.
-        spectra : `bool`, optional
-            Give the stars with a spectrum instead of those with photometry.
 
         Returns
         -------
-        index : `_PhotometryIndex`
-            The stars with photometry, or with a spectrum. Empty when they
-            cannot be read.
+        photometry, spectra : `_PhotometryIndex`
+            The stars with photometry, and those with a spectrum. Empty when
+            they cannot be read.
         """
         from backend.services.data.stellar_service import star_catalog_version
 
-        kind = "spectra" if spectra else "photometry"
-        with self._photometry_indexes_lock:
-            kept = self._photometry_indexes.get((target_id, kind))
+        with self._star_index_guard:
+            kept = self._star_index_cache.get(target_id)
+            build_lock = self._star_index_build_locks.setdefault(target_id, threading.Lock())
         if kept is not None and keep_current:
             return kept[1]
         version = star_catalog_version(self.astrometrics)
         if kept is not None and version is not None and kept[0] == version:
             return kept[1]
-        try:
-            if spectra:
-                summaries = self.astrometrics.stars.query(target=target, has_spectra=True)
-            else:
-                summaries = self.astrometrics.stars.query(target=target, has_photometry=True)
-            # The labels match on a star's aliases and Gaia number, which the
-            # summary does not hold, so each listed star is read whole.
-            records = [
-                star for star in map(self.astrometrics.stars.get, [row.id for row in summaries]) if star
-            ]
-        except AstrometricsError:
-            logger.warning("[%s] Could not read the stars with %s.", target_id, kind, exc_info=True)
-            return kept[1] if kept is not None else _PhotometryIndex({})
-        index = _PhotometryIndex.from_records(records)
-        with self._photometry_indexes_lock:
-            self._photometry_indexes[target_id, kind] = (version, index)
-        return index
+        with build_lock:
+            # A request that waited here takes what the one before it read,
+            # if that is as new as the catalog was when this request arrived
+            # or is now. What it reads itself is kept under the version now.
+            arrived, version = version, star_catalog_version(self.astrometrics)
+            with self._star_index_guard:
+                kept = self._star_index_cache.get(target_id)
+            if kept is not None and (keep_current or (kept[0] is not None and kept[0] in (arrived, version))):
+                return kept[1]
+            try:
+                photometry = _PhotometryIndex.from_summaries(
+                    self.astrometrics.stars.query(target=target, has_photometry=True)
+                )
+                spectra = _PhotometryIndex.from_summaries(
+                    self.astrometrics.stars.query(target=target, has_spectra=True)
+                )
+            except AstrometricsError:
+                logger.warning(
+                    "[%s] Could not read the stars with photometry or spectra.", target_id, exc_info=True
+                )
+                return kept[1] if kept is not None else (_PhotometryIndex({}), _PhotometryIndex({}))
+            with self._star_index_guard:
+                self._star_index_cache[target_id] = (version, (photometry, spectra))
+        return photometry, spectra
 
     def get_stack_identification(
         self, target_id: str, stack_path: str, on_stack: bool = False
@@ -1204,8 +1212,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
             return None
         labels = entry.field_stars
         if labels:
-            index = self._photometry_index(target, target_id, running)
-            spectra_index = self._photometry_index(target, target_id, running, spectra=True)
+            index, spectra_index = self._star_indexes(target, target_id, running)
             place = (
                 _stack_place(self.astrometrics, stack_path)
                 if on_stack

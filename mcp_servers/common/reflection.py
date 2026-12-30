@@ -85,6 +85,8 @@ class ClientLimits:
     left_out_fields : `tuple` [`str`, ...]
         Large fields of the listed records, sent as `None`, so a list stays
         small. The client reads one record whole with another tool.
+    omitted_fields : `tuple` [`str`, ...]
+        Fields of the listed records that are not sent at all.
     degree_circle : `bool`
         When set, the tool takes ``ra_deg``, ``dec_deg`` and ``radius_deg``
         (plain numbers, in degrees) and builds the method's ``near`` (a
@@ -97,6 +99,7 @@ class ClientLimits:
     defaults: Mapping[str, Any] = field(default_factory=dict)
     field_selection: FieldSelection | None = None
     left_out_fields: tuple[str, ...] = ()
+    omitted_fields: tuple[str, ...] = ()
     degree_circle: bool = False
 
 
@@ -661,6 +664,27 @@ def _without_fields(result: Any, names: tuple[str, ...]) -> Any:
     return result.model_copy(update={"items": items})
 
 
+def _omitting_fields(result: Any, names: tuple[str, ...]) -> Any:
+    """Leave some fields out of every record on a page.
+
+    Parameters
+    ----------
+    result : `Any`
+        What the library method returned.
+    names : `tuple` [`str`, ...]
+        The fields not to send. None leaves the result as it is.
+
+    Returns
+    -------
+    result : `Any`
+        The page, with each record as plain data without those fields.
+    """
+    if not names or not isinstance(result, Page):
+        return result
+    items = tuple(record.model_dump(exclude=set(names)) for record in result.items)
+    return Page[dict[str, Any]](items=items, total=result.total, next_offset=result.next_offset)
+
+
 def _make_executor(
     target_callable: Callable[..., Any],
     tool_name: str = "",
@@ -707,7 +731,8 @@ def _make_executor(
         selection = limits.field_selection if limits is not None else None
         if selection is None:
             left_out = limits.left_out_fields if limits is not None else ()
-            return _without_fields(await run_method(kwargs), left_out)
+            omitted = limits.omitted_fields if limits is not None else ()
+            return _omitting_fields(_without_fields(await run_method(kwargs), left_out), omitted)
         paths, window = pop_selection_arguments(tool_name, kwargs)
         result = await run_method(kwargs)
         if paths is None:

@@ -23,7 +23,7 @@ from backend.public_interface import RPC_METHODS
 from backend.rpc_inputs import check_inputs, handler_function
 from backend.services.infrastructure import phone_motion, session_auth
 from backend.services.infrastructure.frontend_log import log_frontend_message
-from backend.services.infrastructure.heavy_lane import run_heavy, user_call
+from backend.services.infrastructure.heavy_lane import run_heavy, run_sky, unless_given_up, user_call
 from backend.services.infrastructure.rpc_timing import RpcTiming
 from backend.services.rpc_protocol import (
     RPCMethodNotFoundError,
@@ -281,6 +281,8 @@ HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
 #: 20261106-205416). These methods therefore share the places of the heavy lane
 #: (`HEAVY_LANE_SLOTS` in `heavy_lane`) and the others run freely. Add a
 #: method here when a trace shows it busy for more than about 100 ms of CPU.
+#: Only reads belong here: one that still waits for its place is skipped when
+#: the app gives up on it (`run_in_lane`).
 HEAVY_METHODS = frozenset({
     "performance:query",
     "performance:get",
@@ -294,6 +296,10 @@ HEAVY_METHODS = frozenset({
     "planetarium:get_catalog_sources",
     "stars:query_filtered",
 })
+
+#: The heavy methods that read the sky map. Together they get one place
+#: (`heavy_lane.run_sky`).
+SKY_METHODS = frozenset({"planetarium:get_sources", "planetarium:get_catalog_sources"})
 
 #: Heavy methods that are light when they name one record: the parameter
 #: that names it. ``target:get`` lists every target when no ``target_id`` is
@@ -343,7 +349,11 @@ async def run_in_lane(method: str, function: Callable[..., Any], *args: Any, **k
     try:
         async with activity:
             if heavy:
-                return await run_heavy(timed, *args, **kwargs)
+                # A write is never skipped, whatever lane it is in.
+                if method not in LIBRARY_WRITE_METHODS and method not in SETTING_WRITE_METHODS:
+                    timed = unless_given_up(timed)
+                run = run_sky if method in SKY_METHODS else run_heavy
+                return await run(timed, *args, **kwargs)
             return await run_in_threadpool(timed, *args, **kwargs)
     finally:
         timing.report()

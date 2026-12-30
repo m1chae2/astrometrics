@@ -574,6 +574,16 @@ BEST_CLASS_PROBABILITY_QUERY = (
 list), from the same best spectrum that gives the star's ``spectral_type``."""
 
 
+OTHER_NAMES_QUERY = (
+    "SELECT id, json_extract(data_json, '$.catalog.aliases'), "
+    "json_extract(data_json, '$.catalog.gaia_source_id') "
+    "FROM stellar_objects WHERE id IN (SELECT value FROM json_each(?))"
+)
+"""Reads the other names and the Gaia DR3 number of each listed star (the ids
+go in as one JSON list). The database takes them out of the stored record, so
+no record is decoded."""
+
+
 STAR_FEATURE_NAMES: dict[str, str] = {
     "Hydrogen Balmer series (H-alpha)": "H-alpha",
     "Hydrogen Balmer series (H-beta)": "H-beta",

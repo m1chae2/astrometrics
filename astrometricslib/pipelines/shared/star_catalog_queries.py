@@ -404,6 +404,8 @@ def _star_summary(row: dict[str, Any]) -> StarSummary:
     return StarSummary.model_construct(
         id=row["id"],
         name=row["name"] or "",
+        aliases=row.get("aliases") or [],
+        gaia_source_id=row.get("gaia_source_id"),
         ra_deg=row["ra"],
         dec_deg=row["dec"],
         magnitude=magnitude if has_catalog_magnitude(magnitude) else None,

@@ -4,7 +4,7 @@
 catalog. `get` reads one whole star, decoded once, and `query` lists short
 `StarSummary` rows of the stars that match some filters: a target, a patch of
 sky, a measured class, our variable and emission findings, a spectral line.
-`query` reads only indexed columns, and ``query(..., limit=0).total`` counts
+`query` decodes no star record, and ``query(..., limit=0).total`` counts
 the matches.
 `update` and `delete` change the catalog, and `record_periodicity` searches a
 light curve for a period. `get` fills every part
@@ -100,8 +100,9 @@ class StellarCatalog:
     ) -> Page[StarSummary]:
         """List the stars that match every filter given, as short summaries.
 
-        It reads only the catalog's indexed columns, so a page of thousands
-        of stars takes a fraction of a second; no star record is decoded.
+        It filters and orders on the catalog's indexed columns, so a page of
+        thousands of stars takes a fraction of a second; no star record is
+        decoded.
         Read the whole star with `get`. Single-frame detections, the point
         sources that photometry finds in one frame, are never listed. With
         no filter, every star is listed. It reads only; nothing is changed.
@@ -173,7 +174,8 @@ class StellarCatalog:
         -------
         page : `Page` [`StarSummary`]
             The matching stars (``items``, ``total``, ``next_offset``). A
-            summary has ``id``, ``name``, ``sky``, ``magnitude``,
+            summary has ``id``, ``name``, ``aliases``,
+            ``gaia_source_id``, ``sky``, ``magnitude``,
             ``spectral_class``, ``variable``, ``emission``,
             ``has_photometry``, ``has_spectra`` and ``target_ids``.
 

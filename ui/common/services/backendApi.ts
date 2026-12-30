@@ -236,8 +236,17 @@ const IDEMPOTENT_READ_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
     'observatory:list_cameras',
 ]);
 
+/** One read under way, shared by every caller that asked for the same thing. */
+interface SharedRead {
+    promise: Promise<any>;
+    /** Ends the request, once no caller waits for it. */
+    abort: AbortController;
+    /** How many callers still wait. */
+    waiting: number;
+}
+
 /** In-flight request map for coalescing identical concurrent idempotent read queries. */
-const inFlightRequests = new Map<string, Promise<any>>();
+const inFlightRequests = new Map<string, SharedRead>();
 
 /**
  * Optional settings for a single callBackend request.
@@ -304,14 +313,15 @@ async function executeRpcAttempt<A extends RpcMethod>(
 
     try {
         if (rpcSocket.isOpen()) {
-            // Over the socket, a timeout or cancel stops waiting for the reply.
+            // A call given up on before it was sent is not sent.
+            if (controller.signal.aborted) throw controller.signal.reason;
+            // Over the socket, a timeout or cancel stops waiting and tells the backend.
             const sent = rpcSocket.call(action, params);
             const data = await new Promise<RpcAnswers[A]>((resolve, reject) => {
                 const onAbort = () => {
                     sent.cancel();
                     reject(controller.signal.reason);
                 };
-                if (controller.signal.aborted) return onAbort();
                 controller.signal.addEventListener('abort', onAbort, { once: true });
                 sent.promise.then(resolve as (value: unknown) => void, reject).finally(() => {
                     controller.signal.removeEventListener('abort', onAbort);
@@ -576,32 +586,44 @@ export async function callBackend<A extends RpcMethod>(
 
     // If idempotent read, deduplicate in-flight concurrent requests
     if (isIdempotent) {
+        if (options?.signal?.aborted) {
+            return Promise.reject(options.signal.reason);
+        }
         const cacheKey = `${action}:${JSON.stringify(params ?? {})}`;
-        let existingPromise = inFlightRequests.get(cacheKey);
+        let shared = inFlightRequests.get(cacheKey);
 
-        if (!existingPromise) {
-            // The shared fetch must not carry one caller's abort signal: if the
+        if (!shared) {
+            // The shared request must not carry one caller's abort signal: if the
             // first caller cancels (for example a React effect that re-runs),
             // every caller joined to it would be cancelled too and get no data.
-            // Each caller's own signal is honoured below, for that caller only.
-            const sharedOptions = options ? { ...options, signal: undefined } : options;
-            existingPromise = callBackendInternal(action, params, sharedOptions)
+            // It has its own, used only when every caller has given up.
+            const abort = new AbortController();
+            const started: SharedRead = { promise: Promise.resolve(), abort, waiting: 0 };
+            started.promise = callBackendInternal(action, params, { ...options, signal: abort.signal })
                 .finally(() => {
-                    inFlightRequests.delete(cacheKey);
+                    if (inFlightRequests.get(cacheKey) === started) inFlightRequests.delete(cacheKey);
                 });
-            inFlightRequests.set(cacheKey, existingPromise);
+            inFlightRequests.set(cacheKey, started);
+            shared = started;
         }
+        const read = shared;
+        read.waiting += 1;
 
-        // If caller passed a custom abort signal, attach listener to caller's signal
-        // without cancelling the shared underlying fetch
+        // A caller with no signal never gives up, so its read is never ended.
         if (options?.signal) {
-            if (options.signal.aborted) {
-                return Promise.reject(options.signal.reason);
-            }
             return new Promise((resolve, reject) => {
-                const onAbort = () => reject(options.signal!.reason);
+                const onAbort = () => {
+                    reject(options.signal!.reason);
+                    read.waiting -= 1;
+                    // Looked at one step later, so a caller that asks again at once keeps the request.
+                    queueMicrotask(() => {
+                        if (read.waiting > 0) return;
+                        if (inFlightRequests.get(cacheKey) === read) inFlightRequests.delete(cacheKey);
+                        read.abort.abort();
+                    });
+                };
                 options.signal!.addEventListener('abort', onAbort, { once: true });
-                existingPromise!.then(
+                read.promise.then(
                     (res) => {
                         options.signal!.removeEventListener('abort', onAbort);
                         resolve(res);
@@ -614,7 +636,7 @@ export async function callBackend<A extends RpcMethod>(
             });
         }
 
-        return existingPromise;
+        return read.promise;
     }
 
     return callBackendInternal(action, params, options);

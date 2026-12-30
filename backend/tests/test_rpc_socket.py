@@ -2,7 +2,9 @@
 
 They check the handshake, that a call returns a result, that errors match
 ``POST /api/rpc``, that replies may arrive out of order, and that a closed
-connection cancels its waiting calls.
+connection cancels its waiting calls. They also check the lanes: a read the
+app gives up on while it waits is skipped, a write never is, and waiting sky
+map reads leave a place for a star list.
 """
 
 import asyncio
@@ -15,8 +17,11 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from astrometricslib.exceptions import ConflictError
+from backend.routers import rpc_router
 from backend.routers.rpc_router import rpc_registry
 from backend.services.infrastructure import session_auth
+from backend.services.infrastructure.heavy_lane import call_given_up
 
 ORIGIN = {"origin": "http://localhost:5173"}
 URL = f"/ws/rpc?token={session_auth.SESSION_TOKEN}"
@@ -213,3 +218,134 @@ def test_encoding_failure_is_an_error_envelope_over_http(
     )
     assert response.status_code == 200
     assert response.json()["error"]["data"]["code"] == "internal"
+
+
+def test_a_read_given_up_while_it_waits_never_runs(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cancel drops a waiting read, not a running or unknown one."""
+    release, started, ran = threading.Event(), threading.Event(), []
+
+    def sky(tag: int) -> int:
+        """Hold the place until released.
+
+        Returns
+        -------
+        tag : `int`
+            The call's own number.
+        """
+        ran.append(tag)
+        started.set()
+        release.wait(5)
+        return tag
+
+    def health() -> str:
+        """Answer.
+
+        Returns
+        -------
+        answer : `str`
+            Always ``"ok"``.
+        """
+        return "ok"
+
+    monkeypatch.setitem(rpc_registry._handlers, "planetarium:get_sources", sky)
+    monkeypatch.setitem(rpc_registry._handlers, "system:health", health)
+    with client.websocket_connect(URL, headers=ORIGIN) as connection:
+        connection.send_text(_call(1, "planetarium:get_sources", {"tag": 1}))
+        assert started.wait(5)
+        connection.send_text(_call(2, "planetarium:get_sources", {"tag": 2}))
+        connection.send_text(_call(3, "planetarium:get_sources", {"tag": 3}))
+        # The running call, a waiting one and one that does not exist.
+        for call_id in (1, 2, 999):
+            connection.send_text(json.dumps({"cancel": call_id}))
+        # Messages are read in order, so this answer means they were read.
+        connection.send_text(_call(4, "system:health"))
+        assert json.loads(connection.receive_text()) == {"id": 4, "result": "ok"}
+        release.set()
+        replies = {reply["id"]: reply for reply in (json.loads(connection.receive_text()) for _ in range(3))}
+        connection.send_text(json.dumps({"cancel": 1}))
+        connection.send_text(_call(5, "system:health"))
+        assert json.loads(connection.receive_text())["id"] == 5
+
+    assert ran == [1, 3]
+    assert (replies[1]["result"], replies[3]["result"]) == (1, 3)
+    assert replies[2]["error"]["code"] == "conflict"
+
+
+def test_waiting_sky_reads_leave_a_place_for_a_star_list(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Four sky map reads run one at a time, so a star list is not held up."""
+    release, started, ran = threading.Event(), threading.Event(), []
+
+    def sky(tag: int) -> int:
+        """Hold the place until released.
+
+        Returns
+        -------
+        tag : `int`
+            The call's own number.
+        """
+        ran.append(tag)
+        started.set()
+        release.wait(5)
+        return tag
+
+    def stars() -> str:
+        """Answer at once.
+
+        Returns
+        -------
+        answer : `str`
+            Always ``"stars"``.
+        """
+        return "stars"
+
+    monkeypatch.setitem(rpc_registry._handlers, "planetarium:get_sources", sky)
+    monkeypatch.setitem(rpc_registry._handlers, "stars:query_filtered", stars)
+    with client.websocket_connect(URL, headers=ORIGIN) as connection:
+        for tag in (1, 2, 3, 4):
+            connection.send_text(_call(tag, "planetarium:get_sources", {"tag": tag}))
+        assert started.wait(5)
+        connection.send_text(_call(9, "stars:query_filtered"))
+        assert json.loads(connection.receive_text()) == {"id": 9, "result": "stars"}
+        assert ran == [1]
+        release.set()
+        answered = sorted(json.loads(connection.receive_text())["id"] for _ in range(4))
+
+    assert answered == [1, 2, 3, 4]
+
+
+@pytest.mark.parametrize(
+    ("method", "runs"),
+    [("stars:query_filtered", False), ("target:update", True), ("system:save_config", True)],
+)
+def test_a_write_given_up_still_runs(method: str, runs: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Even a write that waits in the heavy lane is never skipped."""
+    monkeypatch.setattr(rpc_router, "HEAVY_METHODS", rpc_router.HEAVY_METHODS | {method})
+    ran: list[int] = []
+
+    async def scenario() -> None:
+        """Run the work for a call the app has given up on."""
+        given_up = threading.Event()
+        given_up.set()
+        call_given_up.set(given_up)
+        try:
+            await rpc_router.run_in_lane(method, ran.append, 1)
+        except ConflictError:
+            pass
+
+    asyncio.run(scenario())
+
+    assert bool(ran) is runs
+
+
+def test_the_heavy_lane_holds_reads_only() -> None:
+    """A call in the heavy lane can be skipped, so none may act or write."""
+    writes = set(rpc_router.LIBRARY_WRITE_METHODS) | rpc_router.SETTING_WRITE_METHODS
+    commands = {"telescope", "guiding", "sequencer", "processing", "ingestion", "analysis"}
+
+    assert rpc_router.HEAVY_METHODS.isdisjoint(writes)
+    assert not [method for method in rpc_router.HEAVY_METHODS if method.split(":")[0] in commands]
+    assert rpc_router.SKY_METHODS <= rpc_router.HEAVY_METHODS

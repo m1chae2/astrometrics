@@ -37,8 +37,8 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DCMAKE_INSTALL_PREFIX="$PWD/pyindi-client/indi-install"
           cmake --build b --config Release --parallel
           cmake --install b --config Release
-          cp $VCPKG_INSTALLATION_ROOT/installed/x64-windows-static-md/lib/*.lib pyindi-client/indi-install/lib/
-          cp $VCPKG_INSTALLATION_ROOT/installed/x64-windows-static-md/include/z*.h pyindi-client/indi-install/include/
+          cp "$(cygpath -u "$VCPKG_INSTALLATION_ROOT")"/installed/x64-windows-static-md/lib/*.lib pyindi-client/indi-install/lib/
+          cp "$(cygpath -u "$VCPKG_INSTALLATION_ROOT")"/installed/x64-windows-static-md/include/z*.h pyindi-client/indi-install/include/
           find pyindi-client/indi-install -name '*.lib' -o -name 'baseclient.h'
       - name: Build PyIndi
         shell: bash

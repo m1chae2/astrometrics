@@ -99,9 +99,6 @@ LINUX_ONLY_TEST_PATHS = {
     ),
     "backend/tests/test_copy_path_guard.py": "it tests the Linux-only real-data runs of build/agent_tools",
     "wayfindinglib/test/test_bright_star_catalog_read_only.py": "it uses Unix file owners and modes",
-    "wayfindinglib/drivers/test/test_indi_property_dispatch.py": "INDI is not available on Windows",
-    "wayfindinglib/drivers/test/test_indi_property_state.py": "INDI is not available on Windows",
-    "wayfindinglib/drivers/test/test_indi_worker.py": "INDI is not available on Windows",
 }
 
 

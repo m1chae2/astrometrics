@@ -154,6 +154,7 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "simulator/kstars_launch.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # asks the desktop bus with busctl in list form
 "simulator/library_copy.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path", "print", "hardcoded-sql-expression"] # table names come from the copy itself; list-form fuse-overlayfs and fusermount3; also a command-line program
 "simulator/connection_guard.py" = ["suspicious-subprocess-import", "start-process-with-partial-path"] # list-form call of `ss`, read only
+"build/packaging/build_pyindi.py" = ["print", "suspicious-url-open-usage", "suspicious-subprocess-import", "subprocess-without-shell-equals-true"] # fixed https addresses with pinned checksums; runs the build tools in list form
 "backend/app_client.py" = ["suspicious-url-open-usage"] # the address is the local backend's, from its own settings
 "backend/tests/test_start_script.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # runs a copy of the start script in a temporary folder with fake programs
 "simulator/launch.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "print"] # list-form start of the backend; also a command-line program

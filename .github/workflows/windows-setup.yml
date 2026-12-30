@@ -100,6 +100,8 @@ jobs:
           if (-not (Test-Path "astrometricslib\astrometrics.config.toml")) { throw "No config file was made." }
           if (-not (Test-Path "ui\mcp\dist\index.js")) { throw "The UI MCP server was not built." }
           if (-not (Test-Path "node_modules\electron\dist\electron.exe")) { throw "Electron was not downloaded." }
+          & $python -c "import PyIndi; PyIndi.BaseClient()"
+          if ($LASTEXITCODE -ne 0) { throw "PyIndi was not built, so the app could not reach a telescope." }
           $env:PYTHONPATH = (Get-Location).Path
           $siril = & $python -c "from astrometricslib.foundation.config import get_configuration as g; print(g().get_siril_executable() or '')"
           $graxpert = & $python -c "from astrometricslib.foundation.config import get_configuration as g; print(g().get_graxpert_executable() or '')"

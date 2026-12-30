@@ -153,6 +153,16 @@ jobs:
           key: windows-electron-${{ hashFiles('package-lock.json') }}
           restore-keys: windows-electron-
 
+      # INDI's client and PyIndi, built by build/packaging/build_pyindi.py. The
+      # script gives each build a name made from everything that went into it,
+      # so an old one that the cache brings back is never used by mistake.
+      - name: Restore the built PyIndi
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/pyindi
+          key: windows-pyindi-${{ hashFiles('uv.lock', 'build/packaging/build_pyindi.py') }}
+          restore-keys: windows-pyindi-
+
       - name: Build the installer
         run: powershell -ExecutionPolicy Bypass -File build\windows\build_astrometrics.ps1
 

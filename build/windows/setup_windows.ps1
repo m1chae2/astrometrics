@@ -5,7 +5,7 @@
 .DESCRIPTION
     Installs uv (the Python package manager) if it is missing, installs Python 3.15 with it,
     creates `.venv-win` (not `.venv`, which the Ubuntu/WSL side of this checkout may already use),
-    installs the project into it with the package versions pinned in uv.lock, builds the compiled spectrum fit (needs the Visual Studio C++ Build Tools), seeds the local config file, sets up Siril and GraXpert
+    installs the project into it with the package versions pinned in uv.lock, builds the compiled spectrum fit and PyIndi, the telescope connection (both need the Visual Studio C++ Build Tools), seeds the local config file, sets up Siril and GraXpert
     (the stacking and gradient-removal programs: those on the computer are used, and a missing one is
     downloaded from its own project and checked against a pinned checksum), downloads Siril's Gaia astrometry catalog (about 1.5 GB, checked the
     same way), downloads the offline star catalogs (Skiff MK types, IAU star names and the AAVSO variable star index, about 1.1 GB), runs `npm ci` (the Node packages in package-lock.json), and builds the UI MCP server in ui\mcp.
@@ -93,6 +93,13 @@ if ($LASTEXITCODE -ne 0) {
     Write-Host "Install the Visual Studio Build Tools with: winget install Microsoft.VisualStudio.2022.BuildTools --override ""--passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended""" -ForegroundColor Yellow
     throw "Building the compiled spectrum fit failed."
 }
+
+# 3c. PyIndi, which talks to the telescope. As on Linux, a failed build is a warning: without it
+# the app uses a stand-in that never connects.
+Write-Host "Building PyIndi (telescope control)..." -ForegroundColor Yellow
+$env:UV = $Uv
+& $VenvPython (Join-Path $ProjectRoot "build\packaging\build_pyindi.py")
+if ($LASTEXITCODE -ne 0) { Write-Host "WARNING: PyIndi could not be built, so the app cannot reach a telescope." -ForegroundColor Yellow }
 
 # 4. Seed the machine-specific config from the tracked template.
 $Config = Join-Path $ProjectRoot "astrometricslib\astrometrics.config.toml"

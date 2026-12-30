@@ -12,6 +12,7 @@ Nothing real is touched (see `indi_server_support`).
 
 import os
 import sqlite3
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -142,10 +143,12 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
     with pytest.MonkeyPatch.context() as patch:
         # There is no telescope computer here, so ssh refuses. A computer with
         # an SSH server of its own would answer otherwise.
-        programs = root / "bin"
-        programs.mkdir()
-        (programs / "ssh").symlink_to(REFUSING_SSH_SCRIPT)
-        patch.setenv("PATH", str(programs), prepend=os.pathsep)
+        # Windows does not run the script, and has no such server by default.
+        if sys.platform != "win32":
+            programs = root / "bin"
+            programs.mkdir()
+            (programs / "ssh").symlink_to(REFUSING_SSH_SCRIPT)
+            patch.setenv("PATH", str(programs), prepend=os.pathsep)
         drivers = (support.MOUNT_DRIVER, support.DOME_DRIVER, support.CAMERA_DRIVER)
         with support.running_simulators(root, *drivers) as port:
             config_path = support.write_settings(root, port)

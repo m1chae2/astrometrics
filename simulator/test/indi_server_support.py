@@ -9,10 +9,16 @@ the app are refused as well.
 
 The settings the tests use are written into the temporary folder, so the
 user's own are not read or changed.
+
+The tests run on Linux and on Windows. INDI's servers and simulators exist
+only on Linux, so on Windows they run in the WSL distribution that
+``ASTROMETRICS_TEST_WSL`` names, and the app under test runs on Windows.
 """
 
 import os
+import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -30,7 +36,6 @@ from simulator.observatory import (
     indi_home,
     indi_socket_name,
     indiserver_environment,
-    is_listening,
 )
 from simulator.observatory_guard import FORBIDDEN_PORTS
 from simulator.settings import simulator_config_text
@@ -50,8 +55,70 @@ one hour angle only turns the declination axis."""
 
 _PROGRAMS = ("indiserver", "indi_getprop", "indi_setprop", MOUNT_DRIVER, DOME_DRIVER, CAMERA_DRIVER)
 
+WSL_DISTRIBUTION = os.environ.get("ASTROMETRICS_TEST_WSL", "") if sys.platform == "win32" else ""
+
+
+def _has_programs() -> bool:
+    """Say whether the INDI programs are installed.
+
+    Returns
+    -------
+    is_installed : `bool`
+        On Windows, whether the WSL distribution of the tests has them.
+    """
+    if sys.platform != "win32":
+        return all(shutil.which(name) is not None for name in _PROGRAMS)
+    if not WSL_DISTRIBUTION:
+        return False
+    looking = indi_command("which", *_PROGRAMS)
+    return subprocess.run(looking, capture_output=True, check=False).returncode == 0
+
+
+def indi_command(*command: str, home: str = "") -> list[str]:
+    """Give the command that runs an INDI program on this system.
+
+    Parameters
+    ----------
+    *command : `str`
+        The program and its arguments.
+    home : `str`, optional
+        On Windows, a name for a new home folder inside WSL.
+
+    Returns
+    -------
+    command : `list` [`str`]
+        The same on Linux, and a call through WSL on Windows.
+    """
+    if sys.platform != "win32":
+        return list(command)
+    line = shlex.join(command)
+    if home:
+        line = f"export HOME=$(mktemp -d -t {home}-XXXX); mkdir $HOME/.indi; exec {line}"
+    return ["wsl.exe", "-d", WSL_DISTRIBUTION, "--exec", "bash", "-c", line]
+
+
+def is_listening(port: int) -> bool:
+    """Say whether a server on this computer accepts a connection.
+
+    Parameters
+    ----------
+    port : `int`
+        The port.
+
+    Returns
+    -------
+    is_open : `bool`
+        `True` when it does.
+    """
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1.0):
+            return True
+    except OSError:
+        return False
+
+
 needs_indi_simulators = pytest.mark.skipif(
-    os.environ.get("ASTROMETRICS_FAST_TEST") == "1" or any(shutil.which(name) is None for name in _PROGRAMS),
+    os.environ.get("ASTROMETRICS_FAST_TEST") == "1" or not _has_programs(),
     reason="The INDI server and simulators are not installed, or ASTROMETRICS_FAST_TEST is set.",
 )
 """Skips a live test where the INDI programs are missing."""
@@ -91,7 +158,9 @@ def driver_programs(port: int) -> dict[str, str]:
     """
     refuse_guarded_port(port)
     reply = subprocess.run(
-        ["indi_getprop", "-h", "127.0.0.1", "-p", str(port), "-t", "2", "*.DRIVER_INFO.DRIVER_EXEC"],
+        indi_command(
+            "indi_getprop", "-h", "127.0.0.1", "-p", str(port), "-t", "2", "*.DRIVER_INFO.DRIVER_EXEC"
+        ),
         capture_output=True,
         text=True,
         check=False,
@@ -155,7 +224,9 @@ def running_simulators(root: Path, *drivers: str) -> Generator[int]:
     (indi_home(root) / ".indi").mkdir(parents=True)
     with (root / "indiserver.log").open("wb") as log:
         server = subprocess.Popen(
-            ["indiserver", "-p", str(port), "-u", indi_socket_name(root), *drivers],
+            indi_command(
+                "indiserver", "-p", str(port), "-u", indi_socket_name(root), *drivers, home="indi-test"
+            ),
             env={**os.environ, **indiserver_environment(root)},
             stdout=log,
             stderr=subprocess.STDOUT,
@@ -191,7 +262,9 @@ def set_property(port: int, setting: str) -> None:
         ``device.property.element=value``, as ``indi_setprop`` takes it.
     """
     refuse_guarded_port(port)
-    subprocess.run(["indi_setprop", "-h", "127.0.0.1", "-p", str(port), setting], check=True, timeout=20)
+    subprocess.run(
+        indi_command("indi_setprop", "-h", "127.0.0.1", "-p", str(port), setting), check=True, timeout=20
+    )
 
 
 def write_settings(root: Path, port: int) -> Path:
@@ -311,7 +384,7 @@ def read_property(port: int, name: str) -> str:
     """
     refuse_guarded_port(port)
     reply = subprocess.run(
-        ["indi_getprop", "-h", "127.0.0.1", "-p", str(port), "-t", "2", name],
+        indi_command("indi_getprop", "-h", "127.0.0.1", "-p", str(port), "-t", "2", name),
         capture_output=True,
         text=True,
         check=False,

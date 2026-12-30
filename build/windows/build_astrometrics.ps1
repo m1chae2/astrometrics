@@ -13,7 +13,8 @@
     in a build-only environment .venv-build-win made from uv.lock), a check that the bundled backend
     starts and answers, and the installer (electron-builder, from build\windows\electron-builder.yml).
 
-    Needs Node.js 26, uv and the Visual Studio C++ Build Tools (for the compiled spectrum fit).
+    Needs Node.js 26, uv and the Visual Studio C++ Build Tools (for the compiled spectrum fit
+    and PyIndi, the telescope connection).
 
     Usage:
         powershell -ExecutionPolicy Bypass -File build\windows\build_astrometrics.ps1 [-SkipBackend]
@@ -99,6 +100,9 @@ if ($SkipBackend) {
     $BuildPython = Join-Path $BuildVenv "Scripts\python.exe"
     # The compiled spectrum fit (_extractor_c), which PyInstaller then bundles.
     Invoke-Checked "Building the compiled spectrum fit" { & $BuildPython build\packaging\build_extractor_c.py }
+    # PyIndi, which talks to the telescope. PyInstaller bundles it as on Linux.
+    $env:UV = $Uv
+    Invoke-Checked "Building PyIndi" { & $BuildPython build\packaging\build_pyindi.py }
     Invoke-Checked "PyInstaller" { & $BuildPython -m PyInstaller backend\backend.spec --noconfirm --clean --workpath out\pyinstaller }
     if (-not (Test-Path $BackendExe)) { Stop-Build "PyInstaller did not produce $BackendExe." }
 }
@@ -152,12 +156,12 @@ try {
 if (-not $started) { Stop-Build "The bundled backend did not answer on port $CheckPort within 120 s. See $CheckLog.err" }
 Write-Log "The bundled backend answered."
 
-# 6b. Run the bundle check: the spectrum packages (specutils, asdf, dust_extinction) import and
-# work inside the bundle. The backend loads them lazily, so starting it does not prove this.
-Write-Log "Checking that the spectrum packages work in the bundle..."
+# 6b. Run the bundle check: the spectrum packages (specutils, asdf, dust_extinction) and PyIndi
+# import and work inside the bundle. The backend loads them lazily, so starting it does not prove this.
+Write-Log "Checking that the spectrum packages and PyIndi work in the bundle..."
 $BundleCheck = Join-Path (Split-Path $BackendExe) "bundle_check.exe"
-& $BundleCheck
-if ($LASTEXITCODE -ne 0) { Stop-Build "The bundle check failed: specutils or dust_extinction does not work inside the bundle." }
+& $BundleCheck --telescope
+if ($LASTEXITCODE -ne 0) { Stop-Build "The bundle check failed: see the line above." }
 
 # 7. The installer, made by electron-builder (see build\windows\electron-builder.yml). It packages
 # the app into out\electron-builder\win-unpacked, then wraps that in an NSIS installer.

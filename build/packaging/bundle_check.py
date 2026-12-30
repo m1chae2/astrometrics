@@ -1,4 +1,4 @@
-"""Purpose: Prove that the spectrum packages work inside the built backend.
+"""Purpose: Prove that lazily loaded packages work inside the built backend.
 
 Description: PyInstaller builds this file as a second small program next to
 the backend (see ``backend/backend.spec``). The build scripts run it after
@@ -7,6 +7,9 @@ extensions that specutils needs (asdf finds them through package metadata,
 which a bundle can lose), and evaluates the CCM89 dust extinction law from
 dust_extinction. It exits with status 0 and prints ``bundle check ok`` when
 all of that works, and with status 1 and the reason when it does not.
+
+With ``--telescope`` it also checks that PyIndi, which talks to the telescope,
+is in the bundle. Without it the app would silently never connect.
 """
 
 import sys
@@ -40,6 +43,21 @@ def run_checks() -> None:
         raise RuntimeError(message)
 
 
+def check_telescope_connection() -> None:
+    """Load PyIndi and make a client that connects to nothing.
+
+    Raises
+    ------
+    RuntimeError
+        If the client says it is connected to a server.
+    """
+    import PyIndi
+
+    if PyIndi.BaseClient().isServerConnected():
+        message = "PyIndi reports a server, but none was named."
+        raise RuntimeError(message)
+
+
 def main() -> int:
     """Run the checks and report.
 
@@ -50,6 +68,8 @@ def main() -> int:
     """
     try:
         run_checks()
+        if "--telescope" in sys.argv:
+            check_telescope_connection()
     except (ImportError, RuntimeError, ValueError, OSError) as error:
         print(f"bundle check failed: {error!r}")
         return 1

@@ -303,7 +303,7 @@ def simulator_config_text(root: Path, indi_port: int, phd2_port: int) -> str:
     text : `str`
         The settings file text.
     """
-    pictures = standin_home(root) / "Pictures"
+    pictures = (standin_home(root) / "Pictures").as_posix()
     return (
         SIMULATED_LAUNCH_SETTINGS
         + library_settings_text(root)

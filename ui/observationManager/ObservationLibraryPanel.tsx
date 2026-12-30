@@ -1,10 +1,11 @@
 /**
  * @file ObservationLibraryPanel.tsx
  * @description The observations, in the left column of the Observation Manager.
- * Two tabs with counts: Observations holds the user's plans and, below them, the suggestions, the ones
- * that help most first; Complete holds what was finished, tonight's first. Each card shows the target name, its night, the
- * total exposure time and, for a plan, a label such as Planned or Incomplete. A suggestion has an arrow
- * that opens its reason. An open observation in tonight's queue is not listed: the Add button of a card on
+ * Two tabs with counts: Observations holds the user's plans and the suggestions, by default with what the
+ * app made first; Complete holds what was finished, tonight's first. Each card shows the target name, its night, the
+ * total exposure time and, for a plan, a label such as Planned or Incomplete. What the app made is labelled
+ * Suggested for good. An opened row has the observation's note under its exposures. An open observation in
+ * tonight's queue is not listed: the Add button of a card on
  * the Observations tab moves it there. Picking a card loads the editor. "Add Target" opens a box that searches the library and adds a new target. A card on the Observations tab also says when its target sets, and a card on the Complete tab
  * how many frames were taken. A suggestion card has an X that dismisses it (with an Undo notice); a complete card has "Add Observation". A
  * polite status line reports "Suggestions updated: ..." after a refresh. When the focused card goes away,
@@ -29,6 +30,7 @@ import type { ObservableFields } from '../common/utils/observableText';
 import { openTargetIn } from '../common/components/SwitchDisplayButton';
 import { useDisplayEnabled } from '../common/hooks/useDisplayEnabled';
 import { ExposureTable } from './ExposureTable';
+import { ObservationNote } from './ObservationNote';
 import { ObservationFrames } from './ObservationFrames';
 import { ListFilterBar } from './ListFilterBar';
 import { filterList, ListedObservation, NO_FILTERS, TARGET_KINDS } from './listFilters';
@@ -75,6 +77,8 @@ export interface ObservationLibraryPanelProps {
     editingRow?: { id: string; index: number } | null;
     /** Removes an exposure row. */
     onRemoveRow?: (observation: Observation, index: number) => void;
+    /** Saves the note of an opened row; resolves to false when refused. Omit to leave out the field. */
+    onSaveNote?: (observation: Observation, note: string) => Promise<boolean>;
     /** Deletes one of the user's own observations, after it was confirmed here. */
     onDelete?: (observation: Observation) => void;
     /** Called when the user chooses "Add Observation" on a complete card. */
@@ -101,6 +105,7 @@ export const ObservationLibraryPanel: React.FC<ObservationLibraryPanelProps> = (
     actionError = null, onDismissActionError, onDismissSuggestion, onPlanAgain,
     refreshNotice = null, undoNotice = null, onAddToTonight,
     isTonightLocked = false, addStates, draft = null, editingRow = null, onEditRow, onRemoveRow, onDelete,
+    onSaveNote,
 }) => {
     /** The one row that is open. Picking a row opens it. */
     const [openId, setOpenId] = useState<string | null>(selectedObservationId);
@@ -131,7 +136,7 @@ export const ObservationLibraryPanel: React.FC<ObservationLibraryPanelProps> = (
     const timesOf = (targetId: string) => targetsByKey.get(targetKey(targetId));
     const shownLists: Record<TabId, ListedObservation[]> = {
         open: filterList(allLists.open, filters, timesOf),
-        complete: filterList(allLists.complete, filters, timesOf),
+        complete: filterList(allLists.complete, filters, timesOf, true),
     };
     const everyItem = [...allLists.open, ...allLists.complete];
     // Every chip is drawn at once, so nothing jumps when the first list arrives. One is left out only for a
@@ -253,6 +258,7 @@ export const ObservationLibraryPanel: React.FC<ObservationLibraryPanelProps> = (
                     onChange={setFilters}
                     shown={shownChips}
                     empty={emptyChips}
+                    isPast={selectedTab === 'complete'}
                 />
                 {TAB_DEFINITIONS.map((definition) => {
                     const isTabLoading = isLoading || (definition.id === 'complete' && isCompleteLoading);
@@ -305,6 +311,9 @@ export const ObservationLibraryPanel: React.FC<ObservationLibraryPanelProps> = (
                                             (other) => targetKey(other.target_id) === targetKey(observation.target_id)
                                         ).length > 1}
                                         onAddToTonight={onAddToTonight ? () => onAddToTonight(observation) : undefined}
+                                        onSaveNote={onSaveNote ? (note) => onSaveNote(
+                                            draft?.id === observation.id ? draft : observation, note
+                                        ) : undefined}
                                         onFocusCard={() => { focusedCardRef.current = { id: observation.id, index }; }}
                                         onBlurCard={() => { focusedCardRef.current = null; }}
                                     />
@@ -353,6 +362,8 @@ interface ObservationRowProps {
     showsNight: boolean;
     /** Puts the observation on tonight's queue (Observations tab only) when given. */
     onAddToTonight?: () => void;
+    /** Saves the row's note; left out, the opened row has no field. */
+    onSaveNote?: (note: string) => Promise<boolean>;
     /** Called when focus enters the card or its button. */
     onFocusCard: () => void;
     /** Called when focus moves to another element (not when the card is removed). */
@@ -361,8 +372,9 @@ interface ObservationRowProps {
 
 /**
  * One card: the target name, the night, the total exposure time and a label: Planned, or Incomplete for a
- * past observation that is missing exposures. A suggestion has no label; its arrow opens the reason below
- * (choosing the card opens it too) and its X dismisses it. On the Observations tab the card says when the
+ * past observation that is missing exposures. One the app made is labelled Suggested whatever its status,
+ * before any other label. While it is still a suggestion, choosing it opens its exposures and its X
+ * dismisses it. On the Observations tab the card says when the
  * target sets, in a column of its own, and an Add button moves the observation to tonight's queue;
  * "No exposures" shows one that has nothing to take. On the Complete tab the
  * card also says how many frames were taken. A past observation has a "Add Observation" button beside it. The
@@ -373,20 +385,23 @@ interface ObservationRowProps {
 const ObservationRow: React.FC<ObservationRowProps> = ({
     observation, tabId, setText, selected, onSelect, onDismiss, onPlanAgain, onAddToTonight,
     onFocusCard, onBlurCard, isTonightLocked, addState, showsNight, isOpen, onToggle, onDelete, onEditRow, onRemoveRow, editingIndex,
+    onSaveNote,
 }) => {
     const detailsId = useId();
     const isImageProcessingOn = useDisplayEnabled('Image Processing');
     const suggestion = observation.status === 'suggested' ? observation.suggestion : null;
+    /** The app made it, so it says Suggested for good, also once it was accepted or changed. */
+    const isByApp = !!observation.suggestion;
     // An open one shows the time left, as a queue card does, else the plan's exposures; a past night
     // shows what was taken.
     const leftSeconds = tabId === 'open' ? observation.remaining?.time_s : undefined;
     const exposureSeconds = tabId === 'open' ? observation.plan?.exposure_s : observation.captured?.exposure_s;
     let totalTime = exposureSeconds ? formatTotalTime(exposureSeconds) : null;
     if (leftSeconds !== undefined) totalTime = formatTimeLeft(leftSeconds);
-    // On the Complete tab only the exception gets a label. A suggestion is marked by its arrow and X.
-    // An empty plan says so in the column of the time.
+    // On the Complete tab only the exception gets a label. The backend's "Suggested" chip is left out,
+    // because the Suggested label below says it. An empty plan says so in the column of the time.
     const isWorthAChip = tabId === 'open' ? observation.chip?.code !== 'no_exposures' : observation.status === 'incomplete';
-    const chip = !suggestion && isWorthAChip ? observation.chip : null;
+    const chip = isWorthAChip && observation.chip?.code !== 'suggested' ? observation.chip : null;
     const isEmptyPlan = tabId === 'open' && !hasExposures(observation);
     const canAdd = tabId === 'open' && !!onAddToTonight;
     /** How many of the pictures were set aside. The table above says how many there are. */
@@ -398,9 +413,9 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
     const nightText = tabId === 'complete' && observation.night ? nightLabel(observation.night) : null;
     const spokenState = [setText ?? nightText, framesText, isEmptyPlan ? 'no exposures' : totalTime];
     const title = night ? `${observation.target_id}, ${night}` : observation.target_id;
-    const accessibleName = suggestion
-        ? [title, 'suggested', ...spokenState].filter(Boolean).join(', ')
-        : [title, chip ? chipText(chip).toLowerCase() : observation.status, ...spokenState].filter(Boolean).join(', ');
+    let saidState: string | null = null;
+    if (!suggestion) saidState = chip ? chipText(chip).toLowerCase() : observation.status;
+    const accessibleName = [title, isByApp ? 'suggested' : null, saidState, ...spokenState].filter(Boolean).join(', ');
     /** Forgets the focused card only when focus goes to another element. */
     const handleBlur = (event: React.FocusEvent) => {
         if (event.relatedTarget) onBlurCard();
@@ -459,7 +474,7 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
                         <span className="observation-row__time observation-row__set">{setText ?? nightText}</span>
                         <span className="observation-row__time observation-row__total">{shownTime}</span>
                         <span className="observation-row__label">
-                            {suggestion && <StatusChip status="info" label="Suggested" hideIcon />}
+                            {isByApp && <StatusChip status="info" label="Suggested" hideIcon />}
                             {chip && <StatusChip status={chip.tone} label={chipText(chip)} />}
                         </span>
                     </span>
@@ -478,6 +493,15 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
                         {tabId === 'complete' && isOpen
                             ? <ObservationFrames observation={observation} fallback={planTable} />
                             : planTable}
+                        {onSaveNote && (
+                            <ObservationNote
+                                observationId={observation.id}
+                                target={observation.target_id}
+                                note={observation.notes ?? ''}
+                                reason={observation.suggestion?.reason}
+                                onSave={onSaveNote}
+                            />
+                        )}
                         {hasExposures(observation) && !!setAside && (
                             <div className="observation-row__frames">{setAside} set aside</div>
                         )}

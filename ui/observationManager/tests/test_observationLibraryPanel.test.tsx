@@ -8,7 +8,9 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ObservationLibraryPanel, ObservationLibraryPanelProps } from '../ObservationLibraryPanel';
-import { ExposureRequest, FilterType, FrameType, Observation, ObjectVisibility } from '../../common/types/backendTypes';
+import {
+    ExposureRequest, FilterType, FrameType, Observation, ObjectVisibility, ObservationChip,
+} from '../../common/types/backendTypes';
 
 /** What the mocked target list answers; tests change it. */
 const targetList = vi.hoisted(() => ({ isError: false, refetchTargets: vi.fn() }));
@@ -431,5 +433,100 @@ describe('ObservationLibraryPanel search and filters', () => {
         await userEvent.click(screen.getByRole('button', { name: /^Sort:/ }));
         await userEvent.click(screen.getByRole('button', { name: 'Name' }));
         expect(names()).toEqual(['M 81', 'Vega']);
+    });
+});
+
+describe('ObservationLibraryPanel notes and who made it', () => {
+    const byApp = { reason: 'It has 25 min now.', confidence: 'estimate' as const };
+    /** A plan that began as a suggestion of the app. */
+    const accepted: Observation = { ...planned, id: 'p4', target_id: 'M 101', suggestion: byApp };
+
+    /** The words of the chips on one row, in their order. */
+    const chipsOf = (target: string) => {
+        const row = screen.getByRole('button', { name: new RegExp(`^${target},`) });
+        return Array.from(row.querySelectorAll('.status-chip')).map((chip) => chip.textContent);
+    };
+
+    /** Opens one row with its arrow. */
+    const openRow = (target: string) => userEvent.click(screen.getByRole('button', { name: `Show the exposures of ${target}` }));
+    /** The note field of one target. */
+    const noteOf = (target: string) => screen.getByRole('textbox', { name: `Note for ${target}` });
+
+    it('has no note until a row is opened, and then has it under the exposures', async () => {
+        renderPanel({ onSaveNote: vi.fn(async () => true) });
+        expect(screen.queryByRole('textbox', { name: /^Note for/ })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^Note/ })).not.toBeInTheDocument();
+        await openRow('M 13');
+        expect(noteOf('M 13')).toHaveValue('It has 25 min now.');
+        const table = screen.getByRole('table', { name: 'Exposures of M 13' });
+        expect(table.compareDocumentPosition(noteOf('M 13')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('is reached by Tab after the table\'s buttons, and saves when another row is opened', async () => {
+        const onSaveNote = vi.fn(async () => true);
+        renderPanel({ onSaveNote, onEditRow: vi.fn(), onRemoveRow: vi.fn() });
+        await openRow('M 81');
+        screen.getByRole('button', { name: 'Remove row 2 of M 81' }).focus();
+        await userEvent.tab();
+        expect(noteOf('M 81')).toHaveFocus();
+        await userEvent.keyboard('Faint arm');
+        await openRow('M 13');
+        expect(onSaveNote).toHaveBeenCalledTimes(1);
+        expect(onSaveNote).toHaveBeenCalledWith(planned, 'Faint arm');
+    });
+
+    it('has the note on the Complete tab too', async () => {
+        const past: Observation = { ...planned, status: 'complete', is_plan_fixed: true, night: '2026-10-25', notes: 'Old' };
+        renderPanel({ lists: { suggested: [], planned: [], complete: [past] }, onSaveNote: vi.fn(async () => true) });
+        await userEvent.click(screen.getByRole('tab', { name: /Complete/ }));
+        await openRow('M 81');
+        expect(noteOf('M 81')).toHaveValue('Old');
+    });
+
+    it('labels what the app made Suggested whatever its status, and never the user\'s own', () => {
+        renderPanel({ lists: { suggested: [suggested], planned: [planned, accepted], complete: [] } });
+        expect(chipsOf('M 101')).toEqual(['Suggested']);
+        expect(chipsOf('M 13')).toEqual(['Suggested']);
+        expect(chipsOf('M 81')).toEqual([]);
+    });
+
+    it('shows Suggested first and the other label beside it, also on the Complete tab', async () => {
+        const chip: ObservationChip = { code: 'calibration_missing', label: 'No 600 s darks', tone: 'warning' };
+        const incomplete: ObservationChip = { code: 'incomplete', label: 'Incomplete', tone: 'warning' };
+        const past: Observation = {
+            ...accepted, id: 'p5', target_id: 'M 57', status: 'incomplete', chip: incomplete, night: '2026-10-25',
+        };
+        renderPanel({ lists: { suggested: [], planned: [{ ...accepted, chip }], complete: [past] } });
+        expect(chipsOf('M 101')).toEqual(['Suggested', 'No 600 s darks']);
+        await userEvent.click(screen.getByRole('tab', { name: /Complete/ }));
+        expect(chipsOf('M 57')).toEqual(['Suggested', 'Incomplete']);
+    });
+
+    it('puts what the app made first under "Suggested first", and keeps the X for suggestions only', () => {
+        renderPanel({
+            lists: { suggested: [], planned: [planned, accepted], complete: [] },
+            onDismissSuggestion: vi.fn(), onDelete: vi.fn(),
+        });
+        const rows = screen.getAllByRole('button', { name: /^M (81|101),/ }).map((row) => row.getAttribute('aria-label'));
+        expect(rows[0]).toMatch(/^M 101, suggested, planned/);
+        expect(rows[1]).toMatch(/^M 81, planned/);
+        // Accepted, so it is deleted like a plan and not dismissed like a suggestion.
+        expect(screen.getByRole('button', { name: 'Delete M 101' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Dismiss M 101' })).not.toBeInTheDocument();
+    });
+
+    it('keeps the Complete tab newest night first, whoever planned a night', async () => {
+        const night = (id: string, targetId: string, date: string): Observation => (
+            { ...planned, id, target_id: targetId, status: 'complete', is_plan_fixed: true, night: date }
+        );
+        const mine = night('p6', 'M 82', '2026-10-27');
+        const older: Observation = { ...night('p7', 'M 57', '2026-10-25'), suggestion: byApp };
+        renderPanel({ lists: { suggested: [], planned: [], complete: [mine, older] } });
+        await userEvent.click(screen.getByRole('tab', { name: /Complete/ }));
+        const rows = screen.getAllByRole('button', { name: /^M (82|57),/ }).map((row) => row.getAttribute('aria-label'));
+        expect(rows[0]).toMatch(/^M 82,/);
+        expect(rows[1]).toMatch(/^M 57, suggested/);
+        expect(chipsOf('M 57')).toEqual(['Suggested']);
+        expect(screen.getByRole('button', { name: /^Sort:/ })).toHaveTextContent('Newest first');
     });
 });

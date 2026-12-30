@@ -4,7 +4,8 @@
  * picked in the library or in the Execution Queue. Its title names the target. The first line is for the
  * whole target: when it is to run, the dither and "Add missing darks". The second is for one set of
  * pictures: it adds a row, or saves the row whose pencil was pressed. An observation that has pictures
- * cannot be changed: its rows are then only read.
+ * cannot be changed: its rows are then only read. One in tonight's queue has its note under them, since
+ * no list shows it; the panel then grows with the note.
  * Last Image, with Image Quality beside it, takes the rest of the column, with Test Image in its head.
  * With nothing picked, the planner's fields and buttons are off.
  */
@@ -16,6 +17,7 @@ import { DitherSettings } from './DitherSettings';
 import { ImageRow } from './ImageRow';
 import { PlanItem } from './context/PlanningContext';
 import { ExposureTable } from './ExposureTable';
+import { ObservationNote } from './ObservationNote';
 import { SectionPanel } from '../common/components/SectionPanel';
 import { InfoButton } from '../common/components/InfoButton';
 import { useCommandAvailability } from '../common/hooks/useCommandAvailability';
@@ -45,6 +47,11 @@ export interface ObservationEditorProps {
     onSetExposures?: (rows: ExposureRequest[]) => void;
     /** Saves when the observation is to run. */
     onChangeTiming?: (timing: ObservationTiming, timingAt: string | null) => void;
+    /**
+     * Saves the note; resolves to false when refused. It names the observation, because the field may
+     * still be saving its text when another one is picked. Omit to leave out the field.
+     */
+    onSaveNote?: (observation: Observation, note: string) => Promise<boolean>;
     /** Text of a refused save (for example a revision conflict), or null. Stays until dismissed. */
     errorMessage?: string | null;
     onDismissError?: () => void;
@@ -64,7 +71,7 @@ export interface ObservationEditorProps {
  */
 export const ObservationEditor: React.FC<ObservationEditorProps> = ({
     edited, onAddExposure, onUpdateExposure, onRemoveExposure, onChangeDither,
-    onChangeTiming, onSetExposures, isTonight = false, errorMessage = null, onDismissError,
+    onChangeTiming, onSaveNote, onSetExposures, isTonight = false, errorMessage = null, onDismissError,
     editingIndex = null, onEditingIndexChange, removedNotice = null, beside,
 }) => {
     /** Test image is a device command: greyed while another program controls the equipment and while a session runs. */
@@ -194,7 +201,8 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
             <div className="weather-row">
             <SectionPanel
                 title={edited ? `Image Planner – ${edited.target_id}` : 'Image Planner'}
-                className="target-planner__planner"
+                className={edited && isTonight && onSaveNote
+                    ? 'target-planner__planner target-planner__planner--noted' : 'target-planner__planner'}
             >
                         {isSent && !hasPictures && !isBeingTaken && (
                             <p className="screen-reader-only">A session is running, so the plan cannot change.</p>
@@ -255,6 +263,17 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
                                     }}
                                 />
                             </fieldset>
+                        )}
+                        {edited && isTonight && onSaveNote && (
+                            <ObservationNote
+                                key={edited.id}
+                                observationId={edited.id}
+                                target={edited.target_id}
+                                note={edited.notes ?? ''}
+                                reason={edited.suggestion?.reason}
+                                readOnly={isSent}
+                                onSave={(note) => onSaveNote(edited, note)}
+                            />
                         )}
             </SectionPanel>
             {beside}

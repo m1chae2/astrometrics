@@ -218,3 +218,23 @@ describe('ObservationEditor', () => {
         availability.canCommand = true;
     });
 });
+
+describe('ObservationEditor note', () => {
+    const queued: Observation = { ...sample, notes: 'Mine' };
+    /** The planner's note field, or null. */
+    const field = () => screen.queryByRole('textbox', { name: 'Note for M 81' });
+
+    it('stands under the plan of an observation in tonight\'s queue, where no list shows it', async () => {
+        const onSaveNote = vi.fn(async () => true);
+        renderEditor(queued, { isTonight: true, onSaveNote });
+        expect(field()).toHaveValue('Mine');
+        await userEvent.type(field()!, ' too');
+        await userEvent.tab();
+        expect(onSaveNote).toHaveBeenCalledWith(queued, 'Mine too');
+    });
+
+    it('is left to the list for any other observation', () => {
+        renderEditor(queued, { onSaveNote: vi.fn(async () => true) });
+        expect(field()).not.toBeInTheDocument();
+    });
+});

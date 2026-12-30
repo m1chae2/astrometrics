@@ -5598,7 +5598,7 @@ export interface RpcInputs {
   "plan:list_observations": { status?: string | string[] | null; target?: string | null; night?: string | null; order_by?: "newest" | "time" | "gain" | null; limit?: number | null };
   /** Plan a target and announce it. */
   "plan:create_observation": { target: string; exposures?: ExposureRequest[] | null; dither?: DitherConfig | null; minimum_altitude_deg?: number | null; timing?: ObservationTiming | null; timing_at?: string | null; framing?: Framing | null; notes?: string | null };
-  /** Plan a target again, with the plan of an earlier observation. */
+  /** Plan a target again, with the plan and note of an earlier one. */
   "plan:plan_again": { observation_id: string };
   /** Change or delete an observation and announce it. */
   "plan:edit_observation": { observation_id: string; exposures?: ExposureRequest[] | null; dither?: DitherConfig | null; minimum_altitude_deg?: number | null; timing?: ObservationTiming | null; timing_at?: string | null; framing?: Framing | null; notes?: string | null; status?: "planned" | "dismissed" | "suggested" | null; delete?: boolean; expected_revision?: number | null };

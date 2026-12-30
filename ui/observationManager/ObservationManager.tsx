@@ -185,6 +185,7 @@ export const ObservationManager: React.FC = () => {
         const created = await editorActions.createObservation(draft.target_id, {
             exposures: draft.plan?.exposures ?? [],
             ...(draft.plan?.dither ? { dither: draft.plan.dither } : {}),
+            ...(draft.notes ? { notes: draft.notes } : {}),
         });
         if (created) handleSelect(created);
     };
@@ -231,6 +232,15 @@ export const ObservationManager: React.FC = () => {
         const rows = (observation.plan?.exposures ?? []).filter((_, position) => position !== index);
         void editorActions.editObservation(observation.id, { exposures: rows }, observation.revision);
     };
+
+    /**
+     * Saves the text the user wrote about an observation, with the message of a refusal where it was written.
+     * @param actions The writes of the list or of the editor.
+     * @return How to save one, resolving to false when refused.
+     */
+    const noteSaver = (actions: typeof editorActions) => async (observation: Observation, notes: string) => (
+        await actions.editObservation(observation.id, { notes }, observation.revision)
+    ) !== null;
 
     /** Saves tonight's observations as a new list of ids. */
     const saveTonight = (observationIds: string[]) => {
@@ -305,6 +315,7 @@ export const ObservationManager: React.FC = () => {
                             onDismissActionError={libraryActions.dismissActionError}
                             onDismissSuggestion={handleDismiss}
                             draft={draft}
+                            onSaveNote={noteSaver(libraryActions)}
                             onEditRow={handleEditRow}
                             editingRow={editing}
                             onRemoveRow={handleRemoveRow}
@@ -331,6 +342,7 @@ export const ObservationManager: React.FC = () => {
                             onChangeDither={setDither}
                             onChangeTiming={setTiming}
                             onSetExposures={setExposures}
+                            onSaveNote={noteSaver(editorActions)}
                             isTonight={queued.some((item) => item.id === selectedId)}
                             errorMessage={editorActions.actionError}
                             onDismissError={editorActions.dismissActionError}

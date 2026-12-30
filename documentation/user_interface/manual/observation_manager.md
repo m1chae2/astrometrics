@@ -13,21 +13,23 @@ The Observation Manager plans a night of imaging, starts it and shows how it goe
 
 ## 1. Plan the targets
 
-The Observations tab lists your own plans first, then the suggestions. A suggestion has the chip Suggested. It is a target whose image would gain from more time, with the exposures to take. The target that gains most comes first.
+The Observations tab lists the targets the app picked first, then your own. A *suggestion* is a target whose image would gain from more time, with the exposures to take. It has the chip Suggested, and keeps it after you accept or change it.
 
 1. Look for a target in the list. Each row says when tonight the target can be observed, such as All night, Until 8:04 PM or Not tonight, and how long its exposures take. The arrow shows the exposures.
 2. For a target that is not listed, click Add Target and type its name. Pick it from the list, or choose the entry marked New to look it up and add it. If the name cannot be found, the box asks for its sky coordinates, RA and Dec.
 3. Click Add on the row. The target moves to the end of the Observation Schedule.
 
+To remember why you want a target, open its row and type in the note under the frames. It is saved when you click elsewhere, and Escape takes your typing back. A suggestion's note starts with the app's reason, which you can change.
+
 You can also find a target on the sky map. Add Observation in the [Planetarium](planetarium.md) puts it in this list.
 
-To fill an empty schedule in one step, click Auto schedule. It picks targets from your plans and the suggestions.
+To fill an empty schedule in one step, click Auto schedule. It picks targets from your plans and the suggestions. A suggestion that it picked is only a suggestion again when you take it off the schedule unchanged, before any of it has run. One that you added yourself or changed stays planned.
 
 **Search and chips.** Search takes a catalog name or a common name. The chips Galaxies, Nebulae, Clusters and Stars narrow the list to one kind. Variable stars keeps targets with a star that changes in brightness. Emission stars keeps targets with a star whose [spectrum has bright lines](../../basics/spectra.md). The Sort menu changes the order.
 
 ## 2. Set the exposures
 
-Click a card or a row to select the target. The title of the Image Planner then names it. The first line is for the whole target:
+Click a card or a row to select the target. The title of the Image Planner then names it. For a target in the schedule, its note is at the bottom of the Image Planner. The first line is for the whole target:
 
 - **Start.** Soonest takes the target when its turn comes. Start at sets the time of its first frame, and Finish by the time to be done.
 - **Dither.** To *dither* is to move the telescope very slightly between frames. Faults of the camera then fall on a different place in each frame and fade when the frames are stacked. Choose how often, or Off. Scale is the size of the move in pixels.
@@ -103,7 +105,7 @@ Click the arrow of a row to see how many frames came in and how many were set as
 
 ## Chips and warnings
 
-A card shows one chip at a time, the most important one. Start still works with a warning.
+A card shows one chip at a time, the most important one. A row in the list can show Suggested and one more. Start still works with a warning.
 
 | Chip | Meaning |
 | --- | --- |
@@ -111,6 +113,7 @@ A card shows one chip at a time, the most important one. Start still works with 
 | Interrupts, Interrupted by (red) | [Two targets need the telescope at the same time](#solve-a-red-interrupts-chip) |
 | Sets at and a time | The target gets too low before its frames are done. The limit is the [Minimum altitude](observatory_manager.md#limits-tab) of the telescope, or the horizon |
 | Not up yet | The target is too low at its set start, or all night |
+| Suggested | The app picked the target. A card shows this only when it has no other chip |
 | Ends and a time | The target cannot be done by its Finish by time |
 | No 600 s darks, No L flats | The library has no fitting dark or flat frames |
 | No exposures | The target has no frames to take yet |

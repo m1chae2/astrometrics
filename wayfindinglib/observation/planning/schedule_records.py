@@ -12,9 +12,13 @@ its
   has not run.
 
 A suggestion that is put into a schedule becomes planned. An observation that
-is taken out stays planned, with no night. A schedule the library suggested
-does not hold its night: making one for that night replaces it, and changing
-it makes it the user's own, with its observations planned. Every change checks
+is taken out stays planned, with no night, with one exception: a suggestion
+that the app chose (Auto schedule, or a suggested schedule), that you have not
+changed and that never ran, is a suggestion again. One you added yourself
+stays planned. A schedule the library suggested does not hold its night:
+making one for that night replaces it, and changing it makes it the user's
+own, with its observations planned. Either way, an observation keeps what the
+library suggested it for. Every change checks
 the revision the caller last read, and is one database transaction. Exposures
 are checked against what the camera can do.
 """
@@ -35,7 +39,7 @@ from wayfindinglib.drivers.butler import PlanRecords
 from wayfindinglib.models.planning.delete_result import DeleteResult
 from wayfindinglib.models.planning.observation import Observation
 from wayfindinglib.models.planning.observation_schedule import ChecklistItem, ObservationSchedule
-from wayfindinglib.models.planning.stored_plan import StoredSchedule
+from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredSchedule
 from wayfindinglib.observation.planning import planning_context
 from wayfindinglib.observation.planning.observation_records import (
     accept_suggestion,
@@ -45,6 +49,7 @@ from wayfindinglib.observation.planning.observation_records import (
 )
 from wayfindinglib.observation.planning.planning_context import (
     PlanningContext,
+    fold_target_id,
     night_text,
     observation_reader,
     refuse_change_of_tonight,
@@ -258,8 +263,63 @@ def _configuration(context: PlanningContext, configuration_id: str) -> Observato
     return configuration
 
 
+def _never_ran(observation: StoredObservation) -> bool:
+    """Say whether nothing of an observation was begun.
+
+    Parameters
+    ----------
+    observation : `StoredObservation`
+        An observation in a schedule.
+
+    Returns
+    -------
+    never_ran : `bool`
+        `False` once the app ran it, it was skipped, or the telescope counted
+        a picture of it. Sending it to the telescope alone does not count.
+    """
+    return (
+        not observation.runs
+        and observation.skipped_at is None
+        and not any((observation.telescope_rows or {}).values())
+    )
+
+
+def _take_out(records: PlanRecords, left_out: Iterable[StoredObservation]) -> None:
+    """Take observations out of their schedule.
+
+    One that the app chose, that is unchanged (`placed_by_app`) and never ran
+    is a suggestion again. Any other stays planned. All lose their night.
+
+    Parameters
+    ----------
+    records : `PlanRecords`
+        The stored records, changed in place.
+    left_out : `~collections.abc.Iterable` [`StoredObservation`]
+        The observations to take out.
+    """
+    returned: dict[str, str] = {}
+    for observation in left_out:
+        if observation.placed_by_app and _never_ran(observation):
+            observation.state = "suggested"
+            returned[observation.id] = fold_target_id(observation.target_id)
+        observation.placed_by_app = False
+        observation.schedule_id, observation.night, observation.runs = None, None, []
+        observation.skipped_at, observation.telescope_rows, observation.telescope_send = None, None, None
+        observation.revision += 1
+    # A target has one suggestion. The one that comes back takes the place of
+    # any made while it was planned.
+    for key, other in list(records.observations.items()):
+        is_extra = other.state == "suggested" and not other.notes and key not in returned
+        if is_extra and fold_target_id(other.target_id) in returned.values():
+            del records.observations[key]
+
+
 def _set_members(
-    records: PlanRecords, schedule: StoredSchedule, observation_ids: list[str], locked: set[str]
+    records: PlanRecords,
+    schedule: StoredSchedule,
+    observation_ids: list[str],
+    locked: set[str],
+    picked_by_app: set[str],
 ) -> None:
     """Put exactly these observations into a schedule, in this order.
 
@@ -273,6 +333,8 @@ def _set_members(
         The observations.
     locked : `set` [`str`]
         The observations whose plan is fixed, because they have pictures.
+    picked_by_app : `set` [`str`]
+        Those the app chose for this schedule, not you.
 
     Raises
     ------
@@ -288,6 +350,7 @@ def _set_members(
         raise InvalidArgumentError(
             "The same observation is there twice. To take a target again, create another observation of it."
         )
+    left_out = []
     for key in schedule.observation_ids:
         if key in observation_ids or key not in records.observations:
             continue
@@ -300,10 +363,7 @@ def _set_members(
                 "schedule.",
                 details={"observation_id": key},
             )
-        left_out = records.observations[key]
-        left_out.schedule_id, left_out.night, left_out.runs = None, None, []
-        left_out.skipped_at, left_out.telescope_rows, left_out.telescope_send = None, None, None
-        left_out.revision += 1
+        left_out.append(records.observations[key])
     for key in observation_ids:
         stored = records.observations.get(key)
         if stored is None:
@@ -329,6 +389,9 @@ def _set_members(
             stored.revision += 1
             if stored.state != "planned":
                 accept_suggestion(stored)
+                # A note on it is a change of yours.
+                stored.placed_by_app = key in picked_by_app and not stored.notes
+    _take_out(records, left_out)
     schedule.observation_ids = observation_ids
 
 
@@ -394,6 +457,8 @@ def create_schedule(
     night: str | date,
     observations: Sequence[Observation] = (),
     configuration: ObservatoryConfiguration | None = None,
+    *,
+    is_picked_by_app: bool = False,
 ) -> ObservationSchedule:
     """Make the schedule of one night.
 
@@ -407,6 +472,8 @@ def create_schedule(
         The observations, in the order to take them.
     configuration : `ObservatoryConfiguration`, optional
         The equipment. The default one when omitted.
+    is_picked_by_app : `bool`, optional
+        Whether the app chose the observations, not you.
 
     Returns
     -------
@@ -435,7 +502,7 @@ def create_schedule(
         """Add the schedule and claim its observations."""
         _refuse_taken_night(records, stored.night, None)
         records.schedules[stored.id] = stored
-        _set_members(records, stored, wanted, locked)
+        _set_members(records, stored, wanted, locked, set(wanted) if is_picked_by_app else set())
         _drop_suggested(records, stored.night)
 
     plan_store.change(context.butler, add)
@@ -560,7 +627,11 @@ def _set_checklist(schedule: StoredSchedule, checklist: Sequence[ChecklistItem])
 
 
 def update_schedule(
-    context: PlanningContext, schedule: ObservationSchedule, changes: dict[str, Any]
+    context: PlanningContext,
+    schedule: ObservationSchedule,
+    changes: dict[str, Any],
+    *,
+    is_picked_by_app: bool = False,
 ) -> ObservationSchedule:
     """Change a schedule's observations, checklist or night.
 
@@ -573,6 +644,8 @@ def update_schedule(
     changes : `dict` [`str`, `Any`]
         New values, by name (see `UPDATE_FIELDS`). ``observations`` and
         ``checklist`` are the whole new lists.
+    is_picked_by_app : `bool`, optional
+        Whether the app chose the new observations, not you.
 
     Returns
     -------
@@ -622,9 +695,11 @@ def update_schedule(
         if "night" in changes:
             stored.night = night_text(changes["night"])
         _refuse_taken_night(records, stored.night, stored.id)
+        # What a suggested schedule offered is the app's choice too.
+        offered = set(stored.observation_ids) if stored.state == "suggested" else set()
         stored.state = "planned"
         if changes_members:
-            _set_members(records, stored, wanted, locked)
+            _set_members(records, stored, wanted, locked, set(wanted) if is_picked_by_app else offered)
             _drop_suggested(records, stored.night)
         if "checklist" in changes:
             _set_checklist(stored, checklist)
@@ -663,7 +738,7 @@ def _stored(records: PlanRecords, schedule: ObservationSchedule) -> StoredSchedu
 
 
 def delete_schedule(context: PlanningContext, schedule: ObservationSchedule) -> DeleteResult:
-    """Remove a schedule. Its observations stay planned, with no night.
+    """Remove a schedule. Its observations are taken out of it.
 
     Parameters
     ----------
@@ -692,7 +767,7 @@ def delete_schedule(context: PlanningContext, schedule: ObservationSchedule) -> 
         """Take every observation out, then remove the schedule."""
         stored = _stored(records, schedule)
         if stored.state == "planned":
-            _set_members(records, stored, [], locked)
+            _set_members(records, stored, [], locked, set())
         del records.schedules[stored.id]
 
     plan_store.change(context.butler, remove)

@@ -4,7 +4,9 @@ Description: ``planner.schedules.arrange``. With a schedule, its observations
 are put in the order with the least air mass (`analytics.night_schedule`);
 nothing is added, removed or changed, and those that do not fit the night go to
 the end. Without one, a schedule is built from the user's planned observations
-and then the suggestions, taking what fits wholly in the dark.
+and then the suggestions, taking what fits wholly in the dark. A suggestion put
+in this way is the app's choice: taken out unchanged, before it ran, it is a
+suggestion again (`schedule_records`).
 """
 
 from __future__ import annotations
@@ -294,7 +296,7 @@ def arrange(
         return update_schedule(context, schedule, {"observations": order})
     placed, _others = _ordered(context, _to_build_from(context), dark)
     if schedule is None:
-        return create_schedule(context, wanted, placed)
+        return create_schedule(context, wanted, placed, is_picked_by_app=True)
     if not placed:
         return with_night_times(context, schedule)
-    return update_schedule(context, schedule, {"observations": placed})
+    return update_schedule(context, schedule, {"observations": placed}, is_picked_by_app=True)

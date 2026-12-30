@@ -596,7 +596,8 @@ def update_observation(
 ) -> Observation:
     """Change an observation's plan, notes or status.
 
-    Changing the plan of a suggestion accepts it.
+    Changing the plan of a suggestion accepts it. Any change makes it your own
+    plan: taken out of a schedule, it is not a suggestion again.
 
     Parameters
     ----------
@@ -658,6 +659,7 @@ def update_observation(
             The changed observation.
         """
         stored = _stored(records, observation)
+        before = (stored.plan, stored.configuration_id, stored.notes)
         if "status" in changes:
             _set_state(stored, str(changes["status"]))
         plan_changes = {name: changes[name] for name in PLAN_FIELDS if name in changes}
@@ -680,6 +682,11 @@ def update_observation(
             accept_suggestion(stored)
         if "notes" in changes:
             stored.notes = changes["notes"] or ""
+        # What you change, or ask to keep, is your own plan: taking it out of a
+        # schedule leaves it planned.
+        is_changed = before != (stored.plan, stored.configuration_id, stored.notes)
+        if is_changed or changes.get("status") == "planned":
+            stored.placed_by_app = False
         stored.revision += 1
         return stored
 

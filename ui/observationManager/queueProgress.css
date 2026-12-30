@@ -104,6 +104,23 @@
     min-width: 0;
 }
 
+/* With a note, the rows take only their own places, and the note takes the ones left over. A card with
+   no note is as it was, and every card keeps its size. The two class names outrank the rows' own grid. */
+.queue-card__rows.queue-card__rows--noted .exposure-rows {
+    grid-template-rows: none;
+    grid-auto-rows: 18px;
+    grid-auto-flow: row;
+}
+
+.queue-card__note {
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: var(--small-font-size);
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 /* The count of pictures with a problem, just above the progress line; the card keeps its size. */
 .queue-card__problems {
     margin-top: auto;

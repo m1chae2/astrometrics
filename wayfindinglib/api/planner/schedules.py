@@ -205,7 +205,11 @@ class PlannerSchedules:
         return arrange(self._context, schedule, night)
 
     def delete(self, schedule: ObservationSchedule) -> DeleteResult:
-        """Remove a schedule. Its observations stay planned, with no night.
+        """Remove a schedule. Its observations are taken out of it.
+
+        They stay planned, with no night. A suggestion that `arrange` or a
+        suggested schedule chose, unchanged and never run, is a suggestion
+        again.
 
         Owner:
             wayfindinglib.observation.planning.schedule_records.delete_schedule

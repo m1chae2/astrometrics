@@ -535,6 +535,14 @@ def test_a_past_night_is_planned_again_without_the_filters_that_are_gone(
     assert [item.filter.value for item in again.plan.exposures] == planned_again
 
 
+def test_planning_again_keeps_the_note(service: PlanService) -> None:
+    """The reason for a target is still true on the next night."""
+    earlier = service.create_observation("M 81", exposures=[ROWS[0]])
+    service.edit_observation(earlier.id, notes="Faint outer arm")
+
+    assert service.plan_again(earlier.id).notes == "Faint outer arm"
+
+
 def test_a_script_changes_a_schedule_with_what_it_read(service: PlanService) -> None:
     """``library:call`` gets records as plain JSON and hands models on."""
     calls = LibraryCallService(service.wayfinder.astrometrics, service.wayfinder)

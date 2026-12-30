@@ -9,7 +9,7 @@ Description: One run of `suggest` does four things:
   the exposures to take, the reason, and how much an hour lowers the noise
   (`suggestion_forecast`). A target that is planned already gets none. A
   dismissed one stays hidden until its stack changes. Missing data changes
-  nothing.
+  nothing. One you wrote a note on is never removed.
 * **A schedule.** With a night, the suggestions that fit into its dark hours
   are grouped, those an hour helps most first. A night the user has planned
   gets none.
@@ -284,6 +284,8 @@ def _write_suggestion(
 ) -> None:
     """Add, change or remove the one suggestion of a target.
 
+    One with a note of yours is kept, also when it is no longer useful.
+
     Parameters
     ----------
     records : `PlanRecords`
@@ -308,17 +310,20 @@ def _write_suggestion(
             for item in records.observations.values()
             if item.state != "planned" and fold_target_id(item.target_id) == name
         ),
-        key=lambda item: item.created_at,
+        # The one with your note stands for the target, else the newest.
+        key=lambda item: (bool(item.notes), item.created_at),
         reverse=True,
     )
     for extra in stored[1:]:
-        del records.observations[extra.id]
+        if not extra.notes:
+            del records.observations[extra.id]
     keeper = stored[0] if stored else None
     cause = "It is planned already." if name in taken else outlook.cause
     if cause or outlook.exposures is None or outlook.suggestion is None:
         # A dismissal is kept while the target may come back.
         may_return = name in taken or outlook.verdict == Verdict.NOT_UP
-        if keeper is not None and not (keeper.state == "dismissed" and may_return):
+        is_kept = keeper is not None and (keeper.notes or (keeper.state == "dismissed" and may_return))
+        if keeper is not None and not is_kept:
             del records.observations[keeper.id]
             writes.lines.append(f"Removed the suggestion for {outlook.target_id}: {cause}")
         return

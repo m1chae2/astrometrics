@@ -55,7 +55,8 @@ class ObservationRun(BaseModel):
 class SuggestionRecord(BaseModel):
     """Why the library suggested an observation, and what it was based on.
 
-    An observation the user accepted keeps this.
+    It stays on the observation for good, whatever its status becomes. An
+    observation that someone creates has none.
     """
 
     reason: str = Field(default="", description="The reason, in plain words.")
@@ -87,6 +88,11 @@ class StoredObservation(BaseModel):
     state: Literal["suggested", "dismissed", "planned"] = "planned"
     plan: ObservationPlan = Field(default_factory=ObservationPlan)
     suggestion: SuggestionRecord | None = None
+    placed_by_app: bool = Field(
+        default=False,
+        description="Set while a suggestion is in a schedule because the app chose it, and you have not "
+        "changed it. Taken out before it ran, it is a suggestion again.",
+    )
     runs: list[ObservationRun] = Field(default_factory=list, description="Oldest first.")
     notes: str = ""
     skipped_at: datetime | None = Field(

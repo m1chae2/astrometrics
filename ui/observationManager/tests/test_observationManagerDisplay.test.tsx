@@ -492,3 +492,71 @@ describe('ObservationManager display', () => {
         });
     });
 });
+
+describe('ObservationManager note', () => {
+    beforeEach(() => { callBackendMock.mockReset(); localStorage.clear(); });
+
+    /** The calls so far that change the plan, or check or order tonight's schedule. */
+    const writes = () => callBackendMock.mock.calls.map(([action]) => action as string).filter((action) => [
+        'plan:create_observation', 'plan:edit_observation', 'plan:plan_again', 'plan:add_to_tonight',
+        'plan:edit_schedule', 'plan:arrange_schedule',
+    ].includes(action));
+
+    /** Opens the row of M 81 and gives its note field. */
+    async function openNote() {
+        await userEvent.click(await screen.findByRole('button', { name: 'Show the exposures of M 81' }));
+        return screen.getByRole('textbox', { name: 'Note for M 81' });
+    }
+
+    it('saves only the note from a row, and keeps what is typed in the planner', async () => {
+        let stored: Observation = { ...planned };
+        answerBackend({
+            'plan:list_observations': (params) => (!params.target && params.status.includes('planned') ? [stored] : []),
+            'plan:edit_observation': (params) => {
+                stored = { ...stored, notes: params.notes, revision: 5 };
+                return stored;
+            },
+        });
+        renderDisplay();
+        const field = await openNote();
+        const count = screen.getAllByRole('spinbutton')[0] as HTMLInputElement;
+        fireEvent.change(count, { target: { value: '25' } });
+        await userEvent.type(field, 'Why I want this');
+        await userEvent.tab();
+        await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
+            'plan:edit_observation', { observation_id: 'p1', notes: 'Why I want this', expected_revision: 4 },
+            expect.anything()
+        ));
+        await waitFor(() => expect(field).toHaveValue('Why I want this'));
+        expect(count).toHaveValue(25);
+        expect(writes()).toEqual(['plan:edit_observation']);
+    });
+
+    it('keeps a refused note in the field and says why', async () => {
+        answerBackend({ 'plan:edit_observation': () => { throw new Error('A session is running.'); } });
+        renderDisplay();
+        const field = await openNote();
+        await userEvent.type(field, 'Kept');
+        await userEvent.tab();
+        expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the observation: A session is running.');
+        expect(field).toHaveValue('Kept');
+    });
+
+    it('saves a note typed for an observation in the queue, from the planner', async () => {
+        const queued: Observation = { ...planned, id: 'q1', target_id: 'M 57' };
+        const schedule: ObservationSchedule = {
+            id: 's1', night: '2026-12-30', configuration_id: 'c', status: 'planned', revision: 1, observations: [queued],
+        };
+        answerBackend({
+            'plan:current_schedule': () => schedule,
+            'plan:edit_observation': (params) => ({ ...queued, notes: params.notes, revision: 5 }),
+        });
+        renderDisplay();
+        await userEvent.click(await screen.findByRole('group', { name: 'M 57' }));
+        await userEvent.type(screen.getByRole('textbox', { name: 'Note for M 57' }), 'Ring');
+        await userEvent.tab();
+        await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
+            'plan:edit_observation', { observation_id: 'q1', notes: 'Ring', expected_revision: 4 }, expect.anything()
+        ));
+    });
+});

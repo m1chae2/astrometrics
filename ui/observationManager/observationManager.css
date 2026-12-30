@@ -39,6 +39,16 @@
     overflow: hidden auto;
 }
 
+/* With a note the planner is as tall as it needs, so the field is never hidden under the fixed height. */
+.weather-row > .target-planner__planner.target-planner__planner--noted {
+    height: auto;
+    min-height: var(--image-planner-height);
+}
+
+.target-planner__planner.target-planner__planner--noted .panel__content {
+    flex: 1 0 auto;
+}
+
 /* The planner is narrower than 640 px where the row is under that, or barely holds the Weather panel
    (340 px and the gap) beside it: there the buttons of an edited row take a line of their own. */
 @container planner-row (max-width: 639px) {

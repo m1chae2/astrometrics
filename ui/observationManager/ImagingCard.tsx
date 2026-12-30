@@ -3,8 +3,9 @@
  * @description The cards of the Execution Queue, all of one size. The top bar holds the name, one chip
  * when there is something to say, and the Edit and Remove buttons. The chip is, most important first:
  * why the night left the target behind, what the telescope does or Paused, in red a run outside full
- * darkness, a problem ("No exposures", "Sets at 9:20 PM"), missing calibration frames, or Done. Below are when the target is expected to run, up to two lines of light exposure
- * rows and the pictures taken of those planned. An observation that has pictures has no Edit and no
+ * darkness, a problem ("No exposures", "Sets at 9:20 PM"), missing calibration frames, or Done; with none of
+ * these, Suggested for what the app made. Below are when the target is expected to run, up to two lines of light exposure
+ * rows and the pictures taken of those planned. A free row holds the first line of the user's note. An observation that has pictures has no Edit and no
  * Remove, because its plan is fixed. A card is dragged by its top bar; Alt + Left and Right arrow
  * move it too. `DarksCard` is the same card for the dark frames taken after the targets.
  */
@@ -110,6 +111,8 @@ interface FrameProps extends React.HTMLAttributes<HTMLDivElement> {
     timeMark?: string | null;
     /** The exposure lines. */
     rows: React.ReactNode;
+    /** The classes of the place the lines stand in. */
+    rowsClassName?: string;
     /** The count of pictures with a problem, such as "3 clouded", above the progress line. */
     problemCount?: string | null;
     /** The progress bar and its count, under the exposure lines. */
@@ -122,6 +125,9 @@ interface FrameProps extends React.HTMLAttributes<HTMLDivElement> {
     /** True when the night left it behind: dimmed, its chip as ever. */
     isPast?: boolean;
 }
+
+/** The places for exposure rows in one column of a card. */
+const ROW_PLACES = 3;
 
 /** The words the card writes for each verdict of the live check that is a problem. */
 const VERDICT_WORDS: Record<string, string> = {
@@ -147,7 +153,7 @@ function problemCountText(verdicts: Record<string, number> = {}): string | null 
  * @return The card element.
  */
 const QueueCard: React.FC<FrameProps> = ({
-    name, chip = null, timeText, rows, timeMark = null, progress = null, problemCount = null, controls, children,
+    name, chip = null, timeText, rows, rowsClassName = 'queue-card__rows', timeMark = null, progress = null, problemCount = null, controls, children,
     mark = null, isDone = false, isPast = false, className = '',
     onPointerDown, onDragStart, ...divProps
 }) => {
@@ -194,7 +200,7 @@ const QueueCard: React.FC<FrameProps> = ({
                 {timeMark && <span className="queue-card__mark">{timeMark}</span>}
             </span>
             <div className="queue-card__plan">
-                <div className="queue-card__rows">{rows}</div>
+                <div className={rowsClassName}>{rows}</div>
             </div>
             {problemCount && <span className="queue-card__problems">{problemCount}</span>}
             <div className="queue-card__progress">{progress}</div>
@@ -326,6 +332,8 @@ export const ImagingCard: React.FC<Props> = ({
         if (mark === 'paused' || (live?.controls_locked && live.state === 'paused')) chip = { status: 'warning', word: 'Paused' };
         else if (step) chip = { status: live?.step_is_held ? 'warning' : 'info', word: step };
     }
+    // What the app made says so. The top bar has room for one chip, so any other comes first.
+    if (!chip && observation.suggestion) chip = { status: 'info', word: 'Suggested' };
 
     /** Enter or Space on the card itself shows it in the editor, as a click does. */
     const handleKeyDown = (event: React.KeyboardEvent) => {
@@ -341,6 +349,9 @@ export const ImagingCard: React.FC<Props> = ({
 
     const lines = exposureLines(observation, true);
     const canChangeRows = !isFixed && !isLocked;
+    // The card does not grow: the note takes a row place only when one is left. It is the user's own text:
+    // the app's reason is never stored as a note.
+    const noteLine = lines.length < ROW_PLACES ? observation.notes?.trim().split('\n')[0] : undefined;
 
     return (
         <QueueCard
@@ -353,19 +364,23 @@ export const ImagingCard: React.FC<Props> = ({
             timeText={timeText}
             timeMark={flipAt && observation.status !== 'complete' ? `Flip ${clockTime(flipAt)}` : null}
             rows={(
-                <ExposureRows
-                    lines={shownRows(lines)}
-                    target={observation.target_id}
-                    onPick={canChangeRows ? onEditRow : undefined}
-                    pickedIndex={editingIndex}
-                    more={lines.length > MOST_ROWS && (
-                        // Its click reaches the card, which picks it: the planner lists every row.
-                        <Button variant="ghost" size="small" className="exposure-rows__more">
-                            +{lines.length - shownRows(lines).length} more
-                        </Button>
-                    )}
-                />
+                <>
+                    <ExposureRows
+                        lines={shownRows(lines)}
+                        target={observation.target_id}
+                        onPick={canChangeRows ? onEditRow : undefined}
+                        pickedIndex={editingIndex}
+                        more={lines.length > MOST_ROWS && (
+                            // Its click reaches the card, which picks it: the planner lists every row.
+                            <Button variant="ghost" size="small" className="exposure-rows__more">
+                                +{lines.length - shownRows(lines).length} more
+                            </Button>
+                        )}
+                    />
+                    {noteLine && <span className="queue-card__note">{noteLine}</span>}
+                </>
             )}
+            rowsClassName={noteLine ? 'queue-card__rows queue-card__rows--noted' : 'queue-card__rows'}
             problemCount={problemCountText(observation.frame_verdicts)}
             aria-current={isImagingNow || mark ? 'step' : undefined}
             className={`imaging-card ${isSelected ? 'imaging-card--selected' : ''} ${divProps.className || ''}`}

@@ -671,7 +671,7 @@ class PlanService:
         return label_observation(observation)
 
     def plan_again(self, observation_id: str) -> Observation:
-        """Plan a target again, with the plan of an earlier observation.
+        """Plan a target again, with the plan and note of an earlier one.
 
         Parameters
         ----------
@@ -702,6 +702,7 @@ class PlanService:
             dither=plan.dither,
             minimum_altitude_deg=plan.minimum_altitude_deg,
             framing=plan.framing,
+            notes=earlier.notes,
         )
         self._announce_observation(observation, "created")
         return label_observation(observation)
@@ -827,8 +828,9 @@ class PlanService:
         night : `str`
             The observing night of the schedule to change.
         observation_ids : `list` [`str`]
-            The observations to keep, in the new order. One left out stays
-            planned, with no night.
+            The observations to keep, in the new order. One left out loses
+            its night: it stays planned, or is a suggestion again when Auto
+            schedule put it in and nobody changed it.
         expected_revision : `int`, optional
             The revision the caller last read.
 

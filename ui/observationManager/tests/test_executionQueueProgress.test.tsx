@@ -376,3 +376,62 @@ describe('ImagingCard count of pictures with a problem', () => {
         expect(container.querySelector('.queue-card__problems')).toBeNull();
     });
 });
+
+describe('ImagingCard note', () => {
+    const long = 'A long note about why this target is worth the night, far too long for one card. '.repeat(3).trim();
+    /** An observation of tonight with some exposure rows and a note. */
+    const noted = (rows: number, notes: string): Observation => ({
+        ...observation('n1', 'M 13', 10, 0, 'planned'),
+        notes,
+        plan: {
+            exposures: Array.from({ length: rows }, (_, index) => (
+                { frame_type: FrameType.LIGHT, filter: FilterType.L, count: 10, exposure_s: 60 + index }
+            )),
+        },
+    });
+
+    it('writes the first line of the note where a row place is free', () => {
+        for (const rows of [1, 2]) {
+            const { container, unmount } = render(
+                <ImagingCard observation={noted(rows, `${long}\nA second line`)} onRemove={vi.fn()} onEdit={vi.fn()} />
+            );
+            expect(container.querySelector('.queue-card__note')?.textContent).toBe(long);
+            unmount();
+        }
+    });
+
+    it('shows no note on a full card, when the note is empty, or for the app\'s reason alone', () => {
+        const suggested: Observation = { ...noted(1, ''), suggestion: { reason: 'It has 25 min now.', confidence: 'estimate' } };
+        for (const item of [noted(3, long), noted(1, ''), noted(1, '   '), suggested]) {
+            const { container, unmount } = render(<ImagingCard observation={item} onRemove={vi.fn()} onEdit={vi.fn()} />);
+            expect(container.querySelector('.queue-card__note')).toBeNull();
+            expect(container.querySelector('.queue-card__rows--noted')).toBeNull();
+            unmount();
+        }
+    });
+});
+
+describe('ImagingCard label of what the app made', () => {
+    const byApp = { reason: 'It has 25 min now.', confidence: 'estimate' as const };
+    /** The words of the chips of one card. */
+    const chips = (item: Observation) => {
+        const { container, unmount } = render(<ImagingCard observation={item} onRemove={vi.fn()} onEdit={vi.fn()} />);
+        const words = Array.from(container.querySelectorAll('.status-chip')).map((chip) => chip.textContent);
+        unmount();
+        return words;
+    };
+
+    it('says Suggested where the top bar is free, and never for the user\'s own', () => {
+        const item = observation('s1', 'M 13', 10, 0, 'planned');
+        expect(chips({ ...item, suggestion: byApp })).toEqual(['Suggested']);
+        expect(chips(item)).toEqual([]);
+    });
+
+    it('keeps the other chip, for which the bar has its one place', () => {
+        const item: Observation = {
+            ...observation('s2', 'M 13', 10, 0, 'planned'), suggestion: byApp,
+            chip: { code: 'calibration_missing', label: 'No 600 s darks', tone: 'warning' },
+        };
+        expect(chips(item)).toEqual(['No 600 s darks']);
+    });
+});

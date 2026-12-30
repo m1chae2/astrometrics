@@ -6,10 +6,10 @@ import subprocess
 import sys
 
 source = pathlib.Path("pyindi-client").resolve()
-vcpkg = pathlib.Path(os.environ["VCPKG_INSTALLATION_ROOT"]) / "installed" / "x64-windows-static-md"
+vcpkg = source / "indi-install"
 headers = next((source / "indi-install").rglob("baseclient.h")).parent
 library = next((source / "indi-install").rglob("indiclient*.lib"))
-zlib = next(p for p in (vcpkg / "lib").glob("z*.lib") if p.stem in {"zlib", "zlibstatic", "zs", "z"})
+zlib = next(p for p in (vcpkg / "lib").glob("*.lib") if p.stem in {"libzs", "zlib", "zs", "z"})
 relative = headers.relative_to(source).as_posix()
 print("headers", headers, "library", library, "zlib", zlib)
 (source / "setup.cfg").write_text(

@@ -996,6 +996,7 @@ astrometricslib/pipelines/stacking/noise_curve.py,_MINIMUM_SKY_CIRCLES,"Smallest
 astrometricslib/pipelines/stacking/noise_curve.py,_REFERENCE_STAR_CANDIDATES,Sample size of the noise curve; changes only its error
 astrometricslib/pipelines/stacking/noise_curve.py,_SEED,"Fixed seed, so that a run repeats exactly"
 astrometricslib/pipelines/spectroscopy/frame_check.py,_KEPT_FRAMES,How many frames' readings are kept in memory; speed only
+astrometricslib/pipelines/spectroscopy/frame_check.py,_START_TRIES,Frames read to find a session's first star; limits the time taken only
 wayfindinglib/observatory/control/hardware_operations.py,_LAST_GUIDE_PULSE_SECONDS,Hardware wait: longer than the longest guide pulse (2.5 s)
 wayfindinglib/observatory/control/guide_brightness.py,BLOCK_ROWS,Shape of the returned measurement
 wayfindinglib/observatory/control/guide_brightness.py,BLOCK_COLUMNS,Shape of the returned measurement

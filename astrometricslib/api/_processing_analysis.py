@@ -351,9 +351,10 @@ class SpectroscopyPipeline(_Pipeline):
             astrometricslib.pipelines.spectroscopy.frame_check.check_spectral_frame
 
         Nothing is stored. The brightest star's dot and the tilt of its
-        spectrum are found as the spectroscopy pipeline finds them. It takes
-        a few seconds for a new frame; a frame read before is answered at
-        once while the program runs.
+        spectrum are found as the spectroscopy pipeline finds them, with the
+        settings of the frame's camera. It takes a few seconds for a new
+        frame; a frame read before is answered at once while the program
+        runs.
 
         Parameters
         ----------
@@ -368,9 +369,12 @@ class SpectroscopyPipeline(_Pipeline):
             Fields: ``brightness_percent`` (the brightest part of the
             spectrum, in percent of the camera's limit), ``width_px`` (its
             full width at half maximum across the spectrum) and ``drift_px``
-            (how far the star has moved since the first frame of the
-            session). Each is `None` when it could not be measured, and all
-            are for a frame without a spectrum.
+            (how far the star has moved since the first frame of the session
+            that shows it; only the first few frames are looked at). Each is
+            `None` when it could not be measured; the brightness also when
+            the spectrum runs off the frame. All are for a frame without
+            a spectrum, and for one whose brightest dot cannot be the star:
+            no spectrum is where one must be, or the dot lies on a streak.
 
         Notes
         -----

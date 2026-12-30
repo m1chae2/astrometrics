@@ -19,8 +19,8 @@ class SpectralFrameCheck(BaseModel):
         How wide the spectrum is across its length, as the full width at half
         maximum in pixels.
     drift_px : `float` or `None`
-        How far the star has moved since the first frame of the session, in
-        pixels. `None` when there is no such frame.
+        How far the star has moved since the first frame of the session that
+        shows it, in pixels. `None` when there is no such frame.
     """
 
     brightness_percent: float | None = None

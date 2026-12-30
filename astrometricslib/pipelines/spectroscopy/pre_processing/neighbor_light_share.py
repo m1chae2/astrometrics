@@ -16,6 +16,10 @@ This file does what is left:
   is turned (`WorkingFrame`).
 * It finds which stars have a neighbor close enough to matter.
 
+A neighbor fainter than the star can have the star's own light in its box,
+when it lies on the star's trail or in its glow. That light is not counted
+again as the neighbor's (`_own_light_fraction`).
+
 A star gets no estimate when it has no neighbor within
 `MAXIMUM_NEIGHBOR_DISTANCE_PX` across the streak, or when the extraction did
 not record the geometry it needs. Where a streak runs past the wavelengths the
@@ -544,8 +548,91 @@ def neighbor_share_estimate(
             target.trace.box_half_width_px,
             sky_scatter_px,
         )
-        wing_total += float(np.nansum(wing_flux))
+        wing = float(np.nansum(wing_flux))
+        # A negative sum is the sky strips taking off more than the box
+        # gets; scaling it would raise the share, so it stays.
+        if wing > 0.0:
+            wing *= _own_light_fraction(stored_blur, target, other, offset, sky_scatter_px)
+        wing_total += wing
     return wing_total / positive_box_flux
+
+
+def _own_light_fraction(
+    stored_blur: EmpiricalBlur,
+    target: _PlacedTrace,
+    other: _PlacedTrace,
+    offset: np.ndarray,
+    sky_scatter_px: float,
+) -> float:
+    """Say how much of a neighbor's box light is the neighbor's own.
+
+    A faint star on a bright star's trail, or a dot found in its glow, reads
+    the bright star's light in its box. Counting that box as the neighbor's
+    would give the bright star its own light back: a G 11.8 star on Zeta
+    Tauri's trail, and two dots in Capella's saturated core, each made the
+    bright star "mostly a neighbor's light".
+
+    So a neighbor whose zero-order dot is fainter than the star's counts for
+    the larger of two amounts: what its box holds beyond the light the star
+    itself puts there (by the same stored blur), and what its own dot stands
+    for (the star's box light times the ratio of the dots). The second keeps
+    a close pair of like brightness, where the first would take too much
+    away. A neighbor as bright as the star or brighter counts in full.
+
+    Parameters
+    ----------
+    stored_blur : `EmpiricalBlur`
+        The camera's stored blur.
+    target, other : `_PlacedTrace`
+        The star and its neighbor.
+    offset : `numpy.ndarray`
+        The neighbor's cross-streak offset from the star at every sample of
+        the star.
+    sky_scatter_px : `float`
+        The scatter of single pixels of sky near the star.
+
+    Returns
+    -------
+    fraction : `float`
+        Between 0 and 1.
+    """
+    box_total = float(np.nansum(np.clip(other.trace.box_flux, 0.0, None)))
+    if (
+        box_total <= 0.0
+        or not 0.0 < target.zero_order_flux
+        or other.zero_order_flux >= target.zero_order_flux
+    ):
+        return 1.0
+    # The same wing sum the other way round: the star's light in the
+    # neighbor's box, at the neighbor's own samples.
+    back = np.interp(other.along_px, target.along_px, target.cross_px, left=np.nan, right=np.nan)
+    back = back - other.cross_px
+    star_flux = np.interp(other.along_px, target.along_px, target.trace.box_flux, left=0.0, right=0.0)
+    star_half_width = np.interp(
+        other.along_px,
+        target.along_px,
+        target.trace.box_half_width_px,
+        left=target.trace.box_half_width_px[0],
+        right=target.trace.box_half_width_px[-1],
+    )
+    from_star = float(
+        np.nansum(
+            sky_aware_neighbor_wing_flux(
+                stored_blur,
+                1.0,
+                other.trace.distance_px,
+                star_flux,
+                star_half_width,
+                np.where(np.isfinite(back), back, 0.0),
+                other.trace.box_half_width_px,
+                sky_scatter_px,
+            )
+        )
+    )
+    from_dot = float(np.nansum(np.clip(target.trace.box_flux, 0.0, None))) * (
+        max(other.zero_order_flux, 0.0) / target.zero_order_flux
+    )
+    return float(np.clip(max(box_total - from_star, from_dot) / box_total, 0.0, 1.0))
 
 
 def _sky_scatter_near(working_image: np.ndarray, target: _PlacedTrace) -> float:

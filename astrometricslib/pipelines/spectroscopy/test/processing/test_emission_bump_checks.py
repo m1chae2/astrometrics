@@ -10,6 +10,11 @@ lowered a step, a trail that changes width at a bump is flagged, and the
 neighbor-contamination windows are blank before any line test reads the
 spectrum. A very strong H-alpha bump at the edge is followed to its peak when
 the wavelength shift was borrowed, and only then (issue #303).
+
+The last tests pin three faults seen on the night of 2026-12-29: a line a few
+Angstroms from rest was called "at the edge" of a search only one sample wide,
+a faint star's bump was read against a continuum that sagged under it, and a
+bump no taller than the spectrum's ripple was detected.
 """
 
 import numpy as np
@@ -26,6 +31,7 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector
     FLAG_EMISSION_ON_NEIGHBOR_LIGHT,
     FLAG_EMISSION_SHIFT_DISAGREES,
     FLAG_EMISSION_TOO_NARROW,
+    FLAG_EMISSION_WITHIN_SCATTER,
     FLAG_SAMPLES_BLANKED,
     FLAG_TRAIL_WIDTH_JUMP,
     MINIMUM_EMISSION_WIDTH_RESOLUTION_ELEMENTS,
@@ -35,6 +41,7 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector
     VERDICT_POSSIBLE,
     _helium_emission_refusals,
     bump_error_uncertainty,
+    bump_height_over_scatter,
     detect_named_features,
     measure_emission_shape,
     trail_width_jump,
@@ -259,6 +266,7 @@ def test_the_measured_width_of_a_box_is_its_width() -> None:
     assert shape is not None
     assert shape.width_angstrom == pytest.approx(50.0, abs=6.0)
     assert shape.peak_angstrom == pytest.approx(6563.0, abs=25.0)
+    assert shape.middle_angstrom == pytest.approx(6563.0, abs=3.0)
 
 
 def test_no_shape_is_measured_without_a_baseline_or_a_bump() -> None:
@@ -767,3 +775,108 @@ def test_lines_of_a_spectrum_without_feature_analysis_get_the_star_rules(
     assert gated[0]["verdict"] == verdict
     assert (flag in gated[0].get("flags", [])) if flag else not gated[0].get("flags")
     assert raw[0]["verdict"] == "detected"
+
+
+# The sample spacing of the reference setup's spectra.
+COARSE_GRID = np.arange(3900.0, 8000.0, 11.1)
+
+
+def _coarse_h_alpha(intensity: np.ndarray, error: float, **arguments: float) -> dict[str, object]:
+    """Run the point-source test on a spectrum of the reference sampling.
+
+    Returns
+    -------
+    entry : `dict`
+        The H-alpha feature entry.
+    """
+    features = detect_named_features(
+        COARSE_GRID,
+        intensity,
+        errors=np.full_like(COARSE_GRID, error),
+        include_nebula_lines=False,
+        **arguments,
+    )
+    return _h_alpha(features)
+
+
+def _gaussian(center: float, sigma: float) -> np.ndarray:
+    """Give a unit-high blurred line on the coarse grid.
+
+    Returns
+    -------
+    line : `numpy.ndarray`
+        One value per sample.
+    """
+    return np.exp(-0.5 * ((COARSE_GRID - center) / sigma) ** 2)
+
+
+@pytest.mark.parametrize("center", [6567.0, 6569.0])
+def test_a_line_a_few_angstroms_from_rest_is_not_at_the_edge_of_a_narrow_search(center: float) -> None:
+    """With its own zero point the search is one sample wide either side.
+
+    The candidate beside rest often scores highest, and Zeta Tauri's H-alpha
+    was refused for it. The line's own middle says where it is.
+    """
+    offset = (COARSE_GRID - 6563.0) / 1000.0
+    intensity = 1000.0 * (1.0 - 0.6 * offset + offset**2) * (1.0 + 0.3 * _gaussian(center, 21.0))
+    intensity = intensity * (1.0 + np.random.default_rng(1).normal(0.0, 0.002, COARSE_GRID.size))
+
+    entry = _coarse_h_alpha(
+        intensity, 2.0, zero_point_uncertainty_angstrom=1.9, resolution_element_angstrom=29.0
+    )
+
+    assert entry["verdict"] == VERDICT_DETECTED
+    assert FLAG_EMISSION_AT_SEARCH_EDGE not in entry["flags"]  # type: ignore[operator]
+    assert entry["measured_wavelength_angstrom"] == pytest.approx(center, abs=2.0)
+
+
+def test_a_faint_bump_between_two_dips_is_not_emission() -> None:
+    """The quadratic continuum sags between the dips and doubles the height.
+
+    A star by Betelgeuse had a bump 29% high read as 105%, at 4.5 sigma, and
+    listed as an emission star.
+    """
+    intensity = 1000.0 * (
+        1.0 + 0.3 * _gaussian(6575.0, 25.0) - 0.25 * (_gaussian(6450.0, 45.0) + _gaussian(6725.0, 45.0))
+    )
+    intensity = intensity + 1000.0 * np.random.default_rng(3).normal(0.0, 0.04, COARSE_GRID.size)
+
+    entry = _coarse_h_alpha(
+        intensity, 100.0, zero_point_uncertainty_angstrom=17.0, resolution_element_angstrom=68.0
+    )
+
+    assert entry["depth"] > 0.5  # type: ignore[operator]
+    assert entry["verdict"] == VERDICT_INCONCLUSIVE
+    assert FLAG_EMISSION_NOT_SIGNIFICANT_BY_ERRORS in entry["flags"]  # type: ignore[operator]
+
+
+def test_a_bump_no_taller_than_the_spectrums_ripple_is_not_emission() -> None:
+    """Small sample errors do not make a ripple crest a line."""
+    kernel = np.exp(-0.5 * (np.arange(-6, 7) * 11.1 / 20.0) ** 2)
+    kernel /= np.sqrt(np.sum(kernel**2))
+    noise = np.random.default_rng(7).normal(0.0, 0.08, COARSE_GRID.size + 12)
+    intensity = 1000.0 * (1.0 + np.convolve(noise, kernel, "valid") + 0.25 * _gaussian(6563.0, 25.0))
+
+    entry = _coarse_h_alpha(
+        intensity, 10.0, zero_point_uncertainty_angstrom=17.0, resolution_element_angstrom=45.0
+    )
+
+    assert entry["significance"] > 10.0  # type: ignore[operator]
+    assert entry["verdict"] == VERDICT_INCONCLUSIVE
+    assert FLAG_EMISSION_WITHIN_SCATTER in entry["flags"]  # type: ignore[operator]
+
+
+def test_the_height_over_scatter_tells_a_line_from_ripple() -> None:
+    """A line on a quiet spectrum is many scatters high; a crest is few."""
+    noise = np.random.default_rng(1).normal(0.0, 0.01, COARSE_GRID.size)
+    line = 1000.0 * (1.0 + 0.3 * _gaussian(6563.0, 21.0) + noise)
+    ripple = 1000.0 * (1.0 + 0.15 * np.cos(2.0 * np.pi * (COARSE_GRID - 6563.0) / 250.0) + noise)
+
+    of_line = bump_height_over_scatter(COARSE_GRID, line, 6563.0, 25.0, 45.0)
+    of_ripple = bump_height_over_scatter(COARSE_GRID, ripple, 6563.0, 25.0, 45.0)
+
+    assert of_line is not None and of_ripple is not None
+    assert of_line > 10.0
+    assert of_ripple < 5.5
+    # With no samples on one side of the bump there is nothing to compare with.
+    assert bump_height_over_scatter(COARSE_GRID, line, COARSE_GRID[-1], 25.0, 45.0) is None

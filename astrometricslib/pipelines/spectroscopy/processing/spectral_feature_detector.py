@@ -380,6 +380,62 @@ MAXIMUM_TRAIL_WIDTH_JUMP = TunedParameter(
     measured_on=("3,042 line-free positions on 361 stored spectra of 3 targets", "2026-12-20"),
 )
 
+# An emission bump is a finding only when it clearly exceeds two things: its
+# own uncertainty, and what the same spectrum does around it. Both limits are
+# the value 1 in 100 bumps at line-free places reaches, measured 2026-12-30 on
+# 52,975 such bumps of 1,541 stored spectra (bumps at least 5% high and no
+# narrower than a blurred line, searched as a line is). Its own uncertainty:
+# 90% of them are below 3.5 sigma and 99% below 6.6. The known false lines
+# (two faint stars by Betelgeuse, an Aldebaran and a Pi2 Orionis field star,
+# two Alnath field stars) stood at 2.4 to 4.5 sigma; the real ones (Zeta
+# Tauri's, gamma Cas's and Sheliak's hydrogen lines) at 9 to 115.
+MINIMUM_EMISSION_SIGNIFICANCE = TunedParameter(
+    name="spectroscopy.minimum_emission_significance",
+    default=6.6,
+    unit="sigma",
+    description="An emission bump's height must be this many of its own uncertainties.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-24",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("52,975 line-free bumps on 1,541 stored spectra", "2026-12-30"),
+)
+# The second limit (see `bump_height_over_scatter`): 90% of the same line-free
+# bumps are below 3.0 scatters and 99% below 5.5. The known false lines stood
+# at 1.6 to 4.4, the real ones at 8 to 68. The bump's height is read over a
+# straight line there, which cannot sag under the line as the quadratic
+# continuum can: a faint star's bump 29% high read as 105%.
+MINIMUM_EMISSION_HEIGHT_OVER_SCATTER = TunedParameter(
+    name="spectroscopy.minimum_emission_height_over_scatter",
+    default=5.5,
+    unit="× scatter",
+    description="An emission bump must stand this many times the spectrum's scatter around it.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-24",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("52,975 line-free bumps on 1,541 stored spectra", "2026-12-30"),
+)
+# How far from a bump its spectrum's scatter is read. About four continuum
+# bands of a hydrogen line, so the scatter rests on some 40 samples and not on
+# the few of one band. On the same stored spectra, 150 and 200 Angstroms gave
+# a wider spread of line-free bumps (99th percentile 8.2 and 6.7 scatters)
+# than 300 (5.5), and 400 little less (5.0).
+EMISSION_SCATTER_REACH_ANGSTROM = TunedParameter(
+    name="spectroscopy.emission_scatter_reach_angstrom",
+    default=300.0,
+    unit="Å",
+    description="How far either side of an emission bump the spectrum's scatter is read.",
+    role=ParameterRole.MEASUREMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-24",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("52,975 line-free bumps on 1,541 stored spectra", "2026-12-30"),
+)
+
 # The answers this module gives for each feature.
 VERDICT_DETECTED = "detected"
 VERDICT_POSSIBLE = "possible"
@@ -1954,6 +2010,9 @@ FLAG_EMISSION_TOO_NARROW = "emission_too_narrow"
 # The trail is much wider or narrower at the bump than beside it: the light is
 # probably another object's, not this star's. A warning; the verdict stays.
 FLAG_TRAIL_WIDTH_JUMP = "trail_width_jump"
+# The bump is no higher than the spectrum's own scatter around it makes by
+# chance (see `bump_height_over_scatter`).
+FLAG_EMISSION_WITHIN_SCATTER = "emission_within_scatter"
 # The bump's measured errors alone leave it below the detection limit.
 FLAG_EMISSION_NOT_SIGNIFICANT_BY_ERRORS = "emission_not_significant_by_errors"
 # A bump of a line other than hydrogen that lies within one resolution element
@@ -2078,10 +2137,15 @@ class EmissionShape(NamedTuple):
         The full width of the bump at half its height, in Angstroms. A bump
         that stays above half its height out to the edge of the baseline
         window is given the window's width.
+    middle_angstrom : `float`
+        The wavelength halfway between the two places where the bump falls to
+        half its height. It is where the line is: the highest sample can sit
+        anywhere on a flat top.
     """
 
     peak_angstrom: float
     width_angstrom: float
+    middle_angstrom: float
 
 
 def _blanked_share(
@@ -2200,7 +2264,8 @@ def measure_emission_shape(
             + fraction * (wavelength_angstrom[index + step] - wavelength_angstrom[index])
         )
 
-    return EmissionShape(float(wavelength_angstrom[peak_index]), crossing(+1) - crossing(-1))
+    low, high = crossing(-1), crossing(+1)
+    return EmissionShape(float(wavelength_angstrom[peak_index]), high - low, (low + high) / 2.0)
 
 
 def trail_width_jump(
@@ -2289,6 +2354,56 @@ def bump_error_uncertainty(
     return float(math.sqrt(float(np.mean(errors[in_core] ** 2)) / independent) / continuum)
 
 
+def bump_height_over_scatter(
+    wavelength_angstrom: np.ndarray,
+    intensity: np.ndarray,
+    center_angstrom: float,
+    half_window_angstrom: float,
+    resolution_element_angstrom: float,
+) -> float | None:
+    """Compare a bump's height with the scatter of the spectrum around it.
+
+    The height is the highest sample of the core above a straight line
+    through the continuum bands, so it never exceeds what the plot shows. The
+    scatter is the root mean square of the samples from the bands' inner edge
+    out to `EMISSION_SCATTER_REACH_ANGSTROM` about a gentle curve, which
+    holds noise and ripple alike.
+
+    Parameters
+    ----------
+    wavelength_angstrom, intensity : `numpy.ndarray`
+        The good samples, sorted.
+    center_angstrom : `float`
+        The bump's center, in Angstroms.
+    half_window_angstrom : `float`
+        The core's half-width, in Angstroms.
+    resolution_element_angstrom : `float`
+        The width of one independent measurement, in Angstroms.
+
+    Returns
+    -------
+    ratio : `float` or `None`
+        The height divided by the scatter. `None` when a side of the bump has
+        too few samples to tell, or the samples do not scatter at all.
+    """
+    inner, outer = _shoulder_edges(half_window_angstrom, resolution_element_angstrom)
+    offset = wavelength_angstrom - center_angstrom
+    band = side_band_mask(offset, inner, outer)
+    around = side_band_mask(offset, inner, max(outer, resolve(EMISSION_SCATTER_REACH_ANGSTROM).value))
+    core = np.abs(offset) <= half_window_angstrom
+    # A gentle curve takes three numbers, so it needs more samples than that
+    # to show a scatter.
+    if not has_both_sides(offset, band) or not core.any() or around.sum() < 8:
+        return None
+    slope, level = np.polyfit(offset[band], intensity[band], 1)
+    height = float(np.max((intensity - (level + slope * offset))[core]))
+    residuals = intensity[around] - np.polyval(
+        np.polyfit(offset[around], intensity[around], 2), offset[around]
+    )
+    scatter = float(np.sqrt(np.sum(residuals**2) / (residuals.size - 3)))
+    return None if scatter <= 0.0 else height / scatter
+
+
 def _bump_reported_uncertainty(
     scatter_uncertainty: float,
     wavelength_angstrom: np.ndarray,
@@ -2347,7 +2462,14 @@ def _is_bump_at_search_edge(
     center_search_tolerance: float,
     candidate_step: float,
 ) -> bool:
-    """Say whether the search stopped before it reached a bump's peak.
+    """Say whether the search stopped before it reached a bump.
+
+    The bump's own middle decides, not the candidate center that scored
+    highest. A search narrowed to one sample step has only three candidates,
+    and the score (height over the scatter of the continuum bands) often
+    picks the one beside the line, because that one's bands hold less of the
+    line's own wings. Zeta Tauri's H-alpha, whose middle is 4 Angstroms from
+    rest, was refused this way.
 
     Parameters
     ----------
@@ -2365,13 +2487,14 @@ def _is_bump_at_search_edge(
     Returns
     -------
     is_at_edge : `bool`
-        `True` when the center is the first or last candidate, or the highest
-        sample lies at or past the search tolerance.
+        `True` when the bump's middle lies farther from rest than the search
+        reaches: what was found is its near side. Without a shape, `True`
+        when the center is the first or last candidate.
     """
+    if shape is not None:
+        return abs(shape.middle_angstrom - rest_wavelength) > center_search_tolerance
     centers = _candidate_centers(rest_wavelength, center_search_tolerance, candidate_step)
-    if center_angstrom <= centers[0] + 1e-6 or center_angstrom >= centers[-1] - 1e-6:
-        return True
-    return shape is not None and abs(shape.peak_angstrom - rest_wavelength) >= center_search_tolerance
+    return bool(center_angstrom <= centers[0] + 1e-6 or center_angstrom >= centers[-1] - 1e-6)
 
 
 def _follow_h_alpha_bump(
@@ -2558,11 +2681,16 @@ def _check_emission_bump(
     verdict : `str`
         The verdict after the tests. A bump that is not significant on the
         samples' own errors drops one step (detected to possible, possible to
-        inconclusive). A bump at the edge of the search or narrower than a
-        blurred line becomes `VERDICT_INCONCLUSIVE`.
+        inconclusive). A bump below `MINIMUM_EMISSION_SIGNIFICANCE` of its
+        own uncertainty or `MINIMUM_EMISSION_HEIGHT_OVER_SCATTER` of the
+        spectrum's scatter around it, one whose middle the search did not
+        reach, or one narrower than a blurred line becomes
+        `VERDICT_INCONCLUSIVE`.
     """
-    if errors is not None:
-        from_errors = bump_error_uncertainty(
+    from_errors = (
+        None
+        if errors is None
+        else bump_error_uncertainty(
             wavelength_angstrom,
             intensity,
             errors,
@@ -2571,8 +2699,10 @@ def _check_emission_bump(
             magnitude,
             resolution_element_angstrom,
         )
+    )
+    significance = magnitude / max(from_errors or 0.0, observed.depth_uncertainty)
+    if errors is not None:
         if from_errors is not None:
-            significance = magnitude / max(from_errors, observed.depth_uncertainty)
             detected_limit = (
                 resolve(DETECTED_SIGNIFICANCE).value
                 if detection_limits is None
@@ -2589,6 +2719,24 @@ def _check_emission_bump(
             elif verdict == VERDICT_POSSIBLE and significance < possible_limit:
                 verdict = VERDICT_INCONCLUSIVE
                 flags.append(FLAG_EMISSION_NOT_SIGNIFICANT_BY_ERRORS)
+
+    # Whatever the search found, the bump must clearly exceed its own
+    # uncertainty and the scatter of the spectrum around it.
+    if verdict in (VERDICT_DETECTED, VERDICT_POSSIBLE):
+        if significance < resolve(MINIMUM_EMISSION_SIGNIFICANCE).value:
+            verdict = VERDICT_INCONCLUSIVE
+            if FLAG_EMISSION_NOT_SIGNIFICANT_BY_ERRORS not in flags:
+                flags.append(FLAG_EMISSION_NOT_SIGNIFICANT_BY_ERRORS)
+        over_scatter = bump_height_over_scatter(
+            wavelength_angstrom,
+            intensity,
+            observed.center_angstrom,
+            half_window,
+            resolution_element_angstrom,
+        )
+        if over_scatter is not None and over_scatter < resolve(MINIMUM_EMISSION_HEIGHT_OVER_SCATTER).value:
+            verdict = VERDICT_INCONCLUSIVE
+            flags.append(FLAG_EMISSION_WITHIN_SCATTER)
 
     shape: EmissionShape | None = None
     if verdict in (VERDICT_DETECTED, VERDICT_POSSIBLE):
@@ -3308,10 +3456,24 @@ def detect_named_features(
                 resolution_element_angstrom,
             )
 
+        measured_center = observed.center_angstrom
+        if is_emission:
+            # An emission line is reported at the middle of its bump, which
+            # the candidate grid (one sample step) cannot give. A bump whose
+            # middle the search did not reach keeps the candidate.
+            bump_shape = measure_emission_shape(
+                wavelength_angstrom, intensity, observed.center_angstrom, half_window
+            )
+            if (
+                bump_shape is not None
+                and abs(bump_shape.middle_angstrom - rest_wavelength) <= bump_search_tolerance
+            ):
+                measured_center = bump_shape.middle_angstrom
+
         entry.update({
             "verdict": verdict,
             "kind": kind,
-            "measured_wavelength_angstrom": observed.center_angstrom,
+            "measured_wavelength_angstrom": measured_center,
             "depth": magnitude,
             "depth_uncertainty": reported_uncertainty,
             "significance": magnitude / reported_uncertainty,

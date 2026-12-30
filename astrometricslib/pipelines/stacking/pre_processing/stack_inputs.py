@@ -83,7 +83,9 @@ __all__ = [
 # stack (2026-11-22).
 # Raised to 6 when flat frames clipped in a colour channel began to be left
 # out of the master flat (same flat frames, different master).
-STACKING_ALGORITHM_VERSION = 6
+# Raised to 7 when the sky of the exposure groups began to be matched with a
+# smooth map as well as a plane, onto the most even group's sky (2026-12-30).
+STACKING_ALGORITHM_VERSION = 7
 
 # What follows a stack's own name (without .fits) in the name of its record.
 STACK_INPUTS_SUFFIX = "_inputs.json"

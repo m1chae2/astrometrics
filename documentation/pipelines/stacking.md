@@ -47,7 +47,7 @@ The steps of stacking, in order. A dashed box holds the frames a step sets aside
    - Star alignment: [Siril registration](https://siril.readthedocs.io/en/stable/preprocessing/registration.html).
    - Combining with pixel rejection: [Siril stacking](https://siril.readthedocs.io/en/stable/preprocessing/stacking.html).
    :::
-6. **Merge the groups.** The group stacks are matched to the largest group, scaled to the same brightness and combined with a weight based on their noise. Edges that fewer frames cover are trimmed.
+6. **Merge the groups.** The group stacks are matched to the largest group, scaled to the same brightness and combined with a weight based on their noise. Their sky backgrounds are matched as well, so that no step shows where one group ends. The sky of the largest group is kept, unless the sky of another group is clearly more even. Only the difference between groups is removed, so a galaxy or nebula that every group shows stays. Edges that fewer frames cover are trimmed.
 
    :::{admonition} Tools used
    :class: tip

@@ -8,9 +8,8 @@
 
 import React, { useRef, useEffect, useState, useMemo, useCallback } from 'react';
 import { PlanetariumSource, PlanetariumTarget, ObserverLocation, ConstellationLineSegment } from '../../common/types/planetariumTypes';
-import { getAltAz, getRaDec, createAltAzProjector, pixelsPerDegree, unprojectAltAz } from '../utils/projectionMath';
-import { AltAzCache } from '../utils/altAzCache';
-import { UnitVectorCache, unitVectorFromRaDec, viewCullCosine } from '../utils/viewCull';
+import { getAltAz, getRaDec, createSkyProjector, pixelsPerDegree, unprojectAltAz } from '../utils/projectionMath';
+import { UnitVectorCache, unitVectorFromRaDec, viewCullCosine, capReachesView, type SkyCap } from '../utils/viewCull';
 import { PopoverSelect } from '../../common/components/PopoverSelect';
 import { safeParse } from '../utils/coordinateUtils';
 import { calculateLST } from '../utils/siderealTime';
@@ -311,10 +310,9 @@ export const CelestialSkyMap: React.FC<Props> = ({
   const fovNotifyGateRef = useRef<FovNotifyGate>(new FovNotifyGate(fov));
   const currentLSTRef = useRef<number>(0.0);
   // The sidereal time the sky is drawn at. It moves forward only when the sky has turned enough
-  // to show (see utils/skyMotion.ts), so a pan or zoom reuses the same time and the remembered
-  // altitudes and azimuths. Clicks use it too, so they hit what is drawn.
+  // to show (see utils/skyMotion.ts), so a pan or zoom reuses the same time. Clicks use it too, so
+  // they hit what is drawn.
   const skyLstRef = useRef<number | null>(null);
-  const altAzCacheRef = useRef<AltAzCache>(new AltAzCache());
   const unitVectorCacheRef = useRef<UnitVectorCache>(new UnitVectorCache());
   // True when the last drawn frame was drawn while panning or zooming (with the coarse picture
   // mesh), so one more frame is drawn at full detail once the view stops.
@@ -798,19 +796,20 @@ export const CelestialSkyMap: React.FC<Props> = ({
 
       context.clearRect(0, 0, canvas.width, canvas.height);
 
-      // 4. Build ProjectionContext for overlay pipeline. The camera's trig is worked out once
-      // here, not for every object, and each star's altitude and azimuth is remembered while
-      // the sky time stays the same.
-      const projectToScreen = createAltAzProjector(
+      // 4. Build ProjectionContext for overlay pipeline. The trig of the camera and of the sky's turn
+      // is worked out once here; each star's direction is remembered, so projecting it takes a few
+      // multiplications.
+      const projectSky = createSkyProjector(
         centerAltRef.current, centerAzRef.current, localFOVRef.current, canvas.width, canvas.height,
+        currentFrameLST, observerLat,
       );
-      const altAzCache = altAzCacheRef.current;
-      // Objects too far from the view center to be on screen are skipped before any alt/az math
+      // Objects too far from the view center to be on screen are skipped before they are projected
       // (see utils/viewCull.ts). The center's direction is worked out once per frame.
       const unitVectors = unitVectorCacheRef.current;
       const viewCenterSky = getRaDec(centerAltRef.current, centerAzRef.current, currentFrameLST, observerLat);
       const viewCenterVector = unitVectorFromRaDec(viewCenterSky.ra, viewCenterSky.dec);
       const cullCosine = viewCullCosine(canvas.width, canvas.height, localFOVRef.current);
+      const viewRadius = Math.acos(cullCosine);
       const pictureLayerActive = !!stackPictures && stackPictures.show && stackPictures.pictures.length > 0;
       const projectionContext: ProjectionContext = {
         width: canvas.width,
@@ -843,7 +842,6 @@ export const CelestialSkyMap: React.FC<Props> = ({
         trackingRisk,
         showKeepOutZones: hasSite && showKeepOutZones,
         skylineMap,
-        projectAltAz: projectToScreen,
         sunPlaces,
         timeMs: (simulationDateRef.current?.getTime() ?? Date.now()) + getOffsetMinutesAt(performance.now()) * 60_000,
         polarAlignment: hasSite ? polarAlignment : null,
@@ -853,19 +851,14 @@ export const CelestialSkyMap: React.FC<Props> = ({
         sensorFovWidthDeg: sensorFovWidthDegRef.current,
         sensorFovHeightDeg: sensorFovHeightDegRef.current,
         viewInMotion: viewInMotion && pictureLayerActive,
-        projectCoords: (ra: number, dec: number) => {
-          const { alt, az } = getAltAz(ra, dec, currentFrameLST, observerLat);
-          const projection = projectToScreen(alt, az);
-          return { x: projection.x, y: projection.y, visible: projection.visible, alt };
-        },
+        projectCoords: (ra: number, dec: number) => projectSky(unitVectorFromRaDec(ra, dec)),
+        projectDirection: projectSky,
+        isSkyPatchOnScreen: (cap: SkyCap) => capReachesView(cap, viewCenterVector, viewRadius),
         projectObject: (object: { ra: number; dec: number }) => {
           const direction = unitVectors.lookup(object);
           const cosineFromCenter =
             direction.x * viewCenterVector.x + direction.y * viewCenterVector.y + direction.z * viewCenterVector.z;
-          if (cosineFromCenter < cullCosine) return OFF_SCREEN;
-          const { alt, az } = altAzCache.lookup(object, currentFrameLST, observerLat);
-          const projection = projectToScreen(alt, az);
-          return { x: projection.x, y: projection.y, visible: projection.visible, alt };
+          return cosineFromCenter < cullCosine ? OFF_SCREEN : projectSky(direction);
         },
         getAltAz: (ra: number, dec: number) => getAltAz(ra, dec, currentFrameLST, observerLat),
         getRaDec: (alt: number, az: number) => getRaDec(alt, az, currentFrameLST, observerLat)

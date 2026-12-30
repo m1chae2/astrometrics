@@ -1,11 +1,10 @@
 /**
  * @module KeepOutZonesOverlay
- * @fileoverview Draws where the sky is blocked by trees and houses: the cells of the backend's sky
- * map (see `utils/keepOutAreas`). Blocked sky is a faint red with a thin outline, sky through twigs
- * a paler red, sky only assumed to be blocked a paler red with dots, sky nothing is known of a very
- * faint gray, and a doubtful cell is hatched. The telescope's minimum altitude is a thin orange
- * line all around, and the sky under it is hatched faintly the other way. While a scan runs, the
- * spots still to come are outlined like mosaic panels and there is no gray.
+ * @fileoverview Draws where the sky is blocked: the cells of the backend's sky map and everything
+ * below the telescope's minimum altitude (see `utils/keepOutAreas`). There are two looks: blocked
+ * sky is a faint red with a thin outline, and sky nothing is known of a very faint gray. While a
+ * scan runs there is more detail: sky through twigs is a paler red, a doubtful cell is hatched, the
+ * spots still to come are outlined like mosaic panels, and there is no gray.
  *
  * All of it is fixed to the local horizon, so it does not depend on the time. Every patch is
  * sampled finely, because straight lines between far-apart corners would leave the curved
@@ -16,6 +15,8 @@
 import { readThemeToken } from '../../common/utils/themeToken';
 import type { SkylineDecision, SkylineView } from '../hooks/useSkylineMap';
 import { mergeSky, spotBox, type SkyBox } from '../utils/keepOutAreas';
+import { createHorizontalProjector } from '../utils/projectionMath';
+import { capAround, capReachesView, viewCullCosine, type SkyCap, type UnitVector } from '../utils/viewCull';
 import type { PlanetariumOverlay, ProjectionContext } from './overlayTypes';
 
 /** How much of the red shows in blocked sky: faint, so the stars and grid behind stay clear. */
@@ -28,14 +29,6 @@ const UNKNOWN_OPACITY = 0.1;
 const EDGE_OPACITY = 0.5;
 const HATCH_OPACITY = 0.3;
 const HATCH_SPACING_PX = 8;
-/** Sky only assumed to be blocked: paler than measured, and dotted so it never looks the same. */
-const ASSUMED_OPACITY = 0.06;
-const DOT_OPACITY = 0.35;
-const DOT_SPACING_PX = 9;
-const DOT_SIZE_PX = 1.5;
-/** The hatch under the minimum altitude, faint enough to read the stars through, and its line. */
-const LIMIT_HATCH_OPACITY = 0.2;
-const LIMIT_LINE_OPACITY = 0.7;
 /** Outlines of spots still to come, and of those the scan cannot look at. */
 const PLANNED_OPACITY = 0.5;
 const UNREACHABLE_OPACITY = 0.2;
@@ -66,19 +59,42 @@ interface Shape {
   altitudes: number[];
   /** Points in one column of a filled patch, column by column; 1 for a line. */
   rows: number;
+  /** Each point's direction toward north, east and up, three numbers per point. */
+  directions: Float64Array;
+  /** The patch of the local sky the points cover, to skip a shape that is out of view. */
+  cap: SkyCap;
   /** Screen positions. NaN for a point too far from the view. */
   x: Float64Array;
   y: Float64Array;
+}
+
+/** The camera of one frame, in the observer's own frame. */
+interface Camera {
+  project: (north: number, east: number, up: number) => { x: number; y: number };
+  /** The direction of the view's center, and how far from it the view reaches, in radians. */
+  middle: UnitVector;
+  viewRadius: number;
+}
+
+/**
+ * Gives the direction of a place in the observer's own frame: x toward north, y toward east, z up.
+ *
+ * @param {number} altitude - Altitude in degrees.
+ * @param {number} azimuth - Azimuth in degrees.
+ * @returns {UnitVector} The direction.
+ */
+function horizontalDirection(altitude: number, azimuth: number): UnitVector {
+  const altitudeRad = (altitude * Math.PI) / 180;
+  const azimuthRad = (azimuth * Math.PI) / 180;
+  const level = Math.cos(altitudeRad);
+  return { x: level * Math.cos(azimuthRad), y: level * Math.sin(azimuthRad), z: Math.sin(altitudeRad) };
 }
 
 /** Everything to draw, sampled once for a map. */
 interface Prepared {
   unknown: Shape[];
   blocked: Shape[];
-  assumed: Shape[];
   thin: Shape[];
-  /** The sky under the minimum altitude and the line at it; null with no limit. */
-  limit: { strip: Shape; line: Shape } | null;
   doubtful: Shape[];
   edges: Shape[];
   planned: Shape[];
@@ -101,6 +117,21 @@ function steps(from: number, length: number, step: number): number[] {
 }
 
 /**
+ * Gives the altitudes the patches of one map are sampled at: every height where one starts or ends,
+ * and more between two of them that are farther apart than the tallest step. Patches side by side
+ * then share the points of their common side, so no hairline shows between them.
+ *
+ * @param {number[]} ends - Where the patches start and end, in any order.
+ * @returns {number[]} The altitudes, lowest first.
+ */
+export function sampleAltitudes(ends: number[]): number[] {
+  const levels = [...ends].sort((a, b) => a - b).filter((level, index, all) => index === 0 || level - all[index - 1] > 1e-6);
+  return levels.flatMap((level, index) => (
+    index === 0 ? [level] : steps(levels[index - 1], level - levels[index - 1], ZONE_ALTITUDE_STEP_DEG).slice(1)
+  ));
+}
+
+/**
  * Makes the sample points of a list of places.
  *
  * @param {number[]} azimuths - Azimuth of each point.
@@ -108,19 +139,27 @@ function steps(from: number, length: number, step: number): number[] {
  * @param {number} rows - Points in one column.
  * @returns {Shape} The shape.
  */
-const shapeOf = (azimuths: number[], altitudes: number[], rows: number): Shape => ({
-  azimuths, altitudes, rows, x: new Float64Array(azimuths.length), y: new Float64Array(azimuths.length),
-});
+const shapeOf = (azimuths: number[], altitudes: number[], rows: number): Shape => {
+  const points = azimuths.map((azimuth, index) => horizontalDirection(altitudes[index], azimuth));
+  const directions = new Float64Array(points.length * 3);
+  points.forEach(({ x, y, z }, index) => directions.set([x, y, z], index * 3));
+  return {
+    azimuths, altitudes, rows, directions, cap: capAround(points[Math.floor(points.length / 2)], points),
+    x: new Float64Array(azimuths.length), y: new Float64Array(azimuths.length),
+  };
+};
 
 /**
  * Samples a patch as a grid to fill, or a patch with no width or height as a line.
  *
  * @param {SkyBox} box - The patch.
+ * @param {number[]} [altitudes] - The heights to sample the map's patches at (see sampleAltitudes);
+ *   the patch's own when absent.
  * @returns {Shape} Its points, column by column from the start, each from the bottom up.
  */
-export function gridShape(box: SkyBox): Shape {
+export function gridShape(box: SkyBox, altitudes: number[] = sampleAltitudes([box.low, box.high])): Shape {
   const columns = steps(box.start, box.width, ZONE_AZIMUTH_STEP_DEG);
-  const rows = steps(box.low, box.high - box.low, ZONE_ALTITUDE_STEP_DEG);
+  const rows = altitudes.filter((altitude) => altitude > box.low - 1e-6 && altitude < box.high + 1e-6);
   return shapeOf(
     columns.flatMap((azimuth) => rows.map(() => azimuth)),
     columns.flatMap(() => rows),
@@ -159,21 +198,14 @@ function prepare(view: SkylineView | null): Prepared {
   );
   const areaAndRing = (box: SkyBox) => ({ area: gridShape(box), ring: ringShape(box) });
   const isScanning = !!map?.scanning;
-  const lowest = map?.min_altitude_deg ?? 0;
-  const around = steps(0, 360, ZONE_AZIMUTH_STEP_DEG);
+  const altitudes = sampleAltitudes([...areas, ...edges].flatMap(({ low, high }) => [low, high]));
+  const sampled = (box: SkyBox): Shape => gridShape(box, altitudes);
   return {
-    unknown: areas.filter((area) => area.paint === 'unknown').map(gridShape),
-    blocked: areas.filter((area) => area.paint === 'blocked').map(gridShape),
-    assumed: areas.filter((area) => area.paint === 'assumed').map(gridShape),
-    thin: areas.filter((area) => area.paint === 'thin').map(gridShape),
-    limit: lowest > 0
-      ? {
-        strip: gridShape({ start: 0, width: 360, low: 0, high: lowest }),
-        line: shapeOf(around, around.map(() => lowest), 1),
-      }
-      : null,
-    doubtful: areas.filter((area) => area.doubtful).map(gridShape),
-    edges: edges.map(gridShape),
+    unknown: areas.filter((area) => area.paint === 'unknown').map(sampled),
+    blocked: areas.filter((area) => area.paint === 'blocked').map(sampled),
+    thin: areas.filter((area) => area.paint === 'thin').map(sampled),
+    doubtful: areas.filter((area) => area.doubtful).map(sampled),
+    edges: edges.map(sampled),
     planned: isScanning ? map.planned.map((spot) => ringShape(boxOf(spot))) : [],
     unreachable: isScanning
       ? map.spots.filter((spot) => spot.state === 'not_measured').map((spot) => ringShape(boxOf(spot)))
@@ -194,6 +226,8 @@ export class KeepOutZonesOverlay implements PlanetariumOverlay {
 
   private view: SkylineView | null | undefined;
   private prepared: Prepared | null = null;
+  /** The camera of the frame being drawn. */
+  private camera: Camera | null = null;
 
   /**
    * Says whether a new decision is still standing out, so the map should go on drawing.
@@ -226,20 +260,19 @@ export class KeepOutZonesOverlay implements PlanetariumOverlay {
     }
     const prepared = this.prepared;
     const red = readThemeToken('--danger-red', '#e01b24');
+    const { width, height, fov, centerAlt, centerAz } = projectionContext;
+    this.camera = {
+      project: createHorizontalProjector(centerAlt, centerAz, fov, width, height),
+      middle: horizontalDirection(centerAlt, centerAz),
+      viewRadius: Math.acos(viewCullCosine(width, height, fov)),
+    };
 
     context.save();
     context.lineJoin = 'round';
     this.fill(context, prepared.unknown, readThemeToken('--sky-unknown', '#9c9c9c'), UNKNOWN_OPACITY, projectionContext);
     this.fill(context, prepared.thin, red, THIN_OPACITY, projectionContext);
     this.fill(context, prepared.blocked, red, BLOCKED_OPACITY, projectionContext);
-    this.fill(context, prepared.assumed, red, ASSUMED_OPACITY, projectionContext);
-    this.dot(context, prepared.assumed, red, projectionContext);
-    this.hatch(context, prepared.doubtful, red, HATCH_OPACITY, false, projectionContext);
-    if (prepared.limit) {
-      const orange = readThemeToken('--warning-orange', '#ff9800');
-      this.hatch(context, [prepared.limit.strip], orange, LIMIT_HATCH_OPACITY, true, projectionContext);
-      this.stroke(context, [prepared.limit.line], orange, LIMIT_LINE_OPACITY, 1, projectionContext);
-    }
+    this.hatch(context, prepared.doubtful, red, HATCH_OPACITY, projectionContext);
     this.stroke(context, prepared.edges, red, EDGE_OPACITY, 1, projectionContext);
     this.drawScan(context, prepared, projectionContext);
     this.drawDecisions(context, prepared, red, projectionContext);
@@ -348,12 +381,11 @@ export class KeepOutZonesOverlay implements PlanetariumOverlay {
    * @param {Shape[]} shapes - The patches.
    * @param {string} color - The color of the lines.
    * @param {number} opacity - How much of it shows.
-   * @param {boolean} isFalling - Lines from the upper left to the lower right, else the other way.
    * @param {ProjectionContext} projectionContext - The projection.
    * @returns {void}
    */
   private hatch(
-    context: CanvasRenderingContext2D, shapes: Shape[], color: string, opacity: number, isFalling: boolean,
+    context: CanvasRenderingContext2D, shapes: Shape[], color: string, opacity: number,
     projectionContext: ProjectionContext,
   ): void {
     if (!shapes.length) return;
@@ -367,39 +399,8 @@ export class KeepOutZonesOverlay implements PlanetariumOverlay {
     context.lineWidth = 1;
     context.beginPath();
     for (let offset = -height; offset < width; offset += HATCH_SPACING_PX) {
-      context.moveTo(offset, isFalling ? 0 : height);
-      context.lineTo(offset + height, isFalling ? height : 0);
-    }
-    context.stroke();
-    context.restore();
-  }
-
-  /**
-   * Draws rows of small dots across patches: a dashed line for each row.
-   *
-   * @param {CanvasRenderingContext2D} context - The canvas.
-   * @param {Shape[]} shapes - The patches.
-   * @param {string} color - The color of the dots.
-   * @param {ProjectionContext} projectionContext - The projection.
-   * @returns {void}
-   */
-  private dot(
-    context: CanvasRenderingContext2D, shapes: Shape[], color: string, projectionContext: ProjectionContext,
-  ): void {
-    if (!shapes.length) return;
-    const { width, height } = projectionContext;
-    context.save();
-    context.beginPath();
-    shapes.forEach((shape) => this.addCells(context, shape, projectionContext));
-    context.clip();
-    context.strokeStyle = color;
-    context.globalAlpha = DOT_OPACITY;
-    context.lineWidth = DOT_SIZE_PX;
-    context.setLineDash([DOT_SIZE_PX, DOT_SPACING_PX - DOT_SIZE_PX]);
-    context.beginPath();
-    for (let row = DOT_SPACING_PX / 2; row < height; row += DOT_SPACING_PX) {
-      context.moveTo(0, row);
-      context.lineTo(width, row);
+      context.moveTo(offset, height);
+      context.lineTo(offset + height, 0);
     }
     context.stroke();
     context.restore();
@@ -410,25 +411,21 @@ export class KeepOutZonesOverlay implements PlanetariumOverlay {
    *
    * @param {Shape} shape - The shape.
    * @param {ProjectionContext} projectionContext - The projection.
-   * @returns {void}
+   * @returns {boolean} False when the whole shape is out of view, so nothing was worked out.
    */
-  private project(shape: Shape, projectionContext: ProjectionContext): void {
-    const { width, height, fov, projectAltAz, getRaDec, projectCoords } = projectionContext;
+  private project(shape: Shape, projectionContext: ProjectionContext): boolean {
+    const camera = this.camera!;
+    if (!capReachesView(shape.cap, camera.middle, camera.viewRadius)) return false;
+    const { width, height, fov } = projectionContext;
     const farthest = (Math.min(width, height) / fov) * FARTHEST_DRAWN_RADIUS_DEG;
+    const { directions } = shape;
     for (let index = 0; index < shape.azimuths.length; index++) {
-      const altitude = shape.altitudes[index];
-      const azimuth = shape.azimuths[index];
-      let point: { x: number; y: number };
-      if (projectAltAz) {
-        point = projectAltAz(altitude, azimuth);
-      } else {
-        const sky = getRaDec(altitude, azimuth);
-        point = projectCoords(sky.ra, sky.dec);
-      }
+      const point = camera.project(directions[index * 3], directions[index * 3 + 1], directions[index * 3 + 2]);
       const isNear = Math.hypot(point.x - width / 2, point.y - height / 2) <= farthest;
       shape.x[index] = isNear ? point.x : Number.NaN;
       shape.y[index] = isNear ? point.y : Number.NaN;
     }
+    return true;
   }
 
   /**
@@ -442,7 +439,7 @@ export class KeepOutZonesOverlay implements PlanetariumOverlay {
    * @returns {void}
    */
   private addCells(context: CanvasRenderingContext2D, shape: Shape, projectionContext: ProjectionContext): void {
-    this.project(shape, projectionContext);
+    if (!this.project(shape, projectionContext)) return;
     const { width, height } = projectionContext;
     const { x, y, rows } = shape;
     for (let lowLeft = 0; lowLeft + rows + 1 < x.length; lowLeft++) {
@@ -473,7 +470,7 @@ export class KeepOutZonesOverlay implements PlanetariumOverlay {
    * @returns {void}
    */
   private addLine(context: CanvasRenderingContext2D, shape: Shape, projectionContext: ProjectionContext): void {
-    this.project(shape, projectionContext);
+    if (!this.project(shape, projectionContext)) return;
     const { width, height } = projectionContext;
     const { x, y } = shape;
     for (let from = 0; from + 1 < x.length; from++) {

@@ -83,6 +83,58 @@ function separationArcsec(first: PlanetariumSource, second: PlanetariumSource): 
   return Math.hypot(eastWest, northSouth) * ARCSECONDS_PER_DEGREE;
 }
 
+/** The library stars that each catalog star of a list lies on. */
+export type LibraryTwins = ReadonlyMap<PlanetariumSource, PlanetariumSource[]>;
+
+/** The answer for each list already searched, at the usual match radius. */
+const twinsByList = new WeakMap<PlanetariumSource[], LibraryTwins>();
+
+/**
+ * Finds, for each catalog star (Hipparcos or deep catalog), the library stars within the match
+ * radius. The search is done once for a list; the sky map asks on every frame.
+ *
+ * @param {PlanetariumSource[]} sources The merged sources of the view.
+ * @param {number} [matchRadiusArcsec] The match radius; defaults to LIBRARY_STAR_MATCH_RADIUS_ARCSEC.
+ * @returns {LibraryTwins} The catalog stars that lie on a library star, each with those stars.
+ */
+export function findLibraryTwins(
+  sources: PlanetariumSource[],
+  matchRadiusArcsec: number = LIBRARY_STAR_MATCH_RADIUS_ARCSEC,
+): LibraryTwins {
+  const isUsualRadius = matchRadiusArcsec === LIBRARY_STAR_MATCH_RADIUS_ARCSEC;
+  const known = isUsualRadius ? twinsByList.get(sources) : undefined;
+  if (known) return known;
+  const twins = new Map<PlanetariumSource, PlanetariumSource[]>();
+  if (isUsualRadius) twinsByList.set(sources, twins);
+
+  const cells = new Map<string, PlanetariumSource[]>();
+  for (const source of sources) {
+    if (!isLibraryStar(source)) continue;
+    const band = Math.floor((source.dec * ARCSECONDS_PER_DEGREE) / CELL_ARCSEC);
+    const key = `${band}:${cellInBand(source.ra, band)}`;
+    const cell = cells.get(key);
+    if (cell) cell.push(source);
+    else cells.set(key, [source]);
+  }
+  if (cells.size === 0) return twins;
+
+  for (const star of sources) {
+    if (!(star.type === 'star' && star.catalog_source)) continue;
+    const band = Math.floor((star.dec * ARCSECONDS_PER_DEGREE) / CELL_ARCSEC);
+    const found: PlanetariumSource[] = [];
+    for (let neighborBand = band - 1; neighborBand <= band + 1; neighborBand += 1) {
+      const count = cellsInBand(neighborBand);
+      const home = cellInBand(star.ra, neighborBand);
+      for (let step = -1; step <= 1; step += 1) {
+        const cell = cells.get(`${neighborBand}:${(((home + step) % count) + count) % count}`);
+        if (cell) found.push(...cell.filter((candidate) => separationArcsec(star, candidate) <= matchRadiusArcsec));
+      }
+    }
+    if (found.length > 0) twins.set(star, found);
+  }
+  return twins;
+}
+
 /**
  * Removes every catalog star (Hipparcos or deep catalog) that lies within
  * LIBRARY_STAR_MATCH_RADIUS_ARCSEC of a library star. Targets and library stars are kept.
@@ -95,30 +147,8 @@ export function dropCatalogStarsOnLibraryStars(
   sources: PlanetariumSource[],
   matchRadiusArcsec: number = LIBRARY_STAR_MATCH_RADIUS_ARCSEC,
 ): PlanetariumSource[] {
-  const cells = new Map<string, PlanetariumSource[]>();
-  for (const source of sources) {
-    if (!isLibraryStar(source)) continue;
-    const band = Math.floor((source.dec * ARCSECONDS_PER_DEGREE) / CELL_ARCSEC);
-    const key = `${band}:${cellInBand(source.ra, band)}`;
-    const cell = cells.get(key);
-    if (cell) cell.push(source);
-    else cells.set(key, [source]);
-  }
-  if (cells.size === 0) return sources;
-
-  const isDuplicate = (star: PlanetariumSource): boolean => {
-    const band = Math.floor((star.dec * ARCSECONDS_PER_DEGREE) / CELL_ARCSEC);
-    for (let neighborBand = band - 1; neighborBand <= band + 1; neighborBand += 1) {
-      const count = cellsInBand(neighborBand);
-      const home = cellInBand(star.ra, neighborBand);
-      for (let step = -1; step <= 1; step += 1) {
-        const cell = cells.get(`${neighborBand}:${(((home + step) % count) + count) % count}`);
-        if (cell && cell.some((candidate) => separationArcsec(star, candidate) <= matchRadiusArcsec)) return true;
-      }
-    }
-    return false;
-  };
-
-  const kept = sources.filter((source) => !(source.type === 'star' && source.catalog_source && isDuplicate(source)));
+  const twins = findLibraryTwins(sources, matchRadiusArcsec);
+  if (twins.size === 0) return sources;
+  const kept = sources.filter((source) => !twins.has(source));
   return kept.length === sources.length ? sources : kept;
 }

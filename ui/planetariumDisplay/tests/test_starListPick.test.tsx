@@ -1,15 +1,16 @@
 /**
  * @fileoverview Test that picking a star in the Planetarium's star list centers the map on it and
- * hands the info card the same magnitude and spectral type the list row shows. The sky map and the
- * data hooks are replaced by fakes.
+ * hands the info card the same magnitude and spectral type the list row shows, and that the lists do
+ * not render again when only the sky view moves. The sky map and the data hooks are replaced by fakes.
  */
 
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const mapProps: { current: Record<string, any> } = { current: {} };
 const cardSource: { current: Record<string, any> | null } = { current: null };
+const listRenders = { count: 0 };
 const setSelectedTarget = vi.fn();
 const setPendingTarget = vi.fn();
 
@@ -26,13 +27,16 @@ vi.mock('../components/PlanetariumInfoCard', () => ({
   },
 }));
 vi.mock('../../common/radioList/RadioListManager', () => ({
-  RadioListManager: ({ title, items, onSelect }: any) => (
-    <div>
-      {items.map((item: any) => (
-        <button key={item.id} type="button" onClick={() => onSelect(item.value)}>{`${title}: ${item.label}`}</button>
-      ))}
-    </div>
-  ),
+  RadioListManager: ({ title, items, onSelect }: any) => {
+    listRenders.count += 1;
+    return (
+      <div>
+        {items.map((item: any) => (
+          <button key={item.id} type="button" onClick={() => onSelect(item.value)}>{`${title}: ${item.label}`}</button>
+        ))}
+      </div>
+    );
+  },
 }));
 vi.mock('../components/FramingPanel', () => ({ FramingPanel: () => null }));
 vi.mock('../components/AlignmentPointCard', () => ({ AlignmentPointCard: () => null }));
@@ -125,6 +129,21 @@ describe('Planetarium star list', () => {
     fireEvent.click(screen.getByRole('button', { name: /Albireo/ }));
     await waitFor(() => expect(mapProps.current.center).toEqual({ ra: 292.68, dec: 27.96 }));
     expect(mapProps.current.fov).toBe(1);
+  });
+
+  /**
+   * A pan reports new view centers, and the display renders again to ask for other stars. The lists
+   * show none of that, so they must not render, and a later pick must still work.
+   */
+  it('does not render the lists again when only the sky view moves', async () => {
+    render(<PlanetariumDisplay />);
+    act(() => mapProps.current.onCenterChange(10, 10));
+    const rendered = listRenders.count;
+    act(() => mapProps.current.onCenterChange(100, 40));
+    act(() => mapProps.current.onCenterChange(200, -20));
+    expect(listRenders.count).toBe(rendered);
+    fireEvent.click(screen.getByRole('button', { name: /Albireo/ }));
+    await waitFor(() => expect(mapProps.current.center).toEqual({ ra: 292.68, dec: 27.96 }));
   });
 
   /** The card shows the list row's magnitude and spectral type, not blanks. */

@@ -2,9 +2,11 @@
  * @module keepOutAreas
  * @fileoverview Joins the cells of the backend's sky map into the areas the Planetarium fills and
  * the lines around the blocked ones. The backend decides what each cell is; this only joins
- * cells that look the same. Nothing is painted below the minimum altitude, which is drawn on its
- * own. The one exception to "the backend decides" is `withCells`, for a backend that sends no
- * cells.
+ * cells that look the same. With no scan running only two looks are left: blocked sky and sky nothing
+ * is known of. Sky below the minimum altitude, measured blocked, assumed blocked or blocked but in
+ * doubt is all blocked sky; sky through twigs is usable, so it counts as clear. While a scan runs,
+ * sky through twigs and doubtful cells keep their own look. The one exception to "the backend
+ * decides" is `withCells`, for a backend that sends no cells.
  *
  * The sky is cut into columns at every azimuth where a cell starts or ends; each column then
  * holds a few ranges of height, and lines are drawn only where blocked sky meets sky that is not.
@@ -14,10 +16,10 @@ import type { HorizonZone, SkyCell, SkylineMapAnswer } from '../../common/types/
 import type { SkylineView } from '../hooks/useSkylineMap';
 
 /**
- * How an area is filled. ``thin`` is sky seen through twigs, ``assumed`` sky taken to be blocked
- * without a measurement, ``unknown`` sky nothing is known of.
+ * How an area is filled. ``unknown`` is sky nothing is known of. ``thin`` (sky seen through twigs)
+ * is used only while a scan runs.
  */
-export type SkyPaint = 'blocked' | 'assumed' | 'thin' | 'unknown';
+export type SkyPaint = 'blocked' | 'thin' | 'unknown';
 
 /**
  * A patch of sky between two azimuths and two altitudes, in degrees. It runs eastward from
@@ -33,7 +35,7 @@ export interface SkyBox {
 /** A patch to fill. */
 export interface SkyArea extends SkyBox {
   paint: SkyPaint;
-  /** True for a cell that may not be right; it is hatched. */
+  /** True for a cell that may not be right while a scan runs; it is hatched. */
   doubtful: boolean;
 }
 
@@ -166,23 +168,29 @@ function joined(ranges: Range[]): Range[] {
 }
 
 /**
- * Joins the cells of the sky map. While a scan runs, unknown sky is left as it is, so the
- * outlines of what is still to come stay clear.
+ * Joins the cells of the sky map and the strip below the minimum altitude, which is blocked all
+ * around and reaches exactly to the limit, also where that is inside a cell. While a scan runs,
+ * unknown sky is left as it is, so the outlines of what is still to come stay clear.
  *
  * @param {SkylineMapAnswer | null} map - The sky map, if there is one.
  * @returns {SkyAreas} The areas to fill and the outline of the blocked sky.
  */
 export function mergeSky(map: SkylineMapAnswer | null): SkyAreas {
   const lowest = map?.min_altitude_deg ?? 0;
-  const boxes = (map?.cells ?? []).flatMap((cell) => {
-    const { state, doubtful } = cell;
-    if (state === 'clear' || state === 'below_limit' || (state === 'unknown' && map!.scanning)) return [];
+  const isScanning = !!map?.scanning;
+  const cellBoxes = (map?.cells ?? []).flatMap((cell) => {
+    const { state } = cell;
+    // Sky through twigs is drawn only while a scan runs, unknown sky only while none does.
+    if (state === 'clear' || state === 'below_limit' || state === (isScanning ? 'unknown' : 'thin')) return [];
     const box = spotBox(cell, map!.azimuth_step_deg, map!.height_step_deg);
     const low = Math.max(box.low, lowest);
     if (box.high - low < SAME_DEG) return [];
-    const paint: SkyPaint = state === 'blocked' && cell.assumed ? 'assumed' : state;
-    return [{ ...box, low, paint, doubtful }];
-  }).sort((a, b) => a.low - b.low);
+    return [{ ...box, low, paint: state, doubtful: isScanning && cell.doubtful }];
+  });
+  const strip: SkyArea[] = lowest > 0
+    ? [{ start: 0, width: 360, low: 0, high: lowest, paint: 'blocked', doubtful: false }]
+    : [];
+  const boxes = [...strip, ...cellBoxes].sort((a, b) => a.low - b.low);
 
   const breaks = boxes
     .flatMap((box) => [box.start, wrapAzimuth(box.start + box.width)])
@@ -202,8 +210,8 @@ export function mergeSky(map: SkylineMapAnswer | null): SkyAreas {
     );
     for (const { low, high } of blocked) {
       if (high < 90 - SAME_DEG) edges.push({ start, width, low: high, high });
-      // The line of the minimum altitude is drawn on its own.
-      if (low > lowest + SAME_DEG) edges.push({ start, width, low, high: low });
+      // Nothing is open below the horizon, so no line runs along it.
+      if (low > SAME_DEG) edges.push({ start, width, low, high: low });
     }
     return blocked;
   });

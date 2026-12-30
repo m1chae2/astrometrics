@@ -49,6 +49,7 @@ import { useTargetListLogic } from '../common/hooks/useTargetListLogic';
 import { useRemoteStatusContext } from '../common/context/RemoteStatusContext';
 import { useTelescopeStatus } from '../common/hooks/useTelescopeStatus';
 import { safeParse } from './utils/coordinateUtils';
+import { showsTheSame, useForwardedCallbacks } from './utils/steadyProps';
 import { DeepCatalogPrompt } from './components/DeepCatalogPrompt';
 import { StarSourcesStatus } from './components/StarSourcesStatus';
 import { useFilteredStars } from './hooks/useFilteredStars';
@@ -69,6 +70,13 @@ import './styles/planetariumDisplay.css';
 // the star list or handed over from the Astronomy Manager. Wide enough to
 // show the star's neighbours, tight enough that the star is easy to find.
 const STAR_PICK_FOV_DEG = 1.0;
+
+/**
+ * The left column, rendered again only when something it shows has changed. The display renders
+ * again whenever the sky view moves far enough to ask for other stars, and the column's long lists
+ * are slow to render.
+ */
+const SteadyStarBrowserColumn = React.memo(StarBrowserColumn, showsTheSame);
 
 /**
  * Gives a library target as the selected object its card shows.
@@ -705,27 +713,26 @@ export const PlanetariumDisplay: React.FC = () => {
     cardAlignment = session ? { session, attempt: firstOffsetOf(session) } : null;
   }
 
-  const leftPanel = (
-    <StarBrowserColumn
-      drill={drill}
-      targetBrowser={targetBrowser}
-      targetFilter={targetFilter}
-      targetItems={shownTargetItems}
-      targetEmptyMessage={targetEmptyMessage}
-      filterPanel={targetFilter.countedFilterPanel}
-      canFilterByHorizon={!!horizonCheck}
-      collapsedStorageKey="astrometrics:planetarium:targetListCollapsed"
-      highlightedIds={targetList.highlightedIds}
-      scopedTarget={looseStarId !== '' && looseStarId === selectedSource?.id ? '' : scopedTarget}
-      onSelectTarget={handleSelectScopedTarget}
-      isStarFilterActive={isStarFilterActive}
-      filteredStarList={filteredStars}
-      starList={starsInScopedTarget}
-      starListPaging={starsInScopedTarget}
-      selectedId={selectedTargetId}
-      onSelectStar={handleSelectScopedStar}
-    />
-  );
+  const columnProps = useForwardedCallbacks<React.ComponentProps<typeof StarBrowserColumn>>({
+    drill,
+    targetBrowser,
+    targetFilter,
+    targetItems: shownTargetItems,
+    targetEmptyMessage,
+    filterPanel: targetFilter.countedFilterPanel,
+    canFilterByHorizon: !!horizonCheck,
+    collapsedStorageKey: 'astrometrics:planetarium:targetListCollapsed',
+    highlightedIds: targetList.highlightedIds,
+    scopedTarget: looseStarId !== '' && looseStarId === selectedSource?.id ? '' : scopedTarget,
+    onSelectTarget: handleSelectScopedTarget,
+    isStarFilterActive,
+    filteredStarList: filteredStars,
+    starList: starsInScopedTarget,
+    starListPaging: starsInScopedTarget,
+    selectedId: selectedTargetId,
+    onSelectStar: handleSelectScopedStar,
+  });
+  const leftPanel = <SteadyStarBrowserColumn {...columnProps} />;
 
   const centerPanel = (
     <div className="planetarium-center">

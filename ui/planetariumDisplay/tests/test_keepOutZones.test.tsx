@@ -1,9 +1,9 @@
 /**
  * @fileoverview Tests of the Planetarium's blocked sky: the cells of the backend's sky map joined
  * into areas, where they are drawn (across north, up to the zenith, zoomed in, behind the viewer),
- * how each state is painted (measured, assumed, thin and unknown sky), the minimum altitude, what a
- * running scan shows, how a new decision stands out, the check box in the Layers menu, reading the
- * map again, and showing the stored zones while the backend does not send cells.
+ * the two looks (blocked and unknown sky), the strip below the minimum altitude, what a running scan
+ * shows, how a new decision stands out, the check box in the Layers menu, reading the map again, and
+ * showing the stored zones while the backend does not send cells.
  */
 
 import React from 'react';
@@ -47,7 +47,7 @@ import { PlanetariumToolbar } from '../components/PlanetariumToolbar';
 import { useOverlayToggles } from '../hooks/useOverlayToggles';
 import { useKeepOutZones } from '../hooks/useKeepOutZones';
 import { newDecisions, useSkylineMap, type SkylineDecision, type SkylineView } from '../hooks/useSkylineMap';
-import { DECISION_MS, gridShape, KeepOutZonesOverlay, ZONE_AZIMUTH_STEP_DEG } from '../layers/KeepOutZonesOverlay';
+import { DECISION_MS, gridShape, KeepOutZonesOverlay, sampleAltitudes, ZONE_AZIMUTH_STEP_DEG } from '../layers/KeepOutZonesOverlay';
 import { mergeSky, withCells, type SkyArea, type SkyBox } from '../utils/keepOutAreas';
 import { createAltAzProjector, unprojectAltAz } from '../utils/projectionMath';
 import { socketClient } from '../../common/utils/socketClient';
@@ -140,12 +140,14 @@ interface Paint {
  * @param skylineMap The sky map.
  * @param view The camera.
  * @param show The layer switch.
+ * @param overlay The layer, when one is kept from an earlier draw.
  * @returns What was filled, stroked and clipped, and the fake canvas.
  */
 function draw(
   skylineMap: SkylineView | null | undefined,
   view: { alt: number; az: number; fov: number },
   show = true,
+  overlay = new KeepOutZonesOverlay(),
 ) {
   const fills: Paint[] = [];
   const strokes: Paint[] = [];
@@ -171,9 +173,9 @@ function draw(
     fov: view.fov,
     showKeepOutZones: show,
     skylineMap,
-    projectAltAz: createAltAzProjector(view.alt, view.az, view.fov, WIDTH, HEIGHT),
+    centerAlt: view.alt,
+    centerAz: view.az,
   } as unknown as ProjectionContext;
-  const overlay = new KeepOutZonesOverlay();
   overlay.draw(context, projectionContext);
   return {
     fills, strokes, context, overlay, projectionContext,
@@ -222,6 +224,19 @@ const at = (view: { alt: number; az: number; fov: number }, alt: number, az: num
 };
 
 /**
+ * Counts the filled shapes that cover a point of the sky: more than one would darken the red.
+ * @param shapes The filled shapes.
+ * @param view The camera.
+ * @param alt Altitude.
+ * @param az Azimuth.
+ * @returns How many shapes hold the point.
+ */
+const coversOf = (shapes: number[][][], view: { alt: number; az: number; fov: number }, alt: number, az: number) => {
+  const point = at(view, alt, az);
+  return shapes.filter((shape) => isFilled([shape], point.x, point.y)).length;
+};
+
+/**
  * Gives the area a point of the sky lies in.
  * @param areas The merged areas.
  * @param az Azimuth.
@@ -244,18 +259,57 @@ const isEdge = (edges: SkyBox[], az: number, alt: number) => edges.some((edge) =
   : Math.abs(edge.low - alt) < 1e-6 && (((az - edge.start) % 360) + 360) % 360 < edge.width));
 
 describe('mergeSky', () => {
-  /** Blocked, thin and unknown are filled; clear is not; only blocked sky is outlined. */
+  /** Blocked and unknown are filled; clear and sky through twigs are not; only blocked sky is outlined. */
   it('takes each state of a cell', () => {
     const { areas, edges } = mergeSky(answer([
       cell(205, 40, 'blocked'), cell(215, 40, 'thin'), cell(225, 40, 'clear'), cell(235, 40, 'unknown'),
-      cell(245, 40, 'blocked', true),
+      cell(245, 40, 'blocked', true), cell(255, 40, 'clear', true),
     ]));
     expect(areaAt(areas, 205, 40)).toMatchObject({ paint: 'blocked', doubtful: false });
-    expect(areaAt(areas, 215, 40)?.paint).toBe('thin');
+    expect(areaAt(areas, 215, 40)).toBeUndefined();
     expect(areaAt(areas, 225, 40)).toBeUndefined();
     expect(areaAt(areas, 235, 40)?.paint).toBe('unknown');
-    expect(areaAt(areas, 245, 40)).toMatchObject({ paint: 'blocked', doubtful: true });
+    expect(areaAt(areas, 245, 40)).toMatchObject({ paint: 'blocked', doubtful: false });
+    expect(areaAt(areas, 255, 40)).toBeUndefined();
     expect([isEdge(edges, 235, 42.5), isEdge(edges, 230, 40), isEdge(edges, 240, 40)]).toEqual([false, false, true]);
+  });
+
+  /** Measured, assumed and doubtful blocked sky are one area with one outline around it. */
+  it('joins blocked sky of every kind', () => {
+    const { areas, edges } = mergeSky(answer([
+      cell(205, 40, 'blocked'), cell(215, 40, 'blocked', false, true), cell(225, 40, 'blocked', true),
+    ]));
+    expect([205, 215, 225].map((az) => areaAt(areas, az, 40))).toMatchObject([
+      { paint: 'blocked', doubtful: false }, { paint: 'blocked', doubtful: false }, { paint: 'blocked', doubtful: false },
+    ]);
+    expect([isEdge(edges, 210, 40), isEdge(edges, 220, 40)]).toEqual([false, false]);
+    expect([isEdge(edges, 200, 40), isEdge(edges, 230, 40), isEdge(edges, 215, 42.5)]).toEqual([true, true, true]);
+  });
+
+  /** The strip below the limit and the blocked cell on it are one range, with no line between them. */
+  it('joins the strip below the limit with blocked sky without a seam', () => {
+    const { areas, edges } = mergeSky(answer(
+      [cell(5, 5, 'below_limit'), cell(5, 15, 'blocked', true)], { min_altitude_deg: 15 },
+    ));
+    expect(areaAt(areas, 5, 10)).toBe(areaAt(areas, 5, 16));
+    expect(areaAt(areas, 5, 16)).toMatchObject({ paint: 'blocked', low: 0, high: 17.5 });
+    expect(areaAt(areas, 200, 14.9)).toMatchObject({ paint: 'blocked', high: 15 });
+    expect(areaAt(areas, 200, 15.1)).toBeUndefined();
+    expect([isEdge(edges, 5, 15), isEdge(edges, 200, 15), isEdge(edges, 5, 17.5)]).toEqual([false, true, true]);
+    // Nothing is open below the horizon, and the columns of the strip have no sides between them.
+    expect([isEdge(edges, 200, 0), isEdge(edges, 0, 8), isEdge(edges, 10, 8)]).toEqual([false, false, false]);
+  });
+
+  /** A limit inside a cell is reached exactly: red up to it, the cell's own look above it. */
+  it('draws the strip up to a limit inside a cell', () => {
+    const { areas, edges } = mergeSky(answer(
+      [cell(5, 15, 'unknown'), cell(15, 15, 'clear'), cell(25, 15, 'blocked')], { min_altitude_deg: 16.2 },
+    ));
+    for (const az of [5, 15]) expect(areaAt(areas, az, 16.1)).toMatchObject({ paint: 'blocked', high: 16.2 });
+    expect(areaAt(areas, 5, 16.3)).toMatchObject({ paint: 'unknown', low: 16.2, high: 17.5 });
+    expect(areaAt(areas, 15, 16.3)).toBeUndefined();
+    expect(areaAt(areas, 25, 16.3)).toMatchObject({ paint: 'blocked', low: 0, high: 17.5 });
+    expect([isEdge(edges, 5, 16.2), isEdge(edges, 15, 16.2), isEdge(edges, 25, 16.2)]).toEqual([true, true, false]);
   });
 
   /** Neighbor cells of one state are one area, with no line inside it. */
@@ -274,10 +328,18 @@ describe('mergeSky', () => {
     expect([isEdge(edges, 250, 62), isEdge(edges, 255, 67.5)]).toEqual([false, false]);
   });
 
-  /** While a scan runs nothing is grayed, so the outlines of what is to come stay clear. */
-  it('leaves unknown sky alone while a scan runs', () => {
-    const { areas } = mergeSky(answer([cell(205, 40, 'blocked'), cell(215, 40, 'unknown')], { scanning: true }));
-    expect(areas.map((area) => area.paint)).toEqual(['blocked']);
+  /**
+   * While a scan runs nothing is grayed, so the outlines of what is to come stay clear, and sky through
+   * twigs and doubtful cells keep their own look.
+   */
+  it('leaves unknown sky alone and keeps the detail while a scan runs', () => {
+    const { areas } = mergeSky(answer(
+      [cell(205, 40, 'blocked'), cell(215, 40, 'unknown'), cell(225, 40, 'thin'), cell(235, 40, 'blocked', true)],
+      { scanning: true },
+    ));
+    expect(areas.map((area) => [area.paint, area.doubtful])).toEqual([
+      ['blocked', false], ['thin', false], ['blocked', true],
+    ]);
   });
 
   /** Cells meet across north. */
@@ -361,73 +423,104 @@ describe('KeepOutZonesOverlay', () => {
     expect(lines).toEqual([]);
   });
 
-  /** Faint red for blocked sky, paler for thin, very faint gray for unknown, a hatch for doubtful. */
-  it('colors the cells by their state', () => {
+  /** One faint red for blocked sky of every kind, one faint gray for unknown, and nothing else. */
+  it('has only the two looks', () => {
     const view = { alt: 40, az: 225, fov: 80 };
     const skylineMap = mapView([
-      cell(205, 40, 'blocked'), cell(215, 40, 'thin'), cell(225, 40, 'clear'), cell(235, 40, 'unknown'),
-      cell(245, 40, 'blocked', true),
+      cell(205, 40, 'blocked'), cell(215, 40, 'thin'), cell(225, 40, 'blocked', false, true),
+      cell(235, 40, 'unknown'), cell(245, 40, 'blocked', true),
     ]);
     const { fills, strokes, context } = draw(skylineMap, view);
     const fillOf = (az: number) => fills.filter((fill) => {
       const point = at(view, 40, az);
       return isFilled(fill.shapes, point.x, point.y);
     }).map((fill) => [fill.color, fill.alpha]);
-    expect(fillOf(205)).toEqual([['#e01b24', 0.15]]);
-    expect(fillOf(215)).toEqual([['#e01b24', 0.06]]);
-    expect(fillOf(225)).toEqual([]);
+    for (const az of [205, 225, 245]) expect(fillOf(az)).toEqual([['#e01b24', 0.15]]);
+    expect(fillOf(215)).toEqual([]);
     expect(fillOf(235)).toEqual([['#9c9c9c', 0.1]]);
-    // The hatch is cut to the doubtful cell.
-    expect(context.clip).toHaveBeenCalledTimes(1);
-    expect(strokes.map((stroke) => stroke.alpha)).toContain(0.3);
-    // The outline is weaker than the telescope's cross.
-    expect(strokes.some((stroke) => stroke.alpha === 0.5 && stroke.width === 1)).toBe(true);
+    // No hatch and no dots: the only line is the outline, weaker than the telescope's cross.
+    expect(context.clip).not.toHaveBeenCalled();
+    expect(context.setLineDash).not.toHaveBeenCalled();
+    expect(strokes.map((stroke) => [stroke.color, stroke.alpha, stroke.width])).toEqual([['#e01b24', 0.5, 1]]);
   });
 
-  /** Sky only assumed to be blocked is paler and dotted, with no outline of its own. */
-  it('paints assumed blocked sky unlike measured', () => {
+  /** While a scan runs sky through twigs is paler red and a doubtful cell is hatched. */
+  it('keeps the detail of a running scan', () => {
     const view = { alt: 40, az: 225, fov: 80 };
-    const assumed = cell(225, 40, 'blocked', false, true);
-    expect(mergeSky(answer([assumed])).areas.map((area) => area.paint)).toEqual(['assumed']);
-    expect(mergeSky(answer([assumed])).edges).toEqual([]);
-    const { fills, strokes, context } = draw(mapView([assumed]), view);
-    expect(fills.map((fill) => [fill.color, fill.alpha])).toEqual([['#e01b24', 0.06]]);
-    expect(context.setLineDash).toHaveBeenCalledWith([1.5, 7.5]);
+    const { fills, strokes, context } = draw(
+      mapView([cell(215, 40, 'thin'), cell(245, 40, 'blocked', true)], { scanning: true }), view,
+    );
+    expect(fills.map((fill) => [fill.color, fill.alpha])).toEqual([['#e01b24', 0.06], ['#e01b24', 0.15]]);
     expect(context.clip).toHaveBeenCalledTimes(1);
-    expect(strokes.map((stroke) => stroke.alpha)).toEqual([0.35]);
-    // Assumed clear sky looks like clear sky.
-    expect(draw(mapView([cell(225, 40, 'clear', false, true)]), view).fills).toEqual([]);
+    expect(strokes.map((stroke) => stroke.alpha)).toEqual([0.3, 0.5]);
   });
 
-  /** Under the minimum altitude is an orange hatch and a line, and no red or gray. */
-  it('draws the minimum altitude instead of what stands under it', () => {
+  /** Below the minimum altitude is the same red as blocked sky, never twice, with the outline at the limit. */
+  it('draws the sky below the minimum altitude as blocked', () => {
     const view = { alt: 20, az: 0, fov: 90 };
     const skylineMap = mapView(
       [cell(5, 5, 'below_limit'), cell(5, 15, 'blocked'), cell(355, 0, 'unknown')], { min_altitude_deg: 15 },
     );
-    const { areas, edges } = mergeSky(skylineMap.map);
-    expect(areas.map((area) => [area.paint, area.low, area.high])).toEqual([['blocked', 15, 17.5]]);
-    expect(isEdge(edges, 5, 15)).toBe(false);
-
-    const { fills, strokes, context } = draw(skylineMap, view);
-    for (const point of skyOf(fills.flatMap((fill) => fill.shapes), view)) {
-      expect(point.alt).toBeGreaterThan(15 - 1e-6);
-    }
-    const orange = strokes.filter((stroke) => stroke.color === '#ff9800');
-    expect(orange.map((stroke) => stroke.alpha)).toEqual([0.2, 0.7]);
-    // The hatch falls from the upper left; the hatch of doubtful cells rises.
-    const [from, to] = orange[0].shapes[0];
-    expect(to[0]).toBeGreaterThan(from[0]);
-    expect(to[1]).toBeGreaterThan(from[1]);
-    for (const point of skyOf(orange[1].shapes, view)) expect(point.alt).toBeCloseTo(15, 5);
-    expect(context.clip).toHaveBeenCalledTimes(1);
+    const { fills, strokes, cells, context } = draw(skylineMap, view);
+    expect(fills.map((fill) => [fill.color, fill.alpha])).toEqual([['#e01b24', 0.15]]);
+    expect([coversOf(cells, view, 8, 5), coversOf(cells, view, 16, 5), coversOf(cells, view, 8, 340)]).toEqual([1, 1, 1]);
+    expect(coversOf(cells, view, 16, 340)).toBe(0);
+    expect(strokes.map((stroke) => [stroke.color, stroke.alpha, stroke.width])).toEqual([['#e01b24', 0.5, 1]]);
+    for (const point of skyOf(strokes[0].shapes, view)) expect(point.alt).toBeGreaterThan(15 - 1e-6);
+    expect(context.clip).not.toHaveBeenCalled();
   });
 
-  /** With no skyline the limit is still drawn; with the limit off there is no strip. */
-  it('draws the limit with no skyline, and nothing with the limit off', () => {
+  /**
+   * Columns of different heights sample their common side at the same altitudes, so no hairline shows,
+   * also where only one of them ends.
+   */
+  it('shares the points of a side between two columns', () => {
+    const altitudes = sampleAltitudes([0, 16.2, 17.5, 42.5, 0]);
+    expect(altitudes.every((value, index) => index === 0 || (value > altitudes[index - 1] && value - altitudes[index - 1] <= 5 + 1e-9))).toBe(true);
+    const short = gridShape({ start: 0, width: 10, low: 0, high: 16.2 }, altitudes);
+    const tall = gridShape({ start: 10, width: 10, low: 0, high: 42.5 }, altitudes);
+    const upper = gridShape({ start: 0, width: 10, low: 17.5, high: 42.5 }, altitudes);
+    const sideOf = (shape: typeof short, az: number) => shape.altitudes.filter((_, index) => shape.azimuths[index] === az);
+    const shared = sideOf(tall, 10);
+    expect(sideOf(short, 10)).toEqual(shared.slice(0, sideOf(short, 10).length));
+    expect(sideOf(upper, 10)).toEqual(shared.slice(shared.length - sideOf(upper, 10).length));
+    expect(sideOf(short, 10)[sideOf(short, 10).length - 1]).toBeCloseTo(16.2, 9);
+  });
+
+  /** With no scan at all the strip is still drawn; with the limit off there is none. */
+  it('draws the strip with no skyline, and nothing with the limit off', () => {
     const view = { alt: 20, az: 0, fov: 90 };
-    expect(draw(mapView([], { min_altitude_deg: 15 }), view).strokes).toHaveLength(2);
-    expect(draw(mapView([], { min_altitude_deg: 0 }), view).strokes).toEqual([]);
+    for (const skylineMap of [mapView([], { min_altitude_deg: 15 }), withCells(null, [], 15)!]) {
+      const { cells, lines } = draw(skylineMap, view);
+      expect(coversOf(cells, view, 8, 5)).toBe(1);
+      expect(lines.length).toBeGreaterThan(0);
+    }
+    const off = draw(mapView([], { min_altitude_deg: 0 }), view);
+    expect([off.cells, off.lines]).toEqual([[], []]);
+  });
+
+  /** A changed limit, read again, moves the red at once: up adds red, down shows the cells below again. */
+  it('follows a changed minimum altitude', () => {
+    const view = { alt: 20, az: 0, fov: 90 };
+    const overlay = new KeepOutZonesOverlay();
+    /**
+     * Draws with the same layer the map the backend sends for a limit: a cell wholly under it reads
+     * `below_limit`, and above it the cell reads what stands there.
+     * @param limit The minimum altitude.
+     * @returns The red or gray over the blocked, the clear and the unknown column, at 20 degrees up.
+     */
+    const colorsAt = (limit: number) => {
+      const read = (state: SkyCell['state']): SkyCell['state'] => (limit >= 22.5 ? 'below_limit' : state);
+      const skylineMap = mapView(
+        [cell(5, 20, read('blocked')), cell(15, 20, read('clear')), cell(355, 20, read('unknown'))],
+        { min_altitude_deg: limit, version: String(limit) },
+      );
+      const { fills } = draw(skylineMap, view, true, overlay);
+      return [5, 15, 355].map((az) => fills.filter((fill) => coversOf(fill.shapes, view, 20, az) > 0).map((f) => f.color));
+    };
+    expect(colorsAt(10)).toEqual([['#e01b24'], [], ['#9c9c9c']]);
+    expect(colorsAt(30)).toEqual([['#e01b24'], ['#e01b24'], ['#e01b24']]);
+    expect(colorsAt(10)).toEqual([['#e01b24'], [], ['#9c9c9c']]);
   });
 
   /** Only a running scan shows what is to come, where it is, and what it cannot look at. */
@@ -587,7 +680,7 @@ describe('a backend that sends no cells', () => {
     expect(areaAt(areas, 5, 30)?.paint).toBe('blocked');
     expect(areaAt(areas, 355, 45)?.paint).toBe('blocked');
     expect(areaAt(areas, 5, 54)).toBeUndefined();
-    expect(areaAt(areas, 5, 10)).toBeUndefined();
+    expect(areaAt(areas, 5, 10)?.paint).toBe('blocked');
     expect(view.map.min_altitude_deg).toBe(15);
     expect(draw(view, { alt: 30, az: 0, fov: 90 }).fills).not.toEqual([]);
   });

@@ -97,6 +97,8 @@ export class StarFieldRenderer {
   private readonly canvasSizeUniformLocation: WebGLUniformLocation | null;
   private starInstanceData: Float32Array = new Float32Array(0);
   private starInstanceCount = 0;
+  /** The stars that pass the drawing rule, and what decided it; a pan changes none of it. */
+  private candidates: { decidedBy: unknown[]; stars: PlanetariumSource[] } | null = null;
 
   /**
    * Constructs the renderer, acquiring a WebGL2 context from the given canvas.
@@ -206,25 +208,16 @@ export class StarFieldRenderer {
     const limitingMagnitude = computeLimitingMagnitude(projectionContext.fov);
 
     const onScreen: DrawableStar[] = [];
-    for (const source of sources) {
-      if (
-        !isDisplayableStar(
-          source,
-          projectionContext.showStars,
-          projectionContext.showMyStars,
-          limitingMagnitude,
-          projectionContext.fov,
-          projectionContext.selectedTargetId,
-        )
-      )
-        continue;
-
+    for (const source of this.displayableStars(projectionContext, limitingMagnitude)) {
       const point = projectObject(projectionContext, source);
       if (!point.visible) continue;
       if (shouldDiscardBelowHorizon && point.alt < 0) continue;
       onScreen.push({ source, x: point.x, y: point.y });
     }
-    const drawn = limitStarDensity(dropShadowedCatalogStars(onScreen), projectionContext.width, projectionContext.height, projectionContext.selectedTargetId);
+    const drawn = limitStarDensity(
+      dropShadowedCatalogStars(onScreen, sources),
+      projectionContext.width, projectionContext.height, projectionContext.selectedTargetId,
+    );
 
     // Brightness and size are spread over the stars in this view, brightest to limiting magnitude.
     const scale = computeMagnitudeScale(drawn, limitingMagnitude);
@@ -244,6 +237,25 @@ export class StarFieldRenderer {
     }
 
     this.starInstanceCount = writeIndex;
+  }
+
+  /**
+   * Gives the stars that pass the drawing rule at this zoom, wherever they are. The list is worked
+   * out again only when the sources, the zoom, a layer switch or the selection change.
+   *
+   * @param {ProjectionContext} projectionContext - The current frame's visibility state.
+   * @param {number} limitingMagnitude - The faintest magnitude shown at this zoom.
+   * @returns {PlanetariumSource[]} The stars.
+   */
+  private displayableStars(projectionContext: ProjectionContext, limitingMagnitude: number): PlanetariumSource[] {
+    const { sources, showStars, showMyStars, fov, selectedTargetId } = projectionContext;
+    const decidedBy = [sources, showStars, showMyStars, fov, selectedTargetId];
+    if (!this.candidates || decidedBy.some((value, index) => value !== this.candidates!.decidedBy[index])) {
+      const stars = sources.filter((source) =>
+        isDisplayableStar(source, showStars, showMyStars, limitingMagnitude, fov, selectedTargetId));
+      this.candidates = { decidedBy, stars };
+    }
+    return this.candidates.stars;
   }
 
   /**

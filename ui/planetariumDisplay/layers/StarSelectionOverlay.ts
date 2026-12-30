@@ -21,6 +21,9 @@ export class StarSelectionOverlay implements PlanetariumOverlay {
   id = 'star-selection';
   name = 'Selected Star Reticle';
 
+  /** The sources with the selected id, kept so a long list is not searched on every frame. */
+  private found: { sources: ProjectionContext['sources']; id: string; matches: ProjectionContext['sources'] } | null = null;
+
   /**
    * Draws the selection reticle around the selected star, if it is currently visible,
    * in the star's class color when it has one (the spectral class mode).
@@ -33,9 +36,12 @@ export class StarSelectionOverlay implements PlanetariumOverlay {
     if (!projectionContext.selectedTargetId) return;
 
     const limitingMagnitude = computeLimitingMagnitude(projectionContext.fov);
-    const selected = projectionContext.sources.find(
+    const { sources, selectedTargetId } = projectionContext;
+    if (this.found?.sources !== sources || this.found.id !== selectedTargetId) {
+      this.found = { sources, id: selectedTargetId, matches: sources.filter(source => source.id === selectedTargetId) };
+    }
+    const selected = this.found.matches.find(
       source =>
-        source.id === projectionContext.selectedTargetId &&
         isDisplayableStar(
           source,
           projectionContext.showStars,

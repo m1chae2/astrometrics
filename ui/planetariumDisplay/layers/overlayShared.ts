@@ -62,8 +62,8 @@ export function shouldOccludeBelowHorizon(
 }
 
 /**
- * Projects a star or target to the screen. It uses the map's remembered altitude and azimuth
- * when the map offers them, and works them out from RA/Dec otherwise.
+ * Projects a star or target to the screen. It uses the map's remembered directions when the map
+ * offers them, and works from RA/Dec otherwise.
  *
  * @param {ProjectionContext} projectionContext - The projection.
  * @param {{ ra: number; dec: number }} object - The star or target.

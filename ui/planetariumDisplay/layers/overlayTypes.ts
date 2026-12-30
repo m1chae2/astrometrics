@@ -8,6 +8,7 @@ import type { FramingPanelCorners } from './FramingOverlay';
 import { PolarAlignmentStatus, SunPlace, TrackingRiskMap } from '../../common/types/backendTypes';
 import type { PlacedAlignment } from '../../common/types/planetariumTypes';
 import type { SkylineView } from '../hooks/useSkylineMap';
+import type { SkyCap, UnitVector } from '../utils/viewCull';
 
 /**
  * Interface representing the read-only projection, coordinates, and view configuration
@@ -44,14 +45,16 @@ export interface ProjectionContext {
   trackingMode: boolean;
   projectCoords: (ra: number, dec: number) => { x: number; y: number; visible: boolean; alt: number };
   /**
-   * Like projectCoords, for a star or target. It remembers the object's altitude and azimuth
-   * while the sky has not turned, so a pan or zoom redoes only the screen projection. Overlays
-   * that draw many objects use this (see {@link projectObject} in overlayShared). An object too
-   * far from the view to be on screen comes back not visible, without any alt/az math.
+   * Like projectCoords, for a star or target. It remembers the object's direction in the sky, so a
+   * frame costs only a few multiplications per object. Overlays that draw many objects use this
+   * (see {@link projectObject} in overlayShared). An object too far from the view to be on screen
+   * comes back not visible, without being projected.
    */
   projectObject?: (object: { ra: number; dec: number }) => { x: number; y: number; visible: boolean; alt: number };
-  /** Projects a point fixed to the local horizon, without going through RA and Dec. */
-  projectAltAz?: (alt: number, az: number) => { x: number; y: number; visible: boolean };
+  /** Like projectCoords, for a place already turned into a direction (see `unitVectorFromRaDec`). */
+  projectDirection?: (direction: UnitVector) => { x: number; y: number; visible: boolean; alt: number };
+  /** Says whether any part of a round patch of sky, in RA and Dec axes, can be on screen. */
+  isSkyPatchOnScreen?: (cap: SkyCap) => boolean;
   getAltAz: (ra: number, dec: number) => { alt: number; az: number };
   getRaDec: (alt: number, az: number) => { ra: number; dec: number };
   telescopeConnected?: boolean;

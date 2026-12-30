@@ -17,12 +17,14 @@ import { calculateLST } from '../utils/siderealTime';
 import { findNearestSource } from '../utils/hitTesting';
 import { useTelescopeStatus } from '../../common/hooks/useTelescopeStatus';
 import { emitToast } from '../../common/utils/emitToast';
-import type { ProjectionContext } from '../layers/overlayTypes';
+import type { PlanetariumOverlay, ProjectionContext } from '../layers/overlayTypes';
 import { BackgroundOverlay } from '../layers/BackgroundOverlay';
 import { StarOverlay } from '../layers/StarOverlay';
 import { StarSelectionOverlay } from '../layers/StarSelectionOverlay';
 import { TargetOverlay } from '../layers/TargetOverlay';
 import { EnvironmentOverlay } from '../layers/EnvironmentOverlay';
+import { KeepOutZonesOverlay } from '../layers/KeepOutZonesOverlay';
+import { SunOverlay } from '../layers/SunOverlay';
 import { GridOverlay } from '../layers/GridOverlay';
 import { FovOverlay } from '../layers/FovOverlay';
 import { TelescopeOverlay } from '../layers/TelescopeOverlay';
@@ -84,6 +86,12 @@ interface Props {
   showAlignment?: boolean;
   /** Show mount tracking mechanical risk heatmap overlay. */
   showTrackingRisk?: boolean;
+  /** Where the Sun stands around the shown time, a day apart; no Sun is drawn when absent. */
+  sunPlaces?: import('../../common/types/backendTypes').SunPlace[];
+  /** Show the site's keep-out zones. */
+  showKeepOutZones?: boolean;
+  /** The backend's sky map: blocked, thin and unknown cells, and the skyline scan. */
+  skylineMap?: import('../hooks/useSkylineMap').SkylineView | null;
   /** Plate solves grouped by target (from the library) to project onto the celestial sphere. */
   alignmentTargets?: import('../../common/types/planetariumTypes').PlacedAlignment[];
   /** The backend's tracking-risk grid over hour angle and declination. */
@@ -197,6 +205,9 @@ export const CelestialSkyMap: React.FC<Props> = ({
   showTelescope,
   showAlignment = true,
   showTrackingRisk = false,
+  showKeepOutZones = false,
+  skylineMap,
+  sunPlaces,
   alignmentTargets,
   trackingRisk,
   polarAlignment,
@@ -280,6 +291,10 @@ export const CelestialSkyMap: React.FC<Props> = ({
     starRenderMode === 'webgl' ? new StarSelectionOverlay() : new StarOverlay(),
     new FovOverlay(),
     new FramingOverlay(),
+    // Trees and houses stand in front of the sky, the Sun included; the telescope marker stays
+    // readable over them.
+    new SunOverlay(),
+    new KeepOutZonesOverlay(),
     new TelescopeOverlay(),
     new EnvironmentOverlay()
   ], [starRenderMode]);
@@ -577,6 +592,8 @@ export const CelestialSkyMap: React.FC<Props> = ({
     const holdsSkyTime = (scale: number): boolean =>
       trackingMode && trackedCoords.current !== null && isLockedOn(trackedCoords.current, trackingStateRef.current) &&
       !showTrackingRisk &&
+      // Keep-out zones stand on the ground, so they move against a tracked sky.
+      !(showKeepOutZones && (skylineMap?.map.cells?.length || (skylineMap?.map.min_altitude_deg ?? 0) > 0)) &&
       !horizonCouldBeOnScreen(centerAltRef.current, canvas.width, canvas.height, scale);
 
     // The cheap test the idle timer runs: is a draw, or any easing, due? It reads only refs and
@@ -824,6 +841,11 @@ export const CelestialSkyMap: React.FC<Props> = ({
         showTrackingRisk: hasSite && showTrackingRisk,
         alignmentTargets,
         trackingRisk,
+        showKeepOutZones: hasSite && showKeepOutZones,
+        skylineMap,
+        projectAltAz: projectToScreen,
+        sunPlaces,
+        timeMs: (simulationDateRef.current?.getTime() ?? Date.now()) + getOffsetMinutesAt(performance.now()) * 60_000,
         polarAlignment: hasSite ? polarAlignment : null,
         selectedSessionId,
         framingPanels,
@@ -879,7 +901,10 @@ export const CelestialSkyMap: React.FC<Props> = ({
         canvasWidth: canvas.width,
         canvasHeight: canvas.height,
       };
-      overlayInputsChangedRef.current = false;
+      // An overlay that is animating is drawn again on the next frame.
+      overlayInputsChangedRef.current = (overlays as PlanetariumOverlay[]).some(
+        (overlay) => overlay.wantsAnotherFrame?.(projectionContext),
+      );
       lastDrawnInMotionRef.current = viewInMotion && pictureLayerActive;
 
       animFrameId = requestAnimationFrame(renderLoop);
@@ -899,6 +924,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
     showEnvironment, showGrid, showMyStars, showTelescope, selectedTargetId,
     showConstellations, constellationLines,
     showAlignment, showTrackingRisk, alignmentTargets, trackingRisk, polarAlignment, selectedSessionId,
+    showKeepOutZones, skylineMap, sunPlaces,
     framingPanels,
     stackPictures, stackPicturesVersion,
     simulationDate,

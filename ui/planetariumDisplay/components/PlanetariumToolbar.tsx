@@ -33,6 +33,10 @@ interface Props {
   /** Show local horizon and ground shading. */
   showEnvironment: boolean;
   onToggleEnvironment: (value: boolean) => void;
+  /** Show the site's keep-out zones. */
+  showKeepOutZones?: boolean;
+  /** Given only while there is a skyline or zones to draw; without it the menu has no such box. */
+  onToggleKeepOutZones?: (value: boolean) => void;
   /** Show RA/Dec coordinate grid. */
   showGrid: boolean;
   onToggleGrid: (value: boolean) => void;
@@ -83,6 +87,8 @@ export const PlanetariumToolbar: React.FC<Props> = ({
   onToggleFOV,
   showEnvironment,
   onToggleEnvironment,
+  showKeepOutZones = false,
+  onToggleKeepOutZones,
   showGrid,
   onToggleGrid,
   showMyStars,
@@ -133,6 +139,7 @@ export const PlanetariumToolbar: React.FC<Props> = ({
     { label: 'Coordinate Grid', checked: showGrid, onChange: onToggleGrid },
     { label: 'Measured Stars', checked: showMyStars, onChange: onToggleMyStars },
     { label: 'Ground Horizon', checked: showEnvironment, onChange: onToggleEnvironment },
+    ...(onToggleKeepOutZones ? [{ label: 'Keep-out Zones', checked: showKeepOutZones, onChange: onToggleKeepOutZones }] : []),
     ...(onToggleTrackingRisk ? [{ label: 'Tracking Risk Heatmap', checked: showTrackingRisk, onChange: onToggleTrackingRisk }] : []),
   ];
 

@@ -8,6 +8,7 @@
  */
 
 import { useState } from 'react';
+import { usePersistentFlag } from '../../common/hooks/usePersistentFlag';
 
 /**
  * Default visibility for each overlay/plot toggle, per REQ PLN-2.1. Shared by the
@@ -18,6 +19,7 @@ export const DEFAULT_OVERLAY_TOGGLES = {
   showStars: true,
   showFOVOutline: false,
   showEnvironment: true,
+  showKeepOutZones: true,
   showGrid: true,
   showMyStars: true,
   showConstellations: true,
@@ -37,6 +39,9 @@ export interface OverlayToggles {
   /** Show local horizon and ground environment overlay. */
   showEnvironment: boolean;
   setShowEnvironment: (value: boolean) => void;
+  /** Show the site's keep-out zones. Kept across a reload of the window. */
+  showKeepOutZones: boolean;
+  setShowKeepOutZones: (value: boolean) => void;
   /** Show RA/Dec coordinate grid overlay. */
   showGrid: boolean;
   setShowGrid: (value: boolean) => void;
@@ -62,6 +67,10 @@ export const useOverlayToggles = (): OverlayToggles => {
   const [showStars, setShowStars] = useState<boolean>(DEFAULT_OVERLAY_TOGGLES.showStars);
   const [showFOVOutline, setShowFOVOutline] = useState<boolean>(DEFAULT_OVERLAY_TOGGLES.showFOVOutline);
   const [showEnvironment, setShowEnvironment] = useState<boolean>(DEFAULT_OVERLAY_TOGGLES.showEnvironment);
+  const [showKeepOutZones, setShowKeepOutZones] = usePersistentFlag(
+    'astrometrics:planetarium:showKeepOutZones',
+    DEFAULT_OVERLAY_TOGGLES.showKeepOutZones,
+  );
   const [showGrid, setShowGrid] = useState<boolean>(DEFAULT_OVERLAY_TOGGLES.showGrid);
   const [showMyStars, setShowMyStars] = useState<boolean>(DEFAULT_OVERLAY_TOGGLES.showMyStars);
   const [showConstellations, setShowConstellations] = useState<boolean>(DEFAULT_OVERLAY_TOGGLES.showConstellations);
@@ -71,6 +80,7 @@ export const useOverlayToggles = (): OverlayToggles => {
     showStars, setShowStars,
     showFOVOutline, setShowFOVOutline,
     showEnvironment, setShowEnvironment,
+    showKeepOutZones, setShowKeepOutZones,
     showGrid, setShowGrid,
     showMyStars, setShowMyStars,
     showConstellations, setShowConstellations,

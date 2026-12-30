@@ -5,8 +5,9 @@
 
 import { PlanetariumSource, PlanetariumTarget, ConstellationLineSegment, StackSkyPicture } from '../../common/types/planetariumTypes';
 import type { FramingPanelCorners } from './FramingOverlay';
-import { PolarAlignmentStatus, TrackingRiskMap } from '../../common/types/backendTypes';
+import { PolarAlignmentStatus, SunPlace, TrackingRiskMap } from '../../common/types/backendTypes';
 import type { PlacedAlignment } from '../../common/types/planetariumTypes';
+import type { SkylineView } from '../hooks/useSkylineMap';
 
 /**
  * Interface representing the read-only projection, coordinates, and view configuration
@@ -49,6 +50,8 @@ export interface ProjectionContext {
    * far from the view to be on screen comes back not visible, without any alt/az math.
    */
   projectObject?: (object: { ra: number; dec: number }) => { x: number; y: number; visible: boolean; alt: number };
+  /** Projects a point fixed to the local horizon, without going through RA and Dec. */
+  projectAltAz?: (alt: number, az: number) => { x: number; y: number; visible: boolean };
   getAltAz: (ra: number, dec: number) => { alt: number; az: number };
   getRaDec: (alt: number, az: number) => { ra: number; dec: number };
   telescopeConnected?: boolean;
@@ -71,6 +74,14 @@ export interface ProjectionContext {
   showTrackingRisk?: boolean;
   /** The backend's tracking-risk grid over hour angle and declination. */
   trackingRisk?: TrackingRiskMap | null;
+  /** Where the Sun stands around the shown time, a day apart. */
+  sunPlaces?: SunPlace[];
+  /** The shown moment (clock or planning time, moved by the time slider), in ms since 1970. */
+  timeMs?: number;
+  /** Show the site's keep-out zones (trees, houses). */
+  showKeepOutZones?: boolean;
+  /** The backend's sky map and the spots the skyline scan just decided. */
+  skylineMap?: SkylineView | null;
   /** Framing panels to outline, as corners in RA and Dec degrees. */
   framingPanels?: FramingPanelCorners[];
   /** The Images layer: each target's stack picture and where it lies on the sky. */
@@ -108,4 +119,6 @@ export interface PlanetariumOverlay {
    * @returns {void}
    */
   draw(context: CanvasRenderingContext2D, projectionContext: ProjectionContext): void;
+  /** Says that this overlay is animating, so the map draws again on the next frame. */
+  wantsAnotherFrame?(projectionContext: ProjectionContext): boolean;
 }

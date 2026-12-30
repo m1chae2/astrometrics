@@ -28,6 +28,10 @@ import { useConstellationLines } from './hooks/useConstellationLines';
 import { useObserverLocation } from './hooks/useObserverLocation';
 import { useTargetsBelowHorizon } from './hooks/useTargetsBelowHorizon';
 import { useOverlayToggles } from './hooks/useOverlayToggles';
+import { useSunPlaces } from './hooks/useSunPlaces';
+import { useKeepOutZones } from './hooks/useKeepOutZones';
+import { useSkylineMap } from './hooks/useSkylineMap';
+import { withCells } from './utils/keepOutAreas';
 import { useEquipmentConfiguration } from '../common/hooks/useEquipmentConfiguration';
 import { useAlignmentSessionData } from './hooks/useAlignmentSessionData';
 import { useTrackingRiskMap } from './hooks/useTrackingRiskMap';
@@ -116,11 +120,24 @@ export const PlanetariumDisplay: React.FC = () => {
     showStars, setShowStars,
     showFOVOutline, setShowFOVOutline,
     showEnvironment, setShowEnvironment,
+    showKeepOutZones, setShowKeepOutZones,
     showGrid, setShowGrid,
     showMyStars, setShowMyStars,
     showConstellations, setShowConstellations,
     showTelescope, setShowTelescope,
   } = useOverlayToggles();
+
+  // Trees and houses that block part of the sky, as the backend's sky map says. The settings are
+  // read too, for a backend that does not send the map's cells yet.
+  const { zones: keepOutZones, lowestAltitudeDeg } = useKeepOutZones();
+  const skylineView = useSkylineMap();
+  const skylineMap = useMemo(
+    () => withCells(skylineView, keepOutZones, lowestAltitudeDeg),
+    [skylineView, keepOutZones, lowestAltitudeDeg],
+  );
+  const hasKeepOuts = !!skylineMap && (
+    skylineMap.map.cells.length > 0 || skylineMap.map.scanning || skylineMap.map.min_altitude_deg > 0
+  );
 
   // Mount tracking risk heatmap toggle state
   const [showTrackingRisk, setShowTrackingRisk] = useState<boolean>(false);
@@ -299,12 +316,13 @@ export const PlanetariumDisplay: React.FC = () => {
     setScopedTarget(selectedTarget.id);
   }, [selectedTarget, pickedId]);
 
+  // The Planetarium picks no default star, so the list gets no pending id and no setter. A default
+  // star written to the shared pending target would mark it on the other screens.
   const starsInScopedTarget = useSpectrumList(
     scopedTarget || undefined,
     reloadKey,
-    pendingTarget,
-    selectedTargetId,
-    setPendingTarget
+    undefined,
+    selectedTargetId
   );
 
   // The chips and their counts cover the picked target's stars while its star list is open, else the library.
@@ -329,6 +347,7 @@ export const PlanetariumDisplay: React.FC = () => {
 
   // Sync details from Backend for selectedSource visibility status
   const targetTimeIso = isLiveTime ? undefined : currentDate.toISOString();
+  const sunPlaces = useSunPlaces(targetTimeIso);
 
   // The card shows the full type our own spectrum gave (such as "Be"); the lists keep the class letter.
   const measuredTypeStarId = selectedSource?.type === 'star' && selectedSource.has_spectra ? selectedSource.id : null;
@@ -466,7 +485,6 @@ export const PlanetariumDisplay: React.FC = () => {
   const scopedTargetRef = useRef(scopedTarget);
   useEffect(() => { scopedTargetRef.current = scopedTarget; }, [scopedTarget]);
   const followedStarRef = useRef<string>('');
-  const { rememberPickedStar } = starsInScopedTarget;
 
   /**
    * Makes the left column show the list that holds a star chosen elsewhere: its own target's stars, on the
@@ -484,14 +502,10 @@ export const PlanetariumDisplay: React.FC = () => {
       if (followedStarRef.current !== starId || targetIds === undefined) return;
       const chosen = chooseTargetForStar(targetIds, scopedTargetRef.current, cameFrom);
       setLooseStarId(chosen ? '' : starId);
-      if (chosen) {
-        // Else the target's default star would be picked over this one.
-        rememberPickedStar(chosen, starId);
-        setScopedTarget(chosen);
-      }
+      if (chosen) setScopedTarget(chosen);
       setModeDrilledIn('target', chosen !== null);
     });
-  }, [rememberPickedStar, setModeDrilledIn]);
+  }, [setModeDrilledIn]);
 
   /**
    * Selects a target from the target list (level 1): scopes the star list
@@ -564,7 +578,6 @@ export const PlanetariumDisplay: React.FC = () => {
     // The sender's target shows at once; the star's own record then settles which list holds it.
     const cameFrom = typeof handoffTargetId === 'string' && handoffTargetId !== '' ? handoffTargetId : undefined;
     if (cameFrom) {
-      rememberPickedStar?.(cameFrom, source.id);
       setScopedTarget(cameFrom);
       setModeDrilledIn('target', true);
     }
@@ -730,6 +743,8 @@ export const PlanetariumDisplay: React.FC = () => {
             onToggleFOV={setShowFOVOutline}
             showEnvironment={showEnvironment}
             onToggleEnvironment={setShowEnvironment}
+            showKeepOutZones={showKeepOutZones}
+            onToggleKeepOutZones={hasKeepOuts ? setShowKeepOutZones : undefined}
             showGrid={showGrid}
             onToggleGrid={setShowGrid}
             showMyStars={showMyStars}
@@ -766,6 +781,9 @@ export const PlanetariumDisplay: React.FC = () => {
           showStars={showStars}
           showFOV={showFOVOutline}
           showEnvironment={showEnvironment}
+          showKeepOutZones={showKeepOutZones}
+          skylineMap={skylineMap}
+          sunPlaces={sunPlaces}
           showGrid={showGrid}
           showMyStars={showMyStars}
           showConstellations={showConstellations}

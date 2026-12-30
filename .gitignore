@@ -8,6 +8,8 @@ test-results/
 coverage/
 *.db-shm
 *.db-wal
+*.sqlite-shm
+*.sqlite-wal
 # Runtime library indices: local observation data, not shipped seed data.
 # Built lazily on first write by the CREATE TABLE IF NOT EXISTS schemas in
 # each disk_interface, so a fresh clone builds its own. The static bright-star catalog

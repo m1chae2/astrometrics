@@ -1,0 +1,46 @@
+# Builds PyIndi for Windows from the INDI source, as a trial (issue 376).
+name: PyIndi Windows trial
+on:
+  push:
+    branches: [ 376-pyindi-windows-trial ]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: indilib/indi, ref: a08ee54, path: indi, fetch-depth: 0 }
+      - uses: actions/checkout@v4
+        with: { repository: indilib/pyindi-client, ref: ec35d54, path: pyindi-client, fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.15', allow-prereleases: true }
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Install the libraries INDI needs
+        shell: bash
+        run: |
+          vcpkg install zlib:x64-windows-static-md cfitsio:x64-windows-static-md
+          ls "$VCPKG_INSTALLATION_ROOT/installed/x64-windows-static-md/lib"
+          pip install swig setuptools wheel build
+      - name: Build the INDI client
+        shell: bash
+        run: |
+          cmake -S indi -B b -DINDI_BUILD_SERVER=OFF -DINDI_BUILD_DRIVERS=OFF -DINDI_BUILD_STATIC=ON -DINDI_BUILD_SHARED=OFF \
+            -DINDI_BUILD_EXAMPLES=OFF -DINDI_BUILD_XISF=OFF -DVCPKG_TARGET_TRIPLET=x64-windows-static-md \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DCMAKE_INSTALL_PREFIX="$PWD/pyindi-client/indi-install"
+          cmake --build b --config Release --parallel
+          cmake --install b --config Release
+          find pyindi-client/indi-install -name '*.lib' -o -name 'baseclient.h'
+      - name: Build PyIndi
+        shell: bash
+        run: python build_wheel.py
+      - name: Import it
+        shell: bash
+        run: |
+          pip install --no-deps pyindi-client/dist/*.whl
+          python -c "import PyIndi; c = type('C', (PyIndi.BaseClient,), {})(); c.setServer('127.0.0.1', 1); print('connected:', c.connectServer())"
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with: { name: pyindi-wheel, path: pyindi-client/dist/*.whl }

@@ -102,7 +102,7 @@ def test_the_darks_of_a_night_ended_at_dawn_wait_for_you(rig: Rig) -> None:
 
     assert (state.state, state.target_name, state.message) == (
         "paused",
-        "Darks",
+        "Calibration",
         "Cover the telescope, then press Resume.",
     )
     assert f"{DARKS}/go-on" not in rig.ekos.files

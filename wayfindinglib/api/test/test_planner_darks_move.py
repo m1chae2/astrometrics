@@ -42,7 +42,7 @@ class Darks:
         """Start with none."""
         self.frames: list = []
         night.library.calibration = SimpleNamespace(
-            frames=SimpleNamespace(query=lambda kind: list(self.frames))
+            frames=SimpleNamespace(query=lambda kind, **_of: [] if kind == "flat" else list(self.frames))
         )
 
     def take(self, count: int, moment: datetime, exposure_s: float = 600.0) -> None:
@@ -356,3 +356,27 @@ def test_the_background_refresh_moves_them(
 
     assert seen != [""]
     assert counts(night, SECOND) == [(600.0, 20, 0)]
+
+
+def test_flats_stay_with_their_night(night: Night, darks: Darks) -> None:
+    """Darks and biases move on; flats do not, and the night is incomplete."""
+    flat = ExposureRequest(frame_type="FLAT", exposure_s=None, count=10)
+    bias = ExposureRequest(frame_type="BIAS", exposure_s=None, count=5)
+    plan(night, FIRST, flat, dark(4), bias)
+
+    refresh_on(night, 1)
+
+    left = night.planner.schedules.get(FIRST)
+    moved = night.planner.schedules.get(SECOND)
+    assert [str(row.frame_type.value) for row in left.calibration] == ["FLAT"]
+    assert sorted(str(row.frame_type.value) for row in moved.calibration) == ["BIAS", "DARK"]
+    assert status(night, FIRST) == ("incomplete", "Flats not taken do not move to a later night.")
+
+
+def test_a_schedule_of_darks_stored_before_flats_still_loads(night: Night, darks: Darks) -> None:
+    """A stored row has its exposure and names no filter."""
+    stored = plan(night, FIRST, dark(4)).model_dump(mode="json")
+
+    loaded = ObservationSchedule.model_validate(stored)
+
+    assert [(row.exposure_s, row.count) for row in loaded.calibration] == [(600.0, 4)]

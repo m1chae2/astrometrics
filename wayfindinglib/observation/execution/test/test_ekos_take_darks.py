@@ -34,7 +34,7 @@ def test_it_ends_the_night_parks_and_holds_the_darks(rig: Rig, monkeypatch: pyte
     assert rig.ekos.log.index("Scheduler.stop") < rig.ekos.log.index("app.stop(park=True)")
     assert "Scheduler.start" not in rig.ekos.log
     state = rig.state()
-    assert (state.state, state.target_name) == ("paused", "Darks")
+    assert (state.state, state.target_name) == ("paused", "Calibration")
     assert state.message == "Cover the telescope, then press Resume."
     assert [item.status for item in result.schedule.observations] == ["planned", "planned"]
 
@@ -50,7 +50,7 @@ def test_with_no_night_running_it_parks_and_holds_the_darks(
 
     rig.observatory.take_darks(_darks_only(rig))
 
-    assert rig.state().target_name == "Darks"
+    assert rig.state().target_name == "Calibration"
     assert rig.ekos.park_status == 1
 
 

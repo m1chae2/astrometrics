@@ -23,6 +23,7 @@ from backend.container import container
 from backend.routers import rpc_router
 from backend.services.observatory import plan_service, session_rules, target_imaging_executor
 from backend.services.observatory.session_rules import (
+    SessionExposure,
     SessionState,
     connects_device,
     is_locked_command,
@@ -982,8 +983,17 @@ def test_parking_that_nobody_asked_for_is_told_apart(
 
 def test_the_darks_are_downloaded_from_their_own_folder() -> None:
     """While the session takes them, not from the last target's folder."""
-    executor = SimpleNamespace(_library=SimpleNamespace(reported=SessionState(target_name="Darks")))
+    reported = SessionState(target_name="Calibration")
+    executor = SimpleNamespace(_library=SimpleNamespace(reported=reported), _calibration_folder="Dark")
     assert TargetImagingExecutor.dark_folder(executor) == "Dark"
+
+    # The frames being taken name the folder, and it is kept through a pause.
+    for name, folder in (("Flat L", "Flat"), ("Bias", "Bias"), ("Dark", "Dark"), ("Flat SPEC", "Flat")):
+        exposure = SessionExposure(filter=name, exposure_s=1.0, frames_taken=0, frames_planned=2)
+        executor._library.reported = reported.model_copy(update={"exposure": exposure})
+        assert TargetImagingExecutor.dark_folder(executor) == folder
+        executor._library.reported = reported
+        assert TargetImagingExecutor.dark_folder(executor) == folder
 
     executor._library.reported = SessionState(target_name="M 27")
     assert TargetImagingExecutor.dark_folder(executor) is None
@@ -1130,7 +1140,7 @@ def test_a_start_with_only_darks_left_shows_the_darks_at_once() -> None:
     state = executor._library.read([owing], {})
     release.set()
 
-    assert (state.target_name, state.target_id, state.step) == ("Darks", None, "waiting")
+    assert (state.target_name, state.target_id, state.step) == ("Calibration", None, "waiting")
 
 
 @pytest.mark.parametrize(("phase", "message"), [("idle", "The darks were not taken.")])

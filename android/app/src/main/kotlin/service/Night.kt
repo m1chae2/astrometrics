@@ -39,6 +39,13 @@ fun moveMessage(id: String, order: List<String>, plan: NightPlan, words: Words):
 fun stepWord(session: DesktopSession?): String? =
     session?.stepLabel?.takeUnless { session.isImaging }
 
+/** The desktop's sentences while the session waits for the flats' light. With any other one it waits for the cover. */
+private val LIGHT_SENTENCES = listOf(
+    "Put the light on the telescope, then press Resume.",
+    "Too bright. Dim the light, then press Resume.",
+    "Too dim. Brighten the light, then press Resume.",
+)
+
 /** The end of the desktop's sentence about targets that were left out. */
 private const val LEFT_OUT_ENDING = "left out."
 
@@ -53,9 +60,15 @@ fun nightMessage(plan: NightPlan): String? {
     return message.takeUnless { isAboutLeftOut && explained.any { it.targetName in message } }
 }
 
-/** What a start does, before it is confirmed: the darks need a covered telescope. Otherwise the telescope moves, and targets that failed are tried again if that can help. */
+/**
+ * What a start does, before it is confirmed: flats need the light on the telescope, darks and bias frames a
+ * covered one. Otherwise the telescope moves, and targets that failed are tried again if that can help.
+ */
 fun startMessage(plan: NightPlan, words: Words): String {
-    if (plan.isAtDarks) return words.text(R.string.cover_first)
+    if (plan.isAtDarks) {
+        val needsLight = plan.session?.message in LIGHT_SENTENCES
+        return words.text(if (needsLight) R.string.light_first else R.string.cover_first)
+    }
     // Otherwise the question itself says so.
     val isSunUp = plan.session?.startChecks?.let { it.isInDaylight && it.needsSolarFilter } == true
     val again = plan.observations.filter { it.isWorthRetrying }.joinToString(", ") { it.targetName }
@@ -195,9 +208,20 @@ fun exposureName(row: ExposureRow, words: Words): String {
     return listOfNotNull(row.filterName, words.text(R.string.exposure_length, seconds)).joinToString(" ")
 }
 
-/** The dark frames to take, such as "20 × 300 s, 10 × 600 s". */
+/** The calibration frames to take, such as "30 × L Flat, 20 × 300 s Dark, 30 × Bias". */
 fun darkRows(darks: PlannedObservation, words: Words): String =
-    darks.rows.joinToString(", ") { words.text(R.string.dark_row, it.planned, exposureName(it, words)) }
+    darks.rows.joinToString(", ") { row ->
+        val filter = row.filterName
+        when (row.kind) {
+            "bias" -> words.text(R.string.bias_row, row.planned)
+            "flat" -> if (filter == null) {
+                words.text(R.string.flat_row_without_filter, row.planned)
+            } else {
+                words.text(R.string.flat_row, row.planned, filter)
+            }
+            else -> words.text(R.string.dark_row, row.planned, exposureName(row, words))
+        }
+    }
 
 /** The rows to list under the running target: those not done, unless the target's own line already says it all. */
 fun rowsToShow(observation: PlannedObservation): List<ExposureRow> =

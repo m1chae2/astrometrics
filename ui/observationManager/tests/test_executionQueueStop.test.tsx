@@ -121,14 +121,14 @@ describe('ExecutionQueue session buttons', () => {
     it('offers to stop and take the darks only while darks are missing', async () => {
         renderStrip();
         await userEvent.click(button('Stop'));
-        expect(screen.queryByRole('button', { name: 'Stop and Take Darks' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Stop and Take Calibration' })).not.toBeInTheDocument();
     });
 
     it('stops and takes the darks from the question after Stop', async () => {
         app.session = sessionIn('running', { stop: true, take_darks: true });
         renderStrip();
         await userEvent.click(button('Stop'));
-        await userEvent.click(button('Stop and Take Darks'));
+        await userEvent.click(button('Stop and Take Calibration'));
         expect(takeSessionDarks).toHaveBeenCalledTimes(1);
         expect(stopImagingSession).not.toHaveBeenCalled();
     });
@@ -167,11 +167,11 @@ describe('ExecutionQueue session buttons', () => {
     });
 
     it('says on the darks card that they were not taken', () => {
-        app.session = sessionIn('idle', {}, { target_name: 'Darks' });
+        app.session = sessionIn('idle', {}, { target_name: 'Calibration' });
         const night_darks = [{ exposure_s: 300, count: 20, frames_taken: 0 }];
         const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations: [], night_darks, checklist: [] };
         render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
-        expect(screen.getByRole('group', { name: 'Darks' })).toHaveTextContent('Not taken');
+        expect(screen.getByRole('group', { name: 'Calibration' })).toHaveTextContent('Not taken');
         expect(screen.queryByText(/The darks were not taken/)).not.toBeInTheDocument();
     });
 
@@ -262,7 +262,7 @@ describe('ExecutionQueue with a target in it twice', () => {
         const { unmount } = draw(observations, [event]);
         expect(marks()).toEqual(['', '', 'paused']);
         unmount();
-        app.session = sessionIn('running', {}, { target_id: 'M 81', target_name: 'Darks', controls_locked: true });
+        app.session = sessionIn('running', {}, { target_id: 'M 81', target_name: 'Calibration', controls_locked: true });
         draw([item('a', 'M 81', 'running', 0)]);
         expect(marks()).toEqual(['']);
     });
@@ -271,12 +271,12 @@ describe('ExecutionQueue with a target in it twice', () => {
 describe('ExecutionQueue while it waits for the darks', () => {
     it('asks for the cover once, on the darks card', () => {
         const ask = 'Cover the telescope, then press Resume.';
-        app.session = sessionIn('paused', {}, { target_name: 'Darks', message: ask, controls_locked: true });
+        app.session = sessionIn('paused', {}, { target_name: 'Calibration', message: ask, controls_locked: true });
         const night_darks = [{ exposure_s: 300, count: 20, frames_taken: 0 }];
         const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations: [], night_darks, checklist: [] };
         render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
         expect(screen.getAllByText(/Cover the telescope/)).toHaveLength(1);
-        expect(screen.getByRole('group', { name: 'Darks' })).toHaveTextContent('Cover the telescope, then press Resume');
+        expect(screen.getByRole('group', { name: 'Calibration' })).toHaveTextContent('Cover the telescope, then press Resume');
     });
 });
 
@@ -287,7 +287,7 @@ describe('ExecutionQueue after the darks, with a target added meanwhile', () => 
         const night_darks = [{ exposure_s: 300, count: 20, frames_taken: 20 }];
         const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations: [], night_darks, checklist: [] };
         render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
-        return screen.getByRole('group', { name: 'Darks' });
+        return screen.getByRole('group', { name: 'Calibration' });
     }
 
     it('asks once to uncover, on the darks card, which is not dimmed', () => {

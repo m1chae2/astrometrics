@@ -428,10 +428,11 @@ class ScheduleRun:
         return state
 
     def dark_requests(self) -> list[ExposureRequest]:
-        """List every dark frame of tonight still to take.
+        """List every calibration frame of tonight still to take.
 
-        That is the night's own darks and those of each observation, whatever
-        became of its target. A target skipped with no picture needs none.
+        Those are the night's own dark, flat and bias rows and the calibration
+        rows of each observation, whatever became of its target. A target
+        skipped with no picture needs none.
 
         Returns
         -------
@@ -448,15 +449,15 @@ class ScheduleRun:
             darks += [
                 rows[place].model_copy(update={"count": count})
                 for place, count in reader.missing(observation).items()
-                if rows[place].frame_type == "DARK"
+                if rows[place].frame_type != "LIGHT"
             ]
         return darks
 
     def _darks_left(self, reader: ObservationReader) -> list[ExposureRequest]:
-        """List the night's own darks still to take.
+        """List the night's own calibration rows still to take.
 
-        They are counted from the library's dark frames at the row's settings
-        (`TargetFrameReader.own_darks_taken`).
+        They are counted from the library's frames at the row's settings
+        (`TargetFrameReader.own_calibration_taken`).
 
         Parameters
         ----------
@@ -473,7 +474,8 @@ class ScheduleRun:
         if self._observation_id is not None or schedule is None:
             return []
         left = [
-            (row, row.count - self._frames.own_darks_taken(schedule, row)) for row in schedule.calibration
+            (row, row.count - self._frames.own_calibration_taken(schedule, row))
+            for row in schedule.calibration
         ]
         return [row.model_copy(update={"count": count}) for row, count in left if count > 0]
 

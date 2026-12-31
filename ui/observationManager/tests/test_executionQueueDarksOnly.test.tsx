@@ -10,7 +10,7 @@ import { render, screen, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ExecutionQueue } from '../ExecutionQueue';
 import { liveCardId } from '../liveCard';
-import { darkRowSource, isDarksOnly } from '../observationModel';
+import { darkRowSource, isCalibrationOnly } from '../observationModel';
 import { useDeselect } from '../hooks/useDeselect';
 import { FilterType, FrameType, Observation, ObservationSchedule } from '../../common/types/backendTypes';
 
@@ -56,7 +56,7 @@ function renderQueue(overrides: Partial<React.ComponentProps<typeof ExecutionQue
 const cardNames = () => Array.from(
     document.querySelectorAll('.queue-list > .imaging-card'), (card) => card.getAttribute('aria-label')
 );
-const darksCard = () => screen.getByRole('group', { name: 'Darks' });
+const darksCard = () => screen.getByRole('group', { name: 'Calibration' });
 
 afterEach(() => {
     delete (Element.prototype as Partial<Element>).scrollIntoView;
@@ -64,14 +64,14 @@ afterEach(() => {
 
 describe('an observation that plans only darks', () => {
     it('is told apart from one with lights, or with no rows', () => {
-        expect(isDarksOnly(ngc)).toBe(true);
-        expect(isDarksOnly(m13)).toBe(false);
-        expect(isDarksOnly(observation('e', 'M 33', []))).toBe(false);
+        expect(isCalibrationOnly(ngc)).toBe(true);
+        expect(isCalibrationOnly(m13)).toBe(false);
+        expect(isCalibrationOnly(observation('e', 'M 33', []))).toBe(false);
     });
 
     it('has no card, no time and no setup or gap card, and one with lights keeps its own', () => {
         renderQueue();
-        expect(cardNames()).toEqual(['M 81', 'M 13', 'Darks']);
+        expect(cardNames()).toEqual(['M 81', 'M 13', 'Calibration']);
         expect(screen.queryByText('NGC 2903')).not.toBeInTheDocument();
         expect(screen.queryByText('1 min')).not.toBeInTheDocument();
         expect(document.querySelectorAll('.queue-gap, .queue-setup')).toHaveLength(0);
@@ -86,9 +86,9 @@ describe('an observation that plans only darks', () => {
         const darkness = { kind: 'dark', state: 'next', duration_s: 7200 };
         renderQueue({ tonight: night([ngc], { night_events: [darkness] as ObservationSchedule['night_events'] }) });
         expect(screen.getByRole('group', { name: '2 h of darkness left' })).toBeInTheDocument();
-        expect(cardNames()).toEqual(['Darks']);
+        expect(cardNames()).toEqual(['Calibration']);
         expect(within(darksCard()).getByRole('progressbar')).toHaveAttribute('aria-valuetext', '0 of 20');
-        expect(within(darksCard()).getByRole('button', { name: 'Remove Darks' })).toBeEnabled();
+        expect(within(darksCard()).getByRole('button', { name: 'Remove Calibration' })).toBeEnabled();
         expect(screen.queryByText(/Nothing/)).not.toBeInTheDocument();
     });
 
@@ -96,7 +96,7 @@ describe('an observation that plans only darks', () => {
         const props = renderQueue();
         fireEvent.keyDown(screen.getByRole('group', { name: 'M 81' }), { key: 'ArrowRight', altKey: true });
         expect(props.onReorder).toHaveBeenCalledWith(['d', 'b', 'a']);
-        expect(cardNames()).toEqual(['M 13', 'M 81', 'Darks']);
+        expect(cardNames()).toEqual(['M 13', 'M 81', 'Calibration']);
         expect(screen.getByText('M 81 is now 2 of 2')).toBeInTheDocument();
         expect(screen.getByRole('group', { name: 'M 81' })).toHaveFocus();
     });
@@ -125,7 +125,7 @@ describe('an observation that plans only darks', () => {
 
     it('loads its row into the planner from the Darks card, before the same row of a target', async () => {
         const props = renderQueue();
-        await userEvent.click(within(darksCard()).getByRole('button', { name: 'Edit row 1 of Darks: 20 × 600 s' }));
+        await userEvent.click(within(darksCard()).getByRole('button', { name: 'Edit row 1 of Calibration: 20 × 600 s Dark' }));
         expect(props.onEditRow).toHaveBeenCalledWith(ngc, 0);
         expect(props.onEdit).not.toHaveBeenCalled();
     });
@@ -137,7 +137,7 @@ describe('an observation that plans only darks', () => {
 
     it('leaves a row of the Darks card as text when its plan cannot change', () => {
         renderQueue({ tonight: night([{ ...ngc, is_plan_fixed: true }]) });
-        expect(within(darksCard()).getByText('20 × 600 s')).toBeInTheDocument();
+        expect(within(darksCard()).getByText('20 × 600 s Dark')).toBeInTheDocument();
         expect(within(darksCard()).queryByRole('button', { name: /^Edit/ })).not.toBeInTheDocument();
     });
 
@@ -158,7 +158,7 @@ describe('an observation that plans only darks', () => {
 const Selection: React.FC<{ clear: () => void }> = ({ clear }) => {
     useDeselect(true, false, clear);
     return (
-        <div className="imaging-card" aria-label="Darks">
+        <div className="imaging-card" aria-label="Calibration">
             <button type="button" className="exposure-rows__pick">20 × 600 s</button>
         </div>
     );

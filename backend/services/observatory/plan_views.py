@@ -16,6 +16,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from astrometricslib import FilterType
 from wayfindinglib import Observation as LibraryObservation
 from wayfindinglib import ObservationSchedule as LibrarySchedule
 
@@ -102,9 +103,14 @@ class ObservationChip(BaseModel):
 
 
 class DarkRow(BaseModel):
-    """Dark frames the session takes after all the targets."""
+    """Calibration frames the session takes after all the targets."""
 
-    exposure_s: float = Field(description="The exposure of one frame, in seconds.")
+    frame_type: Literal["DARK", "FLAT", "BIAS"] = Field(default="DARK", description="The kind of frame.")
+    filter: FilterType = Field(default=FilterType.NONE, description="A flat's filter; none for the others.")
+    exposure_s: float | None = Field(
+        description="The exposure of one frame, in seconds. `None` for a bias, and for a flat whose "
+        "exposure is found automatically."
+    )
     gain: int | None = None
     offset: int | None = None
     binning: int | None = None
@@ -257,11 +263,13 @@ class ObservationSchedule(LibrarySchedule):
     sunrise_utc: datetime | None = Field(default=None, description="When the Sun rises after this night.")
     night_darks: list[DarkRow] = Field(
         default_factory=list,
-        description="The night's own dark frames and those of its observations, equal rows merged.",
+        description="The night's own calibration frames and those of its observations, equal rows merged, "
+        "in the order they are taken: flats, then darks, then biases.",
     )
     night_events: list[NightEvent] = Field(
         default_factory=list,
-        description="The night in running order: before each target its gap and setup, the darks last.",
+        description="The night in running order: before each target its gap and setup, the calibration "
+        "frames last.",
     )
     moon: NightMoon | None = Field(
         default=None, description="The Moon this night. `None` when the site is not known."
@@ -446,18 +454,44 @@ def add_chips(observations: Sequence[Observation]) -> None:
         observation.chip = _chip(observation, observations)
 
 
+def line_key(row: Any) -> tuple[str, str, float | None]:
+    """Give what tells one line of the night's calibration from another.
+
+    Parameters
+    ----------
+    row : `DarkRow` or `wayfindinglib.ExposureRequest`
+        A calibration row.
+
+    Returns
+    -------
+    key : `tuple`
+        Its frame type, a flat's filter and a dark's exposure. A flat's
+        exposure and a bias's say nothing: they are found or set for you.
+    """
+    kind = str(getattr(row, "frame_type", "DARK"))
+    named = getattr(row, "filter", FilterType.NONE)
+    filter_name = str(getattr(named, "name", named)) if kind == "FLAT" else ""
+    return kind, filter_name, row.exposure_s if kind == "DARK" else None
+
+
 def _same_setting(first: DarkRow, second: Any) -> bool:
-    """Say whether a row of the night's own darks asks for the same dark.
+    """Say whether a row of the night's own calibration fits a line.
 
     Returns
     -------
     is_same : `bool`
-        Whether the exposures are equal, and gain, offset and binning agree
-        where both rows name them. The session merges them by the same rule.
+        Whether the frame type, a flat's filter and a dark's exposure are
+        equal, and gain, offset and binning agree where both rows name them.
+        The session merges them by the same rule.
     """
-    return math.isclose(first.exposure_s, second.exposure_s) and all(
-        one is None or other is None or one == other
-        for one, other in (
+    one, other = line_key(first), line_key(second)
+    if one[:2] != other[:2]:
+        return False
+    if one[0] == "DARK" and not math.isclose(one[2], other[2]):
+        return False
+    return all(
+        left is None or right is None or left == right
+        for left, right in (
             (first.gain, second.gain),
             (first.offset, second.offset),
             (first.binning, second.binning),
@@ -465,56 +499,79 @@ def _same_setting(first: DarkRow, second: Any) -> bool:
     )
 
 
+def _line(row: Any, count: int, frames_taken: int) -> DarkRow:
+    """Make one line of the night's calibration from a plan row.
+
+    Returns
+    -------
+    line : `DarkRow`
+        With the row's settings.
+    """
+    kind = str(row.frame_type)
+    return DarkRow(
+        frame_type=kind,
+        filter=row.filter if kind == "FLAT" else FilterType.NONE,
+        exposure_s=None if kind == "BIAS" else row.exposure_s,
+        gain=row.gain,
+        offset=row.offset,
+        binning=row.binning,
+        count=count,
+        frames_taken=frames_taken,
+    )
+
+
+_LINE_ORDER = ("FLAT", "DARK", "BIAS")
+"""The order the session takes the kinds in."""
+
+
 def _night_darks(
     observations: list[LibraryObservation], own_darks: Sequence[tuple[Any, int]] = ()
 ) -> list[DarkRow]:
-    """Merge the dark rows of a night, as the session takes them.
+    """Merge the calibration rows of a night, as the session takes them.
 
     Parameters
     ----------
     observations : `list` [`wayfindinglib.Observation`]
-        The night's observations, for their dark rows.
+        The night's observations, for their calibration rows.
     own_darks : `~collections.abc.Sequence` [`tuple`], optional
-        The night's own dark rows, each with the frames taken of it.
+        The night's own calibration rows, each with the frames taken of it.
 
     Returns
     -------
     rows : `list` [`DarkRow`]
-        One for each exposure, gain, offset and binning, with the largest
-        count asked for.
+        One for each kind, filter, dark exposure, gain, offset and binning,
+        with the largest count asked for; flats first, then darks and biases.
     """
-    merged: dict[tuple[float, int | None, int | None, int | None], DarkRow] = {}
+    rows: list[DarkRow] = []
+
+    def add(row: Any, taken: int) -> None:
+        """Count one plan row in, once with the lines equal to it."""
+        have = min(taken, row.count)
+        found = next((item for item in rows if _same_setting(item, row)), None)
+        if found is None:
+            rows.append(_line(row, row.count, have))
+            return
+        found.count = max(found.count, row.count)
+        found.frames_taken = max(found.frames_taken, have)
+        for name in ("gain", "offset", "binning"):
+            if getattr(found, name) is None:
+                setattr(found, name, getattr(row, name))
+
     for observation in observations:
         plan = getattr(observation, "plan", None)
         remaining = getattr(observation, "remaining", None)
         for index, row in enumerate(getattr(plan, "exposures", [])):
-            if getattr(row, "frame_type", None) != "DARK":
+            if getattr(row, "frame_type", None) in (None, "LIGHT"):
                 continue
             left = remaining.exposures[index] if remaining is not None else None
-            # With nothing left to take, every dark of the row is there.
-            taken = left.frames_taken if left is not None else row.count
-            key = (row.exposure_s, row.gain, row.offset, row.binning)
-            known = merged.get(key)
-            merged[key] = DarkRow(
-                exposure_s=row.exposure_s,
-                gain=row.gain,
-                offset=row.offset,
-                binning=row.binning,
-                count=max(row.count, known.count if known else 0),
-                frames_taken=max(min(taken, row.count), known.frames_taken if known else 0),
-            )
-    rows = list(merged.values())
+            # With nothing left to take, every frame of the row is there.
+            add(row, left.frames_taken if left is not None else row.count)
     for row, taken in own_darks:
-        found = next((item for item in rows if _same_setting(item, row)), None)
-        if found is None:
-            found = DarkRow(exposure_s=row.exposure_s, count=row.count, frames_taken=0)
-            rows.append(found)
-        found.count = max(found.count, row.count)
-        found.frames_taken = max(found.frames_taken, min(taken, row.count))
-        for name in ("gain", "offset", "binning"):
-            if getattr(found, name) is None:
-                setattr(found, name, getattr(row, name))
-    return sorted(rows, key=lambda row: row.exposure_s)
+        add(row, taken)
+    return sorted(
+        rows,
+        key=lambda row: (_LINE_ORDER.index(row.frame_type), str(row.filter.name), row.exposure_s or 0.0),
+    )
 
 
 def stretch_end(events: Sequence[Any]) -> datetime | None:

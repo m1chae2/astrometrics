@@ -630,7 +630,8 @@ def test_darks_the_session_saw_taken_count_before_they_are_here(service: PlanSer
     service.create_observation("M 81", rows)
     service.add_to_tonight(service.list_observations()[0].id)
     taken = []
-    for seen in ({}, {5.0: 2}, {5.0: 9}):
+    line = ("DARK", "", 5.0)
+    for seen in ({}, {line: 2}, {line: 9}):
         service.darks_live = lambda seen=seen: seen
         taken.append(service.read_current_schedule().night_darks[0].frames_taken)
 

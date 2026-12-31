@@ -62,7 +62,7 @@ def test_the_darks_of_a_finished_observation_are_still_taken(rig: Rig) -> None:
     rig.ekos.park_status = 1
     rig.observatory.start(rig.planner.schedules.get(current_night(datetime.now(UTC))))
     state = rig.state()
-    assert (state.state, state.target_name) == ("paused", "Darks")
+    assert (state.state, state.target_name) == ("paused", "Calibration")
 
 
 def test_only_an_observation_of_a_night_can_be_finished(rig: Rig) -> None:

@@ -7,8 +7,8 @@
  * these, Suggested for what the app made. Below are when the target is expected to run, up to two lines of light exposure
  * rows and the pictures taken of those planned. A free row holds the first line of the user's note. An observation that has pictures has no Edit and no
  * Remove, because its plan is fixed. A card is dragged by its top bar; Alt + Left and Right arrow
- * move it too. `DarksCard` is the same card for the dark frames taken after the targets; its rows load into
- * the Image Planner too. An observation that plans only darks has no card of its own.
+ * move it too. `DarksCard` is the same card for the calibration frames taken after the targets; its rows load
+ * into the Image Planner too. An observation that plans only calibration has no card of its own.
  */
 import React, { useState } from 'react';
 import { BaseModal } from '../common/components/BaseModal';
@@ -220,7 +220,7 @@ const QueueCard: React.FC<FrameProps> = ({
 };
 
 interface DarksProps {
-    /** The dark frames to take, such as "20 × 300 s". */
+    /** The calibration frames to take, such as "20 × 300 s Dark". */
     lines: string[];
     /** Frames taken tonight and asked for, over all rows. */
     taken: number;
@@ -230,9 +230,11 @@ interface DarksProps {
      * target added meanwhile waits for the cover to come off.
      */
     state?: 'waiting' | 'taking' | 'uncover' | null;
+    /** What to do while the session waits: put the light on the telescope, or cover it. */
+    waitingText?: string;
     /** True when the session ended without taking them. */
     isNotTaken?: boolean;
-    /** Takes the dark rows out of every observation. */
+    /** Takes the calibration rows out of every observation. */
     onRemove: () => void;
     /** True while a session runs or is paused. */
     isLocked?: boolean;
@@ -245,14 +247,14 @@ interface DarksProps {
 }
 
 /**
- * The dark frames taken after the targets, as the last card of the queue. It cannot be moved. A line of it
- * can be picked, which loads the row into the Image Planner.
+ * The calibration frames taken after the targets, as the last card of the queue. It cannot be moved. A line
+ * of it can be picked, which loads the row into the Image Planner.
  * @param props See {@link DarksProps}.
  * @return The card element.
  */
 export const DarksCard: React.FC<DarksProps> = ({
-    lines, taken, asked, state = null, isNotTaken = false, onRemove, isLocked = false,
-    onPickRow, pickedLine = null, fixedLines,
+    lines, taken, asked, state = null, waitingText = 'Cover the telescope, then press Resume', isNotTaken = false,
+    onRemove, isLocked = false, onPickRow, pickedLine = null, fixedLines,
 }) => {
     const [showConfirm, setShowConfirm] = useState(false);
     let chip: CardChip | null = null;
@@ -262,23 +264,23 @@ export const DarksCard: React.FC<DarksProps> = ({
     if (state === null && isNotTaken) chip = { status: 'warning', word: 'Not taken' };
     return (
         <QueueCard
-            name="Darks"
+            name="Calibration"
             mark={state === 'taking' ? 'running' : isWaiting ? 'paused' : null}
             // A card that asks for something is not dimmed.
             isDone={state !== 'uncover' && asked > 0 && taken >= asked}
             chip={chip}
-            timeText={state === 'waiting' ? 'Cover the telescope, then press Resume'
+            timeText={state === 'waiting' ? waitingText
                 : state === 'uncover' ? 'Uncover the telescope, then press Resume' : 'After the targets'}
             rows={(
                 <ExposureRows
                     lines={lines.map((text, index) => ({ text, index, isFixed: fixedLines?.has(index) }))}
-                    target="Darks"
+                    target="Calibration"
                     onPick={isLocked ? undefined : onPickRow}
                     pickedIndex={pickedLine}
                 />
             )}
             className="imaging-card"
-            progress={<ProgressBar value={taken} max={asked} unit="" label="Dark frames taken" />}
+            progress={<ProgressBar value={taken} max={asked} unit="" label="Calibration frames taken" />}
             controls={(
                 <Button
                     variant="ghost"
@@ -286,7 +288,7 @@ export const DarksCard: React.FC<DarksProps> = ({
                     className="card-remove-btn"
                     disabled={isLocked}
                     onClick={() => setShowConfirm(true)}
-                    aria-label="Remove Darks"
+                    aria-label="Remove Calibration"
                 >
                     <span aria-hidden="true">✕</span>
                 </Button>
@@ -294,8 +296,8 @@ export const DarksCard: React.FC<DarksProps> = ({
         >
             <ConfirmDialog
                 open={showConfirm}
-                title="Remove Darks"
-                message="Take the dark frames out of tonight?"
+                title="Remove Calibration"
+                message="Take the calibration frames out of tonight?"
                 confirmLabel="Remove"
                 onConfirm={() => { setShowConfirm(false); onRemove(); }}
                 onCancel={() => setShowConfirm(false)}

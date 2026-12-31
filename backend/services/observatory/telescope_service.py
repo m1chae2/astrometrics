@@ -40,7 +40,7 @@ from backend.services.observatory.guiding_judgment import (
 from backend.services.observatory.guiding_loss_watch import GuidingLossWatch
 from backend.services.observatory.guiding_service import guiding_start_refusal
 from backend.services.observatory.mount_stop_watch import MountStopWatch, mount_command_in_request
-from backend.services.observatory.session_rules import connects_device
+from backend.services.observatory.session_rules import CALIBRATION_NAME, connects_device
 from backend.services.observatory.telescope_warnings import TelescopeWarnings
 from backend.services.subject_resolver import find_camera
 
@@ -203,7 +203,9 @@ class TelescopeService:
         # the alerts are unknown, not empty.
         self._alerts_known = False
         self._download_folder: Callable[[], str | None] = lambda: None
-        self._camera_says_darks = False
+        self._camera_says_calibration = False
+        # The calibration folder the last pictures went to.
+        self._calibration_folder = "Dark"
 
     def set_filter_alerts(self, filter_alerts: Callable[[], list[dict[str, str]]]) -> None:
         """Add the alerts about the filter to those the poll publishes.
@@ -244,7 +246,7 @@ class TelescopeService:
         ----------
         download_folder : callable
             Gives the folder, such as ``"Dark"`` while a session takes its
-            darks, or `None` for the target's own.
+            calibration frames, or `None` for the target's own.
         """
         self._download_folder = download_folder
 
@@ -558,14 +560,15 @@ class TelescopeService:
                 logger.debug("Could not check for lost equipment", exc_info=True)
             lost = self._device_watch.alerts()
             self._telescope_warnings.look()
-            is_dark = self._download_folder() == "Dark"
+            is_calibration = self._download_folder() is not None
             warned = self._telescope_warnings.alerts(
                 data,
-                takes_the_sky=phase == "running" and step == "imaging" and not is_dark,
+                takes_the_sky=phase == "running" and step == "imaging" and not is_calibration,
                 # A night that only reads "parking" still asks for tracking.
                 phase="running" if self._reads_unasked_park() else phase,
-                # Darks, and a wait for a set time, ask nothing of the mount.
-                step=None if is_dark or self._waits_for_time() else step,
+                # Calibration, and a wait for a set time, ask nothing of the
+                # mount.
+                step=None if is_calibration or self._waits_for_time() else step,
                 is_told=self._axis_watch.is_stopped(),
                 is_lost=self._device_watch.is_mount_lost(),
             )
@@ -592,10 +595,13 @@ class TelescopeService:
         except Exception:  # a status detail must never break the telescope poll
             logger.debug("Could not check for lost guiding", exc_info=True)
         if self._auto_download_service:
-            folder = self._download_folder() or data.get("target_name")
-            if not folder and self._camera_says_darks:
-                # The last dark can end after the session has.
-                folder = "Dark"
+            folder = self._download_folder()
+            if folder:
+                self._calibration_folder = folder
+            folder = folder or data.get("target_name")
+            if not folder and self._camera_says_calibration:
+                # The last frame can end after the session has.
+                folder = self._calibration_folder
             self._auto_download_service.on_camera_status(data.get("camera_status"), folder)
             if data.get("connection_status") not in (None, "Disconnected"):
                 self._auto_download_service.on_computer_reached()
@@ -702,16 +708,17 @@ class TelescopeService:
         # by driver (e.g. from camera FITS_HEADER / OBJECT or mount metadata),
         # then fall back to coordinate matching against catalog targets.
         target_name = data.get("target_name")
-        # The camera keeps the last picture's object name. After darks it says
-        # "Darks", which is not a target.
-        self._camera_says_darks = str(target_name or "").casefold() == "darks"
-        if self._camera_says_darks:
+        # The camera keeps the last picture's object name. After calibration it
+        # says "Calibration" ("Darks" from an earlier version), no target.
+        names = (CALIBRATION_NAME.casefold(), "darks")
+        self._camera_says_calibration = str(target_name or "").casefold() in names
+        if self._camera_says_calibration:
             target_name = None
             data.pop("target_name", None)
         if target_name and self._position_disagrees(target_name, data.get("ra"), data.get("dec")):
             target_name = None
             data.pop("target_name", None)
-        # While the session takes its darks, the telescope is on no target.
+        # While the session takes calibration, the telescope is on no target.
         if self._download_folder() is not None:
             target_name = None
         elif not target_name:

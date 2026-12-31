@@ -30,8 +30,9 @@ from astrometricslib.exceptions import AstrometricsError, ConflictError, Permiss
 from astrometricslib.jobs import report_started_jobs
 from backend.services.error_logging import log_failure
 from backend.services.observatory.plan_service import PlanService
-from backend.services.observatory.plan_views import stretch_end
+from backend.services.observatory.plan_views import line_key, stretch_end
 from backend.services.observatory.session_rules import (
+    CALIBRATION_NAME,
     CHECKING_MESSAGE,
     GOING_PHASES,
     LOCKED_MESSAGE,
@@ -441,8 +442,8 @@ class _LibraryRun:
 
     @property
     def dark_folder_wanted(self) -> bool:
-        """Whether the session takes or waits for its darks."""
-        return self._reported.target_name == "Darks"
+        """Whether the session takes or waits for its calibration frames."""
+        return self._reported.target_name == CALIBRATION_NAME
 
     @property
     def can_skip(self) -> bool:
@@ -657,7 +658,7 @@ class _LibraryRun:
         if is_going and only_darks:
             return SessionState(
                 state=phase,
-                target_name="Darks",
+                target_name=CALIBRATION_NAME,
                 step="waiting" if phase in ("running", "pausing") else None,
                 message=self.ended_reason or None,
             )
@@ -708,7 +709,7 @@ class _LibraryRun:
         self._wayfinder.observatory.start(schedule)
 
     def take_darks(self, schedule: Any) -> None:
-        """End the night and hold its darks, on a background thread.
+        """End the night and hold its calibration, on a background thread.
 
         Parameters
         ----------
@@ -899,7 +900,9 @@ class TargetImagingExecutor:
         self._plan_service.tonight_changed = self.send_change
         self._plan_service.step_label = lambda: self._step_label
         # The darks seen taken, by exposure, and the night they are of.
-        self._darks_seen: tuple[str, dict[float, int]] = ("", {})
+        self._darks_seen: tuple[str, dict[tuple[str, str, float | None], int]] = ("", {})
+        # The folder of the calibration frames taken last.
+        self._calibration_folder = "Dark"
         self._plan_service.darks_live = self._darks_taken_tonight
         # `None` until it was read while the telescope could be reached.
         self._can_command: bool | None = None
@@ -1110,8 +1113,7 @@ class TargetImagingExecutor:
                     # While the telescope parks there is no target to leave.
                     can_skip=self._library.can_skip and not self._is_parking_at(state),
                     can_pause=self._library.can_pause and not self._is_parking_at(state),
-                    has_darks=_darks_left(self._schedule)
-                    and str(state.target_name or "").casefold() != "darks",
+                    has_darks=_darks_left(self._schedule) and state.target_name != CALIBRATION_NAME,
                 ),
                 "failed": self._library.failed,
                 "refused": self._library.refused,
@@ -1195,7 +1197,7 @@ class TargetImagingExecutor:
             left_s = max((max(ends) - read_at).total_seconds(), 0.0)
         else:
             left_s = sum(item.light_left_s for item in lights)
-            left_s += sum(row.exposure_s * max(row.count - row.frames_taken, 0) for row in darks)
+            left_s += sum((row.exposure_s or 0.0) * max(row.count - row.frames_taken, 0) for row in darks)
         ends_at = None
         if is_going and left_s > 0:
             ends_at = (read_at + timedelta(seconds=left_s)).isoformat(timespec="seconds")
@@ -1203,12 +1205,12 @@ class TargetImagingExecutor:
         planned_s = sum(getattr(item.plan, "exposure_s", 0.0) for item in observations)
         if darks:
             planned_s -= sum(
-                getattr(row, "exposure_s", 0.0) * getattr(row, "count", 0)
+                (getattr(row, "exposure_s", 0.0) or 0.0) * getattr(row, "count", 0)
                 for item in observations
                 for row in item.plan.exposures
-                if getattr(row, "frame_type", None) == "DARK"
+                if getattr(row, "frame_type", None) not in (None, "LIGHT")
             )
-            planned_s += sum(row.exposure_s * row.count for row in darks)
+            planned_s += sum((row.exposure_s or 0.0) * row.count for row in darks)
         return {
             "night_exposure_s": planned_s,
             "night_left_s": left_s,
@@ -1286,42 +1288,46 @@ class TargetImagingExecutor:
         return end, self._exposure_length_s
 
     def _note_darks(self, state: Any) -> None:
-        """Keep how many darks the session has seen taken.
+        """Keep how many calibration frames the session has seen taken.
 
-        A dark is on the telescope computer for a while before it is here to
-        be counted. Darks that stopped to wait for you were set aside.
+        A frame is on the telescope computer for a while before it is here to
+        be counted. Darks and biases that stopped to wait for you were set
+        aside; a flat that was saved fitted.
         """
-        if state.target_name != "Darks":
+        if state.target_name != CALIBRATION_NAME:
             return
         night = observing_night_id(time.time())
+        seen = self._darks_seen[1] if self._darks_seen[0] == night else {}
         if state.state == "paused":
-            self._darks_seen = (night, {})
+            self._darks_seen = (night, {key: count for key, count in seen.items() if key[0] == "FLAT"})
             return
         exposure = state.exposure
         if exposure is None or exposure.exposure_s is None:
             return
-        seen = self._darks_seen[1] if self._darks_seen[0] == night else {}
+        # The session names the frame being taken: "Dark", "Bias" or "Flat L".
+        kind, _, filter_name = exposure.filter.partition(" ")
+        key = (
+            kind.upper(),
+            filter_name if kind == "Flat" else "",
+            exposure.exposure_s if kind == "Dark" else None,
+        )
         taken = exposure.frames_taken
         schedule = getattr(self, "_schedule", None)
-        rows = [
-            row
-            for row in getattr(schedule, "night_darks", None) or []
-            if row.exposure_s == exposure.exposure_s
-        ]
+        rows = [row for row in getattr(schedule, "night_darks", None) or [] if line_key(row) == key]
         # Ekos counts its own job alone, which was sent with the frames then
-        # missing: after a second start, the earlier darks count too.
+        # missing: after a second start, the earlier frames count too.
         planned = getattr(exposure, "frames_planned", None)
         if len(rows) == 1 and planned is not None and rows[0].count >= planned:
             taken = rows[0].count - (planned - taken)
-        self._darks_seen = (night, {**seen, exposure.exposure_s: taken})
+        self._darks_seen = (night, {**seen, key: taken})
 
-    def _darks_taken_tonight(self) -> dict[float, int]:
-        """Give the darks seen taken tonight, by exposure.
+    def _darks_taken_tonight(self) -> dict[tuple[str, str, float | None], int]:
+        """Give the calibration frames seen taken tonight, by line.
 
         Returns
         -------
-        taken : `dict` [`float`, `int`]
-            Empty on another night.
+        taken : `dict` [`tuple`, `int`]
+            By `line_key`. Empty on another night.
         """
         night, seen = self._darks_seen
         return seen if night == observing_night_id(time.time()) else {}
@@ -1403,14 +1409,21 @@ class TargetImagingExecutor:
         return state.get("step") == "parking" and state.get("state") in ("running", "pausing")
 
     def dark_folder(self) -> str | None:
-        """Give the folder the session's darks come from. Reads no device.
+        """Give the folder of the calibration frames. Reads no device.
 
         Returns
         -------
         folder : `str` or `None`
-            ``"Dark"`` while the session takes or waits for its darks.
+            ``"Flat"``, ``"Dark"`` or ``"Bias"`` while the session takes or
+            waits for its calibration frames: that of the frames taken last.
         """
-        return "Dark" if self._library.reported.target_name == "Darks" else None
+        report = self._library.reported
+        if report.target_name != CALIBRATION_NAME:
+            return None
+        if report.exposure is not None:
+            kind = report.exposure.filter.partition(" ")[0]
+            self._calibration_folder = kind if kind in ("Flat", "Bias") else "Dark"
+        return self._calibration_folder
 
     def taking(self) -> tuple[str, tuple[str, ...], tuple[float, ...]] | None:
         """Say what is being taken and through which filters. Reads no device.
@@ -1631,7 +1644,7 @@ class TargetImagingExecutor:
                 logger.exception("The change of tonight's plan was not sent")
 
     def take_darks(self) -> SessionState:
-        """End the night, park, and hold the night's missing darks for you.
+        """End the night, park, and hold the missing calibration for you.
 
         Returns
         -------

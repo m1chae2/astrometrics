@@ -315,13 +315,13 @@ describe('queue cards', () => {
         const onRemoveDarks = vi.fn();
         const night_darks = [{ exposure_s: 300, count: 20, frames_taken: 0 }];
         renderQueue({ tonight: { ...tonight, night_darks }, onRemoveDarks });
-        const card = screen.getByRole('group', { name: 'Darks' });
+        const card = screen.getByRole('group', { name: 'Calibration' });
         expect(card).toHaveTextContent('After the targets');
         expect(card).toHaveTextContent('20 × 300 s');
         expect(card).not.toHaveAttribute('draggable');
         expect(within(card).getByRole('progressbar')).toHaveAttribute('aria-valuetext', '0 of 20');
         expect(within(card).getAllByRole('button')).toHaveLength(1);
-        await userEvent.click(within(card).getByRole('button', { name: 'Remove Darks' }));
+        await userEvent.click(within(card).getByRole('button', { name: 'Remove Calibration' }));
         await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
         expect(onRemoveDarks).toHaveBeenCalled();
     });
@@ -340,7 +340,7 @@ describe('queue cards', () => {
         ['taking', 'Taking pictures', 'After the targets']] as const)(
         'says what the session does with the darks (%s)', (state, chip, line) => {
             render(<DarksCard lines={['20 × 300 s']} taken={3} asked={20} state={state} onRemove={vi.fn()} />);
-            const card = screen.getByRole('group', { name: 'Darks' });
+            const card = screen.getByRole('group', { name: 'Calibration' });
             expect(within(card).getByText(chip)).toBeInTheDocument();
             expect(within(card).getByText(line)).toBeInTheDocument();
         }

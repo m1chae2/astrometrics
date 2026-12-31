@@ -190,7 +190,7 @@ def _session(state: str, schedule: Any, camera: str = "Idle") -> TargetImagingEx
         """
         status = read(parts=parts)
         if parts == ["session"] and status.session.state != "idle":
-            status.session.target_name = "Darks"
+            status.session.target_name = "Calibration"
             status.session.target_id = None
             status.session.exposure = SimpleNamespace(
                 filter="Dark", exposure_s=600.0, frames_taken=3, frames_planned=20
@@ -228,7 +228,7 @@ def test_darks_alone_are_named_while_they_are_being_started() -> None:
     assert state.state in ("idle", "done", "paused")
     executor._library.is_starting = True
     state = executor._library.read([], {}, has_darks_left=True)
-    assert (state.state, state.target_name, state.step) == ("running", "Darks", "waiting")
+    assert (state.state, state.target_name, state.step) == ("running", "Calibration", "waiting")
 
 
 def _ends_in_s(state: dict[str, Any]) -> float:
@@ -287,11 +287,11 @@ def test_the_darks_of_an_earlier_start_count_with_those_of_this_one() -> None:
     """Ekos counts only the job that it was sent the last time."""
     executor = _session("running", _schedule_of_darks(taken=5))
     executor.get_status()
-    job = SimpleNamespace(exposure_s=600.0, frames_taken=2, frames_planned=15)
+    job = SimpleNamespace(filter="Dark", exposure_s=600.0, frames_taken=2, frames_planned=15)
 
-    executor._note_darks(SimpleNamespace(target_name="Darks", state="running", exposure=job))
+    executor._note_darks(SimpleNamespace(target_name="Calibration", state="running", exposure=job))
 
-    assert executor._darks_taken_tonight() == {600.0: 7}
+    assert executor._darks_taken_tonight() == {("DARK", "", 600.0): 7}
 
 
 def test_a_paused_or_waiting_night_has_no_end() -> None:

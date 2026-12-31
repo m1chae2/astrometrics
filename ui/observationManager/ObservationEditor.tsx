@@ -111,7 +111,8 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
         id: String(index),
         type: labelFromFrameType(request.frame_type),
         count: request.count,
-        exposure_s: request.exposure_s,
+        // An observation's own rows always name an exposure: the library refuses one without.
+        exposure_s: request.exposure_s ?? 0,
         filter: request.filter ?? FilterType.NONE,
         delay_s: request.delay_s ?? 0,
         name: undefined,

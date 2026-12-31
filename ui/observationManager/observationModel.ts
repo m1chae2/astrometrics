@@ -7,7 +7,10 @@
  */
 import { BackendError } from '../common/services/backendError';
 import { SuggestionRefreshCounts } from '../common/queries/observationQueryKeys';
-import { CapturedFrames, DarkRow, DitherConfig, ExposureRequest, FrameType, ObjectVisibility, Observation, ObservationChip } from '../common/types/backendTypes';
+import {
+    CapturedFrames, DarkRow, DitherConfig, ExposureRequest, FilterType, FrameType, ObjectVisibility, Observation,
+    ObservationChip,
+} from '../common/types/backendTypes';
 import { ObservableFields, observableText } from '../common/utils/observableText';
 
 /** Labels shown for each frame type, in the Image Planner's words. */
@@ -177,28 +180,39 @@ export function hasExposures(observation: Observation): boolean {
 }
 
 /**
- * Says whether an observation plans dark frames and nothing else. No picture of its target is planned, so
- * it has no card in the Execution Queue: the Darks card shows its rows.
+ * Says whether an observation plans calibration frames and nothing else. No picture of its target is
+ * planned, so it has no card in the Execution Queue: the Calibration card shows its rows.
  * @param observation The observation.
- * @return True when it has rows and every one is a dark row.
+ * @return True when it has rows and none takes pictures of the sky.
  */
-export function isDarksOnly(observation: Observation): boolean {
+export function isCalibrationOnly(observation: Observation): boolean {
     const rows = observation.plan?.exposures ?? [];
-    return rows.length > 0 && rows.every((row) => row.frame_type === FrameType.DARK);
+    return rows.length > 0 && rows.every((row) => !isLightRow(row));
 }
 
-/** Says whether a plan row takes the dark frames of one of the night's merged dark rows. */
+/**
+ * Says whether a plan row takes the frames of a line of the Calibration card: its frame type, and the
+ * filter of a flat or the exposure of a dark. A flat's exposure and a bias's say nothing.
+ */
+function isOfKind(row: ExposureRequest, line: DarkRow): boolean {
+    const kind = line.frame_type ?? 'DARK';
+    if (String(row.frame_type) !== kind) return false;
+    if (kind === 'FLAT') return filterLabel(String(row.filter ?? '')) === filterLabel(String(line.filter ?? ''));
+    return kind !== 'DARK' || row.exposure_s === line.exposure_s;
+}
+
+/** Says whether a plan row takes the frames of one of the night's merged rows, at the same settings. */
 function isSameDark(row: ExposureRequest, dark: DarkRow): boolean {
-    return row.frame_type === FrameType.DARK && row.exposure_s === dark.exposure_s
+    return isOfKind(row, dark)
         && (row.gain ?? null) === (dark.gain ?? null) && (row.offset ?? null) === (dark.offset ?? null)
         && (row.binning ?? null) === (dark.binning ?? null);
 }
 
 /**
- * Finds the plan row behind a row of the Darks card, so that it can be edited there. An observation that
- * plans only darks comes first, for it has no card of its own; then the one that asks for the most frames.
- * An observation whose plan is fixed is left out.
- * @param dark One of the night's merged dark rows.
+ * Finds the plan row behind a row of the Calibration card, so that it can be edited there. An observation
+ * that plans only calibration comes first, for it has no card of its own; then the one that asks for the
+ * most frames. An observation whose plan is fixed is left out.
+ * @param dark One of the night's merged calibration rows.
  * @param observations Tonight's observations.
  * @return The observation and the place of the row in its plan, or null when no such row can change.
  */
@@ -211,7 +225,8 @@ export function darkRowSource(
         ))
     ));
     found.sort((first, second) => (
-        Number(isDarksOnly(second.observation)) - Number(isDarksOnly(first.observation)) || second.count - first.count
+        Number(isCalibrationOnly(second.observation)) - Number(isCalibrationOnly(first.observation))
+        || second.count - first.count
     ));
     return found.length > 0 ? { observation: found[0].observation, index: found[0].index } : null;
 }
@@ -222,15 +237,15 @@ const agrees = (first: number | null | undefined, second: number | null | undefi
 );
 
 /**
- * Says whether a dark row asks for the frames of one of the night's merged dark rows: the same exposure,
- * and a gain, offset and binning that agree where both name them. The backend merges the night's own
- * darks by this rule.
- * @param row A dark row of the night's own, or of an observation.
- * @param dark One of the night's merged dark rows.
+ * Says whether a calibration row asks for the frames of one of the night's merged rows: the same frame
+ * type, the filter of a flat or the exposure of a dark, and a gain, offset and binning that agree where
+ * both name them. The backend merges the night's own rows by this rule.
+ * @param row A calibration row of the night's own, or of an observation.
+ * @param dark One of the night's merged calibration rows.
  * @return True when the row is part of it.
  */
 export function isOfDarkLine(row: ExposureRequest, dark: DarkRow): boolean {
-    return row.exposure_s === dark.exposure_s && agrees(row.gain, dark.gain)
+    return isOfKind(row, dark) && agrees(row.gain, dark.gain)
         && agrees(row.offset, dark.offset) && agrees(row.binning, dark.binning);
 }
 
@@ -293,7 +308,8 @@ const isLightRow = (row: ExposureRequest) => (row.frame_type ?? FrameType.LIGHT)
  * @return The seconds.
  */
 export function lightSeconds(exposures: ExposureRequest[] | undefined): number {
-    return (exposures ?? []).filter(isLightRow).reduce((total, row) => total + row.count * row.exposure_s, 0);
+    return (exposures ?? []).filter(isLightRow)
+        .reduce((total, row) => total + row.count * (row.exposure_s ?? 0), 0);
 }
 
 /** The most lines a card writes out; with more rows, the last line counts the rest. */
@@ -310,12 +326,24 @@ export function shownRows<Row>(rows: Row[]): Row[] {
 }
 
 /**
- * Writes the merged dark rows for the Darks card, such as "20 × 300 s", one line a row.
- * @param rows The night's dark rows, as the backend merges them.
+ * Writes one merged calibration row, such as "20 × 300 s Dark", "30 × L Flat" or "30 × Bias".
+ * @param row The row.
+ * @return The line.
+ */
+function calibrationLine(row: DarkRow): string {
+    if (row.frame_type === 'BIAS') return `${row.count} × Bias`;
+    if (row.frame_type !== 'FLAT') return `${row.count} × ${row.exposure_s} s Dark`;
+    const filter = String(row.filter ?? FilterType.NONE);
+    return `${row.count} × ${filter === FilterType.NONE ? '' : `${filterLabel(filter)} `}Flat`;
+}
+
+/**
+ * Writes the merged rows for the Calibration card, one line a row.
+ * @param rows The night's calibration rows, as the backend merges them.
  * @return The lines.
  */
 export function darkLines(rows: DarkRow[]): string[] {
-    const lines = shownRows(rows).map((row) => `${row.count} × ${row.exposure_s} s`);
+    const lines = shownRows(rows).map(calibrationLine);
     if (rows.length > lines.length) lines.push(`+${rows.length - lines.length} more`);
     return lines;
 }
@@ -340,7 +368,8 @@ export function exposureLines(observation: Observation, lightsOnly = false): Exp
         if (lightsOnly && !isLightRow(row)) return [];
         const kind = isLightRow(row) ? filterLabel(String(row.filter ?? '')) : labelFromFrameType(row.frame_type!);
         const delay = row.delay_s ? `, ${row.delay_s} s delay` : '';
-        return [{ text: `${`${row.count} × ${row.exposure_s} s ${kind}`.trim()}${delay}`, index }];
+        const length = row.exposure_s === null ? '' : `${row.exposure_s} s `;
+        return [{ text: `${`${row.count} × ${length}${kind}`.trim()}${delay}`, index }];
     });
 }
 

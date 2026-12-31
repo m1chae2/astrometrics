@@ -480,8 +480,8 @@ class ObservationReader:
     def missing(self, observation: StoredObservation) -> dict[int, int]:
         """Say how many frames of each row are still to be taken.
 
-        It is what a start sends. Of an observation marked finished, only dark
-        frames are left.
+        It is what a start sends. Of an observation marked finished, only
+        calibration frames are left.
 
         Parameters
         ----------
@@ -497,7 +497,7 @@ class ObservationReader:
         if observation.finished_at is None:
             return missing
         rows = observation.plan.exposures
-        return {place: count for place, count in missing.items() if rows[place].frame_type == FrameType.DARK}
+        return {place: count for place, count in missing.items() if rows[place].frame_type != FrameType.LIGHT}
 
     def _not_taken(self, observation: StoredObservation) -> dict[int, int]:
         """Say how many planned frames of each row were not taken.
@@ -517,10 +517,14 @@ class ObservationReader:
         """
         missing = missing_exposures(observation, self.share_of(observation))
         if observation.night is not None:
-            # Darks never join a target: the calibration library counts them.
+            # Calibration frames never join a target: the calibration library
+            # counts them.
             for index, row in enumerate(observation.plan.exposures):
-                if row.frame_type == FrameType.DARK and index in missing:
-                    left = min(missing[index], row.count - self._frames.darks_taken(observation.night, row))
+                if row.frame_type != FrameType.LIGHT and index in missing:
+                    taken = self._frames.calibration_taken(
+                        observation.night, row, observation.configuration_id
+                    )
+                    left = min(missing[index], row.count - taken)
                     if left > 0:
                         missing[index] = left
                     else:
@@ -713,8 +717,9 @@ class ObservationReader:
             return "complete", ""
         if _is_done(observation, share):
             return "complete", "Every planned exposure was taken."
-        if self._has_all_darks(observation):
-            return "complete", "Every dark frame was taken."
+        if self._has_all_calibration(observation):
+            are_darks = all(row.frame_type == FrameType.DARK for row in observation.plan.exposures)
+            return "complete", f"Every {'dark' if are_darks else 'calibration'} frame was taken."
         if observation.skipped_at is not None:
             return "incomplete", "Skipped"
         telescope = self._telescope
@@ -938,11 +943,11 @@ class ObservationReader:
             logger.warning("The calibration could not be matched, so none is called missing: %s", error)
             return []
 
-    def _has_all_darks(self, observation: StoredObservation) -> bool:
-        """Say whether an observation of darks alone has all of them.
+    def _has_all_calibration(self, observation: StoredObservation) -> bool:
+        """Say whether an observation of calibration alone has all of it.
 
-        Dark frames never join the target, so the calibration library's darks
-        of its night decide, by the same rule as for a night's own darks.
+        Calibration frames never join the target, so the calibration library's
+        frames of its night decide, by the same rule as for a night's own.
 
         Parameters
         ----------
@@ -952,19 +957,20 @@ class ObservationReader:
         Returns
         -------
         has_all : `bool`
-            `False` also for a plan with anything but dark rows.
+            `False` also for a plan with any light row.
         """
         rows = observation.plan.exposures
         night = observation.night
+        configuration_id = observation.configuration_id
         return (
             night is not None
             and bool(rows)
-            and all(row.frame_type == FrameType.DARK for row in rows)
-            and all(self._frames.darks_taken(night, row) >= row.count for row in rows)
+            and all(row.frame_type != FrameType.LIGHT for row in rows)
+            and all(self._frames.calibration_taken(night, row, configuration_id) >= row.count for row in rows)
         )
 
     def _night_darks(self, observation: StoredObservation) -> list[ExposureRequest]:
-        """Give the dark rows that the observation's night holds of its own.
+        """Give the calibration rows of the observation's night itself.
 
         Returns
         -------
@@ -1104,8 +1110,8 @@ class ObservationReader:
         counted = observation.telescope_rows is not None or (
             telescope is not None and observation.night == telescope.night
         )
-        has_all_darks = self._has_all_darks(observation)
-        is_full = has_all_darks or (
+        has_all_calibration = self._has_all_calibration(observation)
+        is_full = has_all_calibration or (
             observation.finished_at is None and not missing and counted and not _is_done(observation, share)
         )
         if is_full and observation.plan.exposures:
@@ -1150,11 +1156,11 @@ class ObservationReader:
     def _own_darks_status(
         self, schedule: StoredSchedule, observations: Sequence[Observation], night_over: bool
     ) -> tuple[str, str] | None:
-        """Name the status that a night has from its own darks.
+        """Name the status that a night has from its own calibration.
 
-        They decide when no picture of the sky is planned: a night of darks
-        alone. With pictures planned the observations decide, as the dark rows
-        of a light observation do not change its status.
+        It decides when no picture of the sky is planned: a night of
+        calibration alone. With pictures planned the observations decide, as
+        the calibration rows of a light observation do not change its status.
 
         Parameters
         ----------
@@ -1169,17 +1175,20 @@ class ObservationReader:
         -------
         status : `tuple` [`str`, `str`] or `None`
             The status and its sentence. `None` when the observations decide,
-            also once the night's darks are taken and there are observations.
+            also once the night's calibration is taken and there are
+            observations.
         """
         rows = [item.plan.exposures for item in observations]
-        only_darks = all(plan and all(row.frame_type == FrameType.DARK for row in plan) for plan in rows)
-        if not schedule.calibration or not only_darks:
+        only_calibration = all(
+            plan and all(row.frame_type != FrameType.LIGHT for row in plan) for plan in rows
+        )
+        if not schedule.calibration or not only_calibration:
             return None
         status, reason = self._darks_status(schedule, night_over)
         return None if status == "complete" and observations else (status, reason)
 
     def _darks_status(self, schedule: StoredSchedule, night_over: bool) -> tuple[str, str]:
-        """Name the status of a night from how many of its darks are there.
+        """Name the status of a night from the calibration that is there.
 
         Parameters
         ----------
@@ -1191,16 +1200,43 @@ class ObservationReader:
         Returns
         -------
         status, reason : `str`, `str`
-            The status, and one sentence for the user. A night is never
-            incomplete for its own darks: those not taken move to a later one.
+            The status, and one sentence for the user. Darks and biases that
+            were not taken move to a later night, so a night is never
+            incomplete for them. Flats do not move on.
         """
+        taken = [self._frames.own_calibration_taken(schedule, row) for row in schedule.calibration]
+        short = [row for row, have in zip(schedule.calibration, taken, strict=True) if have < row.count]
+        if night_over and any(row.frame_type == FrameType.FLAT for row in short):
+            return "incomplete", "Flats not taken do not move to a later night."
+        kind = "dark" if self._is_about_darks(schedule) else "calibration"
         if schedule.calibration_moved_on:
-            return "complete", "Dark frames not taken moved on to a later night."
-        asked = sum(row.count for row in schedule.calibration)
-        taken = sum(self._frames.own_darks_taken(schedule, row) for row in schedule.calibration)
-        if taken >= asked:
-            return "complete", "Every dark frame was taken."
-        return "planned", "The dark frames not taken move on to the next night." if night_over else ""
+            return "complete", f"{kind.capitalize()} frames not taken moved on to a later night."
+        if not short:
+            return "complete", f"Every {kind} frame was taken."
+        return "planned", f"The {kind} frames not taken move on to the next night." if night_over else ""
+
+    def _is_about_darks(self, schedule: StoredSchedule) -> bool:
+        """Say whether a night's own calibration is, and was, darks alone.
+
+        Parameters
+        ----------
+        schedule : `StoredSchedule`
+            The stored schedule.
+
+        Returns
+        -------
+        is_about_darks : `bool`
+            `False` when it holds a flat or bias, or a bias that it did not
+            take moved on to a later night.
+        """
+        moved = [
+            item.row
+            for other in self.records.schedules.values()
+            if other.night > schedule.night
+            for item in other.carried_calibration
+            if item.since_night <= schedule.night
+        ]
+        return all(row.frame_type == FrameType.DARK for row in [*schedule.calibration, *moved])
 
     def read_schedule(self, schedule: StoredSchedule) -> ObservationSchedule:
         """Build the schedule a caller gets.
@@ -1233,7 +1269,8 @@ class ObservationReader:
         elif statuses == {"complete"}:
             status, reason = "complete", "Every observation is complete."
         elif schedule.calibration_moved_on and not observations:
-            status, reason = "complete", "Its dark frames moved on to a later night."
+            kind = "dark" if self._is_about_darks(schedule) else "calibration"
+            status, reason = "complete", f"Its {kind} frames moved on to a later night."
         elif night_over and not observations:
             status, reason = "incomplete", "The night passed with nothing planned."
         elif night_over or "incomplete" in statuses:

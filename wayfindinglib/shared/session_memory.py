@@ -34,11 +34,20 @@ class SessionMemory:
     still be taken. Once the darks are saved, the night stays paused until
     then, so that you can uncover the telescope first."""
     darks_judged: bool = False
-    """Set once the level of the darks being taken was looked at."""
+    """Set once the level of the darks or biases being taken was looked at."""
     darks_message: str | None = None
-    """What to tell you of darks that are not dark."""
+    """What to tell you of calibration frames that cannot be used."""
     darks_rejected: set[str] = field(default_factory=set)
     """Pictures set aside as not dark."""
+    calibration_part: str = ""
+    """The list of calibration frames this app started last: ``flats``, or
+    ``covered`` for the darks and biases."""
+    flats_saved: int = 0
+    """The flats saved when progress was last seen."""
+    flats_progress_at: float | None = None
+    """When a start of the flats last saved one, on the forward-only clock."""
+    flats_log_mark: str = ""
+    """The capture tool's newest log line when the flats were started."""
     focus_lock: threading.Lock = field(default_factory=threading.Lock)
     """Held while this app has the telescope focus."""
     focus_holds_pause: bool = False

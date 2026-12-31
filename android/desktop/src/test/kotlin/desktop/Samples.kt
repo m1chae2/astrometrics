@@ -102,8 +102,8 @@ internal fun schedule(vararg observations: Observation) = ObservationSchedule(
     nightDarks = emptyList(), nightEvents = emptyList(),
 )
 
-internal fun darkRow(seconds: Double, count: Long, taken: Long) =
-    DarkRow(seconds, gain = null, offset = null, binning = null, count = count, framesTaken = taken)
+internal fun darkRow(seconds: Double?, count: Long, taken: Long, kind: String = "DARK", filter: String = "None") =
+    DarkRow(kind, filter, seconds, gain = null, offset = null, binning = null, count = count, framesTaken = taken)
 
 /** An event of the night, from one minute after 1970 to another. */
 internal fun nightEvent(kind: String, state: String, start: Int, end: Int, id: String?) = NightEvent(

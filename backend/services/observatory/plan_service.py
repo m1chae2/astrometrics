@@ -51,6 +51,7 @@ from backend.services.observatory.plan_views import (
     end_by,
     label_observation,
     label_schedule,
+    line_key,
     night_start,
 )
 from backend.services.observatory.target_facts import TargetFacts
@@ -146,8 +147,8 @@ class PlanService:
         self._refresh_worker = refresh_worker
         self.step_label: Callable[[], str | None] = lambda: None
         """Set by the session, which knows how far the run is."""
-        self.darks_live: Callable[[], dict[float, int]] = dict
-        """Set by the session: by exposure, the darks it has seen taken
+        self.darks_live: Callable[[], dict[tuple[str, str, float | None], int]] = dict
+        """Set by the session: by line (`line_key`), the frames seen taken
         tonight, which are counted before they are downloaded."""
         self.night_end_live: Callable[[], tuple[datetime, float] | None] = lambda: None
         # Gives a running night what was changed, in its own time.
@@ -443,7 +444,7 @@ class PlanService:
         labeled.moon = _night_moon(schedule)
         live = self.darks_live()
         for row in labeled.night_darks:
-            row.frames_taken = max(row.frames_taken, min(live.get(row.exposure_s, 0), row.count))
+            row.frames_taken = max(row.frames_taken, min(live.get(line_key(row), 0), row.count))
         # A wait stands before the next observation that is set up or taken.
         gaps: dict[str, float] = {}
         waited: float | None = None
@@ -863,7 +864,7 @@ class PlanService:
         expected_revision: int | None = None,
         calibration: list[ExposureRequest] | None = None,
     ) -> ObservationSchedule:
-        """Reorder a schedule, take observations out or set its darks.
+        """Reorder a schedule, take observations out or set its calibration.
 
         The change is announced.
 
@@ -880,7 +881,7 @@ class PlanService:
             The revision the caller last read.
         calibration : `list` [`ExposureRequest`], optional
             The whole new list of the night's own calibration frames, with
-            no target; only dark frames so far. Left out, they stay.
+            no target: dark, flat and bias rows. Left out, they stay.
             Tonight's schedule is made for them when it has none.
 
         Returns

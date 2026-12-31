@@ -2375,9 +2375,9 @@ export interface ObservationSchedule {
   /** Why it has this status, in one sentence. */
   reason?: string;
   observations?: Observation[];
-  /** The night's own calibration frames, which belong to no target: today only dark frames. They are taken after the targets, together with the dark rows of the observations, equal ones once. */
+  /** The night's own calibration frames, which belong to no target: dark, flat and bias rows. They are taken after the targets, together with those of the observations, equal ones once: flats first, then darks and biases. */
   calibration?: ExposureRequest[];
-  /** Of each row of `calibration`, in order, the frames taken: for a dark row, the library's dark frames of the night at its settings, at most its count. Worked out when the schedule is read and not stored, so `update` does not take it. `None` in a list of schedules. */
+  /** Of each row of `calibration`, in order, the frames taken: the library's frames of the night at its settings, at most its count. Worked out when the schedule is read and not stored, so `update` does not take it. `None` in a list of schedules. */
   calibration_taken?: number[] | null;
   checklist?: ChecklistItem[];
   weather?: WeatherSample[];
@@ -2405,9 +2405,9 @@ export interface ObservationSchedule {
   dark_ends_utc?: string | null;
   /** When the Sun rises after this night. */
   sunrise_utc?: string | null;
-  /** The night's own dark frames and those of its observations, equal rows merged. */
+  /** The night's own calibration frames and those of its observations, equal rows merged, in the order they are taken: flats, then darks, then biases. */
   night_darks?: DarkRow[];
-  /** The night in running order: before each target its gap and setup, the darks last. */
+  /** The night in running order: before each target its gap and setup, the calibration frames last. */
   night_events?: NightEvent[];
 }
 
@@ -2574,7 +2574,8 @@ export interface Telescope {
 export interface ExposureRequest {
   frame_type: FrameType;
   filter?: FilterType;
-  exposure_s: number;
+  /** The exposure of one frame, in seconds. `None` only for a flat, whose exposure is then found automatically, and for a bias, which is taken with the camera's shortest. */
+  exposure_s: number | null;
   count: number;
   delay_s?: number;
   /** The camera's gain setting (a unitless index, not electrons per ADU). None: not set. */
@@ -4169,11 +4170,15 @@ export interface NightMoon {
 }
 
 /**
- * Dark frames the session takes after all the targets.
+ * Calibration frames the session takes after all the targets.
  */
 export interface DarkRow {
-  /** The exposure of one frame, in seconds. */
-  exposure_s: number;
+  /** The kind of frame. */
+  frame_type?: "DARK" | "FLAT" | "BIAS";
+  /** A flat's filter; none for the others. */
+  filter?: FilterType;
+  /** The exposure of one frame, in seconds. `None` for a bias, and for a flat whose exposure is found automatically. */
+  exposure_s: number | null;
   gain?: number | null;
   offset?: number | null;
   binning?: number | null;
@@ -5797,7 +5802,7 @@ export interface RpcInputs {
   "mosaic:preview": { center_ra: number; center_dec: number; grid: Record<string, any>; rotation_deg?: number };
   /** Read tonight's schedule for the apps, at once after a start. */
   "plan:current_schedule": Record<string, never>;
-  /** Reorder a schedule, take observations out or set its darks. */
+  /** Reorder a schedule, take observations out or set its calibration. */
   "plan:edit_schedule": { night?: string | null; observation_ids?: string[] | null; expected_revision?: number | null; calibration?: ExposureRequest[] | null };
   /** Put an observation at the end of tonight's schedule. */
   "plan:add_to_tonight": { observation_id: string };
@@ -5835,7 +5840,7 @@ export interface RpcInputs {
   "sequencer:stop": { park?: boolean };
   /** Give the state of the session without waiting for the telescope. */
   "sequencer:status": Record<string, never>;
-  /** End the night, park, and hold the night's missing darks for you. */
+  /** End the night, park, and hold the missing calibration for you. */
   "sequencer:take_darks": Record<string, never>;
   /** Mark one observation of tonight finished. */
   "sequencer:finish": { observation_id: string };

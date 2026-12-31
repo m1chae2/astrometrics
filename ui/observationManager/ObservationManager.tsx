@@ -16,7 +16,7 @@ import { useDeselect } from './hooks/useDeselect';
 import { liveCardId } from './liveCard';
 import { useIsDisplayActive } from '../common/context/DisplayActiveContext';
 import { useObservationDraft } from './hooks/useObservationDraft';
-import { isDarksOnly, isOfDarkLine, refreshNoticeText, targetKey } from './observationModel';
+import { isCalibrationOnly, isOfDarkLine, refreshNoticeText, targetKey } from './observationModel';
 import type { DarkValues } from './DarksForm';
 import { tellRefusal } from '../common/utils/sessionFailures';
 import { useOptionalAstrometrics } from '../common/context/AstrometricsContext';
@@ -24,7 +24,7 @@ import { useTargetContext } from '../common/context/TargetContext';
 import { createTarget } from '../common/services/targetService';
 import { GenericDisplayLayout } from '../common/components/GenericDisplayLayout';
 import { useReportModeReady } from '../common/utils/appBootReadiness';
-import { DarkRow, ExposureRequest, FrameType, Observation } from '../common/types/backendTypes';
+import { DarkRow, ExposureRequest, FilterType, FrameType, Observation } from '../common/types/backendTypes';
 import { useQuery } from '@tanstack/react-query';
 import { SUGGESTION_REFRESH_NOTICE_QUERY_KEY, SuggestionRefreshCounts } from '../common/queries/observationQueryKeys';
 import { callBackend } from '../common/services/backendApi';
@@ -249,23 +249,25 @@ export const ObservationManager: React.FC = () => {
         if (tonight.tonight) void tonight.setObservationIds(tonight.tonight, observationIds);
     };
 
-    /** Says why the night's darks were not saved. */
+    /** Says why the night's calibration frames were not saved. */
     const tellDarksFailure = (message: string | null) => {
         if (message === null) return;
-        tellRefusal(message ? `Could not save the darks: ${message}` : 'Could not save the darks. Try again.');
+        tellRefusal(message
+            ? `Could not save the calibration frames: ${message}`
+            : 'Could not save the calibration frames. Try again.');
     };
 
     /**
-     * Takes dark rows out of observations of tonight.
+     * Takes calibration rows out of observations of tonight.
      * @param observations The observations to look through.
-     * @param matches True for a dark row to take out.
+     * @param matches True for a calibration row to take out.
      * @return The ids of those that held nothing else.
      */
     const stripDarks = async (observations: Observation[], matches: (row: ExposureRequest) => boolean) => {
         const emptied: string[] = [];
         for (const item of observations) {
             const rows = item.plan?.exposures ?? [];
-            const kept = rows.filter((row) => !(row.frame_type === FrameType.DARK && matches(row)));
+            const kept = rows.filter((row) => (row.frame_type ?? FrameType.LIGHT) === FrameType.LIGHT || !matches(row));
             if (kept.length === rows.length) continue;
             const saved = await editorActions.editObservation(item.id, { exposures: kept }, item.revision);
             if (saved && kept.length === 0) emptied.push(item.id);
@@ -281,9 +283,9 @@ export const ObservationManager: React.FC = () => {
     };
 
     /**
-     * Takes darks out of tonight: the night's own, and the dark rows of its observations. An observation
-     * that held only those leaves tonight.
-     * @param matches True for a dark row to take out.
+     * Takes calibration frames out of tonight: the night's own, and the rows of its observations. An
+     * observation that held only those leaves tonight.
+     * @param matches True for a calibration row to take out.
      */
     const removeDarks = async (matches: (row: ExposureRequest) => boolean) => {
         const emptied = await stripDarks(queued, matches);
@@ -297,28 +299,35 @@ export const ObservationManager: React.FC = () => {
     };
 
     /**
-     * Adds darks to tonight, or changes one line of the Darks card among the night's own darks.
-     * @param values The exposure and count from the form.
-     * @param line The line being changed, or null for new darks.
+     * Adds calibration frames to tonight, or changes one line of the Calibration card among the night's own.
+     * @param values The type and what it asks, from the form.
+     * @param line The line being changed, or null for new frames.
      */
     const saveDarks = async (values: DarkValues, line: DarkRow | null) => {
         tellDarksFailure(await tonight.saveDarks((current) => {
             const own = current?.calibration ?? [];
             const changed = line ? own.find((row) => isOfDarkLine(row, line)) : undefined;
+            // A line that changes its type starts a new row.
+            const kept = changed?.frame_type === values.frameType ? changed : undefined;
             const row: ExposureRequest = {
-                ...changed, frame_type: FrameType.DARK, exposure_s: values.exposureS, count: values.count,
+                ...kept,
+                frame_type: values.frameType,
+                // A flat's exposure is found automatically, and a bias takes the camera's shortest.
+                exposure_s: values.frameType === FrameType.DARK ? values.exposureS : kept?.exposure_s ?? null,
+                count: values.count,
+                ...(values.frameType === FrameType.FLAT ? { filter: values.filter as FilterType } : {}),
             };
             return { calibration: [...own.filter((item) => !line || !isOfDarkLine(item, line)), row] };
         }));
     };
 
     /**
-     * Removes the picked observation's exposure row. One of tonight that planned only darks, and has none
-     * left, leaves tonight.
+     * Removes the picked observation's exposure row. One of tonight that planned only calibration frames,
+     * and has none left, leaves tonight.
      * @param index The row's place in the plan.
      */
     const handleRemoveExposure = (index: number) => {
-        const isLastDark = !!draft && isDarksOnly(draft) && draft.plan?.exposures?.length === 1
+        const isLastDark = !!draft && isCalibrationOnly(draft) && draft.plan?.exposures?.length === 1
             && queued.some((item) => item.id === draft.id);
         if (!isLastDark) {
             removeExposure(index);

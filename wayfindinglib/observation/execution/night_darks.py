@@ -1,23 +1,31 @@
-"""Purpose: Read and judge the darks that wait at the end of a night.
+"""Purpose: Read and judge the calibration frames that wait after a night.
 
-Description: With darks in the plan, the closing tasks of Ekos wait after the
-last target (`drivers.ekos.dark_files`). Everything said here is read from
-the telescope computer, so it is right after a restart of the app: the
-script's ``holding`` file says that it waits, the capture tool says whether
-darks are being taken, and the analyze log gives the level of each.
+Description: With darks, flats or biases in the plan, the closing tasks of Ekos
+wait after the last target (`drivers.ekos.dark_files`). The flats come first,
+with a light on the telescope, then the darks and biases with the telescope
+covered. Everything said here is read from the telescope computer, so it is
+right after a restart of the app: the script's ``holding`` file says that it
+waits, the analyze log lists the frames saved, from which follows the part
+that is next, the capture tool says whether frames are being taken, and the
+log gives the level of each.
 
-The camera cannot see whether the telescope is covered, so the first dark of
-each start is compared with the level the library's darks or biases of the
-same setting have.
+The camera cannot see whether the telescope is covered, so the first dark or
+bias of each start is compared with the level the library's darks or biases of
+the same setting have. A flat's level Ekos checks itself. KStars 3.8.3 tries
+exposures for ever when the light does not let a flat reach its level, so a
+start that saves no flat for a while is stopped, and the level that Ekos last
+wrote in its log tells whether the light is too bright or too dim.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import math
+import re
 import time
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Container, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
@@ -27,10 +35,18 @@ from astropy.io import fits
 
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import AstrometricsError, ExternalServiceError, HardwareError
+from astrometricslib.parameters import (
+    HardcodedKind,
+    ParameterRole,
+    ParameterSource,
+    TunedParameter,
+    resolve_parameter,
+)
 from wayfindinglib.drivers.ekos import dark_files, plan_files
 from wayfindinglib.drivers.ekos.dbus_client import USUAL_CLOSING, Call, DBusTransport
+from wayfindinglib.models.planning.observation import ExposureRequest, FrameType
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
-from wayfindinglib.models.session.night_session import NightSessionState
+from wayfindinglib.models.session.night_session import NightSessionExposure, NightSessionState
 from wayfindinglib.observation.execution.night_reading import (
     CAPTURE,
     CAPTURE_PAUSE_PLANNED,
@@ -45,20 +61,26 @@ from wayfindinglib.observation.execution.night_reading import (
     sequence_of,
     state_of,
 )
+from wayfindinglib.observatory.control import hardware_operations
+from wayfindinglib.shared.calibration_matching import flat_start_exposure
 
 if TYPE_CHECKING:
     from wayfindinglib.observatory.control.context import ControlContext
 
 __all__ = [
-    "DARKS",
+    "CALIBRATION",
     "NOT_COVERED",
+    "PUT_LIGHT",
     "RELEASED_MARK",
     "SKIPPED_MARK",
     "STUCK",
     "TAKEN_MARK",
+    "TOO_BRIGHT",
+    "TOO_DIM",
     "HeldDarks",
     "after_darks",
     "are_saved",
+    "calibration_rows",
     "close_marker",
     "darks_are_running",
     "darks_folder",
@@ -68,7 +90,8 @@ __all__ = [
     "expected_level",
     "held_darks",
     "is_waiting",
-    "newest_dark",
+    "missing_flats",
+    "newest_covered",
     "outcome",
     "own_tasks",
     "waits_for",
@@ -77,16 +100,47 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-DARKS = "Darks"
-"""The name the session gives the darks in place of a target."""
+CALIBRATION = "Calibration"
+"""The name the session gives the calibration frames in place of a target."""
 
+PUT_LIGHT = "Put the light on the telescope, then press Resume."
+TOO_BRIGHT = "Too bright. Dim the light, then press Resume."
+TOO_DIM = "Too dim. Brighten the light, then press Resume."
 COVER = "Cover the telescope, then press Resume."
 NOT_COVERED = "The telescope is not covered. Cover it, then press Resume."
 UNCOVER = "Uncover the telescope, then press Resume."
 
 STUCK = (
-    "The telescope takes no dark. Its software may be waiting for an answer on its own screen. Look there."
+    "The telescope takes no picture. Its software may be waiting for an answer on its own screen. Look there."
 )
+
+FLAT_TARGET_FRACTION = TunedParameter(
+    name="wayfinding.flat_target_fraction",
+    default=0.5,
+    unit="fraction of full scale",
+    description="The mean level an automatic flat aims at, as a share of the camera's full scale.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.RELATIVE,
+)
+"""Half of full scale: far above the read noise, and below where the camera
+stops responding in proportion."""
+
+_FULL_SCALE_ADU = 65535
+"""The full scale without a camera profile: 16 bits."""
+
+_FLAT_PATIENCE_SECONDS = 180.0
+"""The longest a start of the flats goes without saving one. It holds the 60 s
+after which KStars answers its own question about the light, and the test
+pictures. KStars 3.8.3 would go on for ever."""
+
+_LEVEL = re.compile(r"(?:Current ADU is|ADU stays near) (\d+)")
+"""The level of a flat test picture, as the capture tool writes it
+(``cameraprocess.cpp``, KStars 3.8.3 and 3.8.6)."""
+
+_TOO_BRIGHT_LINES = ("image is saturated", "still too bright")
+_TOO_DIM_LINE = "still too dark"
+_FITTING_LINE = "within target ADU tolerance"
 
 TAKEN_MARK = dark_files.TAKEN_MARK
 """Put before the send id in the waiting file once the app saw the darks
@@ -120,10 +174,10 @@ _PLANS_FOLDER = ".astrometrics-plans"
 
 @dataclass(frozen=True)
 class HeldDarks:
-    """The darks that the closing tasks wait for."""
+    """The calibration frames that the closing tasks wait for."""
 
     send_id: str
-    rows: list[dark_files.DarkRow]
+    rows: list[dark_files.CalibrationRow]
     here: bool = False
     """Whether no closing of Ekos waits, so the app ends the night itself."""
 
@@ -180,6 +234,149 @@ def close_marker(transport: DBusTransport, folder: str, mark: str) -> None:
     transport.write_files({marker: f"{mark}:{send_id}"})
 
 
+def calibration_rows(
+    context: ControlContext, requests: Sequence[ExposureRequest]
+) -> list[dark_files.CalibrationRow]:
+    """Turn the rows of a plan into what the telescope computer is sent.
+
+    A flat gets the wheel's name of its filter. One with no exposure gets the
+    level to reach, and the exposure to try first: that of the library's past
+    flats. A bias gets the camera's shortest exposure.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the filter wheel, the camera and the library. The devices
+        must be connected for the wheel to be read.
+    requests : `~collections.abc.Sequence` [`ExposureRequest`]
+        Dark, flat and bias rows, equal ones merged.
+
+    Returns
+    -------
+    rows : `list` [`CalibrationRow`]
+        One for each, in order.
+
+    Raises
+    ------
+    HardwareError
+        If the filter wheel does not have a flat's filter, or cannot be read.
+    """
+    rows, names, flats = [], None, 0
+    for request in requests:
+        values = {
+            "count": request.count,
+            "gain": request.gain,
+            "offset": request.offset,
+            "binning": request.binning or 1,
+            "frame_type": str(request.frame_type.value),
+        }
+        if request.frame_type != FrameType.FLAT:
+            is_bias = request.frame_type == FrameType.BIAS
+            exposure_s = dark_files.BIAS_EXPOSURE_S if is_bias else request.exposure_s
+            rows.append(dark_files.CalibrationRow(exposure_s=exposure_s, **values))
+            continue
+        flats += 1
+        wheel_name = None
+        if request.filter.name != "NONE":
+            names = hardware_operations.read_filter_names(context) if names is None else names
+            wheel_name = hardware_operations.wheel_slot(context, request.filter, names or [])
+            if wheel_name is None:
+                raise HardwareError(
+                    f"The flats need the {request.filter.name} filter, which the filter wheel does not "
+                    "have or cannot be read."
+                )
+        is_automatic = request.exposure_s is None
+        rows.append(
+            dark_files.CalibrationRow(
+                exposure_s=_first_try(context, request) if is_automatic else request.exposure_s,
+                filter_name=wheel_name,
+                target_adu=_flat_target_adu(context) if is_automatic else None,
+                place=flats,
+                **values,
+            )
+        )
+    return rows
+
+
+def _first_try(context: ControlContext, request: ExposureRequest) -> float:
+    """Give the exposure an automatic flat is tried with first.
+
+    Returns
+    -------
+    exposure_s : `float`
+        That of the library's past flats through the filter.
+    """
+    try:
+        flats = list(context.astrometrics.calibration.frames.query(kind="flat", filter=request.filter))
+    except (AttributeError, AstrometricsError, OSError) as error:
+        logger.debug("The stored flats could not be listed: %s", error)
+        flats = []
+    return flat_start_exposure(flats, request)
+
+
+def _flat_target_adu(context: ControlContext) -> int:
+    """Give the level an automatic flat is to reach.
+
+    Returns
+    -------
+    level : `int`
+        The share of the camera's full scale, in ADU.
+    """
+    camera = context.active_camera()
+    try:
+        full_scale = float(camera.profile.clip_ceiling_adu.value)
+    except (AttributeError, TypeError, ValueError, AstrometricsError) as error:
+        logger.debug("The camera's full scale is not known: %s", error)
+        full_scale = _FULL_SCALE_ADU
+    return round(full_scale * float(resolve_parameter(FLAT_TARGET_FRACTION).value))
+
+
+def _saved_lines(transport: DBusTransport, send_id: str, rejected: Container[str] = ()) -> list[str]:
+    """List the lines of the calibration frames of a send that are saved.
+
+    Returns
+    -------
+    lines : `list` [`str`]
+        One for each frame in the ``Flat``, ``Dark`` or ``Bias`` folder of
+        the send, without those set aside.
+    """
+    wanted = [f"/{folder}/{send_id}/" for folder in dark_files.FOLDERS.values()]
+    lines = transport.read_captures(f"/{send_id}/").split("\n")
+    return [
+        line
+        for line in lines
+        if any(part in line for part in wanted) and not any(field in rejected for field in line.split(","))
+    ]
+
+
+def missing_flats(transport: DBusTransport, held: HeldDarks) -> list[dark_files.CalibrationRow]:
+    """Give the flat rows of a send that lack pictures, with the count left.
+
+    Parameters
+    ----------
+    transport : `DBusTransport`
+        Reaches the telescope computer.
+    held : `HeldDarks`
+        What waits.
+
+    Returns
+    -------
+    rows : `list` [`CalibrationRow`]
+        Empty once every flat is saved, or with none planned.
+    """
+    flats = [row for row in held.rows if row.frame_type == "FLAT"]
+    if not flats:
+        return []
+    lines = _saved_lines(transport, held.send_id)
+    left = []
+    for row in flats:
+        prefix = f"/Flat/{held.send_id}/Flat{row.place}_"
+        taken = sum(prefix in line for line in lines)
+        if taken < row.count:
+            left.append(replace(row, count=row.count - taken))
+    return left
+
+
 def outcome(context: ControlContext, transport: DBusTransport, *, ekos_is_gone: bool = False) -> str | None:
     """Say how the darks of the last send ended. Ask only with no night on.
 
@@ -214,8 +411,7 @@ def outcome(context: ControlContext, transport: DBusTransport, *, ekos_is_gone: 
     if mark:
         return "taken" if mark == TAKEN_MARK else "missed"
     rows = dark_files.read_rows(_read(transport, str(folder / dark_files.ROWS_NAME)))
-    lines = transport.read_captures(f"/Dark/{send_id}/").split("\n")
-    if rows and sum(bool(line) for line in lines) >= sum(row.count for row in rows):
+    if rows and are_saved(transport, HeldDarks(send_id, rows)):
         return "taken"
     if ekos_is_gone:
         return "missed"
@@ -231,16 +427,21 @@ def outcome(context: ControlContext, transport: DBusTransport, *, ekos_is_gone: 
     return "missed" if now - memory.unattended_since > _CLOSING_SECONDS else None
 
 
-def are_saved(transport: DBusTransport, held: HeldDarks) -> bool:
-    """Say whether every dark of a send is saved.
+def are_saved(transport: DBusTransport, held: HeldDarks, rejected: Container[str] = ()) -> bool:
+    """Say whether every calibration frame of a send is saved.
 
     Returns
     -------
     are_saved : `bool`
-        From the lines of saved pictures in the log.
+        From the lines of saved pictures in the log. Every flat row must have
+        its own.
     """
-    lines = transport.read_captures(f"/Dark/{held.send_id}/").split("\n")
-    return bool(held.rows) and sum(bool(line) for line in lines) >= sum(row.count for row in held.rows)
+    saved = len(_saved_lines(transport, held.send_id, rejected))
+    return (
+        bool(held.rows)
+        and saved >= sum(row.count for row in held.rows)
+        and not missing_flats(transport, held)
+    )
 
 
 def is_waiting(transport: DBusTransport, folder: str) -> bool:
@@ -300,23 +501,24 @@ def held_darks(context: ControlContext, transport: DBusTransport) -> HeldDarks |
     return HeldDarks(send_id, rows, _read(transport, str(folder / dark_files.HERE_NAME)) == send_id)
 
 
-def newest_dark(
+def newest_covered(
     context: ControlContext, transport: DBusTransport, send_id: str
-) -> tuple[str, float, float] | None:
-    """Give the newest dark of a send with its level, from the analyze log.
+) -> tuple[str, str, float, float] | None:
+    """Give the newest dark or bias of a send with its level, from the log.
 
     Returns
     -------
-    dark : `tuple` or `None`
-        The file, its exposure in seconds and its median in ADU. `None`
-        without one that was not set aside.
+    frame : `tuple` or `None`
+        The file, its frame type (``"DARK"`` or ``"BIAS"``), its exposure in
+        seconds and its median in ADU. `None` without one that was not set
+        aside.
     """
     pictures = context.config.get_remote_pictures_path().rstrip("/")
-    wanted = dark_files.dark_folder(pictures, send_id) + "/"
+    wanted = {kind: dark_files.frame_folder(pictures, send_id, kind) + "/" for kind in ("DARK", "BIAS")}
     try:
-        lines = transport.read_captures(wanted).split("\n")
+        lines = transport.read_captures(f"/{send_id}/").split("\n")
     except (AstrometricsError, OSError) as error:
-        logger.debug("The levels of the darks could not be read: %s", error)
+        logger.debug("The levels of the frames could not be read: %s", error)
         return None
     for line in reversed(lines):
         fields = line.split(",")
@@ -324,30 +526,32 @@ def newest_dark(
             path, exposure, level = fields[5], float(fields[2]), float(fields[7])
         except IndexError, ValueError:
             continue
-        if level >= 0 and path not in context.night_session.darks_rejected:
-            return path, exposure, level
+        kind = next((kind for kind, folder in wanted.items() if path.startswith(folder)), None)
+        if kind and level >= 0 and path not in context.night_session.darks_rejected:
+            return path, kind, exposure, level
     return None
 
 
-def expected_level(context: ControlContext, row: dark_files.DarkRow) -> tuple[float, float] | None:
-    """Give the level a dark of this setting has, from the stored frames.
+def expected_level(context: ControlContext, row: dark_files.CalibrationRow) -> tuple[float, float] | None:
+    """Give the level a dark or bias of a setting has, from the stored frames.
 
     Parameters
     ----------
     context : `ControlContext`
         Supplies the library and the camera.
-    row : `DarkRow`
+    row : `CalibrationRow`
         The setting.
 
     Returns
     -------
     level, margin : `tuple` [`float`, `float`] or `None`
         The median level in ADU of the stored darks of this exposure, else of
-        the biases, and how far above it a dark may lie. `None` when the
+        the biases (for a bias, of the biases alone), and how far above it a
+        dark may lie. `None` when the
         library has neither, or they are cut off at zero.
     """
     camera = context.active_camera()
-    for kind in ("dark", "bias"):
+    for kind in ("bias",) if row.frame_type == "BIAS" else ("dark", "bias"):
         try:
             frames = list(context.astrometrics.calibration.frames.query(kind=kind))
         except (AttributeError, AstrometricsError, OSError) as error:
@@ -443,7 +647,8 @@ def own_tasks(transport: DBusTransport, queue: str, enabled: bool) -> list[dict]
     known = _known_tasks(files)
     if not {"mount_park", "script_execute"} <= known:
         raise HardwareError(
-            "The telescope's software did not say how it closes a night, so the darks cannot wait for you."
+            "The telescope's software did not say how it closes a night, so the calibration frames "
+            "cannot wait for you."
         )
     usual = _tasks_of(files.get(USUAL_CLOSING, ""))
     name = PurePosixPath(queue).name
@@ -618,7 +823,10 @@ def after_darks(context: ControlContext) -> NightSessionState:
 def describe_darks(
     context: ControlContext, transport: DBusTransport, night: NightReading, held: HeldDarks
 ) -> NightSessionState:
-    """Say how the darks stand, and stop them if the telescope is open.
+    """Say how the calibration stands, and stop it when its frames are no use.
+
+    The flats come first. Once every one is saved, the darks and biases
+    follow, after a pause to cover the telescope.
 
     Returns
     -------
@@ -627,9 +835,10 @@ def describe_darks(
     """
     memory = context.night_session
     status = transport.run([ask(CAPTURE, "getSequenceQueueStatus")])[0].value
+    flats = missing_flats(transport, held)
     # The camera's queue can still say "Complete" about the pictures it took
-    # before the darks, so only the saved darks show that they are taken.
-    is_taken = status == "Complete" and are_saved(transport, held)
+    # before these, so only the saved frames show that they are taken.
+    is_taken = status == "Complete" and are_saved(transport, held, memory.darks_rejected)
     if held.here and is_taken:
         # No closing of Ekos follows, so only the wait ends. The devices stay
         # connected and Ekos stays open, as after every session.
@@ -640,48 +849,164 @@ def describe_darks(
     if is_taken:
         # The script ends by itself, and the other closing tasks follow.
         return state_of(context, "stopping", step="parking")
-    running = night.capture_status != CAPTURE_PAUSED and status == "Running"
+    if flats:
+        return _describe_flats(context, transport, night, held, flats, status)
+    # The list of the flats may still be ending when the last one is saved.
+    running = (
+        night.capture_status != CAPTURE_PAUSED and status == "Running" and memory.calibration_part != "flats"
+    )
     if running and not memory.darks_judged and not _set_aside_bright_dark(context, transport, held):
         running = False
     if not running:
         message = memory.darks_message or COVER
-        return state_of(context, "paused", step="waiting", target_name=DARKS, message=message)
+        return state_of(context, "paused", step="waiting", target_name=CALIBRATION, message=message)
     exposure, remaining = exposure_of(transport)
     message = None
     if exposure is not None:
-        exposure = exposure.model_copy(update={"filter": "Dark"})
+        is_dark = any(
+            row.frame_type == "DARK"
+            and math.isclose(row.exposure_s, exposure.exposure_s or 0.0, rel_tol=1e-3)
+            for row in held.rows
+        )
+        exposure = exposure.model_copy(update={"filter": "Dark" if is_dark else "Bias"})
         if exposure.frames_taken == 0 and memory.darks_started_at is not None:
             waited = time.monotonic() - memory.darks_started_at
             if waited > (exposure.exposure_s or 0.0) + _DARK_PATIENCE_SECONDS:
                 message = STUCK
+    return _taking(context, night, exposure, remaining, message)
+
+
+def _taking(
+    context: ControlContext,
+    night: NightReading,
+    exposure: NightSessionExposure | None,
+    remaining_s: float | None,
+    message: str | None,
+) -> NightSessionState:
+    """Give the state while calibration frames are taken.
+
+    Returns
+    -------
+    state : `NightSessionState`
+        ``pausing`` once a pause is asked for, else ``running``.
+    """
     return state_of(
         context,
         "pausing" if night.capture_status == CAPTURE_PAUSE_PLANNED else "running",
         step="imaging",
-        target_name=DARKS,
+        target_name=CALIBRATION,
         exposure=exposure,
-        remaining_s=remaining,
+        remaining_s=remaining_s,
         message=message,
     )
 
 
-def _set_aside_bright_dark(context: ControlContext, transport: DBusTransport, held: HeldDarks) -> bool:
-    """Judge the first dark of a start. A bright one stops the darks.
+def _describe_flats(
+    context: ControlContext,
+    transport: DBusTransport,
+    night: NightReading,
+    held: HeldDarks,
+    flats: Sequence[dark_files.CalibrationRow],
+    status: str,
+) -> NightSessionState:
+    """Say how the flats stand, and stop them when none comes of the light.
 
-    The bright picture is moved out of the ``Dark`` folder, so that no
-    download files it as a dark. Nothing is deleted.
+    Ekos takes test pictures until one reaches the level asked for, and saves
+    only those. So a start that saves no flat for a while, or one that Ekos
+    gave up, has a light that does not fit.
+
+    Returns
+    -------
+    state : `NightSessionState`
+        ``paused`` while they wait for you, else ``running``.
+    """
+    memory = context.night_session
+    is_paused = night.capture_status == CAPTURE_PAUSED
+    running = not is_paused and status == "Running" and memory.darks_message is None
+    saved = sum(row.count for row in held.rows if row.frame_type == "FLAT") - sum(row.count for row in flats)
+    now = time.monotonic()
+    if saved != memory.flats_saved or memory.flats_progress_at is None:
+        memory.flats_saved, memory.flats_progress_at = saved, now
+    message = None
+    is_stalled = running and now - memory.flats_progress_at > _FLAT_PATIENCE_SECONDS
+    gave_up = (
+        not is_paused
+        and status in ("Aborted", "Error")
+        and memory.darks_started_at is not None
+        and memory.darks_message is None
+    )
+    if is_stalled or gave_up:
+        why = _why_no_flat(context, transport, held)
+        if why is None:
+            # Ekos wrote no level, so this says nothing about the light.
+            message = STUCK if is_stalled else None
+        elif context.delegation_policy().is_authoritative(ObservatoryCapability.CAPTURE_ORCHESTRATION):
+            logger.warning("No flat could be taken: %s", why)
+            if is_stalled:
+                transport.run([ask(CAPTURE, "abort", "s", "")])
+            memory.darks_message = why
+            running = False
+    if not running:
+        message = memory.darks_message or PUT_LIGHT
+        return state_of(context, "paused", step="waiting", target_name=CALIBRATION, message=message)
+    exposure, remaining = exposure_of(transport)
+    if exposure is not None:
+        exposure = exposure.model_copy(update={"filter": f"Flat {exposure.filter}".strip()})
+    return _taking(context, night, exposure, remaining, message)
+
+
+def _why_no_flat(context: ControlContext, transport: DBusTransport, held: HeldDarks) -> str | None:
+    """Say whether the light is too bright or too dim, from the capture log.
+
+    The test pictures are not saved, so only Ekos's log holds their level.
+
+    Returns
+    -------
+    message : `str` or `None`
+        `TOO_BRIGHT` or `TOO_DIM`. `None` when nothing written since the
+        flats were started says so.
+    """
+    lines = transport.run([read_property(CAPTURE, "logText")])[0].value
+    target = next((row.target_adu for row in held.rows if row.target_adu is not None), None)
+    for line in map(str, lines if isinstance(lines, list) else []):
+        # Newest first. What was written before this start says nothing of it,
+        # and a level that fitted is no fault of the light.
+        if line == context.night_session.flats_log_mark or _FITTING_LINE in line:
+            break
+        if any(words in line for words in _TOO_BRIGHT_LINES):
+            return TOO_BRIGHT
+        if _TOO_DIM_LINE in line:
+            return TOO_DIM
+        found = _LEVEL.search(line)
+        if found and target:
+            return TOO_BRIGHT if int(found[1]) > target else TOO_DIM
+    return None
+
+
+def _set_aside_bright_dark(context: ControlContext, transport: DBusTransport, held: HeldDarks) -> bool:
+    """Judge the first dark or bias of a start. A bright one stops them.
+
+    The bright picture is moved out of its folder, so that no download files it
+    as a dark or bias. Nothing is deleted.
 
     Returns
     -------
     may_go_on : `bool`
-        `False` when the darks were stopped.
+        `False` when the frames were stopped.
     """
-    dark = newest_dark(context, transport, held.send_id)
-    if dark is None:
+    frame = newest_covered(context, transport, held.send_id)
+    if frame is None:
         return True
-    path, exposure_s, level = dark
+    path, kind, exposure_s, level = frame
     memory = context.night_session
-    row = next((item for item in held.rows if abs(item.exposure_s - exposure_s) < 0.5), None)
+    row = next(
+        (
+            item
+            for item in held.rows
+            if item.frame_type == kind and (kind == "BIAS" or abs(item.exposure_s - exposure_s) < 0.5)
+        ),
+        None,
+    )
     expected = None if row is None else expected_level(context, row)
     memory.darks_judged = True
     if not is_too_bright(level, expected):
@@ -689,7 +1014,10 @@ def _set_aside_bright_dark(context: ControlContext, transport: DBusTransport, he
     if not context.delegation_policy().is_authoritative(ObservatoryCapability.CAPTURE_ORCHESTRATION):
         return True
     logger.warning(
-        "The dark %s has a level of %.0f ADU; a dark has at most %.0f.", path, level, sum(expected or ())
+        "The frame %s has a level of %.0f ADU; one with the telescope covered has at most %.0f.",
+        path,
+        level,
+        sum(expected or ()),
     )
     transport.run([ask(CAPTURE, "abort", "s", "")])
     memory.darks_rejected.add(path)

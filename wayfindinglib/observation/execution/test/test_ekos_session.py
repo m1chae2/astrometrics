@@ -165,6 +165,7 @@ class FakeEkos:
         self.focus_runs: list[int] = []
         """The focus statuses to give, one a look, after a start."""
         self.focus_log = ""
+        self.capture_log: list[str] = []
         self.on_focus: Callable[[], None] = lambda: None
         self.busy_pauses = 0
         self.refuses_resume = False
@@ -345,6 +346,8 @@ class FakeEkos:
                 "Scheduler.logText": self.scheduler_log,
                 "Capture.status": self.capture,
                 "Capture.camera": self.camera_name,
+                # Newest first, as Ekos keeps it.
+                "Capture.logText": self.capture_log,
                 "Ekos.indiStatus": self.indi_status,
                 "Ekos.ekosStatus": self.ekos_status,
                 "Guide.exposure": 2.0,
@@ -1665,7 +1668,7 @@ def test_the_darks_wait_for_you_and_resume_takes_them(rig: Rig) -> None:
     assert (state.state, state.step, state.target_name, state.target_id) == (
         "paused",
         "waiting",
-        "Darks",
+        "Calibration",
         None,
     )
     assert state.message == "Cover the telescope, then press Resume."
@@ -1682,7 +1685,7 @@ def test_the_darks_wait_for_you_and_resume_takes_them(rig: Rig) -> None:
     ]
     assert not [entry for entry in rig.ekos.log if entry.split(".")[0] in ("Scheduler", "Mount", "Guide")]
     state = rig.state()
-    assert (state.state, state.step, state.target_name) == ("running", "imaging", "Darks")
+    assert (state.state, state.step, state.target_name) == ("running", "imaging", "Calibration")
     assert (state.exposure.filter, state.exposure.frames_planned, state.remaining_s) == ("Dark", 5, 120)
 
 
@@ -1727,7 +1730,7 @@ def test_a_closing_before_the_last_target_is_let_go_on(rig: Rig) -> None:
     _hold(rig)
     rig.ekos.jobs[1]["state"] = 2
 
-    assert rig.state().target_name != "Darks"
+    assert rig.state().target_name != "Calibration"
     assert f"{DARKS}/go-on" in rig.ekos.files
 
 
@@ -1736,7 +1739,7 @@ def test_the_waiting_script_holds_and_lets_go(tmp_path: Path) -> None:
     folder = tmp_path / "plans" / "darks"
     pictures = tmp_path / "night's pictures"
     files = dark_files.write_darks(
-        [dark_files.DarkRow(60.0, 1)],
+        [dark_files.CalibrationRow(60.0, 1)],
         folder=str(folder),
         send_id="20261225T000000_abc",
         pictures_path=str(pictures),
@@ -1799,7 +1802,7 @@ def test_darks_alone_park_and_wait_without_a_slew(rig: Rig, monkeypatch: pytest.
     assert "Ekos.start" in rig.ekos.log
     assert not [entry for entry in rig.ekos.log if entry.startswith("Scheduler.")]
     state = rig.state()
-    assert (state.state, state.target_name) == ("paused", "Darks")
+    assert (state.state, state.target_name) == ("paused", "Calibration")
     assert state.message == "Cover the telescope, then press Resume."
 
     rig.observatory.start(schedule)
@@ -1859,7 +1862,7 @@ def test_stop_park_and_next_target_on_darks_alone_leave_the_devices_connected(
 
     for _look in range(2):
         state = rig.state()
-        assert (state.state, state.target_name) == ("idle", "Darks")
+        assert (state.state, state.target_name) == ("idle", "Calibration")
     assert rig.ekos.files[f"{DARKS}/waiting"].startswith("skipped:")
     _assert_still_connected(rig)
 
@@ -1877,7 +1880,7 @@ def test_darks_held_after_a_skip_are_not_taken_until_they_are_saved(
 
     for _look in range(2):
         state = rig.state()
-        assert (state.state, state.target_name) == ("paused", "Darks")
+        assert (state.state, state.target_name) == ("paused", "Calibration")
     assert not rig.ekos.files[f"{DARKS}/waiting"].startswith("taken")
 
 
@@ -1950,7 +1953,7 @@ def test_next_target_on_the_last_target_goes_on_to_the_darks(
     rig.observatory.skip()
 
     state = rig.state()
-    assert (state.state, state.target_name) == ("paused", "Darks")
+    assert (state.state, state.target_name) == ("paused", "Calibration")
     assert rig.parks == []
     assert "Ekos.stop" not in rig.ekos.log
 
@@ -2085,7 +2088,7 @@ def test_the_wait_goes_on_into_the_next_day(rig: Rig, monkeypatch: pytest.Monkey
     monkeypatch.setattr(schedule_run, "current_night", lambda now: tomorrow)
     rig.observatory = rig.restart()
 
-    assert (rig.state().state, rig.state().target_name) == ("paused", "Darks")
+    assert (rig.state().state, rig.state().target_name) == ("paused", "Calibration")
     rig.observatory.start(rig.package)
     assert rig.state().state == "running"
     rig.ekos.status, rig.ekos.queue_status = 0, "Complete"
@@ -2106,7 +2109,7 @@ def test_the_margin_comes_from_the_stored_darks(tmp_path: Path) -> None:
     library = SimpleNamespace(calibration=SimpleNamespace(frames=SimpleNamespace(query=lambda kind: frames)))
     context = SimpleNamespace(astrometrics=library, active_camera=lambda: SimpleNamespace(name="ZWO"))
 
-    level, margin = night_darks.expected_level(context, dark_files.DarkRow(60.0, 1, gain=0, offset=10))
+    level, margin = night_darks.expected_level(context, dark_files.CalibrationRow(60.0, 1, gain=0, offset=10))
 
     assert level == pytest.approx(396.0, abs=1.0)
     assert 4.0 < margin < 8.0
@@ -2281,7 +2284,7 @@ def test_darks_that_never_waited_are_said_to_be_missing(rig: Rig) -> None:
 
     state = rig.state()
 
-    assert (state.state, state.target_name, state.message) == ("idle", "Darks", None)
+    assert (state.state, state.target_name, state.message) == ("idle", "Calibration", None)
     rig.observatory.start(rig.package)
     assert "Scheduler.loadScheduler" in rig.ekos.log
 
@@ -2320,7 +2323,7 @@ def _kstars_closes_and_opens(rig: Rig) -> None:
     """Leave the mark, with a KStars that forgot the night."""
     rig.ekos.open = False
     state = rig.state()
-    assert (state.state, state.target_name) == ("idle", "Darks")
+    assert (state.state, state.target_name) == ("idle", "Calibration")
     rig.ekos.open, rig.ekos.status, rig.ekos.indi_status, rig.ekos.jobs = True, 0, 0, []
 
 
@@ -2360,7 +2363,7 @@ def test_a_night_whose_darks_nobody_waits_for_ends(
 
     for _look in range(2):
         state = rig.state()
-        assert (state.state, state.target_name) == ("idle", "Darks")
+        assert (state.state, state.target_name) == ("idle", "Calibration")
 
     assert rig.ekos.files[f"{DARKS}/waiting"].startswith("skipped:")
     back = rig.ekos.files[f"{DARKS}/give-back.esl"]
@@ -2372,7 +2375,7 @@ def test_a_night_whose_darks_nobody_waits_for_ends(
     monkeypatch.setattr(ekos_session, "_targets", _only_darks)
     rig.observatory.start(rig.package)
     state = rig.state()
-    assert (state.state, state.target_name) == ("paused", "Darks")
+    assert (state.state, state.target_name) == ("paused", "Calibration")
     assert rig.ekos.log.count("Scheduler.loadScheduler") == 1
 
 
@@ -2384,7 +2387,7 @@ def _only_darks(_context: object, state: object) -> tuple:
     targets : `tuple`
         No targets, and the darks.
     """
-    return [], [], {}, [dark_files.DarkRow(60.0, 20)]
+    return [], [], {}, [ExposureRequest(frame_type="DARK", exposure_s=60.0, count=20)]
 
 
 def test_your_shutdown_setting_waits_for_ekos_to_take_it(rig: Rig) -> None:
@@ -2545,7 +2548,7 @@ def test_darks_alone_are_named_darks_at_once_and_stop_is_honored(
 
     rig.observatory.start(_darks_only(rig))
 
-    assert seen == [("running", "Darks")]
+    assert seen == [("running", "Calibration")]
     assert not night_darks.is_waiting(rig.ekos, night_darks.darks_folder(rig.observatory._context))
     assert rig.state().state != "paused"
 
@@ -2562,7 +2565,7 @@ def test_a_wait_for_darks_alone_is_found_after_a_restart(rig: Rig, monkeypatch: 
     state = rig.state()
     assert (state.state, state.target_name, state.message) == (
         "paused",
-        "Darks",
+        "Calibration",
         "Cover the telescope, then press Resume.",
     )
     assert "Capture.getSequenceQueueStatus" in rig.ekos.log
@@ -2585,7 +2588,9 @@ def test_stored_darks_of_another_offset_do_not_move_the_limit(tmp_path: Path, of
     library = SimpleNamespace(calibration=SimpleNamespace(frames=SimpleNamespace(query=lambda kind: frames)))
     context = SimpleNamespace(astrometrics=library, active_camera=lambda: SimpleNamespace(name="ZWO"))
 
-    level, margin = night_darks.expected_level(context, dark_files.DarkRow(60.0, 1, gain=0, offset=offset))
+    level, margin = night_darks.expected_level(
+        context, dark_files.CalibrationRow(60.0, 1, gain=0, offset=offset)
+    )
 
     assert level == pytest.approx(396.0, abs=1.0)
     assert 4.0 < margin < 8.0
@@ -3221,7 +3226,7 @@ def test_a_target_too_late_for_the_dark_is_not_sent(rig: Rig) -> None:
 
 def test_darks_are_still_taken_when_no_picture_is_in_time(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     """Darks need no sky, so those of a target too late are taken too."""
-    started: list[list[dark_files.DarkRow]] = []
+    started: list[list[ExposureRequest]] = []
     monkeypatch.setattr(ekos_session, "_start_darks_only", lambda *args: started.append(args[4]))
     schedule = _with_darks(rig)
     _forecast(rig, -0.1, {})

@@ -184,11 +184,15 @@ data class ChecklistItem(
     val label: String,
 )
 
-/** Dark frames the session takes after all the targets. */
+/** Calibration frames the session takes after all the targets. */
 @Serializable
 data class DarkRow(
-    /** The exposure of one frame, in seconds. */
-    @SerialName("exposure_s") val exposureS: Double,
+    /** The kind of frame. */
+    @SerialName("frame_type") val frameType: String,
+    /** A flat's filter; none for the others. */
+    val filter: String,
+    /** The exposure of one frame, in seconds. `None` for a bias, and for a flat whose exposure is found automatically. */
+    @SerialName("exposure_s") val exposureS: Double?,
     val gain: Long?,
     val offset: Long?,
     val binning: Long?,
@@ -233,7 +237,8 @@ data class Enclosure(
 data class ExposureRequest(
     @SerialName("frame_type") val frameType: String,
     val filter: String,
-    @SerialName("exposure_s") val exposureS: Double,
+    /** The exposure of one frame, in seconds. `None` only for a flat, whose exposure is then found automatically, and for a bias, which is taken with the camera's shortest. */
+    @SerialName("exposure_s") val exposureS: Double?,
     val count: Long,
     @SerialName("delay_s") val delayS: Double,
     /** The camera's gain setting (a unitless index, not electrons per ADU). None: not set. */
@@ -530,9 +535,9 @@ data class ObservationSchedule(
     /** Why it has this status, in one sentence. */
     val reason: String,
     val observations: List<Observation>,
-    /** The night's own calibration frames, which belong to no target: today only dark frames. They are taken after the targets, together with the dark rows of the observations, equal ones once. */
+    /** The night's own calibration frames, which belong to no target: dark, flat and bias rows. They are taken after the targets, together with those of the observations, equal ones once: flats first, then darks and biases. */
     val calibration: List<ExposureRequest>,
-    /** Of each row of `calibration`, in order, the frames taken: for a dark row, the library's dark frames of the night at its settings, at most its count. Worked out when the schedule is read and not stored, so `update` does not take it. `None` in a list of schedules. */
+    /** Of each row of `calibration`, in order, the frames taken: the library's frames of the night at its settings, at most its count. Worked out when the schedule is read and not stored, so `update` does not take it. `None` in a list of schedules. */
     @SerialName("calibration_taken") val calibrationTaken: List<Long>?,
     val checklist: List<ChecklistItem>,
     val weather: List<WeatherSample>,
@@ -560,9 +565,9 @@ data class ObservationSchedule(
     @SerialName("dark_ends_utc") val darkEndsUtc: String?,
     /** When the Sun rises after this night. */
     @SerialName("sunrise_utc") val sunriseUtc: String?,
-    /** The night's own dark frames and those of its observations, equal rows merged. */
+    /** The night's own calibration frames and those of its observations, equal rows merged, in the order they are taken: flats, then darks, then biases. */
     @SerialName("night_darks") val nightDarks: List<DarkRow>,
-    /** The night in running order: before each target its gap and setup, the darks last. */
+    /** The night in running order: before each target its gap and setup, the calibration frames last. */
     @SerialName("night_events") val nightEvents: List<NightEvent>,
 )
 

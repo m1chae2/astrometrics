@@ -278,7 +278,7 @@ def read_state(context: ControlContext) -> NightSessionState:
         return state_of(context, "running", step="waiting")
     if context.night_session.darks_starting:
         # Ekos is being connected and the mount parked: a status, not offline.
-        return state_of(context, "running", step="waiting", target_name=night_darks.DARKS)
+        return state_of(context, "running", step="waiting", target_name=night_darks.CALIBRATION)
     transport = transport_for(context)
     if transport is None:
         return state_of(context, "idle")
@@ -289,7 +289,7 @@ def read_state(context: ControlContext) -> NightSessionState:
             missed = end_unattended(context, transport, ekos_is_gone=True)
             closed = "The telescope's software closed during the night. Check the telescope."
             if context.night_session.active or missed:
-                name = night_darks.DARKS if missed else None
+                name = night_darks.CALIBRATION if missed else None
                 message = closed if context.night_session.active else None
                 return state_of(context, "idle", target_name=name, message=message)
             return _remembered_done(context) or state_of(context, "idle")
@@ -309,7 +309,7 @@ def read_state(context: ControlContext) -> NightSessionState:
         if not night.ready:
             context.night_session.holds_darks = False
             if end_unattended(context, transport, ekos_is_gone=True):
-                return state_of(context, "idle", target_name=night_darks.DARKS)
+                return state_of(context, "idle", target_name=night_darks.CALIBRATION)
             return _remembered_done(context) or state_of(context, "idle")
         _hold_pause(context, transport, night)
         return _describe(context, transport, _resume_focus_pause(context, transport, night))
@@ -362,7 +362,7 @@ def _describe(context: ControlContext, transport: DBusTransport, night: NightRea
             return night_darks.after_darks(context)
         if is_missed:
             # The darks, with nothing going on, were not taken.
-            return state_of(context, "idle", target_name=night_darks.DARKS)
+            return state_of(context, "idle", target_name=night_darks.CALIBRATION)
     ended = bool(night.jobs) and all(job.get("state") in JOB_ENDED for job in night.jobs)
     if not night.is_active:
         sent = night_of_send(plan_files.send_of(sequence_of(night.jobs[0]))) if night.jobs else None

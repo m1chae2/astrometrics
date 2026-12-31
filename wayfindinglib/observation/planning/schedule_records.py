@@ -9,8 +9,9 @@ time as an observation of its own.
 * `create_schedule` makes the schedule of a night, `update_schedule` changes
   its observations, calibration rows, checklist or night, and
   `delete_schedule` removes a plan that has not run.
-* `move_unfinished_darks` takes the darks that a past night did not finish on
-  to tonight: darks belong to the camera's settings, not to a night.
+* `move_unfinished_darks` takes the darks and biases that a past night did
+  not finish on to tonight: they belong to the camera's settings, not to a
+  night. Flats stay with their night.
 
 A suggestion that is put into a schedule becomes planned. An observation that
 is taken out stays planned, with no night, with one exception: a suggestion
@@ -43,6 +44,7 @@ from astrometricslib.exceptions import (
     NotFoundError,
 )
 from wayfindinglib.data_access import plan_store
+from wayfindinglib.data_access.telescope_options import available_filters
 from wayfindinglib.drivers.butler import PlanRecords
 from wayfindinglib.models.planning.delete_result import DeleteResult
 from wayfindinglib.models.planning.observation import ExposureRequest, FrameType, Observation
@@ -64,7 +66,7 @@ from wayfindinglib.observation.planning.planning_context import (
     session_goes_on,
 )
 from wayfindinglib.observation.planning.schedule_reading import with_night_times
-from wayfindinglib.shared.calibration_matching import same_dark
+from wayfindinglib.shared.calibration_matching import same_calibration
 from wayfindinglib.shared.data_versions import one_reading
 from wayfindinglib.shared.frame_sharing import TargetFrameReader
 from wayfindinglib.shared.observation_reading import camera_history, current_night
@@ -293,15 +295,13 @@ def _configuration(context: PlanningContext, configuration_id: str) -> Observato
     return configuration
 
 
-def _dark_rows(
-    context: PlanningContext, configuration_id: str, darks: Iterable[Any]
+def _calibration_rows(
+    context: PlanningContext, configuration_id: str, calibration: Iterable[Any]
 ) -> list[ExposureRequest]:
     """Check a night's own calibration rows and fill in what they leave out.
 
-    Only dark rows can be planned this way so far.
-
     A gain or offset left out is the camera's usual one, that of its newest
-    light frame, so that the darks fit the pictures. A binning left out is 1.
+    light frame, so that the frames fit the pictures. A binning left out is 1.
 
     Parameters
     ----------
@@ -309,7 +309,7 @@ def _dark_rows(
         The shared planning state.
     configuration_id : `str`
         The id of the night's equipment.
-    darks : `~collections.abc.Iterable`
+    calibration : `~collections.abc.Iterable`
         The rows, as `ExposureRequest` or plain values.
 
     Returns
@@ -320,22 +320,26 @@ def _dark_rows(
     Raises
     ------
     InvalidArgumentError
-        If a row is not a dark row with an exposure and a count above 0, or
-        the camera cannot take it.
+        If a row is not a dark, flat or bias row with a count above 0, a dark
+        has no exposure, a flat names no filter although there is a filter
+        wheel, or the camera cannot take it.
     """
     try:
         rows = [
             ExposureRequest.model_validate(item.model_dump() if isinstance(item, ExposureRequest) else item)
-            for item in darks
+            for item in calibration
         ]
     except (ValidationError, TypeError) as error:
         raise InvalidArgumentError(
             "A calibration row is not valid.", details={"error": str(error)}
         ) from error
-    if any(row.frame_type != FrameType.DARK for row in rows):
-        raise InvalidArgumentError("Only dark frames can be planned this way so far.")
+    if any(row.frame_type == FrameType.LIGHT for row in rows):
+        raise InvalidArgumentError("Only dark, flat and bias frames can be planned this way.")
     if not rows:
         return []
+    is_filterless = any(row.frame_type == FrameType.FLAT and row.filter.name == "NONE" for row in rows)
+    if is_filterless and available_filters(context.butler.library_path, context.config):
+        raise InvalidArgumentError("Name the filter of each flat: the telescope has a filter wheel.")
     configuration = _configuration(context, configuration_id)
     gain, offset = None, None
     if any(row.gain is None or row.offset is None for row in rows):
@@ -750,8 +754,8 @@ def update_schedule(
     Raises
     ------
     InvalidArgumentError
-        If nothing or an unknown name is given, or a checklist item or a dark
-        row is not valid.
+        If nothing or an unknown name is given, or a checklist item or a
+        calibration row is not valid.
     """
     unknown = sorted(set(changes) - set(UPDATE_FIELDS))
     if unknown or not changes:
@@ -769,9 +773,9 @@ def update_schedule(
         new = [item for item in changes["observations"] or () if item.id not in members]
         if new:
             _check_exposures(context, _configuration(context, schedule.configuration_id), new)
-    darks = []
+    calibration = []
     if "calibration" in changes:
-        darks = _dark_rows(context, schedule.configuration_id, changes["calibration"] or ())
+        calibration = _calibration_rows(context, schedule.configuration_id, changes["calibration"] or ())
     # Any change of a suggested schedule accepts it, with its observations.
     changes_members = "observations" in changes or "night" in changes or schedule.status == "suggested"
     locked = _locked_ids(context, [*members, *wanted]) if changes_members else set()
@@ -805,11 +809,13 @@ def update_schedule(
         if "checklist" in changes:
             _set_checklist(stored, checklist)
         if "calibration" in changes:
-            stored.calibration = darks
+            stored.calibration = calibration
             # A row taken out takes what it carried with it, and changed
-            # darks are counted afresh.
+            # rows are counted afresh.
             stored.carried_calibration = [
-                item for item in stored.carried_calibration if any(same_dark(item.row, row) for row in darks)
+                item
+                for item in stored.carried_calibration
+                if any(same_calibration(item.row, row) for row in calibration)
             ]
             stored.calibration_moved_on = None
         stored.revision += 1
@@ -883,10 +889,10 @@ def delete_schedule(context: PlanningContext, schedule: ObservationSchedule) -> 
     return DeleteResult(items=[schedule.id])
 
 
-def _receive_darks(
+def _receive_calibration(
     records: PlanRecords, night: str, configuration_id: str, carried: Iterable[CarriedCalibration]
 ) -> None:
-    """Give a night the darks that earlier nights did not finish.
+    """Give a night the darks and biases that earlier nights did not finish.
 
     A setting it holds already stays one row, with the larger count.
 
@@ -915,7 +921,7 @@ def _receive_darks(
         schedule.revision += 1
     for item in carried:
         place = next(
-            (index for index, row in enumerate(schedule.calibration) if same_dark(row, item.row)), None
+            (index for index, row in enumerate(schedule.calibration) if same_calibration(row, item.row)), None
         )
         if place is None:
             schedule.calibration.append(item.row)
@@ -923,7 +929,7 @@ def _receive_darks(
             row = schedule.calibration[place]
             schedule.calibration[place] = row.model_copy(update={"count": max(row.count, item.row.count)})
         known = next(
-            (other for other in schedule.carried_calibration if same_dark(other.row, item.row)), None
+            (other for other in schedule.carried_calibration if same_calibration(other.row, item.row)), None
         )
         if known is None:
             schedule.carried_calibration.append(item)
@@ -935,17 +941,18 @@ def _receive_darks(
 
 
 def move_unfinished_darks(context: PlanningContext) -> None:
-    """Move the darks that past nights did not finish on to tonight.
+    """Move the darks and biases that past nights did not finish on to tonight.
 
-    Darks belong to the camera's settings, not to a night. A past night keeps
+    They belong to the camera's settings, not to a night. A past night keeps
     what it took, and a row with nothing taken leaves it; the frames still
-    missing join tonight's darks, one row for each setting with the larger
-    count. Tonight's schedule is made when it has none. Each night is dealt
-    with once, in one transaction for all of them.
+    missing join tonight's rows, one for each setting with the larger count.
+    Flats stay with their night, as they were: the camera may be turned, or
+    dust may move, before the next one. Tonight's schedule is made when it has
+    none. Each night is dealt with once, in one transaction for all of them.
 
-    Nothing moves while a session runs or darks wait, before the telescope's
-    night was looked at, or when the dark frames cannot be listed. Only
-    `suggest` calls it: reading a schedule writes nothing.
+    Nothing moves while a session runs or calibration waits, before the
+    telescope's night was looked at, or when the dark or bias frames cannot be
+    listed. Only `suggest` calls it: reading a schedule writes nothing.
 
     Parameters
     ----------
@@ -955,12 +962,13 @@ def move_unfinished_darks(context: PlanningContext) -> None:
     tonight = current_night(planning_context.utc_now())
 
     def is_due(schedule: StoredSchedule) -> bool:
-        """Say whether a schedule's darks are to be dealt with.
+        """Say whether a schedule's calibration is to be dealt with.
 
         Returns
         -------
         is_due : `bool`
-            `True` for a past night of yours with darks, not dealt with yet.
+            `True` for a past night of yours with calibration rows, not dealt
+            with yet.
         """
         is_past = schedule.state == "planned" and schedule.night < tonight
         return is_past and bool(schedule.calibration) and schedule.calibration_moved_on is None
@@ -972,33 +980,46 @@ def move_unfinished_darks(context: PlanningContext) -> None:
     if not due or not context.session_seen() or session_goes_on(context, records):
         return
     frames = TargetFrameReader(context.astrometrics)
+    moving = (FrameType.DARK, FrameType.BIAS)
     try:
-        frames.list_darks()
+        for kind in {row.frame_type for schedule in due for row in schedule.calibration}:
+            if kind in moving:
+                frames.list_calibration(kind.value.lower())
     except (AttributeError, AstrometricsError, OSError) as error:
-        logger.warning("The darks could not be listed, so none moved on to tonight: %s", error)
+        logger.warning("The calibration frames could not be listed, so none moved on to tonight: %s", error)
         return
     # Counted outside the transaction, which reads no picture.
     counted = {
         schedule.id: (
             schedule.revision,
-            [frames.own_darks_taken(schedule, row) for row in schedule.calibration],
+            [
+                frames.own_calibration_taken(schedule, row) if row.frame_type in moving else 0
+                for row in schedule.calibration
+            ],
         )
         for schedule in due
     }
 
     def move(changing: PlanRecords) -> None:
-        """Close each past night and hand its missing darks to tonight."""
+        """Close each past night and hand its missing frames to tonight."""
         for seen in due:
             stored = changing.schedules.get(seen.id)
             revision, taken = counted[seen.id]
             # One changed or dealt with meanwhile is left to the next run.
             if stored is None or not is_due(stored) or stored.revision != revision:
                 continue
-            carried = []
+            carried, left = [], []
             for row, kept in zip(stored.calibration, taken, strict=True):
+                if row.frame_type not in moving:
+                    left.append(row)
+                    continue
+                if kept:
+                    left.append(row.model_copy(update={"count": kept}))
                 if kept >= row.count:
                     continue
-                note = next((item for item in stored.carried_calibration if same_dark(item.row, row)), None)
+                note = next(
+                    (item for item in stored.carried_calibration if same_calibration(item.row, row)), None
+                )
                 carried.append(
                     CarriedCalibration(
                         row=row.model_copy(update={"count": row.count - kept}),
@@ -1006,18 +1027,14 @@ def move_unfinished_darks(context: PlanningContext) -> None:
                         credited=kept if note is None else note.credited + kept,
                     )
                 )
-            stored.calibration = [
-                row.model_copy(update={"count": kept})
-                for row, kept in zip(stored.calibration, taken, strict=True)
-                if kept
-            ]
+            stored.calibration = left
             stored.carried_calibration = []
             stored.calibration_moved_on = sum(item.row.count for item in carried)
             stored.revision += 1
             if carried:
-                _receive_darks(changing, tonight, stored.configuration_id, carried)
+                _receive_calibration(changing, tonight, stored.configuration_id, carried)
                 logger.info(
-                    "%d dark frames not taken on %s moved on to %s.",
+                    "%d calibration frames not taken on %s moved on to %s.",
                     stored.calibration_moved_on,
                     stored.night,
                     tonight,

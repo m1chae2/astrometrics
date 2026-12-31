@@ -1,8 +1,8 @@
 /**
  * @file test_nightDarks.test.tsx
- * @description Tests of the darks that a night holds of its own, with no target: the Add Darks form of the
- * Observation Schedule, its line of the Darks card, and what the Observation Manager sends the backend to
- * add, change and remove darks. The backend is mocked.
+ * @description Tests of the calibration frames that a night holds of its own, with no target: the Add
+ * Calibration form of the Observation Schedule with its Type menu, the lines of the Calibration card, and
+ * what the Observation Manager sends the backend to add, change and remove them. The backend is mocked.
  */
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,7 +13,7 @@ import { renderWithProviders } from '../../common/tests/testUtils';
 import { ExecutionQueue } from '../ExecutionQueue';
 import { ObservationManager } from '../ObservationManager';
 import { isOfDarkLine, isOwnDarkLine } from '../observationModel';
-import { FrameType, Observation, ObservationSchedule } from '../../common/types/backendTypes';
+import { DarkRow, ExposureRequest, FrameType, Observation, ObservationSchedule } from '../../common/types/backendTypes';
 
 const callBackendMock = vi.fn();
 let session: unknown = null;
@@ -47,6 +47,13 @@ const observation = (id: string, targetId: string, exposures: object[]): Observa
     id, target_id: targetId, status: 'planned', night: '2026-10-25', revision: 2, plan: { exposures },
 } as Observation);
 
+/** The merged lines of a night with flats, darks and bias frames. */
+const calibrationLines = [
+    { frame_type: 'FLAT', filter: 'Luminance', exposure_s: null, count: 30, frames_taken: 0 },
+    { frame_type: 'DARK', filter: 'None', exposure_s: 600, count: 20, frames_taken: 0 },
+    { frame_type: 'BIAS', filter: 'None', exposure_s: null, count: 30, frames_taken: 0 },
+] as DarkRow[];
+
 /** A night of its own darks, with what else a test gives it. */
 const night = (extra: Partial<ObservationSchedule> = {}): ObservationSchedule => ({
     id: 's1', night: '2026-10-25', configuration_id: 'c', status: 'planned', revision: 3,
@@ -63,9 +70,9 @@ function renderQueue(overrides: Partial<React.ComponentProps<typeof ExecutionQue
     return props;
 }
 
-const darksCard = () => screen.getByRole('group', { name: 'Darks' });
-const addDarks = () => screen.queryByRole('button', { name: 'Add Darks' });
-const openLine = () => userEvent.click(within(darksCard()).getByRole('button', { name: /^Edit row 1 of Darks/ }));
+const darksCard = () => screen.getByRole('group', { name: 'Calibration' });
+const addDarks = () => screen.queryByRole('button', { name: 'Add Calibration' });
+const openLine = () => userEvent.click(within(darksCard()).getByRole('button', { name: /^Edit row 1 of Calibration/ }));
 
 beforeEach(() => { callBackendMock.mockReset(); session = null; localStorage.clear(); });
 
@@ -73,12 +80,12 @@ describe('the darks of the night in the Observation Schedule', () => {
     it('adds darks from the form with an exposure and a count, with no target', async () => {
         const props = renderQueue({ tonight: null });
         await userEvent.click(addDarks()!);
-        const form = screen.getByRole('group', { name: 'Add darks' });
+        const form = screen.getByRole('group', { name: 'Add calibration' });
         fireEvent.change(within(form).getByRole('spinbutton', { name: 'Exposure (s)' }), { target: { value: '300' } });
         fireEvent.change(within(form).getByRole('spinbutton', { name: 'Count' }), { target: { value: '12' } });
         await userEvent.click(within(form).getByRole('button', { name: 'Add' }));
-        expect(props.onSaveDarks).toHaveBeenCalledWith({ exposureS: 300, count: 12 }, null);
-        expect(screen.queryByRole('group', { name: 'Add darks' })).not.toBeInTheDocument();
+        expect(props.onSaveDarks).toHaveBeenCalledWith({ frameType: FrameType.DARK, exposureS: 300, filter: 'None', count: 12 }, null);
+        expect(screen.queryByRole('group', { name: 'Add calibration' })).not.toBeInTheDocument();
     });
 
     it('starts the form with the longest exposure of tonight, and takes no empty count', async () => {
@@ -122,16 +129,72 @@ describe('the darks of the night in the Observation Schedule', () => {
     it('changes and removes its line in the form', async () => {
         const props = renderQueue();
         await openLine();
-        const form = screen.getByRole('group', { name: 'Change darks' });
+        const form = screen.getByRole('group', { name: 'Change calibration' });
         expect(within(form).getByRole('spinbutton', { name: 'Count' })).toHaveValue(20);
         expect(within(darksCard()).getByRole('button', { name: /^Edit row 1/ })).toHaveAttribute('aria-pressed', 'true');
         fireEvent.change(within(form).getByRole('spinbutton', { name: 'Count' }), { target: { value: '30' } });
         await userEvent.click(within(form).getByRole('button', { name: 'Save' }));
-        expect(props.onSaveDarks).toHaveBeenCalledWith({ exposureS: 600, count: 30 }, line);
+        expect(props.onSaveDarks).toHaveBeenCalledWith({ frameType: FrameType.DARK, exposureS: 600, filter: 'None', count: 30 }, line);
 
         await openLine();
         await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
         expect(props.onRemoveDarkLine).toHaveBeenCalledWith(line);
+    });
+
+    it('adds flats through a picked filter, and bias frames, from the Type menu', async () => {
+        callBackendMock.mockImplementation(async (action: string) => (
+            action === 'system:filters' ? ['Luminance', 'Star Analyzer 200'] : null
+        ));
+        const props = renderQueue({ tonight: null });
+        await userEvent.click(addDarks()!);
+        await userEvent.click(screen.getByRole('button', { name: 'Type: Darks' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Flats' }));
+        expect(screen.queryByRole('spinbutton', { name: 'Exposure (s)' })).not.toBeInTheDocument();
+        expect(screen.getByRole('spinbutton', { name: 'Count' })).toHaveValue(30);
+        await userEvent.click(await screen.findByRole('button', { name: 'Filter: L' }));
+        await userEvent.click(screen.getByRole('button', { name: 'SPEC' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+        expect(props.onSaveDarks).toHaveBeenLastCalledWith(
+            { frameType: FrameType.FLAT, exposureS: 60, filter: 'Star Analyzer 200', count: 30 }, null,
+        );
+
+        await userEvent.click(addDarks()!);
+        await userEvent.click(screen.getByRole('button', { name: 'Type: Darks' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Bias' }));
+        expect(screen.queryByRole('spinbutton', { name: 'Exposure (s)' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^Filter/ })).not.toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+        expect(props.onSaveDarks).toHaveBeenLastCalledWith(
+            expect.objectContaining({ frameType: FrameType.BIAS, count: 30 }), null,
+        );
+    });
+
+    it('writes one line for each type', () => {
+        renderQueue({ tonight: night({ night_darks: calibrationLines }) });
+        const card = within(darksCard());
+        for (const text of ['30 × L Flat', '20 × 600 s Dark', '30 × Bias']) {
+            expect(card.getByText(text)).toBeInTheDocument();
+        }
+    });
+
+    it.each([
+        'Put the light on the telescope, then press Resume.',
+        'Too bright. Dim the light, then press Resume.',
+        'Too dim. Brighten the light, then press Resume.',
+        'Cover the telescope, then press Resume.',
+    ])('says on the card what to do while it waits: %s', (message) => {
+        session = { controls_locked: true, state: 'paused', target_name: 'Calibration', message, can: {} };
+        renderQueue({ tonight: night({ night_darks: calibrationLines }) });
+        expect(within(darksCard()).getByText(message.slice(0, -1))).toBeInTheDocument();
+    });
+
+    it('tells a flat line by its filter and a bias line by its type alone', () => {
+        const [flats, , bias] = calibrationLines;
+        const flat = { frame_type: FrameType.FLAT, filter: 'Luminance', exposure_s: null, count: 30 };
+        expect(isOfDarkLine(flat as unknown as ExposureRequest, flats)).toBe(true);
+        expect(isOfDarkLine({ ...flat, filter: 'Star Analyzer 200' } as unknown as ExposureRequest, flats)).toBe(false);
+        expect(isOfDarkLine(flat as unknown as ExposureRequest, bias)).toBe(false);
+        expect(isOfDarkLine({ frame_type: FrameType.BIAS, exposure_s: 0.001, count: 5 } as unknown as ExposureRequest, bias)).toBe(true);
     });
 
     it('tells the rows of a line, and whose line it is', () => {
@@ -146,8 +209,9 @@ describe('the darks of the night in the Observation Schedule', () => {
 });
 
 /** Renders the whole display over a backend that answers with a plan. */
-function renderDisplay(tonight: ObservationSchedule | null) {
+function renderDisplay(tonight: ObservationSchedule | null, filters: string[] = []) {
     callBackendMock.mockImplementation(async (action: string, params: any) => {
+        if (action === 'system:filters') return filters;
         if (action === 'plan:current_schedule') return tonight;
         if (action === 'plan:list_observations') return [];
         if (action === 'plan:edit_observation') {
@@ -166,16 +230,16 @@ const callsOf = (method: string) => callBackendMock.mock.calls.filter(([action])
 
 /** Confirms the removal of every dark. */
 async function removeAll() {
-    await userEvent.click(await screen.findByRole('button', { name: 'Remove Darks' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove Calibration' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
 }
 
 /** Fills the Add Darks form and saves it. */
 async function add(exposureS: number, count: number) {
-    await userEvent.click(await screen.findByRole('button', { name: 'Add Darks' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add Calibration' }));
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Exposure (s)' }), { target: { value: String(exposureS) } });
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Count' }), { target: { value: String(count) } });
-    await userEvent.click(within(screen.getByRole('group', { name: 'Add darks' })).getByRole('button', { name: 'Add' }));
+    await userEvent.click(within(screen.getByRole('group', { name: 'Add calibration' })).getByRole('button', { name: 'Add' }));
 }
 
 describe('what the display sends for darks', () => {
@@ -195,9 +259,11 @@ describe('what the display sends for darks', () => {
         }]));
     });
 
-    it('takes out every dark, and an observation that held nothing else', async () => {
+    it('takes out every calibration row, and an observation that held nothing else', async () => {
         const holder = observation('d', 'NGC 2903', [dark]);
-        const target = observation('b', 'M 13', [light, dark]);
+        const flat = { frame_type: FrameType.FLAT, filter: 'Luminance', count: 30, exposure_s: 0.5 };
+        const bias = { frame_type: FrameType.BIAS, count: 30, exposure_s: 0.001 };
+        const target = observation('b', 'M 13', [light, dark, flat, bias]);
         renderDisplay(night({ observations: [holder, target] }));
         await removeAll();
         await waitFor(() => expect(callsOf('plan:edit_schedule')).toEqual([{
@@ -218,9 +284,25 @@ describe('what the display sends for darks', () => {
         }]));
     });
 
+    it('adds flats with no exposure, for it is found automatically', async () => {
+        const flat = { frame_type: FrameType.FLAT, exposure_s: null, count: 30, filter: 'Luminance' };
+        callBackendMock.mockReset();
+        renderDisplay(night(), ['Luminance']);
+        await userEvent.click(await screen.findByRole('button', { name: 'Add Calibration' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Type: Darks' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Flats' }));
+        // The Image Planner has a filter menu of its own.
+        const form = screen.getByRole('group', { name: 'Add calibration' });
+        await within(form).findByRole('button', { name: 'Filter: L' });
+        await userEvent.click(within(form).getByRole('button', { name: 'Add' }));
+        await waitFor(() => expect(callsOf('plan:edit_schedule')).toEqual([{
+            night: '2026-10-25', expected_revision: 3, calibration: [own, flat],
+        }]));
+    });
+
     it('changes a line of its own and keeps its settings', async () => {
         renderDisplay(night());
-        await userEvent.click(await screen.findByRole('button', { name: /^Edit row 1 of Darks/ }));
+        await userEvent.click(await screen.findByRole('button', { name: /^Edit row 1 of Calibration/ }));
         fireEvent.change(screen.getByRole('spinbutton', { name: 'Count' }), { target: { value: '30' } });
         await userEvent.click(screen.getByRole('button', { name: 'Save' }));
         await waitFor(() => expect(callsOf('plan:edit_schedule')).toEqual([{

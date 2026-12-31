@@ -94,16 +94,23 @@ class NightTest {
     /** Before the darks the telescope does not move, but must be covered. */
     @Test
     fun darks() {
-        val rows = listOf(ExposureRow(null, 300.0, 0, 20, 6_000), ExposureRow(null, 600.0, 0, 10, 6_000))
-        val darks = PlannedObservation("darks", "Darks", 0, 30, rows = rows)
-        assertEquals("20 × 300 s, 10 × 600 s", darkRows(darks, TestWords))
+        val rows = listOf(
+            ExposureRow("L", 0.0, 0, 30, 0, "flat"),
+            ExposureRow(null, 300.0, 0, 20, 6_000, "dark"),
+            ExposureRow(null, 0.0, 0, 30, 0, "bias"),
+        )
+        val darks = PlannedObservation("darks", "Calibration", 0, 80, rows = rows)
+        assertEquals("30 × L Flat, 20 × 300 s Dark, 30 × Bias", darkRows(darks, TestWords))
         val night = NightPlan(RunState.PAUSED, listOf(first), "darks", darks = darks)
         assertEquals("Cover the telescope first.", startMessage(night, TestWords))
+        val message = "Too dim. Brighten the light, then press Resume."
+        val atLight = night.copy(session = DesktopSession(SessionPhase.PAUSED, message = message))
+        assertEquals("Put the light on the telescope first.", startMessage(atLight, TestWords))
         assertEquals("The telescope will move.", startMessage(night.copy(currentId = "1"), TestWords))
         // Over, but not all done.
         val over = night.copy(run = RunState.FINISHED, observations = listOf(first.copy(taken = 30)), currentId = null)
         assertEquals("Finished", nightState(over, TestWords))
-        assertEquals("All done", nightState(over.copy(darks = darks.copy(taken = 30)), TestWords))
+        assertEquals("All done", nightState(over.copy(darks = darks.copy(taken = 80)), TestWords))
         // A plan of darks only: the start parks the telescope first.
         val onlyDarks = NightPlan(RunState.READY, emptyList(), null, darks = darks)
         assertEquals("Not started", nightState(onlyDarks, TestWords))

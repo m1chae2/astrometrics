@@ -24,8 +24,9 @@ from astropy.io import fits
 from simulator import launch
 from simulator import observatory as observatory_module
 from simulator.app_exposures import app_was_exposing
-from simulator.exposure_driver import CAPTURE_APP, ExposureDriver
+from simulator.exposure_driver import CAPTURE_APP, FLAT_MEAN_SHARE, ExposureDriver
 from simulator.observatory import SimulatedObservatory, SimulationKind, SimulationUnavailableError
+from simulator.recorded_telescope import PANEL_EXPOSURE_S, PANEL_LEVEL_ADU
 
 
 def _write_frame(path: Path, exposure_s: float = 12.0) -> None:
@@ -427,3 +428,81 @@ def test_the_driver_loads_without_the_science_library() -> None:
         timeout=60,
     )
     assert completed.stdout.strip() == "[]"
+
+
+def test_the_panel_is_lit_only_while_the_camera_takes_flats(tmp_path: Path) -> None:
+    """The sky glow gives the real flats' level, and is put back after."""
+
+    class Camera(_FakeDriver):
+        """A driver whose camera and wheel properties are set here."""
+
+        flat = "Off"
+        filter_name = "Luminance"
+        glow = 19.5
+
+        def _get(self, name: str) -> str:
+            """Answer the frame type switch.
+
+            Returns
+            -------
+            value : `str`
+                ``On`` while the camera takes flats.
+            """
+            return self.flat if name.endswith("FRAME_FLAT") else super()._get(name)
+
+        def _get_all(self, names: list[str]) -> dict[str, str]:
+            """Answer the camera simulator's brightness numbers.
+
+            Returns
+            -------
+            values : `dict` [`str`, `str`]
+                The simulator's own, but for the glow set here.
+            """
+            numbers = (str(self.glow), "17", "1", "65000")
+            return dict(zip(names, numbers, strict=True))
+
+        def _set(self, *settings: str) -> bool:
+            """Take over a new glow.
+
+            Returns
+            -------
+            known : `bool`
+                Always.
+            """
+            self.sent.extend(settings)
+            self.glow = float(settings[0].partition("=")[2])
+            return True
+
+        def current_filter_name(self) -> str | None:
+            """Name the filter set here.
+
+            Returns
+            -------
+            name : `str`
+                The wheel's name.
+            """
+            return self.filter_name
+
+    driver = Camera(1, tmp_path, None, tmp_path / "stats.json", 0.1, "M 13", 16.695, 36.46)
+    driver.light_panel()
+    assert not driver.sent
+
+    driver.flat = "On"
+    driver.light_panel()
+    driver.light_panel()
+
+    assert len(driver.sent) == 1
+    # CCDSim::flux, with the vignetted mean: the level of the real flats.
+    drawn = 65000 ** ((17 - driver.glow / 10) / 16) * FLAT_MEAN_SHARE * PANEL_EXPOSURE_S
+    assert drawn == pytest.approx(PANEL_LEVEL_ADU, rel=0.02)
+
+    through_luminance = driver.glow
+    driver.filter_name = "Spectroscopy"
+    driver.light_panel()
+    assert driver.glow > through_luminance  # A magnitude: less light.
+
+    driver.flat = "Off"
+    driver.light_panel()
+    driver.light_panel()
+    assert driver.glow == pytest.approx(19.5)
+    assert len(driver.sent) == 3

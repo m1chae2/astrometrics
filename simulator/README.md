@@ -46,6 +46,10 @@ Ekos needs star index files to center a target. Copy them to `~/.var/app/org.kde
 
 INDI's camera simulator cools and warms, but it has no cooler switch, and the real camera has one. A small program adds the switch, so that Warm Up can be tried here. A new set temperature turns it on, as on the real camera.
 
+## The flat panel
+
+While the camera takes a flat, a panel is lit in front of it: a flat then has the level of the real flats through the wheel's filter, so Ekos finds its exposure as at the telescope. Darks and bias frames stay dark.
+
 ## The mount
 
 The real mount's driver (Star Adventurer GTi) plays the mount. It comes with the Flatpak KStars. A small program plays the mount's two motors on a serial port that exists only in software. The driver cannot tell the difference. So parking, the side of the pier, the slew times and the limits behave as at the telescope.

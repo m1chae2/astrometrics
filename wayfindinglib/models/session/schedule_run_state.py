@@ -33,5 +33,6 @@ class ScheduleRunState(BaseModel):
     id: str = Field(description="The schedule's id.")
     queue: list[QueuedObservation] = Field(default_factory=list)
     darks: list[ExposureRequest] = Field(
-        default_factory=list, description="The night's own darks still to take, with the count left."
+        default_factory=list,
+        description="The night's own calibration rows still to take, with the count left.",
     )

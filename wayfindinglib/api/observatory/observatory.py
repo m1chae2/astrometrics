@@ -307,13 +307,15 @@ class Observatory:
         )
 
     def take_darks(self, plan: ObservationSchedule) -> ObservationRunResult:
-        """End the night, park, and take only the night's missing darks.
+        """End the night, park, and take only the night's missing calibration.
 
         The night that runs is ended and the mount parked, at any time of day.
-        Targets stay planned as they were. Then the darks wait for you: cover
-        the telescope and `start` the same plan, as after a night of darks
-        alone. The mount stays parked afterward. When darks already wait, or
-        none is missing, nothing is changed.
+        Targets stay planned as they were. Then the darks, flats and biases
+        that are missing wait for you, as after a night of calibration alone.
+        With flats, put the light on the telescope and `start` the same plan;
+        for darks and biases, cover the telescope and `start` it. The mount
+        stays parked afterward. When calibration already waits, or none is
+        missing, nothing is changed.
 
         Owner:
             wayfindinglib.observation.execution.ekos_session.take_darks
@@ -326,8 +328,8 @@ class Observatory:
         Returns
         -------
         result : `ObservationRunResult`
-            The job, the outcome (``"skipped"`` when no dark is missing), and
-            the schedule as it is after the call.
+            The job, the outcome (``"skipped"`` when no calibration frame is
+            missing), and the schedule as it is after the call.
 
         Notes
         -----

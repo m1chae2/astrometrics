@@ -11,8 +11,8 @@ const KEEPS_SELECTION = [
     '.target-planner__planner', '.target-planner .observation-library__error', '.last-image-viewer__head',
     // What the planner or a card draws elsewhere: select lists, dialogs, messages.
     '.popover__menu', '[role="dialog"]', '.toast-container',
-    // Another target picks itself, and so does a row of the Darks card.
-    '.imaging-card:not([aria-label="Darks"])', '.imaging-card .exposure-rows__pick', '.observation-row-wrap',
+    // Another target picks itself, and so does a row of the Calibration card.
+    '.imaging-card:not([aria-label="Calibration"])', '.imaging-card .exposure-rows__pick', '.observation-row-wrap',
 ].join(', ');
 
 /** Says whether a press is on an element's scrollbar. */

@@ -151,14 +151,14 @@ class DesktopNightTest {
         fun read(told: String, darks: List<DarkRow>) =
             readNight(schedule(done).copy(nightDarks = darks), session(told))!!
         val rows = listOf(darkRow(300.0, 20, 5), darkRow(600.0, 10, 0))
-        val waiting = read("""{"state":"paused","target_name":"Darks","controls_locked":true}""", rows)
+        val waiting = read("""{"state":"paused","target_name":"Calibration","controls_locked":true}""", rows)
         assertEquals(true, waiting.isAtDarks)
         assertEquals(5, waiting.current?.taken)
         assertEquals(30, waiting.current?.planned)
         assertEquals(10_500, waiting.current?.secondsLeft)
         // The session counts them first, and only those it still had to take.
         val taking = read(
-            """{"state":"running","target_name":"Darks","step":"imaging","controls_locked":true,
+            """{"state":"running","target_name":"Calibration","step":"imaging","controls_locked":true,
             "exposure":{"filter":"Dark","exposure_s":300.0,"frames_taken":2,"frames_planned":15}}""",
             rows,
         )
@@ -176,6 +176,30 @@ class DesktopNightTest {
         assertEquals(RunState.FINISHED, read("""{"state":"idle"}""", listOf(darkRow(300.0, 2, 2))).run)
         assertEquals(30, before.darks?.planned)
         assertNull(read("""{"state":"idle"}""", emptyList()).darks)
+    }
+
+    /** Flats and bias frames have no exposure of their own, and are found by their type and filter. */
+    @Test
+    fun nightCalibration() {
+        val rows = listOf(
+            darkRow(null, 30, 0, "FLAT", "Luminance"),
+            darkRow(null, 30, 0, "FLAT", "Star Analyzer 200"),
+            darkRow(300.0, 20, 0),
+            darkRow(null, 30, 0, "BIAS"),
+        )
+        fun taking(name: String) = readNight(
+            schedule(done).copy(nightDarks = rows),
+            session(
+                """{"state":"running","target_name":"Calibration","step":"imaging","controls_locked":true,
+                "exposure":{"filter":"$name","exposure_s":0.5,"frames_taken":4,"frames_planned":30}}""",
+            ),
+        )!!.darks!!.rows.map { it.taken }
+        val read = readNight(schedule(done).copy(nightDarks = rows), session("""{"state":"idle"}"""))!!.darks!!
+        assertEquals(listOf("L", "SPEC", null, null), read.rows.map { it.filterName })
+        assertEquals(listOf("flat", "flat", "dark", "bias"), read.rows.map { it.kind })
+        assertEquals(6_000, read.secondsLeft)
+        assertEquals(listOf(0, 4, 0, 0), taking("Flat SPEC"))
+        assertEquals(listOf(0, 0, 0, 4), taking("Bias"))
     }
 
     /**

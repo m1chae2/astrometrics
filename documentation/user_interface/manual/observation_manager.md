@@ -43,7 +43,7 @@ The second line makes one row of frames:
 
 To change a row, click it on the card. Save keeps the change, Remove deletes the row and Cancel leaves it as it was. Once an observation has frames, its plan can no longer change.
 
-A session takes only Light and Dark rows. *Flat frames*, which record dust and uneven light, and bias frames come into the library with [Download Frames](window.md#download-frames-dialog).
+The Type can also be Dark, Flat or Bias. These are *calibration frames*, which a session takes after the targets ([step 5](#5-take-the-calibration-frames)). A *flat frame* is taken against an evenly lit surface and records dust and uneven light. A *bias frame* is the shortest dark frame and records the constant signal of the camera. A flat row here keeps the exposure you give it. Calibration frames that you took elsewhere come into the library with [Download Frames](window.md#download-frames-dialog).
 
 ## 3. Check the schedule
 
@@ -76,15 +76,15 @@ Without a weather sensor, the app does not know the weather, so watch the sky yo
 2. Click Start. If KStars is not open, nothing starts and a message says so. If the Sun is up, the app asks first. Start also connects PHD2, the guiding program, to the guide camera and the mount if it is not. If there is nothing left to take, a message says why.
 3. Follow the highlighted card. Its chip says what the telescope is doing, such as Slewing (moving to the target), Aligning, Starting guiding or Taking pictures. The card also counts the frames and shows the time left. The title bar says when the night will be done.
 
-The telescope computer works through the schedule by itself, so it keeps going if the connection drops. While a session runs or is paused, you can still add targets and change, move or remove those the telescope has not begun. They go after the one being taken, and reach the telescope when that one ends; a paused session takes them with Resume. The target being taken and those with pictures stay as they are. A target added while the last one is being taken follows it, before the darks. If the darks already wait for you, or are being taken, they come first, and the new target follows them (step 5).
+The telescope computer works through the schedule by itself, so it keeps going if the connection drops. While a session runs or is paused, you can still add targets and change, move or remove those the telescope has not begun. They go after the one being taken, and reach the telescope when that one ends; a paused session takes them with Resume. The target being taken and those with pictures stay as they are. A target added while the last one is being taken follows it, before the calibration frames. If those already wait for you, or are being taken, they come first, and the new target follows them (step 5).
 
-When full darkness ends, the telescope stops and parks by itself, also with this computer switched off. A picture that ends within a minute may still finish. What was not taken stays planned, and darks then wait for you. A session you start by day runs on.
+When full darkness ends, the telescope stops and parks by itself, also with this computer switched off. A picture that ends within a minute may still finish. What was not taken stays planned, and the calibration frames then wait for you. A session you start by day runs on.
 
 While a session waits for a later target, or for darkness, the telescope parks if the wait is longer than a few minutes, and starts again in time. Astrometrics turns off the Ekos setting that would otherwise close the telescope down for a wait of more than two hours and end the session.
 
 A session never asks you to turn the camera. Astrometrics turns off the Ekos setting Automatic and Manual Rotator Control, which would otherwise stop the session after each alignment.
 
-**Pause, skip or end.** Use Pause, Next target, Stop and Park in the title bar ([Buttons](#buttons)). After Stop, the telescope keeps following the sky. Click Park when you want it at rest. While darks of tonight are missing, the question after Stop also offers Stop and Take Darks: the telescope parks and waits for you to take them, as in the next step. A target that has pictures can be finished with the ✕ on its card. It takes no more pictures, and its darks are still taken. If a change cannot reach the telescope, the session says so and goes on with the old plan.
+**Pause, skip or end.** Use Pause, Next target, Stop and Park in the title bar ([Buttons](#buttons)). After Stop, the telescope keeps following the sky. Click Park when you want it at rest. While calibration frames of tonight are missing, the question after Stop also offers Stop and Take Calibration: the telescope parks and waits for you to take them, as in the next step. A target that has pictures can be finished with the ✕ on its card. It takes no more pictures, and its calibration frames are still taken. If a change cannot reach the telescope, the session says so and goes on with the old plan.
 
 **Check the frames.** Last Image shows the newest frame of tonight, and nothing before the first one. Image Quality judges it, and a value in yellow is off. A card also counts frames with a problem and names it, such as 2 clouded, 1 stretched. Click the count to open the pictures, with those first. Until a stack judges a picture, its Status column says Clouded, Stretched, Out of focus or Drifting.
 
@@ -92,20 +92,39 @@ A session never asks you to turn the camera. Astrometrics turns off the Ekos set
 
 The forecast comes from [Open-Meteo](https://open-meteo.com/), under the CC BY 4.0 license. Astrometrics sends it the latitude and longitude of your observatory, rounded to about 1 km, and nothing about you or your plan.
 
-## 5. Take the darks
+## 5. Take the calibration frames
 
-You can plan darks in two ways. Tick Add missing darks on a target (step 2), or click Add Darks in the title bar of the Observation Schedule. Add Darks needs no target: type the exposure length and the count, then click Add. The app uses the gain and offset, two camera settings, of your newest frames. A night may hold darks and no target at all.
+For darks on one target, tick Add missing darks (step 2). For darks, flats or bias frames with or without a target, click Add Calibration in the title bar of the Observation Schedule. Pick the Type, fill in what it asks and click Add:
 
-The Darks card lists the darks of the night, with equal ones counted once. Click a line to change or remove it. A Start takes only the darks that the library does not have yet. Darks from Add Darks that are still missing when the night is over, at noon, move to the next night by themselves, until all are taken or you remove them.
+| Type | What you fill in |
+| --- | --- |
+| Darks | The exposure length and the count |
+| Flats | The filter and the count. The exposure is found automatically |
+| Bias | The count. The camera's shortest exposure is used |
 
-Darks are taken last, once for all targets. With no target, Start goes straight to them. The telescope parks, and the Darks card reads Cover the telescope, then press Resume.
+The app uses the gain and offset, two camera settings, of your newest frames. A night may hold calibration frames and no target at all.
 
-1. Cover the telescope, so that no light reaches the camera.
+The Calibration card lists them, one line each, such as 30 × L Flat, 20 × 300 s Dark and 30 × Bias. Equal ones are counted once. Click a line to change or remove it. A Start takes only the frames that the library does not have yet.
+
+Darks and bias frames that are still missing when the night is over, at noon, move to the next night by themselves, until all are taken or you remove them. Flats do not move: the camera may be turned, or dust may move, before the next night. Their night then reads Incomplete.
+
+Calibration frames are taken last, once for all targets. With no target, Start goes straight to them. The telescope parks. The flats come first, then the darks and bias frames. A part with nothing to take is left out.
+
+**Flats.** The card reads Put the light on the telescope, then press Resume.
+
+1. Put an evenly lit panel or tablet on the front of the telescope, at a steady brightness. Leave the focus as it is.
 2. Click Resume.
 
-If you added a target while the darks waited, the session stays paused after them, as long as that target can still be taken. The Darks card then reads Uncover the telescope, then press Resume. Nothing is taken until you click Resume. After dawn the session ends instead, and the target stays planned.
+Ekos takes test frames until one is about half as bright as the camera can record, and saves flats at that exposure. It may first show its own question on the telescope computer, which goes on by itself after a minute. If no exposure fits, the card reads Too bright. Dim the light, then press Resume, or Too dim. Brighten the light, then press Resume. Change the light and click Resume.
 
-The session waits for you, also into the next day. If the first dark is too bright, the app stops and says that the telescope is not covered. To end the night without the darks, click Stop. They stay in the plan, and you can start them later, also by day.
+**Darks and bias frames.** The card reads Cover the telescope, then press Resume.
+
+1. Take the light away and cover the telescope, so that no light reaches the camera.
+2. Click Resume.
+
+If you added a target while the calibration frames waited, the session stays paused after them, as long as that target can still be taken. The card then reads Uncover the telescope, then press Resume. Nothing is taken until you click Resume. After dawn the session ends instead, and the target stays planned.
+
+The session waits for you, also into the next day. If the first dark or bias frame is too bright, the app stops and says that the telescope is not covered. To end the night without them, click Stop. They stay in the plan, and you can start them later, also by day.
 
 The end of a session does not disconnect your equipment or close Ekos, the program on the telescope computer that runs the night. For this, Astrometrics turns off the Ekos setting that stops Ekos after its closing tasks. The camera may stay cooled until you turn its cooler off.
 
@@ -135,8 +154,8 @@ A card shows one chip at a time, the most important one. A row in the list can s
 | Too low, No filter, No position | The target could not be taken: it stays too low, the filter wheel lacks its filter, or its place in the sky is not known |
 | Skipped | You left the target with Next target. Start does not take it again tonight |
 | Not downloaded | The frames are taken, but some are still on the telescope computer |
-| Incomplete, Done | Frames are missing, or all are there. An entry with only darks is Done when the library has them all |
-| Not taken | On the Darks card: the night ended without the darks |
+| Incomplete, Done | Frames are missing, or all are there. An entry with only calibration frames is Done when the library has them all |
+| Not taken | On the Calibration card: the night ended without the calibration frames |
 
 ## Buttons
 
@@ -146,11 +165,11 @@ A card shows one chip at a time, the most important one. A row in the list can s
 | Pause | Holds the session after the current frame. It works only while frames are taken |
 | Next target | Ends the current target for tonight, after you confirm. After the last target, the telescope parks |
 | Stop | Ends the session and the current frame at once, after you confirm. The telescope keeps following the sky. Frames not yet taken stay planned |
-| Stop and Take Darks | In the question after Stop, while darks are missing. Parks the telescope and holds the darks for you |
+| Stop and Take Calibration | In the question after Stop, while calibration frames are missing. Parks the telescope and holds them for you |
 | Park | Ends the session and parks the telescope, its rest position, without asking. If parking is not safe, the telescope stops where it is |
-| Add Darks | Plans dark frames for tonight, with or without a target |
+| Add Calibration | Plans dark, flat or bias frames for tonight, with or without a target |
 | ✕ on a card | Moves a target without pictures back to Observations, after you confirm. Finishes a target that has pictures, and asks first only while it is being taken. During a session, only that target can be finished |
-| ✕ on the Darks card | Takes all dark frames out of tonight, after you confirm |
+| ✕ on the Calibration card | Takes all calibration frames out of tonight, after you confirm |
 | ✕ on a row | Deletes your plan, after you confirm. On a suggestion, it hides the suggestion until the stack of the target changes |
 | Test Image | Takes one frame of the selected target with the values in the Image Planner |
 
@@ -183,7 +202,7 @@ Keep to a few lengths. A dark frame fits only frames of the same length, so your
 - Add targets to the Observation Schedule, set their exposures, then check the times and the chips.
 - A red Interrupts chip is solved on the Start line of the Image Planner.
 - The telescope computer works through the schedule, with KStars open, even if the connection drops.
-- Darks are taken last, with the telescope covered.
+- Calibration frames are taken last: flats with a light on the telescope, then darks and bias frames with it covered.
 
 ## Sections
 

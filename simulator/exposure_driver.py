@@ -82,6 +82,7 @@ from simulator.guide_log_replay import ReplayItem, load_replay_items, render_lin
 from simulator.motor_controller import read_hidden_steps
 from simulator.mount_driver import POLLING_MS, REAL_MOUNT, connection_settings, hidden_steps_file
 from simulator.mount_pointing import SMALLEST_STEP_COUNT, MountPointing
+from simulator.recorded_telescope import PANEL_EXPOSURE_S, PANEL_FILTER_SHARE, PANEL_LEVEL_ADU
 from simulator.trouble import Trouble
 
 #: The devices of the INDI simulators besides the mount.
@@ -91,6 +92,17 @@ GUIDE_CAMERA = "Guide Simulator"
 FOCUSER = "Focuser Simulator"
 #: The camera simulator's property that holds the seeing and the best focus.
 FOCUS_SIMULATION_PROPERTY = "SIM_FOCUSING"
+#: The camera simulator's switch that is on while it takes a flat.
+FLAT_SWITCH = f"{CAMERA}.CCD_FRAME_TYPE.FRAME_FLAT"
+#: The camera simulator's brightness numbers: its sky glow, and the
+#: magnitudes that set how bright a given glow is drawn.
+SKY_NUMBERS = tuple(
+    f"{CAMERA}.SIMULATOR_SETTINGS.{name}"
+    for name in ("SIM_SKYGLOW", "SIM_LIMITINGMAG", "SIM_SATURATION", "SIM_MAXVAL")
+)
+#: The share of a flat's center level that its mean over the frame is, with the
+#: camera simulator's vignetting.
+FLAT_MEAN_SHARE = 0.8
 #: INDI's telescope simulator, the mount when the real one's driver
 #: (`simulator.mount_driver`) is not used.
 MOUNT = "Telescope Simulator"
@@ -375,6 +387,35 @@ def stamp_offset(source: Path, destination: Path, offset: float | None, mark_syn
 READY_FILE_NAME = "driver_ready"
 
 
+def panel_sky_glow(
+    filter_name: str | None, limiting_mag: float, saturation_mag: float, maximum_adu: float
+) -> float:
+    """Give the sky glow number that draws a flat of the real panel.
+
+    The camera simulator draws ``maximum ** ((z - g / 10) / (z - s))`` ADU a
+    second for a flat at the center, with ``z`` its limiting magnitude, ``s``
+    its saturation magnitude and ``g`` this number (``CCDSim::flux``).
+
+    Parameters
+    ----------
+    filter_name : `str` or `None`
+        The filter in the wheel. One that is not known lets all light through.
+    limiting_mag, saturation_mag : `float`
+        The camera simulator's two magnitudes.
+    maximum_adu : `float`
+        The level that its pixels stop at.
+
+    Returns
+    -------
+    glow : `float`
+        The value for ``SIM_SKYGLOW``.
+    """
+    share = PANEL_FILTER_SHARE.get(filter_name or "", 1.0)
+    rate = PANEL_LEVEL_ADU * share / (PANEL_EXPOSURE_S * FLAT_MEAN_SHARE)
+    magnitude = limiting_mag - (limiting_mag - saturation_mag) * math.log(rate) / math.log(maximum_adu)
+    return round(max(10.0 * magnitude, 0.0), 1)
+
+
 class ExposureDriver:
     """Drives the INDI simulators and the guide log writer.
 
@@ -508,6 +549,8 @@ class ExposureDriver:
             self.go_to_scatter = GotoScatter(go_to_scatter, self._get, self._set)
         self._resolved_position: tuple[float, float] | None = None
         self._lookup_failure_reported = False
+        # The sky glow to put back once the flats are done.
+        self._sky_glow: float | None = None
         self.cooling_seconds: float | None = None
         self.stop_event = threading.Event()
         self.pictures_directory = standin / "Pictures" / target / "Light"
@@ -1082,6 +1125,30 @@ class ExposureDriver:
                 continue
             self.file_frame(new_name, started)
 
+    def light_panel(self) -> None:
+        """Light the flat panel while the camera takes flats, and only then.
+
+        The camera simulator draws a flat from a tenth of its sky glow number,
+        a magnitude, without regard to the filter (``ccd_simulator.cpp``,
+        ``DrawCcdFrame``), and far brighter than any panel. So while the frame
+        type is flat, the glow is set to what gives the level of the real
+        flats through the wheel's filter, and it is put back after.
+        """
+        if self._get(FLAT_SWITCH) != "On":
+            if self._sky_glow is not None and self._set(f"{SKY_NUMBERS[0]}={self._sky_glow}"):
+                self._sky_glow = None
+            return
+        values = self._get_all(list(SKY_NUMBERS))
+        try:
+            glow, limiting, saturation, maximum = (float(values[name]) for name in SKY_NUMBERS)
+        except KeyError, ValueError:
+            return
+        wanted = panel_sky_glow(self.current_filter_name(), limiting, saturation, maximum)
+        if abs(glow - wanted) > 0.1:
+            if self._sky_glow is None:
+                self._sky_glow = glow
+            self._set(f"{SKY_NUMBERS[0]}={wanted:.1f}")
+
     def watch_for_frames(self) -> None:
         """File the frames the app takes, until stopped (``app`` mode).
 
@@ -1094,6 +1161,7 @@ class ExposureDriver:
         """
         last_follow = time.monotonic()
         while not self.stop_event.is_set():
+            self.light_panel()
             names = sorted(self._fits_files())
             if names:
                 self.follow_mount()

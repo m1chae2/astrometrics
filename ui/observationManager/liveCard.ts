@@ -4,7 +4,7 @@
  * than once, so the observation is asked for first and the target's name only when nothing else says.
  */
 import type { NightEvent, Observation } from '../common/types/backendTypes';
-import { isDarksOnly, pictureCounts } from './observationModel';
+import { isCalibrationOnly, pictureCounts } from './observationModel';
 
 /** Says whether an observation still has pictures to take. */
 function hasFramesLeft(observation: Observation): boolean {
@@ -27,7 +27,7 @@ export function liveCardId(
 ): string | undefined {
     /** The first of these with frames left, else the first. */
     const current = (found: Observation[]) => (found.find(hasFramesLeft) ?? found[0])?.id;
-    const cards = observations.filter((item) => !isDarksOnly(item));
+    const cards = observations.filter((item) => !isCalibrationOnly(item));
     const running = cards.filter((item) => item.status === 'running');
     if (running.length > 0) return current(running);
     const event = events?.find((item) => item.state === 'running' && item.observation_id

@@ -25,7 +25,6 @@ import math
 import sqlite3
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import PurePosixPath
@@ -111,7 +110,7 @@ from wayfindinglib.observation.execution.night_state import (
 from wayfindinglib.observation.planning.target_rise import first_time_within, lowest_altitude_deg
 from wayfindinglib.observatory.control import hardware_operations, observing_run, remote_sync
 from wayfindinglib.observatory.performance.nights import performance_records
-from wayfindinglib.shared.calibration_matching import same_dark
+from wayfindinglib.shared.calibration_matching import merge_calibration
 from wayfindinglib.shared.frame_sharing import TargetFrameReader
 from wayfindinglib.shared.observation_reading import camera_history, current_night
 from wayfindinglib.shared.sun_check import Visit, body_direction, targets_near_sun
@@ -306,7 +305,7 @@ def _refocus_degc(limits: dict[str, float], filters: set[FilterType]) -> float:
 
 def _targets(
     context: ControlContext, state: Any
-) -> tuple[list[plan_files.PlanTarget], list[str], dict[str, str], list[dark_files.DarkRow]]:
+) -> tuple[list[plan_files.PlanTarget], list[str], dict[str, str], list[ExposureRequest]]:
     """Turn what is missing of a plan into the targets to send.
 
     Observations of one target that follow each other become one job; with
@@ -324,8 +323,8 @@ def _targets(
         The observations they hold.
     left_out : `dict` [`str`, `str`]
         By target id, why it was not sent, as the end of a sentence.
-    darks : `list` [`DarkRow`]
-        The dark frames of the plan still to take: those of the observations
+    darks : `list` [`ExposureRequest`]
+        The dark, flat and bias rows still to take: those of the observations
         and the night's own, equal ones once.
     """
     # Each block: target id, its rows, the earliest start asked for and the
@@ -340,23 +339,21 @@ def _targets(
     unusable: dict[str, str] = {}
     wheel: list[str] | None = None
     now = datetime.now(UTC)
-    darks: list[dark_files.DarkRow] = []
+    darks: list[ExposureRequest] = []
     library = TargetFrameReader(context.astrometrics)
     night = current_night(now)
     for entry in state.queue:
         for request in entry.exposure_requests:
-            if request.frame_type != "DARK":
+            if request.frame_type == "LIGHT":
                 continue
             record = records.get(entry.id)
             count = request.count
-            # A plan of a night already has the library's darks taken off.
+            # A plan of a night already has the library's frames taken off.
             if record is None or record.night is None:
-                count = min(count, count - library.darks_taken(night, request))
+                configuration_id = None if record is None else record.configuration_id
+                count = min(count, count - library.calibration_taken(night, request, configuration_id))
             if count > 0:
-                row = dark_files.DarkRow(
-                    request.exposure_s, count, request.gain, request.offset, request.binning or 1
-                )
-                darks.append(row)
+                darks.append(request.model_copy(update={"count": count}))
         lights = [request for request in entry.exposure_requests if request.frame_type == "LIGHT"]
         if not lights:
             continue
@@ -460,43 +457,7 @@ def _targets(
                 refocus_degc=_refocus_degc(refocus, kinds[target_id]),
             )
         )
-    return targets, observation_ids, left_out, _with_own_darks(dark_files.merge_darks(darks), state.darks)
-
-
-def _with_own_darks(
-    rows: list[dark_files.DarkRow], own: Sequence[ExposureRequest]
-) -> list[dark_files.DarkRow]:
-    """Add the night's own darks to those of its observations.
-
-    Parameters
-    ----------
-    rows : `list` [`DarkRow`]
-        The darks of the observations, equal ones once.
-    own : `~collections.abc.Sequence` [`ExposureRequest`]
-        The night's own darks still to take.
-
-    Returns
-    -------
-    rows : `list` [`DarkRow`]
-        Each dark once, with the largest count asked for.
-    """
-    merged = list(rows)
-    for request in own:
-        row = dark_files.DarkRow(
-            request.exposure_s, request.count, request.gain, request.offset, request.binning or 1
-        )
-        place = next((index for index, other in enumerate(merged) if same_dark(other, row)), None)
-        if place is None:
-            merged.append(row)
-            continue
-        other = merged[place]
-        merged[place] = replace(
-            other,
-            count=max(other.count, row.count),
-            gain=row.gain if other.gain is None else other.gain,
-            offset=row.offset if other.offset is None else other.offset,
-        )
-    return merged
+    return targets, observation_ids, left_out, merge_calibration([*darks, *state.darks])
 
 
 def _position(context: ControlContext, target_id: str) -> Any:
@@ -722,9 +683,9 @@ def _take_back(context: ControlContext, transport: DBusTransport) -> None:
 
 
 def _fetch_darks(context: ControlContext) -> None:
-    """Copy the darks on the telescope computer before they are counted.
+    """Copy the calibration frames on the telescope computer before a count.
 
-    A dark counts once it is in the library. The app may not have followed
+    A frame counts once it is in the library. The app may not have followed
     the night that took them, and would then ask for the same ones again.
 
     Parameters
@@ -735,24 +696,24 @@ def _fetch_darks(context: ControlContext) -> None:
     night = current_night(datetime.now(UTC))
     records = context.butler.read_plan()
     schedule = records.schedule_for_night(night)
-    has_darks = bool(schedule is not None and schedule.calibration) or any(
-        row.frame_type == "DARK"
+    rows = [] if schedule is None else list(schedule.calibration)
+    rows += [
+        row
         for observation in records.observations.values()
         if observation.night == night and observation.state == "planned"
         for row in observation.plan.exposures
-    )
-    if not has_darks:
-        return
-    try:
-        remote_sync.download_frames(context, kind="dark")
-    except (AstrometricsError, OSError) as error:
-        logger.warning("The darks on the telescope could not be copied first: %s", error)
+    ]
+    for kind in sorted({str(row.frame_type.value).lower() for row in rows if row.frame_type != "LIGHT"}):
+        try:
+            remote_sync.download_frames(context, kind=kind)
+        except (AstrometricsError, OSError) as error:
+            logger.warning("The %s frames on the telescope could not be copied first: %s", kind, error)
 
 
 def _closing_files(
     context: ControlContext,
     transport: DBusTransport,
-    darks: Sequence[dark_files.DarkRow],
+    darks: Sequence[ExposureRequest],
     send_id: str,
     pictures: str,
     frame_size_px: tuple[int, int],
@@ -775,7 +736,7 @@ def _closing_files(
     if darks:
         yours = _your_shutdown(transport, folder)
         files = dark_files.write_darks(
-            darks,
+            night_darks.calibration_rows(context, darks),
             folder=folder,
             send_id=send_id,
             pictures_path=pictures,
@@ -844,7 +805,7 @@ def start(
     transport: DBusTransport,
     plan_id: str,
     targets: Sequence[plan_files.PlanTarget],
-    darks: Sequence[dark_files.DarkRow] = (),
+    darks: Sequence[ExposureRequest] = (),
     stops: int | None = None,
     dawn_in_s: float | None = None,
 ) -> None:
@@ -865,8 +826,8 @@ def start(
         The schedule or observation the targets come from.
     targets : `~collections.abc.Sequence` [`PlanTarget`]
         What to take.
-    darks : `~collections.abc.Sequence` [`DarkRow`], optional
-        The darks to take after the last target.
+    darks : `~collections.abc.Sequence` [`ExposureRequest`], optional
+        The darks, flats and biases to take after the last target.
     stops : `int`, optional
         The count of stops when Start was pressed; the present one if not
         given.
@@ -932,8 +893,7 @@ def start(
     context.park_watch.forget()
     context.night_session.replaced_jobs.clear()
     context.night_session.sent_plan = _plan_mark(context, plan_id)
-    context.night_session.darks_rejected.clear()
-    context.night_session.darks_message = None
+    _forget_calibration(context)
     context.night_session.shutdown_checked = not darks
     context.night_session.closing_failure = None
     context.night_session.unattended_since = None
@@ -1283,9 +1243,9 @@ def _park_for_darks(context: ControlContext, transport: DBusTransport) -> None:
                 break
             time.sleep(_WAIT_SECONDS)
         else:
-            raise HardwareError("The mount did not park, so no darks were started.")
+            raise HardwareError("The mount did not park, so no calibration frames were started.")
     if _stands_elsewhere(context):
-        raise HardwareError("The mount did not park, so no darks were started.")
+        raise HardwareError("The mount did not park, so no calibration frames were started.")
 
 
 def _stands_elsewhere(context: ControlContext) -> bool:
@@ -1301,6 +1261,15 @@ def _stands_elsewhere(context: ControlContext) -> bool:
     except (AstrometricsError, OSError, RuntimeError, AttributeError) as error:
         logger.debug("Where the parked mount stands could not be read: %s", error)
         return False
+
+
+def _forget_calibration(context: ControlContext) -> None:
+    """Forget what was seen of earlier calibration frames."""
+    memory = context.night_session
+    memory.darks_rejected.clear()
+    memory.darks_message = None
+    memory.darks_started_at = memory.flats_progress_at = None
+    memory.calibration_part, memory.flats_log_mark, memory.flats_saved = "", "", 0
 
 
 def _hold_here(
@@ -1319,7 +1288,7 @@ def _hold_here(
     folder = night_darks.darks_folder(context)
     names = (dark_files.WAITING_NAME, dark_files.HOLDING_NAME, dark_files.HERE_NAME)
     transport.write_files({f"{folder}/{name}": send_id for name in names})
-    context.night_session.darks_message = None
+    _forget_calibration(context)
     context.night_session.active = True
     context.night_session.holds_darks = True
 
@@ -1329,11 +1298,11 @@ def _start_darks_only(
     transport: DBusTransport,
     night: NightReading,
     plan_id: str,
-    darks: Sequence[dark_files.DarkRow],
+    darks: Sequence[ExposureRequest],
     temperature_c: float | None,
     stops: int,
 ) -> None:
-    """Hold a night of darks alone: no slew, the mount parked.
+    """Hold a night of calibration alone: no slew, the mount parked.
 
     Raises
     ------
@@ -1347,7 +1316,7 @@ def _start_darks_only(
         raise ConflictError("The telescope is already running a night. Stop it first.")
     camera = context.active_camera()
     if camera is None:
-        raise InvalidArgumentError("Choose a camera before starting the darks.")
+        raise InvalidArgumentError("Choose a camera before taking calibration frames.")
     context.night_session.darks_starting = True
     try:
         may_go()
@@ -1355,14 +1324,13 @@ def _start_darks_only(
         may_go()
         send_id = f"{datetime.now(UTC):%Y%m%dT%H%M%S}_{_plan_key(plan_id)}"
         files = dark_files.write_darks(
-            darks,
+            night_darks.calibration_rows(context, darks),
             folder=night_darks.darks_folder(context),
             send_id=send_id,
             pictures_path=context.config.get_remote_pictures_path().rstrip("/"),
             frame_size_px=(camera.sensor_width_px, camera.sensor_height_px),
             temperature_c=temperature_c,
         )
-        context.night_session.darks_rejected.clear()
         transport.write_files(files)
         _hold_here(context, transport, send_id, may_go=may_go)
         may_go()
@@ -1395,34 +1363,63 @@ def _your_shutdown(transport: DBusTransport, folder: str) -> dict[str, Any]:
     return {"queue": queue, "enabled": enabled, "replaced": False}
 
 
-def _start_darks(context: ControlContext, transport: DBusTransport, night: NightReading) -> None:
-    """Take the darks that wait, or go on with them after a pause.
+def _start_darks(
+    context: ControlContext, transport: DBusTransport, night: NightReading, held: night_darks.HeldDarks
+) -> None:
+    """Take the calibration frames that wait, or go on after a pause.
 
-    The capture tool is used on its own: the mount stays parked, and nothing
-    is guided or aligned.
+    The flats come first. Their list is written again with the frames still
+    missing, so that a filter that is done is not taken again. The darks and
+    biases follow once every flat is saved. The capture tool is used on its
+    own: the mount stays parked, and nothing is guided or aligned.
 
     Raises
     ------
     HardwareError
-        If the capture tool does not take the darks.
+        If the capture tool does not take them.
+    InvalidArgumentError
+        With flats to take and no camera.
     """
-    if night.capture_status != CAPTURE_PAUSED and darks_are_running(transport):
-        return
     memory = context.night_session
+    flats = night_darks.missing_flats(transport, held)
+    if not flats and all(row.frame_type == "FLAT" for row in held.rows):
+        return
+    part = "flats" if flats else "covered"
+    # The list of the flats may still be ending when the covered part starts.
+    is_ending = part == "covered" and memory.calibration_part == "flats"
+    if night.capture_status != CAPTURE_PAUSED and darks_are_running(transport) and not is_ending:
+        return
     memory.darks_judged, memory.darks_message = False, None
-    memory.darks_started_at = time.monotonic()
+    memory.darks_started_at = memory.flats_progress_at = time.monotonic()
     if night.capture_status == CAPTURE_PAUSED:
         _send(transport, [ask(CAPTURE, "toggleSequence")])
         return
-    ekos_shutter.say_covered(context, transport)
-    sequence = f"{night_darks.darks_folder(context)}/{dark_files.SEQUENCE_NAME}"
+    folder = night_darks.darks_folder(context)
+    if flats:
+        sequence = f"{folder}/{dark_files.FLAT_SEQUENCE_NAME}"
+        camera = context.active_camera()
+        if camera is None:
+            raise InvalidArgumentError("Choose a camera before taking calibration frames.")
+        text = dark_files.flat_sequence(
+            flats,
+            send_id=held.send_id,
+            pictures_path=context.config.get_remote_pictures_path().rstrip("/"),
+            frame_size_px=(camera.sensor_width_px, camera.sensor_height_px),
+        )
+        transport.write_files({sequence: text})
+        lines = transport.run([read_property(CAPTURE, "logText")])[0].value
+        memory.flats_log_mark = str(lines[0]) if isinstance(lines, list) and lines else ""
+    else:
+        ekos_shutter.say_covered(context, transport)
+        sequence = f"{folder}/{dark_files.SEQUENCE_NAME}"
     _send(transport, [ask(CAPTURE, "clearSequenceQueue")])
     loaded = _send(
         transport,
-        [ask(CAPTURE, "loadSequenceQueue", "ssbs", sequence, "", "true", night_darks.DARKS)],
+        [ask(CAPTURE, "loadSequenceQueue", "ssbs", sequence, "", "true", night_darks.CALIBRATION)],
     )[0]
     if loaded.value is not True:
-        raise HardwareError("The telescope could not read the list of darks.")
+        raise HardwareError("The telescope could not read the list of calibration frames.")
+    memory.calibration_part = part
     _send(transport, [ask(CAPTURE, "start", "s", "")])
 
 
@@ -1566,10 +1563,7 @@ def send_change(
         return
     pictures = context.config.get_remote_pictures_path().rstrip("/")
     frame_size_px = (camera.sensor_width_px, camera.sensor_height_px)
-    darks = dark_files.merge_darks([
-        dark_files.DarkRow(row.exposure_s, row.count, row.gain, row.offset, row.binning or 1)
-        for row in run.dark_requests()
-    ])
+    darks = merge_calibration(run.dark_requests())
     dark, after_night, enabled, _yours = _closing_files(
         context, transport, darks, send_id, pictures, frame_size_px
     )
@@ -1789,7 +1783,7 @@ def _go_on(
             # The telescope is covered now. A target added meanwhile is taken
             # after the darks, once you have uncovered it and pressed Resume.
             context.night_session.darks_more_until = _new_work_until(context, transport, night, plan, held)
-            _start_darks(context, transport, night)
+            _start_darks(context, transport, night, held)
         _go_no_further(context, stops)
     except _StoppedError, AstrometricsError, OSError, ValueError:
         # A step that fails after a Stop failed because of it.
@@ -1890,7 +1884,9 @@ def _put_on_tonight(
         if context.observer_location() is None:
             require_observer_location(context.config)
         takes_light = any(row.frame_type == "LIGHT" for row in observation.plan.exposures)
-        length_s = sum(row.count * row.exposure_s for row in observation.plan.exposures)
+        length_s = sum(
+            row.count * row.exposure_s for row in observation.plan.exposures if row.frame_type == "LIGHT"
+        )
         near_sun = (
             []
             if solar_filter_attached or not takes_light
@@ -2128,10 +2124,7 @@ def take_darks(context: ControlContext, plan: ObservationSchedule) -> Observatio
     _fetch_darks(context)
     run = schedule_run.ScheduleRun(context.butler, context.astrometrics, plan, context.observer_location())
     run.check()
-    darks = dark_files.merge_darks([
-        dark_files.DarkRow(row.exposure_s, row.count, row.gain, row.offset, row.binning or 1)
-        for row in run.dark_requests()
-    ])
+    darks = merge_calibration(run.dark_requests())
     subject = f"Night of {plan.night}"
     with registered_job(job_type=schedule_run.JOB_TYPE, target_id=subject) as job:
         reason, outcome = ACCEPTED, "ran"
@@ -2391,7 +2384,9 @@ def _darks_after_skip(context: ControlContext, transport: DBusTransport, send_id
             return
         logger.warning("The night could not go on to its darks: %s", error)
         stop_night(context, park=True)
-        raise HardwareError("The darks could not be held, so the night was ended and parked.") from error
+        raise HardwareError(
+            "The calibration frames could not be held, so the night was ended and parked."
+        ) from error
     finally:
         context.night_session.ending = False
 

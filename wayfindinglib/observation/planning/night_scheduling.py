@@ -135,16 +135,16 @@ def _lights_s(observation: Observation) -> float:
     return sum(left.time_s for row, left in rows if row.frame_type == FrameType.LIGHT)
 
 
-def _is_darks_only(observation: Observation) -> bool:
-    """Say whether an observation plans dark frames and nothing else.
+def _is_calibration_only(observation: Observation) -> bool:
+    """Say whether an observation plans calibration frames and nothing else.
 
     Returns
     -------
-    is_darks_only : `bool`
+    is_calibration_only : `bool`
         `False` for a plan with no rows.
     """
     rows = observation.plan.exposures
-    return bool(rows) and all(row.frame_type == FrameType.DARK for row in rows)
+    return bool(rows) and all(row.frame_type != FrameType.LIGHT for row in rows)
 
 
 def _candidates(
@@ -298,7 +298,7 @@ def arrange(
         wanted = schedule.night
     dark = _night_of(context, wanted)
     # A night that holds only darks is filled like an empty one.
-    if schedule is not None and not all(map(_is_darks_only, schedule.observations)):
+    if schedule is not None and not all(map(_is_calibration_only, schedule.observations)):
         members = list(schedule.observations)
         done = [item for item in members if _lights_s(item) <= 0]
         left = [item for item in members if _lights_s(item) > 0]

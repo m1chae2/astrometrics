@@ -42,6 +42,9 @@ _STEP_LABELS = {
 }
 
 
+CALIBRATION_NAME = "Calibration"
+"""The name the session gives the calibration frames in place of a target."""
+
 PICTURE_HOLD_ARCSEC = 5.0
 """How far off the guide star may be before Ekos holds the pictures: Ekos'
 own setting ("Abort if Guiding Deviation"), as it stood on 2026-12-29."""
@@ -67,7 +70,8 @@ class SessionActions(BaseModel):
     stop: bool = False
     park: bool = False
     take_darks: bool = False
-    """The second choice of Stop: stop and take the night's missing darks."""
+    """The second choice of Stop: stop and take the night's missing calibration
+    frames."""
 
 
 PLAN_LOCKED_MESSAGE = "A session is running or paused, so tonight's plan cannot change."
@@ -196,7 +200,8 @@ def session_actions(
     can_pause : `bool`, optional
         Whether what is being done now can be paused.
     has_darks : `bool`, optional
-        Whether darks of tonight are still missing and not being taken.
+        Whether calibration frames of tonight are still missing and not being
+        taken.
 
     Returns
     -------

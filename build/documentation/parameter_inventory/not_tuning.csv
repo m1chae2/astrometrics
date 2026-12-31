@@ -645,6 +645,9 @@ astrometricslib/visualization/layers/dispersion_overlay.py,DispersionOverlay.ren
 astrometricslib/visualization/layers/image_overlay.py,ImageOverlay.render.percentile,Display stretch percentile; not used in results
 astrometricslib/visualization/layers/star_overlay.py,StarOverlay.render.active_index,Index of the highlighted star; 0 means the first
 astrometricslib/visualization/sky_placement.py,GRID_POINTS_PER_SIDE,Grid points for drawing a stack picture on a sky chart; display only
+wayfindinglib/drivers/ekos/dark_files.py,BIAS_EXPOSURE_S,"The shortest exposure of the camera, a fact of the sensor"
+wayfindinglib/drivers/ekos/dark_files.py,_FLAT_TOLERANCE_ADU,"The default of the KStars option that decides; Ekos ignores the value of the file"
+wayfindinglib/drivers/ekos/dark_files.py,_PREACTION_NONE,Numeric code of an Ekos file value
 wayfindinglib/observation/execution/ekos_guide.py,_CONNECTED,"a number of Ekos, fixed by KStars"
 wayfindinglib/observation/execution/ekos_guide.py,_ABORTED,"a number of Ekos, fixed by KStars"
 wayfindinglib/observation/execution/ekos_guide.py,_DISCONNECTED,"a number of Ekos, fixed by KStars"
@@ -653,6 +656,8 @@ wayfindinglib/observation/execution/ekos_guide.py,_POLL_SECONDS,time between two
 wayfindinglib/observation/execution/ekos_guide.py,_BEGIN_SECONDS,how long to wait for an answer; affects only failure handling
 wayfindinglib/observation/execution/ekos_guide.py,_GUIDING_SECONDS,how long to wait for an answer; affects only failure handling
 wayfindinglib/observation/execution/guider_equipment.py,CONNECT_WAIT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/observation/execution/night_darks.py,_FLAT_PATIENCE_SECONDS,Time until the person is told that the light does not fit; changes no frame
+wayfindinglib/observation/execution/night_darks.py,_FULL_SCALE_ADU,"Full scale of 16 bits, used without a camera profile"
 wayfindinglib/observation/planning/night_window.py,SUNSET_ALTITUDE_DEG,"the definition of sunrise and sunset, a physical angle"
 wayfindinglib/observation/planning/start_time.py,SET_START_RESERVE_S,Small reserve before a set start; design choice
 wayfindinglib/shared/calibration_matching.py,_UNKNOWN_FLAT_EXPOSURE_S,"Placeholder in a suggested row, which the user sets"

@@ -100,7 +100,7 @@ class ScheduleEvent(BaseModel):
     """One thing the night holds, in running order."""
 
     kind: Literal["setup", "target", "gap", "dark", "darks"] = Field(
-        description="``dark`` is full darkness with nothing planned, ``darks`` the dark frames."
+        description="``dark`` is full darkness with nothing planned, ``darks`` the calibration frames."
     )
     state: Literal["done", "running", "next"] = Field(description="Whether it is over, on or to come.")
     start_at: datetime | None = None
@@ -123,13 +123,14 @@ class ObservationSchedule(BaseModel):
     observations: list[Observation] = Field(default_factory=list)
     calibration: list[ExposureRequest] = Field(
         default_factory=list,
-        description="The night's own calibration frames, which belong to no target: today only dark frames. "
-        "They are taken after the targets, together with the dark rows of the observations, equal ones once.",
+        description="The night's own calibration frames, which belong to no target: dark, flat and bias "
+        "rows. They are taken after the targets, together with those of the observations, equal ones once: "
+        "flats first, then darks and biases.",
     )
     calibration_taken: list[int] | None = Field(
         default=None,
-        description="Of each row of `calibration`, in order, the frames taken: for a dark row, "
-        "the library's dark frames of the night at its settings, at most its count. Worked out when "
+        description="Of each row of `calibration`, in order, the frames taken: the library's frames of "
+        "the night at its settings, at most its count. Worked out when "
         "the schedule is read and not stored, so `update` does not take it. `None` in a list of "
         "schedules.",
     )

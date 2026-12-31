@@ -7,7 +7,8 @@ not. The test is skipped where the Flatpak is not installed, as on GitHub.
 
 The night at the end uses the app's own files for the darks
 (`wayfindinglib.drivers.ekos.dark_files`): their script must hold the night
-open and let it go, inside KStars's sandbox.
+open and let it go, inside KStars's sandbox. The long test of the flats takes
+the app's own lists with the capture tool, against the simulated panel.
 """
 
 import json
@@ -17,19 +18,24 @@ import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import psutil
 import pytest
+from astropy.io import fits
 
 from simulator import ekos_options, kstars_launch, telescope_ssh
 from simulator.observatory import SimulatedObservatory, SimulationKind, choose_free_port, unavailable_reason
 from simulator.test.telescope_support import private_bus
 from wayfindinglib.drivers.ekos import dark_files, plan_files
 from wayfindinglib.drivers.ekos.dbus_client import Call, SshTransport
+from wayfindinglib.observation.execution import ekos_shutter, night_darks
 
 EKOS = ("/KStars/Ekos", "org.kde.kstars.Ekos")
 SCHEDULER = ("/KStars/Ekos/Scheduler", "org.kde.kstars.Ekos.Scheduler")
+CAPTURE = ("/KStars/Ekos/Capture", "org.kde.kstars.Ekos.Capture")
 
 
 class Login:
@@ -126,7 +132,7 @@ def write_night(observatory: SimulatedObservatory, send_id: str) -> tuple[str, P
     folder = pictures / ".astrometrics-plans" / "darks"
     folder.mkdir(parents=True, exist_ok=True)
     files = dark_files.write_darks(
-        [dark_files.DarkRow(exposure_s=1.0, count=1)],
+        [dark_files.CalibrationRow(exposure_s=1.0, count=1)],
         folder=str(folder),
         send_id=send_id,
         pictures_path=str(pictures),
@@ -334,3 +340,137 @@ def test_a_broken_off_target_is_finished_by_its_copy(observatory: SimulatedObser
     # The first was broken off and finished later; nothing broke the fixed one.
     assert first[0] < fixed[0] and first[-1] > fixed[-1]
     assert not [moment for moment in (*first, *third) if fixed[0] < moment < fixed[-1]]
+
+
+@pytest.mark.skipif(
+    not os.environ.get("ASTROMETRICS_LONG_LIVE"),
+    reason="Takes about four minutes; set ASTROMETRICS_LONG_LIVE=1 to run it.",
+)
+def test_kstars_takes_flats_to_their_level_and_bias_frames(observatory: SimulatedObservatory) -> None:
+    """The app's lists: Ekos finds a flat's exposure against the panel."""
+    transport = SshTransport(Login(observatory))
+    pictures = observatory.standin_home / "Pictures"
+
+    def ask(place: tuple[str, str], method: str, signature: str = "", *arguments: str) -> Any:
+        """Call Ekos the way the app does.
+
+        Returns
+        -------
+        value : `object`
+            The first value of the answer.
+        """
+        reply = transport.run([Call("org.kde.kstars", *place, method, signature, arguments)])[0]
+        assert reply.ok, reply.error
+        return reply.value
+
+    def read(place: tuple[str, str], name: str) -> Any:
+        """Read a property of a tool.
+
+        Returns
+        -------
+        value : `object`
+            Its value.
+        """
+        path, interface = place
+        call = Call("org.kde.kstars", path, "org.freedesktop.DBus.Properties", "Get", "ss", (interface, name))
+        return transport.run([call])[0].value
+
+    def log() -> str:
+        """Read what the capture tool says.
+
+        Returns
+        -------
+        text : `str`
+            Its lines, the newest first.
+        """
+        return "\n".join(read(CAPTURE, "logText") or [])
+
+    def saved(kind: str) -> list[Path]:
+        """List the saved frames of one kind.
+
+        Returns
+        -------
+        files : `list` [`pathlib.Path`]
+            The files.
+        """
+        return sorted((pictures / kind).rglob("*.fits"))
+
+    def take(sequence: Path, kind: str, count: int) -> None:
+        """Load a list into the capture tool and take it.
+
+        Raises
+        ------
+        AssertionError
+            If the frames do not come, with what the capture tool says.
+        """
+        ask(CAPTURE, "clearSequenceQueue")
+        assert ask(CAPTURE, "loadSequenceQueue", "ssbs", str(sequence), "", "true", "Calibration") is True
+        ask(CAPTURE, "start", "s", "")
+        try:
+            wait_until(lambda: len(saved(kind)) >= count, 240, f"The {kind} frames")
+        except AssertionError as error:
+            raise AssertionError(f"{error}\n{log()}") from error
+        wait_until(lambda: ask(CAPTURE, "getSequenceQueueStatus") == "Complete", 60, "The end of the list")
+
+    window = Call("org.kde.kstars", "/KStars", "org.kde.KMainWindow", "activateAction", "s", ("show_ekos",))
+    assert transport.run([window])[0].value is True
+    wait_until(lambda: ekos_options.PROFILE_NAME in (ask(EKOS, "getProfiles") or []), 30, "Ekos")
+    ask(EKOS, "start")
+    wait_until(lambda: read(EKOS, "indiStatus") == 2, 90, "The devices")
+
+    folder = pictures / ".astrometrics-plans" / "darks"
+    folder.mkdir(parents=True, exist_ok=True)
+    target_adu = 32766
+    rows = [
+        dark_files.CalibrationRow(
+            exposure_s=2.0,
+            count=2,
+            gain=0,
+            offset=10,
+            frame_type="FLAT",
+            filter_name="Luminance",
+            target_adu=target_adu,
+            place=1,
+        ),
+        dark_files.CalibrationRow(
+            exposure_s=dark_files.BIAS_EXPOSURE_S, count=2, gain=0, offset=10, frame_type="BIAS"
+        ),
+    ]
+    files = dark_files.write_darks(
+        rows,
+        folder=str(folder),
+        send_id="flats",
+        pictures_path=str(pictures),
+        frame_size_px=(3008, 3008),
+    )
+    transport.write_files(files)
+
+    take(folder / dark_files.FLAT_SEQUENCE_NAME, "Flat", 2)
+    said = log()
+    flats = saved("Flat")
+    assert len(flats) == 2
+    for path in flats:
+        assert path.name.startswith("Flat1_Luminance_")
+        with fits.open(path, memmap=False) as hdus:
+            header, level = hdus[0].header, float(np.mean(hdus[0].data))
+        assert header["FRAME"] == "Flat"
+        assert header["FILTER"] == "Luminance"
+        # KStars compares with its own tolerance, 1000 ADU.
+        assert abs(level - target_adu) <= 1000
+    # The search wrote the levels that tell too bright from too dim.
+    assert night_darks._LEVEL.search(said) or "image is saturated" in said
+
+    # As the app does before the covered part: without it KStars stops at its
+    # own question about a shutter.
+    context = SimpleNamespace(
+        night_session=SimpleNamespace(shutter_checked=False),
+        config=SimpleNamespace(get_remote_pictures_path=lambda: str(pictures)),
+    )
+    ekos_shutter.say_covered(context, transport)
+    take(folder / dark_files.SEQUENCE_NAME, "Bias", 2)
+    for path in saved("Bias"):
+        with fits.open(path, memmap=False) as hdus:
+            header, level = hdus[0].header, float(np.median(hdus[0].data))
+        assert header["FRAME"] == "Bias"
+        assert header["EXPTIME"] < 0.02
+        assert level < target_adu / 10

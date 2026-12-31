@@ -4,8 +4,8 @@
  * the frames captured.
  *
  * Backend calls: `plan:current_schedule` (the package, or null when none was made yet),
- * `plan:add_to_tonight` and `plan:edit_schedule` (a new order, without some observations, or with new darks of
- * the night's own). Each write names the revision the window last read. The `plan:changed`
+ * `plan:add_to_tonight` and `plan:edit_schedule` (a new order, without some observations, or with new
+ * calibration frames of the night's own). Each write names the revision the window last read. The `plan:changed`
  * and `observations:changed` events refresh the read (handlers in ui/App.tsx). The read also repeats
  * once a minute, because frames arrive without any event. While a session runs it repeats every 15
  * seconds, and each time the run's job reports progress, so the time left stays right. A hidden
@@ -23,7 +23,7 @@ import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import { callBackend } from '../../common/services/backendApi';
 import { OBSERVATIONS_QUERY_KEY, TONIGHT_PACKAGE_QUERY_KEY } from '../../common/queries/observationQueryKeys';
 import { ExposureRequest, Observation, ObservationSchedule } from '../../common/types/backendTypes';
-import { isDarksOnly, plainMessage, revisionConflict } from '../observationModel';
+import { isCalibrationOnly, plainMessage, revisionConflict } from '../observationModel';
 import { inOrder } from './changeQueue';
 
 /** Planning a whole night reads the sky for every target, which takes longer than a plain read. */
@@ -53,9 +53,9 @@ type PendingChange = { key: number } & (
     | { order: string[]; removed: string[] }
 );
 
-/** A change of the night's darks, worked out from the package as it is when it is sent. */
+/** A change of the night's calibration frames, worked out from the package as it is when it is sent. */
 export type DarksChange = (current: ObservationSchedule | null) => {
-    /** The whole new list of the night's own dark rows. */
+    /** The whole new list of the night's own calibration rows. */
     calibration: ExposureRequest[];
     /** Observations to take out of the package. */
     remove?: string[];
@@ -272,10 +272,10 @@ export const useTonightPackage = () => {
     const [isSavingDarks, setIsSavingDarks] = useState(false);
 
     /**
-     * Saves the night's own darks, and takes observations out of the package when asked. Tonight's
+     * Saves the night's own calibration frames, and takes observations out when asked. Tonight's
      * package is made when there is none. A plan changed in the meantime is read again and the same
      * change made to it.
-     * @param change Gives the new darks from the package as it is.
+     * @param change Gives the new rows from the package as it is.
      * @return Null when saved, else the backend's words, or an empty string for a failure with none to show.
      */
     const saveDarks = useCallback(async (change: DarksChange): Promise<string | null> => {
@@ -348,8 +348,8 @@ export const useTonightPackage = () => {
             }
             if (saved) keep(saved);
             const after = (saved?.observations ?? []).map((item) => item.id);
-            // Darks alone leave the night as empty of targets as before.
-            if ((saved?.observations ?? []).every(isDarksOnly)) setEmptyRevision(saved?.revision ?? -1);
+            // Calibration frames alone leave the night as empty of targets as before.
+            if ((saved?.observations ?? []).every(isCalibrationOnly)) setEmptyRevision(saved?.revision ?? -1);
             else if (saved && after.join('|') !== before.join('|')) {
                 setScheduled({ id: saved.id, revision: saved.revision ?? 0, before });
             }
@@ -380,7 +380,7 @@ export const useTonightPackage = () => {
         scheduleState,
         undoSchedule: canUndo ? undoSchedule : null,
         /** True when the schedule found nothing to put in the night, and the plan is still empty. */
-        nothingFits: emptyRevision !== null && (shown?.observations ?? []).every(isDarksOnly)
+        nothingFits: emptyRevision !== null && (shown?.observations ?? []).every(isCalibrationOnly)
             && (shown?.revision ?? -1) === emptyRevision,
         tonight: expected,
         readAt: query.dataUpdatedAt,

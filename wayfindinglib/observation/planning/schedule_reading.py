@@ -28,6 +28,7 @@ from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
 from wayfindinglib.models.planning.observation import (
     ExpectedTimes,
     ExposureRequest,
+    FrameType,
     Observation,
     ObservationTiming,
 )
@@ -54,7 +55,7 @@ from wayfindinglib.observation.planning.start_time import SET_START_RESERVE_S, m
 from wayfindinglib.observation.planning.target_rise import lowest_altitude_deg
 from wayfindinglib.observation.planning.target_sky import TargetSky, night_sky
 from wayfindinglib.observation.planning.visibility_report import SIDEREAL_DAY_HOURS, SIDEREAL_RATE
-from wayfindinglib.shared.calibration_matching import same_dark
+from wayfindinglib.shared.calibration_matching import same_calibration
 from wayfindinglib.shared.frame_sharing import TargetFrameReader
 from wayfindinglib.shared.observation_reading import current_night, run_is_live
 from wayfindinglib.shared.run_progress import RunProgress
@@ -312,46 +313,52 @@ def _floors(
 
 def _darks_s(
     observations: list[Observation], own_darks: Sequence[tuple[ExposureRequest, int]] = ()
-) -> tuple[float, float]:
-    """Add up the dark frames of a night, as the session takes them.
+) -> tuple[float, float, int]:
+    """Add up the calibration frames of a night, as the session takes them.
 
-    Equal rows are taken once, with the largest count asked for.
+    Equal rows are taken once, with the largest count asked for. A row with no
+    exposure (an automatic flat, or a bias) counts as taking no time.
 
     Parameters
     ----------
     observations : `list` [`Observation`]
-        The night's observations, for their dark rows.
+        The night's observations, for their calibration rows.
     own_darks : `~collections.abc.Sequence` [`tuple`], optional
-        The night's own dark rows, each with the frames taken of it.
+        The night's own calibration rows, each with the frames taken of it.
 
     Returns
     -------
     total_s, left_s : `float`
         The time of all of them and of those still to take.
+    frames_left : `int`
+        The frames still to take.
     """
-    merged: dict[tuple, tuple[ExposureRequest, int, int]] = {}
+    entries: list[tuple[ExposureRequest, int, int]] = []
+
+    def add(row: ExposureRequest, taken: int) -> None:
+        """Count one row in, once with the rows equal to it."""
+        have = min(taken, row.count)
+        place = next((index for index, entry in enumerate(entries) if same_calibration(entry[0], row)), None)
+        if place is None:
+            entries.append((row, row.count, have))
+            return
+        first, count, had = entries[place]
+        entries[place] = (first, max(row.count, count), max(have, had))
+
     for observation in observations:
         remaining = observation.remaining
         for index, row in enumerate(observation.plan.exposures):
-            if str(row.frame_type) != "DARK":
+            if row.frame_type == FrameType.LIGHT:
                 continue
             left = remaining.exposures[index] if remaining is not None else None
-            # With nothing left to take, every dark of the row is there.
-            taken = left.frames_taken if left is not None else row.count
-            key = (row.exposure_s, row.gain, row.offset, row.binning)
-            _row, count, had = merged.get(key, (row, 0, 0))
-            merged[key] = (row, max(row.count, count), max(min(taken, row.count), had))
-    entries = list(merged.values())
+            # With nothing left to take, every frame of the row is there.
+            add(row, left.frames_taken if left is not None else row.count)
     for row, taken in own_darks:
-        place = next((index for index, entry in enumerate(entries) if same_dark(entry[0], row)), None)
-        if place is None:
-            entries.append((row, row.count, min(taken, row.count)))
-            continue
-        first, count, had = entries[place]
-        entries[place] = (first, max(row.count, count), max(min(taken, row.count), had))
-    total_s = sum(row.exposure_s * count for row, count, _had in entries)
-    left_s = sum(row.exposure_s * max(count - had, 0) for row, count, had in entries)
-    return total_s, left_s
+        add(row, taken)
+    total_s = sum((row.exposure_s or 0.0) * count for row, count, _had in entries)
+    left_s = sum((row.exposure_s or 0.0) * max(count - had, 0) for row, count, had in entries)
+    frames_left = sum(max(count - had, 0) for _row, count, had in entries)
+    return total_s, left_s, frames_left
 
 
 def _progress(context: PlanningContext, observations: list[Observation]) -> RunProgress:
@@ -530,7 +537,7 @@ def with_night_times(context: PlanningContext, stored: ObservationSchedule) -> O
         record = context.butler.read_plan().schedules.get(stored.id)
         frames = TargetFrameReader(context.astrometrics)
         own_darks = [
-            (row, 0 if record is None else frames.own_darks_taken(record, row))
+            (row, 0 if record is None else frames.own_calibration_taken(record, row))
             for row in schedule.calibration
         ]
     schedule.calibration_taken = [taken for _row, taken in own_darks]
@@ -685,9 +692,9 @@ def _events(
                 taken.get(item.target_id),
             )
         )
-    total_s, darks_left_s = _darks_s(observations, own_darks)
+    total_s, darks_left_s, darks_left = _darks_s(observations, own_darks)
     has_darks = bool(own_darks) or any(
-        str(row.frame_type) == "DARK" for item in observations for row in item.plan.exposures
+        row.frame_type != FrameType.LIGHT for item in observations for row in item.plan.exposures
     )
     # In the order they are taken, which need not be that of the schedule.
     order = sorted(
@@ -704,7 +711,7 @@ def _events(
         ),
         step=progress.step,
         darks_s=(darks_left_s or total_s) if has_darks else None,
-        darks_left=darks_left_s > 0,
+        darks_left=darks_left > 0,
         is_running=progress.is_running,
         now=now,
         dark_starts=schedule.dark_start_at,

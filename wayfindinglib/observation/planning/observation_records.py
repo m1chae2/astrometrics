@@ -402,11 +402,17 @@ def _plan(values: dict[str, Any]) -> ObservationPlan:
         raise InvalidArgumentError("Give the time to start at or to finish by.")
     values = {**values, "timing": timing, "timing_at": at}
     try:
-        return ObservationPlan.model_validate(values)
+        plan = ObservationPlan.model_validate(values)
     except ValidationError as error:
         raise InvalidArgumentError(
             "A value of the plan is not valid.", details={"error": str(error)}
         ) from error
+    if any(row.exposure_s is None for row in plan.exposures):
+        raise InvalidArgumentError(
+            "Give every row of an observation an exposure. A flat or bias row without one belongs to the "
+            "night's own calibration (planner.schedules.update)."
+        )
+    return plan
 
 
 #: Ten minutes either side of a time still counts as dark enough to choose it.

@@ -116,7 +116,7 @@ describe('ExecutionQueue finished targets', () => {
         renderRow([observation('a', 'M 1', 'complete')], {
             night_darks: [{ exposure_s: 300, count: 20, frames_taken: 0 }],
         } as Partial<ObservationSchedule>);
-        expect(rowOrder()).toEqual(['Darks']);
+        expect(rowOrder()).toEqual(['Calibration']);
         expect(screen.queryByText('Nothing planned for tonight')).not.toBeInTheDocument();
     });
 

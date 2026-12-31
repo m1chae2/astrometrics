@@ -152,8 +152,11 @@ class PlannerSchedules:
         **changes : `Any`
             ``observations``: the whole new list, so you add, take out and
             reorder with it. ``calibration``: the whole new list of the
-            night's own calibration frames, `ExposureRequest` rows. Only
-            rows of frame type ``DARK`` can be planned this way so far. A
+            night's own calibration frames, `ExposureRequest` rows of frame
+            type ``DARK``, ``FLAT`` or ``BIAS``. A flat with ``exposure_s``
+            `None` gets its exposure found automatically, and names its
+            filter when the telescope has a filter wheel. A bias may leave
+            ``exposure_s`` `None`: it is taken with the camera's shortest. A
             gain or offset left out is that of the camera's newest light
             frame, a binning left out is 1. ``checklist``: the whole new list;
             an item whose ``ticked_at`` changed is ticked. ``night``: another
@@ -171,8 +174,9 @@ class PlannerSchedules:
         observation that has pictures is left out, an observation is in
         another schedule, or a session runs and the change would come ahead
         of the target being taken, reorder those with pictures, or change
-        tonight's darks or night. Raises `InvalidArgumentError` for a
-        calibration row that is not a dark row, or that the camera cannot take.
+        tonight's calibration or night. Raises `InvalidArgumentError` for a
+        calibration row that is not a dark, flat or bias row, or that the
+        camera cannot take.
         """
         from wayfindinglib.observation.planning.schedule_records import update_schedule
 

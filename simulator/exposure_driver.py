@@ -23,7 +23,9 @@ computer:
    When the world gives a backend port and the target has real light frames
    with the same camera, filter and capture setting, a real frame is
    delivered in place of the drawn one (`frame_source`), and that frame does
-   not carry ``SYNTHETC``.
+   not carry ``SYNTHETC``. The frames of a delivery folder
+   (`frame_source.FRAMES_VARIABLE`) also take the place of the pictures that
+   Ekos saves in a night, which this driver does not file.
 3. It writes a guide log into the stand-in's guide log folder, one line at a
    time, at the pace of a real log (`guide_log_replay.py`). The app pulls
    both folders through its one rsync runner and a local stand-in for ssh.
@@ -52,6 +54,7 @@ import argparse
 import functools
 import json
 import math
+import os
 import re
 import signal
 import subprocess
@@ -76,7 +79,7 @@ from simulator.device_settings import (
 )
 from simulator.fit.results import fitted_device_settings, fitted_focus_steps_per_c, fitted_go_to_scatter
 from simulator.focus_drift import FALLBACK_STEPS_PER_C, FocusDrift, FocusDriftSettings, speed_up_from
-from simulator.frame_source import FrameSource
+from simulator.frame_source import DELIVERED_KEYWORD, FRAMES_VARIABLE, FrameSource
 from simulator.goto_scatter import GotoScatter, GotoScatterSettings
 from simulator.guide_log_replay import ReplayItem, load_replay_items, render_line, replay
 from simulator.motor_controller import read_hidden_steps
@@ -532,6 +535,8 @@ class ExposureDriver:
                 DeviceSetting(REAL_MOUNT, "POLLING_PERIOD", (("PERIOD_MS", float(POLLING_MS)),))
             )
         self.frame_source = frame_source
+        # Saved pictures already looked at for a frame of the delivery folder.
+        self._saved_looked_at: set[Path] = set()
         self.app_took = app_took
         self.find_target = find_target
         self.site = site
@@ -1149,6 +1154,37 @@ class ExposureDriver:
                 self._sky_glow = glow
             self._set(f"{SKY_NUMBERS[0]}={wanted:.1f}")
 
+    def deliver_saved_frames(self) -> None:
+        """Replace the pictures Ekos saved with those of the delivery folder.
+
+        Ekos saves the pictures of a night itself, below the target's folder
+        in the picture folder. For a target with frames in the delivery
+        folder, each light frame that appears there is replaced by the next
+        frame of its filter, under its own name, before the app copies it.
+        """
+        pictures = self.standin / "Pictures"
+        if self.frame_source is None or not pictures.is_dir():
+            return
+        # Ekos may write a space of a target's name as an underscore.
+        targets = {name.replace(" ", "_"): name for name in self.frame_source.folder_targets()}
+        for folder in sorted(pictures.iterdir()):
+            target = targets.get(folder.name.replace(" ", "_"))
+            if target is None:
+                continue
+            for path in sorted(folder.rglob("*.fits")):
+                if path in self._saved_looked_at or self.stop_event.is_set():
+                    continue
+                # The file is complete once its size stops changing.
+                size = -1
+                while size != path.stat().st_size and not self.stop_event.is_set():
+                    size = path.stat().st_size
+                    self.stop_event.wait(0.2)
+                self._saved_looked_at.add(path)
+                header = fits.getheader(path, memmap=False)
+                if header.get(DELIVERED_KEYWORD) or str(header.get("FRAME", "Light")) != "Light":
+                    continue
+                self.frame_source.deliver(target, path, path, self.camera_offset(), header.get("FILTER"))
+
     def watch_for_frames(self) -> None:
         """File the frames the app takes, until stopped (``app`` mode).
 
@@ -1162,6 +1198,7 @@ class ExposureDriver:
         last_follow = time.monotonic()
         while not self.stop_event.is_set():
             self.light_panel()
+            self.deliver_saved_frames()
             names = sorted(self._fits_files())
             if names:
                 self.follow_mount()
@@ -1353,6 +1390,7 @@ def main() -> int:
                 if world
                 else None
             ),
+            folder=Path(os.environ[FRAMES_VARIABLE]) if os.environ.get(FRAMES_VARIABLE) else None,
         )
     trouble = Trouble.from_environment()
     pixel_scale = main_pixel_scale(world) if world else None

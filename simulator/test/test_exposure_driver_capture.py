@@ -15,6 +15,7 @@ import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, ClassVar
 
 import numpy as np
@@ -243,6 +244,35 @@ def test_a_backend_that_does_not_answer_means_the_app_takes_nothing() -> None:
         raise OSError("refused")
 
     assert not app_was_exposing(refuse, 0.0)
+
+
+def test_a_saved_picture_is_replaced_once_by_the_delivery_folders(tmp_path: Path) -> None:
+    """Only light frames of a target with a delivery folder, each one time."""
+    delivered: list[tuple[str, str, str | None]] = []
+    source = SimpleNamespace(
+        folder_targets=lambda: ["M 13"],
+        deliver=lambda target, simulated, destination, offset, filter_name: delivered.append((
+            target,
+            destination.name,
+            filter_name,
+        )),
+    )
+    driver = _driver(tmp_path, capture="app", frame_source=source)
+    pictures = driver.standin / "Pictures"
+    for target, name, cards in (
+        ("M 13", "light.fits", {"FRAME": "Light", "FILTER": "Luminance"}),
+        ("M 13", "given.fits", {"FRAME": "Light", "SIMDELIV": True}),
+        ("M 13", "flat.fits", {"FRAME": "Flat"}),
+        ("M 39", "other.fits", {"FRAME": "Light"}),
+    ):
+        folder = pictures / target / "Light" / "Luminance" / "send"
+        folder.mkdir(parents=True, exist_ok=True)
+        fits.PrimaryHDU(header=fits.Header(cards)).writeto(folder / name)
+
+    driver.deliver_saved_frames()
+    driver.deliver_saved_frames()
+
+    assert delivered == [("M 13", "light.fits", "Luminance")]
 
 
 def _observatory(root: Path, monkeypatch: pytest.MonkeyPatch, **keywords: Any) -> SimulatedObservatory:

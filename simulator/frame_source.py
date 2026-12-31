@@ -38,6 +38,12 @@ How a delivery works:
 The cache also lets a frame be delivered again after the cursor wraps
 around, when the library no longer has the original.
 
+A **delivery folder** (`FRAMES_VARIABLE`) gives chosen frames in place of
+the library's. It holds one subfolder for each target, named by the target's
+id, with raw light frames. For such a target the frames are read from there,
+taken in the order they were taken with the same matching of filter, gain and
+binning (any camera), and delivered the same way. Nothing is deleted.
+
 Safety: the real files are only read. Every output goes in the folders the
 caller names (the simulator's stand-in folders), and `night_replay.copy_frame`
 refuses a destination inside or around the user's real folders.
@@ -58,6 +64,7 @@ LOGGER = logging.getLogger(__name__)
 
 __all__ = [
     "DELIVERED_KEYWORD",
+    "FRAMES_VARIABLE",
     "CaptureSetting",
     "FrameSource",
     "RealFrame",
@@ -69,6 +76,9 @@ __all__ = [
 
 #: Marks a frame the simulator delivered. It is not ``SYNTHETC``.
 DELIVERED_KEYWORD = "SIMDELIV"
+#: Names a folder with a subfolder of frames for each target, which are then
+#: delivered in place of the library's.
+FRAMES_VARIABLE = "ASTROMETRICS_SIMULATOR_FRAMES"
 #: Marks a frame a camera simulator drew (simulator/README.md, "Design rules").
 SYNTHETIC_KEYWORD = "SYNTHETC"
 #: The ``INSTRUME`` names of the camera simulators. Frames they drew before
@@ -411,6 +421,8 @@ class FrameSource:
         The real camera the simulator stands for. `None` accepts any camera.
     clock : `~collections.abc.Callable`, optional
         Gives the simulated time, used when the simulator's frame has none.
+    folder : `pathlib.Path`, optional
+        The delivery folder. Its subfolders are named by target.
     """
 
     def __init__(
@@ -419,17 +431,48 @@ class FrameSource:
         cache_directory: Path,
         camera: str | None = None,
         clock: Callable[[], datetime] | None = None,
+        folder: Path | None = None,
     ) -> None:
         """Keep the settings; nothing is listed yet."""
         self.call = call
         self.cache_directory = cache_directory
         self.camera = camera
         self.clock = clock or (lambda: datetime.now(UTC))
+        self.folder = folder
         self._frames: dict[str, list[RealFrame]] = {}
         self._cursors: dict[tuple, int] = {}
         self._cached: dict[str, Path] = {}
         # The ORIGIN value each real frame had before `copy_frame` stamped it.
         self._origins: dict[str, tuple[str, str] | None] = {}
+
+    def folder_targets(self) -> list[str]:
+        """List the targets that have frames in the delivery folder.
+
+        Returns
+        -------
+        targets : `list` [`str`]
+            Their ids; empty without a delivery folder.
+        """
+        if self.folder is None or not self.folder.is_dir():
+            return []
+        return sorted(entry.name for entry in self.folder.iterdir() if entry.is_dir())
+
+    def _folder_frames(self, target: str) -> list[RealFrame]:
+        """List the light frames of a target in the delivery folder.
+
+        Returns
+        -------
+        frames : `list` [`RealFrame`]
+            Those with a light frame's header, earliest first.
+        """
+        frames = []
+        for path in (self.folder / target).glob("*.fits"):
+            with fits.open(path, memmap=False) as hdus:
+                header = {key: hdus[0].header[key] for key in hdus[0].header if key}
+            if "light" not in str(header.get("IMAGETYP", header.get("FRAME", "Light"))).lower():
+                continue
+            frames.append(RealFrame(str(path), str(header.get("DATE-OBS", "")), setting_from_header(header)))
+        return sorted(frames, key=lambda frame: (frame.taken, frame.path))
 
     def real_frames(self, target: str) -> list[RealFrame]:
         """List a target's real light frames in the order they were taken.
@@ -450,6 +493,9 @@ class FrameSource:
             drew, and files that are not light frames are left out.
         """
         if target in self._frames:
+            return self._frames[target]
+        if target in self.folder_targets():
+            self._frames[target] = self._folder_frames(target)
             return self._frames[target]
         frames: list[RealFrame] = []
         listing = self.call("target:get_files", {"target_id": target})
@@ -498,8 +544,10 @@ class FrameSource:
             binning. Frames of the requested exposure are preferred, and
             among them frames with the same camera offset.
         """
+        # Frames of a delivery folder are chosen for the target already.
+        camera = None if target in self.folder_targets() else self.camera
         matching = [
-            frame for frame in self.real_frames(target) if settings_match(wanted, frame.setting, self.camera)
+            frame for frame in self.real_frames(target) if settings_match(wanted, frame.setting, camera)
         ]
         if wanted.exposure_s is not None:
             same_exposure = [
@@ -550,6 +598,10 @@ class FrameSource:
         """
         from simulator import night_replay
 
+        if target in self.folder_targets():
+            # Not in the library, so nothing is copied aside or deleted.
+            self._origins[frame.path] = read_origin(Path(frame.path))
+            return Path(frame.path)
         if frame.path in self._cached:
             return self._cached[frame.path]
         folder = self.cache_directory / re.sub(r"[^A-Za-z0-9]+", "_", target)

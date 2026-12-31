@@ -120,11 +120,13 @@ build/linux/run_backend.sh start   # the launcher, with the saved choice
 .venv/bin/python -m simulator.observatory stop --root <folder>
 ```
 
-A test runs one short evening with the app, KStars, PHD2 and the simulated devices: flats, darks, two targets and the copy into the library. The `integration night` workflow runs it on GitHub once a week, and on a pull request labeled "Extra CI". Here:
+A test runs one short evening with the app, KStars, PHD2, Siril and the simulated devices: flats, darks, two targets, the copy into the library, and the stacks and measurements. M 13 gets the tutorial's sample frames and is processed while the second target is imaged. The `integration night` workflow runs it on GitHub once a week, and on a pull request labeled "Extra CI". Here:
 
 ```bash
 ASTROMETRICS_LONG_LIVE=1 .venv/bin/python -m pytest -s simulator/test/test_integration_night_live.py
 ```
+
+`ASTROMETRICS_SIMULATOR_FRAMES` names a folder with a subfolder of raw frames for each target; the camera delivers those for that target.
 
 The INDI programs, `rsync` and an SSH server (`sudo apt install openssh-server`) are required. The Flatpak KStars, PHD2, `xvfb-run` and the `gsc` star catalog are optional. KStars needs `xvfb-run`.
 
